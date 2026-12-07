@@ -864,9 +864,10 @@ fn body_and_details_generate_while_later_stages_stay_unsupported() {
         },
     )
     .unwrap();
+    // S6 accepts rigged generation, so a resolved rig without source landmarks is a missing asset.
     assert_eq!(
         generate(&resolved).unwrap_err().code,
-        ErrorCode::HumanUnsupportedFeature
+        ErrorCode::HumanMissingAsset
     );
 }
 

@@ -1,0 +1,171 @@
+# Fitted rig and skinning
+
+S6 fits the canonical 65-joint UAL1 hierarchy to the generated rest body.
+It calculates rest transforms, inverse bind matrices, normalized body weights, and transferred
+attachment weights. It supports `cpu_full` and `gpu4` skinning.
+Pose units, expressions, and animation playback remain S7 work.
+
+## Selected sources
+
+The fitted rig uses these native inputs:
+
+- MakeHuman II `hm08` joint and plane definitions from `landmarks-and-weights.hbin`.
+- Complete raw MakeHuman skin influences, including more than four influences per vertex.
+- Both supplied UAL1 rest profiles. The ordinary and root-motion variants must agree on
+  canonical joint names, parent order, and rest transforms.
+- The selected body geometry, fitted attachments, and body proxy.
+
+The source application is not executed. Its Python rest-matrix code is not copied.
+The Rust fit uses the reviewed semantic map and our own rest-relative alignment.
+
+## Canonical hierarchy
+
+The first 65 skin slots are the UAL1 joints in source order.
+`root` is the independent motion parent and `pelvis` is the first body joint.
+The names preserve case, including `Head`. Leaf finger and toe joints remain in the 65 slots.
+
+Additional fitted joints follow the canonical slots.
+The selected hm08 body has 61 such joints, for 126 fitted joints in total.
+They keep MakeHuman facial and deformation names such as `jaw`, `eye.L`, and `tongue01`.
+Their source parent is retained, or it resolves through a mapped canonical parent.
+Every source influence resolves to a target bone. An unresolved influence is a build error.
+
+The reviewed source map is:
+
+| MakeHuman source | UAL target |
+| --- | --- |
+| `root`, `pelvis.L`, `pelvis.R` | `pelvis` |
+| `spine05`, `spine04` | `spine_01` |
+| `spine03` | `spine_02` |
+| `spine02`, `spine01` | `spine_03` |
+| `neck01`, `neck02`, `neck03` | `neck_01` |
+| `head` | `Head` |
+| `clavicle.L/R` | `clavicle_l/r` |
+| `shoulder01`, `upperarm01`, `upperarm02` | `upperarm_l/r` |
+| `lowerarm01`, `lowerarm02` | `lowerarm_l/r` |
+| `wrist`, `metacarpal1..4` | `hand_l/r` |
+| `finger1-1..3` | `thumb_01..03_l/r` |
+| `finger2-1..3` | `index_01..03_l/r` |
+| `finger3-1..3` | `middle_01..03_l/r` |
+| `finger4-1..3` | `ring_01..03_l/r` |
+| `finger5-1..3` | `pinky_01..03_l/r` |
+| `upperleg01`, `upperleg02` | `thigh_l/r` |
+| `lowerleg01`, `lowerleg02` | `calf_l/r` |
+| `foot` | `foot_l/r` |
+| All toe chains | `ball_l/r` |
+
+## Landmark fit
+
+A landmark position is the mean of its imported logical vertices in deformed rest space.
+The pelvis, spine endpoints, neck, head, limbs, fingers, and toes use these landmarks.
+The three spine joints are interpolated between the fitted pelvis and neck landmarks.
+The interpolation uses the source UAL rest fractions, so long and short bodies keep a
+continuous spine chain without copying source bone lengths.
+
+Canonical target rotations start from the stored UAL rest orientation.
+A shortest-arc correction aligns each source bone direction with its fitted target direction.
+Leaf joints use their parent-to-leaf direction.
+This keeps the source twist while the limbs follow the generated body pose.
+
+Supplementary bones use the MakeHuman head, tail, and rotation-plane landmarks.
+Their global rest transform is calculated in human-local mesh space.
+Their local transform is derived from the mapped parent. Changing a parent does not change
+their rest global transform.
+
+The fit rejects missing landmarks, zero-length required directions, degenerate orientations,
+non-finite transforms, non-unit fitted scale, and non-invertible bind matrices.
+It does not substitute an identity matrix for a failed inversion.
+
+## Rest transforms and inverse binds
+
+The canonical global rest transforms are parent-ordered in human-local mesh space.
+Local rest transforms are derived from each parent global transform.
+Inverse binds are the inverses of the fitted global rest transforms in the same space.
+Body geometry, attachments, joints, inverse binds, and bounds use the same origin translation.
+
+The mandatory bind invariant is:
+
+```text
+rest_pose_global[j] * inverse_bind[j] * rest_vertex = rest_vertex
+```
+
+The native checks calculate the maximum error over the logical body and every attachment vertex.
+The accepted limit is `1e-5` meters.
+
+## Weight rules
+
+Raw MakeHuman influences are non-negative. Duplicate target bones are aggregated.
+The accepted sum is normalized once. An unweighted vertex uses the canonical `root` fallback.
+All retained positive influences stay in `cpu_full`.
+
+An attachment vertex transfers body weights through its normalized affine references:
+
+```text
+target_weight[bone] = sum(reference_weight * body_weight[bone])
+```
+
+Negative affine values can be valid during geometry fitting.
+They can produce negative transferred skin weights.
+The native transfer policy removes significant negative values and reports each removal.
+Values at or above `-1e-6` are treated as roundoff and clamped to zero.
+The accepted positive result is normalized once.
+
+## `cpu_full`
+
+`cpu_full` keeps every normalized influence, including more than four.
+`HumanCpuSkin` stores the rest render geometry, complete weights, inverse binds, and joint entities.
+A post-update system writes human-local posed positions and normals into the instance-owned mesh.
+Tangents are regenerated when the mesh has a tangent attribute.
+The host world transform is applied once by the mesh hierarchy, not baked into the vertices.
+The mesh does not also use `SkinnedMesh`.
+
+## `gpu4`
+
+`gpu4` keeps the four largest positive influences and normalizes them again.
+Ties use the lower stable bone index.
+The discarded weight is reported per vertex and summarized in `HumanSkinning`.
+The body and attachment meshes receive `Vertex_JointIndex` and `Vertex_JointWeight` attributes.
+Each mesh receives `SkinnedMesh` with the fitted inverse binds and all joint entities.
+Its skinned bounds are generated and updated from the current joint transforms.
+The backend limit is 256 joints, including supplementary face bones.
+
+## Commands
+
+Generate the default fitted body with full CPU weights:
+
+```sh
+cargo run --locked -p human_tool -- generate assets/humans/rigged.human.json --package-root assets/packs
+```
+
+Generate the explicit GPU4 representation:
+
+```sh
+cargo run --locked -p human_tool -- generate assets/humans/rigged-gpu4.human.json --package-root assets/packs
+```
+
+Generate a dressed fitted body and inspect transferred attachment weights:
+
+```sh
+cargo run --locked -p human_tool -- generate assets/humans/dressed-rigged.human.json --package-root assets/packs
+cargo run --locked -p human_preview -- --human assets/humans/dressed-rigged.human.json --package-root assets/packs
+```
+
+## Verification
+
+Focused native checks cover mapping, GPU4 selection and ties, rest-pose identity, joint rotation,
+attachment transfer, and negative-weight reporting.
+
+```sh
+cargo test --locked -p human_core --test rig
+```
+
+Real-package checks cover the canonical slots, 126 fitted joints, normalized complete weights,
+body and attachment bind identity, shoulder/elbow/wrist/hip/knee/finger/toe deformation,
+short/tall/heavy bodies, GPU4 mesh attributes, and CPU-full mesh updates.
+
+```sh
+HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_assets --no-default-features --test rig -- --ignored
+HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p bevy_human --test rig -- --ignored
+```
+
+These checks are native invariants. They do not use Python, a MakeHuman process, or source output snapshots.

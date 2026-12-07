@@ -1,9 +1,10 @@
 # Fitting and materials
 
 S5 adds fitted rest surfaces, native materials, layer masks, and a body proxy.
+S6 adds the fitted UAL1 rig, inverse binds, complete body and attachment weights, and skinning.
 The headless generator and `HumanPlugin` use the same fitting rules.
 The plugin prepares all requested surfaces before it replaces the previous generation.
-Rig fitting and animation remain S6/S7 work.
+Pose and animation remain S7 work. See [rig and skinning](rig-and-skinning.md).
 
 ## Selected data
 
@@ -77,7 +78,7 @@ The deformed rest body, attachments, and proxy use the same origin translation.
 Accept finite affine weights whose sum differs from `1` by at most `2e-5`.
 Treat absolute weights at most `1e-7` as zero, then normalize the accepted sum once.
 Keep negative contributions. A one-reference binding is `(1,0,0)`.
-Affine weights are not bone skin weights. Bone transfer belongs to S6.
+Affine weights are not bone skin weights. S6 transfers body influences through these references.
 
 Evaluate normals with complete surface connectivity before visibility masking.
 Share area-weighted normals across logical UV copies in the selected smooth profile.

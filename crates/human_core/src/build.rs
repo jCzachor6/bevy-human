@@ -4,8 +4,8 @@ use crate::{
     catalog::HumanCatalog,
     deform::{BodyAssets, deform_recipe},
     geometry::{BaseModel, Bounds, RenderGeometry},
-    recipe::{ValidatedRecipe, canonical},
-    rig::FittedRig,
+    recipe::{Skinning, ValidatedRecipe, canonical},
+    rig::{FittedRig, Influence, RigAssets},
     validation::Capabilities,
 };
 use std::sync::Arc;
@@ -20,6 +20,8 @@ pub struct ResolvedHuman {
     /// Imported targets, macro program, and render topology. Absent only for identity checks.
     pub body: Option<Arc<BodyAssets>>,
     pub outfit: Option<Arc<OutfitAssets>>,
+    /// Source UAL profile and MakeHuman landmarks. Required only when the recipe selects a rig.
+    pub rig: Option<Arc<RigAssets>>,
 }
 
 impl ResolvedHuman {
@@ -79,6 +81,7 @@ impl ResolvedHuman {
             build_key,
             body: None,
             outfit: None,
+            rig: None,
         })
     }
 
@@ -100,6 +103,8 @@ pub struct GeneratedPart {
     pub asset: AssetId,
     pub material: AssetId,
     pub geometry: RenderGeometry,
+    /// Render-vertex influences transferred from the body. Empty when no rig is selected.
+    pub skin_weights: Vec<Vec<Influence>>,
 }
 
 #[derive(Clone, Debug)]
@@ -121,7 +126,7 @@ pub struct GeneratedHuman {
 pub fn generate(request: &ResolvedHuman) -> HumanResult<GeneratedHuman> {
     request
         .recipe
-        .check_capabilities(&Capabilities::dressed_generation())?;
+        .check_capabilities(&Capabilities::rigged_generation())?;
     let assets = request.body.as_ref().ok_or_else(|| {
         HumanError::new(
             ErrorCode::HumanIncompatibleAsset,
@@ -145,6 +150,34 @@ pub fn generate(request: &ResolvedHuman) -> HumanResult<GeneratedHuman> {
         assets,
         request.build_key,
     )?;
+    if let Some(selected_rig) = &recipe.rig {
+        let rig_assets = request.rig.as_ref().ok_or_else(|| {
+            HumanError::new(
+                ErrorCode::HumanMissingAsset,
+                "/rig",
+                "rig landmarks and source rest data were not resolved",
+            )
+            .with_asset(&selected_rig.asset)
+        })?;
+        let fitted = crate::rig::fit_ual1_rig(
+            rig_assets,
+            &generated.logical_positions,
+            request.model.digest,
+        )
+        .map_err(|mut error| {
+            error.pointer = "/rig".into();
+            error
+        })?;
+        if selected_rig.skinning == Skinning::Gpu4 {
+            crate::rig::validate_gpu_capacity(fitted.bones.len())?;
+        }
+        for matrix in &fitted.rest_globals {
+            let joint = matrix.transform_point3(glam::Vec3::ZERO);
+            generated.rest_bounds.min = generated.rest_bounds.min.min(joint);
+            generated.rest_bounds.max = generated.rest_bounds.max.max(joint);
+        }
+        generated.rig = Some(fitted);
+    }
     let selected: Vec<_> = recipe
         .attachments
         .iter()
@@ -224,15 +257,43 @@ pub fn generate(request: &ResolvedHuman) -> HumanResult<GeneratedHuman> {
     }
     generated.attachments = layers
         .into_iter()
-        .map(|(_, part, definition, geometry)| GeneratedPart {
-            asset: part.asset.clone(),
-            material: part
-                .material
-                .clone()
-                .unwrap_or_else(|| definition.material.clone()),
-            geometry,
+        .map(|(_, part, definition, geometry)| {
+            let skin_weights = if let Some(rig) = &generated.rig {
+                let (logical, diagnostics) = crate::rig::transfer_weights(
+                    &rig.weights,
+                    &definition.bindings,
+                    rig.bones.len(),
+                    &part.asset,
+                )?;
+                generated.diagnostics.extend(diagnostics);
+                geometry
+                    .render_to_logical
+                    .iter()
+                    .map(|index| {
+                        logical.get(*index as usize).cloned().ok_or_else(|| {
+                            HumanError::new(
+                                ErrorCode::HumanRig,
+                                "/rig/skinning",
+                                "attachment render vertex points outside transferred weights",
+                            )
+                            .with_asset(&part.asset)
+                        })
+                    })
+                    .collect::<HumanResult<Vec<_>>>()?
+            } else {
+                Vec::new()
+            };
+            Ok(GeneratedPart {
+                asset: part.asset.clone(),
+                material: part
+                    .material
+                    .clone()
+                    .unwrap_or_else(|| definition.material.clone()),
+                geometry,
+                skin_weights,
+            })
         })
-        .collect();
+        .collect::<HumanResult<Vec<_>>>()?;
     // Include fitted surfaces in culling bounds, also when a proxy replaces the body.
     for position in generated.body.positions.iter().chain(
         generated

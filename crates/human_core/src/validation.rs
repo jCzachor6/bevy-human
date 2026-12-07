@@ -289,6 +289,15 @@ impl Capabilities {
             ..Self::body_generation()
         }
     }
+
+    /// S6 adds the fitted UAL1 rig and both skinning modes. Poses and clips remain S7.
+    pub const fn rigged_generation() -> Self {
+        Self {
+            rig: true,
+            gpu_joint_limit: Some(crate::rig::MAX_GPU_JOINTS),
+            ..Self::dressed_generation()
+        }
+    }
 }
 
 impl ValidatedRecipe {

@@ -13,7 +13,7 @@ use bevy::{
 };
 use bevy_human::{
     HumanActive, HumanBuildState, HumanDiagnostics, HumanFailed, HumanPackageRegistry, HumanPlugin,
-    HumanRecipe, HumanRequest,
+    HumanRecipe, HumanRequest, HumanSkinning,
 };
 use clap::{Parser, ValueEnum};
 use inspection::{InspectionMode, InspectionSettings};
@@ -501,7 +501,11 @@ fn frame_body(orbit: &mut Orbit, active: &HumanActive) {
 fn status(
     preview: Res<Preview>,
     inspection: Res<InspectionSettings>,
-    human: Query<(&HumanBuildState, Option<&HumanActive>)>,
+    human: Query<(
+        &HumanBuildState,
+        Option<&HumanActive>,
+        Option<&HumanSkinning>,
+    )>,
     mut failures: MessageReader<HumanFailed>,
     mut text: Query<&mut Text, With<StatusText>>,
 ) {
@@ -517,20 +521,35 @@ fn status(
         (format!("error  {error}"), String::new())
     } else {
         match human.iter().next() {
-            Some((HumanBuildState::Ready, Some(active))) => (
-                format!(
-                    "ready  {} logical vertices  feet Y {:.3} m",
-                    active.logical_vertices, active.visible_min_y
-                ),
-                format!(
-                    "{} triangles  digest {}",
-                    active.triangles, active.position_digest
-                ),
-            ),
-            Some((HumanBuildState::Ready, None)) => ("ready".into(), String::new()),
-            Some((HumanBuildState::Failed(error), _)) => (format!("error  {error}"), String::new()),
-            Some((HumanBuildState::Building, _)) => ("building".into(), String::new()),
-            Some((HumanBuildState::Loading | HumanBuildState::Pending, _)) => {
+            Some((HumanBuildState::Ready, Some(active), skinning)) => {
+                let skin = skinning.map_or_else(String::new, |skinning| {
+                    let mode = match skinning.mode {
+                        Some(bevy_human::human_core::recipe::Skinning::CpuFull) => "cpu_full",
+                        Some(bevy_human::human_core::recipe::Skinning::Gpu4) => "gpu4",
+                        None => "unrigged",
+                    };
+                    format!(
+                        "  {mode} {} joints  bind {:.1e}",
+                        skinning.joints, skinning.bind_pose_max_error
+                    )
+                });
+                (
+                    format!(
+                        "ready  {} logical vertices  feet Y {:.3} m{skin}",
+                        active.logical_vertices, active.visible_min_y
+                    ),
+                    format!(
+                        "{} triangles  digest {}",
+                        active.triangles, active.position_digest
+                    ),
+                )
+            }
+            Some((HumanBuildState::Ready, None, _)) => ("ready".into(), String::new()),
+            Some((HumanBuildState::Failed(error), _, _)) => {
+                (format!("error  {error}"), String::new())
+            }
+            Some((HumanBuildState::Building, _, _)) => ("building".into(), String::new()),
+            Some((HumanBuildState::Loading | HumanBuildState::Pending, _, _)) => {
                 ("loading".into(), String::new())
             }
             None => ("waiting".into(), String::new()),
@@ -549,7 +568,11 @@ fn status(
 
 fn report(
     mut preview: ResMut<Preview>,
-    human: Query<(&HumanBuildState, Option<&HumanActive>)>,
+    human: Query<(
+        &HumanBuildState,
+        Option<&HumanActive>,
+        Option<&HumanSkinning>,
+    )>,
     meshes: Query<&Mesh3d, With<bevy_human::HumanPart>>,
     assets: Res<Assets<Mesh>>,
     inspection: Res<InspectionSettings>,
@@ -564,7 +587,7 @@ fn report(
     if preview.reported {
         return;
     }
-    let Some((state, active)) = human.iter().next() else {
+    let Some((state, active, skinning)) = human.iter().next() else {
         return;
     };
     match state {
@@ -597,6 +620,22 @@ fn report(
             println!("bounds_nonempty: {}", bounds.min.cmplt(bounds.max).any());
             println!("visible_min_y: {}", active.visible_min_y);
             println!("positions_finite: {finite}");
+            if let Some(skinning) = skinning {
+                println!("rig_joints: {}", skinning.joints);
+                println!("rig_canonical_joints: {}", skinning.canonical_joints);
+                println!(
+                    "rig_bind_pose_max_error: {:.9}",
+                    skinning.bind_pose_max_error
+                );
+                println!(
+                    "rig_gpu4_max_discarded_weight: {:.9}",
+                    skinning.gpu4_max_discarded_weight
+                );
+                println!(
+                    "rig_attachment_skin_vertices: {}",
+                    skinning.attachment_skin_vertices
+                );
+            }
             println!("position_digest: {}", active.position_digest);
             println!("installed: true");
             println!("recipe: {}", preview.path.display());
@@ -625,15 +664,18 @@ struct CaptureDetails<'w> {
     target: Option<Res<'w, CaptureTarget>>,
 }
 
+type CaptureHuman = (
+    &'static HumanBuildState,
+    Option<&'static HumanActive>,
+    &'static HumanRequest,
+    Option<&'static HumanDiagnostics>,
+    Option<&'static HumanSkinning>,
+);
+
 fn capture(
     mut commands: Commands,
     mut preview: ResMut<Preview>,
-    human: Query<(
-        &HumanBuildState,
-        Option<&HumanActive>,
-        &HumanRequest,
-        Option<&HumanDiagnostics>,
-    )>,
+    human: Query<CaptureHuman>,
     details: CaptureDetails,
     camera: Query<&Orbit, With<Camera3d>>,
     windows: Query<&Window>,
@@ -641,12 +683,12 @@ fn capture(
 ) {
     let failed = human
         .iter()
-        .any(|(state, _, _, _)| matches!(state, HumanBuildState::Failed(_)))
+        .any(|(state, _, _, _, _)| matches!(state, HumanBuildState::Failed(_)))
         || preview.parse_error.is_some()
         || details.inspection.error.is_some();
     let ready = human
         .iter()
-        .any(|(state, _, _, _)| matches!(state, HumanBuildState::Ready))
+        .any(|(state, _, _, _, _)| matches!(state, HumanBuildState::Ready))
         && preview.parse_error.is_none()
         && details.inspection.error.is_none();
     if ready {
@@ -728,7 +770,7 @@ fn capture(
         if saved && window_matches && preview.coverage >= 0.08 {
             let result = human
                 .iter()
-                .find_map(|(_, active, request, diagnostics)| {
+                .find_map(|(_, active, request, diagnostics, skinning)| {
                     let (Some(active), HumanRequest::Recipe(recipe), Some(diagnostics)) =
                         (active, request, diagnostics)
                     else {
@@ -740,6 +782,7 @@ fn capture(
                         active,
                         recipe,
                         diagnostics,
+                        skinning,
                         camera.iter().next(),
                     ))
                 })
@@ -781,6 +824,7 @@ fn write_capture_report(
     active: &HumanActive,
     recipe: &HumanRecipe,
     diagnostics: &HumanDiagnostics,
+    skinning: Option<&HumanSkinning>,
     camera: Option<&Orbit>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let path = preview
@@ -795,6 +839,18 @@ fn write_capture_report(
         "packages": packages, "view": format!("{:?}", preview.view), "mode": format!("{:?}", details.inspection.mode),
         "selected_part": details.inspection.selected, "isolate": details.inspection.isolate,
         "rig": recipe.rig, "animation": recipe.pose.animation,
+        "skinning": skinning.map(|skinning| serde_json::json!({
+            "mode": skinning.mode.map(|mode| match mode {
+                bevy_human::human_core::recipe::Skinning::CpuFull => "cpu_full",
+                bevy_human::human_core::recipe::Skinning::Gpu4 => "gpu4",
+            }),
+            "joints": skinning.joints,
+            "canonical_joints": skinning.canonical_joints,
+            "bind_pose_max_error": skinning.bind_pose_max_error,
+            "gpu4_max_discarded_weight": skinning.gpu4_max_discarded_weight,
+            "gpu4_total_discarded_weight": skinning.gpu4_total_discarded_weight,
+            "attachment_skin_vertices": skinning.attachment_skin_vertices,
+        })),
         "os": std::env::consts::OS, "build_profile": if cfg!(debug_assertions) { "debug" } else { "release" },
         "adapter": details.adapter.as_ref().map(|adapter| &adapter.name),
         "backend": details.adapter.as_ref().map(|adapter| format!("{:?}", adapter.backend)),

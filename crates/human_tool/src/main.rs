@@ -201,7 +201,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         gpu_joint_limit: Some(usize::MAX),
                     }
                 } else {
-                    Capabilities::dressed_generation()
+                    Capabilities::rigged_generation()
                 };
                 checked.validate_catalog(&catalog, &capabilities)?;
                 println!(
@@ -211,7 +211,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 );
             } else {
                 if !contract_only {
-                    checked.check_capabilities(&Capabilities::dressed_generation())?;
+                    checked.check_capabilities(&Capabilities::rigged_generation())?;
                 }
                 println!(
                     "Valid native recipe contract: {} (package references were not resolved)",
@@ -225,7 +225,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             package_root,
         } => {
             let checked = read_recipe(&recipe)?;
-            checked.check_capabilities(&Capabilities::dressed_generation())?;
+            checked.check_capabilities(&Capabilities::rigged_generation())?;
             let packages = packages_for_recipe(&package_root, &checked, &limits)?;
             let catalog = merge_catalogs(&packages)?;
             let model_id = checked.recipe().model.clone();
@@ -238,14 +238,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let assets = body_assets(&imported, &targets)?;
             let outfit =
                 human_assets::generate::outfit_assets(&packages, &checked, &imported.base)?;
+            let rig = human_assets::generate::rig_assets(&packages, &checked, &imported.base)?;
             let mut resolved = ResolvedHuman::with_body(
                 checked,
                 Arc::new(catalog),
                 Arc::new(imported.base.clone()),
                 assets,
-                &Capabilities::dressed_generation(),
+                &Capabilities::rigged_generation(),
             )?;
             resolved.outfit = Some(Arc::new(outfit));
+            resolved.rig = rig.map(Arc::new);
             let generated = generate(&resolved)?;
             let visible_min_y = visible_body_minimum_y(
                 &generated.logical_positions,
@@ -270,11 +272,49 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             );
             for part in &generated.attachments {
                 println!(
-                    "part: {} vertices={} triangles={} material={}",
+                    "part: {} vertices={} triangles={} material={} skin_vertices={}",
                     part.asset,
                     part.geometry.positions.len(),
                     part.geometry.indices.len() / 3,
-                    part.material
+                    part.material,
+                    part.skin_weights.len()
+                );
+            }
+            for diagnostic in &generated.diagnostics {
+                println!("diagnostic: {diagnostic}");
+            }
+            if let Some(rig) = &generated.rig {
+                let bind_error =
+                    human_core::rig::bind_pose_max_error_for(rig, &generated.logical_positions)?;
+                let gpu4 = human_core::rig::gpu4_weights(&rig.weights)?;
+                let skinning = resolved
+                    .recipe
+                    .recipe()
+                    .rig
+                    .as_ref()
+                    .map(|rig| match rig.skinning {
+                        human_core::recipe::Skinning::CpuFull => "cpu_full",
+                        human_core::recipe::Skinning::Gpu4 => "gpu4",
+                    })
+                    .unwrap_or_default();
+                println!("rig: {}", rig.id);
+                println!("rig_skinning: {skinning}");
+                println!("rig_joints: {}", rig.bones.len());
+                println!("rig_canonical_joints: {}", rig.canonical_joints);
+                println!("rig_source_bones: {}", rig.source_to_target.len());
+                println!("rig_bind_pose_max_error: {bind_error:.9}");
+                println!("rig_gpu4_max_discarded_weight: {:.9}", gpu4.max_discarded());
+                println!(
+                    "rig_gpu4_total_discarded_weight: {:.9}",
+                    gpu4.total_discarded()
+                );
+                println!(
+                    "rig_attachment_skin_vertices: {}",
+                    generated
+                        .attachments
+                        .iter()
+                        .map(|part| part.skin_weights.len())
+                        .sum::<usize>()
                 );
             }
             println!(

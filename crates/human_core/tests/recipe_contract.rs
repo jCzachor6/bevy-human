@@ -69,6 +69,9 @@ fn all_author_examples_validate_against_the_generated_schema() {
         include_str!("../../../assets/humans/dressed-long-arms.human.json"),
         include_str!("../../../assets/humans/dressed-proxy.human.json"),
         include_str!("../../../assets/humans/dressed-layers.human.json"),
+        include_str!("../../../assets/humans/rigged.human.json"),
+        include_str!("../../../assets/humans/rigged-gpu4.human.json"),
+        include_str!("../../../assets/humans/dressed-rigged.human.json"),
     ] {
         let value: Value = serde_json::from_str(text).unwrap();
         validator.validate(&value).unwrap();

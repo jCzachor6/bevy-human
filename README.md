@@ -3,10 +3,11 @@
 An original Rust human generator and Bevy plugin, inspired by MakeHuman II.
 Human JSON is the authoring interface. The preview uses the same plugin.
 
-Stages S1 through S5 provide the complete target recipe contract, native data types,
+Stages S1 through S6 provide the complete target recipe contract, native data types,
 validation, canonical hashing, typed Bevy recipe loading, validated native asset packages,
-headless body generation from body macros and catalog detail modifiers, and plugin
-installation of that generated body with fitted attachments, materials, layer masks, and a body proxy.
+headless body generation from body macros and catalog detail modifiers, plugin installation
+of that generated body with fitted attachments, materials, layer masks, and a body proxy,
+and a fitted canonical 65-joint UAL1 rig with complete body and attachment skin weights.
 The preview reloads one JSON recipe onto one human and supplies surface inspection modes.
 Offline import supports the selected MakeHuman II hm08 data and both supplied UAL1 GLBs.
 
@@ -14,9 +15,9 @@ Offline import supports the selected MakeHuman II hm08 data and both supplied UA
 
 | Crate | Current function |
 | --- | --- |
-| `human_core` | Recipe schema, validation, body generation, affine fitting, layer masks, and proxy geometry. No Bevy or I/O runtime. |
-| `human_assets` | Explicit binary codecs, checked package loading, catalog composition, and feature-gated offline source adapters. |
-| `bevy_human` | `HumanPlugin` installs a complete generated human with instance-owned meshes and materials. Failed reloads retain the last valid generation. |
+| `human_core` | Recipe schema, validation, body generation, affine fitting, layer masks, proxy geometry, fitted UAL1 rig, inverse binds, weight transfer, and CPU/GPU skinning math. No Bevy or I/O runtime. |
+| `human_assets` | Explicit binary codecs, checked package loading, catalog composition, landmark and UAL rig resolution, and feature-gated offline source adapters. |
+| `bevy_human` | `HumanPlugin` installs a complete generated human with instance-owned meshes and materials, joint entities, `SkinnedMesh` GPU4 surfaces, or CPU-full updating surfaces. Failed reloads retain the last valid generation. |
 | `human_tool` | Asset/UAL import, package validation, catalog output, recipe validation, headless body generation, schemas, and canonical JSON. |
 | `human_preview` | One generated human, orbit camera, JSON reload, screenshots with reports, and surface/mask/reference inspection. |
 
@@ -42,8 +43,8 @@ cargo run --locked -p human_tool -- validate assets/humans/ual-walk.human.json -
 
 These commands check the recipe contract. Add `--package-root assets/packs` to resolve exact local package references.
 Without `--contract-only`, features this build does not run return `HUMAN_UNSUPPORTED_FEATURE`.
-Body macros, catalog details, materials, attachments, and proxies are supported.
-Rigs, poses, and animation remain S6/S7 work.
+Body macros, catalog details, materials, attachments, proxies, and the fitted UAL1 rig are supported.
+Pose units, expressions, and animation remain S7 work.
 
 Generate a rest body without a window:
 
@@ -53,6 +54,17 @@ cargo run --locked -p human_tool -- generate assets/humans/default.human.json --
 
 The command copies logical positions onto render vertices, recomputes normals, and applies the recipe origin.
 It does not open a window.
+
+Generate and fit the canonical UAL1 rig with full CPU weights or explicit four-weight GPU skinning:
+
+```sh
+cargo run --locked -p human_tool -- generate assets/humans/rigged.human.json --package-root assets/packs
+cargo run --locked -p human_tool -- generate assets/humans/rigged-gpu4.human.json --package-root assets/packs
+cargo run --locked -p human_tool -- generate assets/humans/dressed-rigged.human.json --package-root assets/packs
+```
+
+The report includes canonical joint count, fitted joints, source-bone resolution, rest-pose bind error,
+and GPU4 discarded weight. See [rig and skinning](docs/rig-and-skinning.md).
 
 Install that same body through `HumanPlugin` without a window:
 
@@ -112,8 +124,8 @@ cargo fmt --all --check
 cargo test --locked -p human_core -p human_assets --features human_assets/source-import
 cargo test --locked -p bevy_human
 HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_assets --no-default-features --test imported_packages -- --ignored
-HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_assets --no-default-features --test fitting -- --ignored
-HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p bevy_human --test instance --test dressed -- --ignored
+HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_assets --no-default-features --test fitting --test rig -- --ignored
+HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p bevy_human --test instance --test dressed --test rig -- --ignored
 cargo check --locked --workspace --all-targets --all-features
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 ```
@@ -142,7 +154,9 @@ The S2 importer converts approved data offline. Generated local packages stay ou
 
 Generated humans must support both supplied UAL1 GLB variants from Universal Animation Library Pro.
 The complete target contract contains the UAL rig, `cpu_full` and `gpu4` modes,
-separate clip IDs, and root-motion policies. The fitted rig and playback start in S6 and S7.
-S2 validates import of all 240 clip variants. Fitted human animation compatibility remains an S6/S7 gate.
+separate clip IDs, and root-motion policies. S6 fits the canonical 65-joint hierarchy,
+supplementary face/deformation bones, rest transforms, inverse binds, and normalized weights.
+S7 adds pose evaluation and playback. S2 validates import of all 240 clip variants.
+Fitted human animation compatibility remains an S7 gate.
 
 The detailed architecture plan remains local in the ignored `plan/` directory.

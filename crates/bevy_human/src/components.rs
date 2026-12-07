@@ -1,6 +1,10 @@
 use crate::HumanRecipeAsset;
 use bevy::prelude::*;
-use human_core::{HumanError, HumanRecipe};
+use human_core::{
+    HumanError, HumanRecipe, Mat4,
+    rig::{FittedRig, Influence},
+};
+use std::sync::Arc;
 
 #[derive(Component, Clone, Debug)]
 #[require(Transform)]
@@ -73,6 +77,66 @@ pub enum HumanPart {
 pub struct HumanInspection {
     pub generated: std::sync::Arc<human_core::build::GeneratedHuman>,
     pub outfit: std::sync::Arc<human_core::attachment::OutfitAssets>,
+}
+
+/// The canonical first 65 joint entities, followed by supplementary face/deformation joints.
+#[derive(Component, Clone, Debug)]
+pub struct HumanSkeleton {
+    pub root: Entity,
+    pub generation: u64,
+    pub names: Vec<String>,
+    pub joints: Vec<Entity>,
+    pub inverse_binds: Arc<Vec<Mat4>>,
+    pub canonical_joints: usize,
+    pub signature: human_core::ContentDigest,
+}
+
+/// Marks one fitted joint entity. Hosts can animate these transforms directly.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct HumanJoint {
+    pub root: Entity,
+    pub generation: u64,
+    pub index: u32,
+}
+
+/// CPU-full skinning data. The mesh stays instance-owned and receives posed vertices.
+#[derive(Component, Clone, Debug)]
+pub struct HumanCpuSkin {
+    pub skeleton: Entity,
+    pub joints: Vec<Entity>,
+    pub inverse_binds: Arc<Vec<Mat4>>,
+    pub weights: Arc<Vec<Vec<Influence>>>,
+    pub rest_geometry: Arc<human_core::geometry::RenderGeometry>,
+}
+
+impl HumanCpuSkin {
+    pub fn from_rig(
+        skeleton: Entity,
+        rig: &FittedRig,
+        joint_entities: &[Entity],
+        weights: Vec<Vec<Influence>>,
+        rest_geometry: &human_core::geometry::RenderGeometry,
+    ) -> Self {
+        Self {
+            skeleton,
+            joints: joint_entities.to_vec(),
+            inverse_binds: Arc::new(rig.inverse_binds.clone()),
+            weights: Arc::new(weights),
+            rest_geometry: Arc::new(rest_geometry.clone()),
+        }
+    }
+}
+
+/// Diagnostics for one generated skinning representation.
+#[derive(Component, Clone, Debug, Default)]
+pub struct HumanSkinning {
+    pub mode: Option<human_core::recipe::Skinning>,
+    pub joints: usize,
+    pub canonical_joints: usize,
+    pub gpu4_max_discarded_weight: f32,
+    pub gpu4_total_discarded_weight: f32,
+    pub bind_pose_max_error: f32,
+    pub attachment_skin_vertices: usize,
 }
 
 /// Errors for the latest request. `in_flight` counts builds that have not been committed or discarded.

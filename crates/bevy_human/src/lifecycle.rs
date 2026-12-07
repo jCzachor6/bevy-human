@@ -12,7 +12,7 @@ use bevy::{
 use futures_lite::future;
 #[cfg(feature = "render")]
 use human_core::deform::logical_position_digest;
-use human_core::{ErrorCode, HumanError, HumanRecipe};
+use human_core::{ErrorCode, HumanError, HumanRecipe, recipe::Skinning, rig::gpu4_weights};
 
 const MAX_ACTIVE_BUILDS: usize = 2;
 
@@ -347,6 +347,7 @@ fn install_body(
             "prepared surface count differs",
         ));
     }
+    let skinning = body.skinning;
     let generated = std::sync::Arc::new(body.generated);
     let previous: Vec<Entity> = {
         let mut query = world.query::<(Entity, &crate::HumanOwned)>();
@@ -355,7 +356,88 @@ fn install_body(
             .filter_map(|(child, owned)| (owned.root == entity).then_some(child))
             .collect()
     };
-    let mut warnings = Vec::new();
+    let (joint_entities, inverse_bindposes) = if let Some(rig) = generated.rig.as_ref() {
+        let inverse_bindposes = world
+            .resource_mut::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()
+            .add(bevy::mesh::skinning::SkinnedMeshInverseBindposes::from(
+                rig.inverse_binds.clone(),
+            ));
+        let mut joints = Vec::with_capacity(rig.bones.len());
+        for (index, bone) in rig.bones.iter().enumerate() {
+            let parent = bone
+                .parent
+                .map(|parent| joints[parent as usize])
+                .unwrap_or(entity);
+            let joint = world
+                .spawn((
+                    ChildOf(parent),
+                    crate::HumanOwned {
+                        root: entity,
+                        generation,
+                    },
+                    crate::HumanJoint {
+                        root: entity,
+                        generation,
+                        index: index as u32,
+                    },
+                    Transform::from_matrix(bone.rest_local.matrix()),
+                ))
+                .id();
+            joints.push(joint);
+        }
+        world.entity_mut(entity).insert(crate::HumanSkeleton {
+            root: entity,
+            generation,
+            names: rig.bones.iter().map(|bone| bone.name.clone()).collect(),
+            joints: joints.clone(),
+            inverse_binds: std::sync::Arc::new(rig.inverse_binds.clone()),
+            canonical_joints: rig.canonical_joints,
+            signature: rig.signature,
+        });
+        (joints, Some(inverse_bindposes))
+    } else {
+        (Vec::new(), None)
+    };
+    let skin_stats = if let Some(rig) = generated.rig.as_ref() {
+        let body_weights = rig.render_weights(&generated.body)?;
+        let gpu = gpu4_weights(&body_weights)?;
+        let mut max_discarded = gpu.max_discarded();
+        let mut total_discarded = gpu.total_discarded();
+        for part in &generated.attachments {
+            let gpu = gpu4_weights(&part.skin_weights)?;
+            max_discarded = max_discarded.max(gpu.max_discarded());
+            total_discarded += gpu.total_discarded();
+        }
+        crate::HumanSkinning {
+            mode: skinning,
+            joints: rig.bones.len(),
+            canonical_joints: rig.canonical_joints,
+            gpu4_max_discarded_weight: max_discarded,
+            gpu4_total_discarded_weight: total_discarded,
+            bind_pose_max_error: human_core::rig::bind_pose_max_error_for(
+                rig,
+                &generated.logical_positions,
+            )?,
+            attachment_skin_vertices: generated
+                .attachments
+                .iter()
+                .map(|part| part.skin_weights.len())
+                .sum(),
+        }
+    } else {
+        crate::HumanSkinning::default()
+    };
+    let mut warnings: Vec<String> = generated
+        .diagnostics
+        .iter()
+        .map(|diagnostic| diagnostic.to_string())
+        .collect();
+    if skinning == Some(Skinning::Gpu4) && skin_stats.gpu4_max_discarded_weight > 0.0 {
+        warnings.push(format!(
+            "gpu4 discarded weight: max {:.6}, total {:.6} across the body and attachments",
+            skin_stats.gpu4_max_discarded_weight, skin_stats.gpu4_total_discarded_weight
+        ));
+    }
     // All fallible decoding and tangent work finished in the worker. Install one complete generation.
     for (index, surface) in body.surfaces.into_iter().enumerate() {
         warnings.extend(
@@ -406,17 +488,57 @@ fn install_body(
         } else {
             crate::HumanPart::Attachment(generated.attachments[index - 1].asset.clone())
         };
-        world.spawn((
-            ChildOf(entity),
-            crate::HumanOwned {
-                root: entity,
-                generation,
-            },
-            part,
-            Mesh3d(mesh),
-            MeshMaterial3d(material),
-            Visibility::Visible,
-        ));
+        let mesh_entity = world
+            .spawn((
+                ChildOf(entity),
+                crate::HumanOwned {
+                    root: entity,
+                    generation,
+                },
+                part,
+                Transform::default(),
+                Mesh3d(mesh),
+                MeshMaterial3d(material),
+                Visibility::Visible,
+            ))
+            .id();
+        if let Some(rig) = generated.rig.as_ref() {
+            match skinning {
+                Some(Skinning::Gpu4) => {
+                    world.entity_mut(mesh_entity).insert((
+                        bevy::mesh::skinning::SkinnedMesh {
+                            inverse_bindposes: inverse_bindposes
+                                .clone()
+                                .expect("gpu4 has an inverse bind asset"),
+                            joints: joint_entities.clone(),
+                        },
+                        bevy::camera::visibility::DynamicSkinnedMeshBounds,
+                    ));
+                }
+                Some(Skinning::CpuFull) => {
+                    let weights = if index == 0 {
+                        rig.render_weights(&generated.body)?
+                    } else {
+                        generated.attachments[index - 1].skin_weights.clone()
+                    };
+                    let rest = if index == 0 {
+                        &generated.body
+                    } else {
+                        &generated.attachments[index - 1].geometry
+                    };
+                    world
+                        .entity_mut(mesh_entity)
+                        .insert(crate::HumanCpuSkin::from_rig(
+                            entity,
+                            rig,
+                            &joint_entities,
+                            weights,
+                            rest,
+                        ));
+                }
+                None => {}
+            }
+        }
     }
     for child in previous {
         world.despawn(child);
@@ -458,6 +580,7 @@ fn install_body(
             generation,
             in_flight: 0,
         },
+        skin_stats,
         crate::HumanInspection {
             generated,
             outfit: body.outfit,

@@ -1,0 +1,263 @@
+//! Explicit real-package checks for the S6 fitted UAL1 rig and skinning modes.
+use human_assets::{
+    PackageLimits, body_assets, generate::outfit_assets, generate::rig_assets,
+    package::merge_catalogs, package::packages_for_recipe,
+};
+use human_core::{
+    Capabilities, HumanRecipe, Mat4, Quat, Vec3,
+    build::{GeneratedHuman, ResolvedHuman, generate},
+    rig::{
+        UAL1_JOINT_COUNT, UAL1_JOINT_NAMES, UAL1_JOINT_PARENTS, bind_pose_max_error_for,
+        gpu4_weights, skin_position,
+    },
+};
+use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
+
+fn package_root() -> PathBuf {
+    PathBuf::from(std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"))
+}
+
+fn build(text: &str) -> GeneratedHuman {
+    let root = package_root();
+    let limits = PackageLimits::default();
+    let checked = HumanRecipe::from_json(text).unwrap();
+    let packages = packages_for_recipe(&root, &checked, &limits).unwrap();
+    let catalog = merge_catalogs(&packages).unwrap();
+    let model_id = checked.recipe().model.clone();
+    let owner = packages
+        .iter()
+        .find(|package| package.catalog.models.contains_key(&model_id))
+        .unwrap();
+    let imported = owner.load_model(&model_id).unwrap();
+    let targets = owner.load_targets(&model_id).unwrap();
+    let assets = body_assets(&imported, &targets).unwrap();
+    let outfit = outfit_assets(&packages, &checked, &imported.base).unwrap();
+    let rig = rig_assets(&packages, &checked, &imported.base).unwrap();
+    let mut resolved = ResolvedHuman::with_body(
+        checked,
+        Arc::new(catalog),
+        Arc::new(imported.base.clone()),
+        assets,
+        &Capabilities::rigged_generation(),
+    )
+    .unwrap();
+    resolved.outfit = Some(Arc::new(outfit));
+    resolved.rig = rig.map(Arc::new);
+    generate(&resolved).unwrap()
+}
+
+fn default_recipe() -> &'static str {
+    include_str!("../../../assets/humans/rigged.human.json")
+}
+
+fn weight_sum(influences: &[human_core::rig::Influence]) -> f32 {
+    influences.iter().map(|influence| influence.weight).sum()
+}
+
+fn descendant_set(rig: &human_core::rig::FittedRig, joint: usize) -> BTreeSet<usize> {
+    let mut result = BTreeSet::from([joint]);
+    for index in 0..rig.bones.len() {
+        let mut parent = rig.bones[index].parent;
+        while let Some(value) = parent {
+            if value as usize == joint {
+                result.insert(index);
+                break;
+            }
+            parent = rig.bones[value as usize].parent;
+        }
+    }
+    result
+}
+
+fn pose_with_joint_rotation(
+    rig: &human_core::rig::FittedRig,
+    joint: usize,
+    rotation: Quat,
+) -> Vec<Mat4> {
+    let descendants = descendant_set(rig, joint);
+    let mut pose = rig.rest_globals.clone();
+    let rest = rig.rest_globals[joint];
+    let (scale, rest_rotation, translation) = rest.to_scale_rotation_translation();
+    let _ = scale;
+    pose[joint] = Mat4::from_rotation_translation(rotation * rest_rotation, translation);
+    for index in joint + 1..rig.bones.len() {
+        if descendants.contains(&index)
+            && let Some(parent) = rig.bones[index].parent
+        {
+            pose[index] = pose[parent as usize] * rig.bones[index].rest_local.matrix();
+        }
+    }
+    pose
+}
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported mh2.core and ual.core packages"]
+fn fitted_ual_rig_has_canonical_slots_normalized_weights_and_rest_identity() {
+    let generated = build(default_recipe());
+    let rig = generated.rig.as_ref().expect("selected rig was fitted");
+    assert_eq!(rig.canonical_joints, UAL1_JOINT_COUNT);
+    assert_eq!(rig.bones.len(), 126);
+    assert!(
+        rig.bones[UAL1_JOINT_COUNT..]
+            .iter()
+            .any(|bone| bone.name == "jaw")
+    );
+    assert!(
+        rig.bones[UAL1_JOINT_COUNT..]
+            .iter()
+            .any(|bone| bone.name == "eye.L")
+    );
+    assert!(
+        rig.bones[UAL1_JOINT_COUNT..]
+            .iter()
+            .any(|bone| bone.name == "tongue01")
+    );
+    for index in 0..UAL1_JOINT_COUNT {
+        assert_eq!(rig.bones[index].name, UAL1_JOINT_NAMES[index]);
+        assert_eq!(rig.bones[index].parent, UAL1_JOINT_PARENTS[index]);
+    }
+    assert_eq!(rig.weights.len(), generated.logical_positions.len());
+    for influences in &rig.weights {
+        assert!(influences.iter().all(|influence| {
+            influence.weight.is_finite()
+                && influence.weight >= 0.0
+                && (influence.bone as usize) < rig.bones.len()
+        }));
+        assert!((weight_sum(influences) - 1.0).abs() < 1e-6);
+    }
+    rig.validate(generated.logical_positions.len()).unwrap();
+    let bind = bind_pose_max_error_for(rig, &generated.logical_positions).unwrap();
+    assert!(bind < 1e-5, "bind error {bind}");
+    let gpu = gpu4_weights(&rig.weights).unwrap();
+    assert_eq!(gpu.joints.len(), rig.weights.len());
+    for (joints, weights) in gpu.joints.iter().zip(&gpu.weights) {
+        assert!((weights.iter().sum::<f32>() - 1.0).abs() < 1e-6);
+        assert!(
+            joints
+                .iter()
+                .all(|joint| (*joint as usize) < rig.bones.len())
+        );
+    }
+    assert!(gpu.max_discarded() < 0.5);
+}
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core, ual.core, and human.wardrobe"]
+fn dressed_attachments_transfer_normalized_weights_and_keep_bind_pose() {
+    let generated = build(include_str!(
+        "../../../assets/humans/dressed-rigged.human.json"
+    ));
+    let rig = generated.rig.as_ref().expect("selected rig was fitted");
+    assert_eq!(generated.attachments.len(), 7);
+    let matrices = rig.joint_matrices(&rig.rest_globals).unwrap();
+    for part in &generated.attachments {
+        assert_eq!(part.skin_weights.len(), part.geometry.positions.len());
+        for (position, influences) in part.geometry.positions.iter().zip(&part.skin_weights) {
+            assert!((weight_sum(influences) - 1.0).abs() < 1e-6);
+            let skinned = skin_position(*position, influences, &matrices).unwrap();
+            assert!(
+                (skinned - *position).length() < 1e-5,
+                "{} bind mismatch",
+                part.asset
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported mh2.core and ual.core packages"]
+fn shoulders_elbows_wrists_hips_knees_fingers_and_toes_deform() {
+    let generated = build(default_recipe());
+    let rig = generated.rig.as_ref().expect("selected rig was fitted");
+    let head_vertex = rig
+        .weights
+        .iter()
+        .position(|influences| {
+            influences.iter().any(|influence| {
+                influence.weight > 0.5 && rig.bones[influence.bone as usize].name == "Head"
+            })
+        })
+        .expect("head-weighted vertex");
+    for name in [
+        "upperarm_l",
+        "lowerarm_l",
+        "hand_l",
+        "thigh_l",
+        "calf_l",
+        "foot_l",
+        "index_01_l",
+        "ball_l",
+    ] {
+        let joint = rig.bones.iter().position(|bone| bone.name == name).unwrap();
+        let rest_position = rig.rest_globals[joint].transform_point3(Vec3::ZERO);
+        let child = rig
+            .bones
+            .iter()
+            .position(|bone| bone.parent == Some(joint as u32))
+            .map(|child| rig.rest_globals[child].transform_point3(Vec3::ZERO));
+        let direction = child
+            .map(|child| (child - rest_position).normalize_or_zero())
+            .filter(|direction| *direction != Vec3::ZERO)
+            .unwrap_or(Vec3::Y);
+        let axis = if direction.dot(Vec3::Z).abs() < 0.9 {
+            direction.cross(Vec3::Z).normalize()
+        } else {
+            direction.cross(Vec3::Y).normalize()
+        };
+        let pose =
+            pose_with_joint_rotation(rig, joint, Quat::from_axis_angle(axis, 20_f32.to_radians()));
+        let matrices = rig.joint_matrices(&pose).unwrap();
+        let mut maximum = 0.0f32;
+        for (vertex, influences) in rig.weights.iter().enumerate() {
+            if influences
+                .iter()
+                .any(|influence| influence.weight > 0.25 && influence.bone as usize == joint)
+            {
+                let skinned =
+                    skin_position(generated.logical_positions[vertex], influences, &matrices)
+                        .unwrap();
+                maximum = maximum.max((skinned - generated.logical_positions[vertex]).length());
+            }
+        }
+        assert!(
+            maximum > 1e-5,
+            "{name} did not deform its weighted vertices"
+        );
+        let head = skin_position(
+            generated.logical_positions[head_vertex],
+            &rig.weights[head_vertex],
+            &matrices,
+        )
+        .unwrap();
+        assert!(
+            (head - generated.logical_positions[head_vertex]).length() < 1e-6,
+            "{name} moved the unrelated head region"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported mh2.core and ual.core packages"]
+fn fitted_rig_and_bind_stay_stable_across_declared_body_proportions() {
+    let base = HumanRecipe::from_json(default_recipe())
+        .unwrap()
+        .into_recipe();
+    for (gender, height, weight, proportions, label) in [
+        (0.0, 0.2, 0.35, 0.35, "short"),
+        (1.0, 0.8, 0.4, 0.6, "tall"),
+        (1.0, 0.5, 0.8, 0.5, "heavy"),
+    ] {
+        let mut recipe = base.clone();
+        recipe.body.gender = gender;
+        recipe.body.height = height;
+        recipe.body.weight = weight;
+        recipe.body.proportions = proportions;
+        let text = serde_json::to_string(&recipe).unwrap();
+        let generated = build(&text);
+        let rig = generated.rig.as_ref().unwrap();
+        let bind = bind_pose_max_error_for(rig, &generated.logical_positions).unwrap();
+        assert!(bind < 1e-5, "{label} bind error {bind}");
+        assert_eq!(rig.canonical_joints, UAL1_JOINT_COUNT);
+        assert!(rig.bones.len() < human_core::rig::MAX_GPU_JOINTS);
+    }
+}

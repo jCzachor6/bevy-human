@@ -8,7 +8,7 @@ use human_core::{
     build::{GeneratedHuman, ResolvedHuman, generate},
     deform::visible_body_minimum_y,
     geometry::BaseModel,
-    recipe::ValidatedRecipe,
+    recipe::{Skinning, ValidatedRecipe},
     validation::Capabilities,
 };
 use std::{
@@ -70,12 +70,12 @@ impl HumanPackageRegistry {
     }
 
     pub(crate) fn build(&self, recipe: ValidatedRecipe) -> HumanResult<BuiltBody> {
-        recipe.check_capabilities(&Capabilities::dressed_generation())?;
+        recipe.check_capabilities(&Capabilities::rigged_generation())?;
         let selected = self.selected(&recipe)?;
         let owned: Vec<ValidatedPackage> =
             selected.iter().map(|package| (**package).clone()).collect();
         let catalog = merge_catalogs(&owned).map_err(human_error)?;
-        recipe.validate_catalog(&catalog, &Capabilities::dressed_generation())?;
+        recipe.validate_catalog(&catalog, &Capabilities::rigged_generation())?;
         let model_id = recipe.recipe().model.clone();
         let owner = selected
             .iter()
@@ -91,14 +91,18 @@ impl HumanPackageRegistry {
         let cached = self.cached(owner, &model_id)?;
         let outfit = human_assets::generate::outfit_assets(&owned, &recipe, &cached.base)
             .map_err(human_error)?;
+        let rig = human_assets::generate::rig_assets(&owned, &recipe, &cached.base)
+            .map_err(human_error)?;
+        let skinning = recipe.recipe().rig.as_ref().map(|rig| rig.skinning);
         let mut resolved = ResolvedHuman::with_body(
             recipe,
             Arc::new(catalog),
             Arc::clone(&cached.base),
             (*cached.assets).clone(),
-            &Capabilities::dressed_generation(),
+            &Capabilities::rigged_generation(),
         )?;
         resolved.outfit = Some(Arc::new(outfit));
+        resolved.rig = rig.map(Arc::new);
         let generated = generate(&resolved)?;
         #[cfg(feature = "render")]
         let surfaces = crate::surfaces::prepare(
@@ -106,6 +110,7 @@ impl HumanPackageRegistry {
             &resolved.recipe,
             &catalog_material(&resolved),
             &generated,
+            skinning,
         )?;
         let visible_min_y = visible_body_minimum_y(
             &generated.logical_positions,
@@ -115,6 +120,7 @@ impl HumanPackageRegistry {
         Ok(BuiltBody {
             generated,
             visible_min_y,
+            skinning,
             #[cfg(feature = "render")]
             surfaces,
             outfit: resolved.outfit.expect("resolved fitting assets"),
@@ -172,6 +178,7 @@ impl HumanPackageRegistry {
 pub(crate) struct BuiltBody {
     pub generated: GeneratedHuman,
     pub visible_min_y: f32,
+    pub skinning: Option<Skinning>,
     pub outfit: Arc<human_core::attachment::OutfitAssets>,
     #[cfg(feature = "render")]
     pub surfaces: Vec<crate::surfaces::PreparedSurface>,

@@ -2,7 +2,7 @@
 use bevy::{
     asset::RenderAssetUsages,
     image::{CompressedImageFormats, ImageSampler, ImageType},
-    mesh::{Indices, PrimitiveTopology},
+    mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
 };
 use human_assets::{ValidatedPackage, data::NativeMaterial};
@@ -10,7 +10,8 @@ use human_core::{
     AssetId, ErrorCode, HumanError, HumanResult,
     build::GeneratedHuman,
     geometry::RenderGeometry,
-    recipe::{Surface, ValidatedRecipe},
+    recipe::{Skinning, Surface, ValidatedRecipe},
+    rig::{Influence, gpu4_weights},
 };
 
 pub(crate) struct PreparedSurface {
@@ -28,22 +29,37 @@ pub(crate) fn prepare(
     recipe: &ValidatedRecipe,
     body_material: &AssetId,
     generated: &GeneratedHuman,
+    skinning: Option<Skinning>,
 ) -> HumanResult<Vec<PreparedSurface>> {
     let mut budget = 512usize * 1024 * 1024;
     let mut result = Vec::with_capacity(generated.attachments.len() + 1);
+    let body_weights = if skinning == Some(Skinning::Gpu4) {
+        Some(
+            generated
+                .rig
+                .as_ref()
+                .ok_or_else(|| error("gpu4 requires a fitted rig"))?
+                .render_weights(&generated.body)?,
+        )
+    } else {
+        None
+    };
     result.push(surface(
         packages,
         body_material,
         Some(&recipe.recipe().surface),
         &generated.body,
+        body_weights.as_deref(),
         &mut budget,
     )?);
     for part in &generated.attachments {
+        let weights = (skinning == Some(Skinning::Gpu4)).then_some(part.skin_weights.as_slice());
         result.push(surface(
             packages,
             &part.material,
             None,
             &part.geometry,
+            weights,
             &mut budget,
         )?);
     }
@@ -55,6 +71,7 @@ fn surface(
     id: &AssetId,
     overrides: Option<&Surface>,
     geometry: &RenderGeometry,
+    skin_weights: Option<&[Vec<Influence>]>,
     budget: &mut usize,
 ) -> HumanResult<PreparedSurface> {
     let owner = packages
@@ -144,6 +161,22 @@ fn surface(
             .collect::<Vec<_>>(),
     );
     mesh.insert_indices(Indices::U32(geometry.indices.clone()));
+    if let Some(weights) = skin_weights {
+        if weights.len() != geometry.positions.len() {
+            return Err(error("skin weights do not match the prepared vertices").with_asset(id));
+        }
+        let gpu = gpu4_weights(weights)?;
+        mesh.insert_attribute(
+            Mesh::ATTRIBUTE_JOINT_INDEX,
+            VertexAttributeValues::Uint16x4(gpu.joints),
+        );
+        mesh.insert_attribute(
+            Mesh::ATTRIBUTE_JOINT_WEIGHT,
+            VertexAttributeValues::Float32x4(gpu.weights),
+        );
+        mesh.generate_skinned_mesh_bounds()
+            .map_err(|e| error(format!("cannot generate skinned bounds for {id}: {e}")))?;
+    }
     if material.normal_texture.is_some() && !geometry.indices.is_empty() {
         mesh.generate_tangents()
             .map_err(|e| error(format!("cannot generate UV tangents for {id}: {e}")))?;

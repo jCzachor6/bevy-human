@@ -416,6 +416,21 @@ impl ValidatedPackage {
             &self.limits,
         )
     }
+    pub fn load_landmarks(&self, id: &AssetId) -> AssetResult<LandmarksAndWeights> {
+        let model = self.load_model(id)?;
+        let location = &self.manifest.assets[id];
+        let path = location
+            .payloads
+            .iter()
+            .find(|p| self.kind(p) == Some(PayloadKind::Landmarks))
+            .ok_or_else(|| AssetError::data(id, "missing landmark payload"))?;
+        codec::rig::decode_landmarks(
+            &self.read_payload(path)?,
+            model.base.digest,
+            model.base.logical_positions.len(),
+            &self.limits,
+        )
+    }
     pub fn load_ual_rig(&self, variant: &str) -> AssetResult<UalRig> {
         if !matches!(variant, "in_place" | "root_motion") {
             return Err(AssetError::data(variant, "unknown UAL variant"));

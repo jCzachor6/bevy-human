@@ -50,7 +50,7 @@ The model catalog declares native detail ranges and the supported public body co
 
 The imported source weights are raw data. S2 does not normalize or reduce them to four influences.
 It does not reproduce the source runtime skeleton.
-S6 will use the anatomical data to fit UAL1 and apply the native skin-weight rules.
+S6 uses the anatomical data to fit UAL1 and apply the native skin-weight rules.
 
 `ual.core` contains both source node hierarchies, rest TRS values, inverse binds,
 65 canonical skin slots, and all 240 separately identified clip payloads.
@@ -79,7 +79,8 @@ Normal validation rejects capabilities unavailable in the current build.
 `--contract-only` validates authoring data and catalog references. It does not qualify runtime features or GPU hardware.
 Pose units absent from the current imported rig catalog remain unresolved until S7.
 The complete `adult.human.json` example therefore supports structural contract validation now;
-its pose unit references are later-stage data.
+its pose unit references remain S7 data.
+Fitted rigs use `ual.core/rigs/ual1` in S6. See [rig and skinning](rig-and-skinning.md).
 
 Preview one generated human:
 
@@ -91,9 +92,10 @@ cargo run --locked -p human_preview -- --human assets/humans/default.human.json 
 The window shows the body installed by `HumanPlugin`, with an orbit camera, a neutral light, and a ground plane.
 Press `1` through `4` for front, side, rear, and top. `F` frames the body, `F5` reloads the recipe, and `Esc` exits.
 `--watch` reloads after the JSON file changes. The preview does not draw the imported rest mesh by itself.
-S5 supports materials, fitted attachments, layer masks, and a body proxy.
+S6 supports materials, fitted attachments, layer masks, a body proxy, the fitted UAL1 rig,
+and both skinning modes.
 See [fitting and materials](fitting-and-materials.md) for the selected external package and dressed examples.
-Rigs, poses, and animation remain S6/S7 work.
+Poses and animation remain S7 work.
 
 ## Limits and failure handling
 

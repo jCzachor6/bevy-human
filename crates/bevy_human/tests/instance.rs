@@ -240,7 +240,7 @@ fn missing_registry_and_unselected_package_install_nothing() {
     let adult =
         HumanRecipe::from_json(include_str!("../../../assets/humans/adult.human.json")).unwrap();
     let expected = adult
-        .check_capabilities(&Capabilities::dressed_generation())
+        .check_capabilities(&Capabilities::rigged_generation())
         .unwrap_err();
     let root = app
         .world_mut()
@@ -342,7 +342,7 @@ fn real_package_installs_reloads_and_isolates_humans() {
     ] {
         let validated = HumanRecipe::from_json(text).unwrap();
         let expected = validated
-            .check_capabilities(&Capabilities::dressed_generation())
+            .check_capabilities(&Capabilities::rigged_generation())
             .err();
         app.world_mut()
             .entity_mut(inline)

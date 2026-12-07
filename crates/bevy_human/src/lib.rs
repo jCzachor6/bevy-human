@@ -4,6 +4,8 @@ pub mod components;
 mod lifecycle;
 mod registry;
 #[cfg(feature = "render")]
+mod skin;
+#[cfg(feature = "render")]
 mod surfaces;
 
 pub use assets::HumanRecipeAsset;
@@ -52,15 +54,26 @@ impl Plugin for HumanPlugin {
             if app.world().get_resource::<Assets<Image>>().is_none() {
                 app.init_asset::<Image>();
             }
+            if app
+                .world()
+                .get_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()
+                .is_none()
+            {
+                app.init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>();
+            }
+            app.add_systems(
+                PostUpdate,
+                skin::update_cpu_skins.after(bevy::transform::TransformSystems::Propagate),
+            );
         }
     }
 }
 
 pub mod prelude {
     pub use crate::{
-        HumanActive, HumanBuildState, HumanDiagnostics, HumanFailed, HumanInspection, HumanOwned,
-        HumanPackageRegistry, HumanPart, HumanPlugin, HumanReady, HumanRecipeAsset, HumanRequest,
-        HumanSet,
+        HumanActive, HumanBuildState, HumanCpuSkin, HumanDiagnostics, HumanFailed, HumanInspection,
+        HumanJoint, HumanOwned, HumanPackageRegistry, HumanPart, HumanPlugin, HumanReady,
+        HumanRecipeAsset, HumanRequest, HumanSet, HumanSkeleton, HumanSkinning,
     };
     pub use human_core::{HumanError, HumanRecipe, recipe::ValidatedRecipe};
 }
