@@ -58,7 +58,18 @@ fn all_author_examples_validate_against_the_generated_schema() {
         "https://json-schema.org/draft/2020-12/schema"
     );
     let validator = jsonschema::validator_for(&schema).unwrap();
-    for text in [MINIMAL, FULL, UAL] {
+    for text in [
+        MINIMAL,
+        FULL,
+        UAL,
+        include_str!("../../../assets/humans/dressed.human.json"),
+        include_str!("../../../assets/humans/dressed-short.human.json"),
+        include_str!("../../../assets/humans/dressed-tall.human.json"),
+        include_str!("../../../assets/humans/dressed-heavy.human.json"),
+        include_str!("../../../assets/humans/dressed-long-arms.human.json"),
+        include_str!("../../../assets/humans/dressed-proxy.human.json"),
+        include_str!("../../../assets/humans/dressed-layers.human.json"),
+    ] {
         let value: Value = serde_json::from_str(text).unwrap();
         validator.validate(&value).unwrap();
         let checked = HumanRecipe::from_json(text).unwrap();

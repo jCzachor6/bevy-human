@@ -1,5 +1,5 @@
 use super::{
-    context::{InputPath, SourceContext},
+    context::{AttachmentSelection, InputPath, SourceContext},
     obj::parse_obj,
 };
 use crate::{
@@ -13,13 +13,13 @@ use std::collections::BTreeMap;
 
 pub(super) fn import_attachment(
     context: &mut SourceContext,
-    input: &InputPath,
+    selection: &AttachmentSelection,
     manifest: &super::context::ImportManifest,
     digest: ContentDigest,
     vertices: usize,
-    material: AssetId,
     report: &mut ImportReport,
-) -> AssetResult<(ImportedAttachment, InputPath)> {
+) -> AssetResult<(ImportedAttachment, Option<InputPath>)> {
+    let input = &selection.input;
     let package = manifest.package_id.as_str();
     let base_name = manifest.base.as_str();
     let bytes = context.read(input)?;
@@ -127,9 +127,16 @@ pub(super) fn import_attachment(
         ));
     }
     let uuid = get("uuid")?.to_string();
-    let id = AssetId::new(format!("{package}/eyes/{uuid}"))?;
+    let id = match &selection.asset_id {
+        Some(id) => id.clone(),
+        None => AssetId::new(format!("{package}/eyes/{uuid}"))?,
+    };
     let mesh_input = context.dependency(input, get("obj_file")?)?;
-    let material_input = context.dependency(input, get("material")?)?;
+    let material_input = if selection.proxy && !header.contains_key("material") {
+        None
+    } else {
+        Some(context.dependency(input, get("material")?)?)
+    };
     let mut mesh = parse_obj(
         &context.read(&mesh_input)?,
         id.clone(),
@@ -180,12 +187,18 @@ pub(super) fn import_attachment(
         scale,
         delete_vertices,
         z_depth,
-        material,
+        material: selection.material_id.clone(),
         affine_sum_tolerance: 2e-5,
     };
     crate::codec::attachment::validate_attachment(&result, vertices)?;
     report.diagnostics.push(format!("{} uses the explicit {} asset-selection compatibility decision for base digest {}; visual fitting is qualified in S5.",result.id,base_name,digest));
     Ok((result, material_input))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum MaterialProfile {
+    S2,
+    Standard,
 }
 
 pub(super) fn import_material(
@@ -194,6 +207,7 @@ pub(super) fn import_material(
     id: AssetId,
     writer: &mut PackageWriter,
     report: &mut ImportReport,
+    profile: MaterialProfile,
 ) -> AssetResult<NativeMaterial> {
     let bytes = context.read(input)?;
     let text = std::str::from_utf8(&bytes).map_err(|e| AssetError::data(&input.path, e))?;
@@ -205,21 +219,41 @@ pub(super) fn import_material(
         double_sided: false,
         alpha_blend: false,
         color_texture: None,
+        normal_texture: None,
+        occlusion_texture: None,
+        alpha_cutoff: None,
+        flip_normal_y: false,
         diagnostics: Vec::new(),
     };
+    let mut alpha_coverage = false;
+    let mut shininess = None;
+    let mut explicit_roughness = false;
     for line in text.lines() {
         let line = line.split('#').next().unwrap_or("").trim();
-        if line.is_empty() {
+        if line.is_empty() || line.starts_with("//") {
             continue;
         }
         let Some((key, value)) = line.split_once(char::is_whitespace) else {
             return Err(AssetError::data(&input.path, "invalid material line"));
         };
         let value = value.trim();
+        // Keep the existing S2 data identity reproducible. Rich PBR conversion
+        // belongs to the explicitly selected S5 extension, with its own revision.
+        if profile == MaterialProfile::S2
+            && matches!(
+                key,
+                "shininess" | "alphaToCoverage" | "normalmapTexture" | "aomapTexture"
+            )
+        {
+            material.diagnostics.push(format!("Legacy field {key} is not a native PBR factor; it is omitted by the documented conversion profile."));
+            continue;
+        }
         let scalar = |value: &str| {
             value
                 .parse::<f32>()
-                .map_err(|_| AssetError::data(&input.path, "invalid material scalar"))
+                .ok()
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| AssetError::data(&input.path, "invalid material scalar"))
         };
         let boolean = |value: &str| match value {
             "True" | "true" | "1" => Ok(true),
@@ -227,19 +261,52 @@ pub(super) fn import_material(
             _ => Err(AssetError::data(&input.path, "invalid boolean")),
         };
         match key {
-            "name"|"tag"=>{},
-            "diffuseColor"=>{let parts:Vec<_>=value.split_whitespace().map(scalar).collect::<AssetResult<_>>()?;if parts.len()!=3{return Err(AssetError::data(&input.path,"diffuseColor requires RGB"));}material.color_srgba[..3].copy_from_slice(&parts);},
-            "roughness"=>material.roughness=scalar(value)?,"metallic"=>material.metallic=scalar(value)?,
-            "opacity"=>material.color_srgba[3]=scalar(value)?,
-            "transparent"=>material.alpha_blend=boolean(value)?,"backfaceCull"=>material.double_sided = !boolean(value)?,
-            "diffuseTexture"=>{
-                let dependency=context.dependency(input,value)?;let bytes=context.read(&dependency)?;crate::package::validate_png(&bytes,&context.limits)?;
-                let path=format!("textures/{}.png",ContentDigest::of(&bytes));relative_path(&path)?;
-                if !writer.manifest.payloads.iter().any(|e|e.path==path){writer.write(&path,PayloadKind::Texture,&bytes)?;}
-                material.color_texture=Some(path);
+            "name" | "tag" => {},
+            "diffuseColor" => {
+                let parts: Vec<_> = value.split_whitespace().map(scalar).collect::<AssetResult<_>>()?;
+                if parts.len() != 3 { return Err(AssetError::data(&input.path, "diffuseColor requires RGB")); }
+                material.color_srgba[..3].copy_from_slice(&parts);
             },
-            _=>material.diagnostics.push(format!("Legacy field {key} is not a native PBR factor; it is omitted by the documented conversion profile.")),
+            "roughness" => { material.roughness = scalar(value)?; explicit_roughness = true; },
+            "shininess" => shininess = Some(scalar(value)?),
+            "metallic" => material.metallic = scalar(value)?,
+            "opacity" => material.color_srgba[3] = scalar(value)?,
+            "transparent" => material.alpha_blend = boolean(value)?,
+            "backfaceCull" => material.double_sided = !boolean(value)?,
+            "alphaToCoverage" => alpha_coverage = boolean(value)?,
+            "diffuseTexture" | "normalmapTexture" | "aomapTexture" => {
+                let dependency = context.dependency(input, value)?;
+                let bytes = context.read(&dependency)?;
+                crate::package::validate_png(&bytes, &context.limits)?;
+                let path = format!("textures/{}.png", ContentDigest::of(&bytes));
+                relative_path(&path)?;
+                if !writer.manifest.payloads.iter().any(|e| e.path == path) {
+                    writer.write(&path, PayloadKind::Texture, &bytes)?;
+                }
+                match key {
+                    "diffuseTexture" => material.color_texture = Some(path),
+                    "normalmapTexture" => {
+                        material.normal_texture = Some(path);
+                        // OBJ V is inverted by this adapter. Invert the normal Y interpretation too.
+                        material.flip_normal_y = true;
+                    },
+                    _ => material.occlusion_texture = Some(path),
+                }
+            },
+            _ => material.diagnostics.push(format!("Legacy field {key} is not a native PBR factor; it is omitted by the documented conversion profile.")),
         }
+    }
+    if !explicit_roughness && let Some(shininess) = shininess {
+        if !(0.0..=1.0).contains(&shininess) {
+            return Err(AssetError::data(&input.path, "shininess must be in [0,1]"));
+        }
+        material.roughness = (1.0 - shininess).sqrt().clamp(0.04, 1.0);
+        material.diagnostics.push("Approximate normalized legacy gloss: perceptual roughness = sqrt(1 - shininess), clamped to [0.04,1]; metallic = 0 unless explicit.".into());
+    }
+    if material.alpha_blend && alpha_coverage && material.color_srgba[3] == 1.0 {
+        material.alpha_cutoff = Some(0.5);
+        material.alpha_blend = false;
+        material.diagnostics.push("Approximate alpha-to-coverage hair/cards with alpha mask at 0.5; no multisample coverage promise.".into());
     }
     for diagnostic in &material.diagnostics {
         report

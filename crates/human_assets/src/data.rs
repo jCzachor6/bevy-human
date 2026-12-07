@@ -137,7 +137,28 @@ pub struct NativeMaterial {
     pub double_sided: bool,
     pub alpha_blend: bool,
     pub color_texture: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normal_texture: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub occlusion_texture: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alpha_cutoff: Option<f32>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub flip_normal_y: bool,
     pub diagnostics: Vec<String>,
+}
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
+/// A checked declaration for a foreign model. The actual dependency is checked on resolution.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelCompatibility {
+    pub id: AssetId,
+    pub digest: ContentDigest,
+    pub logical_vertices: usize,
+    pub decision: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct UalNode {

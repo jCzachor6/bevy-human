@@ -29,8 +29,13 @@ pub fn relative_path(path: &str) -> AssetResult<&Path> {
 
 /// Existing files can resolve symlinks only inside the explicit source/package root.
 pub fn inside(root: &Path, relative: &str) -> AssetResult<PathBuf> {
-    let root = root.canonicalize()?;
-    let path = root.join(relative_path(relative)?).canonicalize()?;
+    let root = root
+        .canonicalize()
+        .map_err(|error| AssetError::new("HUMAN_ASSET_IO", root.display(), error))?;
+    let path = root
+        .join(relative_path(relative)?)
+        .canonicalize()
+        .map_err(|error| AssetError::new("HUMAN_ASSET_IO", relative, error))?;
     if !path.starts_with(&root) || !path.is_file() {
         return Err(AssetError::new(
             "HUMAN_ASSET_PATH",
@@ -55,7 +60,10 @@ pub fn source_dependency(root: &Path, parent: &str, dependency: &str) -> AssetRe
     let path = canonical_root
         .join(Path::new(parent).parent().unwrap_or(Path::new("")))
         .join(dependency)
-        .canonicalize()?;
+        .canonicalize()
+        .map_err(|error| {
+            AssetError::new("HUMAN_ASSET_IO", format!("{parent} -> {dependency}"), error)
+        })?;
     let relative = path.strip_prefix(&canonical_root).map_err(|_| {
         AssetError::new(
             "HUMAN_ASSET_PATH",

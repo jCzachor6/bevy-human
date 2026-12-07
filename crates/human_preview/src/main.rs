@@ -1,5 +1,7 @@
 //! One generated human, an orbit camera, and reload. The mesh comes from `HumanPlugin`.
+mod inspection;
 use bevy::{
+    ecs::system::SystemParam,
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseButton},
     mesh::{Indices, Mesh, PrimitiveTopology},
     prelude::*,
@@ -10,10 +12,11 @@ use bevy::{
     window::WindowResolution,
 };
 use bevy_human::{
-    HumanActive, HumanBuildState, HumanFailed, HumanPackageRegistry, HumanPlugin, HumanRecipe,
-    HumanRequest,
+    HumanActive, HumanBuildState, HumanDiagnostics, HumanFailed, HumanPackageRegistry, HumanPlugin,
+    HumanRecipe, HumanRequest,
 };
-use clap::Parser;
+use clap::{Parser, ValueEnum};
+use inspection::{InspectionMode, InspectionSettings};
 use std::{
     path::{Path, PathBuf},
     process::ExitCode,
@@ -36,10 +39,30 @@ struct Cli {
     /// Exit after the first build becomes ready or failed.
     #[arg(long)]
     once: bool,
+    #[arg(long, value_enum, default_value_t = View::Front)]
+    view: View,
+    #[arg(long, value_enum, default_value_t = InspectionMode::Shaded)]
+    mode: InspectionMode,
+    /// Full fitting asset ID for the references or normals view. Tab cycles selected assets.
+    #[arg(long)]
+    part: Option<String>,
+    /// Hide the body and show only the selected attachment. Useful for teeth and tongue.
+    #[arg(long)]
+    isolate: bool,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum View {
+    Front,
+    Side,
+    Rear,
+    Face,
+    Mouth,
 }
 
 #[derive(Resource)]
 struct Preview {
+    view: View,
     path: PathBuf,
     watch: bool,
     screenshot: Option<PathBuf>,
@@ -51,6 +74,10 @@ struct Preview {
     ready_frames: u32,
     failed_frames: u32,
     captured: bool,
+    capture_pending: bool,
+    capture_attempts: u8,
+    capture_epoch: u64,
+    capture_started: Option<SystemTime>,
     coverage: f32,
     image_width: u32,
     image_height: u32,
@@ -63,6 +90,7 @@ struct Orbit {
     pitch: f32,
     distance: f32,
     focus: Vec3,
+    frame_initial: bool,
 }
 
 #[derive(Component)]
@@ -70,6 +98,9 @@ struct Ground;
 
 #[derive(Component)]
 struct StatusText;
+
+#[derive(Resource)]
+struct CaptureTarget(Handle<Image>);
 
 fn main() -> ExitCode {
     match run() {
@@ -83,6 +114,24 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
+    let show_window = cli.screenshot.is_none();
+    if let Some(part) = &cli.part
+        && part != "body"
+    {
+        part.parse::<bevy_human::human_core::AssetId>()?;
+    }
+    if let Some(path) = &cli.screenshot {
+        for output in [path.clone(), path.with_extension("json")] {
+            if output.exists()
+                && cli.human.exists()
+                && output.canonicalize()? == cli.human.canonicalize()?
+            {
+                return Err(
+                    "screenshot and sidecar outputs must not overwrite the source recipe".into(),
+                );
+            }
+        }
+    }
     let mut manifests = cli.package;
     if let Some(root) = &cli.package_root {
         manifests.extend(discover_manifests(root)?);
@@ -99,6 +148,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         std::fs::create_dir_all(parent)?;
     }
     let preview = Preview {
+        view: cli.view,
         path: cli.human,
         watch: cli.watch,
         screenshot: cli.screenshot,
@@ -110,14 +160,29 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         ready_frames: 0,
         failed_frames: 0,
         captured: false,
+        capture_pending: false,
+        capture_attempts: 0,
+        capture_epoch: 0,
+        capture_started: None,
         coverage: 0.0,
         image_width: 0,
         image_height: 0,
         started: SystemTime::now(),
     };
     let result = App::new()
+        .insert_resource(if show_window {
+            bevy::winit::WinitSettings::game()
+        } else {
+            bevy::winit::WinitSettings::continuous()
+        })
         .insert_resource(ClearColor(Color::srgb(0.055, 0.07, 0.1)))
         .insert_resource(preview)
+        .insert_resource(InspectionSettings {
+            mode: cli.mode,
+            selected: cli.part,
+            isolate: cli.isolate,
+            ..default()
+        })
         .insert_resource(registry)
         .add_plugins(
             DefaultPlugins
@@ -128,6 +193,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .set(WindowPlugin {
                     primary_window: Some(Window {
                         title: "Bevy Human".into(),
+                        visible: show_window,
                         resolution: WindowResolution::new(1280, 900)
                             .with_scale_factor_override(1.0),
                         ..default()
@@ -138,6 +204,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .add_plugins(HumanPlugin)
         .add_systems(Startup, setup)
         .add_systems(Update, (reload, orbit, status, report, capture).chain())
+        .add_systems(Update, (inspection::controls, inspection::draw).chain())
         .run();
     if let AppExit::Error(code) = result {
         return Err(format!("preview failed with exit code {code}").into());
@@ -174,6 +241,7 @@ fn setup(
     mut preview: ResMut<Preview>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
 ) {
     commands.spawn((
         Ground,
@@ -196,14 +264,55 @@ fn setup(
         },
         Transform::from_xyz(2.2, 4.5, 3.0).looking_at(Vec3::new(0.0, 0.9, 0.0), Vec3::Y),
     ));
-    let orbit = Orbit {
-        yaw: 0.15,
-        pitch: -0.12,
-        distance: 2.55,
-        focus: Vec3::new(0.0, 0.86, 0.0),
+    let orbit = match preview.view {
+        View::Front => Orbit {
+            frame_initial: true,
+            yaw: 0.0,
+            pitch: -0.08,
+            distance: 2.55,
+            focus: Vec3::new(0.0, 0.86, 0.0),
+        },
+        View::Side => Orbit {
+            frame_initial: true,
+            yaw: std::f32::consts::FRAC_PI_2,
+            pitch: -0.08,
+            distance: 2.55,
+            focus: Vec3::new(0.0, 0.86, 0.0),
+        },
+        View::Rear => Orbit {
+            frame_initial: true,
+            yaw: std::f32::consts::PI,
+            pitch: -0.08,
+            distance: 2.55,
+            focus: Vec3::new(0.0, 0.86, 0.0),
+        },
+        View::Face => Orbit {
+            frame_initial: false,
+            yaw: 0.0,
+            pitch: 0.0,
+            distance: 0.53,
+            focus: Vec3::new(0.0, 1.50, 0.03),
+        },
+        View::Mouth => Orbit {
+            frame_initial: false,
+            yaw: 0.0,
+            pitch: 0.0,
+            distance: 0.25,
+            focus: Vec3::new(0.0, 1.45, 0.04),
+        },
+    };
+    let render_target = if preview.screenshot.is_some() {
+        let mut image = Image::new_target_texture(1280, 900, TextureFormat::Rgba8UnormSrgb, None);
+        image.texture_descriptor.usage |= bevy::render::render_resource::TextureUsages::COPY_SRC;
+        let handle = images.add(image);
+        commands.insert_resource(CaptureTarget(handle.clone()));
+        bevy::camera::RenderTarget::Image(handle.into())
+    } else {
+        bevy::camera::RenderTarget::default()
     };
     commands.spawn((
         Camera3d::default(),
+        render_target,
         bevy::core_pipeline::tonemapping::Tonemapping::Reinhard,
         AmbientLight {
             brightness: 80.0,
@@ -216,13 +325,14 @@ fn setup(
         StatusText,
         Text::new("loading"),
         TextFont {
-            font_size: bevy::text::FontSize::Px(18.0),
+            font_size: bevy::text::FontSize::Px(14.0),
             ..default()
         },
         Node {
             position_type: PositionType::Absolute,
             top: px(14),
             left: px(18),
+            max_width: px(460),
             ..default()
         },
     ));
@@ -259,6 +369,12 @@ fn orbit_transform(orbit: &Orbit) -> Transform {
 }
 
 fn submit_file(commands: &mut Commands, preview: &mut Preview, root: Option<Entity>) {
+    preview.capture_epoch = preview.capture_epoch.saturating_add(1);
+    preview.capture_pending = false;
+    preview.capture_attempts = 0;
+    preview.capture_started = None;
+    preview.captured = false;
+    preview.ready_frames = 0;
     let text = match std::fs::read_to_string(&preview.path) {
         Ok(text) => text,
         Err(error) => {
@@ -271,6 +387,9 @@ fn submit_file(commands: &mut Commands, preview: &mut Preview, root: Option<Enti
         Ok(recipe) => {
             preview.parse_error = None;
             preview.reported = false;
+            preview.ready_frames = 0;
+            preview.failed_frames = 0;
+            preview.captured = false;
             let request = HumanRequest::from_recipe(recipe.into_recipe());
             if let Some(root) = root {
                 commands.entity(root).insert(request);
@@ -324,6 +443,12 @@ fn orbit(
         exit.write(AppExit::Success);
     }
     for (mut transform, mut orbit) in &mut camera {
+        if orbit.frame_initial
+            && let Some(active) = active.iter().next()
+        {
+            frame_body(&mut orbit, active);
+            orbit.frame_initial = false;
+        }
         if buttons.pressed(MouseButton::Left) {
             orbit.yaw -= motion.delta.x * 0.005;
             orbit.pitch = (orbit.pitch - motion.delta.y * 0.005).clamp(-1.2, 1.2);
@@ -335,7 +460,7 @@ fn orbit(
             orbit.focus += (-right * motion.delta.x + up * motion.delta.y) * distance * 0.0015;
         }
         if scroll.delta.y != 0.0 {
-            orbit.distance = (orbit.distance - scroll.delta.y * 0.18).clamp(0.45, 12.0);
+            orbit.distance = (orbit.distance - scroll.delta.y * 0.10).clamp(0.12, 12.0);
         }
         if input.just_pressed(KeyCode::Digit1) {
             orbit.yaw = 0.0;
@@ -356,16 +481,26 @@ fn orbit(
         if input.just_pressed(KeyCode::KeyF)
             && let Some(active) = active.iter().next()
         {
-            let height = (active.rest_bounds.max.y - active.rest_bounds.min.y).max(0.2);
-            orbit.focus.y = active.rest_bounds.min.y + height * 0.5;
-            orbit.distance = (height * 1.7).clamp(0.8, 8.0);
+            frame_body(&mut orbit, active);
         }
         *transform = orbit_transform(&orbit);
     }
 }
 
+fn frame_body(orbit: &mut Orbit, active: &HumanActive) {
+    let size = active.rest_bounds.max - active.rest_bounds.min;
+    let height = size.y.max(0.2);
+    orbit.focus = Vec3::new(
+        (active.rest_bounds.min.x + active.rest_bounds.max.x) * 0.5,
+        active.rest_bounds.min.y + height * 0.5,
+        0.0,
+    );
+    orbit.distance = (height * 1.6).max(size.x * 2.0).clamp(0.8, 12.0);
+}
+
 fn status(
     preview: Res<Preview>,
+    inspection: Res<InspectionSettings>,
     human: Query<(&HumanBuildState, Option<&HumanActive>)>,
     mut failures: MessageReader<HumanFailed>,
     mut text: Query<&mut Text, With<StatusText>>,
@@ -374,7 +509,9 @@ fn status(
     for message in failures.read() {
         failure = Some(message.error.to_string());
     }
-    let (state, detail) = if let Some(error) = &preview.parse_error {
+    let (state, detail) = if let Some(error) = &inspection.error {
+        (format!("error  {error}"), String::new())
+    } else if let Some(error) = &preview.parse_error {
         (format!("error  {error}"), String::new())
     } else if let Some(error) = failure {
         (format!("error  {error}"), String::new())
@@ -382,7 +519,7 @@ fn status(
         match human.iter().next() {
             Some((HumanBuildState::Ready, Some(active))) => (
                 format!(
-                    "ready  {} logical vertices  {:.3} m",
+                    "ready  {} logical vertices  feet Y {:.3} m",
                     active.logical_vertices, active.visible_min_y
                 ),
                 format!(
@@ -400,8 +537,10 @@ fn status(
         }
     };
     let label = format!(
-        "{}\n{state}\n{detail}\nF5 reload   1-4 views   F frame   Esc exit",
-        preview.path.display()
+        "{}\n{state}\n{detail}\n{:?}  {}\nF5 reload  1-4 views  F frame  W edges  N normals\nB bounds  M masks  R refs  H helpers  Tab part\nI isolate  A attachments  Esc exit",
+        preview.path.display(),
+        inspection.mode,
+        inspection.selected.as_deref().unwrap_or("all surfaces")
     );
     for mut text in &mut text {
         text.0 = label.clone();
@@ -413,7 +552,15 @@ fn report(
     human: Query<(&HumanBuildState, Option<&HumanActive>)>,
     meshes: Query<&Mesh3d, With<bevy_human::HumanPart>>,
     assets: Res<Assets<Mesh>>,
+    inspection: Res<InspectionSettings>,
 ) {
+    if let Some(error) = &inspection.error {
+        if !preview.reported || inspection.is_changed() {
+            eprintln!("{error}");
+        }
+        preview.reported = true;
+        return;
+    }
     if preview.reported {
         return;
     }
@@ -470,25 +617,43 @@ fn finite_attribute(mesh: &Mesh, attribute: bevy::mesh::MeshVertexAttribute) -> 
     matches!(mesh.attribute(attribute), Some(VertexAttributeValues::Float32x3(values)) if values.iter().all(|value| value.iter().all(|channel| channel.is_finite())))
 }
 
+#[derive(SystemParam)]
+struct CaptureDetails<'w> {
+    inspection: Res<'w, InspectionSettings>,
+    registry: Res<'w, HumanPackageRegistry>,
+    adapter: Option<Res<'w, bevy::render::renderer::RenderAdapterInfo>>,
+    target: Option<Res<'w, CaptureTarget>>,
+}
+
 fn capture(
     mut commands: Commands,
     mut preview: ResMut<Preview>,
-    human: Query<&HumanBuildState>,
+    human: Query<(
+        &HumanBuildState,
+        Option<&HumanActive>,
+        &HumanRequest,
+        Option<&HumanDiagnostics>,
+    )>,
+    details: CaptureDetails,
+    camera: Query<&Orbit, With<Camera3d>>,
     windows: Query<&Window>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let failed = human
         .iter()
-        .any(|state| matches!(state, HumanBuildState::Failed(_)))
-        || preview.parse_error.is_some();
+        .any(|(state, _, _, _)| matches!(state, HumanBuildState::Failed(_)))
+        || preview.parse_error.is_some()
+        || details.inspection.error.is_some();
     let ready = human
         .iter()
-        .any(|state| matches!(state, HumanBuildState::Ready));
+        .any(|(state, _, _, _)| matches!(state, HumanBuildState::Ready))
+        && preview.parse_error.is_none()
+        && details.inspection.error.is_none();
     if ready {
         preview.ready_frames += 1;
     }
     let finish = preview.screenshot.is_some() || preview.once;
-    if preview.reported && failed && finish && !ready {
+    if failed && finish && !ready {
         // Exiting on the same frame the window opens hangs the macOS event loop.
         preview.failed_frames += 1;
         if preview.failed_frames > 8 {
@@ -505,38 +670,96 @@ fn capture(
         exit.write(AppExit::Success);
         return;
     }
-    if preview.screenshot.is_some() && preview.ready_frames == 45 && !preview.captured {
+    if preview.screenshot.is_some()
+        && ready
+        && preview.ready_frames >= 45
+        && !preview.captured
+        && !preview.capture_pending
+    {
         let path = preview.screenshot.clone().expect("screenshot path");
-        commands
-            .spawn(Screenshot::primary_window())
-            .observe(save_to_disk(path))
-            .observe(
-                |captured: On<ScreenshotCaptured>, mut preview: ResMut<Preview>| {
-                    let image = &captured.image;
-                    preview.image_width = image.width();
-                    preview.image_height = image.height();
-                    preview.coverage = coverage(image);
-                    preview.captured = true;
-                    println!(
-                        "screenshot: {}x{} coverage {:.4}",
-                        preview.image_width, preview.image_height, preview.coverage
-                    );
-                },
-            );
+        let mut save = save_to_disk(path);
+        preview.capture_epoch = preview.capture_epoch.saturating_add(1);
+        let epoch = preview.capture_epoch;
+        preview.capture_started = Some(SystemTime::now());
+        preview.capture_attempts += 1;
+        preview.capture_pending = true;
+        let Some(target) = details.target.as_ref() else {
+            eprintln!("screenshot render target is absent");
+            exit.write(AppExit::error());
+            return;
+        };
+        commands.spawn(Screenshot::image(target.0.clone())).observe(
+            move |captured: On<ScreenshotCaptured>, mut preview: ResMut<Preview>| {
+                if preview.capture_epoch != epoch || preview.parse_error.is_some() {
+                    return;
+                }
+                let image = &captured.image;
+                preview.image_width = image.width();
+                preview.image_height = image.height();
+                preview.coverage = coverage(image);
+                preview.captured = true;
+                preview.capture_pending = false;
+                println!(
+                    "screenshot: {}x{} coverage {:.4}",
+                    preview.image_width, preview.image_height, preview.coverage
+                );
+                // An unready render target can return a blank frame. Keep the
+                // previous file until a real frame is available.
+                if preview.coverage >= 0.08 {
+                    save(captured);
+                }
+            },
+        );
     }
-    if preview.captured {
+    if preview.captured && ready {
         let saved = preview.screenshot.as_ref().is_some_and(|path| {
             path.metadata()
                 .and_then(|metadata| metadata.modified())
-                .is_ok_and(|modified| modified >= preview.started)
+                .is_ok_and(|modified| {
+                    preview
+                        .capture_started
+                        .is_some_and(|started| modified >= started)
+                })
         });
         let window_matches = windows.iter().any(|window| {
             window.resolution.physical_width() == preview.image_width
                 && window.resolution.physical_height() == preview.image_height
         });
         if saved && window_matches && preview.coverage >= 0.08 {
-            exit.write(AppExit::Success);
-        } else if saved {
+            let result = human
+                .iter()
+                .find_map(|(_, active, request, diagnostics)| {
+                    let (Some(active), HumanRequest::Recipe(recipe), Some(diagnostics)) =
+                        (active, request, diagnostics)
+                    else {
+                        return None;
+                    };
+                    Some(write_capture_report(
+                        &preview,
+                        &details,
+                        active,
+                        recipe,
+                        diagnostics,
+                        camera.iter().next(),
+                    ))
+                })
+                .unwrap_or_else(|| Err("active capture metadata is absent".into()));
+            match result {
+                Ok(()) => {
+                    exit.write(AppExit::Success);
+                }
+                Err(error) => {
+                    eprintln!("cannot write screenshot report: {error}");
+                    exit.write(AppExit::error());
+                }
+            }
+        } else if !window_matches || preview.coverage < 0.08 {
+            if preview.capture_attempts < 4 {
+                preview.captured = false;
+                preview.ready_frames = 0;
+                eprintln!("rendered frame is not ready; retrying capture");
+                return;
+            }
             eprintln!(
                 "screenshot is blank or does not match the window: {}x{} coverage {:.4}",
                 preview.image_width, preview.image_height, preview.coverage
@@ -550,6 +773,40 @@ fn capture(
         eprintln!("preview screenshot timed out");
         exit.write(AppExit::error());
     }
+}
+
+fn write_capture_report(
+    preview: &Preview,
+    details: &CaptureDetails,
+    active: &HumanActive,
+    recipe: &HumanRecipe,
+    diagnostics: &HumanDiagnostics,
+    camera: Option<&Orbit>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let path = preview
+        .screenshot
+        .as_ref()
+        .ok_or("capture path absent")?
+        .with_extension("json");
+    let packages = details.registry.manifests().filter(|manifest| recipe.packages.iter().any(|pin| pin.id == manifest.id && pin.revision == manifest.revision)).map(|manifest| serde_json::json!({"id": manifest.id, "revision": manifest.revision, "digest": manifest.content_digest.to_string()})).collect::<Vec<_>>();
+    let report = serde_json::json!({
+        "release": env!("CARGO_PKG_VERSION"), "recipe": preview.path, "recipe_id": recipe.id,
+        "recipe_digest": bevy_human::human_core::ContentDigest::of(recipe.clone().validate()?.canonical_json()?.as_bytes()).to_string(),
+        "packages": packages, "view": format!("{:?}", preview.view), "mode": format!("{:?}", details.inspection.mode),
+        "selected_part": details.inspection.selected, "isolate": details.inspection.isolate,
+        "rig": recipe.rig, "animation": recipe.pose.animation,
+        "os": std::env::consts::OS, "build_profile": if cfg!(debug_assertions) { "debug" } else { "release" },
+        "adapter": details.adapter.as_ref().map(|adapter| &adapter.name),
+        "backend": details.adapter.as_ref().map(|adapter| format!("{:?}", adapter.backend)),
+        "resolution": [preview.image_width, preview.image_height], "build_key": active.build_key.to_string(),
+        "position_digest": active.position_digest.to_string(), "logical_vertices": active.logical_vertices,
+        "render_vertices": active.render_vertices, "triangles": active.triangles,
+        "bounds": active.rest_bounds, "material_warnings": diagnostics.warnings,
+        "capture_target": "texture", "capture_attempts": preview.capture_attempts,
+        "camera": camera.map(|orbit| serde_json::json!({"focus": orbit.focus, "distance": orbit.distance, "yaw_rad": orbit.yaw, "pitch_rad": orbit.pitch})),
+    });
+    std::fs::write(path, serde_json::to_string_pretty(&report)? + "\n")?;
+    Ok(())
 }
 
 fn coverage(image: &Image) -> f32 {

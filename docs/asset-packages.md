@@ -91,7 +91,9 @@ cargo run --locked -p human_preview -- --human assets/humans/default.human.json 
 The window shows the body installed by `HumanPlugin`, with an orbit camera, a neutral light, and a ground plane.
 Press `1` through `4` for front, side, rear, and top. `F` frames the body, `F5` reloads the recipe, and `Esc` exits.
 `--watch` reloads after the JSON file changes. The preview does not draw the imported rest mesh by itself.
-Materials, attachments, proxies, rigs, poses, and animation remain unsupported.
+S5 supports materials, fitted attachments, layer masks, and a body proxy.
+See [fitting and materials](fitting-and-materials.md) for the selected external package and dressed examples.
+Rigs, poses, and animation remain S6/S7 work.
 
 ## Limits and failure handling
 

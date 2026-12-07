@@ -106,6 +106,7 @@ pub enum PayloadKind {
     Provenance,
     Report,
     Notice,
+    Compatibility,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -121,6 +122,7 @@ pub struct PayloadEntry {
 pub enum AssetKind {
     Model,
     Attachment,
+    Proxy,
     Material,
     Rig,
     Animation,
@@ -211,6 +213,14 @@ impl ValidatedPackage {
                 .ok_or_else(|| AssetError::limit("payload bytes"))?;
             if !paths.insert(&entry.path)
                 || entry.bytes > limits.file_bytes
+                || (matches!(
+                    entry.kind,
+                    PayloadKind::Material
+                        | PayloadKind::Compatibility
+                        | PayloadKind::Catalog
+                        | PayloadKind::Provenance
+                        | PayloadKind::Report
+                ) && entry.bytes > limits.json_bytes)
                 || entry
                     .bytes
                     .checked_mul(16)
@@ -260,7 +270,7 @@ impl ValidatedPackage {
                     PayloadKind::Targets,
                     PayloadKind::Landmarks,
                 ],
-                AssetKind::Attachment => &[PayloadKind::Attachment],
+                AssetKind::Attachment | AssetKind::Proxy => &[PayloadKind::Attachment],
                 AssetKind::Material => &[PayloadKind::Material],
                 AssetKind::Rig => &[PayloadKind::UalRig, PayloadKind::UalRig],
                 AssetKind::Animation => &[PayloadKind::Animation],
@@ -301,6 +311,7 @@ impl ValidatedPackage {
             let exists = match location.kind {
                 AssetKind::Model => catalog.models.contains_key(id),
                 AssetKind::Attachment => catalog.attachments.contains_key(id),
+                AssetKind::Proxy => catalog.proxies.contains_key(id),
                 AssetKind::Material => catalog.materials.contains(id),
                 AssetKind::Rig => catalog.rigs.contains_key(id),
                 AssetKind::Animation => catalog.animations.contains_key(id),
@@ -331,6 +342,7 @@ impl ValidatedPackage {
             .models
             .keys()
             .chain(catalog.attachments.keys())
+            .chain(catalog.proxies.keys())
             .chain(catalog.materials.iter())
             .chain(catalog.rigs.keys())
             .chain(catalog.animations.keys())
@@ -339,10 +351,10 @@ impl ValidatedPackage {
                 return Err(AssetError::data(id, "catalog entry has no asset payload"));
             }
         }
-        if !catalog.proxies.is_empty() || !catalog.expressions.is_empty() {
+        if !catalog.expressions.is_empty() {
             return Err(AssetError::data(
                 "catalog",
-                "proxy and expression payloads are not supported by package format 1.0",
+                "expression payloads are not supported by package format 1.0",
             ));
         }
         catalog.packages.insert(
@@ -413,6 +425,58 @@ impl ValidatedPackage {
             &self.limits,
         )
     }
+    pub fn load_attachment(
+        &self,
+        id: &AssetId,
+        digest: ContentDigest,
+        vertices: usize,
+    ) -> AssetResult<ImportedAttachment> {
+        let location = self
+            .manifest
+            .assets
+            .get(id)
+            .filter(|a| matches!(a.kind, AssetKind::Attachment | AssetKind::Proxy))
+            .ok_or_else(|| AssetError::data(id, "required fitting payload is absent"))?;
+        let asset = codec::attachment::decode_attachment(
+            &self.read_payload(&location.payloads[0])?,
+            digest,
+            vertices,
+            &self.limits,
+        )?;
+        if asset.id != *id {
+            return Err(AssetError::data(
+                id,
+                "fitting identity differs from its manifest",
+            ));
+        }
+        Ok(asset)
+    }
+    pub fn load_material(&self, id: &AssetId) -> AssetResult<NativeMaterial> {
+        let location = self
+            .manifest
+            .assets
+            .get(id)
+            .filter(|a| a.kind == AssetKind::Material)
+            .ok_or_else(|| AssetError::data(id, "required material is absent"))?;
+        let material: NativeMaterial =
+            serde_json::from_slice(&self.read_payload(&location.payloads[0])?)?;
+        if material.id != *id {
+            return Err(AssetError::data(
+                id,
+                "material identity differs from its manifest",
+            ));
+        }
+        Ok(material)
+    }
+    pub fn model_compatibility(&self) -> AssetResult<Vec<ModelCompatibility>> {
+        if self.kind("compatibility.json") == Some(PayloadKind::Compatibility) {
+            Ok(serde_json::from_slice(
+                &self.read_payload("compatibility.json")?,
+            )?)
+        } else {
+            Ok(Vec::new())
+        }
+    }
     fn kind(&self, path: &str) -> Option<PayloadKind> {
         self.manifest
             .payloads
@@ -424,6 +488,27 @@ impl ValidatedPackage {
     fn validate_payloads(&self) -> AssetResult<()> {
         let mut models = BTreeMap::new();
         let mut rigs = BTreeMap::new();
+        let mut foreign_ids = BTreeSet::new();
+        for model in self.model_compatibility()? {
+            if model.id.package() == self.manifest.id.as_str()
+                || !self
+                    .manifest
+                    .dependencies
+                    .keys()
+                    .any(|id| id.as_str() == model.id.package())
+                || self.manifest.model_digests.get(&model.id) != Some(&model.digest)
+                || model.logical_vertices == 0
+                || model.logical_vertices > self.limits.vertices
+                || model.decision.trim().is_empty()
+                || !foreign_ids.insert(model.id.clone())
+            {
+                return Err(AssetError::data(
+                    model.id,
+                    "invalid foreign model compatibility declaration",
+                ));
+            }
+            models.insert(model.digest, model.logical_vertices);
+        }
         for (id, location) in self
             .manifest
             .assets
@@ -505,16 +590,29 @@ impl ValidatedPackage {
                             "attachment is corrupt or has no compatible model",
                         )
                     })?;
-                    let data = self
-                        .catalog
-                        .attachments
-                        .get(&attachment.id)
-                        .ok_or_else(|| {
-                            AssetError::data(&attachment.id, "attachment catalog entry missing")
-                        })?;
-                    if !data.compatibility.models.contains(&attachment.base_digest)
-                        || data.default_material != attachment.material
-                        || !self.catalog.materials.contains(&attachment.material)
+                    let location = self.manifest.assets.get(&attachment.id).ok_or_else(|| {
+                        AssetError::data(&attachment.id, "fitting identity is absent")
+                    })?;
+                    let valid = match location.kind {
+                        AssetKind::Attachment => self
+                            .catalog
+                            .attachments
+                            .get(&attachment.id)
+                            .is_some_and(|data| {
+                                data.compatibility.models.contains(&attachment.base_digest)
+                                    && data.default_material == attachment.material
+                                    && data.z_depth == attachment.z_depth
+                            }),
+                        AssetKind::Proxy => self
+                            .catalog
+                            .proxies
+                            .get(&attachment.id)
+                            .is_some_and(|data| data.models.contains(&attachment.base_digest)),
+                        _ => false,
+                    };
+                    if !valid
+                        || !location.payloads.contains(&entry.path)
+                        || !location.dependencies.contains(&attachment.material)
                     {
                         return Err(AssetError::data(
                             &attachment.id,
@@ -557,10 +655,23 @@ impl ValidatedPackage {
                     {
                         return Err(AssetError::data(&entry.path, "invalid material"));
                     }
-                    if let Some(texture) = material.color_texture
-                        && self.kind(&texture) != Some(PayloadKind::Texture)
+                    if material
+                        .alpha_cutoff
+                        .is_some_and(|v| !v.is_finite() || !(0.0..=1.0).contains(&v))
                     {
-                        return Err(AssetError::data(&entry.path, "unresolved color texture"));
+                        return Err(AssetError::data(&entry.path, "invalid alpha cutoff"));
+                    }
+                    for texture in [
+                        material.color_texture,
+                        material.normal_texture,
+                        material.occlusion_texture,
+                    ]
+                    .into_iter()
+                    .flatten()
+                    {
+                        if self.kind(&texture) != Some(PayloadKind::Texture) {
+                            return Err(AssetError::data(&entry.path, "unresolved color texture"));
+                        }
                     }
                 }
                 PayloadKind::Texture => validate_png(&bytes, &self.limits)?,
@@ -589,6 +700,14 @@ impl ValidatedPackage {
                 }
                 PayloadKind::Notice => {
                     std::str::from_utf8(&bytes).map_err(|e| AssetError::data(&entry.path, e))?;
+                }
+                PayloadKind::Compatibility => {
+                    if entry.path != "compatibility.json" {
+                        return Err(AssetError::data(
+                            &entry.path,
+                            "compatibility payload must use its canonical path",
+                        ));
+                    }
                 }
             }
         }
@@ -751,6 +870,25 @@ pub fn merge_catalogs(packages: &[ValidatedPackage]) -> AssetResult<HumanCatalog
                 return Err(AssetError::data(
                     id,
                     format!("required package {dependency}@{revision} unavailable"),
+                ));
+            }
+        }
+    }
+    for package in packages {
+        for expected in package.model_compatibility()? {
+            let owner = packages
+                .iter()
+                .find(|p| p.catalog.models.contains_key(&expected.id))
+                .ok_or_else(|| {
+                    AssetError::data(&expected.id, "compatible model dependency is absent")
+                })?;
+            let actual = owner.load_model(&expected.id)?;
+            if actual.base.digest != expected.digest
+                || actual.base.logical_positions.len() != expected.logical_vertices
+            {
+                return Err(AssetError::data(
+                    &expected.id,
+                    "foreign model compatibility differs from the selected base",
                 ));
             }
         }

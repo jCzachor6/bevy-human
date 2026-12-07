@@ -117,6 +117,7 @@ fn assets(
             program,
             render: surface(),
             ranges: Vec::new(),
+            visible_indices: None,
         },
     )
 }
@@ -315,6 +316,7 @@ fn null_link_adds_nothing_and_a_missing_target_is_an_asset_error() {
             program,
             render: surface(),
             ranges: Vec::new(),
+            visible_indices: None,
         },
         &Capabilities::body_generation(),
     )
@@ -643,6 +645,7 @@ fn seam_copies_match_and_feet_origin_ignores_helper_ground_shoe_and_hair() {
         indices: vec![0, 1, 2, 3, 1, 2],
     };
     let body = BodyAssets {
+        visible_indices: None,
         targets: targets(&[("shift", Vec3::X)]),
         program: DeformationProgram {
             details: BTreeMap::from([(
@@ -853,6 +856,7 @@ fn body_and_details_generate_while_later_stages_stay_unsupported() {
             },
             render: surface(),
             ranges: Vec::new(),
+            visible_indices: None,
         },
         &Capabilities {
             rig: true,

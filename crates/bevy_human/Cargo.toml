@@ -17,6 +17,7 @@ required-features = ["render"]
 [features]
 default = ["render"]
 render = [
+    "bevy/png",
     "bevy/bevy_pbr",
     "bevy/bevy_render",
     "bevy/bevy_core_pipeline",

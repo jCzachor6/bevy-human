@@ -29,6 +29,12 @@ pub struct ImportRoot {
 pub struct AttachmentSelection {
     pub input: InputPath,
     pub material_id: AssetId,
+    #[serde(default)]
+    pub asset_id: Option<AssetId>,
+    #[serde(default)]
+    pub slot: Option<human_core::recipe::AttachmentSlot>,
+    #[serde(default)]
+    pub proxy: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

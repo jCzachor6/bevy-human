@@ -279,6 +279,16 @@ impl Capabilities {
             gpu_joint_limit: None,
         }
     }
+
+    /// S5 adds surfaces, fitted attachments, layer masks, and a fitted body proxy.
+    pub const fn dressed_generation() -> Self {
+        Self {
+            materials: true,
+            attachments: true,
+            proxy: true,
+            ..Self::body_generation()
+        }
+    }
 }
 
 impl ValidatedRecipe {

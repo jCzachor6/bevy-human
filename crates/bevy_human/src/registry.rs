@@ -26,7 +26,7 @@ struct CachedModel {
 #[derive(Clone)]
 struct RegistryInner {
     packages: Vec<Arc<ValidatedPackage>>,
-    cache: Arc<Mutex<BTreeMap<AssetId, CachedModel>>>,
+    cache: Arc<Mutex<BTreeMap<(AssetId, human_core::ContentDigest), CachedModel>>>,
 }
 
 /// Immutable package selection for one world. Hosts pass manifest paths; duplicate identities must match.
@@ -36,6 +36,10 @@ pub struct HumanPackageRegistry {
 }
 
 impl HumanPackageRegistry {
+    /// Checked identities selected by the host. Payload paths remain package-local.
+    pub fn manifests(&self) -> impl Iterator<Item = &human_assets::PackageManifest> {
+        self.inner.packages.iter().map(|package| &package.manifest)
+    }
     pub fn from_manifests<P: AsRef<Path>>(paths: impl IntoIterator<Item = P>) -> HumanResult<Self> {
         let mut packages = Vec::new();
         for path in paths {
@@ -66,12 +70,12 @@ impl HumanPackageRegistry {
     }
 
     pub(crate) fn build(&self, recipe: ValidatedRecipe) -> HumanResult<BuiltBody> {
-        recipe.check_capabilities(&Capabilities::body_generation())?;
+        recipe.check_capabilities(&Capabilities::dressed_generation())?;
         let selected = self.selected(&recipe)?;
         let owned: Vec<ValidatedPackage> =
             selected.iter().map(|package| (**package).clone()).collect();
         let catalog = merge_catalogs(&owned).map_err(human_error)?;
-        recipe.validate_catalog(&catalog, &Capabilities::body_generation())?;
+        recipe.validate_catalog(&catalog, &Capabilities::dressed_generation())?;
         let model_id = recipe.recipe().model.clone();
         let owner = selected
             .iter()
@@ -85,14 +89,24 @@ impl HumanPackageRegistry {
                 .with_asset(&model_id)
             })?;
         let cached = self.cached(owner, &model_id)?;
-        let resolved = ResolvedHuman::with_body(
+        let outfit = human_assets::generate::outfit_assets(&owned, &recipe, &cached.base)
+            .map_err(human_error)?;
+        let mut resolved = ResolvedHuman::with_body(
             recipe,
             Arc::new(catalog),
             Arc::clone(&cached.base),
             (*cached.assets).clone(),
-            &Capabilities::body_generation(),
+            &Capabilities::dressed_generation(),
         )?;
+        resolved.outfit = Some(Arc::new(outfit));
         let generated = generate(&resolved)?;
+        #[cfg(feature = "render")]
+        let surfaces = crate::surfaces::prepare(
+            &owned,
+            &resolved.recipe,
+            &catalog_material(&resolved),
+            &generated,
+        )?;
         let visible_min_y = visible_body_minimum_y(
             &generated.logical_positions,
             &cached.base.visible_body_vertices,
@@ -101,6 +115,9 @@ impl HumanPackageRegistry {
         Ok(BuiltBody {
             generated,
             visible_min_y,
+            #[cfg(feature = "render")]
+            surfaces,
+            outfit: resolved.outfit.expect("resolved fitting assets"),
         })
     }
 
@@ -136,7 +153,8 @@ impl HumanPackageRegistry {
             .cache
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
-        if let Some(hit) = cache.get(id) {
+        let key = (id.clone(), package.manifest.content_digest);
+        if let Some(hit) = cache.get(&key) {
             return Ok(hit.clone());
         }
         let imported = package.load_model(id).map_err(human_error)?;
@@ -146,7 +164,7 @@ impl HumanPackageRegistry {
             base: Arc::new(imported.base),
             assets: Arc::new(assets),
         };
-        cache.insert(id.clone(), cached.clone());
+        cache.insert(key, cached.clone());
         Ok(cached)
     }
 }
@@ -154,6 +172,24 @@ impl HumanPackageRegistry {
 pub(crate) struct BuiltBody {
     pub generated: GeneratedHuman,
     pub visible_min_y: f32,
+    pub outfit: Arc<human_core::attachment::OutfitAssets>,
+    #[cfg(feature = "render")]
+    pub surfaces: Vec<crate::surfaces::PreparedSurface>,
+}
+
+#[cfg(feature = "render")]
+fn catalog_material(resolved: &ResolvedHuman) -> AssetId {
+    resolved
+        .recipe
+        .recipe()
+        .surface
+        .material
+        .clone()
+        .unwrap_or_else(|| {
+            resolved.catalog.models[&resolved.recipe.recipe().model]
+                .default_material
+                .clone()
+        })
 }
 
 fn human_error(error: AssetError) -> HumanError {

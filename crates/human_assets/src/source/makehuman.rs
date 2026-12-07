@@ -159,6 +159,7 @@ pub fn import_makehuman(
         skin_id.clone(),
         &mut writer,
         &mut report,
+        attachment::MaterialProfile::S2,
     )?;
     writer.write_json("materials/skin-default.json", PayloadKind::Material, &skin)?;
     writer.manifest.assets.insert(
@@ -173,11 +174,10 @@ pub fn import_makehuman(
     for selection in &manifest.attachments {
         let (asset, material_input) = attachment::import_attachment(
             &mut context,
-            &selection.input,
+            selection,
             manifest,
             model.base.digest,
             model.base.logical_positions.len(),
-            selection.material_id.clone(),
             &mut report,
         )?;
         let path = format!("attachments/{}.hbin", asset.source_uuid);
@@ -208,10 +208,12 @@ pub fn import_makehuman(
         if !catalog.materials.contains(&asset.material) {
             let material = attachment::import_material(
                 &mut context,
-                &material_input,
+                &material_input
+                    .ok_or_else(|| AssetError::data(&asset.id, "required material is absent"))?,
                 asset.material.clone(),
                 &mut writer,
                 &mut report,
+                attachment::MaterialProfile::S2,
             )?;
             let path = format!(
                 "materials/{}.json",

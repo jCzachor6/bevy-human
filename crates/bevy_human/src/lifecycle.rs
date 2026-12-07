@@ -4,8 +4,6 @@ use crate::{
     assets::HumanRecipeAsset,
     registry::{BuiltBody, HumanPackageRegistry},
 };
-#[cfg(feature = "render")]
-use bevy::asset::RenderAssetUsages;
 use bevy::{
     asset::{AssetId, LoadState},
     prelude::*,
@@ -54,10 +52,6 @@ struct Job {
 pub(crate) struct BuildJobs {
     jobs: Vec<Job>,
 }
-
-#[cfg(feature = "render")]
-#[derive(Resource)]
-pub(crate) struct DefaultBodyMaterial(Handle<StandardMaterial>);
 
 pub fn collect(world: &mut World) {
     let Some(registry) = world.get_resource::<HumanPackageRegistry>().cloned() else {
@@ -111,9 +105,8 @@ pub fn commit(world: &mut World) {
     let mut finished = Vec::new();
     let mut pending = Vec::new();
     for mut job in taken {
-        if world.get_entity(job.entity).is_err() {
-            continue;
-        }
+        // A running synchronous decoder cannot stop midway through a poll.
+        // Keep even despawned roots' jobs in the bound until their buffers are released.
         match future::block_on(future::poll_once(&mut job.task)) {
             Some(result) => finished.push((job.entity, job.generation, result)),
             None => pending.push(job),
@@ -124,20 +117,6 @@ pub fn commit(world: &mut World) {
         apply(world, entity, generation, result);
     }
     refresh_in_flight(world);
-}
-
-#[cfg(feature = "render")]
-pub(crate) fn ensure_default_material(
-    mut commands: Commands,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    existing: Option<Res<DefaultBodyMaterial>>,
-) {
-    if existing.is_some() {
-        return;
-    }
-    commands.insert_resource(DefaultBodyMaterial(
-        materials.add(StandardMaterial::default()),
-    ));
 }
 
 fn query_entities(world: &mut World) -> Vec<Entity> {
@@ -255,20 +234,8 @@ fn start_if_needed(
     if settled == Some(generation) {
         return;
     }
-    let pairs = job_pairs(world);
-    let active_roots = pairs
-        .iter()
-        .filter(|(root, job_generation)| {
-            world
-                .get::<HumanRuntime>(*root)
-                .is_some_and(|runtime| runtime.generation == *job_generation)
-        })
-        .map(|(root, _)| *root)
-        .collect::<Vec<_>>();
-    let mut unique = active_roots.clone();
-    unique.sort();
-    unique.dedup();
-    if unique.len() >= MAX_ACTIVE_BUILDS && !unique.contains(&entity) {
+    // Obsolete jobs still hold buffers until they finish. Count them in the bound.
+    if world.resource::<BuildJobs>().jobs.len() >= MAX_ACTIVE_BUILDS {
         world.entity_mut(entity).insert(HumanBuildState::Loading);
         return;
     }
@@ -314,7 +281,7 @@ fn apply(
         return;
     }
     match result {
-        Ok(body) => match install_body(world, entity, generation, &body) {
+        Ok(body) => match install_body(world, entity, generation, body) {
             Ok(()) => {}
             Err(error) => fail(world, entity, generation, error),
         },
@@ -328,6 +295,7 @@ fn fail(world: &mut World, entity: Entity, generation: u64, error: HumanError) {
         HumanBuildState::Failed(error.clone()),
         HumanDiagnostics {
             errors: vec![error.clone()],
+            warnings: Vec::new(),
             generation,
             in_flight: 0,
         },
@@ -369,53 +337,17 @@ fn install_body(
     world: &mut World,
     entity: Entity,
     generation: u64,
-    body: &BuiltBody,
+    body: BuiltBody,
 ) -> human_core::HumanResult<()> {
-    use bevy::mesh::{Indices, Mesh, PrimitiveTopology};
-    let material = world
-        .get_resource::<DefaultBodyMaterial>()
-        .map(|material| material.0.clone())
-        .ok_or_else(|| {
-            HumanError::new(
-                ErrorCode::HumanInfrastructure,
-                "",
-                "default body material is not initialized",
-            )
-        })?;
-    let generated = &body.generated;
-    let mut mesh = Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
-    );
-    mesh.insert_attribute(
-        Mesh::ATTRIBUTE_POSITION,
-        generated
-            .body
-            .positions
-            .iter()
-            .map(|position| position.to_array())
-            .collect::<Vec<_>>(),
-    );
-    mesh.insert_attribute(
-        Mesh::ATTRIBUTE_NORMAL,
-        generated
-            .body
-            .normals
-            .iter()
-            .map(|normal| normal.to_array())
-            .collect::<Vec<_>>(),
-    );
-    mesh.insert_attribute(
-        Mesh::ATTRIBUTE_UV_0,
-        generated
-            .body
-            .uvs
-            .iter()
-            .map(|uv| uv.to_array())
-            .collect::<Vec<_>>(),
-    );
-    mesh.insert_indices(Indices::U32(generated.body.indices.clone()));
-    let mesh = world.resource_mut::<Assets<Mesh>>().add(mesh);
+    use bevy::render::render_resource::Face;
+    if body.surfaces.len() != body.generated.attachments.len() + 1 {
+        return Err(HumanError::new(
+            ErrorCode::HumanInfrastructure,
+            "",
+            "prepared surface count differs",
+        ));
+    }
+    let generated = std::sync::Arc::new(body.generated);
     let previous: Vec<Entity> = {
         let mut query = world.query::<(Entity, &crate::HumanOwned)>();
         query
@@ -423,46 +355,112 @@ fn install_body(
             .filter_map(|(child, owned)| (owned.root == entity).then_some(child))
             .collect()
     };
+    let mut warnings = Vec::new();
+    // All fallible decoding and tangent work finished in the worker. Install one complete generation.
+    for (index, surface) in body.surfaces.into_iter().enumerate() {
+        warnings.extend(
+            surface
+                .material
+                .diagnostics
+                .iter()
+                .map(|message| format!("{}: {message}", surface.material.id)),
+        );
+        let [color, normal, occlusion] = surface
+            .images
+            .map(|image| image.map(|image| world.resource_mut::<Assets<Image>>().add(image)));
+        let data = surface.material;
+        let material = StandardMaterial {
+            base_color: Color::srgba(
+                data.color_srgba[0],
+                data.color_srgba[1],
+                data.color_srgba[2],
+                data.color_srgba[3],
+            ),
+            base_color_texture: color,
+            normal_map_texture: normal,
+            occlusion_texture: occlusion,
+            flip_normal_map_y: data.flip_normal_y,
+            perceptual_roughness: data.roughness,
+            metallic: data.metallic,
+            double_sided: data.double_sided,
+            cull_mode: if data.double_sided {
+                None
+            } else {
+                Some(Face::Back)
+            },
+            alpha_mode: if let Some(cutoff) = data.alpha_cutoff {
+                AlphaMode::Mask(cutoff)
+            } else if data.alpha_blend {
+                AlphaMode::Blend
+            } else {
+                AlphaMode::Opaque
+            },
+            ..default()
+        };
+        let material = world
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(material);
+        let mesh = world.resource_mut::<Assets<Mesh>>().add(surface.mesh);
+        let part = if index == 0 {
+            crate::HumanPart::Body
+        } else {
+            crate::HumanPart::Attachment(generated.attachments[index - 1].asset.clone())
+        };
+        world.spawn((
+            ChildOf(entity),
+            crate::HumanOwned {
+                root: entity,
+                generation,
+            },
+            part,
+            Mesh3d(mesh),
+            MeshMaterial3d(material),
+            Visibility::Visible,
+        ));
+    }
     for child in previous {
-        if let Some(mesh) = world.get::<Mesh3d>(child) {
-            let id = mesh.id();
-            world.resource_mut::<Assets<Mesh>>().remove(id);
-        }
         world.despawn(child);
     }
-    world.spawn((
-        ChildOf(entity),
-        crate::HumanOwned {
-            root: entity,
-            generation,
-        },
-        crate::HumanPart::Body,
-        Mesh3d(mesh),
-        MeshMaterial3d(material),
-        Visibility::Visible,
-    ));
-    // Mesh visibility is inherited. A host root that only carries a transform
-    // would leave the body out of the visibility set.
     if world.get::<Visibility>(entity).is_none() {
         world.entity_mut(entity).insert(Visibility::Visible);
     }
     let digest = logical_position_digest(&generated.logical_positions);
+    let render_vertices = generated.body.positions.len()
+        + generated
+            .attachments
+            .iter()
+            .map(|part| part.geometry.positions.len())
+            .sum::<usize>();
+    let triangles = (generated.body.indices.len()
+        + generated
+            .attachments
+            .iter()
+            .map(|part| part.geometry.indices.len())
+            .sum::<usize>())
+        / 3;
+    warnings.sort();
+    warnings.dedup();
     world.entity_mut(entity).insert((
         HumanBuildState::Ready,
         HumanActive {
             generation,
             build_key: generated.build_key,
             logical_vertices: generated.logical_positions.len(),
-            render_vertices: generated.body.positions.len(),
-            triangles: generated.body.indices.len() / 3,
+            render_vertices,
+            triangles,
             rest_bounds: generated.rest_bounds,
             visible_min_y: body.visible_min_y,
             position_digest: digest,
         },
         HumanDiagnostics {
             errors: Vec::new(),
+            warnings,
             generation,
             in_flight: 0,
+        },
+        crate::HumanInspection {
+            generated,
+            outfit: body.outfit,
         },
     ));
     world
@@ -476,7 +474,7 @@ fn install_body(
     world: &mut World,
     entity: Entity,
     generation: u64,
-    body: &BuiltBody,
+    body: BuiltBody,
 ) -> human_core::HumanResult<()> {
     let _ = (world, entity, generation, body);
     Err(HumanError::new(

@@ -1,0 +1,297 @@
+//! The production plugin owns every generated surface and mutable material.
+#![cfg(feature = "render")]
+use bevy::{
+    asset::{AssetId, AssetPlugin},
+    mesh::VertexAttributeValues,
+    prelude::*,
+};
+use bevy_human::{
+    HumanActive, HumanBuildState, HumanDiagnostics, HumanInspection, HumanOwned,
+    HumanPackageRegistry, HumanPart, HumanPlugin, HumanRecipe, HumanRequest,
+};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+fn pump(app: &mut App, roots: &[Entity]) {
+    let started = Instant::now();
+    loop {
+        app.update();
+        if roots.iter().all(|root| {
+            app.world()
+                .get::<HumanDiagnostics>(*root)
+                .is_some_and(|d| d.in_flight == 0)
+                && matches!(
+                    app.world().get::<HumanBuildState>(*root),
+                    Some(HumanBuildState::Ready | HumanBuildState::Failed(_))
+                )
+        }) {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(120),
+            "build timed out"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    for _ in 0..6 {
+        app.update();
+    }
+}
+
+type PartRecord = (Entity, HumanPart, AssetId<Mesh>, AssetId<StandardMaterial>);
+fn parts(app: &mut App, root: Entity) -> Vec<PartRecord> {
+    let mut query = app.world_mut().query::<(
+        Entity,
+        &HumanOwned,
+        &HumanPart,
+        &Mesh3d,
+        &MeshMaterial3d<StandardMaterial>,
+    )>();
+    query
+        .iter(app.world())
+        .filter(|(_, owned, _, _, _)| owned.root == root)
+        .map(|(e, _, part, mesh, material)| (e, part.clone(), mesh.id(), material.id()))
+        .collect()
+}
+fn body_material(app: &mut App, root: Entity) -> AssetId<StandardMaterial> {
+    parts(app, root)
+        .iter()
+        .find(|p| p.1 == HumanPart::Body)
+        .unwrap()
+        .3
+}
+fn assert_ready(app: &App, root: Entity) {
+    assert!(
+        matches!(
+            app.world().get::<HumanBuildState>(root),
+            Some(HumanBuildState::Ready)
+        ),
+        "{:?}",
+        app.world().get::<HumanBuildState>(root)
+    );
+}
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core and human.wardrobe"]
+fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate() {
+    let root = PathBuf::from(
+        std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"),
+    );
+    let registry = HumanPackageRegistry::from_manifests([
+        root.join("mh2.core/4f00e666-hm08-v1/manifest.human.pack.json"),
+        root.join("human.wardrobe/system-20240414-hm08-v1/manifest.human.pack.json"),
+    ])
+    .unwrap();
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), HumanPlugin))
+        .insert_resource(registry);
+    let mut recipe =
+        HumanRecipe::from_json(include_str!("../../../assets/humans/dressed.human.json"))
+            .unwrap()
+            .into_recipe();
+    let a = app
+        .world_mut()
+        .spawn((
+            HumanRequest::from_recipe(recipe.clone()),
+            Transform::from_xyz(3.0, 2.0, 1.0),
+        ))
+        .id();
+    let mut second = recipe.clone();
+    second.surface.tint_srgba = [0.8, 0.9, 1.0, 1.0];
+    second.surface.roughness = Some(0.7);
+    let b = app
+        .world_mut()
+        .spawn((
+            HumanRequest::from_recipe(second),
+            Transform::from_xyz(-3.0, 0.0, 0.0),
+        ))
+        .id();
+    pump(&mut app, &[a, b]);
+    assert_ready(&app, a);
+    assert_ready(&app, b);
+    let a_parts = parts(&mut app, a);
+    let b_parts = parts(&mut app, b);
+    assert_eq!(a_parts.len(), 8);
+    assert_eq!(b_parts.len(), 8);
+    assert!(
+        a_parts
+            .iter()
+            .all(|a| b_parts.iter().all(|b| a.2 != b.2 && a.3 != b.3))
+    );
+    let a_material = body_material(&mut app, a);
+    let b_material = body_material(&mut app, b);
+    let b_color = app
+        .world()
+        .resource::<Assets<StandardMaterial>>()
+        .get(b_material)
+        .unwrap()
+        .base_color;
+    app.world_mut()
+        .resource_mut::<Assets<StandardMaterial>>()
+        .get_mut(a_material)
+        .unwrap()
+        .base_color = Color::srgb(1.0, 0.0, 0.0);
+    assert_eq!(
+        app.world()
+            .resource::<Assets<StandardMaterial>>()
+            .get(b_material)
+            .unwrap()
+            .base_color,
+        b_color
+    );
+    let b_state = app.world().get::<HumanActive>(b).unwrap().clone();
+
+    for (_, part, mesh_id, material_id) in &a_parts {
+        let material = app
+            .world()
+            .resource::<Assets<StandardMaterial>>()
+            .get(*material_id)
+            .unwrap();
+        if let Some(texture) = &material.base_color_texture {
+            assert!(
+                app.world()
+                    .resource::<Assets<Image>>()
+                    .get(texture)
+                    .unwrap()
+                    .texture_descriptor
+                    .format
+                    .is_srgb()
+            );
+        }
+        if let Some(texture) = &material.normal_map_texture {
+            assert!(
+                !app.world()
+                    .resource::<Assets<Image>>()
+                    .get(texture)
+                    .unwrap()
+                    .texture_descriptor
+                    .format
+                    .is_srgb()
+            );
+            let mesh = app
+                .world()
+                .resource::<Assets<Mesh>>()
+                .get(*mesh_id)
+                .unwrap();
+            let Some(VertexAttributeValues::Float32x4(tangents)) =
+                mesh.attribute(Mesh::ATTRIBUTE_TANGENT)
+            else {
+                panic!("missing mapped tangents");
+            };
+            let Some(VertexAttributeValues::Float32x3(normals)) =
+                mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+            else {
+                panic!("missing normals");
+            };
+            for index in mesh.indices().unwrap().iter() {
+                let t = Vec3::from_slice(&tangents[index][..3]);
+                assert!(t.is_finite() && (t.length() - 1.0).abs() < 1e-4);
+                assert!(t.dot(Vec3::from_array(normals[index])).abs() < 1e-4);
+                assert!((tangents[index][3].abs() - 1.0).abs() < 1e-4);
+            }
+        }
+        if let HumanPart::Attachment(id) = part {
+            if id.as_str().ends_with("hair/short") {
+                assert_eq!(material.alpha_mode, AlphaMode::Mask(0.5));
+                assert!(material.double_sided && material.cull_mode.is_none());
+            }
+            if id.as_str().ends_with("eyelashes/lashes") {
+                assert_eq!(material.alpha_mode, AlphaMode::Blend);
+                assert!(material.double_sided);
+            }
+            if id.as_str().contains("/eyes/") {
+                assert_eq!(material.alpha_mode, AlphaMode::Mask(0.5));
+            }
+        }
+    }
+    assert!(
+        !app.world()
+            .get::<HumanDiagnostics>(a)
+            .unwrap()
+            .warnings
+            .is_empty()
+    );
+    let before_key = app.world().get::<HumanActive>(a).unwrap().build_key;
+    for (cycle, roughness) in [0.3, 0.5, 0.8].into_iter().enumerate() {
+        recipe.surface.roughness = Some(roughness);
+        // A material override changes only the chosen attachment surface.
+        recipe.attachments[1].material = Some("mh2.core/materials/skin-default".parse().unwrap());
+        app.world_mut()
+            .entity_mut(a)
+            .insert(HumanRequest::from_recipe(recipe.clone()));
+        pump(&mut app, &[a, b]);
+        assert_ready(&app, a);
+        assert_eq!(parts(&mut app, a).len(), 8);
+        assert_eq!(
+            app.world().get::<HumanActive>(a).unwrap().build_key,
+            before_key
+        );
+        assert_eq!(
+            app.world().get::<HumanActive>(b).unwrap().generation,
+            b_state.generation
+        );
+        assert_eq!(
+            app.world().get::<HumanActive>(b).unwrap().position_digest,
+            b_state.position_digest
+        );
+        assert_eq!(parts(&mut app, b), b_parts);
+        let material_id = body_material(&mut app, a);
+        assert_eq!(
+            app.world()
+                .resource::<Assets<StandardMaterial>>()
+                .get(material_id)
+                .unwrap()
+                .perceptual_roughness,
+            roughness as f32
+        );
+        assert_eq!(
+            app.world().get::<Transform>(a).unwrap().translation,
+            Vec3::new(3.0, 2.0, 1.0)
+        );
+        let count = app.world().resource::<Assets<StandardMaterial>>().len();
+        assert_eq!(count, 16, "material assets grew in rebuild cycle {cycle}");
+        assert_eq!(app.world().resource::<Assets<Mesh>>().len(), 16);
+    }
+    let generation = app.world().get::<HumanActive>(a).unwrap().generation;
+    let kept = parts(&mut app, a);
+    let mut missing = recipe;
+    missing.attachments[2].asset = "human.wardrobe/hair/absent".parse().unwrap();
+    app.world_mut()
+        .entity_mut(a)
+        .insert(HumanRequest::from_recipe(missing));
+    pump(&mut app, &[a, b]);
+    assert!(
+        matches!(app.world().get::<HumanBuildState>(a), Some(HumanBuildState::Failed(error)) if error.code == human_core::ErrorCode::HumanMissingAsset)
+    );
+    assert_eq!(
+        app.world().get::<HumanActive>(a).unwrap().generation,
+        generation
+    );
+    assert_eq!(parts(&mut app, a), kept);
+    assert_eq!(
+        app.world()
+            .get::<HumanInspection>(a)
+            .unwrap()
+            .generated
+            .logical_positions
+            .len(),
+        19158
+    );
+    app.world_mut().despawn(a);
+    for _ in 0..8 {
+        app.update();
+    }
+    assert!(
+        kept.iter()
+            .all(|part| app.world().get_entity(part.0).is_err())
+    );
+    assert_eq!(parts(&mut app, b), b_parts);
+    assert_eq!(app.world().resource::<Assets<Mesh>>().len(), 8);
+    assert_eq!(app.world().resource::<Assets<StandardMaterial>>().len(), 8);
+    assert_eq!(
+        app.world_mut().query::<&Camera>().iter(app.world()).count(),
+        0
+    );
+}

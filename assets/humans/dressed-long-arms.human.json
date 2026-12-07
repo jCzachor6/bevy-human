@@ -1,0 +1,56 @@
+{
+  "format": "bevy-human",
+  "id": "dressed-long-arms",
+  "packages": [
+    {
+      "id": "mh2.core",
+      "revision": "4f00e666-hm08-v1"
+    },
+    {
+      "id": "human.wardrobe",
+      "revision": "system-20240414-hm08-v1"
+    }
+  ],
+  "model": "mh2.core/models/hm08",
+  "surface": {
+    "material": "human.wardrobe/materials/skin-light"
+  },
+  "attachments": [
+    {
+      "slot": "eyes",
+      "asset": "mh2.core/eyes/1cc97a30-85a1-42e6-a9f7-b3e753732baa",
+      "material": "human.wardrobe/materials/eyes-brown"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/casual-suit"
+    },
+    {
+      "slot": "hair",
+      "asset": "human.wardrobe/hair/short"
+    },
+    {
+      "slot": "eyebrows",
+      "asset": "human.wardrobe/eyebrows/brows"
+    },
+    {
+      "slot": "eyelashes",
+      "asset": "human.wardrobe/eyelashes/lashes"
+    },
+    {
+      "slot": "teeth",
+      "asset": "human.wardrobe/teeth/base"
+    },
+    {
+      "slot": "tongue",
+      "asset": "human.wardrobe/tongue/base"
+    }
+  ],
+  "body": {
+    "gender": 1.0
+  },
+  "modifiers": {
+    "measure/measure-lowerarm-length-decr|incr": 0.6,
+    "measure/measure-upperarm-length-decr|incr": 0.6
+  }
+}

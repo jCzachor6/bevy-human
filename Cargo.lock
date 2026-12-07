@@ -2732,6 +2732,7 @@ dependencies = [
  "bevy_human",
  "clap",
  "human_assets",
+ "serde_json",
 ]
 
 [[package]]

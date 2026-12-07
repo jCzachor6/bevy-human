@@ -123,7 +123,25 @@ All three fitting arrays must match the attachment vertex count.
 Negative affine weights are valid; they use a separate rule from skin weights.
 The selected eye profile permits a sum error of `2e-5` from decimal input rounding.
 The source `basemesh` name plus explicit import selection supplies a recorded compatibility decision;
-it is not a fabricated source asset digest. Visual fitting remains an S5 gate.
+it is not a fabricated source asset digest. S5 qualifies the selected assets on the documented rest-fit corpus.
+
+A proxy uses the same attachment container and has manifest asset kind `proxy`.
+Its catalog entry belongs to `proxies`. It replaces only the rendered body.
+An extension can use a foreign base through a required `compatibility.json` payload, of kind `compatibility`.
+This JSON array contains records with `id`, `digest`, `logical_vertices`, and `decision`.
+Each record must name a locked external package and a matching manifest model digest.
+The count is bounded and used to validate fitting references. Package composition checks it against the actual loaded model.
+
+## Native materials
+
+Material JSON contains `id`, `color_srgba`, `roughness`, `metallic`, `double_sided`,
+`alpha_blend`, `color_texture`, and conversion `diagnostics`.
+S5 also reads optional `normal_texture`, `occlusion_texture`, `alpha_cutoff`, and `flip_normal_y`.
+Absent values are no normal/AO texture, no cutoff, and no normal Y flip.
+Empty S5 fields are omitted on write so the established S2 package remains reproducible.
+Every referenced texture must be a checked PNG payload in the same package.
+Factors and cutoff must be finite and in `[0,1]`.
+See the [material profile](fitting-and-materials.md#material-profile) for conversion and rendering rules.
 
 ## UAL source rigs and clips
 

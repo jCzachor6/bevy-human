@@ -65,6 +65,8 @@ pub struct BodyAssets {
     pub program: DeformationProgram,
     pub render: RenderSurface,
     pub ranges: Vec<VertexRange>,
+    /// Production body triangles. `None` renders the complete surface in small native inputs.
+    pub visible_indices: Option<Vec<u32>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -490,8 +492,10 @@ fn apply_targets(
     Ok(())
 }
 
-fn assemble_render(positions: &[Vec3], render: &RenderSurface) -> HumanResult<RenderGeometry> {
-    if render.uvs.len() != render.render_to_logical.len() || !render.indices.len().is_multiple_of(3)
+pub fn assemble_render(positions: &[Vec3], render: &RenderSurface) -> HumanResult<RenderGeometry> {
+    if render.uvs.len() != render.render_to_logical.len()
+        || !render.indices.len().is_multiple_of(3)
+        || render.uvs.iter().any(|uv| !uv.is_finite())
     {
         return Err(failure(
             ErrorCode::HumanGeometry,
@@ -598,13 +602,28 @@ pub fn deform_recipe(
             }
         }
     }
-    let body = assemble_render(&positions, &assets.render)?;
+    let mut body = assemble_render(&positions, &assets.render)?;
+    let base_surface = std::sync::Arc::new(body.clone());
+    if let Some(indices) = &assets.visible_indices {
+        if !indices.len().is_multiple_of(3)
+            || indices.iter().any(|i| *i as usize >= body.positions.len())
+        {
+            return Err(failure(
+                ErrorCode::HumanGeometry,
+                "/model",
+                "invalid visible body triangles",
+            ));
+        }
+        body.indices.clone_from(indices);
+    }
     let rest_bounds = Bounds::from_positions(&positions)?;
     Ok(crate::build::GeneratedHuman {
         build_key,
         logical_positions: positions,
         body,
+        base_surface,
         attachments: Vec::new(),
+        masked_body_indices: Vec::new(),
         rig: None,
         rest_bounds,
         diagnostics: Vec::new(),

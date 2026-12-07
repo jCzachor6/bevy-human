@@ -3,6 +3,7 @@ use bevy::prelude::*;
 use human_core::{HumanError, HumanRecipe};
 
 #[derive(Component, Clone, Debug)]
+#[require(Transform)]
 pub enum HumanRequest {
     Asset(Handle<HumanRecipeAsset>),
     Recipe(Box<HumanRecipe>),
@@ -60,16 +61,25 @@ pub struct HumanOwned {
     pub generation: u64,
 }
 
-/// Role of a plugin-owned entity. S4 installs the body only.
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+/// Role of an instance-owned surface.
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub enum HumanPart {
     Body,
+    Attachment(human_core::AssetId),
+}
+
+/// Immutable rest data for inspection and later rig fitting. Helpers are not production surfaces.
+#[derive(Component, Clone, Debug)]
+pub struct HumanInspection {
+    pub generated: std::sync::Arc<human_core::build::GeneratedHuman>,
+    pub outfit: std::sync::Arc<human_core::attachment::OutfitAssets>,
 }
 
 /// Errors for the latest request. `in_flight` counts builds that have not been committed or discarded.
 #[derive(Component, Clone, Debug, Default)]
 pub struct HumanDiagnostics {
     pub errors: Vec<HumanError>,
+    pub warnings: Vec<String>,
     pub generation: u64,
     pub in_flight: usize,
 }

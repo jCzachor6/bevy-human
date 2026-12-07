@@ -3,21 +3,22 @@
 An original Rust human generator and Bevy plugin, inspired by MakeHuman II.
 Human JSON is the authoring interface. The preview uses the same plugin.
 
-Stages S1 through S4 provide the complete target recipe contract, native data types,
+Stages S1 through S5 provide the complete target recipe contract, native data types,
 validation, canonical hashing, typed Bevy recipe loading, validated native asset packages,
 headless body generation from body macros and catalog detail modifiers, and plugin
-installation of that generated body. The preview reloads one JSON recipe onto one human.
+installation of that generated body with fitted attachments, materials, layer masks, and a body proxy.
+The preview reloads one JSON recipe onto one human and supplies surface inspection modes.
 Offline import supports the selected MakeHuman II hm08 data and both supplied UAL1 GLBs.
 
 ## Workspace
 
 | Crate | Current function |
 | --- | --- |
-| `human_core` | Recipe schema, structural and catalog validation, native body generation, geometry, attachment, rig, and build contracts. No Bevy or I/O runtime. |
+| `human_core` | Recipe schema, validation, body generation, affine fitting, layer masks, and proxy geometry. No Bevy or I/O runtime. |
 | `human_assets` | Explicit binary codecs, checked package loading, catalog composition, and feature-gated offline source adapters. |
-| `bevy_human` | `HumanPlugin` installs a generated body from an inline or asset-backed recipe and reports explicit errors. |
+| `bevy_human` | `HumanPlugin` installs a complete generated human with instance-owned meshes and materials. Failed reloads retain the last valid generation. |
 | `human_tool` | Asset/UAL import, package validation, catalog output, recipe validation, headless body generation, schemas, and canonical JSON. |
-| `human_preview` | One generated human, orbit camera, neutral light and ground, status text, JSON reload, and screenshot. |
+| `human_preview` | One generated human, orbit camera, JSON reload, screenshots with reports, and surface/mask/reference inspection. |
 
 The workspace requires Rust 1.97.1 or later and pins Bevy 0.20.1.
 The core uses glam 0.33.2, which is also used by the Bevy adapter.
@@ -41,7 +42,8 @@ cargo run --locked -p human_tool -- validate assets/humans/ual-walk.human.json -
 
 These commands check the recipe contract. Add `--package-root assets/packs` to resolve exact local package references.
 Without `--contract-only`, features this build does not run return `HUMAN_UNSUPPORTED_FEATURE`.
-Body macros and catalog detail modifiers are generated. Materials, attachments, proxies, rigs, poses, and animation are not.
+Body macros, catalog details, materials, attachments, and proxies are supported.
+Rigs, poses, and animation remain S6/S7 work.
 
 Generate a rest body without a window:
 
@@ -93,12 +95,25 @@ cargo run --locked -p human_tool -- import-ual --source '/Users/jakubczachor/Des
 See [asset package instructions](docs/asset-packages.md) for selections, validation, screenshots, and limits.
 The [binary format](docs/package-format.md) specifies all native section layouts.
 
+Import the selected CC0 wardrobe and preview a dressed human:
+
+```sh
+cargo run --locked -p human_tool -- import-attachments --source assets/sources/system-cc0 --manifest import/wardrobe-hm08.json --base-package assets/packs/mh2.core/4f00e666-hm08-v1/manifest.human.pack.json --output assets/packs/human.wardrobe/system-20240414-hm08-v1
+cargo run --locked -p human_preview -- --human assets/humans/dressed.human.json --package-root assets/packs
+```
+
+See [fitting and materials](docs/fitting-and-materials.md) for the source download, declared body examples,
+material conversion, layer rules, proxy use, and inspection commands.
+
 ## Validate changes
 
 ```sh
 cargo fmt --all --check
 cargo test --locked -p human_core -p human_assets --features human_assets/source-import
+cargo test --locked -p bevy_human
 HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_assets --no-default-features --test imported_packages -- --ignored
+HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_assets --no-default-features --test fitting -- --ignored
+HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p bevy_human --test instance --test dressed -- --ignored
 cargo check --locked --workspace --all-targets --all-features
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 ```

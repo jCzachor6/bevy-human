@@ -8,7 +8,7 @@ use bevy::{
     mesh::VertexAttributeValues,
     prelude::*,
 };
-use bevy_human::human_core::{Capabilities, ErrorCode, HumanError, HumanRecipe};
+use bevy_human::human_core::{Capabilities, ErrorCode, HumanRecipe};
 use bevy_human::{
     HumanActive, HumanBuildState, HumanDiagnostics, HumanFailed, HumanOwned, HumanPackageRegistry,
     HumanPart, HumanPlugin, HumanRequest,
@@ -178,10 +178,9 @@ fn assert_ready_body(app: &mut App, entity: Entity, transform: Transform) {
         .resource::<Assets<StandardMaterial>>()
         .get(&material_handle)
         .expect("material asset");
-    let default = StandardMaterial::default();
-    assert_eq!(material.base_color, default.base_color);
+    assert_eq!(material.base_color, Color::srgb(0.593, 0.442, 0.340));
     assert!(material.base_color_texture.is_none());
-    assert_eq!(material.perceptual_roughness, default.perceptual_roughness);
+    assert_eq!(material.perceptual_roughness, 0.65);
 }
 
 fn body_child(app: &mut App, root: Entity) -> Entity {
@@ -241,7 +240,7 @@ fn missing_registry_and_unselected_package_install_nothing() {
     let adult =
         HumanRecipe::from_json(include_str!("../../../assets/humans/adult.human.json")).unwrap();
     let expected = adult
-        .check_capabilities(&Capabilities::body_generation())
+        .check_capabilities(&Capabilities::dressed_generation())
         .unwrap_err();
     let root = app
         .world_mut()
@@ -333,7 +332,7 @@ fn real_package_installs_reloads_and_isolates_humans() {
     let kept = inline_active.position_digest;
     let kept_generation = inline_active.generation;
     for text in [
-        r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v1"}],"model":"mh2.core/models/hm08","surface":{"roughness":0.2}}"#,
+        r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v1"}],"model":"mh2.core/models/hm08","surface":{"material":"mh2.core/materials/absent"}}"#,
         r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v1"}],"model":"mh2.core/models/hm08","attachments":[{"slot":"eyes","asset":"mh2.core/eyes/example"}]}"#,
         r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v1"}],"model":"mh2.core/models/hm08","geometry":{"proxy":"mh2.core/proxies/example"}}"#,
         r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v1"}],"model":"mh2.core/models/hm08","rig":{"asset":"mh2.core/rigs/example"}}"#,
@@ -342,16 +341,22 @@ fn real_package_installs_reloads_and_isolates_humans() {
         include_str!("../../../assets/humans/adult.human.json"),
     ] {
         let validated = HumanRecipe::from_json(text).unwrap();
-        let expected: HumanError = validated
-            .check_capabilities(&Capabilities::body_generation())
-            .unwrap_err();
+        let expected = validated
+            .check_capabilities(&Capabilities::dressed_generation())
+            .err();
         app.world_mut()
             .entity_mut(inline)
             .insert(HumanRequest::from_recipe(validated.into_recipe()));
         pump(&mut app, |world| settled(world, inline));
         match app.world().get::<HumanBuildState>(inline) {
-            Some(HumanBuildState::Failed(error)) => assert_eq!(error, &expected),
-            other => panic!("expected {expected}, got {other:?}"),
+            Some(HumanBuildState::Failed(error)) => {
+                if let Some(expected) = &expected {
+                    assert_eq!(error, expected);
+                } else {
+                    assert_eq!(error.code, ErrorCode::HumanMissingAsset);
+                }
+            }
+            other => panic!("expected request failure, got {other:?}"),
         }
         let active = app.world().get::<HumanActive>(inline).unwrap();
         assert_eq!(active.position_digest, kept);

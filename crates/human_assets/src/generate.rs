@@ -92,5 +92,98 @@ pub fn body_assets(model: &ImportedModel, targets: &ImportedTargets) -> AssetRes
             indices: model.render.indices.clone(),
         },
         ranges,
+        visible_indices: Some(crate::geometry::visible_indices(model)),
     })
+}
+
+pub fn attachment_definition(
+    asset: &crate::data::ImportedAttachment,
+) -> AssetResult<human_core::attachment::AttachmentDefinition> {
+    let render = render_surface(&asset.mesh)?;
+    Ok(human_core::attachment::AttachmentDefinition {
+        id: asset.id.clone(),
+        base_digest: asset.base_digest,
+        // Slot compatibility is checked by the catalog before generation.
+        slot: human_core::recipe::AttachmentSlot::Clothes,
+        mesh: asset.mesh.base.clone(),
+        render,
+        bindings: asset
+            .references
+            .iter()
+            .map(|reference| human_core::attachment::AffineBinding {
+                vertices: reference.vertices,
+                weights: reference.weights,
+                offset: reference.offset,
+            })
+            .collect(),
+        scale: asset.scale.clone().map(|scale| {
+            scale.map(|s| human_core::attachment::AxisScale {
+                vertices: s.vertices,
+                source_distance_meters: s.source_distance_meters,
+            })
+        }),
+        delete_vertices: asset.delete_vertices.clone(),
+        z_depth: asset.z_depth,
+        material: asset.material.clone(),
+    })
+}
+
+fn render_surface(model: &ImportedModel) -> AssetResult<RenderSurface> {
+    let uvs = model
+        .render
+        .render_uvs
+        .iter()
+        .map(|index| {
+            model
+                .base
+                .uvs
+                .get(*index as usize)
+                .copied()
+                .ok_or_else(|| AssetError::data(&model.base.id, "invalid render UV"))
+        })
+        .collect::<AssetResult<_>>()?;
+    Ok(RenderSurface {
+        render_to_logical: model.render.render_to_logical.clone(),
+        uvs,
+        indices: model.render.indices.clone(),
+    })
+}
+
+/// Resolve selected fitting buffers against the actual loaded base, including external packages.
+pub fn outfit_assets(
+    packages: &[crate::ValidatedPackage],
+    recipe: &human_core::ValidatedRecipe,
+    model: &human_core::geometry::BaseModel,
+) -> AssetResult<human_core::attachment::OutfitAssets> {
+    let mut result = human_core::attachment::OutfitAssets::default();
+    for part in recipe
+        .recipe()
+        .attachments
+        .iter()
+        .filter(|part| part.enabled)
+    {
+        let package = packages
+            .iter()
+            .find(|p| p.catalog.attachments.contains_key(&part.asset))
+            .ok_or_else(|| {
+                AssetError::data(&part.asset, "required attachment package is absent")
+            })?;
+        let imported =
+            package.load_attachment(&part.asset, model.digest, model.logical_positions.len())?;
+        let mut definition = attachment_definition(&imported)?;
+        definition.slot = part.slot;
+        result.attachments.insert(part.asset.clone(), definition);
+    }
+    if let Some(id) = &recipe.recipe().geometry.proxy {
+        let package = packages
+            .iter()
+            .find(|p| p.catalog.proxies.contains_key(id))
+            .ok_or_else(|| AssetError::data(id, "required proxy package is absent"))?;
+        result.proxy = Some(attachment_definition(&package.load_attachment(
+            id,
+            model.digest,
+            model.logical_positions.len(),
+        )?)?);
+    }
+    Ok(result)
 }

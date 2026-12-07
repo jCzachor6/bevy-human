@@ -3,6 +3,8 @@ pub mod assets;
 pub mod components;
 mod lifecycle;
 mod registry;
+#[cfg(feature = "render")]
+mod surfaces;
 
 pub use assets::HumanRecipeAsset;
 use bevy::{asset::AssetApp, prelude::*};
@@ -47,14 +49,16 @@ impl Plugin for HumanPlugin {
             {
                 app.init_asset::<StandardMaterial>();
             }
-            app.add_systems(Startup, lifecycle::ensure_default_material);
+            if app.world().get_resource::<Assets<Image>>().is_none() {
+                app.init_asset::<Image>();
+            }
         }
     }
 }
 
 pub mod prelude {
     pub use crate::{
-        HumanActive, HumanBuildState, HumanDiagnostics, HumanFailed, HumanOwned,
+        HumanActive, HumanBuildState, HumanDiagnostics, HumanFailed, HumanInspection, HumanOwned,
         HumanPackageRegistry, HumanPart, HumanPlugin, HumanReady, HumanRecipeAsset, HumanRequest,
         HumanSet,
     };

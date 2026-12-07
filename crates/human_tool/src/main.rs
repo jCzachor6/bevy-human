@@ -48,6 +48,17 @@ enum Command {
         #[arg(long)]
         manifest: Option<PathBuf>,
     },
+    /// Import explicitly selected fitting assets for a pinned native base package.
+    ImportAttachments {
+        #[arg(long)]
+        source: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        manifest: PathBuf,
+        #[arg(long)]
+        base_package: PathBuf,
+    },
     /// Validate every required package payload, checksum, index and dependency declaration.
     ValidatePackage { manifest: PathBuf },
     /// Print the checked native catalog for one package.
@@ -60,7 +71,7 @@ enum Command {
         #[arg(long)]
         output: Option<PathBuf>,
     },
-    /// Check structure and native recipe invariants. Does not resolve asset packages.
+    /// Check the recipe and optionally resolve its exact package references.
     Validate {
         recipe: PathBuf,
         /// Explicitly validate only the contract, including later-stage features.
@@ -147,6 +158,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 package.manifest.content_digest
             );
         }
+        Command::ImportAttachments {
+            source,
+            output,
+            manifest,
+            base_package,
+        } => {
+            let manifest = human_assets::path::read_json(&manifest, limits.json_bytes)?;
+            let base = ValidatedPackage::open(&base_package, &limits)?;
+            let package = human_assets::source::extension::import_extension(
+                &source, &output, &manifest, &base, &limits,
+            )?;
+            print_package(&package, &output);
+        }
         Command::Catalog { package } => println!(
             "{}",
             serde_json::to_string_pretty(&ValidatedPackage::open(&package, &limits)?.catalog)?
@@ -177,7 +201,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         gpu_joint_limit: Some(usize::MAX),
                     }
                 } else {
-                    Capabilities::body_generation()
+                    Capabilities::dressed_generation()
                 };
                 checked.validate_catalog(&catalog, &capabilities)?;
                 println!(
@@ -187,7 +211,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 );
             } else {
                 if !contract_only {
-                    checked.check_capabilities(&Capabilities::body_generation())?;
+                    checked.check_capabilities(&Capabilities::dressed_generation())?;
                 }
                 println!(
                     "Valid native recipe contract: {} (package references were not resolved)",
@@ -201,7 +225,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             package_root,
         } => {
             let checked = read_recipe(&recipe)?;
-            checked.check_capabilities(&Capabilities::body_generation())?;
+            checked.check_capabilities(&Capabilities::dressed_generation())?;
             let packages = packages_for_recipe(&package_root, &checked, &limits)?;
             let catalog = merge_catalogs(&packages)?;
             let model_id = checked.recipe().model.clone();
@@ -212,13 +236,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let imported = owner.load_model(&model_id)?;
             let targets = owner.load_targets(&model_id)?;
             let assets = body_assets(&imported, &targets)?;
-            let resolved = ResolvedHuman::with_body(
+            let outfit =
+                human_assets::generate::outfit_assets(&packages, &checked, &imported.base)?;
+            let mut resolved = ResolvedHuman::with_body(
                 checked,
                 Arc::new(catalog),
                 Arc::new(imported.base.clone()),
                 assets,
-                &Capabilities::body_generation(),
+                &Capabilities::dressed_generation(),
             )?;
+            resolved.outfit = Some(Arc::new(outfit));
             let generated = generate(&resolved)?;
             let visible_min_y = visible_body_minimum_y(
                 &generated.logical_positions,
@@ -236,6 +263,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!("logical_vertices: {}", generated.logical_positions.len());
             println!("render_vertices: {}", generated.body.positions.len());
             println!("triangles: {}", generated.body.indices.len() / 3);
+            println!("attachments: {}", generated.attachments.len());
+            println!(
+                "masked_body_triangles: {}",
+                generated.masked_body_indices.len() / 3
+            );
+            for part in &generated.attachments {
+                println!(
+                    "part: {} vertices={} triangles={} material={}",
+                    part.asset,
+                    part.geometry.positions.len(),
+                    part.geometry.indices.len() / 3,
+                    part.material
+                );
+            }
             println!(
                 "bounds_min: {} {} {}",
                 bounds.min.x, bounds.min.y, bounds.min.z

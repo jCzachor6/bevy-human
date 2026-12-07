@@ -1,0 +1,202 @@
+{
+  "package_id": "human.wardrobe",
+  "package_revision": "system-20240414-hm08-v1",
+  "base_model": "mh2.core/models/hm08",
+  "base_digest": [
+    158,
+    142,
+    82,
+    154,
+    56,
+    104,
+    35,
+    250,
+    10,
+    245,
+    170,
+    12,
+    244,
+    240,
+    130,
+    7,
+    111,
+    36,
+    240,
+    241,
+    161,
+    169,
+    4,
+    0,
+    59,
+    42,
+    178,
+    181,
+    123,
+    145,
+    19,
+    66
+  ],
+  "compatibility_decision": "Explicit S5 selection of external CC0 system fitting assets for the MakeHuman II hm08 logical base. Original base and all logical vertex IDs remain from mh2.core. Use the S5 documented proportion corpus and visual qualification; no MakeHuman output parity is required.",
+  "source_revision": "makehuman_system_assets_cc0.zip sha256:b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107 (2024-04-14)",
+  "roots": [
+    {
+      "id": "system",
+      "path": ".",
+      "license": "CC0-1.0",
+      "license_evidence": "LICENSE.ASSETS.md"
+    }
+  ],
+  "expected_hashes": {
+    "system/clothes/male_casualsuit04/male_casualsuit04.mhclo": "8c1a2d3272cd51ba03f0840d593eddc6325d3d2c4c8529f8203d2c2cad3d0cef",
+    "system/clothes/male_casualsuit04/male_casualsuit04.mhmat": "0408dea995c10e078ab79a3b68fa3092bdf18d3241b74fa35d48fe5397b42430",
+    "system/clothes/male_casualsuit04/male_casualsuit04.obj": "9a56b7b1cb27589233dc048e8ccf1fd93d03f3a5c01a668f0e8a189ebdea7a34",
+    "system/clothes/male_casualsuit04/male_casualsuit04_ao.png": "0776e137bc8f37647c949b12384067d311df5fc7504d15af736e0647713c2754",
+    "system/clothes/male_casualsuit04/male_casualsuit04_diffuse.png": "eb33337f43b006159773ab2fdff1293f51f72c3d0d24c132c2272b4deff9bcbe",
+    "system/clothes/male_casualsuit04/male_casualsuit04_normal.png": "006c0c0dfecaeda1a749f737ac15bfc228ebb76dbbcbf9871993e267a545ca69",
+    "system/eyebrows/eyebrow001/eyebrow001.mhclo": "54c8892c2ba577f4152d779ce1f20f7cd323beb8cbd9cb701796165c221b4f5b",
+    "system/eyebrows/eyebrow001/eyebrow001.mhmat": "976e5f4f1d3922d7a11c6e2db233f8b4584b068d00619d5749687e81c92d61fc",
+    "system/eyebrows/eyebrow001/eyebrow001.obj": "88b13146395133f3901715e11706cdfd293e5d6087ad7c5e01efe1485a26b513",
+    "system/eyebrows/eyebrow001/eyebrow001.png": "9940f7d0b1b223709a19b05156ba6f6e9e4dbdbced02d7574f4d51d72c58967b",
+    "system/eyelashes/eyelashes01/eyelashes01.mhclo": "5a86b29c15649273d723084954b7fa7bf199112571d4f58539b46734d397ee6b",
+    "system/eyelashes/eyelashes01/eyelashes01.mhmat": "8029c99d94f3d87a1e81825fad6b90eec773ae6955a5b2592222ef237377e190",
+    "system/eyelashes/eyelashes01/eyelashes01.obj": "f78f5b93fea1946fcae103d32c4f082dd9612a1ec2e7e2f90b03ebe59b0baf20",
+    "system/eyelashes/eyelashes01/eyelashes01.png": "4b69c0fff2648874460e9caf80c31413c444218a5c50afebc425aeaa65484a35",
+    "system/hair/afro01/afro01.mhclo": "9977bd4507e2dd1408504b7a39a6f585ffa2d3ba3aa40ad4bdc2844884bbebb5",
+    "system/hair/afro01/afro01.mhmat": "6da1c6778df2450b135009274ed0145dc2dffbc5d8e287fc1d4c69ba539b483c",
+    "system/hair/afro01/afro01.obj": "8344fffef15120a05a89219f31184ca2958537223fa885c885137ad1e97edcb8",
+    "system/hair/afro01/afro_diffuse.png": "dc0db7dd8a13802f02303ca7e49844b219e09db134471b7061538a8af8f7c7fb",
+    "system/hair/short01/short01.mhclo": "ae1ffaa98da5753b803b3a173bede4895d2215e6bb94763f3765a71f0e984f35",
+    "system/hair/short01/short01.mhmat": "01e2e12ce3f3d3c859225456660acadcdd27d4f4b4d888bcbd6f11998cadd975",
+    "system/hair/short01/short01.obj": "d998d8416f9b5d5591f1d756f4d292288d000a6951bc0f4d2e8e72727bbc44fa",
+    "system/hair/short01/short01_diffuse.png": "f34a0957184e3d1e911ed59245f874f8d4843f61ee44ff49f43edb4be0196949",
+    "system/proxymeshes/male_generic/male_generic.obj": "e9d6fc9364e1285624ac342f3ccdee69ba531400011279a54f3bbcd26c82e044",
+    "system/proxymeshes/male_generic/male_generic.proxy": "5ab7df9b4c844c92827872eaf4ea219606c5e6cd2926e0cabf13e9d0134411b8",
+    "system/skins/young_caucasian_male/young_caucasian_male.mhmat": "6eda60b07ff2afbde078a2535ef3913593d84e9de92b2eb76c30f396a181fe2e",
+    "system/skins/young_caucasian_male/young_lightskinned_male_diffuse.png": "862a26e335e958b70534cb5f0d7c47ef30ab148a56c42b3e9da969cf76f12963",
+    "system/teeth/teeth_base/teeth.mhmat": "3baeff72d9eb06ca16c3cff7ca2ab304216717dee247e0d88f1dc33037c8320e",
+    "system/teeth/teeth_base/teeth.png": "d0afb57869c6fbb56b98f5efc4aec629ee7593e70d8dd2bfb9de923acfb65f43",
+    "system/teeth/teeth_base/teeth_base.mhclo": "9edc3deff3bb97a95c791878064dd069a74a38f95ea6d9707a9ba68d888b3b5c",
+    "system/teeth/teeth_base/teeth_base.obj": "f55198069e55d360c4b4cc7ecb1cc292b2c7665753ab8b65eabf46a8783f2875",
+    "system/tongue/tongue01/tongue01.mhclo": "61d825899cd78ff3146fa1324118060cb44b095fae1427d408c199ade74e3c9e",
+    "system/tongue/tongue01/tongue01.mhmat": "7769df66c69b8c09a0ec713d70d8381abbb08ac82207369f5413970495cd4340",
+    "system/tongue/tongue01/tongue01.obj": "12f4a6a9f85abae2ce3b4aa42d8119e1f679a437e0e89cb928ec68b29a7a1587",
+    "system/tongue/tongue01/tongue01_diffuse.png": "3150be398e48e8ba1feac164c3143c16c0b2e959d9ffb6155f0171f59cfb4ea9",
+    "system/LICENSE.ASSETS.md": "f6089cba01cb570a24712b41ab8a586ccd3cc5ef53dc266ca50b95c288956d2c",
+    "system/eyes/materials/brown.mhmat": "4abad93ce50541c08127721e77bce035640c9f16bed16cd0f5524b1cd5908465",
+    "system/eyes/materials/brown_eye.png": "4659691c7295ad6206c78b003e5fd0e5f91dcd53032fa914a229bb48cabe424b",
+    "system/clothes/male_casualsuit05/male_casualsuit05.mhclo": "df41c9fba3da054e35b964706ad2f8d189e65cc00a45f4a34f65235946f647f0",
+    "system/clothes/male_casualsuit05/male_casualsuit05.mhmat": "e29fdf895bfc03ebf49f1fcb784cd41cfd8cf95beba4a0a54bc95c084b9b9528",
+    "system/clothes/male_casualsuit05/male_casualsuit05.obj": "6069dd8b828591c16f74678c235387954775b815b5b77640d24fb7c9541b85c2",
+    "system/clothes/male_casualsuit05/male_casualsuit05_ao.png": "cf22b778ce3d2c92cf0c5e7eef2bcc2a0d9812e578d4c08a4bb428eb33eacc66",
+    "system/clothes/male_casualsuit05/male_casualsuit05_diffuse.png": "d4345efe9332c23e9302f5a3bca8c895004be841b5ebea593c96189870e3852a",
+    "system/clothes/male_casualsuit05/male_casualsuit05_normal.png": "aec19a8fa1988aa178e7ead9f9c0b290fc441ed62ce47d5c4dd611a0037a796c"
+  },
+  "attachments": [
+    {
+      "input": {
+        "root": "system",
+        "path": "clothes/male_casualsuit04/male_casualsuit04.mhclo"
+      },
+      "material_id": "human.wardrobe/materials/casual-suit",
+      "asset_id": "human.wardrobe/clothes/casual-suit",
+      "slot": "clothes",
+      "proxy": false
+    },
+    {
+      "input": {
+        "root": "system",
+        "path": "clothes/male_casualsuit05/male_casualsuit05.mhclo"
+      },
+      "material_id": "human.wardrobe/materials/outer-coat",
+      "asset_id": "human.wardrobe/clothes/outer-coat",
+      "slot": "clothes",
+      "proxy": false
+    },
+    {
+      "input": {
+        "root": "system",
+        "path": "hair/short01/short01.mhclo"
+      },
+      "material_id": "human.wardrobe/materials/hair-short",
+      "asset_id": "human.wardrobe/hair/short",
+      "slot": "hair",
+      "proxy": false
+    },
+    {
+      "input": {
+        "root": "system",
+        "path": "hair/afro01/afro01.mhclo"
+      },
+      "material_id": "human.wardrobe/materials/hair-afro",
+      "asset_id": "human.wardrobe/hair/afro",
+      "slot": "hair",
+      "proxy": false
+    },
+    {
+      "input": {
+        "root": "system",
+        "path": "eyebrows/eyebrow001/eyebrow001.mhclo"
+      },
+      "material_id": "human.wardrobe/materials/brows",
+      "asset_id": "human.wardrobe/eyebrows/brows",
+      "slot": "eyebrows",
+      "proxy": false
+    },
+    {
+      "input": {
+        "root": "system",
+        "path": "eyelashes/eyelashes01/eyelashes01.mhclo"
+      },
+      "material_id": "human.wardrobe/materials/lashes",
+      "asset_id": "human.wardrobe/eyelashes/lashes",
+      "slot": "eyelashes",
+      "proxy": false
+    },
+    {
+      "input": {
+        "root": "system",
+        "path": "teeth/teeth_base/teeth_base.mhclo"
+      },
+      "material_id": "human.wardrobe/materials/teeth",
+      "asset_id": "human.wardrobe/teeth/base",
+      "slot": "teeth",
+      "proxy": false
+    },
+    {
+      "input": {
+        "root": "system",
+        "path": "tongue/tongue01/tongue01.mhclo"
+      },
+      "material_id": "human.wardrobe/materials/tongue",
+      "asset_id": "human.wardrobe/tongue/base",
+      "slot": "tongue",
+      "proxy": false
+    },
+    {
+      "input": {
+        "root": "system",
+        "path": "proxymeshes/male_generic/male_generic.proxy"
+      },
+      "material_id": "mh2.core/materials/skin-default",
+      "asset_id": "human.wardrobe/proxies/male-generic",
+      "slot": null,
+      "proxy": true
+    }
+  ],
+  "materials": [
+    {
+      "input": {
+        "root": "system",
+        "path": "skins/young_caucasian_male/young_caucasian_male.mhmat"
+      },
+      "id": "human.wardrobe/materials/skin-light"
+    },
+    {
+      "input": {
+        "root": "system",
+        "path": "eyes/materials/brown.mhmat"
+      },
+      "id": "human.wardrobe/materials/eyes-brown"
+    }
+  ]
+}
