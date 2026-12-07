@@ -1,0 +1,18 @@
+//! Native human configuration and geometry contracts. No engine or I/O runtime is required.
+
+pub mod attachment;
+pub mod build;
+pub mod catalog;
+pub mod deform;
+pub mod error;
+pub mod geometry;
+pub mod ids;
+pub mod recipe;
+pub mod rig;
+pub mod validation;
+
+pub use error::{ErrorCode, HumanError, HumanResult};
+pub use glam::{Mat4, Quat, Vec2, Vec3};
+pub use ids::{AssetId, ContentDigest, PackageId};
+pub use recipe::{HumanRecipe, RecipeLimits, ValidatedRecipe};
+pub use validation::Capabilities;

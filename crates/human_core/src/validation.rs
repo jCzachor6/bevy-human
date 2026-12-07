@@ -1,0 +1,587 @@
+use crate::{
+    AssetId, ErrorCode as Code, HumanError, HumanResult, catalog::*, error::pointer_child,
+    recipe::*,
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+fn error(code: Code, path: &str, message: impl Into<String>) -> HumanError {
+    HumanError::new(code, path, message)
+}
+fn range(path: &str, value: f64, min: f64, max: f64) -> HumanResult<()> {
+    if !value.is_finite() || !(min..=max).contains(&value) {
+        return Err(error(
+            Code::HumanRange,
+            path,
+            format!("expected a finite number from {min} to {max}; received {value}"),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn body_values(body: &Body) -> [(&'static str, f64); 8] {
+    [
+        ("gender", body.gender),
+        ("age", body.age),
+        ("muscle", body.muscle),
+        ("weight", body.weight),
+        ("height", body.height),
+        ("proportions", body.proportions),
+        ("breast_size", body.breast_size),
+        ("breast_firmness", body.breast_firmness),
+    ]
+}
+
+fn control_map(map: &BTreeMap<String, f64>, path: &str) -> HumanResult<()> {
+    if map.len() > 4096 {
+        return Err(error(
+            Code::HumanResourceLimit,
+            path,
+            "at most 4096 controls are allowed",
+        ));
+    }
+    for (id, value) in map {
+        let pointer = pointer_child(path, id);
+        if id.is_empty()
+            || id.len() > 256
+            || id.contains('\\')
+            || id.contains(':')
+            || id.split('/').any(|s| s.is_empty() || s == "." || s == "..")
+        {
+            return Err(error(Code::HumanInvalidId, &pointer, "invalid control ID"));
+        }
+        if !value.is_finite() {
+            return Err(error(
+                Code::HumanRange,
+                &pointer,
+                "control value must be finite",
+            ));
+        }
+    }
+    Ok(())
+}
+
+impl HumanRecipe {
+    pub fn validate_with_limits(mut self, limits: &RecipeLimits) -> HumanResult<ValidatedRecipe> {
+        if self.id.chars().count() > 128 {
+            return Err(error(
+                Code::HumanStructure,
+                "/id",
+                "at most 128 characters are allowed",
+            ));
+        }
+        if self.packages.is_empty() || self.packages.len() > 32 {
+            return Err(error(
+                Code::HumanStructure,
+                "/packages",
+                "select 1 to 32 packages",
+            ));
+        }
+        let mut packages = BTreeSet::new();
+        for (index, package) in self.packages.iter().enumerate() {
+            if !packages.insert(package.id.as_str()) {
+                return Err(error(
+                    Code::HumanStructure,
+                    &format!("/packages/{index}/id"),
+                    "duplicate package ID",
+                ));
+            }
+            if package.revision.is_empty()
+                || package.revision.len() > 128
+                || matches!(package.revision.as_str(), "." | "..")
+                || !package
+                    .revision
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            {
+                return Err(error(
+                    Code::HumanInvalidId,
+                    &format!("/packages/{index}/revision"),
+                    "expected an exact immutable revision label, without paths",
+                ));
+            }
+        }
+        if self.profile.is_empty() || self.profile.len() > 128 {
+            return Err(error(
+                Code::HumanStructure,
+                "/profile",
+                "expected a profile ID of 1 to 128 bytes",
+            ));
+        }
+        for (name, value) in body_values(&self.body) {
+            range(&format!("/body/{name}"), value, 0.0, 1.0)?;
+        }
+        let p = &mut self.body.phenotype;
+        for (name, value) in [
+            ("african", p.african),
+            ("asian", p.asian),
+            ("caucasian", p.caucasian),
+        ] {
+            range(&format!("/body/phenotype/{name}"), value, 0.0, 1.0)?;
+        }
+        let sum = p.african + p.asian + p.caucasian;
+        if (sum - 1.0).abs() > 1e-6 {
+            return Err(error(
+                Code::HumanRange,
+                "/body/phenotype",
+                "channel sum must equal 1 within 1e-6",
+            ));
+        }
+        p.african /= sum;
+        p.asian /= sum;
+        p.caucasian /= sum;
+        control_map(&self.modifiers, "/modifiers")?;
+        control_map(&self.pose.body_units, "/pose/body_units")?;
+        control_map(&self.pose.face_units, "/pose/face_units")?;
+        for (i, value) in self.surface.tint_srgba.iter().enumerate() {
+            range(&format!("/surface/tint_srgba/{i}"), *value, 0.0, 1.0)?;
+        }
+        for (name, value) in [
+            ("roughness", self.surface.roughness),
+            ("metallic", self.surface.metallic),
+        ] {
+            if let Some(value) = value {
+                range(&format!("/surface/{name}"), value, 0.0, 1.0)?;
+            }
+        }
+        if self.attachments.len() > 128 {
+            return Err(error(
+                Code::HumanResourceLimit,
+                "/attachments",
+                "at most 128 attachments are allowed",
+            ));
+        }
+        let mut assets = BTreeSet::new();
+        let mut slots = BTreeSet::new();
+        for (index, attachment) in self
+            .attachments
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| a.enabled)
+        {
+            if !assets.insert(&attachment.asset) {
+                return Err(error(
+                    Code::HumanStructure,
+                    &format!("/attachments/{index}/asset"),
+                    "duplicate enabled attachment",
+                ));
+            }
+            if attachment.slot != AttachmentSlot::Clothes && !slots.insert(attachment.slot) {
+                return Err(error(
+                    Code::HumanStructure,
+                    &format!("/attachments/{index}/slot"),
+                    "only one enabled asset is allowed in this slot",
+                ));
+            }
+            if self.geometry.proxy.as_ref() == Some(&attachment.asset) {
+                return Err(error(
+                    Code::HumanStructure,
+                    &format!("/attachments/{index}/asset"),
+                    "a proxy cannot also be an attachment",
+                ));
+            }
+        }
+        let posed = !self.pose.body_units.is_empty()
+            || !self.pose.face_units.is_empty()
+            || self.pose.expression.is_some()
+            || self.pose.animation.is_some();
+        if posed && self.rig.is_none() {
+            return Err(error(
+                Code::HumanRigRequired,
+                "/pose",
+                "a pose requires a selected rig",
+            ));
+        }
+        if !self.pose.body_units.is_empty() && self.pose.animation.is_some() {
+            return Err(error(
+                Code::HumanStructure,
+                "/pose",
+                "body units and animation cannot be used together",
+            ));
+        }
+        if let Some(expression) = &self.pose.expression {
+            range("/pose/expression/weight", expression.weight, 0.0, 1.0)?;
+        }
+        if let Some(animation) = &self.pose.animation {
+            range(
+                "/pose/animation/time_seconds",
+                animation.time_seconds,
+                0.0,
+                f64::MAX,
+            )?;
+            range("/pose/animation/speed", animation.speed, 0.0, f64::MAX)?;
+        }
+        if self.metadata.len() > 256 {
+            return Err(error(
+                Code::HumanResourceLimit,
+                "/metadata",
+                "at most 256 metadata properties are allowed",
+            ));
+        }
+        let metadata_size = serde_json::to_vec(&self.metadata)
+            .map_err(|e| error(Code::HumanStructure, "/metadata", e.to_string()))?
+            .len();
+        if metadata_size > limits.metadata_bytes {
+            return Err(error(
+                Code::HumanResourceLimit,
+                "/metadata",
+                "metadata byte limit exceeded",
+            ));
+        }
+        // Check the inline path with the same bounded parser as file input. This also rejects
+        // excess nesting and non-finite numeric values before serialization can replace them.
+        let bytes = serde_json::to_string(&self)
+            .map_err(|e| error(Code::HumanStructure, "", e.to_string()))?;
+        super::recipe::parsing::check_bounds(&bytes, limits)?;
+        Ok(ValidatedRecipe::new(self))
+    }
+}
+
+/// Feature gates are separate from schema validity.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Capabilities {
+    pub body_controls: bool,
+    pub modifiers: bool,
+    pub materials: bool,
+    pub attachments: bool,
+    pub proxy: bool,
+    pub rig: bool,
+    pub pose: bool,
+    pub animation: bool,
+    pub gpu_joint_limit: Option<usize>,
+}
+
+impl Capabilities {
+    pub const fn contracts_only() -> Self {
+        Self {
+            body_controls: false,
+            modifiers: false,
+            materials: false,
+            attachments: false,
+            proxy: false,
+            rig: false,
+            pose: false,
+            animation: false,
+            gpu_joint_limit: None,
+        }
+    }
+
+    /// S3 evaluates body macros and catalog detail modifiers. Later stages stay closed.
+    pub const fn body_generation() -> Self {
+        Self {
+            body_controls: true,
+            modifiers: true,
+            materials: false,
+            attachments: false,
+            proxy: false,
+            rig: false,
+            pose: false,
+            animation: false,
+            gpu_joint_limit: None,
+        }
+    }
+}
+
+impl ValidatedRecipe {
+    pub fn check_capabilities(&self, capabilities: &Capabilities) -> HumanResult<()> {
+        let recipe = self.recipe();
+        for (needed, supported, path, name) in [
+            (
+                recipe.body != Body::default(),
+                capabilities.body_controls,
+                "/body",
+                "body controls",
+            ),
+            (
+                !recipe.modifiers.is_empty(),
+                capabilities.modifiers,
+                "/modifiers",
+                "detail modifiers",
+            ),
+            (
+                recipe.surface != Surface::default(),
+                capabilities.materials,
+                "/surface",
+                "material overrides",
+            ),
+            (
+                recipe.attachments.iter().any(|a| a.enabled),
+                capabilities.attachments,
+                "/attachments",
+                "attachments",
+            ),
+            (
+                recipe.geometry.proxy.is_some(),
+                capabilities.proxy,
+                "/geometry/proxy",
+                "body proxies",
+            ),
+            (recipe.rig.is_some(), capabilities.rig, "/rig", "rigging"),
+            (
+                !recipe.pose.body_units.is_empty()
+                    || !recipe.pose.face_units.is_empty()
+                    || recipe.pose.expression.is_some(),
+                capabilities.pose,
+                "/pose",
+                "pose units and expressions",
+            ),
+            (
+                recipe.pose.animation.is_some(),
+                capabilities.animation,
+                "/pose/animation",
+                "animation",
+            ),
+        ] {
+            if needed && !supported {
+                return Err(error(
+                    Code::HumanUnsupportedFeature,
+                    path,
+                    format!("{name} are defined in the contract but unavailable in this build"),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Resolve all selected identities against a caller-supplied catalog. Does no I/O.
+    pub fn validate_catalog(
+        &self,
+        catalog: &HumanCatalog,
+        capabilities: &Capabilities,
+    ) -> HumanResult<()> {
+        let recipe = self.recipe();
+        let selected: BTreeMap<_, _> = recipe
+            .packages
+            .iter()
+            .map(|p| (p.id.as_str(), p.revision.as_str()))
+            .collect();
+        for (index, pin) in recipe.packages.iter().enumerate() {
+            let package = catalog
+                .packages
+                .get(&pin.id)
+                .filter(|p| p.revision == pin.revision)
+                .ok_or_else(|| {
+                    error(
+                        Code::HumanPackageRevision,
+                        &format!("/packages/{index}"),
+                        "the required package revision is unavailable",
+                    )
+                    .with_asset(&pin.id)
+                })?;
+            for (dependency, revision) in &package.dependencies {
+                if selected.get(dependency.as_str()).copied() != Some(revision.as_str()) {
+                    return Err(error(
+                        Code::HumanPackageRevision,
+                        &format!("/packages/{index}"),
+                        format!("required dependency {dependency}@{revision} is not selected"),
+                    ));
+                }
+            }
+        }
+        let selected_asset = |id: &AssetId, path: &str| -> HumanResult<()> {
+            if selected.contains_key(id.package()) {
+                Ok(())
+            } else {
+                Err(error(
+                    Code::HumanMissingAsset,
+                    path,
+                    "asset belongs to an unselected package",
+                )
+                .with_asset(id))
+            }
+        };
+        let material = |id: &AssetId, path: &str| -> HumanResult<()> {
+            selected_asset(id, path)?;
+            if catalog.materials.contains(id) {
+                Ok(())
+            } else {
+                Err(error(
+                    Code::HumanMissingAsset,
+                    path,
+                    "material is absent from the catalog",
+                )
+                .with_asset(id))
+            }
+        };
+        selected_asset(&recipe.model, "/model")?;
+        let model = catalog.models.get(&recipe.model).ok_or_else(|| {
+            error(
+                Code::HumanMissingAsset,
+                "/model",
+                "model is absent from the catalog",
+            )
+            .with_asset(&recipe.model)
+        })?;
+        if !model.profiles.contains(&recipe.profile) {
+            return Err(error(
+                Code::HumanIncompatibleAsset,
+                "/profile",
+                "the model does not support this generation profile",
+            ));
+        }
+        material(
+            recipe
+                .surface
+                .material
+                .as_ref()
+                .unwrap_or(&model.default_material),
+            "/surface/material",
+        )?;
+        for (name, value) in body_values(&recipe.body) {
+            if value != 0.5 && !model.body_controls.contains(name) {
+                return Err(error(
+                    Code::HumanUnknownControl,
+                    &format!("/body/{name}"),
+                    "model does not support this body control",
+                ));
+            }
+        }
+        if recipe.body.phenotype != Phenotype::default()
+            && !model.body_controls.contains("phenotype")
+        {
+            return Err(error(
+                Code::HumanUnknownControl,
+                "/body/phenotype",
+                "model does not support phenotype blending",
+            ));
+        }
+        for (id, value) in &recipe.modifiers {
+            let pointer = pointer_child("/modifiers", id);
+            let control = model
+                .controls
+                .get(id)
+                .filter(|c| c.kind != ControlKind::BodyMacro)
+                .ok_or_else(|| {
+                    error(
+                        Code::HumanUnknownControl,
+                        &pointer,
+                        "control is absent or belongs in body",
+                    )
+                    .with_asset(&recipe.model)
+                })?;
+            range(&pointer, *value, control.range.min, control.range.max)?;
+        }
+        let compatible = |asset: &CompatibleAsset, path: &str, id: &AssetId| -> HumanResult<()> {
+            selected_asset(id, path)?;
+            if asset.models.contains(&model.digest) {
+                Ok(())
+            } else {
+                Err(error(
+                    Code::HumanIncompatibleAsset,
+                    path,
+                    "asset does not support the selected model content digest",
+                )
+                .with_asset(id))
+            }
+        };
+        for (index, attachment) in recipe.attachments.iter().enumerate() {
+            let path = format!("/attachments/{index}");
+            let entry = catalog.attachments.get(&attachment.asset).ok_or_else(|| {
+                error(
+                    Code::HumanMissingAsset,
+                    &format!("{path}/asset"),
+                    "attachment is absent",
+                )
+                .with_asset(&attachment.asset)
+            })?;
+            compatible(
+                &entry.compatibility,
+                &format!("{path}/asset"),
+                &attachment.asset,
+            )?;
+            if !entry.slots.contains(&attachment.slot) {
+                return Err(error(
+                    Code::HumanIncompatibleAsset,
+                    &format!("{path}/slot"),
+                    "attachment does not support this slot",
+                ));
+            }
+            material(
+                attachment
+                    .material
+                    .as_ref()
+                    .unwrap_or(&entry.default_material),
+                &format!("{path}/material"),
+            )?;
+        }
+        if let Some(id) = &recipe.geometry.proxy {
+            let entry = catalog.proxies.get(id).ok_or_else(|| {
+                error(
+                    Code::HumanMissingAsset,
+                    "/geometry/proxy",
+                    "proxy is absent",
+                )
+                .with_asset(id)
+            })?;
+            compatible(entry, "/geometry/proxy", id)?;
+        }
+        if let Some(rig) = &recipe.rig {
+            let entry = catalog.rigs.get(&rig.asset).ok_or_else(|| {
+                error(Code::HumanMissingAsset, "/rig/asset", "rig is absent").with_asset(&rig.asset)
+            })?;
+            compatible(&entry.compatibility, "/rig/asset", &rig.asset)?;
+            if rig.skinning == Skinning::Gpu4
+                && !capabilities
+                    .gpu_joint_limit
+                    .is_some_and(|limit| entry.joint_count <= limit)
+            {
+                return Err(error(
+                    Code::HumanUnsupportedFeature,
+                    "/rig/skinning",
+                    "gpu4 joint count exceeds the backend limit or the backend has not declared a limit",
+                ));
+            }
+            for (values, ranges, path) in [
+                (
+                    &recipe.pose.body_units,
+                    &entry.body_units,
+                    "/pose/body_units",
+                ),
+                (
+                    &recipe.pose.face_units,
+                    &entry.face_units,
+                    "/pose/face_units",
+                ),
+            ] {
+                for (id, value) in values {
+                    let pointer = pointer_child(path, id);
+                    let bounds = ranges.get(id).ok_or_else(|| {
+                        error(
+                            Code::HumanUnknownControl,
+                            &pointer,
+                            "pose unit is absent from the selected rig",
+                        )
+                    })?;
+                    range(&pointer, *value, bounds.min, bounds.max)?;
+                }
+            }
+            for (asset, assets, path) in [
+                (
+                    recipe.pose.expression.as_ref().map(|p| &p.asset),
+                    &catalog.expressions,
+                    "/pose/expression/asset",
+                ),
+                (
+                    recipe.pose.animation.as_ref().map(|p| &p.asset),
+                    &catalog.animations,
+                    "/pose/animation/asset",
+                ),
+            ] {
+                if let Some(id) = asset {
+                    selected_asset(id, path)?;
+                    let entry = assets.get(id).ok_or_else(|| {
+                        error(Code::HumanMissingAsset, path, "pose asset is absent").with_asset(id)
+                    })?;
+                    if !entry.rigs.contains(&rig.asset) {
+                        return Err(error(
+                            Code::HumanIncompatibleAsset,
+                            path,
+                            "pose asset is incompatible with the selected rig",
+                        )
+                        .with_asset(id));
+                    }
+                }
+            }
+        }
+        self.check_capabilities(capabilities)
+    }
+}

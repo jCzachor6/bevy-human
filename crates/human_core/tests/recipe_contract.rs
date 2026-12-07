@@ -1,0 +1,365 @@
+use human_core::{catalog::*, recipe::*, *};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+const MINIMAL: &str = include_str!("../../../assets/humans/default.human.json");
+const FULL: &str = include_str!("../../../assets/humans/adult.human.json");
+const UAL: &str = include_str!("../../../assets/humans/ual-walk.human.json");
+
+fn altered(change: impl FnOnce(&mut Value)) -> HumanResult<ValidatedRecipe> {
+    let mut value: Value = serde_json::from_str(MINIMAL).unwrap();
+    change(&mut value);
+    HumanRecipe::from_json(&value.to_string())
+}
+
+fn catalog() -> HumanCatalog {
+    let recipe = HumanRecipe::from_json(MINIMAL).unwrap().into_recipe();
+    let pin = &recipe.packages[0];
+    let material = AssetId::new("mh2.core/materials/skin-default").unwrap();
+    HumanCatalog {
+        packages: BTreeMap::from([(
+            pin.id.clone(),
+            PackageEntry {
+                revision: pin.revision.clone(),
+                digest: ContentDigest::of(b"package"),
+                dependencies: BTreeMap::new(),
+            },
+        )]),
+        models: BTreeMap::from([(
+            recipe.model,
+            ModelEntry {
+                digest: ContentDigest::of(b"model"),
+                profiles: BTreeSet::from(["human-default".into()]),
+                default_material: material.clone(),
+                body_controls: BTreeSet::new(),
+                controls: BTreeMap::from([(
+                    "head/head-scale-horiz-decr|incr".into(),
+                    ControlSpec {
+                        kind: ControlKind::Paired,
+                        range: NumericRange {
+                            min: -1.0,
+                            max: 1.0,
+                            default: 0.0,
+                        },
+                    },
+                )]),
+            },
+        )]),
+        materials: BTreeSet::from([material]),
+        ..HumanCatalog::default()
+    }
+}
+
+#[test]
+fn all_author_examples_validate_against_the_generated_schema() {
+    let schema = HumanRecipe::schema().to_value();
+    assert_eq!(
+        schema["$schema"],
+        "https://json-schema.org/draft/2020-12/schema"
+    );
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    for text in [MINIMAL, FULL, UAL] {
+        let value: Value = serde_json::from_str(text).unwrap();
+        validator.validate(&value).unwrap();
+        let checked = HumanRecipe::from_json(text).unwrap();
+        let expanded: Value = serde_json::from_str(&checked.canonical_json().unwrap()).unwrap();
+        validator.validate(&expanded).unwrap();
+        assert!(expanded.get("schema_version").is_none());
+        assert_eq!(
+            checked,
+            HumanRecipe::from_json(&expanded.to_string()).unwrap()
+        );
+    }
+    for bad in [
+        json!({"schema_version": 1}),
+        json!({"body": {"height": 2.0}}),
+        json!({"rig": {"asset": "ual.core/rigs/ual1", "skinning": "cpu_exact"}}),
+    ] {
+        let mut value: Value = serde_json::from_str(MINIMAL).unwrap();
+        value
+            .as_object_mut()
+            .unwrap()
+            .extend(bad.as_object().unwrap().clone());
+        assert!(!validator.is_valid(&value));
+        assert!(HumanRecipe::from_json(&value.to_string()).is_err());
+    }
+}
+
+#[test]
+fn installed_schema_matches_rust_types() {
+    let committed: Value =
+        serde_json::from_str(include_str!("../../../schemas/human.schema.json")).unwrap();
+    assert_eq!(
+        committed,
+        HumanRecipe::schema().to_value(),
+        "run human_tool schema --output schemas/human.schema.json"
+    );
+}
+
+#[test]
+fn duplicate_keys_and_unknown_fields_have_exact_json_pointers() {
+    for (fragment, pointer) in [
+        (
+            r#""metadata":{"nested":{"a/b~c":1,"a/b~c":2}}"#,
+            "/metadata/nested/a~1b~0c",
+        ),
+        (
+            r#""modifiers":{"head/a":0,"head/a":1}"#,
+            "/modifiers/head~1a",
+        ),
+        (r#""body":{"height":0.4,"height":0.5}"#, "/body/height"),
+    ] {
+        let text = format!("{},{} }}", MINIMAL.trim().trim_end_matches('}'), fragment);
+        let error = HumanRecipe::from_json(&text).unwrap_err();
+        assert_eq!(
+            (error.code, error.pointer.as_str()),
+            (ErrorCode::HumanDuplicateKey, pointer)
+        );
+    }
+    let error = altered(|v| v["body"] = json!({"hieght": 0.3})).unwrap_err();
+    assert_eq!(
+        (error.code, error.pointer.as_str()),
+        (ErrorCode::HumanUnknownField, "/body/hieght")
+    );
+    let trailing = format!("{MINIMAL} {{}}");
+    assert_eq!(
+        HumanRecipe::from_json(&trailing).unwrap_err().code,
+        ErrorCode::HumanSyntax
+    );
+}
+
+#[test]
+fn range_blend_and_pose_errors_are_not_silently_clamped() {
+    for height in [-0.01, 1.01] {
+        let error = altered(|v| v["body"] = json!({"height": height})).unwrap_err();
+        assert_eq!(
+            (error.code, error.pointer.as_str()),
+            (ErrorCode::HumanRange, "/body/height")
+        );
+    }
+    let error = altered(|v| {
+        v["body"] = json!({"phenotype": {"african": 0.2, "asian": 0.2, "caucasian": 0.2}})
+    })
+    .unwrap_err();
+    assert_eq!(error.pointer, "/body/phenotype");
+    let checked = altered(|v| {
+        v["body"] = json!({"phenotype": {"african": 0.2, "asian": 0.3, "caucasian": 0.5000001}})
+    })
+    .unwrap();
+    let blend = &checked.recipe().body.phenotype;
+    assert!((blend.african + blend.asian + blend.caucasian - 1.0).abs() < 1e-14);
+    let canonical = checked.canonical_json().unwrap();
+    assert_eq!(
+        canonical,
+        HumanRecipe::from_json(&canonical)
+            .unwrap()
+            .canonical_json()
+            .unwrap()
+    );
+    let error = altered(|v| v["pose"] = json!({"face_units": {"JawDrop": 0.2}})).unwrap_err();
+    assert_eq!(error.code, ErrorCode::HumanRigRequired);
+    let mut recipe = HumanRecipe::from_json(MINIMAL).unwrap().into_recipe();
+    recipe.body.height = f64::NAN;
+    assert_eq!(recipe.validate().unwrap_err().code, ErrorCode::HumanRange);
+}
+
+#[test]
+fn untrusted_recipes_are_bounded_and_paths_cannot_be_asset_ids() {
+    let limits = RecipeLimits {
+        bytes: 10,
+        ..RecipeLimits::default()
+    };
+    assert_eq!(
+        HumanRecipe::from_json_with_limits(MINIMAL, &limits)
+            .unwrap_err()
+            .code,
+        ErrorCode::HumanResourceLimit
+    );
+    let limits = RecipeLimits {
+        depth: 2,
+        ..RecipeLimits::default()
+    };
+    let deep = format!(
+        "{},\"metadata\":{{\"a\":{{\"b\":{{}}}}}}}}",
+        MINIMAL.trim().trim_end_matches('}')
+    );
+    assert_eq!(
+        HumanRecipe::from_json_with_limits(&deep, &limits)
+            .unwrap_err()
+            .code,
+        ErrorCode::HumanResourceLimit
+    );
+    for id in [
+        "../models/hm08",
+        "mh2.core/../hm08",
+        "/tmp/model",
+        "https://example/model",
+        "mh2.core/models\\hm08",
+    ] {
+        assert!(AssetId::new(id).is_err());
+    }
+    let error = altered(|v| v["metadata"] = json!({"data": "a".repeat(16_384)})).unwrap_err();
+    assert_eq!(error.code, ErrorCode::HumanResourceLimit);
+}
+
+#[test]
+fn canonical_hash_uses_shape_and_preserves_meaningful_array_order() {
+    let base = HumanRecipe::from_json(MINIMAL).unwrap();
+    let mut recipe = base.recipe().clone();
+    recipe.id = "another label".into();
+    recipe
+        .metadata
+        .insert("description".into(), json!("anything"));
+    recipe.surface.roughness = Some(0.9);
+    let changed = recipe.validate().unwrap();
+    assert_eq!(
+        base.geometry_digest().unwrap(),
+        changed.geometry_digest().unwrap()
+    );
+    let changed = altered(|v| v["body"] = json!({"height": 0.9})).unwrap();
+    assert_ne!(
+        base.geometry_digest().unwrap(),
+        changed.geometry_digest().unwrap()
+    );
+    let zero = altered(|v| v["modifiers"] = json!({"head/a": 0.0})).unwrap();
+    let minus_zero = altered(|v| v["modifiers"] = json!({"head/a": -0.0})).unwrap();
+    assert_eq!(
+        zero.canonical_json().unwrap(),
+        minus_zero.canonical_json().unwrap()
+    );
+    let reversed = r#"{"model":"mh2.core/models/hm08","packages":[{"revision":"4f00e666-hm08-v1","id":"mh2.core"}],"format":"bevy-human"}"#;
+    assert_eq!(
+        base.canonical_json().unwrap(),
+        HumanRecipe::from_json(reversed)
+            .unwrap()
+            .canonical_json()
+            .unwrap()
+    );
+    let defaults = base.recipe();
+    assert_eq!(defaults.profile, "human-default");
+    assert_eq!(defaults.body.phenotype.african, 1.0 / 3.0);
+    assert_eq!(defaults.geometry.origin, Origin::Feet);
+
+    let mut layered = base.recipe().clone();
+    layered.attachments = vec![
+        Attachment {
+            slot: AttachmentSlot::Clothes,
+            asset: AssetId::new("mh2.core/clothes/outer").unwrap(),
+            material: None,
+            enabled: true,
+        },
+        Attachment {
+            slot: AttachmentSlot::Clothes,
+            asset: AssetId::new("mh2.core/clothes/inner").unwrap(),
+            material: None,
+            enabled: true,
+        },
+    ];
+    let first = layered.clone().validate().unwrap();
+    layered.attachments.reverse();
+    assert_ne!(
+        first.geometry_digest().unwrap(),
+        layered.validate().unwrap().geometry_digest().unwrap()
+    );
+}
+
+#[test]
+fn catalog_validation_checks_pins_controls_dependencies_and_capabilities() {
+    let base = HumanRecipe::from_json(MINIMAL).unwrap();
+    let capabilities = Capabilities::contracts_only();
+    let mut data = catalog();
+    base.validate_catalog(&data, &capabilities).unwrap();
+    data.packages.values_mut().next().unwrap().revision = "changed".into();
+    assert_eq!(
+        base.validate_catalog(&data, &capabilities)
+            .unwrap_err()
+            .code,
+        ErrorCode::HumanPackageRevision
+    );
+    let unknown = altered(|v| v["modifiers"] = json!({"head/missing": 0.2})).unwrap();
+    let error = unknown
+        .validate_catalog(&catalog(), &capabilities)
+        .unwrap_err();
+    assert_eq!(
+        (error.code, error.pointer.as_str()),
+        (ErrorCode::HumanUnknownControl, "/modifiers/head~1missing")
+    );
+    let outside =
+        altered(|v| v["modifiers"] = json!({"head/head-scale-horiz-decr|incr": -1.2})).unwrap();
+    assert_eq!(
+        outside
+            .validate_catalog(&catalog(), &capabilities)
+            .unwrap_err()
+            .code,
+        ErrorCode::HumanRange
+    );
+    let future_feature = HumanRecipe::from_json(UAL).unwrap();
+    assert_eq!(
+        future_feature
+            .check_capabilities(&capabilities)
+            .unwrap_err()
+            .code,
+        ErrorCode::HumanUnsupportedFeature
+    );
+
+    let mut dependencies = catalog();
+    dependencies
+        .packages
+        .values_mut()
+        .next()
+        .unwrap()
+        .dependencies
+        .insert(
+            PackageId::new("missing.core").unwrap(),
+            "exact-revision".into(),
+        );
+    assert_eq!(
+        base.validate_catalog(&dependencies, &capabilities)
+            .unwrap_err()
+            .code,
+        ErrorCode::HumanPackageRevision
+    );
+}
+
+#[test]
+fn resolved_keys_include_content_identity_and_effective_detail_defaults() {
+    use human_core::{build::ResolvedHuman, geometry::BaseModel};
+    use std::sync::Arc;
+    let checked = HumanRecipe::from_json(MINIMAL).unwrap();
+    let catalog = catalog();
+    let model = Arc::new(BaseModel {
+        id: checked.recipe().model.clone(),
+        digest: ContentDigest::of(b"model"),
+        logical_positions: vec![Vec3::ZERO],
+        uvs: vec![],
+        polygons: vec![],
+        groups: BTreeMap::new(),
+        visible_body_vertices: vec![0],
+    });
+    let capabilities = Capabilities {
+        modifiers: true,
+        ..Capabilities::contracts_only()
+    };
+    let implicit = ResolvedHuman::new(
+        checked.clone(),
+        Arc::new(catalog.clone()),
+        model.clone(),
+        &capabilities,
+    )
+    .unwrap();
+    let explicit =
+        altered(|v| v["modifiers"] = json!({"head/head-scale-horiz-decr|incr": 0.0})).unwrap();
+    let explicit = ResolvedHuman::new(
+        explicit,
+        Arc::new(catalog.clone()),
+        model.clone(),
+        &capabilities,
+    )
+    .unwrap();
+    assert_eq!(implicit.build_key, explicit.build_key);
+    let mut changed = catalog;
+    changed.packages.values_mut().next().unwrap().digest =
+        ContentDigest::of(b"different package content");
+    let changed = ResolvedHuman::new(checked, Arc::new(changed), model, &capabilities).unwrap();
+    assert_ne!(implicit.build_key, changed.build_key);
+}

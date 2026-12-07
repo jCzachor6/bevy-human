@@ -1,0 +1,67 @@
+{
+  "package_id": "mh2.core",
+  "package_revision": "4f00e666-hm08-v1",
+  "source_revision": "4f00e666181d086b9e5717eb222e6388a7631920",
+  "base": "hm08",
+  "roots": [
+    {
+      "id": "system",
+      "path": ".",
+      "license": "CC0-1.0",
+      "license_evidence": "data/licenses/makehuman_license.txt"
+    }
+  ],
+  "base_obj": {
+    "root": "system",
+    "path": "data/base/hm08/base.obj"
+  },
+  "base_metadata": {
+    "root": "system",
+    "path": "data/base/hm08/base.json"
+  },
+  "geometry_metadata": {
+    "root": "system",
+    "path": "data/base/hm08/geometry.json"
+  },
+  "target_roots": [
+    {
+      "root": "system",
+      "path": "data/target/hm08"
+    }
+  ],
+  "skeleton": {
+    "root": "system",
+    "path": "data/rigs/hm08/default.mhskel"
+  },
+  "weights": {
+    "root": "system",
+    "path": "data/rigs/hm08/default_weights.mhw"
+  },
+  "skin_material": {
+    "root": "system",
+    "path": "data/skins/hm08/default.mhmat"
+  },
+  "attachments": [
+    {
+      "input": {
+        "root": "system",
+        "path": "data/eyes/hm08/low-poly/low-poly.mhclo"
+      },
+      "material_id": "mh2.core/materials/eyes-brown"
+    },
+    {
+      "input": {
+        "root": "system",
+        "path": "data/eyes/hm08/high-poly/high-poly.mhclo"
+      },
+      "material_id": "mh2.core/materials/eyes-brown"
+    }
+  ],
+  "expected_hashes": {
+    "system/data/base/hm08/base.obj": "9e8e529a386823fa0af5aa0cf4f082076f24f0f1a1a904003b2ab2b57b911342",
+    "system/data/target/hm08/macro.json": "7e52d4538563d57d98ce69beb86a3cb7510a7696f8eb847a01b2ea21a01ad9d9",
+    "system/data/target/hm08/modelling.json": "3b87c917e1459489cbd2b25e0c77eb6e64795431c319d6e913f5ec775b4ed81f",
+    "system/data/rigs/hm08/default.mhskel": "3f810b2160ffb3ed7b4f6b3010baedd2153245cbe28d694b4c24a4f98edb2f3c",
+    "system/data/rigs/hm08/default_weights.mhw": "bd78ccd60c8a594bcd931444ec441b7c8a40b9d2f9ee4b773b288e52e1e2d6a4"
+  }
+}

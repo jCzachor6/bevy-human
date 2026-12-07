@@ -1,0 +1,209 @@
+use human_core::{
+    AssetId, ContentDigest, Vec3,
+    geometry::{BaseModel, TargetSet},
+};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct RenderTopology {
+    pub render_to_logical: Vec<u32>,
+    pub render_uvs: Vec<u32>,
+    pub indices: Vec<u32>,
+    pub triangle_polygons: Vec<u32>,
+    pub logical_to_render: Vec<Vec<u32>>,
+    pub normals: Vec<Vec3>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct GeometryMetadata {
+    pub normal_policy: NormalPolicy,
+    pub source_units_to_meters: f32,
+    pub uv_v_flipped: bool,
+    pub visible_groups: Vec<String>,
+    pub geometry_ranges: BTreeMap<String, [u32; 2]>,
+    pub joint_ranges: BTreeMap<String, JointRange>,
+    pub smoothing: Vec<String>,
+    pub materials: Vec<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct JointRange {
+    pub start: u32,
+    pub end: u32,
+    pub display_radius_meters: f32,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NormalPolicy {
+    SmoothLogical,
+    ObjGroups,
+}
+#[derive(Clone, Debug)]
+pub struct ImportedModel {
+    pub base: BaseModel,
+    pub metadata: GeometryMetadata,
+    pub render: RenderTopology,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DetailControl {
+    pub id: String,
+    pub source_name: String,
+    pub negative: Option<String>,
+    pub positive: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MacroComponent {
+    pub body_field: String,
+    pub values: Vec<String>,
+    pub knots: Vec<f32>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MacroEntry {
+    pub label: String,
+    pub components: Vec<u32>,
+    pub target: Option<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MacroGroup {
+    pub name: String,
+    pub components: Vec<String>,
+    pub entries: Vec<MacroEntry>,
+    pub implicit_zero_combinations: usize,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NativeControls {
+    pub details: BTreeMap<String, DetailControl>,
+    pub components: BTreeMap<String, MacroComponent>,
+    pub groups: Vec<MacroGroup>,
+}
+#[derive(Clone, Debug)]
+pub struct ImportedTargets {
+    pub base_digest: ContentDigest,
+    pub targets: TargetSet,
+    pub controls: NativeControls,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SourceBone {
+    pub name: String,
+    pub parent: Option<u32>,
+    pub head: String,
+    pub tail: String,
+    pub rotation_plane: String,
+    pub reference: Option<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RawInfluence {
+    pub bone: u32,
+    pub weight: f32,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LandmarksAndWeights {
+    pub base_digest: ContentDigest,
+    pub joints: BTreeMap<String, Vec<u32>>,
+    pub planes: BTreeMap<String, Vec<String>>,
+    pub bones: Vec<SourceBone>,
+    pub weights: Vec<Vec<RawInfluence>>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FitReference {
+    pub vertices: [u32; 3],
+    pub weights: [f32; 3],
+    pub offset: Vec3,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ScaleReference {
+    pub vertices: [u32; 2],
+    pub source_distance_meters: f32,
+}
+#[derive(Clone, Debug)]
+pub struct ImportedAttachment {
+    pub id: AssetId,
+    pub source_uuid: String,
+    pub base_digest: ContentDigest,
+    pub mesh: ImportedModel,
+    pub references: Vec<FitReference>,
+    pub scale: [Option<ScaleReference>; 3],
+    pub delete_vertices: Vec<u32>,
+    pub z_depth: i32,
+    pub material: AssetId,
+    pub affine_sum_tolerance: f32,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NativeMaterial {
+    pub id: AssetId,
+    pub color_srgba: [f32; 4],
+    pub roughness: f32,
+    pub metallic: f32,
+    pub double_sided: bool,
+    pub alpha_blend: bool,
+    pub color_texture: Option<String>,
+    pub diagnostics: Vec<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct UalNode {
+    pub name: String,
+    pub parent: Option<u32>,
+    pub translation: [f32; 3],
+    pub rotation: [f32; 4],
+    pub scale: [f32; 3],
+}
+#[derive(Clone, Debug)]
+pub struct UalRig {
+    pub source_digest: ContentDigest,
+    pub nodes: Vec<UalNode>,
+    pub scene_roots: Vec<u32>,
+    pub joint_nodes: Vec<u32>,
+    pub inverse_binds: Vec<[f32; 16]>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackProperty {
+    Translation,
+    Rotation,
+    Scale,
+}
+impl TrackProperty {
+    pub fn width(self) -> usize {
+        if self == Self::Rotation { 4 } else { 3 }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct AnimationTrack {
+    pub node: u32,
+    pub property: TrackProperty,
+    pub times: Vec<f32>,
+    pub values: Vec<f32>,
+}
+#[derive(Clone, Debug)]
+pub struct ImportedClip {
+    pub id: AssetId,
+    pub source_name: String,
+    pub variant: String,
+    pub source_digest: ContentDigest,
+    pub duration: f32,
+    pub tracks: Vec<AnimationTrack>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SourceFile {
+    pub root: String,
+    pub path: String,
+    pub bytes: u64,
+    pub digest: ContentDigest,
+    pub license: String,
+    pub license_evidence: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Provenance {
+    pub importer: String,
+    pub source_revision: Option<String>,
+    pub inputs: Vec<SourceFile>,
+    pub coordinate_policy: String,
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ImportReport {
+    pub complete: bool,
+    pub counts: BTreeMap<String, usize>,
+    pub imported: Vec<String>,
+    pub unsupported: Vec<String>,
+    pub diagnostics: Vec<String>,
+}

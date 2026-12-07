@@ -1,0 +1,919 @@
+use crate::{
+    AssetError, AssetResult, codec,
+    data::*,
+    path::{inside, read_bounded, read_json, relative_path},
+};
+use human_core::{
+    AssetId, ContentDigest, PackageId,
+    catalog::{HumanCatalog, PackageEntry},
+};
+use serde::{Deserialize, Serialize};
+#[cfg(feature = "source-import")]
+use std::fs;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PackageLimits {
+    pub file_bytes: u64,
+    pub json_bytes: u64,
+    pub package_bytes: u64,
+    pub decoded_bytes: u64,
+    pub files: usize,
+    pub sections: usize,
+    pub vertices: usize,
+    pub polygons: usize,
+    pub targets: usize,
+    pub target_deltas: usize,
+    pub joints: usize,
+    pub influences: usize,
+    pub clips: usize,
+    pub channels: usize,
+    pub samples: usize,
+    pub clip_seconds: f32,
+    pub image_dimension: u32,
+}
+impl Default for PackageLimits {
+    fn default() -> Self {
+        Self {
+            file_bytes: 128 * 1024 * 1024,
+            json_bytes: 16 * 1024 * 1024,
+            package_bytes: 512 * 1024 * 1024,
+            decoded_bytes: 1024 * 1024 * 1024,
+            files: 4096,
+            sections: 64,
+            vertices: 500_000,
+            polygons: 500_000,
+            targets: 4096,
+            target_deltas: 8_000_000,
+            joints: 1024,
+            influences: 4_000_000,
+            clips: 512,
+            channels: 4096,
+            samples: 4_000_000,
+            clip_seconds: 3600.0,
+            image_dimension: 16_384,
+        }
+    }
+}
+
+impl PackageLimits {
+    pub fn validate(&self) -> AssetResult<()> {
+        let counts = [
+            self.files,
+            self.sections,
+            self.vertices,
+            self.polygons,
+            self.targets,
+            self.target_deltas,
+            self.joints,
+            self.influences,
+            self.clips,
+            self.channels,
+            self.samples,
+        ];
+        if counts.iter().any(|n| *n == 0 || *n > usize::MAX / 128)
+            || self.file_bytes == 0
+            || self.json_bytes > self.file_bytes
+            || self.decoded_bytes == 0
+            || !self.clip_seconds.is_finite()
+            || self.clip_seconds <= 0.0
+        {
+            return Err(AssetError::data(
+                "limits",
+                "invalid or overflow-prone package limits",
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PayloadKind {
+    Geometry,
+    Targets,
+    Landmarks,
+    Attachment,
+    Material,
+    UalRig,
+    Animation,
+    Texture,
+    Catalog,
+    Provenance,
+    Report,
+    Notice,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PayloadEntry {
+    pub path: String,
+    pub bytes: u64,
+    pub digest: ContentDigest,
+    pub required: bool,
+    pub kind: PayloadKind,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssetKind {
+    Model,
+    Attachment,
+    Material,
+    Rig,
+    Animation,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssetLocation {
+    pub kind: AssetKind,
+    pub payloads: Vec<String>,
+    pub dependencies: Vec<AssetId>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PackageManifest {
+    pub id: PackageId,
+    pub revision: String,
+    pub format_major: u16,
+    pub generation_profile: String,
+    pub content_digest: ContentDigest,
+    pub dependencies: BTreeMap<PackageId, String>,
+    pub model_digests: BTreeMap<AssetId, ContentDigest>,
+    pub assets: BTreeMap<AssetId, AssetLocation>,
+    pub payloads: Vec<PayloadEntry>,
+}
+impl PackageManifest {
+    pub fn calculate_digest(&self) -> AssetResult<ContentDigest> {
+        Ok(ContentDigest::of(&serde_json::to_vec(&(
+            &self.id,
+            &self.revision,
+            self.format_major,
+            &self.generation_profile,
+            &self.dependencies,
+            &self.model_digests,
+            &self.assets,
+            &self.payloads,
+        ))?))
+    }
+}
+
+/// A checked manifest and catalog. Payloads are read on demand and their hashes are checked again.
+#[derive(Clone, Debug)]
+pub struct ValidatedPackage {
+    pub manifest: PackageManifest,
+    pub catalog: HumanCatalog,
+    root: PathBuf,
+    limits: PackageLimits,
+}
+impl ValidatedPackage {
+    pub fn open(manifest_path: &Path, limits: &PackageLimits) -> AssetResult<Self> {
+        limits.validate()?;
+        let manifest_path = manifest_path.canonicalize()?;
+        let root = manifest_path
+            .parent()
+            .ok_or_else(|| AssetError::data("manifest", "missing package root"))?
+            .to_path_buf();
+        let manifest: PackageManifest = read_json(&manifest_path, limits.json_bytes)?;
+        if manifest.format_major != 1
+            || manifest.generation_profile != "human-default"
+            || manifest.revision.is_empty()
+            || manifest.revision.len() > 128
+            || manifest
+                .revision
+                .bytes()
+                .any(|b| !b.is_ascii_alphanumeric() && !b"._-".contains(&b))
+            || matches!(manifest.revision.as_str(), "." | "..")
+        {
+            return Err(AssetError::data(
+                "manifest",
+                "unsupported package format, profile, or revision",
+            ));
+        }
+        if manifest.payloads.len() > limits.files || manifest.assets.len() > limits.files {
+            return Err(AssetError::limit("manifest entries"));
+        }
+        if manifest.calculate_digest()? != manifest.content_digest {
+            return Err(AssetError::new(
+                "HUMAN_PACKAGE_CHECKSUM",
+                "manifest",
+                "package content digest mismatch",
+            ));
+        }
+        let mut paths = BTreeSet::new();
+        let mut total = 0u64;
+        for entry in &manifest.payloads {
+            relative_path(&entry.path)?;
+            total = total
+                .checked_add(entry.bytes)
+                .ok_or_else(|| AssetError::limit("payload bytes"))?;
+            if !paths.insert(&entry.path)
+                || entry.bytes > limits.file_bytes
+                || entry
+                    .bytes
+                    .checked_mul(16)
+                    .is_none_or(|n| n > limits.decoded_bytes)
+                || total > limits.package_bytes
+            {
+                return Err(AssetError::limit(&entry.path));
+            }
+        }
+        let read = |relative: &str| -> AssetResult<Vec<u8>> {
+            let entry = manifest
+                .payloads
+                .iter()
+                .find(|e| e.path == relative)
+                .ok_or_else(|| AssetError::data(relative, "payload is not in the manifest"))?;
+            let bytes = read_bounded(&inside(&root, relative)?, limits.file_bytes)?;
+            if bytes.len() as u64 != entry.bytes || ContentDigest::of(&bytes) != entry.digest {
+                return Err(AssetError::new(
+                    "HUMAN_PACKAGE_CHECKSUM",
+                    relative,
+                    "payload length or checksum mismatch",
+                ));
+            }
+            Ok(bytes)
+        };
+        let mut catalog: HumanCatalog = serde_json::from_slice(&read("catalog.json")?)?;
+        if !catalog.packages.is_empty() {
+            return Err(AssetError::data(
+                "catalog",
+                "on-disk catalogs must not redefine package identities",
+            ));
+        }
+        let mut assigned = BTreeSet::new();
+        for (id, location) in &manifest.assets {
+            if id.package() != manifest.id.as_str()
+                || location.payloads.is_empty()
+                || location.payloads.iter().any(|p| !paths.contains(p))
+            {
+                return Err(AssetError::data(
+                    id,
+                    "invalid asset namespace or unresolved payload",
+                ));
+            }
+            let expected: &[PayloadKind] = match location.kind {
+                AssetKind::Model => &[
+                    PayloadKind::Geometry,
+                    PayloadKind::Targets,
+                    PayloadKind::Landmarks,
+                ],
+                AssetKind::Attachment => &[PayloadKind::Attachment],
+                AssetKind::Material => &[PayloadKind::Material],
+                AssetKind::Rig => &[PayloadKind::UalRig, PayloadKind::UalRig],
+                AssetKind::Animation => &[PayloadKind::Animation],
+            };
+            if location.payloads.len() != expected.len() {
+                return Err(AssetError::data(
+                    id,
+                    "asset payload count differs from its type",
+                ));
+            }
+            for (path, kind) in location.payloads.iter().zip(expected) {
+                if !assigned.insert(path.clone())
+                    || manifest
+                        .payloads
+                        .iter()
+                        .find(|p| &p.path == path)
+                        .is_none_or(|p| p.kind != *kind || !p.required)
+                {
+                    return Err(AssetError::data(
+                        id,
+                        "duplicate, optional, or mistyped asset payload",
+                    ));
+                }
+            }
+            for dependency in &location.dependencies {
+                if dependency.package() == manifest.id.as_str() {
+                    if !manifest.assets.contains_key(dependency) {
+                        return Err(AssetError::data(id, "unresolved local asset dependency"));
+                    }
+                } else if !manifest
+                    .dependencies
+                    .keys()
+                    .any(|p| p.as_str() == dependency.package())
+                {
+                    return Err(AssetError::data(id, "asset dependency has no package lock"));
+                }
+            }
+            let exists = match location.kind {
+                AssetKind::Model => catalog.models.contains_key(id),
+                AssetKind::Attachment => catalog.attachments.contains_key(id),
+                AssetKind::Material => catalog.materials.contains(id),
+                AssetKind::Rig => catalog.rigs.contains_key(id),
+                AssetKind::Animation => catalog.animations.contains_key(id),
+            };
+            if !exists {
+                return Err(AssetError::data(id, "asset is absent from catalog"));
+            }
+        }
+        for entry in &manifest.payloads {
+            if matches!(
+                entry.kind,
+                PayloadKind::Geometry
+                    | PayloadKind::Targets
+                    | PayloadKind::Landmarks
+                    | PayloadKind::Attachment
+                    | PayloadKind::Material
+                    | PayloadKind::UalRig
+                    | PayloadKind::Animation
+            ) && !assigned.contains(&entry.path)
+            {
+                return Err(AssetError::data(
+                    &entry.path,
+                    "unclaimed native asset payload",
+                ));
+            }
+        }
+        for id in catalog
+            .models
+            .keys()
+            .chain(catalog.attachments.keys())
+            .chain(catalog.materials.iter())
+            .chain(catalog.rigs.keys())
+            .chain(catalog.animations.keys())
+        {
+            if !manifest.assets.contains_key(id) {
+                return Err(AssetError::data(id, "catalog entry has no asset payload"));
+            }
+        }
+        if !catalog.proxies.is_empty() || !catalog.expressions.is_empty() {
+            return Err(AssetError::data(
+                "catalog",
+                "proxy and expression payloads are not supported by package format 1.0",
+            ));
+        }
+        catalog.packages.insert(
+            manifest.id.clone(),
+            PackageEntry {
+                revision: manifest.revision.clone(),
+                digest: manifest.content_digest,
+                dependencies: manifest.dependencies.clone(),
+            },
+        );
+        let package = Self {
+            manifest,
+            catalog,
+            root,
+            limits: limits.clone(),
+        };
+        package.validate_payloads()?;
+        Ok(package)
+    }
+
+    pub fn read_payload(&self, path: &str) -> AssetResult<Vec<u8>> {
+        let entry = self
+            .manifest
+            .payloads
+            .iter()
+            .find(|e| e.path == path)
+            .ok_or_else(|| AssetError::data(path, "unlisted payload"))?;
+        let bytes = read_bounded(&inside(&self.root, path)?, self.limits.file_bytes)?;
+        if bytes.len() as u64 != entry.bytes || ContentDigest::of(&bytes) != entry.digest {
+            return Err(AssetError::new(
+                "HUMAN_PACKAGE_CHECKSUM",
+                path,
+                "payload checksum mismatch",
+            ));
+        }
+        Ok(bytes)
+    }
+    pub fn load_model(&self, id: &AssetId) -> AssetResult<ImportedModel> {
+        let location = self
+            .manifest
+            .assets
+            .get(id)
+            .filter(|a| a.kind == AssetKind::Model)
+            .ok_or_else(|| AssetError::data(id, "unknown model"))?;
+        codec::model::decode_model(&self.read_payload(&location.payloads[0])?, &self.limits)
+    }
+    pub fn load_targets(&self, id: &AssetId) -> AssetResult<ImportedTargets> {
+        let model = self.load_model(id)?;
+        let location = &self.manifest.assets[id];
+        let path = location
+            .payloads
+            .iter()
+            .find(|p| self.kind(p) == Some(PayloadKind::Targets))
+            .ok_or_else(|| AssetError::data(id, "missing target payload"))?;
+        codec::targets::decode_targets(
+            &self.read_payload(path)?,
+            model.base.digest,
+            model.base.logical_positions.len(),
+            &self.limits,
+        )
+    }
+    pub fn load_ual_rig(&self, variant: &str) -> AssetResult<UalRig> {
+        if !matches!(variant, "in_place" | "root_motion") {
+            return Err(AssetError::data(variant, "unknown UAL variant"));
+        }
+        codec::rig::decode_ual_rig(
+            &self.read_payload(&format!("rigs/{variant}.hbin"))?,
+            &self.limits,
+        )
+    }
+    fn kind(&self, path: &str) -> Option<PayloadKind> {
+        self.manifest
+            .payloads
+            .iter()
+            .find(|e| e.path == path)
+            .map(|p| p.kind)
+    }
+
+    fn validate_payloads(&self) -> AssetResult<()> {
+        let mut models = BTreeMap::new();
+        let mut rigs = BTreeMap::new();
+        for (id, location) in self
+            .manifest
+            .assets
+            .iter()
+            .filter(|(_, l)| l.kind == AssetKind::Model)
+        {
+            let model = self.load_model(id)?;
+            if model.base.id != *id
+                || self.manifest.model_digests.get(id) != Some(&model.base.digest)
+                || self.catalog.models[id].digest != model.base.digest
+            {
+                return Err(AssetError::data(id, "model digest mismatch"));
+            }
+            let targets = self.load_targets(id)?;
+            let catalog = &self.catalog.models[id];
+            if catalog.controls.len() != targets.controls.details.len()
+                || catalog
+                    .controls
+                    .keys()
+                    .any(|k| !targets.controls.details.contains_key(k))
+            {
+                return Err(AssetError::data(
+                    id,
+                    "control catalog and target program differ",
+                ));
+            }
+            if !self.catalog.materials.contains(&catalog.default_material) {
+                return Err(AssetError::data(id, "unresolved default material"));
+            }
+            if location
+                .payloads
+                .iter()
+                .any(|p| self.kind(p) == Some(PayloadKind::Landmarks))
+            {
+                let path = location
+                    .payloads
+                    .iter()
+                    .find(|p| self.kind(p) == Some(PayloadKind::Landmarks))
+                    .unwrap();
+                codec::rig::decode_landmarks(
+                    &self.read_payload(path)?,
+                    model.base.digest,
+                    model.base.logical_positions.len(),
+                    &self.limits,
+                )?;
+            }
+            models.insert(model.base.digest, model.base.logical_positions.len());
+        }
+        for variant in ["in_place", "root_motion"] {
+            let path = format!("rigs/{variant}.hbin");
+            if self.kind(&path) == Some(PayloadKind::UalRig) {
+                rigs.insert(variant, self.load_ual_rig(variant)?);
+            }
+        }
+        let mut animation_ids = BTreeSet::new();
+        for entry in &self.manifest.payloads {
+            let bytes = self.read_payload(&entry.path)?;
+            match entry.kind {
+                PayloadKind::Geometry
+                | PayloadKind::Targets
+                | PayloadKind::Landmarks
+                | PayloadKind::UalRig => {}
+                PayloadKind::Attachment => {
+                    let mut decoded = None;
+                    for (digest, vertices) in &models {
+                        if let Ok(asset) = codec::attachment::decode_attachment(
+                            &bytes,
+                            *digest,
+                            *vertices,
+                            &self.limits,
+                        ) {
+                            decoded = Some(asset);
+                            break;
+                        }
+                    }
+                    let attachment = decoded.ok_or_else(|| {
+                        AssetError::data(
+                            &entry.path,
+                            "attachment is corrupt or has no compatible model",
+                        )
+                    })?;
+                    let data = self
+                        .catalog
+                        .attachments
+                        .get(&attachment.id)
+                        .ok_or_else(|| {
+                            AssetError::data(&attachment.id, "attachment catalog entry missing")
+                        })?;
+                    if !data.compatibility.models.contains(&attachment.base_digest)
+                        || data.default_material != attachment.material
+                        || !self.catalog.materials.contains(&attachment.material)
+                    {
+                        return Err(AssetError::data(
+                            &attachment.id,
+                            "inconsistent attachment identity or material",
+                        ));
+                    }
+                }
+                PayloadKind::Animation => {
+                    let variant = if entry.path.starts_with("animations/in_place/") {
+                        "in_place"
+                    } else if entry.path.starts_with("animations/root_motion/") {
+                        "root_motion"
+                    } else {
+                        return Err(AssetError::data(&entry.path, "missing clip namespace"));
+                    };
+                    let rig = rigs
+                        .get(variant)
+                        .ok_or_else(|| AssetError::data(&entry.path, "missing source rig"))?;
+                    let clip = codec::animation::decode_clip(&bytes, rig, &self.limits)?;
+                    if !self.catalog.animations.contains_key(&clip.id)
+                        || !animation_ids.insert(clip.id)
+                    {
+                        return Err(AssetError::data(
+                            &entry.path,
+                            "unknown or duplicate clip identity",
+                        ));
+                    }
+                }
+                PayloadKind::Material => {
+                    let material: NativeMaterial = serde_json::from_slice(&bytes)?;
+                    if !self.catalog.materials.contains(&material.id)
+                        || material
+                            .color_srgba
+                            .iter()
+                            .any(|v| !v.is_finite() || !(0.0..=1.0).contains(v))
+                        || !material.roughness.is_finite()
+                        || !(0.0..=1.0).contains(&material.roughness)
+                        || !material.metallic.is_finite()
+                        || !(0.0..=1.0).contains(&material.metallic)
+                    {
+                        return Err(AssetError::data(&entry.path, "invalid material"));
+                    }
+                    if let Some(texture) = material.color_texture
+                        && self.kind(&texture) != Some(PayloadKind::Texture)
+                    {
+                        return Err(AssetError::data(&entry.path, "unresolved color texture"));
+                    }
+                }
+                PayloadKind::Texture => validate_png(&bytes, &self.limits)?,
+                PayloadKind::Catalog => {}
+                PayloadKind::Provenance => {
+                    let p: Provenance = serde_json::from_slice(&bytes)?;
+                    if p.inputs.is_empty()
+                        || p.inputs.iter().any(|f| {
+                            f.license.is_empty()
+                                || f.license_evidence.is_empty()
+                                || relative_path(&f.path).is_err()
+                                || self.kind(&f.license_evidence) != Some(PayloadKind::Notice)
+                        })
+                    {
+                        return Err(AssetError::data(
+                            &entry.path,
+                            "invalid or missing provenance/license evidence",
+                        ));
+                    }
+                }
+                PayloadKind::Report => {
+                    let report: ImportReport = serde_json::from_slice(&bytes)?;
+                    if !report.complete {
+                        return Err(AssetError::data(&entry.path, "incomplete required import"));
+                    }
+                }
+                PayloadKind::Notice => {
+                    std::str::from_utf8(&bytes).map_err(|e| AssetError::data(&entry.path, e))?;
+                }
+            }
+        }
+        if animation_ids.len() != self.catalog.animations.len()
+            || animation_ids.len() > self.limits.clips
+        {
+            return Err(AssetError::data("animations", "clip coverage mismatch"));
+        }
+        if let (Some(a), Some(b)) = (rigs.get("in_place"), rigs.get("root_motion"))
+            && a.joint_nodes
+                .iter()
+                .map(|i| &a.nodes[*i as usize].name)
+                .collect::<Vec<_>>()
+                != b.joint_nodes
+                    .iter()
+                    .map(|i| &b.nodes[*i as usize].name)
+                    .collect::<Vec<_>>()
+        {
+            return Err(AssetError::data(
+                "UAL rigs",
+                "variants have different joint order",
+            ));
+        }
+        for kind in [
+            PayloadKind::Catalog,
+            PayloadKind::Provenance,
+            PayloadKind::Report,
+            PayloadKind::Notice,
+        ] {
+            if !self
+                .manifest
+                .payloads
+                .iter()
+                .any(|p| p.kind == kind && p.required)
+            {
+                return Err(AssetError::data(
+                    "manifest",
+                    "missing required catalog, provenance, report, or notice",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn validate_png(bytes: &[u8], limits: &PackageLimits) -> AssetResult<()> {
+    if bytes.len() < 33
+        || bytes.len() as u64 > limits.file_bytes
+        || &bytes[..8] != b"\x89PNG\r\n\x1a\n"
+        || &bytes[12..16] != b"IHDR"
+    {
+        return Err(AssetError::data(
+            "texture",
+            "expected bounded PNG with IHDR",
+        ));
+    }
+    let w = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+    let h = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+    let channels = match bytes[25] {
+        0 => 1u64,
+        2 => 3,
+        3 => 1,
+        4 => 2,
+        6 => 4,
+        _ => return Err(AssetError::data("PNG", "invalid color type")),
+    };
+    let depth = bytes[24];
+    if !matches!(depth, 1 | 2 | 4 | 8 | 16) {
+        return Err(AssetError::data("PNG", "invalid bit depth"));
+    }
+    let pixel_bytes = (channels * u64::from(depth)).div_ceil(8).max(4);
+    let decoded = u64::from(w)
+        .checked_mul(u64::from(h))
+        .and_then(|n| n.checked_mul(pixel_bytes));
+    if w == 0
+        || h == 0
+        || w > limits.image_dimension
+        || h > limits.image_dimension
+        || decoded.is_none_or(|n| n > limits.decoded_bytes)
+    {
+        return Err(AssetError::limit("texture dimensions"));
+    }
+    let mut offset = 8usize;
+    let mut image_data = false;
+    let mut end = false;
+    while offset < bytes.len() {
+        if bytes.len() - offset < 12 {
+            return Err(AssetError::data("PNG", "truncated chunk"));
+        }
+        let length = u32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize;
+        let next = offset
+            .checked_add(12)
+            .and_then(|n| n.checked_add(length))
+            .filter(|n| *n <= bytes.len())
+            .ok_or_else(|| AssetError::data("PNG", "chunk exceeds file"))?;
+        let tag = &bytes[offset + 4..offset + 8];
+        let mut crc = 0xffff_ffffu32;
+        for byte in &bytes[offset + 4..next - 4] {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = (crc >> 1) ^ (0xedb8_8320u32 & (0u32.wrapping_sub(crc & 1)));
+            }
+        }
+        if !crc != u32::from_be_bytes(bytes[next - 4..next].try_into().unwrap()) {
+            return Err(AssetError::data("PNG", "chunk checksum mismatch"));
+        }
+        if offset == 8 && (tag != b"IHDR" || length != 13) {
+            return Err(AssetError::data("PNG", "invalid first IHDR"));
+        }
+        if tag == b"IDAT" {
+            image_data = true;
+        }
+        if tag == b"IEND" {
+            if length != 0 || next != bytes.len() {
+                return Err(AssetError::data("PNG", "invalid end chunk"));
+            }
+            end = true;
+        }
+        offset = next;
+    }
+    if !image_data || !end {
+        return Err(AssetError::data("PNG", "missing image data or end"));
+    }
+    Ok(())
+}
+
+pub fn merge_catalogs(packages: &[ValidatedPackage]) -> AssetResult<HumanCatalog> {
+    let mut result = HumanCatalog::default();
+    macro_rules! merge {
+        ($field:ident,$source:expr) => {
+            for (id, value) in &$source.$field {
+                if result.$field.insert(id.clone(), value.clone()).is_some() {
+                    return Err(AssetError::data(id, "duplicate public catalog identity"));
+                }
+            }
+        };
+    }
+    for package in packages {
+        let source = &package.catalog;
+        merge!(packages, source);
+        merge!(models, source);
+        merge!(attachments, source);
+        merge!(proxies, source);
+        merge!(rigs, source);
+        merge!(expressions, source);
+        merge!(animations, source);
+        for id in &source.materials {
+            if !result.materials.insert(id.clone()) {
+                return Err(AssetError::data(id, "duplicate material identity"));
+            }
+        }
+    }
+    for (id, entry) in &result.packages {
+        for (dependency, revision) in &entry.dependencies {
+            if result
+                .packages
+                .get(dependency)
+                .is_none_or(|p| &p.revision != revision)
+            {
+                return Err(AssetError::data(
+                    id,
+                    format!("required package {dependency}@{revision} unavailable"),
+                ));
+            }
+        }
+    }
+    Ok(result)
+}
+
+pub fn packages_for_recipe(
+    root: &Path,
+    recipe: &human_core::recipe::ValidatedRecipe,
+    limits: &PackageLimits,
+) -> AssetResult<Vec<ValidatedPackage>> {
+    recipe
+        .recipe()
+        .packages
+        .iter()
+        .map(|pin| {
+            let relative = format!("{}/{}/manifest.human.pack.json", pin.id, pin.revision);
+            let manifest = inside(root, &relative)?;
+            let package = ValidatedPackage::open(&manifest, limits)?;
+            if package.manifest.id != pin.id || package.manifest.revision != pin.revision {
+                return Err(AssetError::data(
+                    &relative,
+                    "package identity differs from recipe lock",
+                ));
+            }
+            Ok(package)
+        })
+        .collect()
+}
+
+#[cfg(feature = "source-import")]
+pub(crate) struct PackageWriter {
+    pub manifest: PackageManifest,
+    root: PathBuf,
+    output: PathBuf,
+    limits: PackageLimits,
+    done: bool,
+}
+#[cfg(feature = "source-import")]
+impl PackageWriter {
+    pub fn new(
+        output: &Path,
+        mut manifest: PackageManifest,
+        limits: &PackageLimits,
+        source_roots: &[PathBuf],
+    ) -> AssetResult<Self> {
+        if output.exists() {
+            return Err(AssetError::data(
+                output.display(),
+                "immutable output already exists; choose a new revision or output directory",
+            ));
+        }
+        let output = std::path::absolute(output)?;
+        let mut ancestor = output.as_path();
+        while !ancestor.exists() {
+            ancestor = ancestor
+                .parent()
+                .ok_or_else(|| AssetError::data("output", "no existing parent"))?;
+        }
+        let mut canonical = ancestor.canonicalize()?;
+        for component in output
+            .strip_prefix(ancestor)
+            .map_err(|e| AssetError::data("output", e))?
+            .components()
+        {
+            match component {
+                std::path::Component::Normal(part) => canonical.push(part),
+                std::path::Component::ParentDir => {
+                    canonical.pop();
+                }
+                std::path::Component::CurDir => {}
+                _ => return Err(AssetError::data("output", "invalid destination")),
+            }
+        }
+        if source_roots
+            .iter()
+            .any(|r| r.canonicalize().is_ok_and(|r| canonical.starts_with(r)))
+        {
+            return Err(AssetError::data(
+                output.display(),
+                "package output must be outside all source roots",
+            ));
+        }
+        let parent = output
+            .parent()
+            .ok_or_else(|| AssetError::data("output", "missing output parent"))?;
+        fs::create_dir_all(parent)?;
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|e| AssetError::data("clock", e))?
+            .as_nanos();
+        let root = parent.join(format!(".human-import-{}-{nonce}", std::process::id()));
+        fs::create_dir(&root)?;
+        manifest.payloads.clear();
+        Ok(Self {
+            manifest,
+            root,
+            output,
+            limits: limits.clone(),
+            done: false,
+        })
+    }
+    pub fn write(&mut self, path: &str, kind: PayloadKind, bytes: &[u8]) -> AssetResult<()> {
+        let relative = relative_path(path)?;
+        if bytes.len() as u64 > self.limits.file_bytes
+            || self.manifest.payloads.len() >= self.limits.files
+            || self.manifest.payloads.iter().any(|p| p.path == path)
+        {
+            return Err(AssetError::limit(path));
+        }
+        let destination = self.root.join(relative);
+        fs::create_dir_all(destination.parent().unwrap())?;
+        fs::write(&destination, bytes)?;
+        self.manifest.payloads.push(PayloadEntry {
+            path: path.into(),
+            kind,
+            bytes: bytes.len() as u64,
+            digest: ContentDigest::of(bytes),
+            required: true,
+        });
+        Ok(())
+    }
+    pub fn write_json(
+        &mut self,
+        path: &str,
+        kind: PayloadKind,
+        value: &impl Serialize,
+    ) -> AssetResult<()> {
+        self.write(path, kind, &serde_json::to_vec_pretty(value)?)
+    }
+    pub fn finish(
+        mut self,
+        catalog: &HumanCatalog,
+        provenance: &Provenance,
+        report: &ImportReport,
+    ) -> AssetResult<ValidatedPackage> {
+        self.write_json("catalog.json", PayloadKind::Catalog, catalog)?;
+        self.write_json("provenance.json", PayloadKind::Provenance, provenance)?;
+        self.write_json("import-report.json", PayloadKind::Report, report)?;
+        self.manifest.payloads.sort_by(|a, b| a.path.cmp(&b.path));
+        self.manifest.content_digest = self.manifest.calculate_digest()?;
+        fs::write(
+            self.root.join("manifest.human.pack.json"),
+            serde_json::to_vec_pretty(&self.manifest)?,
+        )?;
+        ValidatedPackage::open(&self.root.join("manifest.human.pack.json"), &self.limits)?;
+        if self.output.exists() {
+            return Err(AssetError::data(
+                self.output.display(),
+                "output appeared during import",
+            ));
+        }
+        fs::rename(&self.root, &self.output)?;
+        self.done = true;
+        ValidatedPackage::open(&self.output.join("manifest.human.pack.json"), &self.limits)
+    }
+}
+#[cfg(feature = "source-import")]
+impl Drop for PackageWriter {
+    fn drop(&mut self) {
+        if !self.done {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+}

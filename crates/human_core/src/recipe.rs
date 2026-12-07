@@ -1,0 +1,371 @@
+//! The complete authoring contract, including fields for later implementation stages.
+
+pub(crate) mod parsing;
+
+use crate::{AssetId, ContentDigest, HumanResult, PackageId};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+pub const GENERATION_PROFILE: &str = "human-default";
+pub const AGE_KNOTS: [f32; 4] = [0.0, 0.1875, 0.5, 1.0];
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum RecipeFormat {
+    #[default]
+    #[serde(rename = "bevy-human")]
+    BevyHuman,
+}
+
+fn default_id() -> String {
+    "human".into()
+}
+fn default_profile() -> String {
+    GENERATION_PROFILE.into()
+}
+fn half() -> f64 {
+    0.5
+}
+fn third() -> f64 {
+    1.0 / 3.0
+}
+fn one() -> f64 {
+    1.0
+}
+fn white() -> [f64; 4] {
+    [1.0; 4]
+}
+fn yes() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HumanRecipe {
+    pub format: RecipeFormat,
+    #[serde(default = "default_id")]
+    #[schemars(length(max = 128))]
+    pub id: String,
+    #[schemars(length(min = 1, max = 32))]
+    pub packages: Vec<PackagePin>,
+    pub model: AssetId,
+    #[serde(default = "default_profile")]
+    #[schemars(length(min = 1, max = 128))]
+    pub profile: String,
+    #[serde(default)]
+    pub body: Body,
+    #[serde(default)]
+    #[schemars(extend("maxProperties" = 4096))]
+    pub modifiers: BTreeMap<String, f64>,
+    #[serde(default)]
+    pub surface: Surface,
+    #[serde(default)]
+    #[schemars(length(max = 128))]
+    pub attachments: Vec<Attachment>,
+    #[serde(default)]
+    pub geometry: Geometry,
+    #[serde(default)]
+    pub rig: Option<Rig>,
+    #[serde(default)]
+    pub pose: Pose,
+    #[serde(default)]
+    #[schemars(extend("maxProperties" = 256))]
+    pub metadata: BTreeMap<String, Value>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PackagePin {
+    pub id: PackageId,
+    #[schemars(length(min = 1, max = 128), regex(pattern = "^[A-Za-z0-9._-]+$"))]
+    pub revision: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Body {
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub gender: f64,
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub age: f64,
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub muscle: f64,
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub weight: f64,
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub height: f64,
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub proportions: f64,
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub breast_size: f64,
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub breast_firmness: f64,
+    pub phenotype: Phenotype,
+}
+
+impl Default for Body {
+    fn default() -> Self {
+        Self {
+            gender: half(),
+            age: half(),
+            muscle: half(),
+            weight: half(),
+            height: half(),
+            proportions: half(),
+            breast_size: half(),
+            breast_firmness: half(),
+            phenotype: Phenotype::default(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Phenotype {
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub african: f64,
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub asian: f64,
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub caucasian: f64,
+}
+
+impl Default for Phenotype {
+    fn default() -> Self {
+        Self {
+            african: third(),
+            asian: third(),
+            caucasian: third(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Surface {
+    pub material: Option<AssetId>,
+    #[schemars(inner(range(min = 0.0, max = 1.0)))]
+    pub tint_srgba: [f64; 4],
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub roughness: Option<f64>,
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub metallic: Option<f64>,
+}
+
+impl Default for Surface {
+    fn default() -> Self {
+        Self {
+            material: None,
+            tint_srgba: white(),
+            roughness: None,
+            metallic: None,
+        }
+    }
+}
+
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum AttachmentSlot {
+    Clothes,
+    Hair,
+    Eyes,
+    Eyebrows,
+    Eyelashes,
+    Teeth,
+    Tongue,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Attachment {
+    pub slot: AttachmentSlot,
+    pub asset: AssetId,
+    #[serde(default)]
+    pub material: Option<AssetId>,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    #[default]
+    Feet,
+    Source,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Geometry {
+    pub origin: Origin,
+    pub proxy: Option<AssetId>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Skinning {
+    #[default]
+    CpuFull,
+    Gpu4,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Rig {
+    pub asset: AssetId,
+    #[serde(default)]
+    pub skinning: Skinning,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Pose {
+    #[schemars(extend("maxProperties" = 4096))]
+    pub body_units: BTreeMap<String, f64>,
+    #[schemars(extend("maxProperties" = 4096))]
+    pub face_units: BTreeMap<String, f64>,
+    pub expression: Option<Expression>,
+    pub animation: Option<Animation>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Expression {
+    pub asset: AssetId,
+    #[serde(default = "one")]
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub weight: f64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RootMotion {
+    #[default]
+    InPlace,
+    Preserve,
+    Extract,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Animation {
+    pub asset: AssetId,
+    #[serde(default)]
+    #[schemars(range(min = 0.0))]
+    pub time_seconds: f64,
+    #[serde(default = "one")]
+    #[schemars(range(min = 0.0))]
+    pub speed: f64,
+    #[serde(default = "yes", rename = "loop")]
+    pub looping: bool,
+    #[serde(default)]
+    pub root_motion: RootMotion,
+}
+
+/// Hard caps for untrusted recipes. Callers may select smaller limits.
+#[derive(Clone, Debug)]
+pub struct RecipeLimits {
+    pub bytes: usize,
+    pub depth: usize,
+    pub entries: usize,
+    pub metadata_bytes: usize,
+}
+
+impl Default for RecipeLimits {
+    fn default() -> Self {
+        Self {
+            bytes: 1_048_576,
+            depth: 32,
+            entries: 16_384,
+            metadata_bytes: 16_384,
+        }
+    }
+}
+
+/// A checked recipe with normalized rounding and explicit defaults.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ValidatedRecipe(HumanRecipe);
+
+impl ValidatedRecipe {
+    pub(crate) fn new(recipe: HumanRecipe) -> Self {
+        Self(recipe)
+    }
+    pub fn recipe(&self) -> &HumanRecipe {
+        &self.0
+    }
+    pub fn into_recipe(self) -> HumanRecipe {
+        self.0
+    }
+
+    /// Sorted UTF-8 keys, compact JSON, serde_json finite-number encoding, and no negative zero.
+    /// Arrays keep their author order. This encoding is native to this project, not RFC 8785.
+    pub fn canonical_json(&self) -> HumanResult<String> {
+        canonical(&self.0)
+    }
+
+    /// Rest geometry inputs only. Display labels, metadata, surface and playback do not affect it.
+    /// Catalog defaults and package digests are added by the resolved build key.
+    pub fn geometry_digest(&self) -> HumanResult<ContentDigest> {
+        let mut value = serde_json::to_value(&self.0).map_err(serialization_error)?;
+        let object = value.as_object_mut().expect("recipe object");
+        for key in ["id", "metadata", "surface", "pose"] {
+            object.remove(key);
+        }
+        for attachment in object["attachments"]
+            .as_array_mut()
+            .expect("attachments array")
+        {
+            attachment
+                .as_object_mut()
+                .expect("attachment object")
+                .remove("material");
+        }
+        canonical(&value).map(|text| ContentDigest::of(text.as_bytes()))
+    }
+}
+
+impl HumanRecipe {
+    pub fn from_json(text: &str) -> HumanResult<ValidatedRecipe> {
+        Self::from_json_with_limits(text, &RecipeLimits::default())
+    }
+
+    pub fn from_json_with_limits(
+        text: &str,
+        limits: &RecipeLimits,
+    ) -> HumanResult<ValidatedRecipe> {
+        parsing::parse(text, limits)?.validate_with_limits(limits)
+    }
+
+    pub fn validate(self) -> HumanResult<ValidatedRecipe> {
+        self.validate_with_limits(&RecipeLimits::default())
+    }
+
+    pub fn schema() -> schemars::Schema {
+        schemars::schema_for!(Self)
+    }
+}
+
+fn serialization_error(error: serde_json::Error) -> crate::HumanError {
+    crate::HumanError::new(crate::ErrorCode::HumanStructure, "", error.to_string())
+}
+
+pub(crate) fn canonical(value: &impl Serialize) -> HumanResult<String> {
+    fn normalize(value: &mut Value) {
+        match value {
+            Value::Number(number) if number.as_f64() == Some(0.0) => *number = 0.into(),
+            Value::Array(values) => values.iter_mut().for_each(normalize),
+            Value::Object(object) => {
+                object.sort_keys();
+                object.values_mut().for_each(normalize);
+            }
+            _ => {}
+        }
+    }
+    let mut value = serde_json::to_value(value).map_err(serialization_error)?;
+    normalize(&mut value);
+    // Explicit sorting remains stable if a host enables serde_json/preserve_order.
+    serde_json::to_string(&value).map_err(serialization_error)
+}

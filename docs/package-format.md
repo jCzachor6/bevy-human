@@ -1,0 +1,164 @@
+# Package wire format 1.0
+
+This format is independent of the versionless human recipe schema.
+All integer and floating-point records use little-endian bytes.
+Do not serialize Rust struct memory or cast byte slices into math structures.
+There is no compression in this format.
+
+## Container
+
+Every `.hbin` starts with this 32-byte header:
+
+| Byte offset | Type | Meaning |
+| --- | --- | --- |
+| 0 | 8 bytes | `HUMANPK` followed by a zero byte |
+| 8 | `u16` | Major, `1` |
+| 10 | `u16` | Minor, `0` |
+| 12 | `u32` | Header plus directory length, `32 + section_count * 32` |
+| 16 | `u32` | Section count |
+| 20 | `u32` | Flags, zero |
+| 24 | `u64` | Exact file length |
+
+Each directory entry has 32 bytes:
+
+| Byte offset in entry | Type | Meaning |
+| --- | --- | --- |
+| 0 | 4 ASCII bytes | Section tag |
+| 4 | `u16` | Element format below |
+| 6 | `u16` | Bit 0 means required; all other bits must be zero |
+| 8 | `u64` | Absolute payload offset, aligned to 4 bytes |
+| 16 | `u64` | Payload byte length |
+| 24 | `u64` | Element count |
+
+Offsets cannot point into the directory. Sections cannot overlap.
+Tags must be unique. For a known format, count multiplied by record width must equal the byte length.
+Unknown required tags fail. Unknown optional tags can be skipped after their bounds are checked.
+The fixed format does not require SIMD alignment because each scalar is read from bytes.
+
+| Format | Width | Record |
+| --- | --- | --- |
+| 1 | 1 | UTF-8 metadata byte |
+| 2 | 4 | `u32` |
+| 3 | 4 | `f32` |
+| 4 | 8 | Two `f32` values |
+| 5 | 12 | Three `f32` values |
+| 6 | 64 | Column-major 4 by 4 `f32` matrix |
+| 7 | 16 | `u32` logical vertex plus three `f32` deltas |
+| 8 | 8 | Reserved pair of `u32` values |
+| 9 | 1 | Opaque byte, used for a nested geometry container |
+
+Required metadata uses typed JSON with bounded length and standard JSON recursion limits.
+IDs, names, ranges, and record offsets use JSON. Large numeric buffers use the binary sections below.
+SHA-256 identities use the `ContentDigest` representation: an array of 32 byte values in JSON.
+Terminal summaries print hexadecimal digests.
+
+## Geometry
+
+| Tag | Format | Meaning |
+| --- | --- | --- |
+| `META` | 1 | Model ID, source model digest, geometry metadata, source polygon groups and logical group memberships |
+| `POSI` | 5 | Complete logical positions in meters |
+| `TEXC` | 4 | UV coordinates in the runtime image convention |
+| `FACE` | 2 | Polygon corner offsets, starting at zero; `polygon_count + 1` entries |
+| `CORN` | 2 | Alternating logical vertex and UV index for every source polygon corner |
+| `VIDX` | 2 | Visible rest-body logical vertex IDs |
+| `RMAP` | 2 | Render vertex to logical vertex |
+| `RUVS` | 2 | Render vertex to UV index |
+| `TRIS` | 2 | Triangle render indices |
+| `TPOL` | 2 | Source polygon ID for every triangle |
+| `ADJO` | 2 | Logical-to-render adjacency offsets, `logical_count + 1` entries |
+| `ADJI` | 2 | Flattened render adjacency indices |
+| `NORM` | 5 | Rest normals per render vertex |
+
+The model digest identifies the selected source OBJ bytes. Package content identity also covers
+the unit, UV, triangulation, and normal policies applied to those bytes.
+Logical order and source face order are retained. The importer accepts triangles and supported quads.
+It supports negative OBJ indices relative to the data defined before that face.
+
+Convex planar quads use `(0,1,2)` and `(0,2,3)`.
+A simple concave planar quad uses the valid interior diagonal.
+Crossed and degenerate planar polygons fail.
+A non-planar quad has an explicit native `(0,2)` triangle surface when both triangles have nonzero area.
+The planarity threshold is `1e-4` of the polygon extent.
+This rule is checked with independent analytic geometry cases.
+
+Metadata retains OBJ smoothing and material groups.
+The selected hm08 and eye profiles use `smooth_logical`: area-weighted normals shared by a logical vertex,
+including its UV seam copies. Raw OBJ `s off` is retained as provenance metadata and does not force a faceted body.
+The generic OBJ adapter can use `obj_groups` to honor explicit flat and smooth groups.
+The decoder reconstructs topology and checks all stored redundant mappings and normals.
+The hm08 unit factor is `0.1`. OBJ UV `v` becomes `1-v` once. Runtime decoding applies neither operation again.
+
+## Targets and controls
+
+`META` records the base digest, ordered target ranges, detail associations, and native macro components/groups.
+`DELT` uses format 7. A range names a start record and record count.
+Ranges must cover the buffer exactly, without gaps or overlap.
+Sparse vertex IDs must be unique within each target and inside the logical base.
+
+Detail IDs map to separate positive and optional negative target IDs.
+Macro entries retain component indices, aliases to shared target data, and explicit null targets.
+Components record blend labels and interpolation knots.
+Missing combinations are recorded as implicit zero contributions. No Python expression is evaluated.
+
+## Source landmarks and weights
+
+`META` contains the base digest, named joint vertex sets, rotation planes, and indexed source bone hierarchy.
+`WOFF` contains `logical_count + 1` weight offsets.
+`WIDX` contains the bone ID for each retained influence and `WGHT` contains its `f32` weight.
+Offsets must cover both buffers exactly. Bone IDs must be valid and unique for each logical vertex.
+Weights must be finite and non-negative. Empty raw lists remain empty until the explicit S6 fallback policy.
+S2 does not normalize, prune, or reduce source influences.
+
+## Attachments
+
+`META` records public ID, source UUID, selected base digest, material, depth,
+three optional scale references, and the affine sum tolerance.
+Each scale reference has two body vertex IDs and a positive source distance in meters.
+`GEOM` is a complete geometry container in format 9.
+`VREF` has three `u32` body reference IDs per attachment logical vertex.
+`WGHT` and `OFFS` use format 5 for affine weights and meter-space offsets.
+`DELV` lists body logical IDs to mask.
+All three fitting arrays must match the attachment vertex count.
+Negative affine weights are valid; they use a separate rule from skin weights.
+The selected eye profile permits a sum error of `2e-5` from decimal input rounding.
+The source `basemesh` name plus explicit import selection supplies a recorded compatibility decision;
+it is not a fabricated source asset digest. Visual fitting remains an S5 gate.
+
+## UAL source rigs and clips
+
+Rig `META` contains the GLB source digest, node names, and parents in original node order.
+`REST` uses format 3, with ten values per node: translation XYZ, rotation XYZW, scale XYZ.
+`JONT` contains the 65 source node IDs in canonical skin order.
+`ROOT` contains scene root node IDs. `IBND` uses format 6 for the 65 inverse binds.
+Both ordinary and root-motion rest hierarchies are stored, including the `Armature` scene transform.
+No additional hm08 unit factor is applied.
+
+Clip `META` contains public ID, original name, variant, source digest, duration,
+and channel records with target node, TRS property, time offset, value offset, and key count.
+`TIME` and `VALU` use format 3.
+Translation and scale need three values per key; rotation needs four in XYZW order.
+Channels cover the arrays exactly. Each of the 65 joints has one channel per TRS property.
+All tracks are LINEAR in this format. Times must be finite, non-negative, and strictly increasing per channel.
+Rotations must be finite unit quaternions within `1e-3` squared-length tolerance.
+Scale samples must be nonsingular. Duration is the maximum final key time.
+The native decoder validates every clip. Fitted-rig adaptation and playback are later stages.
+
+## Manifest and identity
+
+`manifest.human.pack.json` records format major, package ID/revision, generation profile,
+dependency locks, model digests, public asset mappings, payload kinds, lengths, and hashes.
+Every native asset payload must be assigned once and have the correct required payload kind.
+Catalog, provenance, report, and notice payloads are required.
+Textures use content-addressed PNG paths and checked dimensions/chunk checksums.
+
+The package content digest is SHA-256 of compact JSON for this fixed tuple:
+ID, revision, format major, generation profile, dependency map, model digest map,
+asset mapping, and payload list. Maps use lexical order. The writer sorts payloads by path.
+The digest field itself is excluded.
+The on-disk catalog has no package entries to avoid a circular content hash.
+The loader inserts the checked manifest identity into the in-memory catalog.
+
+Package loading validates relative paths and canonical containment before file reads.
+Dependency composition rejects duplicate IDs and mismatched immutable revisions.
+The runtime can load one model or its target data without enabling `source-import` or linking the GLB importer.

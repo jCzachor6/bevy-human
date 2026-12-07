@@ -1,0 +1,295 @@
+use clap::{Parser, Subcommand};
+use human_assets::{
+    PackageLimits, ValidatedPackage, body_assets,
+    package::{merge_catalogs, packages_for_recipe},
+    source::{ImportManifest, import_makehuman, import_ual, ual::UalImportManifest},
+};
+use human_core::{
+    Capabilities, HumanRecipe, RecipeLimits,
+    build::{ResolvedHuman, generate},
+    deform::{logical_position_digest, visible_body_minimum_y},
+};
+use std::{
+    io::{self, Read},
+    path::PathBuf,
+    process::ExitCode,
+    sync::Arc,
+};
+
+#[derive(Parser)]
+#[command(version, about = "Native human asset and contract tools")]
+struct Cli {
+    /// Optional JSON file with package allocation and content limits.
+    #[arg(long, global = true)]
+    limits: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Import the explicitly selected MakeHuman II asset data. Does not execute its application.
+    Import {
+        #[arg(long)]
+        source: PathBuf,
+        #[arg(long, default_value = "hm08")]
+        base: String,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        manifest: Option<PathBuf>,
+    },
+    /// Import both supplied UAL1 GLBs into separate animation namespaces.
+    ImportUal {
+        #[arg(long)]
+        source: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        manifest: Option<PathBuf>,
+    },
+    /// Validate every required package payload, checksum, index and dependency declaration.
+    ValidatePackage { manifest: PathBuf },
+    /// Print the checked native catalog for one package.
+    Catalog {
+        #[arg(long)]
+        package: PathBuf,
+    },
+    /// Generate the complete draft 2020-12 recipe schema.
+    Schema {
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
+    /// Check structure and native recipe invariants. Does not resolve asset packages.
+    Validate {
+        recipe: PathBuf,
+        /// Explicitly validate only the contract, including later-stage features.
+        #[arg(long)]
+        contract_only: bool,
+        /// Resolve and validate the exact recipe package lock from this local directory.
+        #[arg(long)]
+        package_root: Option<PathBuf>,
+    },
+    /// Expand defaults and write canonical JSON. The input file is never changed.
+    Canonical {
+        recipe: PathBuf,
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
+    /// Generate rest body geometry. No window, GPU, Python, or MakeHuman process.
+    Generate {
+        recipe: PathBuf,
+        /// Directory of exact package revisions named by the recipe.
+        #[arg(long)]
+        package_root: PathBuf,
+    },
+}
+
+fn read_recipe(path: &PathBuf) -> Result<human_core::ValidatedRecipe, Box<dyn std::error::Error>> {
+    let limit = RecipeLimits::default().bytes;
+    let mut text = String::new();
+    std::fs::File::open(path)?
+        .take((limit + 1) as u64)
+        .read_to_string(&mut text)?;
+    Ok(HumanRecipe::from_json(&text)?)
+}
+
+fn write_output(text: &str, path: Option<PathBuf>) -> io::Result<()> {
+    match path {
+        Some(path) => std::fs::write(path, format!("{text}\n")),
+        None => {
+            println!("{text}");
+            Ok(())
+        }
+    }
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let cli = Cli::parse();
+    let limits = match cli.limits {
+        Some(path) => human_assets::path::read_json(&path, 64 * 1024)?,
+        None => PackageLimits::default(),
+    };
+    match cli.command {
+        Command::Import {
+            source,
+            base,
+            output,
+            manifest,
+        } => {
+            let manifest = match manifest {
+                Some(path) => human_assets::path::read_json(&path, limits.json_bytes)?,
+                None => ImportManifest::hm08()?,
+            };
+            let package = import_makehuman(&source, &base, &output, &manifest, &limits)?;
+            print_package(&package, &output);
+        }
+        Command::ImportUal {
+            source,
+            output,
+            manifest,
+        } => {
+            let manifest = match manifest {
+                Some(path) => human_assets::path::read_json(&path, limits.json_bytes)?,
+                None => UalImportManifest::supplied()?,
+            };
+            let package = import_ual(&source, &output, &manifest, &limits)?;
+            print_package(&package, &output);
+        }
+        Command::ValidatePackage { manifest } => {
+            let package = ValidatedPackage::open(&manifest, &limits)?;
+            println!(
+                "Valid package {}@{}: {} assets, {} checked payloads, content {}",
+                package.manifest.id,
+                package.manifest.revision,
+                package.manifest.assets.len(),
+                package.manifest.payloads.len(),
+                package.manifest.content_digest
+            );
+        }
+        Command::Catalog { package } => println!(
+            "{}",
+            serde_json::to_string_pretty(&ValidatedPackage::open(&package, &limits)?.catalog)?
+        ),
+        Command::Schema { output } => write_output(
+            &serde_json::to_string_pretty(&HumanRecipe::schema())?,
+            output,
+        )?,
+        Command::Validate {
+            recipe,
+            contract_only,
+            package_root,
+        } => {
+            let checked = read_recipe(&recipe)?;
+            if let Some(root) = package_root {
+                let packages = packages_for_recipe(&root, &checked, &limits)?;
+                let catalog = merge_catalogs(&packages)?;
+                let capabilities = if contract_only {
+                    Capabilities {
+                        body_controls: true,
+                        modifiers: true,
+                        materials: true,
+                        attachments: true,
+                        proxy: true,
+                        rig: true,
+                        pose: true,
+                        animation: true,
+                        gpu_joint_limit: Some(usize::MAX),
+                    }
+                } else {
+                    Capabilities::body_generation()
+                };
+                checked.validate_catalog(&catalog, &capabilities)?;
+                println!(
+                    "Valid recipe contract and {} resolved packages: {}",
+                    packages.len(),
+                    recipe.display()
+                );
+            } else {
+                if !contract_only {
+                    checked.check_capabilities(&Capabilities::body_generation())?;
+                }
+                println!(
+                    "Valid native recipe contract: {} (package references were not resolved)",
+                    recipe.display()
+                );
+            }
+            println!("Contract-only checks do not qualify runtime features or GPU hardware.");
+        }
+        Command::Generate {
+            recipe,
+            package_root,
+        } => {
+            let checked = read_recipe(&recipe)?;
+            checked.check_capabilities(&Capabilities::body_generation())?;
+            let packages = packages_for_recipe(&package_root, &checked, &limits)?;
+            let catalog = merge_catalogs(&packages)?;
+            let model_id = checked.recipe().model.clone();
+            let owner = packages
+                .iter()
+                .find(|package| package.catalog.models.contains_key(&model_id))
+                .ok_or("the recipe model is not in a selected package")?;
+            let imported = owner.load_model(&model_id)?;
+            let targets = owner.load_targets(&model_id)?;
+            let assets = body_assets(&imported, &targets)?;
+            let resolved = ResolvedHuman::with_body(
+                checked,
+                Arc::new(catalog),
+                Arc::new(imported.base.clone()),
+                assets,
+                &Capabilities::body_generation(),
+            )?;
+            let generated = generate(&resolved)?;
+            let visible_min_y = visible_body_minimum_y(
+                &generated.logical_positions,
+                &resolved.model.visible_body_vertices,
+                &resolved.body.as_ref().expect("body assets").ranges,
+            )?;
+            let finite = generated
+                .logical_positions
+                .iter()
+                .chain(&generated.body.positions)
+                .chain(&generated.body.normals)
+                .all(|value| value.is_finite());
+            let bounds = generated.rest_bounds;
+            let nonempty = bounds.min.cmplt(bounds.max).any();
+            println!("logical_vertices: {}", generated.logical_positions.len());
+            println!("render_vertices: {}", generated.body.positions.len());
+            println!("triangles: {}", generated.body.indices.len() / 3);
+            println!(
+                "bounds_min: {} {} {}",
+                bounds.min.x, bounds.min.y, bounds.min.z
+            );
+            println!(
+                "bounds_max: {} {} {}",
+                bounds.max.x, bounds.max.y, bounds.max.z
+            );
+            println!(
+                "bounds_finite: {}",
+                bounds.min.is_finite() && bounds.max.is_finite()
+            );
+            println!("bounds_nonempty: {nonempty}");
+            println!("visible_min_y: {visible_min_y}");
+            println!("positions_finite: {finite}");
+            println!(
+                "position_digest: {}",
+                logical_position_digest(&generated.logical_positions)
+            );
+            println!("recipe: {}", recipe.display());
+        }
+        Command::Canonical { recipe, output } => {
+            if let Some(output) = &output
+                && output.exists()
+                && std::fs::canonicalize(output)? == std::fs::canonicalize(&recipe)?
+            {
+                return Err(
+                    "canonical output must use a different file from the input recipe".into(),
+                );
+            }
+            write_output(&read_recipe(&recipe)?.canonical_json()?, output)?;
+        }
+    }
+    Ok(())
+}
+
+fn print_package(package: &ValidatedPackage, output: &std::path::Path) {
+    println!(
+        "Imported {}@{}: {} assets, {} checked payloads",
+        package.manifest.id,
+        package.manifest.revision,
+        package.manifest.assets.len(),
+        package.manifest.payloads.len()
+    );
+    println!("Report: {}", output.join("import-report.json").display());
+    println!("Content: {}", package.manifest.content_digest);
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}

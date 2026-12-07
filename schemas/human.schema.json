@@ -1,0 +1,509 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HumanRecipe",
+  "type": "object",
+  "properties": {
+    "attachments": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Attachment"
+      },
+      "maxItems": 128
+    },
+    "body": {
+      "$ref": "#/$defs/Body",
+      "default": {
+        "age": 0.5,
+        "breast_firmness": 0.5,
+        "breast_size": 0.5,
+        "gender": 0.5,
+        "height": 0.5,
+        "muscle": 0.5,
+        "phenotype": {
+          "african": 0.3333333333333333,
+          "asian": 0.3333333333333333,
+          "caucasian": 0.3333333333333333
+        },
+        "proportions": 0.5,
+        "weight": 0.5
+      }
+    },
+    "format": {
+      "$ref": "#/$defs/RecipeFormat"
+    },
+    "geometry": {
+      "$ref": "#/$defs/Geometry",
+      "default": {
+        "origin": "feet",
+        "proxy": null
+      }
+    },
+    "id": {
+      "type": "string",
+      "default": "human",
+      "maxLength": 128
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": true,
+      "default": {},
+      "maxProperties": 256
+    },
+    "model": {
+      "$ref": "#/$defs/AssetId"
+    },
+    "modifiers": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number",
+        "format": "double"
+      },
+      "default": {},
+      "maxProperties": 4096
+    },
+    "packages": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PackagePin"
+      },
+      "maxItems": 32,
+      "minItems": 1
+    },
+    "pose": {
+      "$ref": "#/$defs/Pose",
+      "default": {
+        "animation": null,
+        "body_units": {},
+        "expression": null,
+        "face_units": {}
+      }
+    },
+    "profile": {
+      "type": "string",
+      "default": "human-default",
+      "maxLength": 128,
+      "minLength": 1
+    },
+    "rig": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Rig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "surface": {
+      "$ref": "#/$defs/Surface",
+      "default": {
+        "material": null,
+        "metallic": null,
+        "roughness": null,
+        "tint_srgba": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "packages",
+    "model"
+  ],
+  "$defs": {
+    "Animation": {
+      "type": "object",
+      "properties": {
+        "asset": {
+          "$ref": "#/$defs/AssetId"
+        },
+        "loop": {
+          "type": "boolean",
+          "default": true
+        },
+        "root_motion": {
+          "$ref": "#/$defs/RootMotion",
+          "default": "in_place"
+        },
+        "speed": {
+          "type": "number",
+          "format": "double",
+          "default": 1.0,
+          "minimum": 0.0
+        },
+        "time_seconds": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "asset"
+      ]
+    },
+    "AssetId": {
+      "type": "string",
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+$"
+    },
+    "Attachment": {
+      "type": "object",
+      "properties": {
+        "asset": {
+          "$ref": "#/$defs/AssetId"
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "material": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssetId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "slot": {
+          "$ref": "#/$defs/AttachmentSlot"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "slot",
+        "asset"
+      ]
+    },
+    "AttachmentSlot": {
+      "type": "string",
+      "enum": [
+        "clothes",
+        "hair",
+        "eyes",
+        "eyebrows",
+        "eyelashes",
+        "teeth",
+        "tongue"
+      ]
+    },
+    "Body": {
+      "type": "object",
+      "properties": {
+        "age": {
+          "type": "number",
+          "format": "double",
+          "default": 0.5,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "breast_firmness": {
+          "type": "number",
+          "format": "double",
+          "default": 0.5,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "breast_size": {
+          "type": "number",
+          "format": "double",
+          "default": 0.5,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "gender": {
+          "type": "number",
+          "format": "double",
+          "default": 0.5,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "height": {
+          "type": "number",
+          "format": "double",
+          "default": 0.5,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "muscle": {
+          "type": "number",
+          "format": "double",
+          "default": 0.5,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "phenotype": {
+          "$ref": "#/$defs/Phenotype",
+          "default": {
+            "african": 0.3333333333333333,
+            "asian": 0.3333333333333333,
+            "caucasian": 0.3333333333333333
+          }
+        },
+        "proportions": {
+          "type": "number",
+          "format": "double",
+          "default": 0.5,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "weight": {
+          "type": "number",
+          "format": "double",
+          "default": 0.5,
+          "maximum": 1.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false
+    },
+    "Expression": {
+      "type": "object",
+      "properties": {
+        "asset": {
+          "$ref": "#/$defs/AssetId"
+        },
+        "weight": {
+          "type": "number",
+          "format": "double",
+          "default": 1.0,
+          "maximum": 1.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "asset"
+      ]
+    },
+    "Geometry": {
+      "type": "object",
+      "properties": {
+        "origin": {
+          "$ref": "#/$defs/Origin",
+          "default": "feet"
+        },
+        "proxy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssetId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "Origin": {
+      "type": "string",
+      "enum": [
+        "feet",
+        "source"
+      ]
+    },
+    "PackageId": {
+      "type": "string",
+      "maxLength": 256,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "PackagePin": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/PackageId"
+        },
+        "revision": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "revision"
+      ]
+    },
+    "Phenotype": {
+      "type": "object",
+      "properties": {
+        "african": {
+          "type": "number",
+          "format": "double",
+          "default": 0.3333333333333333,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "asian": {
+          "type": "number",
+          "format": "double",
+          "default": 0.3333333333333333,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "caucasian": {
+          "type": "number",
+          "format": "double",
+          "default": 0.3333333333333333,
+          "maximum": 1.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false
+    },
+    "Pose": {
+      "type": "object",
+      "properties": {
+        "animation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Animation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "body_units": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          },
+          "default": {},
+          "maxProperties": 4096
+        },
+        "expression": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Expression"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "face_units": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          },
+          "default": {},
+          "maxProperties": 4096
+        }
+      },
+      "additionalProperties": false
+    },
+    "RecipeFormat": {
+      "type": "string",
+      "enum": [
+        "bevy-human"
+      ]
+    },
+    "Rig": {
+      "type": "object",
+      "properties": {
+        "asset": {
+          "$ref": "#/$defs/AssetId"
+        },
+        "skinning": {
+          "$ref": "#/$defs/Skinning",
+          "default": "cpu_full"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "asset"
+      ]
+    },
+    "RootMotion": {
+      "type": "string",
+      "enum": [
+        "in_place",
+        "preserve",
+        "extract"
+      ]
+    },
+    "Skinning": {
+      "type": "string",
+      "enum": [
+        "cpu_full",
+        "gpu4"
+      ]
+    },
+    "Surface": {
+      "type": "object",
+      "properties": {
+        "material": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AssetId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "metallic": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "roughness": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "tint_srgba": {
+          "type": "array",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "items": {
+            "type": "number",
+            "format": "double",
+            "maximum": 1.0,
+            "minimum": 0.0
+          },
+          "maxItems": 4,
+          "minItems": 4
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,16 @@
+[package]
+name = "human_tool"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+human_core.workspace = true
+human_assets = { workspace = true, features = ["source-import"] }
+serde_json.workspace = true
+clap.workspace = true
+
+[lints]
+workspace = true

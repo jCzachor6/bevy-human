@@ -1,0 +1,60 @@
+//! Explicit local acceptance. This test reads only native packages, without source-import.
+use human_assets::{PackageLimits, ValidatedPackage, package::merge_catalogs};
+use human_core::HumanRecipe;
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported mh2.core and ual.core packages"]
+fn real_packages_resolve_the_native_body_and_all_240_ual_clips() {
+    let root = std::path::PathBuf::from(
+        std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"),
+    );
+    let mh = ValidatedPackage::open(
+        &root.join("mh2.core/4f00e666-hm08-v1/manifest.human.pack.json"),
+        &PackageLimits::default(),
+    )
+    .unwrap();
+    let ual = ValidatedPackage::open(
+        &root.join("ual.core/desktop-ual1-v1/manifest.human.pack.json"),
+        &PackageLimits::default(),
+    )
+    .unwrap();
+    let model = mh
+        .load_model(&"mh2.core/models/hm08".parse().unwrap())
+        .unwrap();
+    assert_eq!(model.base.logical_positions.len(), 19158);
+    assert_eq!(model.base.polygons.len(), 18486);
+    assert_eq!(
+        mh.load_targets(&model.base.id)
+            .unwrap()
+            .targets
+            .targets
+            .len(),
+        856
+    );
+    let catalog = merge_catalogs(&[mh, ual.clone()]).unwrap();
+    assert_eq!(ual.catalog.animations.len(), 240);
+    let normal = ual.load_ual_rig("in_place").unwrap();
+    let motion = ual.load_ual_rig("root_motion").unwrap();
+    assert_eq!(normal.joint_nodes.len(), 65);
+    assert_eq!(motion.joint_nodes.len(), 65);
+    assert_eq!(normal.nodes[normal.joint_nodes[6] as usize].name, "Head");
+    let first = ual
+        .catalog
+        .animations
+        .keys()
+        .filter_map(|id| id.as_str().strip_prefix("ual.core/animations/in_place/"))
+        .collect::<std::collections::BTreeSet<_>>();
+    let second = ual
+        .catalog
+        .animations
+        .keys()
+        .filter_map(|id| id.as_str().strip_prefix("ual.core/animations/root_motion/"))
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(first, second);
+    assert_eq!(first.len(), 120);
+    assert!(first.contains("Walk_Loop"));
+    HumanRecipe::from_json(include_str!("../../../assets/humans/default.human.json"))
+        .unwrap()
+        .validate_catalog(&catalog, &human_core::Capabilities::contracts_only())
+        .unwrap();
+}
