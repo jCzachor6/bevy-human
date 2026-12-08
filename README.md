@@ -23,6 +23,9 @@ Offline import supports the selected MakeHuman II hm08 data and both supplied UA
 | `human_tool` | Asset/UAL import, package validation, catalog output, recipe validation, headless body generation, native pose and all-240-clip reports, schemas, and canonical JSON. |
 | `human_preview` | One generated human, orbit camera, JSON reload, animation playback controls, screenshots with reports, and surface/mask/reference inspection. |
 
+`human_tool` separates CLI parsing, application services, data interfaces, and local
+adapters. See [tool architecture](docs/tool-architecture.md) for reuse and extension.
+
 The workspace requires Rust 1.97.1 or later and pins Bevy 0.20.1.
 The core uses glam 0.33.2, which is also used by the Bevy adapter.
 `Cargo.lock` records the dependency set. Validation was run with Rust 1.100.1 on macOS.
@@ -154,6 +157,8 @@ material conversion, layer rules, proxy use, and inspection commands.
 cargo fmt --all --check
 cargo test --locked -p human_core -p human_assets --features human_assets/source-import
 cargo test --locked -p bevy_human
+cargo test --locked -p human_tool
+HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_tool --test packages -- --ignored
 HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_assets --no-default-features --test imported_packages -- --ignored
 HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_assets --no-default-features --test fitting --test rig --test animation -- --ignored
 HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p bevy_human --test instance --test dressed --test rig --test animation -- --ignored

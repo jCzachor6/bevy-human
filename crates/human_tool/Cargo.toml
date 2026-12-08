@@ -10,6 +10,9 @@ repository.workspace = true
 human_core.workspace = true
 human_assets = { workspace = true, features = ["source-import"] }
 serde_json.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
 clap.workspace = true
 
 [lints]

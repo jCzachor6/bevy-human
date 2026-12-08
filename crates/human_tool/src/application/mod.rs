@@ -1,0 +1,45 @@
+//! Use cases return data and never read files or write to a terminal directly.
+mod animation;
+mod generation;
+mod recipes;
+
+pub use animation::animation_suite;
+pub use generation::generate;
+pub use recipes::{canonical, schema, validate};
+
+use crate::{
+    ToolResult,
+    ports::{HumanResolver, PackageImporter, PackageSource, PreparedHuman, RecipeReader},
+    reports::{ImportReport, PackageReport},
+    requests::{BuildRequest, ImportRequest},
+};
+use human_core::{Capabilities, catalog::HumanCatalog};
+use std::path::Path;
+
+pub fn import(
+    request: &ImportRequest,
+    importer: &impl PackageImporter,
+) -> ToolResult<ImportReport> {
+    importer.import(request)
+}
+
+pub fn validate_package(
+    manifest: &Path,
+    packages: &impl PackageSource,
+) -> ToolResult<PackageReport> {
+    packages.validate_package(manifest)
+}
+
+pub fn catalog(manifest: &Path, packages: &impl PackageSource) -> ToolResult<HumanCatalog> {
+    packages.catalog(manifest)
+}
+
+fn prepare<H: HumanResolver>(
+    request: &BuildRequest,
+    recipes: &impl RecipeReader,
+    resolver: &H,
+) -> ToolResult<PreparedHuman<H::Clips>> {
+    let recipe = recipes.read(&request.recipe)?;
+    recipe.check_capabilities(&Capabilities::rigged_generation())?;
+    resolver.resolve(recipe, &request.package_root)
+}
