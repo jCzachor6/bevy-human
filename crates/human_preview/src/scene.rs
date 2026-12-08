@@ -1,0 +1,144 @@
+//! Static scene: ground plane, lighting, camera, and status text.
+//!
+//! The recipe submission itself is driven by the session state machine on the
+//! first frame; this system only builds the render scene.
+use crate::{
+    adapter::CaptureTarget,
+    app::PreviewConfig,
+    camera::{Orbit, orbit_transform},
+    cli::View,
+    status::StatusText,
+};
+use bevy::{
+    mesh::{Indices, Mesh, PrimitiveTopology},
+    prelude::*,
+    render::render_resource::TextureFormat,
+};
+
+#[derive(Component)]
+pub(crate) struct Ground;
+
+pub(crate) fn setup(
+    mut commands: Commands,
+    cfg: Res<PreviewConfig>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    commands.spawn((
+        Ground,
+        Mesh3d(meshes.add(ground_mesh())),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::srgb(0.35, 0.38, 0.42),
+            perceptual_roughness: 0.95,
+            unlit: true,
+            cull_mode: None,
+            ..default()
+        })),
+        Transform::from_xyz(0.0, -0.002, 0.0),
+        Visibility::Visible,
+    ));
+    commands.spawn((
+        DirectionalLight {
+            illuminance: 6_000.0,
+            shadow_maps_enabled: false,
+            ..default()
+        },
+        Transform::from_xyz(2.2, 4.5, 3.0).looking_at(Vec3::new(0.0, 0.9, 0.0), Vec3::Y),
+    ));
+    let orbit = match cfg.view {
+        View::Front => Orbit {
+            frame_initial: true,
+            yaw: 0.0,
+            pitch: -0.08,
+            distance: 2.55,
+            focus: Vec3::new(0.0, 0.86, 0.0),
+        },
+        View::Side => Orbit {
+            frame_initial: true,
+            yaw: std::f32::consts::FRAC_PI_2,
+            pitch: -0.08,
+            distance: 2.55,
+            focus: Vec3::new(0.0, 0.86, 0.0),
+        },
+        View::Rear => Orbit {
+            frame_initial: true,
+            yaw: std::f32::consts::PI,
+            pitch: -0.08,
+            distance: 2.55,
+            focus: Vec3::new(0.0, 0.86, 0.0),
+        },
+        View::Face => Orbit {
+            frame_initial: false,
+            yaw: 0.0,
+            pitch: 0.0,
+            distance: 0.53,
+            focus: Vec3::new(0.0, 1.50, 0.03),
+        },
+        View::Mouth => Orbit {
+            frame_initial: false,
+            yaw: 0.0,
+            pitch: 0.0,
+            distance: 0.25,
+            focus: Vec3::new(0.0, 1.45, 0.04),
+        },
+    };
+    let render_target = if cfg.screenshot.is_some() {
+        let mut image = Image::new_target_texture(1280, 900, TextureFormat::Rgba8UnormSrgb, None);
+        image.texture_descriptor.usage |= bevy::render::render_resource::TextureUsages::COPY_SRC;
+        let handle = images.add(image);
+        commands.insert_resource(CaptureTarget(handle.clone()));
+        bevy::camera::RenderTarget::Image(handle.into())
+    } else {
+        bevy::camera::RenderTarget::default()
+    };
+    commands.spawn((
+        Camera3d::default(),
+        render_target,
+        bevy::core_pipeline::tonemapping::Tonemapping::Reinhard,
+        AmbientLight {
+            brightness: 80.0,
+            ..default()
+        },
+        orbit_transform(&orbit),
+        orbit,
+    ));
+    commands.spawn((
+        StatusText,
+        Text::new("loading"),
+        TextFont {
+            font_size: bevy::text::FontSize::Px(14.0),
+            ..default()
+        },
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(14),
+            left: px(18),
+            max_width: px(460),
+            ..default()
+        },
+    ));
+}
+
+fn ground_mesh() -> Mesh {
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        bevy::asset::RenderAssetUsages::MAIN_WORLD | bevy::asset::RenderAssetUsages::RENDER_WORLD,
+    );
+    mesh.insert_attribute(
+        Mesh::ATTRIBUTE_POSITION,
+        vec![
+            [-4.0, 0.0, -4.0],
+            [4.0, 0.0, -4.0],
+            [4.0, 0.0, 4.0],
+            [-4.0, 0.0, 4.0],
+        ],
+    );
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; 4]);
+    mesh.insert_attribute(
+        Mesh::ATTRIBUTE_UV_0,
+        vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+    );
+    mesh.insert_indices(Indices::U32(vec![0, 2, 1, 0, 3, 2]));
+    mesh
+}

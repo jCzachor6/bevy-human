@@ -2733,6 +2733,7 @@ dependencies = [
  "bevy_human",
  "clap",
  "human_assets",
+ "serde",
  "serde_json",
 ]
 

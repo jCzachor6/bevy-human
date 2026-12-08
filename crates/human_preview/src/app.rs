@@ -1,0 +1,174 @@
+//! Application assembly: CLI validation, resource insertion, and system wiring.
+use crate::{
+    adapter::{self, Session},
+    camera,
+    cli::{Cli, View, discover_manifests},
+    inspection::{self, InspectionSettings, ModeRegistry},
+    playback::{self, PlaybackState},
+    scene,
+    session::{CaptureConfig, SessionConfig, SessionStateMachine},
+    status,
+};
+use bevy::{prelude::*, window::WindowResolution};
+use bevy_human::{
+    HumanPackageRegistry, HumanPlaybackSet, HumanPlugin,
+    human_core::{AssetId, recipe::RootMotion},
+};
+use clap::Parser;
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+/// Immutable configuration parsed from the command line. Mutable pipeline
+/// state lives in the [`Session`] state machine instead of a shared resource.
+#[derive(Resource)]
+pub(crate) struct PreviewConfig {
+    pub view: View,
+    pub path: PathBuf,
+    pub screenshot: Option<PathBuf>,
+    pub animation_override: Option<AssetId>,
+    pub time_override: Option<f32>,
+    pub speed_override: Option<f32>,
+    pub root_motion_override: Option<RootMotion>,
+}
+
+/// Assembles every preview system. Resources are inserted by [`run`] before
+/// this plugin builds, so systems only reference them.
+pub(crate) struct PreviewPlugin;
+
+impl Plugin for PreviewPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Startup, scene::setup)
+            .add_systems(
+                Update,
+                (
+                    adapter::session_drive,
+                    playback::playback_controls,
+                    camera::orbit,
+                    status::status,
+                )
+                    .chain(),
+            )
+            .add_systems(
+                PostUpdate,
+                playback::apply_root_motion
+                    .after(HumanPlaybackSet::Face)
+                    .before(bevy::transform::TransformSystems::Propagate),
+            )
+            .add_systems(Update, (inspection::controls, inspection::draw).chain());
+    }
+}
+
+pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let cli = Cli::parse();
+    let show_window = cli.screenshot.is_none();
+    if let Some(part) = &cli.part
+        && part != "body"
+    {
+        part.parse::<AssetId>()?;
+    }
+    let animation_override = cli
+        .animation
+        .as_deref()
+        .map(str::parse::<AssetId>)
+        .transpose()?;
+    if let Some(path) = &cli.screenshot {
+        for output in [path.clone(), path.with_extension("json")] {
+            if output.exists()
+                && cli.human.exists()
+                && output.canonicalize()? == cli.human.canonicalize()?
+            {
+                return Err(
+                    "screenshot and sidecar outputs must not overwrite the source recipe".into(),
+                );
+            }
+        }
+    }
+    let mut manifests = cli.package;
+    if let Some(root) = &cli.package_root {
+        manifests.extend(discover_manifests(root)?);
+    }
+    if manifests.is_empty() {
+        return Err("pass --package-root or at least one --package manifest".into());
+    }
+    let registry = HumanPackageRegistry::from_manifests(&manifests)?;
+    if let Some(path) = &cli.screenshot
+        && let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        std::fs::create_dir_all(parent)?;
+    }
+    let config = PreviewConfig {
+        view: cli.view,
+        path: cli.human,
+        screenshot: cli.screenshot,
+        animation_override,
+        time_override: cli.time,
+        speed_override: cli.speed,
+        root_motion_override: cli.root_motion.map(Into::into),
+    };
+    let session = Session {
+        machine: SessionStateMachine::new(),
+        cfg: SessionConfig {
+            recipe_path: config.path.clone(),
+            watch: cli.watch,
+            debounce: Duration::from_millis(200),
+            once: cli.once,
+            capture: config.screenshot.clone().map(|path| CaptureConfig {
+                path,
+                ready_frames: 45,
+                max_attempts: 4,
+                min_coverage: 0.08,
+                timeout: Duration::from_secs(90),
+                failed_frame_limit: 8,
+            }),
+            started: Instant::now(),
+        },
+    };
+    let result = App::new()
+        .insert_resource(if show_window {
+            bevy::winit::WinitSettings::game()
+        } else {
+            bevy::winit::WinitSettings::continuous()
+        })
+        .insert_resource(ClearColor(Color::srgb(0.055, 0.07, 0.1)))
+        .insert_resource(config)
+        .insert_resource(session)
+        .insert_resource(PlaybackState {
+            pause_after_ready: cli.paused,
+        })
+        .insert_resource(InspectionSettings {
+            mode: cli.mode,
+            selected: cli.part,
+            isolate: cli.isolate,
+            ..default()
+        })
+        .insert_resource(ModeRegistry::new())
+        .insert_resource(registry)
+        .add_plugins(
+            DefaultPlugins
+                .set(AssetPlugin {
+                    watch_for_changes_override: Some(false),
+                    ..default()
+                })
+                .set(WindowPlugin {
+                    primary_window: Some(Window {
+                        title: "Bevy Human".into(),
+                        visible: show_window,
+                        resolution: WindowResolution::new(1280, 900)
+                            .with_scale_factor_override(1.0),
+                        ..default()
+                    }),
+                    ..default()
+                }),
+        )
+        .add_plugins(HumanPlugin)
+        .add_plugins(PreviewPlugin)
+        .run();
+    if let AppExit::Error(code) = result {
+        return Err(format!("preview failed with exit code {code}").into());
+    }
+    Ok(())
+}

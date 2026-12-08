@@ -11,6 +11,7 @@ bevy = { workspace = true, features = ["bevy_log", "bevy_winit", "x11", "png", "
 bevy_human = { workspace = true, features = ["render", "animation"] }
 human_assets.workspace = true
 clap.workspace = true
+serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 
 [lints]
