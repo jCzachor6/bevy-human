@@ -820,6 +820,7 @@ dependencies = [
  "futures-lite",
  "human_assets",
  "human_core",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 

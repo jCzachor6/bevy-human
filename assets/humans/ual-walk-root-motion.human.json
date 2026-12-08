@@ -1,0 +1,28 @@
+{
+  "format": "bevy-human",
+  "id": "ual-walk-root-motion-human",
+  "packages": [
+    {
+      "id": "mh2.core",
+      "revision": "4f00e666-hm08-v1"
+    },
+    {
+      "id": "ual.core",
+      "revision": "desktop-ual1-v1"
+    }
+  ],
+  "model": "mh2.core/models/hm08",
+  "rig": {
+    "asset": "ual.core/rigs/ual1",
+    "skinning": "cpu_full"
+  },
+  "pose": {
+    "animation": {
+      "asset": "ual.core/animations/root_motion/Walk_Loop",
+      "time_seconds": 0.0,
+      "speed": 1.0,
+      "loop": true,
+      "root_motion": "extract"
+    }
+  }
+}

@@ -1,0 +1,48 @@
+//! Independent native playback and facial-layer application.
+use crate::{HumanAnimation, HumanFacialPose, HumanRootMotion};
+use bevy::prelude::*;
+use human_core::rig::UAL1_JOINT_COUNT;
+
+pub(crate) fn update_animations(
+    time: Res<Time>,
+    mut animations: Query<(Entity, &mut HumanAnimation)>,
+    mut roots: Query<&mut HumanRootMotion>,
+    mut transforms: Query<&mut Transform>,
+) {
+    let delta = time.delta_secs();
+    for (entity, mut animation) in &mut animations {
+        let sample = animation.advance(delta);
+        let root_motion = sample.root_motion.unwrap_or_default();
+        if let Ok(mut value) = roots.get_mut(entity) {
+            value.delta = root_motion;
+        }
+        let count = sample
+            .local
+            .len()
+            .min(animation.joints.len())
+            .min(UAL1_JOINT_COUNT);
+        for index in 0..count {
+            if let Ok(mut transform) = transforms.get_mut(animation.joints[index]) {
+                *transform = Transform::from_matrix(sample.local[index].matrix());
+            }
+        }
+    }
+}
+
+pub(crate) fn update_faces(faces: Query<&HumanFacialPose>, mut transforms: Query<&mut Transform>) {
+    for face in &faces {
+        let Ok(local) = face.layer.evaluate() else {
+            continue;
+        };
+        for index in &face.layer.mask {
+            let Some(joint) = face.joints.get(*index as usize) else {
+                continue;
+            };
+            if let (Some(mut transform), Some(value)) =
+                (transforms.get_mut(*joint).ok(), local.get(*index as usize))
+            {
+                *transform = Transform::from_matrix(value.matrix());
+            }
+        }
+    }
+}

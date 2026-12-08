@@ -31,6 +31,16 @@ fn real_packages_resolve_the_native_body_and_all_240_ual_clips() {
             .len(),
         856
     );
+    let pose_id = "mh2.core/poses/hm08".parse().unwrap();
+    assert!(mh.catalog.pose_sets.contains_key(&pose_id));
+    let pose = mh.load_pose_set(&pose_id).unwrap();
+    assert_eq!(pose.body.len(), 57);
+    assert_eq!(pose.face.len(), 43);
+    assert!(mh.catalog.expressions.len() >= 3);
+    let expression = mh
+        .load_expression(&"mh2.core/expressions/smile".parse().unwrap())
+        .unwrap();
+    assert!(!expression.units.is_empty());
     let catalog = merge_catalogs(&[mh, ual.clone()]).unwrap();
     assert_eq!(ual.catalog.animations.len(), 240);
     let normal = ual.load_ual_rig("in_place").unwrap();

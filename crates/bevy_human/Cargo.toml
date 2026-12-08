@@ -35,6 +35,7 @@ futures-lite.workspace = true
 
 [dev-dependencies]
 bevy = { workspace = true, features = ["bevy_pbr", "bevy_render", "bevy_core_pipeline", "bevy_mesh"] }
+serde_json.workspace = true
 
 [lints]
 workspace = true

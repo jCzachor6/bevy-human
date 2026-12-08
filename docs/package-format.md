@@ -160,7 +160,19 @@ Channels cover the arrays exactly. Each of the 65 joints has one channel per TRS
 All tracks are LINEAR in this format. Times must be finite, non-negative, and strictly increasing per channel.
 Rotations must be finite unit quaternions within `1e-3` squared-length tolerance.
 Scale samples must be nonsingular. Duration is the maximum final key time.
-The native decoder validates every clip. Fitted-rig adaptation and playback are later stages.
+The native decoder validates every clip. S7 adapts it in the fitted-rig adapter.
+
+## Native pose sets and expressions
+
+Pose-set JSON contains the compatible rig ID, model ID, and ordered body/face unit arrays.
+Each unit has an ID, group, normalized min/max, positive and reverse channel arrays,
+and an optional root translation vector at value one.
+Channels name a fitted target bone and store a unit local-delta quaternion in XYZW order.
+Catalog ranges must match the payload units. Units target either canonical or supplementary bones.
+Face units may target only supplementary bones; the runtime face mask enforces this.
+Expression JSON contains its public ID, display name, description, and a map of face-unit IDs
+to finite weights. Catalog rig compatibility must include the selected fitted rig.
+Both payloads are bounded JSON and are validated during package loading.
 
 ## Manifest and identity
 

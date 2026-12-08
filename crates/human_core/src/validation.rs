@@ -290,10 +290,12 @@ impl Capabilities {
         }
     }
 
-    /// S6 adds the fitted UAL1 rig and both skinning modes. Poses and clips remain S7.
+    /// S7 adds native poses, expressions, UAL adaptation, and playback.
     pub const fn rigged_generation() -> Self {
         Self {
             rig: true,
+            pose: true,
+            animation: true,
             gpu_joint_limit: Some(crate::rig::MAX_GPU_JOINTS),
             ..Self::dressed_generation()
         }
@@ -549,18 +551,18 @@ impl ValidatedRecipe {
                     "gpu4 joint count exceeds the backend limit or the backend has not declared a limit",
                 ));
             }
-            for (values, ranges, path) in [
-                (
-                    &recipe.pose.body_units,
-                    &entry.body_units,
-                    "/pose/body_units",
-                ),
-                (
-                    &recipe.pose.face_units,
-                    &entry.face_units,
-                    "/pose/face_units",
-                ),
+            for (values, face, path) in [
+                (&recipe.pose.body_units, false, "/pose/body_units"),
+                (&recipe.pose.face_units, true, "/pose/face_units"),
             ] {
+                let ranges = catalog.pose_ranges(&rig.asset, face).ok_or_else(|| {
+                    error(
+                        Code::HumanMissingAsset,
+                        path,
+                        "pose ranges are absent for the selected rig",
+                    )
+                    .with_asset(&rig.asset)
+                })?;
                 for (id, value) in values {
                     let pointer = pointer_child(path, id);
                     let bounds = ranges.get(id).ok_or_else(|| {

@@ -1,0 +1,38 @@
+{
+  "format": "bevy-human",
+  "id": "posed-human",
+  "packages": [
+    {
+      "id": "mh2.core",
+      "revision": "4f00e666-hm08-v1"
+    },
+    {
+      "id": "ual.core",
+      "revision": "desktop-ual1-v1"
+    }
+  ],
+  "model": "mh2.core/models/hm08",
+  "rig": {
+    "asset": "ual.core/rigs/ual1",
+    "skinning": "cpu_full"
+  },
+  "pose": {
+    "body_units": {
+      "HeadTurn": 0.35,
+      "HeadTilt": -0.15,
+      "LeftUpperArmRotHorizontal": 0.25,
+      "LeftLowerArmRotDepth": 0.35,
+      "LowerBodyBendDepth": 0.15
+    },
+    "face_units": {
+      "JawDrop": 0.2,
+      "LeftOuterBrowUp": 0.2,
+      "RightOuterBrowUp": 0.2
+    },
+    "expression": {
+      "asset": "mh2.core/expressions/smile",
+      "weight": 0.8
+    },
+    "animation": null
+  }
+}

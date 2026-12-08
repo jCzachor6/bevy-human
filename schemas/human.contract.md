@@ -112,11 +112,12 @@ case, parent paths, and initial skin order. Append supplementary bones after the
 Both supplied 120-clip GLBs are required: ordinary and `_RM` use separate asset namespaces.
 Adapt source TRS tracks to fitted human proportions. Source-static offsets must not reset bone lengths.
 
-`in_place` removes horizontal root motion relative to the first animation frame and retains vertical motion.
+`in_place` removes horizontal root motion relative to the playback baseline and retains vertical motion.
 `preserve` keeps root motion inside the skeleton.
 `extract` emits a human-local motion delta and removes that trajectory from the bone animation.
+Seeking, clip changes, policy changes, and rebuilds reset the explicit motion baseline.
 No policy changes the host-owned world `Transform` automatically.
-Fitted UAL rigs and adapted clip playback are later-stage capabilities, not S1 behavior.
+Native pose units, expressions, fitted UAL playback, and cache identities are implemented in S7.
 
 ## Validation and canonical encoding
 
@@ -139,5 +140,5 @@ This is the project's own canonical encoding, not an RFC 8785 claim.
 Geometry digests exclude `id`, `metadata`, surface factors, attachment materials, and initial playback.
 Resolved build keys also fill catalog detail defaults, discard disabled attachments,
 sort the selected package lock, and include package/model content digests and generator version.
-Active attachment order is significant. Material and playback identities require separate caches in later stages.
+Active attachment order is significant. Material and playback identities use separate caches.
 Do not promise identical floating-point geometry across architectures.

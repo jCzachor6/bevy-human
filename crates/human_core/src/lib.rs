@@ -1,5 +1,6 @@
 //! Native human configuration and geometry contracts. No engine or I/O runtime is required.
 
+pub mod animation;
 pub mod attachment;
 pub mod build;
 pub mod catalog;

@@ -11,8 +11,32 @@ pub struct HumanCatalog {
     pub attachments: BTreeMap<AssetId, AttachmentEntry>,
     pub proxies: BTreeMap<AssetId, CompatibleAsset>,
     pub rigs: BTreeMap<AssetId, RigEntry>,
+    #[serde(default)]
+    pub pose_sets: BTreeMap<AssetId, PoseSetEntry>,
     pub expressions: BTreeMap<AssetId, PoseAssetEntry>,
     pub animations: BTreeMap<AssetId, PoseAssetEntry>,
+}
+
+impl HumanCatalog {
+    /// Pose ranges for a rig, including a compatible imported pose set when present.
+    pub fn pose_ranges(&self, rig: &AssetId, face: bool) -> Option<BTreeMap<String, NumericRange>> {
+        let mut ranges = self.rigs.get(rig).map(|entry| {
+            if face {
+                entry.face_units.clone()
+            } else {
+                entry.body_units.clone()
+            }
+        })?;
+        for set in self.pose_sets.values().filter(|set| &set.rig == rig) {
+            let source = if face {
+                &set.face_units
+            } else {
+                &set.body_units
+            };
+            ranges.extend(source.iter().map(|(id, range)| (id.clone(), *range)));
+        }
+        Some(ranges)
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -85,4 +109,12 @@ pub struct RigEntry {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PoseAssetEntry {
     pub rigs: BTreeSet<AssetId>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PoseSetEntry {
+    pub rig: AssetId,
+    pub models: BTreeSet<ContentDigest>,
+    pub body_units: BTreeMap<String, NumericRange>,
+    pub face_units: BTreeMap<String, NumericRange>,
 }

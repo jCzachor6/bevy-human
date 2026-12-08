@@ -94,6 +94,12 @@ enum Command {
         #[arg(long)]
         package_root: PathBuf,
     },
+    /// Adapt and sample all 240 supplied UAL clip/variant cases against one recipe.
+    AnimationSuite {
+        recipe: PathBuf,
+        #[arg(long)]
+        package_root: PathBuf,
+    },
 }
 
 fn read_recipe(path: &PathBuf) -> Result<human_core::ValidatedRecipe, Box<dyn std::error::Error>> {
@@ -239,6 +245,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let outfit =
                 human_assets::generate::outfit_assets(&packages, &checked, &imported.base)?;
             let rig = human_assets::generate::rig_assets(&packages, &checked, &imported.base)?;
+            let (pose, expression, clip) =
+                human_assets::generate::pose_data(&packages, &checked, &imported.base)?;
             let mut resolved = ResolvedHuman::with_body(
                 checked,
                 Arc::new(catalog),
@@ -248,7 +256,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             )?;
             resolved.outfit = Some(Arc::new(outfit));
             resolved.rig = rig.map(Arc::new);
+            resolved.pose = pose.map(Arc::new);
+            resolved.expression = expression.map(Arc::new);
+            resolved.clip = clip.map(Arc::new);
             let generated = generate(&resolved)?;
+            let adapted = match (generated.rig.as_ref(), resolved.clip.as_deref()) {
+                (Some(fitted), Some(clip)) => {
+                    let profile = &resolved
+                        .rig
+                        .as_ref()
+                        .ok_or("source profile is absent while adapting a clip")?
+                        .profile;
+                    Some(human_core::animation::adapt_clip(profile, clip, fitted)?)
+                }
+                _ => None,
+            };
             let visible_min_y = visible_body_minimum_y(
                 &generated.logical_positions,
                 &resolved.model.visible_body_vertices,
@@ -317,6 +339,32 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         .sum::<usize>()
                 );
             }
+            if let Some(pose) = generated.pose.as_ref() {
+                println!("pose_body_bones: {}", pose.base_local.len());
+                println!("pose_face_bones: {}", pose.face.mask.len());
+            }
+            if let Some(adapted) = adapted.as_ref() {
+                let animation = resolved.recipe.recipe().pose.animation.as_ref();
+                let time = animation.map_or(0.0, |animation| animation.time_seconds as f32);
+                let sample = adapted.sample(time);
+                let finite = sample.local.iter().all(|local| local.is_valid());
+                println!("animation: {}", adapted.id);
+                println!("animation_source_name: {}", adapted.source_name);
+                println!("animation_variant: {}", adapted.variant.as_str());
+                println!("animation_duration: {:.6}", adapted.duration);
+                println!("animation_samples: {}", adapted.samples.len());
+                println!("animation_static_translation_policy: fitted_rest");
+                println!("animation_adapter_version: {}", adapted.adapter_version);
+                println!("animation_sample_finite: {finite}");
+                println!(
+                    "animation_root_motion: {}",
+                    match animation.map(|animation| animation.root_motion) {
+                        Some(human_core::recipe::RootMotion::Preserve) => "preserve",
+                        Some(human_core::recipe::RootMotion::Extract) => "extract",
+                        _ => "in_place",
+                    }
+                );
+            }
             println!(
                 "bounds_min: {} {} {}",
                 bounds.min.x, bounds.min.y, bounds.min.z
@@ -335,6 +383,112 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!(
                 "position_digest: {}",
                 logical_position_digest(&generated.logical_positions)
+            );
+            println!("recipe: {}", recipe.display());
+        }
+        Command::AnimationSuite {
+            recipe,
+            package_root,
+        } => {
+            let checked = read_recipe(&recipe)?;
+            checked.check_capabilities(&Capabilities::rigged_generation())?;
+            let packages = packages_for_recipe(&package_root, &checked, &limits)?;
+            let catalog = merge_catalogs(&packages)?;
+            let model_id = checked.recipe().model.clone();
+            let owner = packages
+                .iter()
+                .find(|package| package.catalog.models.contains_key(&model_id))
+                .ok_or("the recipe model is not in a selected package")?;
+            let imported = owner.load_model(&model_id)?;
+            let targets = owner.load_targets(&model_id)?;
+            let assets = body_assets(&imported, &targets)?;
+            let outfit =
+                human_assets::generate::outfit_assets(&packages, &checked, &imported.base)?;
+            let rig = human_assets::generate::rig_assets(&packages, &checked, &imported.base)?;
+            let (pose, expression, clip) =
+                human_assets::generate::pose_data(&packages, &checked, &imported.base)?;
+            let mut resolved = ResolvedHuman::with_body(
+                checked,
+                Arc::new(catalog),
+                Arc::new(imported.base.clone()),
+                assets,
+                &Capabilities::rigged_generation(),
+            )?;
+            resolved.outfit = Some(Arc::new(outfit));
+            resolved.rig = rig.map(Arc::new);
+            resolved.pose = pose.map(Arc::new);
+            resolved.expression = expression.map(Arc::new);
+            resolved.clip = clip.map(Arc::new);
+            let generated = generate(&resolved)?;
+            let fitted = generated
+                .rig
+                .as_ref()
+                .ok_or("animation suite requires a fitted rig")?;
+            let profile = &resolved
+                .rig
+                .as_ref()
+                .ok_or("animation suite requires source rig data")?
+                .profile;
+            let ual = packages
+                .iter()
+                .find(|package| package.manifest.id.as_str() == "ual.core")
+                .ok_or("the selected packages contain no ual.core source")?;
+            let mut total = 0usize;
+            for variant in ["in_place", "root_motion"] {
+                let ual_rig = ual.load_ual_rig(variant)?;
+                let prefix = format!("ual.core/animations/{variant}/");
+                let mut cases = 0usize;
+                let mut min_duration = f32::INFINITY;
+                let mut max_duration = 0.0f32;
+                let mut max_samples = 0usize;
+                for id in ual
+                    .catalog
+                    .animations
+                    .keys()
+                    .filter(|id| id.as_str().starts_with(&prefix))
+                {
+                    let (_, imported) = ual.load_clip(id)?;
+                    let source = human_assets::generate::source_clip(&ual_rig, imported)?;
+                    let adapted = human_core::animation::adapt_clip(profile, &source, fitted)?;
+                    min_duration = min_duration.min(adapted.duration);
+                    max_duration = max_duration.max(adapted.duration);
+                    max_samples = max_samples.max(adapted.samples.len());
+                    for time in [
+                        0.0,
+                        adapted.duration * 0.25,
+                        adapted.duration * 0.5,
+                        adapted.duration * 0.75,
+                        adapted.duration,
+                    ] {
+                        let sample = adapted.sample(time);
+                        if sample.local.len() != human_core::rig::UAL1_JOINT_COUNT
+                            || !sample.local.iter().all(|local| local.is_valid())
+                        {
+                            return Err(format!(
+                                "{} produced an invalid sample at {time}",
+                                adapted.id
+                            )
+                            .into());
+                        }
+                    }
+                    cases += 1;
+                }
+                println!(
+                    "animation_variant: {variant} cases={cases} duration={min_duration:.3}..{max_duration:.3}s max_samples={max_samples}"
+                );
+                total += cases;
+            }
+            println!("animation_cases: {total}");
+            if let Some(library) = resolved.pose.as_ref() {
+                println!(
+                    "pose_units: body={} face={}",
+                    library.body.len(),
+                    library.face.len()
+                );
+            }
+            println!(
+                "animation_adapter_version: {}",
+                human_core::animation::ANIMATION_ADAPTER_VERSION
             );
             println!("recipe: {}", recipe.display());
         }

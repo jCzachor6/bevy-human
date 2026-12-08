@@ -1,10 +1,17 @@
 //! Connect a decoded package to the pure body evaluator.
 use crate::{
     AssetError, AssetResult,
-    data::{ImportedModel, ImportedTargets, UalNode, UalRig},
+    data::{
+        ImportedClip, ImportedExpression, ImportedModel, ImportedPoseSet, ImportedTargets,
+        TrackProperty, UalNode, UalRig,
+    },
 };
 use human_core::{
     Mat4, Quat, Vec3,
+    animation::{
+        ClipVariant, PoseChannel, PoseExpression, PoseLibrary, PoseUnit, SourceClip, SourceTrack,
+        SourceTrackProperty,
+    },
     deform::{
         BodyAssets, DeformationProgram, DetailBinding, MacroComponentSpec, MacroGroupSpec,
         MacroLink, RenderSurface, VertexRange,
@@ -217,6 +224,164 @@ pub fn rig_assets(
     }))
 }
 
+/// Resolve the native body/face pose library associated with the selected rig.
+pub fn pose_library(
+    packages: &[crate::ValidatedPackage],
+    recipe: &human_core::ValidatedRecipe,
+    model: &human_core::geometry::BaseModel,
+) -> AssetResult<Option<PoseLibrary>> {
+    let Some(rig) = recipe.recipe().rig.as_ref() else {
+        return Ok(None);
+    };
+    for package in packages {
+        for (id, entry) in &package.catalog.pose_sets {
+            if entry.rig != rig.asset || !entry.models.contains(&model.digest) {
+                continue;
+            }
+            let set = package.load_pose_set(id)?;
+            return Ok(Some(convert_pose_set(set)?));
+        }
+    }
+    Ok(None)
+}
+
+fn convert_pose_set(set: ImportedPoseSet) -> AssetResult<PoseLibrary> {
+    Ok(PoseLibrary {
+        body: set.body.into_iter().map(convert_pose_unit).collect(),
+        face: set.face.into_iter().map(convert_pose_unit).collect(),
+    })
+}
+
+fn convert_pose_unit(unit: crate::data::ImportedPoseUnit) -> PoseUnit {
+    let channels = |channels: Vec<crate::data::ImportedPoseChannel>| {
+        channels
+            .into_iter()
+            .map(|channel| PoseChannel {
+                bone: channel.bone,
+                rotation: Quat::from_array(channel.rotation).normalize(),
+            })
+            .collect()
+    };
+    PoseUnit {
+        id: unit.id,
+        group: unit.group,
+        min: unit.min,
+        max: unit.max,
+        positive: channels(unit.positive),
+        reverse: channels(unit.reverse),
+        translation: unit.translation.map(Vec3::from_array),
+    }
+}
+
+/// Resolve the selected native expression, if any.
+pub fn pose_expression(
+    packages: &[crate::ValidatedPackage],
+    recipe: &human_core::ValidatedRecipe,
+) -> AssetResult<Option<PoseExpression>> {
+    let Some(expression) = recipe.recipe().pose.expression.as_ref() else {
+        return Ok(None);
+    };
+    let package = packages
+        .iter()
+        .find(|package| package.catalog.expressions.contains_key(&expression.asset))
+        .ok_or_else(|| {
+            AssetError::data(&expression.asset, "required expression package is absent")
+        })?;
+    let imported: ImportedExpression = package.load_expression(&expression.asset)?;
+    Ok(Some(PoseExpression {
+        id: imported.id,
+        name: imported.name,
+        description: imported.description,
+        units: imported.units,
+    }))
+}
+
+/// Resolve the selected UAL clip and canonicalize its source node indices.
+pub fn clip_source(
+    packages: &[crate::ValidatedPackage],
+    recipe: &human_core::ValidatedRecipe,
+) -> AssetResult<Option<SourceClip>> {
+    let Some(animation) = recipe.recipe().pose.animation.as_ref() else {
+        return Ok(None);
+    };
+    let package = packages
+        .iter()
+        .find(|package| package.catalog.animations.contains_key(&animation.asset))
+        .ok_or_else(|| {
+            AssetError::data(&animation.asset, "required animation package is absent")
+        })?;
+    let (variant, clip): (String, ImportedClip) = package.load_clip(&animation.asset)?;
+    let rig = package.load_ual_rig(&variant)?;
+    Ok(Some(source_clip(&rig, clip)?))
+}
+
+/// Convert an imported clip to canonical joint slots for a source rig.
+pub fn source_clip(rig: &UalRig, clip: ImportedClip) -> AssetResult<SourceClip> {
+    let variant = match clip.variant.as_str() {
+        "in_place" => ClipVariant::InPlace,
+        "root_motion" => ClipVariant::RootMotion,
+        _ => {
+            return Err(AssetError::data(&clip.id, "unknown animation namespace"));
+        }
+    };
+    let joints = rig
+        .joint_nodes
+        .iter()
+        .enumerate()
+        .map(|(index, node)| (*node, index))
+        .collect::<BTreeMap<_, _>>();
+    let tracks = clip
+        .tracks
+        .into_iter()
+        .map(|track| {
+            let joint = *joints.get(&track.node).ok_or_else(|| {
+                AssetError::data(
+                    &clip.id,
+                    "animation targets a node outside the canonical skin",
+                )
+            })?;
+            let property = match track.property {
+                TrackProperty::Translation => SourceTrackProperty::Translation,
+                TrackProperty::Rotation => SourceTrackProperty::Rotation,
+                TrackProperty::Scale => SourceTrackProperty::Scale,
+            };
+            Ok(SourceTrack {
+                joint,
+                property,
+                times: track.times,
+                values: track.values,
+            })
+        })
+        .collect::<AssetResult<Vec<_>>>()?;
+    let source = SourceClip {
+        id: clip.id,
+        source_name: clip.source_name,
+        variant,
+        source_digest: clip.source_digest,
+        duration: clip.duration,
+        tracks,
+    };
+    source.validate()?;
+    Ok(source)
+}
+
+/// Resolve native pose assets and the selected clip without requiring a fitted rig.
+pub fn pose_data(
+    packages: &[crate::ValidatedPackage],
+    recipe: &human_core::ValidatedRecipe,
+    model: &human_core::geometry::BaseModel,
+) -> AssetResult<(
+    Option<PoseLibrary>,
+    Option<PoseExpression>,
+    Option<SourceClip>,
+)> {
+    Ok((
+        pose_library(packages, recipe, model)?,
+        pose_expression(packages, recipe)?,
+        clip_source(packages, recipe)?,
+    ))
+}
+
 fn ual_profile(in_place: &UalRig, root_motion: &UalRig) -> AssetResult<Ual1Profile> {
     if in_place.joint_nodes.len() != UAL1_JOINT_COUNT
         || root_motion.joint_nodes.len() != UAL1_JOINT_COUNT
@@ -264,6 +429,7 @@ fn ual_profile(in_place: &UalRig, root_motion: &UalRig) -> AssetResult<Ual1Profi
     let mut names = Vec::with_capacity(UAL1_JOINT_COUNT);
     let mut parents = Vec::with_capacity(UAL1_JOINT_COUNT);
     let mut rest = Vec::with_capacity(UAL1_JOINT_COUNT);
+    let mut rest_local = Vec::with_capacity(UAL1_JOINT_COUNT);
     let mut inverse = Vec::with_capacity(UAL1_JOINT_COUNT);
     for (index, joint_node) in in_place.joint_nodes.iter().enumerate() {
         let node_index = *joint_node as usize;
@@ -284,6 +450,22 @@ fn ual_profile(in_place: &UalRig, root_motion: &UalRig) -> AssetResult<Ual1Profi
         };
         parents.push(parent);
         rest.push(all[node_index]);
+        let local = match node.parent {
+            Some(parent) => all[parent as usize].inverse() * all[node_index],
+            None => all[node_index],
+        };
+        let (scale, rotation, translation) = local.to_scale_rotation_translation();
+        if (scale - Vec3::ONE).abs().max_element() > 1e-4 || !rotation.is_finite() {
+            return Err(AssetError::data(
+                &node.name,
+                "UAL joint rest local is not a finite rigid transform",
+            ));
+        }
+        rest_local.push(human_core::rig::LocalTransform {
+            translation,
+            rotation: rotation.normalize(),
+            scale,
+        });
         inverse.push(Mat4::from_cols_array(&in_place.inverse_binds[index]));
         let motion_node = &root_motion.nodes[root_motion.joint_nodes[index] as usize];
         if motion_node.name != node.name {
@@ -332,10 +514,16 @@ fn ual_profile(in_place: &UalRig, root_motion: &UalRig) -> AssetResult<Ual1Profi
     }
     Ok(Ual1Profile {
         source_digest: in_place.source_digest,
+        source_root_motion_digest: root_motion.source_digest,
         joint_names: names,
         joint_parents: parents,
         source_rest_global: rest,
+        source_rest_local: rest_local,
         source_inverse_binds: inverse,
+        source_armature_rotation: match in_place.nodes[in_place.joint_nodes[0] as usize].parent {
+            Some(parent) => Quat::from_mat4(&all[parent as usize]).normalize(),
+            None => Quat::IDENTITY,
+        },
     })
 }
 

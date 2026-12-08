@@ -284,10 +284,15 @@ pub struct RigAssets {
 #[derive(Clone, Debug)]
 pub struct Ual1Profile {
     pub source_digest: ContentDigest,
+    /// The `_RM` GLB has its own source identity but the same canonical rest skeleton.
+    pub source_root_motion_digest: ContentDigest,
     pub joint_names: Vec<String>,
     pub joint_parents: Vec<Option<u32>>,
     pub source_rest_global: Vec<Mat4>,
+    pub source_rest_local: Vec<LocalTransform>,
     pub source_inverse_binds: Vec<Mat4>,
+    /// The parent of `root` in the source scene (normally `Armature`).
+    pub source_armature_rotation: Quat,
 }
 
 #[derive(Clone, Debug)]

@@ -38,6 +38,22 @@ pub struct AttachmentSelection {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct PoseSetSelection {
+    pub asset_id: AssetId,
+    pub rig: AssetId,
+    pub body: InputPath,
+    pub face: InputPath,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NativeExpressionSelection {
+    pub asset_id: AssetId,
+    pub name: String,
+    pub description: String,
+    pub units: BTreeMap<String, f32>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ImportManifest {
     pub package_id: PackageId,
     pub package_revision: String,
@@ -52,6 +68,10 @@ pub struct ImportManifest {
     pub weights: InputPath,
     pub skin_material: InputPath,
     pub attachments: Vec<AttachmentSelection>,
+    #[serde(default)]
+    pub pose_set: Option<PoseSetSelection>,
+    #[serde(default)]
+    pub native_expressions: Vec<NativeExpressionSelection>,
     pub expected_hashes: BTreeMap<String, String>,
 }
 impl ImportManifest {

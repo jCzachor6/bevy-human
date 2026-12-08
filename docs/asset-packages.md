@@ -19,6 +19,7 @@ An absolute root path must be set explicitly in the selection file.
 The importer does not read MakeHuman preferences or discover user asset directories.
 
 The hm08 selection pins critical input hashes and names selected eyes and materials.
+It also selects `body-poses.json`, `face-poses.json`, and the three native expression definitions.
 Target roots use manifest order. A later root replaces a target with the same virtual ID,
 merges modelling entries, and can replace the complete macro table.
 The report records every override. Each root must supply license evidence.
@@ -39,8 +40,9 @@ Generated packages stay under the ignored `assets/packs/` directory.
 `mh2.core` contains the complete logical base, separate UV/corner identities,
 source polygon groups, helper ranges, joint ranges, sparse targets, native control associations,
 raw joint/plane data, and all original bone influences.
-It also contains the two selected eye meshes and their fitting data, the plain skin material,
-and the supported PBR conversion of the brown eye material and texture.
+It also contains the native hm08 body/face pose set and three expression payloads.
+The two selected eye meshes and their fitting data, the plain skin material,
+and the supported PBR conversion of the brown eye material and texture are included.
 Legacy shader fields produce diagnostics. They are not executed or treated as identical PBR shading.
 
 Native generation rules are independent of MakeHuman results.
@@ -56,8 +58,8 @@ S6 uses the anatomical data to fit UAL1 and apply the native skin-weight rules.
 65 canonical skin slots, and all 240 separately identified clip payloads.
 Ordinary clips use `ual.core/animations/in_place/<name>`.
 Motion clips use `ual.core/animations/root_motion/<name>`.
-Source-static offsets and all scale tracks are retained for the fitted-rig adapter in S7.
-S2 import does not qualify human retargeting or animation quality.
+Source-static offsets and all scale tracks are retained for the fitted-rig adapter.
+S7 adapts selected clips lazily and does not reinterpret MakeHuman geometry from the clips.
 
 The manifest includes asset-to-payload mappings and exact dependency locks.
 `catalog.json` contains public IDs and compatibility declarations.
@@ -77,10 +79,10 @@ cargo run --locked -p human_tool -- validate assets/humans/ual-walk.human.json -
 
 Normal validation rejects capabilities unavailable in the current build.
 `--contract-only` validates authoring data and catalog references. It does not qualify runtime features or GPU hardware.
-Pose units absent from the current imported rig catalog remain unresolved until S7.
-The complete `adult.human.json` example therefore supports structural contract validation now;
-its pose unit references remain S7 data.
-Fitted rigs use `ual.core/rigs/ual1` in S6. See [rig and skinning](rig-and-skinning.md).
+Pose units and expressions are resolved from `mh2.core/poses/hm08` and the compatible `ual.core/rigs/ual1`.
+The complete `adult.human.json` example now resolves its pose unit references.
+Fitted rigs use `ual.core/rigs/ual1`. See [rig and skinning](rig-and-skinning.md)
+and [native poses and UAL playback](poses-and-animation.md).
 
 Preview one generated human:
 
@@ -94,8 +96,10 @@ Press `1` through `4` for front, side, rear, and top. `F` frames the body, `F5` 
 `--watch` reloads after the JSON file changes. The preview does not draw the imported rest mesh by itself.
 S6 supports materials, fitted attachments, layer masks, a body proxy, the fitted UAL1 rig,
 and both skinning modes.
-See [fitting and materials](fitting-and-materials.md) for the selected external package and dressed examples.
-Poses and animation remain S7 work.
+S7 adds native body/face pose units, expressions, adapted UAL clips, independent playback,
+and root-motion controls in the preview.
+See [fitting and materials](fitting-and-materials.md) for the selected external package and dressed examples,
+and [native poses and UAL playback](poses-and-animation.md) for clip and control behavior.
 
 ## Limits and failure handling
 

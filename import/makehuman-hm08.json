@@ -62,6 +62,56 @@
     "system/data/target/hm08/macro.json": "7e52d4538563d57d98ce69beb86a3cb7510a7696f8eb847a01b2ea21a01ad9d9",
     "system/data/target/hm08/modelling.json": "3b87c917e1459489cbd2b25e0c77eb6e64795431c319d6e913f5ec775b4ed81f",
     "system/data/rigs/hm08/default.mhskel": "3f810b2160ffb3ed7b4f6b3010baedd2153245cbe28d694b4c24a4f98edb2f3c",
-    "system/data/rigs/hm08/default_weights.mhw": "bd78ccd60c8a594bcd931444ec441b7c8a40b9d2f9ee4b773b288e52e1e2d6a4"
-  }
+    "system/data/rigs/hm08/default_weights.mhw": "bd78ccd60c8a594bcd931444ec441b7c8a40b9d2f9ee4b773b288e52e1e2d6a4",
+    "system/data/base/hm08/body-poses.json": "14ffa90b5b10fad5ef72a2a5ca5b78f16b98980594540c81330cb2eea061e659",
+    "system/data/base/hm08/face-poses.json": "c900d052315538a1ccec2be1fe4b4981bf86b3994ca2450e599c211734796437"
+  },
+  "pose_set": {
+    "asset_id": "mh2.core/poses/hm08",
+    "rig": "ual.core/rigs/ual1",
+    "body": {
+      "root": "system",
+      "path": "data/base/hm08/body-poses.json"
+    },
+    "face": {
+      "root": "system",
+      "path": "data/base/hm08/face-poses.json"
+    }
+  },
+  "native_expressions": [
+    {
+      "asset_id": "mh2.core/expressions/smile",
+      "name": "Smile",
+      "description": "Native subtle smile.",
+      "units": {
+        "MouthLeftPullSide": 0.45,
+        "MouthRightPullSide": 0.45,
+        "LeftCheekUp": 0.35,
+        "RightCheekUp": 0.35
+      }
+    },
+    {
+      "asset_id": "mh2.core/expressions/surprise",
+      "name": "Surprise",
+      "description": "Native raised brows and open jaw.",
+      "units": {
+        "LeftOuterBrowUp": 0.5,
+        "RightOuterBrowUp": 0.5,
+        "LeftInnerBrowUp": 0.3,
+        "RightInnerBrowUp": 0.3,
+        "JawDrop": 0.35
+      }
+    },
+    {
+      "asset_id": "mh2.core/expressions/angry",
+      "name": "Angry",
+      "description": "Native lowered brows and nose wrinkle.",
+      "units": {
+        "LeftBrowDown": 0.55,
+        "RightBrowDown": 0.55,
+        "NoseWrinkler": 0.4,
+        "ChinDown": 0.2
+      }
+    }
+  ]
 }

@@ -625,6 +625,8 @@ pub fn deform_recipe(
         attachments: Vec::new(),
         masked_body_indices: Vec::new(),
         rig: None,
+        pose: None,
+        clip: None,
         rest_bounds,
         diagnostics: Vec::new(),
     })

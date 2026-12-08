@@ -3,23 +3,25 @@
 An original Rust human generator and Bevy plugin, inspired by MakeHuman II.
 Human JSON is the authoring interface. The preview uses the same plugin.
 
-Stages S1 through S6 provide the complete target recipe contract, native data types,
+Stages S1 through S7 provide the complete target recipe contract, native data types,
 validation, canonical hashing, typed Bevy recipe loading, validated native asset packages,
 headless body generation from body macros and catalog detail modifiers, plugin installation
 of that generated body with fitted attachments, materials, layer masks, and a body proxy,
-and a fitted canonical 65-joint UAL1 rig with complete body and attachment skin weights.
-The preview reloads one JSON recipe onto one human and supplies surface inspection modes.
+a fitted canonical 65-joint UAL1 rig with complete body and attachment skin weights,
+native body and face poses, and independent UAL clip adaptation/playback with root motion.
+The preview reloads one JSON recipe onto one human, supplies surface inspection modes,
+and provides play/pause, seek, speed, and root-motion controls.
 Offline import supports the selected MakeHuman II hm08 data and both supplied UAL1 GLBs.
 
 ## Workspace
 
 | Crate | Current function |
 | --- | --- |
-| `human_core` | Recipe schema, validation, body generation, affine fitting, layer masks, proxy geometry, fitted UAL1 rig, inverse binds, weight transfer, and CPU/GPU skinning math. No Bevy or I/O runtime. |
-| `human_assets` | Explicit binary codecs, checked package loading, catalog composition, landmark and UAL rig resolution, and feature-gated offline source adapters. |
-| `bevy_human` | `HumanPlugin` installs a complete generated human with instance-owned meshes and materials, joint entities, `SkinnedMesh` GPU4 surfaces, or CPU-full updating surfaces. Failed reloads retain the last valid generation. |
-| `human_tool` | Asset/UAL import, package validation, catalog output, recipe validation, headless body generation, schemas, and canonical JSON. |
-| `human_preview` | One generated human, orbit camera, JSON reload, screenshots with reports, and surface/mask/reference inspection. |
+| `human_core` | Recipe schema, validation, body generation, affine fitting, layer masks, proxy geometry, fitted UAL1 rig, inverse binds, weight transfer, CPU/GPU skinning math, native pose layers, UAL clip adaptation, and root-motion playback. No Bevy or I/O runtime. |
+| `human_assets` | Explicit binary codecs, checked package loading, catalog composition, landmark/pose/UAL rig resolution, animation clip loading, and feature-gated offline source adapters. |
+| `bevy_human` | `HumanPlugin` installs a complete generated human with instance-owned meshes and materials, joint entities, `SkinnedMesh` GPU4 surfaces, or CPU-full updating surfaces, plus independent per-instance clip and facial-layer playback. Failed reloads retain the last valid generation. |
+| `human_tool` | Asset/UAL import, package validation, catalog output, recipe validation, headless body generation, native pose and all-240-clip reports, schemas, and canonical JSON. |
+| `human_preview` | One generated human, orbit camera, JSON reload, animation playback controls, screenshots with reports, and surface/mask/reference inspection. |
 
 The workspace requires Rust 1.97.1 or later and pins Bevy 0.20.1.
 The core uses glam 0.33.2, which is also used by the Bevy adapter.
@@ -34,7 +36,7 @@ Validate the minimal contract:
 cargo run --locked -p human_tool -- validate assets/humans/default.human.json
 ```
 
-Validate the complete target contract, including fields for later stages:
+Validate the complete target contract and native pose/animation examples:
 
 ```sh
 cargo run --locked -p human_tool -- validate assets/humans/adult.human.json --contract-only
@@ -43,8 +45,8 @@ cargo run --locked -p human_tool -- validate assets/humans/ual-walk.human.json -
 
 These commands check the recipe contract. Add `--package-root assets/packs` to resolve exact local package references.
 Without `--contract-only`, features this build does not run return `HUMAN_UNSUPPORTED_FEATURE`.
-Body macros, catalog details, materials, attachments, proxies, and the fitted UAL1 rig are supported.
-Pose units, expressions, and animation remain S7 work.
+Body macros, catalog details, materials, attachments, proxies, the fitted UAL1 rig,
+native body/face poses, expressions, and UAL playback are supported.
 
 Generate a rest body without a window:
 
@@ -65,6 +67,27 @@ cargo run --locked -p human_tool -- generate assets/humans/dressed-rigged.human.
 
 The report includes canonical joint count, fitted joints, source-bone resolution, rest-pose bind error,
 and GPU4 discarded weight. See [rig and skinning](docs/rig-and-skinning.md).
+
+Apply native body and face poses, layer an expression, or play an adapted clip:
+
+```sh
+cargo run --locked -p human_tool -- generate assets/humans/posed.human.json --package-root assets/packs
+cargo run --locked -p human_tool -- generate assets/humans/ual-walk.human.json --package-root assets/packs
+cargo run --locked -p human_tool -- generate assets/humans/dressed-walk.human.json --package-root assets/packs
+cargo run --locked -p human_tool -- generate assets/humans/ual-walk-root-motion.human.json --package-root assets/packs
+cargo run --locked -p human_tool -- generate assets/humans/ual-face-layer.human.json --package-root assets/packs
+```
+
+The pose report names the body/face layer sizes. The animation report gives the source name,
+variant, duration, adapted sample count, static-translation policy, adapter version,
+finite sample check, and root-motion policy.
+Adapt and sample every supplied clip case with:
+
+```sh
+cargo run --locked -p human_tool -- animation-suite assets/humans/rigged.human.json --package-root assets/packs
+```
+
+See [native poses and UAL playback](docs/poses-and-animation.md).
 
 Install that same body through `HumanPlugin` without a window:
 
@@ -95,7 +118,15 @@ Preview one generated human. `F5` reloads the JSON file. `--watch` reloads after
 
 ```sh
 cargo run --locked -p human_preview -- --human assets/humans/default.human.json --package-root assets/packs
+cargo run --locked -p human_preview -- --human assets/humans/ual-walk.human.json --package-root assets/packs --time 0.6 --paused
+cargo run --locked -p human_preview -- --human assets/humans/ual-walk-root-motion.human.json --package-root assets/packs --root-motion extract
 ```
+
+Animation keys: `Space` play/pause, `Left`/`Right` seek, `Home` reset, `O` cycles
+`in_place`/`preserve`/`extract`, `[`/`]` change speed, and `K` shows the fitted skeleton.
+`--animation`, `--time`, `--speed`, `--root-motion`, and `--paused` override the recipe for one preview run.
+When extraction is selected, the preview applies the emitted root delta to its host entity once;
+the rig root does not also receive it.
 
 Import native packages:
 
@@ -124,8 +155,8 @@ cargo fmt --all --check
 cargo test --locked -p human_core -p human_assets --features human_assets/source-import
 cargo test --locked -p bevy_human
 HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_assets --no-default-features --test imported_packages -- --ignored
-HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_assets --no-default-features --test fitting --test rig -- --ignored
-HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p bevy_human --test instance --test dressed --test rig -- --ignored
+HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_assets --no-default-features --test fitting --test rig --test animation -- --ignored
+HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p bevy_human --test instance --test dressed --test rig --test animation -- --ignored
 cargo check --locked --workspace --all-targets --all-features
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 ```
@@ -156,7 +187,7 @@ Generated humans must support both supplied UAL1 GLB variants from Universal Ani
 The complete target contract contains the UAL rig, `cpu_full` and `gpu4` modes,
 separate clip IDs, and root-motion policies. S6 fits the canonical 65-joint hierarchy,
 supplementary face/deformation bones, rest transforms, inverse binds, and normalized weights.
-S7 adds pose evaluation and playback. S2 validates import of all 240 clip variants.
-Fitted human animation compatibility remains an S7 gate.
+S7 adds native body/face pose evaluation, masked expression layers, adaptation of all 240
+clip/variant cases, independent per-instance playback, and all three root-motion policies.
 
 The detailed architecture plan remains local in the ignored `plan/` directory.

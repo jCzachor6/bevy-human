@@ -11,9 +11,14 @@ use bevy::{
     },
     window::WindowResolution,
 };
+use bevy_human::human_core::{
+    AssetId,
+    recipe::{Animation, RootMotion},
+};
 use bevy_human::{
-    HumanActive, HumanBuildState, HumanDiagnostics, HumanFailed, HumanPackageRegistry, HumanPlugin,
-    HumanRecipe, HumanRequest, HumanSkinning,
+    HumanActive, HumanAnimation, HumanBuildState, HumanDiagnostics, HumanFailed,
+    HumanPackageRegistry, HumanPlaybackSet, HumanPlugin, HumanRecipe, HumanRequest,
+    HumanRootMotion, HumanSkinning,
 };
 use clap::{Parser, ValueEnum};
 use inspection::{InspectionMode, InspectionSettings};
@@ -49,6 +54,37 @@ struct Cli {
     /// Hide the body and show only the selected attachment. Useful for teeth and tongue.
     #[arg(long)]
     isolate: bool,
+    /// Override the recipe animation with this clip asset ID.
+    #[arg(long)]
+    animation: Option<String>,
+    /// Initial clip time in seconds.
+    #[arg(long)]
+    time: Option<f32>,
+    /// Initial playback speed.
+    #[arg(long)]
+    speed: Option<f32>,
+    #[arg(long, value_enum)]
+    root_motion: Option<RootMotionArg>,
+    /// Start paused. Space resumes.
+    #[arg(long)]
+    paused: bool,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum RootMotionArg {
+    InPlace,
+    Preserve,
+    Extract,
+}
+
+impl From<RootMotionArg> for RootMotion {
+    fn from(value: RootMotionArg) -> Self {
+        match value {
+            RootMotionArg::InPlace => Self::InPlace,
+            RootMotionArg::Preserve => Self::Preserve,
+            RootMotionArg::Extract => Self::Extract,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -67,6 +103,11 @@ struct Preview {
     watch: bool,
     screenshot: Option<PathBuf>,
     once: bool,
+    animation_override: Option<AssetId>,
+    time_override: Option<f32>,
+    speed_override: Option<f32>,
+    root_motion_override: Option<RootMotion>,
+    pause_after_ready: bool,
     applied_modified: Option<SystemTime>,
     pending_since: Option<Instant>,
     parse_error: Option<String>,
@@ -96,11 +137,28 @@ struct Orbit {
 #[derive(Component)]
 struct Ground;
 
+#[derive(Component, Clone, Copy)]
+struct PreviewMotionOrigin {
+    translation: Vec3,
+    rotation: Quat,
+}
+
 #[derive(Component)]
 struct StatusText;
 
 #[derive(Resource)]
 struct CaptureTarget(Handle<Image>);
+
+type PreviewHumanQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static HumanBuildState,
+        Option<&'static HumanActive>,
+        Option<&'static HumanSkinning>,
+        Option<&'static HumanAnimation>,
+    ),
+>;
 
 fn main() -> ExitCode {
     match run() {
@@ -120,6 +178,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     {
         part.parse::<bevy_human::human_core::AssetId>()?;
     }
+    let animation_override = cli
+        .animation
+        .as_deref()
+        .map(str::parse::<AssetId>)
+        .transpose()?;
     if let Some(path) = &cli.screenshot {
         for output in [path.clone(), path.with_extension("json")] {
             if output.exists()
@@ -153,6 +216,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         watch: cli.watch,
         screenshot: cli.screenshot,
         once: cli.once,
+        animation_override,
+        time_override: cli.time,
+        speed_override: cli.speed,
+        root_motion_override: cli.root_motion.map(Into::into),
+        pause_after_ready: cli.paused,
         applied_modified: None,
         pending_since: None,
         parse_error: None,
@@ -203,7 +271,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         )
         .add_plugins(HumanPlugin)
         .add_systems(Startup, setup)
-        .add_systems(Update, (reload, orbit, status, report, capture).chain())
+        .add_systems(
+            Update,
+            (reload, playback_controls, orbit, status, report, capture).chain(),
+        )
+        .add_systems(
+            PostUpdate,
+            apply_root_motion
+                .after(HumanPlaybackSet::Face)
+                .before(bevy::transform::TransformSystems::Propagate),
+        )
         .add_systems(Update, (inspection::controls, inspection::draw).chain())
         .run();
     if let AppExit::Error(code) = result {
@@ -385,12 +462,48 @@ fn submit_file(commands: &mut Commands, preview: &mut Preview, root: Option<Enti
     };
     match HumanRecipe::from_json(&text) {
         Ok(recipe) => {
+            let mut recipe = recipe.into_recipe();
+            if let Some(asset) = &preview.animation_override {
+                if recipe.rig.is_none() {
+                    preview.parse_error = Some("--animation requires a rigged recipe".into());
+                    eprintln!("{}", preview.parse_error.as_deref().unwrap_or("error"));
+                    return;
+                }
+                let mut animation = recipe.pose.animation.take().unwrap_or(Animation {
+                    asset: asset.clone(),
+                    time_seconds: 0.0,
+                    speed: 1.0,
+                    looping: true,
+                    root_motion: RootMotion::InPlace,
+                });
+                animation.asset = asset.clone();
+                recipe.pose.animation = Some(animation);
+            }
+            if let Some(animation) = recipe.pose.animation.as_mut() {
+                if let Some(time) = preview.time_override {
+                    animation.time_seconds = time.max(0.0) as f64;
+                }
+                if let Some(speed) = preview.speed_override {
+                    animation.speed = speed.max(0.0) as f64;
+                }
+                if let Some(root_motion) = preview.root_motion_override {
+                    animation.root_motion = root_motion;
+                }
+            } else if preview.time_override.is_some()
+                || preview.speed_override.is_some()
+                || preview.root_motion_override.is_some()
+            {
+                preview.parse_error =
+                    Some("playback options require an animation in the recipe".into());
+                eprintln!("{}", preview.parse_error.as_deref().unwrap_or("error"));
+                return;
+            }
             preview.parse_error = None;
             preview.reported = false;
             preview.ready_frames = 0;
             preview.failed_frames = 0;
             preview.captured = false;
-            let request = HumanRequest::from_recipe(recipe.into_recipe());
+            let request = HumanRequest::from_recipe(recipe);
             if let Some(root) = root {
                 commands.entity(root).insert(request);
             } else {
@@ -498,14 +611,92 @@ fn frame_body(orbit: &mut Orbit, active: &HumanActive) {
     orbit.distance = (height * 1.6).max(size.x * 2.0).clamp(0.8, 12.0);
 }
 
+fn playback_controls(
+    input: Res<ButtonInput<KeyCode>>,
+    mut preview: ResMut<Preview>,
+    states: Query<&HumanBuildState>,
+    mut animations: Query<&mut HumanAnimation>,
+) {
+    if preview.pause_after_ready
+        && states
+            .iter()
+            .any(|state| matches!(state, HumanBuildState::Ready))
+    {
+        for mut animation in &mut animations {
+            animation.set_paused(true);
+        }
+        preview.pause_after_ready = false;
+    }
+    for mut animation in &mut animations {
+        if input.just_pressed(KeyCode::Space) {
+            animation.playback.paused = !animation.playback.paused;
+        }
+        if input.just_pressed(KeyCode::ArrowLeft) {
+            let time = (animation.playback.time - 0.1).max(0.0);
+            animation.seek(time);
+        }
+        if input.just_pressed(KeyCode::ArrowRight) {
+            let time = animation.playback.time + 0.1;
+            animation.seek(time);
+        }
+        if input.just_pressed(KeyCode::Home) {
+            animation.seek(0.0);
+        }
+        if input.just_pressed(KeyCode::KeyO) {
+            let next = match animation.playback.root_motion {
+                RootMotion::InPlace => RootMotion::Preserve,
+                RootMotion::Preserve => RootMotion::Extract,
+                RootMotion::Extract => RootMotion::InPlace,
+            };
+            animation.set_root_motion(next);
+        }
+        if input.just_pressed(KeyCode::BracketLeft) {
+            let speed = (animation.playback.speed * 0.75).max(0.05);
+            animation.set_speed(speed);
+        }
+        if input.just_pressed(KeyCode::BracketRight) {
+            let speed = (animation.playback.speed * 1.333).min(8.0);
+            animation.set_speed(speed);
+        }
+    }
+}
+
+fn apply_root_motion(
+    mut commands: Commands,
+    mut roots: Query<(
+        Entity,
+        &mut Transform,
+        &HumanAnimation,
+        &HumanRootMotion,
+        Option<&PreviewMotionOrigin>,
+    )>,
+) {
+    for (entity, mut transform, animation, root, origin) in &mut roots {
+        let origin = match origin {
+            Some(origin) => *origin,
+            None => {
+                let origin = PreviewMotionOrigin {
+                    translation: transform.translation,
+                    rotation: transform.rotation,
+                };
+                commands.entity(entity).insert(origin);
+                origin
+            }
+        };
+        if animation.playback.root_motion == RootMotion::Extract {
+            transform.translation = origin.translation + root.delta.translation;
+            transform.rotation = (origin.rotation * root.delta.rotation).normalize();
+        } else {
+            transform.translation = origin.translation;
+            transform.rotation = origin.rotation;
+        }
+    }
+}
+
 fn status(
     preview: Res<Preview>,
     inspection: Res<InspectionSettings>,
-    human: Query<(
-        &HumanBuildState,
-        Option<&HumanActive>,
-        Option<&HumanSkinning>,
-    )>,
+    human: PreviewHumanQuery,
     mut failures: MessageReader<HumanFailed>,
     mut text: Query<&mut Text, With<StatusText>>,
 ) {
@@ -521,7 +712,7 @@ fn status(
         (format!("error  {error}"), String::new())
     } else {
         match human.iter().next() {
-            Some((HumanBuildState::Ready, Some(active), skinning)) => {
+            Some((HumanBuildState::Ready, Some(active), skinning, animation)) => {
                 let skin = skinning.map_or_else(String::new, |skinning| {
                     let mode = match skinning.mode {
                         Some(bevy_human::human_core::recipe::Skinning::CpuFull) => "cpu_full",
@@ -533,9 +724,29 @@ fn status(
                         skinning.joints, skinning.bind_pose_max_error
                     )
                 });
+                let clip = animation.map_or_else(String::new, |animation| {
+                    let policy = match animation.playback.root_motion {
+                        RootMotion::InPlace => "in_place",
+                        RootMotion::Preserve => "preserve",
+                        RootMotion::Extract => "extract",
+                    };
+                    format!(
+                        "  {} {:.2}/{:.2}s x{:.2} {}{}",
+                        animation.clip.source_name,
+                        animation.playback.time,
+                        animation.clip.duration,
+                        animation.playback.speed,
+                        policy,
+                        if animation.playback.paused {
+                            " paused"
+                        } else {
+                            ""
+                        }
+                    )
+                });
                 (
                     format!(
-                        "ready  {} logical vertices  feet Y {:.3} m{skin}",
+                        "ready  {} logical vertices  feet Y {:.3} m{skin}{clip}",
                         active.logical_vertices, active.visible_min_y
                     ),
                     format!(
@@ -544,19 +755,19 @@ fn status(
                     ),
                 )
             }
-            Some((HumanBuildState::Ready, None, _)) => ("ready".into(), String::new()),
-            Some((HumanBuildState::Failed(error), _, _)) => {
+            Some((HumanBuildState::Ready, None, _, _)) => ("ready".into(), String::new()),
+            Some((HumanBuildState::Failed(error), _, _, _)) => {
                 (format!("error  {error}"), String::new())
             }
-            Some((HumanBuildState::Building, _, _)) => ("building".into(), String::new()),
-            Some((HumanBuildState::Loading | HumanBuildState::Pending, _, _)) => {
+            Some((HumanBuildState::Building, _, _, _)) => ("building".into(), String::new()),
+            Some((HumanBuildState::Loading | HumanBuildState::Pending, _, _, _)) => {
                 ("loading".into(), String::new())
             }
             None => ("waiting".into(), String::new()),
         }
     };
     let label = format!(
-        "{}\n{state}\n{detail}\n{:?}  {}\nF5 reload  1-4 views  F frame  W edges  N normals\nB bounds  M masks  R refs  H helpers  Tab part\nI isolate  A attachments  Esc exit",
+        "{}\n{state}\n{detail}\n{:?}  {}\nF5 reload  1-4 views  F frame  W edges  N normals\nB bounds  M masks  R refs  H helpers  K skeleton  Tab part\nSpace play/pause  Left/Right seek  Home reset  O root motion\n[ ] speed  I isolate  A attachments  Esc exit",
         preview.path.display(),
         inspection.mode,
         inspection.selected.as_deref().unwrap_or("all surfaces")
@@ -568,11 +779,7 @@ fn status(
 
 fn report(
     mut preview: ResMut<Preview>,
-    human: Query<(
-        &HumanBuildState,
-        Option<&HumanActive>,
-        Option<&HumanSkinning>,
-    )>,
+    human: PreviewHumanQuery,
     meshes: Query<&Mesh3d, With<bevy_human::HumanPart>>,
     assets: Res<Assets<Mesh>>,
     inspection: Res<InspectionSettings>,
@@ -587,7 +794,7 @@ fn report(
     if preview.reported {
         return;
     }
-    let Some((state, active, skinning)) = human.iter().next() else {
+    let Some((state, active, skinning, animation)) = human.iter().next() else {
         return;
     };
     match state {
@@ -637,6 +844,20 @@ fn report(
                 );
             }
             println!("position_digest: {}", active.position_digest);
+            if let Some(animation) = animation {
+                println!("animation_clip: {}", animation.clip.id);
+                println!("animation_variant: {}", animation.clip.variant.as_str());
+                println!("animation_time: {:.6}", animation.playback.time);
+                println!("animation_duration: {:.6}", animation.clip.duration);
+                println!(
+                    "animation_root_motion: {}",
+                    match animation.playback.root_motion {
+                        RootMotion::InPlace => "in_place",
+                        RootMotion::Preserve => "preserve",
+                        RootMotion::Extract => "extract",
+                    }
+                );
+            }
             println!("installed: true");
             println!("recipe: {}", preview.path.display());
             preview.reported = true;
@@ -839,6 +1060,7 @@ fn write_capture_report(
         "packages": packages, "view": format!("{:?}", preview.view), "mode": format!("{:?}", details.inspection.mode),
         "selected_part": details.inspection.selected, "isolate": details.inspection.isolate,
         "rig": recipe.rig, "animation": recipe.pose.animation,
+        "animation_adapter_version": bevy_human::human_core::animation::ANIMATION_ADAPTER_VERSION,
         "skinning": skinning.map(|skinning| serde_json::json!({
             "mode": skinning.mode.map(|mode| match mode {
                 bevy_human::human_core::recipe::Skinning::CpuFull => "cpu_full",

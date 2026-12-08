@@ -1,5 +1,8 @@
 use crate::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult,
+    animation::{
+        PoseExpression, PoseLibrary, PoseState, SourceClip, evaluate_pose, layered_face_values,
+    },
     attachment::{OutfitAssets, mask_body, mask_fitted},
     catalog::HumanCatalog,
     deform::{BodyAssets, deform_recipe},
@@ -22,6 +25,12 @@ pub struct ResolvedHuman {
     pub outfit: Option<Arc<OutfitAssets>>,
     /// Source UAL profile and MakeHuman landmarks. Required only when the recipe selects a rig.
     pub rig: Option<Arc<RigAssets>>,
+    /// Native body and face pose controls loaded from a compatible pose set.
+    pub pose: Option<Arc<PoseLibrary>>,
+    /// Selected native expression, layered over face units.
+    pub expression: Option<Arc<PoseExpression>>,
+    /// Selected source UAL clip. Adaptation happens after the fitted rig is known.
+    pub clip: Option<Arc<SourceClip>>,
 }
 
 impl ResolvedHuman {
@@ -82,6 +91,9 @@ impl ResolvedHuman {
             body: None,
             outfit: None,
             rig: None,
+            pose: None,
+            expression: None,
+            clip: None,
         })
     }
 
@@ -118,6 +130,10 @@ pub struct GeneratedHuman {
     /// Hidden triangles in the complete base surface, for inspection only.
     pub masked_body_indices: Vec<u32>,
     pub rig: Option<FittedRig>,
+    /// Evaluated initial body/face pose. Rest geometry and inverse binds stay unchanged.
+    pub pose: Option<PoseState>,
+    /// Selected source clip before fitting. Adaptation is performed by the caller.
+    pub clip: Option<Arc<SourceClip>>,
     pub rest_bounds: Bounds,
     pub diagnostics: Vec<HumanError>,
 }
@@ -176,8 +192,43 @@ pub fn generate(request: &ResolvedHuman) -> HumanResult<GeneratedHuman> {
             generated.rest_bounds.min = generated.rest_bounds.min.min(joint);
             generated.rest_bounds.max = generated.rest_bounds.max.max(joint);
         }
+        let body_values = recipe
+            .pose
+            .body_units
+            .iter()
+            .map(|(id, value)| (id.clone(), *value as f32))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let face_values = recipe
+            .pose
+            .face_units
+            .iter()
+            .map(|(id, value)| (id.clone(), *value as f32))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let expression = request.expression.as_ref().map(|expression| {
+            (
+                expression.as_ref(),
+                recipe.pose.expression.as_ref().map_or(0.0, |e| e.weight) as f32,
+            )
+        });
+        let face_values = layered_face_values(&face_values, expression);
+        let has_pose = !body_values.is_empty() || !face_values.is_empty();
+        if has_pose || request.expression.is_some() {
+            let library = request.pose.as_deref().ok_or_else(|| {
+                HumanError::new(
+                    ErrorCode::HumanMissingAsset,
+                    "/pose",
+                    "native pose unit data was not resolved for the selected rig",
+                )
+            })?;
+            library.validate(&fitted)?;
+            if let Some(expression) = request.expression.as_ref() {
+                expression.validate(library)?;
+            }
+            generated.pose = Some(evaluate_pose(&fitted, library, &body_values, &face_values)?);
+        }
         generated.rig = Some(fitted);
     }
+    generated.clip = request.clip.clone();
     let selected: Vec<_> = recipe
         .attachments
         .iter()

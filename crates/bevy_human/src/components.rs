@@ -2,7 +2,9 @@ use crate::HumanRecipeAsset;
 use bevy::prelude::*;
 use human_core::{
     HumanError, HumanRecipe, Mat4,
-    rig::{FittedRig, Influence},
+    animation::{AdaptedClip, ClipPlayback, FaceLayer, PlaybackSample, RootMotionDelta},
+    recipe::RootMotion,
+    rig::{FittedRig, Influence, LocalTransform},
 };
 use std::sync::Arc;
 
@@ -97,6 +99,78 @@ pub struct HumanJoint {
     pub root: Entity,
     pub generation: u64,
     pub index: u32,
+}
+
+/// Independent per-instance clip playback. Only the first 65 joints are animated.
+#[derive(Component, Clone, Debug)]
+pub struct HumanAnimation {
+    pub skeleton: Entity,
+    pub joints: Vec<Entity>,
+    pub clip: Arc<AdaptedClip>,
+    pub playback: ClipPlayback,
+    /// Rest/body local transforms for supplementary bones not owned by the clip.
+    pub base_local: Vec<LocalTransform>,
+}
+
+impl HumanAnimation {
+    pub fn new(
+        skeleton: Entity,
+        joints: Vec<Entity>,
+        clip: Arc<AdaptedClip>,
+        playback: ClipPlayback,
+        base_local: Vec<LocalTransform>,
+    ) -> Self {
+        Self {
+            skeleton,
+            joints,
+            clip,
+            playback,
+            base_local,
+        }
+    }
+    pub fn seek(&mut self, seconds: f32) {
+        self.playback.seek(seconds);
+    }
+    pub fn set_paused(&mut self, paused: bool) {
+        self.playback.paused = paused;
+    }
+    pub fn set_speed(&mut self, speed: f32) {
+        self.playback.speed = speed.max(0.0);
+    }
+    pub fn set_root_motion(&mut self, policy: RootMotion) {
+        self.playback.set_root_motion(policy);
+    }
+    pub fn set_clip(&mut self, clip: Arc<AdaptedClip>) {
+        self.playback.set_clip(&clip);
+        self.clip = clip;
+    }
+    pub fn advance(&mut self, delta_seconds: f32) -> PlaybackSample {
+        self.playback.advance(&self.clip, delta_seconds)
+    }
+}
+
+/// Root displacement emitted by `extract`. The host chooses whether to apply it.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct HumanRootMotion {
+    pub delta: RootMotionDelta,
+}
+
+/// Runtime face layer. It rewrites only supplementary bones named by face controls.
+#[derive(Component, Clone, Debug)]
+pub struct HumanFacialPose {
+    pub skeleton: Entity,
+    pub joints: Vec<Entity>,
+    pub layer: FaceLayer,
+}
+
+impl HumanFacialPose {
+    pub fn new(skeleton: Entity, joints: Vec<Entity>, layer: FaceLayer) -> Self {
+        Self {
+            skeleton,
+            joints,
+            layer,
+        }
+    }
 }
 
 /// CPU-full skinning data. The mesh stays instance-owned and receives posed vertices.

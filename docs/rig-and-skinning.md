@@ -3,7 +3,8 @@
 S6 fits the canonical 65-joint UAL1 hierarchy to the generated rest body.
 It calculates rest transforms, inverse bind matrices, normalized body weights, and transferred
 attachment weights. It supports `cpu_full` and `gpu4` skinning.
-Pose units, expressions, and animation playback remain S7 work.
+S7 drives those joints with native poses and UAL clips without changing the bind data.
+See [native poses and UAL playback](poses-and-animation.md).
 
 ## Selected sources
 
@@ -66,6 +67,9 @@ Canonical target rotations start from the stored UAL rest orientation.
 A shortest-arc correction aligns each source bone direction with its fitted target direction.
 Leaf joints use their parent-to-leaf direction.
 This keeps the source twist while the limbs follow the generated body pose.
+During UAL playback, clavicles retain their fitted neutral angle relative to the chest.
+Only their source articulation from rest is transferred. Upper-arm local rotations compensate
+for the calibrated clavicle parent and keep the sampled UAL global orientations.
 
 Supplementary bones use the MakeHuman head, tail, and rotation-plane landmarks.
 Their global rest transform is calculated in human-local mesh space.

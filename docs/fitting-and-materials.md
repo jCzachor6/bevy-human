@@ -2,9 +2,10 @@
 
 S5 adds fitted rest surfaces, native materials, layer masks, and a body proxy.
 S6 adds the fitted UAL1 rig, inverse binds, complete body and attachment weights, and skinning.
+S7 adds native poses, expressions, adapted clips, and independent playback on the same bind data.
 The headless generator and `HumanPlugin` use the same fitting rules.
 The plugin prepares all requested surfaces before it replaces the previous generation.
-Pose and animation remain S7 work. See [rig and skinning](rig-and-skinning.md).
+See [rig and skinning](rig-and-skinning.md) and [native poses and UAL playback](poses-and-animation.md).
 
 ## Selected data
 

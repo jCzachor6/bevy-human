@@ -1,0 +1,473 @@
+//! Real-package plugin checks for independent playback, root motion, and face layers.
+#![cfg(feature = "render")]
+use bevy::{asset::AssetPlugin, prelude::*};
+use bevy_human::{
+    HumanActive, HumanAnimation, HumanBuildState, HumanDiagnostics, HumanFacialPose,
+    HumanInspection, HumanOwned, HumanPackageRegistry, HumanPart, HumanPlugin, HumanRecipe,
+    HumanRequest, HumanRootMotion, HumanSkeleton,
+};
+use human_core::{
+    recipe::RootMotion,
+    rig::{LocalTransform, UAL1_JOINT_COUNT},
+};
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+fn pump(app: &mut App, root: Entity) {
+    let started = Instant::now();
+    loop {
+        app.update();
+        if app
+            .world()
+            .get::<HumanDiagnostics>(root)
+            .is_some_and(|diagnostics| diagnostics.in_flight == 0)
+            && matches!(
+                app.world().get::<HumanBuildState>(root),
+                Some(HumanBuildState::Ready | HumanBuildState::Failed(_))
+            )
+        {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(120),
+            "build timed out"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    for _ in 0..4 {
+        app.update();
+    }
+}
+
+fn test_app() -> App {
+    let root = PathBuf::from(
+        std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"),
+    );
+    let registry = HumanPackageRegistry::from_manifests([
+        root.join("mh2.core/4f00e666-hm08-v1/manifest.human.pack.json"),
+        root.join("human.wardrobe/system-20240414-hm08-v1/manifest.human.pack.json"),
+        root.join("ual.core/desktop-ual1-v1/manifest.human.pack.json"),
+    ])
+    .unwrap();
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        bevy::transform::TransformPlugin,
+        AssetPlugin::default(),
+        HumanPlugin,
+    ))
+    .insert_resource(registry);
+    app
+}
+
+fn spawn_recipe(app: &mut App, recipe: &str, translation: Vec3) -> Entity {
+    app.world_mut()
+        .spawn((
+            HumanRequest::from_recipe(HumanRecipe::from_json(recipe).unwrap().into_recipe()),
+            Transform::from_translation(translation),
+        ))
+        .id()
+}
+
+fn tailored(base: &str, animation: &str, face: Option<Value>, body: Option<Value>) -> String {
+    let mut value: Value = serde_json::from_str(base).unwrap();
+    if !value["pose"].is_object() {
+        value["pose"] = json!({});
+    }
+    value["pose"]["animation"]["asset"] = json!(animation);
+    value["pose"]["animation"]["time_seconds"] = json!(0.0);
+    value["pose"]["animation"]["root_motion"] = json!("in_place");
+    if let Some(body) = body {
+        value["body"] = body;
+    }
+    if let Some(face) = face {
+        value["pose"]["face_units"] = face;
+    }
+    serde_json::to_string(&value).unwrap()
+}
+
+fn joint_transform(app: &mut App, skeleton: &HumanSkeleton, index: usize) -> Transform {
+    let entity = skeleton.joints[index];
+    *app.world().get::<Transform>(entity).unwrap()
+}
+
+fn joint_locals(app: &mut App, skeleton: &HumanSkeleton) -> Vec<LocalTransform> {
+    skeleton
+        .joints
+        .iter()
+        .map(|entity| {
+            let transform = app.world().get::<Transform>(*entity).unwrap();
+            LocalTransform {
+                translation: transform.translation,
+                rotation: transform.rotation,
+                scale: transform.scale,
+            }
+        })
+        .collect()
+}
+
+fn same_rotation(a: Quat, b: Quat) -> bool {
+    a.to_array()
+        .iter()
+        .zip(b.to_array())
+        .all(|(a, b)| (a - b).abs() < 1e-6)
+}
+
+fn rotation_changed(a: Quat, b: Quat) -> bool {
+    a.to_array()
+        .iter()
+        .zip(b.to_array())
+        .any(|(a, b)| (a - b).abs() > 1e-5)
+}
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core and ual.core"]
+fn playback_advances_seeks_and_applies_all_root_motion_policies() {
+    let mut app = test_app();
+    let base = include_str!("../../../assets/humans/ual-walk.human.json");
+    let recipe = tailored(
+        base,
+        "ual.core/animations/root_motion/Walk_Loop",
+        None,
+        None,
+    );
+    let root = spawn_recipe(&mut app, &recipe, Vec3::ZERO);
+    pump(&mut app, root);
+    assert!(matches!(
+        app.world().get::<HumanBuildState>(root),
+        Some(HumanBuildState::Ready)
+    ));
+    let skeleton = app.world().get::<HumanSkeleton>(root).unwrap().clone();
+    {
+        let mut animation = app.world_mut().get_mut::<HumanAnimation>(root).unwrap();
+        animation.set_paused(true);
+        animation.seek(0.0);
+    }
+    app.update();
+    let start = joint_transform(&mut app, &skeleton, 1);
+    {
+        let mut animation = app.world_mut().get_mut::<HumanAnimation>(root).unwrap();
+        let time = animation.clip.duration * 0.5;
+        animation.seek(time);
+    }
+    app.update();
+    let middle = joint_transform(&mut app, &skeleton, 1);
+    assert!(
+        middle.translation.distance(start.translation) > 1e-4,
+        "paused seek did not apply a different sample"
+    );
+    {
+        let mut animation = app.world_mut().get_mut::<HumanAnimation>(root).unwrap();
+        animation.seek(0.0);
+    }
+    app.update();
+    let reset = joint_transform(&mut app, &skeleton, 1);
+    assert!(reset.translation.distance(start.translation) < 1e-5);
+
+    // Extract keeps the rig root at its baseline and emits the trajectory.
+    let root_entity = skeleton.joints[0];
+    let baseline = *app.world().get::<Transform>(root_entity).unwrap();
+    {
+        let mut animation = app.world_mut().get_mut::<HumanAnimation>(root).unwrap();
+        animation.set_root_motion(RootMotion::Extract);
+        animation.playback.time = animation.clip.duration * 0.7;
+    }
+    app.update();
+    let extract_root = *app.world().get::<Transform>(root_entity).unwrap();
+    let extract_delta = app.world().get::<HumanRootMotion>(root).unwrap().delta;
+    assert!(extract_delta.translation.length() > 1e-4);
+    assert!(extract_root.translation.distance(baseline.translation) < 1e-5);
+
+    // Preserve moves the rig root instead of emitting a host delta.
+    {
+        let mut animation = app.world_mut().get_mut::<HumanAnimation>(root).unwrap();
+        animation.set_root_motion(RootMotion::Preserve);
+        animation.playback.time = animation.clip.duration * 0.7;
+    }
+    app.update();
+    let preserve_root = *app.world().get::<Transform>(root_entity).unwrap();
+    let preserve_delta = app.world().get::<HumanRootMotion>(root).unwrap().delta;
+    assert!(preserve_root.translation.distance(baseline.translation) > 1e-4);
+    assert!(preserve_delta.translation.length() < 1e-6);
+
+    // In-place suppresses horizontal motion but keeps vertical motion.
+    {
+        let mut animation = app.world_mut().get_mut::<HumanAnimation>(root).unwrap();
+        animation.playback.time = 0.0;
+        animation.set_root_motion(RootMotion::InPlace);
+        animation.playback.time = animation.clip.duration * 0.7;
+    }
+    app.update();
+    let in_place_root = *app.world().get::<Transform>(root_entity).unwrap();
+    assert!((in_place_root.translation.x - baseline.translation.x).abs() < 1e-5);
+    assert!((in_place_root.translation.z - baseline.translation.z).abs() < 1e-5);
+}
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core and ual.core"]
+fn two_humans_keep_independent_clips_times_and_proportions() {
+    let mut app = test_app();
+    let base = include_str!("../../../assets/humans/ual-walk.human.json");
+    let walk = tailored(base, "ual.core/animations/in_place/Walk_Loop", None, None);
+    let sprint = tailored(
+        base,
+        "ual.core/animations/in_place/Sprint_Loop",
+        None,
+        Some(json!({"height": 0.8, "proportions": 0.7, "weight": 0.3})),
+    );
+    let first = spawn_recipe(&mut app, &walk, Vec3::new(-1.0, 0.0, 0.0));
+    let second = spawn_recipe(&mut app, &sprint, Vec3::new(1.0, 0.0, 0.0));
+    pump(&mut app, first);
+    pump(&mut app, second);
+    let first_skeleton = app.world().get::<HumanSkeleton>(first).unwrap().clone();
+    let second_skeleton = app.world().get::<HumanSkeleton>(second).unwrap().clone();
+    assert_eq!(first_skeleton.canonical_joints, UAL1_JOINT_COUNT);
+    assert_eq!(second_skeleton.canonical_joints, UAL1_JOINT_COUNT);
+    let first_rest = joint_transform(&mut app, &first_skeleton, 56).translation;
+    let second_rest = joint_transform(&mut app, &second_skeleton, 56).translation;
+    assert!(
+        first_rest.distance(second_rest) > 0.01,
+        "two humans do not have independent proportional rigs"
+    );
+    {
+        let mut animation = app.world_mut().get_mut::<HumanAnimation>(first).unwrap();
+        animation.set_paused(true);
+        let time = animation.clip.duration * 0.2;
+        animation.seek(time);
+    }
+    {
+        let mut animation = app.world_mut().get_mut::<HumanAnimation>(second).unwrap();
+        animation.set_paused(true);
+        let time = animation.clip.duration * 0.8;
+        animation.seek(time);
+    }
+    app.update();
+    let first_pose = joint_locals(&mut app, &first_skeleton);
+    let second_pose = joint_locals(&mut app, &second_skeleton);
+    assert_ne!(
+        first_pose[10].rotation, second_pose[10].rotation,
+        "independent clips sampled the same pose"
+    );
+    assert!(first_pose.iter().all(|local| local.is_valid()));
+    assert!(second_pose.iter().all(|local| local.is_valid()));
+    let first_time = app
+        .world()
+        .get::<HumanAnimation>(first)
+        .unwrap()
+        .playback
+        .time;
+    let second_time = app
+        .world()
+        .get::<HumanAnimation>(second)
+        .unwrap()
+        .playback
+        .time;
+    assert!((first_time - second_time).abs() > 0.01);
+    let jaw = first_skeleton
+        .names
+        .iter()
+        .position(|name| name == "jaw")
+        .unwrap();
+    let first_jaw = joint_transform(&mut app, &first_skeleton, jaw).rotation;
+    let second_jaw = joint_transform(&mut app, &second_skeleton, jaw).rotation;
+    assert!(
+        rotation_changed(first_jaw, second_jaw),
+        "two humans did not keep independent face values"
+    );
+}
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core and ual.core"]
+fn facial_layer_changes_only_supplementary_bones_during_animation() {
+    let mut app = test_app();
+    let base = include_str!("../../../assets/humans/ual-walk.human.json");
+    let recipe = tailored(
+        base,
+        "ual.core/animations/in_place/Walk_Loop",
+        Some(json!({"JawDrop": 0.2})),
+        None,
+    );
+    let root = spawn_recipe(&mut app, &recipe, Vec3::ZERO);
+    pump(&mut app, root);
+    assert!(matches!(
+        app.world().get::<HumanBuildState>(root),
+        Some(HumanBuildState::Ready)
+    ));
+    let skeleton = app.world().get::<HumanSkeleton>(root).unwrap().clone();
+    assert!(app.world().get::<HumanFacialPose>(root).is_some());
+    let jaw = skeleton
+        .names
+        .iter()
+        .position(|name| name == "jaw")
+        .expect("jaw joint");
+    {
+        let mut animation = app.world_mut().get_mut::<HumanAnimation>(root).unwrap();
+        animation.set_paused(true);
+        let time = animation.clip.duration * 0.4;
+        animation.seek(time);
+    }
+    app.update();
+    let canonical_before = joint_locals(&mut app, &skeleton)[..UAL1_JOINT_COUNT].to_vec();
+    let jaw_before = joint_transform(&mut app, &skeleton, jaw).rotation;
+    {
+        let mut face = app.world_mut().get_mut::<HumanFacialPose>(root).unwrap();
+        face.layer
+            .set_values(BTreeMap::from([("JawDrop".to_string(), 0.85)]));
+    }
+    app.update();
+    let canonical_after = joint_locals(&mut app, &skeleton)[..UAL1_JOINT_COUNT].to_vec();
+    let jaw_after = joint_transform(&mut app, &skeleton, jaw).rotation;
+    for (index, (before, after)) in canonical_before.iter().zip(&canonical_after).enumerate() {
+        assert!(
+            same_rotation(before.rotation, after.rotation)
+                && before.translation.distance(after.translation) < 1e-6,
+            "face layer disturbed canonical joint {index}: {before:?} -> {after:?}"
+        );
+    }
+    assert!(
+        rotation_changed(jaw_before, jaw_after),
+        "face layer did not move the jaw"
+    );
+    {
+        let mut face = app.world_mut().get_mut::<HumanFacialPose>(root).unwrap();
+        face.layer.set_values(BTreeMap::new());
+    }
+    app.update();
+    let jaw_rest = joint_transform(&mut app, &skeleton, jaw).rotation;
+    assert!(rotation_changed(jaw_rest, jaw_after));
+    let canonical_rest = joint_locals(&mut app, &skeleton)[..UAL1_JOINT_COUNT].to_vec();
+    for (before, after) in canonical_before.iter().zip(&canonical_rest) {
+        assert!(same_rotation(before.rotation, after.rotation));
+    }
+}
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core, human.wardrobe, and ual.core"]
+fn cpu_full_mesh_deforms_during_animation_and_returns_on_seek() {
+    let mut app = test_app();
+    let base = include_str!("../../../assets/humans/dressed-rigged.human.json");
+    let recipe = tailored(base, "ual.core/animations/in_place/Walk_Loop", None, None);
+    let root = spawn_recipe(&mut app, &recipe, Vec3::ZERO);
+    pump(&mut app, root);
+    let skeleton = app.world().get::<HumanSkeleton>(root).unwrap().clone();
+    let body = {
+        let mut query = app.world_mut().query::<(Entity, &HumanOwned, &HumanPart)>();
+        query
+            .iter(app.world())
+            .find(|(_, owned, part)| owned.root == root && **part == HumanPart::Body)
+            .map(|(entity, _, _)| entity)
+            .unwrap()
+    };
+    let mesh_handle = app.world().get::<Mesh3d>(body).unwrap().0.clone();
+    let read = |app: &App| {
+        let meshes = app.world().resource::<Assets<Mesh>>();
+        let mesh = meshes.get(&mesh_handle).unwrap();
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(values)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("missing positions");
+        };
+        values.clone()
+    };
+    {
+        let mut animation = app.world_mut().get_mut::<HumanAnimation>(root).unwrap();
+        animation.set_paused(true);
+        animation.seek(0.0);
+    }
+    app.update();
+    let rest = read(&app);
+    {
+        let mut animation = app.world_mut().get_mut::<HumanAnimation>(root).unwrap();
+        animation.playback.time = animation.clip.duration * 0.5;
+    }
+    app.update();
+    let posed = read(&app);
+    assert!(
+        rest.iter()
+            .zip(&posed)
+            .any(|(a, b)| Vec3::from_array(*a).distance(Vec3::from_array(*b)) > 1e-4),
+        "CPU-full mesh did not deform during playback"
+    );
+    {
+        let mut animation = app.world_mut().get_mut::<HumanAnimation>(root).unwrap();
+        animation.seek(0.0);
+    }
+    app.update();
+    let reset = read(&app);
+    assert!(
+        rest.iter()
+            .zip(&reset)
+            .all(|(a, b)| Vec3::from_array(*a).distance(Vec3::from_array(*b)) < 1e-4),
+        "CPU-full mesh did not return to the clip start pose"
+    );
+    assert!(app.world().get::<HumanActive>(root).is_some());
+    let _ = skeleton;
+}
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core, human.wardrobe, and ual.core"]
+fn rebuild_removes_playback_and_face_layers_from_the_previous_skeleton() {
+    let mut app = test_app();
+    let root = spawn_recipe(
+        &mut app,
+        include_str!("../../../assets/humans/ual-face-layer.human.json"),
+        Vec3::ZERO,
+    );
+    pump(&mut app, root);
+    assert!(app.world().get::<HumanAnimation>(root).is_some());
+    assert!(app.world().get::<HumanFacialPose>(root).is_some());
+    let old_joints = app
+        .world()
+        .get::<HumanSkeleton>(root)
+        .unwrap()
+        .joints
+        .clone();
+    app.world_mut()
+        .entity_mut(root)
+        .insert(HumanRequest::from_recipe(
+            HumanRecipe::from_json(include_str!("../../../assets/humans/rigged.human.json"))
+                .unwrap()
+                .into_recipe(),
+        ));
+    pump(&mut app, root);
+    assert!(matches!(
+        app.world().get::<HumanBuildState>(root),
+        Some(HumanBuildState::Ready)
+    ));
+    assert!(app.world().get::<HumanAnimation>(root).is_none());
+    assert!(app.world().get::<HumanFacialPose>(root).is_none());
+    assert!(app.world().get::<HumanRootMotion>(root).is_none());
+    assert!(
+        old_joints
+            .iter()
+            .all(|joint| app.world().get_entity(*joint).is_err())
+    );
+    let skeleton = app.world().get::<HumanSkeleton>(root).unwrap().clone();
+    let generated = app
+        .world()
+        .get::<HumanInspection>(root)
+        .unwrap()
+        .generated
+        .clone();
+    let rig = generated.rig.as_ref().unwrap();
+    for (actual, rest) in joint_locals(&mut app, &skeleton).iter().zip(&rig.bones) {
+        assert!(actual.rotation.dot(rest.rest_local.rotation).abs() > 1.0 - 1e-6);
+    }
+    app.world_mut()
+        .entity_mut(root)
+        .insert(HumanRequest::from_recipe(
+            HumanRecipe::from_json(include_str!("../../../assets/humans/default.human.json"))
+                .unwrap()
+                .into_recipe(),
+        ));
+    pump(&mut app, root);
+    assert!(matches!(
+        app.world().get::<HumanBuildState>(root),
+        Some(HumanBuildState::Ready)
+    ));
+    assert!(app.world().get::<HumanSkeleton>(root).is_none());
+}

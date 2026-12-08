@@ -4,7 +4,8 @@ use human_assets::{
     AssetError, PackageLimits, ValidatedPackage, body_assets, package::merge_catalogs,
 };
 use human_core::{
-    AssetId, ErrorCode, HumanError, HumanResult,
+    AssetId, ContentDigest, ErrorCode, HumanError, HumanResult,
+    animation::{ANIMATION_ADAPTER_VERSION, AdaptedClip, adapt_clip},
     build::{GeneratedHuman, ResolvedHuman, generate},
     deform::visible_body_minimum_y,
     geometry::BaseModel,
@@ -12,7 +13,7 @@ use human_core::{
     validation::Capabilities,
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     path::Path,
     sync::{Arc, Mutex},
 };
@@ -27,6 +28,49 @@ struct CachedModel {
 struct RegistryInner {
     packages: Vec<Arc<ValidatedPackage>>,
     cache: Arc<Mutex<BTreeMap<(AssetId, human_core::ContentDigest), CachedModel>>>,
+    clips: Arc<Mutex<ClipCache>>,
+}
+
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct ClipKey {
+    id: AssetId,
+    source: ContentDigest,
+    rig: ContentDigest,
+    adapter: u32,
+}
+
+#[derive(Default)]
+struct ClipCache {
+    entries: BTreeMap<ClipKey, Arc<AdaptedClip>>,
+    order: VecDeque<ClipKey>,
+    limit: usize,
+}
+
+impl ClipCache {
+    fn new(limit: usize) -> Self {
+        Self {
+            entries: BTreeMap::new(),
+            order: VecDeque::new(),
+            limit,
+        }
+    }
+    fn get(&mut self, key: &ClipKey) -> Option<Arc<AdaptedClip>> {
+        let value = self.entries.get(key).cloned()?;
+        self.order.retain(|candidate| candidate != key);
+        self.order.push_back(key.clone());
+        Some(value)
+    }
+    fn insert(&mut self, key: ClipKey, value: Arc<AdaptedClip>) {
+        if self.entries.insert(key.clone(), value).is_some() {
+            self.order.retain(|candidate| candidate != &key);
+        }
+        self.order.push_back(key);
+        while self.order.len() > self.limit.max(1) {
+            if let Some(oldest) = self.order.pop_front() {
+                self.entries.remove(&oldest);
+            }
+        }
+    }
 }
 
 /// Immutable package selection for one world. Hosts pass manifest paths; duplicate identities must match.
@@ -65,6 +109,7 @@ impl HumanPackageRegistry {
             inner: RegistryInner {
                 packages: packages.into_iter().map(Arc::new).collect(),
                 cache: Arc::new(Mutex::new(BTreeMap::new())),
+                clips: Arc::new(Mutex::new(ClipCache::new(32))),
             },
         })
     }
@@ -93,6 +138,18 @@ impl HumanPackageRegistry {
             .map_err(human_error)?;
         let rig = human_assets::generate::rig_assets(&owned, &recipe, &cached.base)
             .map_err(human_error)?;
+        let (pose, expression, clip) =
+            human_assets::generate::pose_data(&owned, &recipe, &cached.base)
+                .map_err(human_error)?;
+        let playback = recipe.recipe().pose.animation.as_ref().map(|animation| {
+            human_core::animation::ClipPlayback::new(
+                animation.time_seconds as f32,
+                animation.speed as f32,
+                animation.looping,
+                false,
+                animation.root_motion,
+            )
+        });
         let skinning = recipe.recipe().rig.as_ref().map(|rig| rig.skinning);
         let mut resolved = ResolvedHuman::with_body(
             recipe,
@@ -103,7 +160,27 @@ impl HumanPackageRegistry {
         )?;
         resolved.outfit = Some(Arc::new(outfit));
         resolved.rig = rig.map(Arc::new);
+        resolved.pose = pose.map(Arc::new);
+        resolved.expression = expression.map(Arc::new);
+        resolved.clip = clip.map(Arc::new);
         let generated = generate(&resolved)?;
+        let animation = match (generated.rig.as_ref(), resolved.clip.as_deref()) {
+            (Some(rig), Some(clip)) => {
+                let profile = &resolved
+                    .rig
+                    .as_ref()
+                    .ok_or_else(|| {
+                        HumanError::new(
+                            ErrorCode::HumanRig,
+                            "/rig",
+                            "source profile is absent while adapting a clip",
+                        )
+                    })?
+                    .profile;
+                Some(self.adapted(profile, rig, clip)?)
+            }
+            _ => None,
+        };
         #[cfg(feature = "render")]
         let surfaces = crate::surfaces::prepare(
             &owned,
@@ -121,10 +198,53 @@ impl HumanPackageRegistry {
             generated,
             visible_min_y,
             skinning,
+            animation,
+            playback,
             #[cfg(feature = "render")]
             surfaces,
             outfit: resolved.outfit.expect("resolved fitting assets"),
         })
+    }
+
+    fn adapted(
+        &self,
+        profile: &human_core::rig::Ual1Profile,
+        rig: &human_core::rig::FittedRig,
+        clip: &human_core::animation::SourceClip,
+    ) -> HumanResult<Arc<AdaptedClip>> {
+        let key = ClipKey {
+            id: clip.id.clone(),
+            source: clip.source_digest,
+            rig: rig.signature,
+            adapter: ANIMATION_ADAPTER_VERSION,
+        };
+        {
+            let mut cache = self
+                .inner
+                .clips
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            if let Some(hit) = cache.get(&key) {
+                return Ok(hit);
+            }
+        }
+        let adapted = Arc::new(adapt_clip(profile, clip, rig)?);
+        if adapted.adapter_version != ANIMATION_ADAPTER_VERSION
+            || adapted.rig_signature != rig.signature
+        {
+            return Err(HumanError::new(
+                ErrorCode::HumanRig,
+                "/pose/animation",
+                "adapted clip identity differs from its cache key",
+            ));
+        }
+        let mut cache = self
+            .inner
+            .clips
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        cache.insert(key, Arc::clone(&adapted));
+        Ok(adapted)
     }
 
     fn selected(&self, recipe: &ValidatedRecipe) -> HumanResult<Vec<Arc<ValidatedPackage>>> {
@@ -179,6 +299,8 @@ pub(crate) struct BuiltBody {
     pub generated: GeneratedHuman,
     pub visible_min_y: f32,
     pub skinning: Option<Skinning>,
+    pub animation: Option<Arc<AdaptedClip>>,
+    pub playback: Option<human_core::animation::ClipPlayback>,
     pub outfit: Arc<human_core::attachment::OutfitAssets>,
     #[cfg(feature = "render")]
     pub surfaces: Vec<crate::surfaces::PreparedSurface>,

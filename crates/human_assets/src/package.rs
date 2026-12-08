@@ -5,7 +5,7 @@ use crate::{
 };
 use human_core::{
     AssetId, ContentDigest, PackageId,
-    catalog::{HumanCatalog, PackageEntry},
+    catalog::{HumanCatalog, NumericRange, PackageEntry},
 };
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "source-import")]
@@ -101,6 +101,8 @@ pub enum PayloadKind {
     Material,
     UalRig,
     Animation,
+    PoseSet,
+    PoseExpression,
     Texture,
     Catalog,
     Provenance,
@@ -126,6 +128,8 @@ pub enum AssetKind {
     Material,
     Rig,
     Animation,
+    PoseSet,
+    Expression,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -274,6 +278,8 @@ impl ValidatedPackage {
                 AssetKind::Material => &[PayloadKind::Material],
                 AssetKind::Rig => &[PayloadKind::UalRig, PayloadKind::UalRig],
                 AssetKind::Animation => &[PayloadKind::Animation],
+                AssetKind::PoseSet => &[PayloadKind::PoseSet],
+                AssetKind::Expression => &[PayloadKind::PoseExpression],
             };
             if location.payloads.len() != expected.len() {
                 return Err(AssetError::data(
@@ -315,6 +321,8 @@ impl ValidatedPackage {
                 AssetKind::Material => catalog.materials.contains(id),
                 AssetKind::Rig => catalog.rigs.contains_key(id),
                 AssetKind::Animation => catalog.animations.contains_key(id),
+                AssetKind::PoseSet => catalog.pose_sets.contains_key(id),
+                AssetKind::Expression => catalog.expressions.contains_key(id),
             };
             if !exists {
                 return Err(AssetError::data(id, "asset is absent from catalog"));
@@ -330,6 +338,8 @@ impl ValidatedPackage {
                     | PayloadKind::Material
                     | PayloadKind::UalRig
                     | PayloadKind::Animation
+                    | PayloadKind::PoseSet
+                    | PayloadKind::PoseExpression
             ) && !assigned.contains(&entry.path)
             {
                 return Err(AssetError::data(
@@ -346,16 +356,12 @@ impl ValidatedPackage {
             .chain(catalog.materials.iter())
             .chain(catalog.rigs.keys())
             .chain(catalog.animations.keys())
+            .chain(catalog.pose_sets.keys())
+            .chain(catalog.expressions.keys())
         {
             if !manifest.assets.contains_key(id) {
                 return Err(AssetError::data(id, "catalog entry has no asset payload"));
             }
-        }
-        if !catalog.expressions.is_empty() {
-            return Err(AssetError::data(
-                "catalog",
-                "expression payloads are not supported by package format 1.0",
-            ));
         }
         catalog.packages.insert(
             manifest.id.clone(),
@@ -439,6 +445,80 @@ impl ValidatedPackage {
             &self.read_payload(&format!("rigs/{variant}.hbin"))?,
             &self.limits,
         )
+    }
+    pub fn load_pose_set(&self, id: &AssetId) -> AssetResult<ImportedPoseSet> {
+        let location = self
+            .manifest
+            .assets
+            .get(id)
+            .filter(|asset| asset.kind == AssetKind::PoseSet)
+            .ok_or_else(|| AssetError::data(id, "required pose set is absent"))?;
+        let set: ImportedPoseSet =
+            serde_json::from_slice(&self.read_payload(&location.payloads[0])?)?;
+        if !self
+            .catalog
+            .pose_sets
+            .values()
+            .any(|entry| entry.rig == set.rig)
+            || !self.catalog.models.contains_key(&set.model)
+        {
+            return Err(AssetError::data(
+                id,
+                "pose set does not match the catalog rig or model",
+            ));
+        }
+        Ok(set)
+    }
+    pub fn load_expression(&self, id: &AssetId) -> AssetResult<ImportedExpression> {
+        let location = self
+            .manifest
+            .assets
+            .get(id)
+            .filter(|asset| asset.kind == AssetKind::Expression)
+            .ok_or_else(|| AssetError::data(id, "required expression is absent"))?;
+        let expression: ImportedExpression =
+            serde_json::from_slice(&self.read_payload(&location.payloads[0])?)?;
+        if expression.id != *id || !self.catalog.expressions.contains_key(id) {
+            return Err(AssetError::data(
+                id,
+                "expression identity differs from its manifest",
+            ));
+        }
+        Ok(expression)
+    }
+    pub fn load_clip(&self, id: &AssetId) -> AssetResult<(String, ImportedClip)> {
+        let location = self
+            .manifest
+            .assets
+            .get(id)
+            .filter(|asset| asset.kind == AssetKind::Animation)
+            .ok_or_else(|| AssetError::data(id, "required animation clip is absent"))?;
+        let path = location
+            .payloads
+            .first()
+            .ok_or_else(|| AssetError::data(id, "animation clip has no payload"))?;
+        let variant = if path.starts_with("animations/in_place/") {
+            "in_place"
+        } else if path.starts_with("animations/root_motion/") {
+            "root_motion"
+        } else {
+            return Err(AssetError::data(path, "missing clip namespace"));
+        };
+        let rig = self.load_ual_rig(variant)?;
+        let clip = codec::animation::decode_clip(&self.read_payload(path)?, &rig, &self.limits)?;
+        if clip.id != *id {
+            return Err(AssetError::data(
+                id,
+                "animation identity differs from its manifest",
+            ));
+        }
+        if clip.variant != variant {
+            return Err(AssetError::data(
+                id,
+                "animation namespace differs from its payload path",
+            ));
+        }
+        Ok((variant.into(), clip))
     }
     pub fn load_attachment(
         &self,
@@ -647,12 +727,44 @@ impl ValidatedPackage {
                         .get(variant)
                         .ok_or_else(|| AssetError::data(&entry.path, "missing source rig"))?;
                     let clip = codec::animation::decode_clip(&bytes, rig, &self.limits)?;
-                    if !self.catalog.animations.contains_key(&clip.id)
+                    if clip.variant != variant
+                        || !self.catalog.animations.contains_key(&clip.id)
                         || !animation_ids.insert(clip.id)
                     {
                         return Err(AssetError::data(
                             &entry.path,
-                            "unknown or duplicate clip identity",
+                            "unknown, duplicate, or misnamespaced clip identity",
+                        ));
+                    }
+                }
+                PayloadKind::PoseSet => {
+                    let set: ImportedPoseSet = serde_json::from_slice(&bytes)?;
+                    let valid = self.catalog.pose_sets.values().any(|entry| {
+                        entry.rig == set.rig
+                            && pose_ranges_match(&entry.body_units, &set.body)
+                            && pose_ranges_match(&entry.face_units, &set.face)
+                    });
+                    if !valid {
+                        return Err(AssetError::data(
+                            &entry.path,
+                            "pose set identity or ranges differ from the catalog",
+                        ));
+                    }
+                }
+                PayloadKind::PoseExpression => {
+                    let expression: ImportedExpression = serde_json::from_slice(&bytes)?;
+                    let valid = self
+                        .manifest
+                        .assets
+                        .get(&expression.id)
+                        .is_some_and(|location| {
+                            location.kind == AssetKind::Expression
+                                && location.payloads.contains(&entry.path)
+                        });
+                    if !valid || !self.catalog.expressions.contains_key(&expression.id) {
+                        return Err(AssetError::data(
+                            &entry.path,
+                            "expression identity differs from the catalog",
                         ));
                     }
                 }
@@ -768,6 +880,17 @@ impl ValidatedPackage {
     }
 }
 
+fn pose_ranges_match(ranges: &BTreeMap<String, NumericRange>, units: &[ImportedPoseUnit]) -> bool {
+    ranges.len() == units.len()
+        && units.iter().all(|unit| {
+            ranges.get(&unit.id).is_some_and(|range| {
+                (range.min - unit.min as f64).abs() < 1e-6
+                    && (range.max - unit.max as f64).abs() < 1e-6
+                    && range.default == 0.0
+            })
+        })
+}
+
 pub fn validate_png(bytes: &[u8], limits: &PackageLimits) -> AssetResult<()> {
     if bytes.len() < 33
         || bytes.len() as u64 > limits.file_bytes
@@ -867,6 +990,7 @@ pub fn merge_catalogs(packages: &[ValidatedPackage]) -> AssetResult<HumanCatalog
         merge!(attachments, source);
         merge!(proxies, source);
         merge!(rigs, source);
+        merge!(pose_sets, source);
         merge!(expressions, source);
         merge!(animations, source);
         for id in &source.materials {

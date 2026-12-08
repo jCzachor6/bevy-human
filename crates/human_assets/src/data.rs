@@ -205,6 +205,38 @@ pub struct ImportedClip {
     pub tracks: Vec<AnimationTrack>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ImportedPoseChannel {
+    pub bone: String,
+    pub rotation: [f32; 4],
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ImportedPoseUnit {
+    pub id: String,
+    pub group: String,
+    pub min: f32,
+    pub max: f32,
+    #[serde(default)]
+    pub positive: Vec<ImportedPoseChannel>,
+    #[serde(default)]
+    pub reverse: Vec<ImportedPoseChannel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translation: Option<[f32; 3]>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ImportedPoseSet {
+    pub rig: AssetId,
+    pub model: AssetId,
+    pub body: Vec<ImportedPoseUnit>,
+    pub face: Vec<ImportedPoseUnit>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ImportedExpression {
+    pub id: AssetId,
+    pub name: String,
+    pub description: String,
+    pub units: BTreeMap<String, f32>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SourceFile {
     pub root: String,
     pub path: String,

@@ -2,6 +2,7 @@
 pub mod assets;
 pub mod components;
 mod lifecycle;
+mod playback;
 mod registry;
 #[cfg(feature = "render")]
 mod skin;
@@ -16,6 +17,13 @@ pub use human_core;
 pub use human_core::{HumanError, HumanRecipe};
 pub use lifecycle::HumanSet;
 pub use registry::HumanPackageRegistry;
+
+/// Post-update ordering for native animation and facial layers.
+#[derive(SystemSet, Debug, Hash, PartialEq, Eq, Clone)]
+pub enum HumanPlaybackSet {
+    Animation,
+    Face,
+}
 
 #[derive(Default)]
 pub struct HumanPlugin;
@@ -38,6 +46,15 @@ impl Plugin for HumanPlugin {
                     lifecycle::collect.in_set(HumanSet::Collect),
                     lifecycle::commit.in_set(HumanSet::Commit),
                 ),
+            )
+            .add_systems(
+                PostUpdate,
+                (
+                    playback::update_animations.in_set(HumanPlaybackSet::Animation),
+                    playback::update_faces.in_set(HumanPlaybackSet::Face),
+                )
+                    .chain()
+                    .before(bevy::transform::TransformSystems::Propagate),
             );
         #[cfg(feature = "render")]
         {
@@ -71,9 +88,10 @@ impl Plugin for HumanPlugin {
 
 pub mod prelude {
     pub use crate::{
-        HumanActive, HumanBuildState, HumanCpuSkin, HumanDiagnostics, HumanFailed, HumanInspection,
-        HumanJoint, HumanOwned, HumanPackageRegistry, HumanPart, HumanPlugin, HumanReady,
-        HumanRecipeAsset, HumanRequest, HumanSet, HumanSkeleton, HumanSkinning,
+        HumanActive, HumanAnimation, HumanBuildState, HumanCpuSkin, HumanDiagnostics,
+        HumanFacialPose, HumanFailed, HumanInspection, HumanJoint, HumanOwned,
+        HumanPackageRegistry, HumanPart, HumanPlaybackSet, HumanPlugin, HumanReady,
+        HumanRecipeAsset, HumanRequest, HumanRootMotion, HumanSet, HumanSkeleton, HumanSkinning,
     };
     pub use human_core::{HumanError, HumanRecipe, recipe::ValidatedRecipe};
 }

@@ -348,6 +348,8 @@ fn install_body(
         ));
     }
     let skinning = body.skinning;
+    let animation = body.animation;
+    let playback = body.playback;
     let generated = std::sync::Arc::new(body.generated);
     let previous: Vec<Entity> = {
         let mut query = world.query::<(Entity, &crate::HumanOwned)>();
@@ -356,6 +358,14 @@ fn install_body(
             .filter_map(|(child, owned)| (owned.root == entity).then_some(child))
             .collect()
     };
+    // A rebuild can remove a rig, clip, or face layer. Do not retain drivers
+    // whose joint list belongs to the skeleton that is about to be removed.
+    world.entity_mut(entity).remove::<(
+        crate::HumanAnimation,
+        crate::HumanFacialPose,
+        crate::HumanRootMotion,
+        crate::HumanSkeleton,
+    )>();
     let (joint_entities, inverse_bindposes) = if let Some(rig) = generated.rig.as_ref() {
         let inverse_bindposes = world
             .resource_mut::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()
@@ -368,6 +378,12 @@ fn install_body(
                 .parent
                 .map(|parent| joints[parent as usize])
                 .unwrap_or(entity);
+            let local = generated
+                .pose
+                .as_ref()
+                .and_then(|pose| pose.local.get(index))
+                .copied()
+                .unwrap_or(bone.rest_local);
             let joint = world
                 .spawn((
                     ChildOf(parent),
@@ -380,7 +396,7 @@ fn install_body(
                         generation,
                         index: index as u32,
                     },
-                    Transform::from_matrix(bone.rest_local.matrix()),
+                    Transform::from_matrix(local.matrix()),
                 ))
                 .id();
             joints.push(joint);
@@ -394,6 +410,32 @@ fn install_body(
             canonical_joints: rig.canonical_joints,
             signature: rig.signature,
         });
+        if let Some(animation) = animation {
+            let base_local = generated
+                .pose
+                .as_ref()
+                .map(|pose| pose.base_local.clone())
+                .unwrap_or_else(|| rig.bones.iter().map(|bone| bone.rest_local).collect());
+            world.entity_mut(entity).insert((
+                crate::HumanAnimation::new(
+                    entity,
+                    joints.clone(),
+                    animation,
+                    playback.unwrap_or_default(),
+                    base_local,
+                ),
+                crate::HumanRootMotion::default(),
+            ));
+        }
+        if let Some(pose) = generated.pose.as_ref()
+            && !pose.face.mask.is_empty()
+        {
+            world.entity_mut(entity).insert(crate::HumanFacialPose::new(
+                entity,
+                joints.clone(),
+                pose.face.clone(),
+            ));
+        }
         (joints, Some(inverse_bindposes))
     } else {
         (Vec::new(), None)
