@@ -1,0 +1,49 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  headless:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Bevy system libraries
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      # Tests that need the local packages are ignored here. The packages are not in the repository.
+      - run: cargo test --locked --workspace
+      - run: cargo test --locked -p human_assets --features export,source-import
+      - name: Schema release rule
+        run: |
+          previous="$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)"
+          if [ -z "$previous" ]; then
+            cargo run --locked -p human_tool -- check-schema-release
+          else
+            git show "$previous:schemas/human.schema.json" > "$RUNNER_TEMP/previous.schema.json"
+            git show "$previous:schemas/human.contract.md" > "$RUNNER_TEMP/previous.contract.md"
+            current="v$(cargo metadata --locked --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')"
+            if [ "$current" = "$previous" ]; then
+              git diff --exit-code "$previous" -- schemas/
+            else
+              cargo run --locked -p human_tool -- check-schema-release \
+                --previous-version "${previous#v}" \
+                --previous-schema "$RUNNER_TEMP/previous.schema.json" \
+                --previous-contract "$RUNNER_TEMP/previous.contract.md"
+            fi
+          fi
