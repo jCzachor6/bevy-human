@@ -57,9 +57,13 @@ pub(super) enum Command {
         #[arg(long)]
         output: Option<PathBuf>,
     },
-    /// Check this release against the schema release rule. A changed schema or semantic
-    /// contract needs a greater release major than the previous release.
+    /// Check a release against the schema release rule. A changed schema or semantic
+    /// contract needs a greater major than the previous release, or a greater minor
+    /// while the major is 0.
     CheckSchemaRelease {
+        /// Release to check, as MAJOR.MINOR.PATCH. The default is the version of this tool.
+        #[arg(long)]
+        release: Option<String>,
         /// Semantic contract of this release.
         #[arg(long, default_value = "schemas/human.contract.md")]
         contract: PathBuf,
@@ -172,7 +176,7 @@ pub(super) enum Command {
         #[arg(long)]
         report: Option<PathBuf>,
     },
-    /// Convert a recipe of an earlier release major. The source release is never detected.
+    /// Convert a recipe of an earlier release (0.1.x). The source release is never detected.
     ConvertRecipe {
         recipe: PathBuf,
         /// Release that wrote the recipe, as MAJOR.MINOR.PATCH.

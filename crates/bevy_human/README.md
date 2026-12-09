@@ -7,6 +7,7 @@ The plugin builds the eyes, the eyelashes, and the eyebrows itself and paints th
 
 | `bevy_human` | Bevy |
 | --- | --- |
+| 0.2 | 0.20 |
 | 0.1 | 0.20 |
 
 ## Quick start
@@ -39,7 +40,7 @@ cargo run --release -p bevy_human --example view_human -- assets/humans/dressed-
 ```toml
 [dependencies]
 bevy = "0.20.1"
-bevy_human = "0.1.1"
+bevy_human = "0.2.0"
 ```
 
 ```rust,no_run

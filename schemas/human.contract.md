@@ -7,17 +7,18 @@ Use explicit capability checks. A valid recipe must not be treated as a complete
 ## Release boundary
 
 Human recipes have no `schema_version` or replacement version field.
-The installed product release major selects the supported contract.
+The installed product release selects the supported contract: its major, and for a `0.x` release also its minor.
 Every field addition, removal, rename, type, enum, range, required-field, default,
 or interpretation change requires a greater major in the next release.
-Optional additions also require a greater major. There is no `0.x` exception.
+While the major is `0`, a greater minor is sufficient. Optional additions also require this increase.
+A patch release never changes the contract.
 
-Keep workspace product versions aligned. The first planned release is `0.1.0`.
+Keep workspace product versions aligned. Release `0.1.0` is the first baseline.
 Before a release, compare the generated schema and this semantic contract with the previous release tag.
 A first release establishes the baseline. `human_tool check-schema-release` enforces the rule.
-Recipes cannot identify their source release. A cross-major conversion must receive
+Recipes cannot identify their source release. A conversion between releases must receive
 the source release explicitly and write a separate output with a change report.
-`human_tool convert-recipe` converts a recipe of release major 0.
+`human_tool convert-recipe` converts a recipe of the releases `0.1.x`.
 Package revisions and binary format versions are separate identities.
 
 ## Input and identities
@@ -91,7 +92,7 @@ breaks ties by bone index, normalizes, and reports discarded weight.
 ## Attachments and materials
 
 Slots are `clothes`, `hair`, `teeth`, and `tongue`.
-The slots `eyes`, `eyebrows`, and `eyelashes` of release major 0 are removed. The `face` section builds these parts.
+The slots `eyes`, `eyebrows`, and `eyelashes` of the releases `0.1.x` are removed. The `face` section builds these parts.
 Only `clothes` permits multiple enabled assets. Reject duplicate enabled asset IDs.
 Each asset must support its slot and model digest. An omitted material uses the asset default.
 `enabled` defaults to `true`. Disabled entries retain author choices and produce no geometry or masks.

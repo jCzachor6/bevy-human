@@ -6,9 +6,9 @@ use crate::{
     requests::{ConvertRequest, MhmRequest, SchemaReleaseRequest},
 };
 
-/// Release majors that have a published human JSON schema and a converter here.
-/// Release `0.1.0` is the first schema baseline.
-const RELEASED_SCHEMA_MAJORS: [u64; 1] = [0];
+/// The schema line of the earlier releases that have a converter here: the releases
+/// `0.1.x`. Release `0.1.0` is the first schema baseline.
+const CONVERTED_LINE: (u64, u64) = (0, 1);
 
 /// Slots of release 0.1 that the `face` section replaces.
 const FACE_SLOTS: [&str; 3] = ["eyes", "eyebrows", "eyelashes"];
@@ -38,17 +38,16 @@ pub fn import_mhm(
     })
 }
 
-/// Convert a recipe from an earlier release major. The source release is an explicit input,
+/// Convert a recipe from an earlier release. The source release is an explicit input,
 /// because a recipe has no version marker.
 pub fn convert_recipe(
     request: &ConvertRequest,
     recipes: &impl RecipeReader,
 ) -> ToolResult<ConvertReport> {
-    let (major, _, _) = release(&request.from)?;
-    if !RELEASED_SCHEMA_MAJORS.contains(&major) {
-        return Err(ToolError::NoSchemaBaseline(request.from.clone()));
+    if schema_line(release(&request.from)?) != CONVERTED_LINE {
+        return Err(ToolError::NoConversion(request.from.clone()));
     }
-    let (recipe, changes) = from_major_0(&recipes.read_text(&request.recipe)?)?;
+    let (recipe, changes) = from_0_1(&recipes.read_text(&request.recipe)?)?;
     Ok(ConvertReport {
         from: request.from.clone(),
         recipe,
@@ -58,7 +57,7 @@ pub fn convert_recipe(
 
 /// Release 0.1 to the current schema: the `face` section builds the eyes, eyelashes and
 /// eyebrows, so their attachments go. All other fields keep their value and meaning.
-fn from_major_0(text: &str) -> ToolResult<(String, Vec<String>)> {
+fn from_0_1(text: &str) -> ToolResult<(String, Vec<String>)> {
     let mut document: serde_json::Value = serde_json::from_str(text)?;
     let mut changes = Vec::new();
     if let Some(attachments) = document
@@ -115,8 +114,24 @@ fn release(text: &str) -> ToolResult<(u64, u64, u64)> {
     Ok((major, minor, patch))
 }
 
+/// The schema line of a release: the part of its version that a schema change must
+/// increase. It is the major, and for a `0.x` release also the minor.
+fn schema_line((major, minor, _): (u64, u64, u64)) -> (u64, u64) {
+    (major, if major == 0 { minor } else { 0 })
+}
+
+/// The first release of the schema line that follows this release.
+fn next_schema_line((major, minor, _): (u64, u64, u64)) -> String {
+    if major == 0 {
+        format!("0.{}.0", minor + 1)
+    } else {
+        format!("{}.0.0", major + 1)
+    }
+}
+
 /// Apply the schema release rule: a change of the recipe schema or of its semantic contract
-/// after a release needs a greater release major. The rule also applies to `0.x` releases.
+/// after a release needs a greater release major. While the major is `0`, a greater minor
+/// is sufficient. A patch release never changes the schema.
 pub fn check_schema_release(request: &SchemaReleaseRequest) -> ToolResult<SchemaReleaseReport> {
     let current = release(&request.version)?;
     let Some(previous) = &request.previous else {
@@ -144,8 +159,8 @@ pub fn check_schema_release(request: &SchemaReleaseRequest) -> ToolResult<Schema
             .join("\n")
     };
     let contract_changed = lines(&previous.contract) != lines(&request.contract);
-    if (schema_changed || contract_changed) && current.0 <= earlier.0 {
-        return Err(ToolError::SchemaNeedsMajor {
+    if (schema_changed || contract_changed) && schema_line(current) <= schema_line(earlier) {
+        return Err(ToolError::SchemaNeedsRelease {
             changed: match (schema_changed, contract_changed) {
                 (true, true) => "schema and its semantic contract",
                 (true, false) => "schema",
@@ -153,7 +168,7 @@ pub fn check_schema_release(request: &SchemaReleaseRequest) -> ToolResult<Schema
             },
             version: request.version.clone(),
             previous: previous.version.clone(),
-            required: earlier.0 + 1,
+            required: next_schema_line(earlier),
         });
     }
     Ok(SchemaReleaseReport {

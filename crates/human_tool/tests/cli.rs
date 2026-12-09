@@ -313,8 +313,8 @@ fn export_and_conversion_arguments_are_checked() {
         .code(),
         Some(2)
     );
-    // Release major 1 has no earlier schema of its own. The conversion states that and
-    // writes nothing.
+    // Only the releases 0.1.x have a conversion. For a different release, the command
+    // states that and writes nothing.
     let result = run(&[
         "convert-recipe",
         recipe,
@@ -412,7 +412,7 @@ fn the_schema_release_check_compares_this_release_with_given_files() {
             .unwrap()
             .contains("is not later than")
     );
-    // An unchanged schema passes for an earlier release. A changed schema needs a new major.
+    // An unchanged schema passes for an earlier release.
     let result = run(&[
         "check-schema-release",
         "--previous-version",
@@ -427,21 +427,37 @@ fn the_schema_release_check_compares_this_release_with_given_files() {
         "{:?}",
         String::from_utf8(result.stderr)
     );
-    let result = run(&[
-        "check-schema-release",
-        "--previous-version",
-        "0.0.1",
-        "--previous-schema",
-        changed,
-        "--previous-contract",
-        contract,
-    ]);
-    assert_eq!(result.status.code(), Some(1));
-    assert!(
-        String::from_utf8(result.stderr)
-            .unwrap()
-            .contains("must have major 1 or greater")
-    );
+    // A changed schema needs a greater minor after a 0.x release, and a greater major
+    // after release 1.0.0. `--release` names the release to check.
+    for (release, previous, required) in [
+        ("0.1.2", "0.1.1", Some("0.2.0")),
+        ("0.2.0", "0.1.1", None),
+        ("1.3.0", "1.2.0", Some("2.0.0")),
+        ("2.0.0", "1.2.0", None),
+    ] {
+        let result = run(&[
+            "check-schema-release",
+            "--release",
+            release,
+            "--previous-version",
+            previous,
+            "--previous-schema",
+            changed,
+            "--previous-contract",
+            contract,
+        ]);
+        let message = String::from_utf8(result.stderr).unwrap();
+        match required {
+            Some(required) => {
+                assert_eq!(result.status.code(), Some(1), "{release}");
+                assert!(
+                    message.contains(&format!("must be {required} or later")),
+                    "{release}: {message}"
+                );
+            }
+            None => assert!(result.status.success(), "{release}: {message}"),
+        }
+    }
     // The previous files are necessary with a previous version.
     assert_eq!(
         run(&["check-schema-release", "--previous-version", "0.0.1"])

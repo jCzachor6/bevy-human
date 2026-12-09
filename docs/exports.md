@@ -8,7 +8,7 @@ All four commands are headless. They need no window, GPU, Python, or Blender.
 | `bake` | One native file with the complete build result. |
 | `export-glb` | One GLB with a static mesh, or a skinned mesh with adapted clips. |
 | `import-mhm` | A native recipe from a MakeHuman II model file, with a report. |
-| `convert-recipe` | A recipe of an earlier release major in the current schema. |
+| `convert-recipe` | A recipe of an earlier release in the current schema. |
 
 No command changes the human JSON schema. Output settings are command arguments.
 An output file is always new. A command stops before it starts work if the output path exists.
@@ -213,7 +213,7 @@ When `unresolved` is not empty, `complete` is `false` and the exit code is 1. Th
 written for inspection. A value outside its range is not changed silently. With `--normalize`, the
 value is limited to its range and the change is reported.
 
-## Recipe conversion between release majors
+## Recipe conversion between releases
 
 ```sh
 cargo run --locked -p human_tool -- convert-recipe old.human.json --from 0.1.1 --output new.human.json
@@ -222,7 +222,7 @@ cargo run --locked -p human_tool -- convert-recipe old.human.json --from 0.1.1 -
 A recipe has no version field, so the source release is a necessary argument. It is never detected.
 The command writes a new file and does not change the input. It prints one line for each change.
 
-The command converts a recipe of release major 0 (the releases `0.1.x`):
+The command converts a recipe of the releases `0.1.x`:
 
 | Recipe of release 0.1 | Result |
 | --- | --- |
@@ -236,7 +236,7 @@ The material of a removed eye attachment has no equivalent. Set `face.eyes.input
 The result is checked as a recipe of this release. If it is not valid, the command writes no file.
 
 The new package revisions have no eye, eyebrow, or eyelash assets. Make them with `scripts/setup-packs.sh`.
-For a source release of a different major, the command stops and writes nothing.
+For a different source release, the command stops and writes nothing.
 
 ## Verification
 

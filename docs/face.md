@@ -68,9 +68,9 @@ The `enabled` value changes the geometry, and thus the build key.
 The build key also contains the content digest of the compiled program of each enabled part,
 as it contains the content digest of each package. A changed program thus gives a new build key.
 
-The slots `eyes`, `eyebrows`, and `eyelashes` of release major 0 do not exist. A recipe that uses one of them
+The slots `eyes`, `eyebrows`, and `eyelashes` of the releases `0.1.x` do not exist. A recipe that uses one of them
 is not valid, and the error names the `face` section. Convert such a recipe with `human_tool convert-recipe`;
-see [build outputs and conversion](exports.md#recipe-conversion-between-release-majors).
+see [build outputs and conversion](exports.md#recipe-conversion-between-releases).
 
 ## Geometry
 

@@ -82,7 +82,7 @@ pub struct MhmRequest {
     pub normalize: bool,
 }
 
-/// Convert a recipe that an earlier release major wrote. The source release is never detected.
+/// Convert a recipe that an earlier release wrote. The source release is never detected.
 #[derive(Clone, Debug)]
 pub struct ConvertRequest {
     pub recipe: PathBuf,
@@ -108,6 +108,7 @@ pub struct PreviousRelease {
 /// Check a candidate release against the schema release rule.
 #[derive(Clone, Debug)]
 pub struct SchemaReleaseRequest {
+    /// The candidate release, as MAJOR.MINOR.PATCH.
     pub version: String,
     pub schema: String,
     pub contract: String,

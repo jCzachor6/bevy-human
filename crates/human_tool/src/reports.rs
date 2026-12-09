@@ -164,7 +164,7 @@ pub struct MhmOutput {
     pub report: MhmReport,
 }
 
-/// Result of a cross-major recipe conversion.
+/// Result of a recipe conversion between releases.
 #[derive(Clone, Debug)]
 pub struct ConvertReport {
     pub from: String,

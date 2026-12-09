@@ -6,7 +6,7 @@ This page shows how to add generated humans to a game that uses Bevy 0.20.
 
 ```toml
 [dependencies]
-bevy_human = "0.1.1"
+bevy_human = "0.2.0"
 ```
 
 `bevy_human` uses the `bevy` and `glam` versions of your game: Bevy `0.20.1` or later in the `0.20` series, glam `0.33`.

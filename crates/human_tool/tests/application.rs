@@ -397,7 +397,10 @@ fn recipe_conversion_needs_a_released_source_schema() {
         )
         .unwrap_err()
     };
-    assert!(matches!(convert("1.0.0"), ToolError::NoSchemaBaseline(release) if release == "1.0.0"));
+    // Only the releases 0.1.x have a conversion. The schema of 0.2.0 is the current one.
+    for other in ["1.0.0", "0.2.0", "0.0.9"] {
+        assert!(matches!(convert(other), ToolError::NoConversion(release) if release == other));
+    }
     for malformed in ["1.0", "one", "1.0.0.0", "", "v1.0.0"] {
         assert!(
             matches!(convert(malformed), ToolError::InvalidRelease(_)),
@@ -467,7 +470,7 @@ fn a_release_0_recipe_loses_its_face_slots_and_gets_the_new_package_revisions() 
 }
 
 #[test]
-fn a_schema_or_contract_change_needs_a_greater_release_major() {
+fn a_schema_or_contract_change_needs_a_greater_major_or_a_greater_0_x_minor() {
     use human_tool::requests::{PreviousRelease, SchemaReleaseRequest};
     let check = |version: &str, previous: Option<(&str, &str, &str)>| {
         application::check_schema_release(&SchemaReleaseRequest {
@@ -487,16 +490,29 @@ fn a_schema_or_contract_change_needs_a_greater_release_major() {
     let same = ("0.1.0", "{\"b\":2,\"a\":1}", "rule one  \r\nrule two");
     let report = check("0.1.1", Some(same)).unwrap();
     assert!(!report.schema_changed && !report.contract_changed);
-    // A change needs a greater major, also from a 0.x release.
     for (schema, contract) in [("{\"a\":1}", same.2), (same.1, "rule one\nrule 2\n")] {
-        for version in ["0.1.1", "0.2.0"] {
+        // After a 0.x release, a change needs a greater minor or a greater major.
+        // A patch release cannot have it.
+        for version in ["0.1.1", "0.1.9"] {
             let error = check(version, Some(("0.1.0", schema, contract))).unwrap_err();
             assert!(
-                matches!(error, ToolError::SchemaNeedsMajor { required: 1, .. }),
+                matches!(&error, ToolError::SchemaNeedsRelease { required, .. } if required == "0.2.0"),
                 "{error}"
             );
         }
-        let report = check("1.0.0", Some(("0.1.0", schema, contract))).unwrap();
+        for version in ["0.2.0", "0.3.1", "1.0.0"] {
+            let report = check(version, Some(("0.1.0", schema, contract))).unwrap();
+            assert!(report.schema_changed || report.contract_changed);
+        }
+        // After release 1.0.0, a change needs a greater major. A greater minor is not sufficient.
+        for version in ["1.2.1", "1.3.0"] {
+            let error = check(version, Some(("1.2.0", schema, contract))).unwrap_err();
+            assert!(
+                matches!(&error, ToolError::SchemaNeedsRelease { required, .. } if required == "2.0.0"),
+                "{error}"
+            );
+        }
+        let report = check("2.0.0", Some(("1.2.0", schema, contract))).unwrap();
         assert!(report.schema_changed || report.contract_changed);
     }
     // The candidate must be later than the previous release.

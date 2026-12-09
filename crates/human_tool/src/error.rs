@@ -45,20 +45,21 @@ pub enum ToolError {
     #[error("release {version} is not later than the previous release {previous}")]
     ReleaseNotLater { version: String, previous: String },
     #[error(
-        "the human JSON {changed} changed after release {previous}. Release {version} must have major {required} or greater"
+        "the human JSON {changed} changed after release {previous}. A change needs a greater major, or a greater minor while the major is 0. Release {version} must be {required} or later"
     )]
-    SchemaNeedsMajor {
+    SchemaNeedsRelease {
         changed: &'static str,
         version: String,
         previous: String,
-        required: u64,
+        /// The first release that can have the change.
+        required: String,
     },
     #[error("{0} is not a release version; expected MAJOR.MINOR.PATCH")]
     InvalidRelease(String),
     #[error(
-        "no recipe conversion exists from release {0}. A conversion exists from release major 0 (releases 0.1.x)"
+        "no recipe conversion exists from release {0}. A conversion exists from the releases 0.1.x"
     )]
-    NoSchemaBaseline(String),
+    NoConversion(String),
     #[error("output already exists: {0}")]
     OutputExists(std::path::PathBuf),
 }

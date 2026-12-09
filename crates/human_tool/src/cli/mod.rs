@@ -82,6 +82,7 @@ pub(super) fn run() -> ToolResult<()> {
             out,
         )?,
         Command::CheckSchemaRelease {
+            release,
             contract,
             previous_version,
             previous_schema,
@@ -105,7 +106,7 @@ pub(super) fn run() -> ToolResult<()> {
             };
             let report =
                 application::check_schema_release(&human_tool::requests::SchemaReleaseRequest {
-                    version: env!("CARGO_PKG_VERSION").to_owned(),
+                    version: release.unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned()),
                     schema: serde_json::to_string(&application::schema())?,
                     contract: read(&contract)?,
                     previous,

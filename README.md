@@ -47,7 +47,7 @@ cargo run --release -p bevy_human --example view_human -- assets/humans/dressed-
 ```toml
 [dependencies]
 bevy = "0.20.1"
-bevy_human = "0.1.1"
+bevy_human = "0.2.0"
 ```
 
 ```rust,no_run
@@ -101,8 +101,8 @@ The workspace requires Rust 1.97.1 or later and Bevy 0.20 (0.20.1 or later).
 The core uses glam 0.33, which is also the glam of Bevy 0.20.
 `Cargo.lock` records the dependency set. Validation was run with Rust 1.100.1 on macOS.
 Release `0.1.1` is the first release on crates.io. Release `0.1.0` is the schema baseline.
-The `face` section and the removed attachment slots changed the schema after release `0.1.1`.
-The next release thus needs a greater major.
+Release `0.2.0` changes the schema: it adds the `face` section and removes the attachment slots
+`eyes`, `eyebrows`, and `eyelashes`.
 
 ## Run
 
@@ -235,7 +235,7 @@ cargo run --locked -p human_tool -- convert-recipe old.human.json --from 0.1.1 -
 ```
 
 The baked file keeps the complete weights and the fitted rig. The GLB uses four weights for each vertex.
-The last command converts a recipe of release `0.1`: it removes the eye, eyebrow, and eyelash attachments
+The last command converts a recipe of the releases `0.1.x`: it removes the eye, eyebrow, and eyelash attachments
 and sets the new package revisions.
 See [build outputs and conversion](docs/exports.md) for the formats, clip selection, limits, and the mapping report.
 
@@ -276,9 +276,10 @@ the [semantic contract](schemas/human.contract.md).
 Use `HumanRecipe::from_json` for text input and `HumanRecipe::validate` for inline input.
 Both return a `ValidatedRecipe`. Catalog validation is a separate step with explicit capabilities.
 
-Human JSON has no schema version field. Every schema change requires an increase
-of the next release major, including optional additions, defaults, ranges, and interpretation changes.
-This rule also applies after a `0.x` release.
+Human JSON has no schema version field. Every schema change requires a release with a greater major.
+While the major is `0`, a greater minor is sufficient: release `0.2.0` can change the schema of release `0.1.1`.
+The rule includes optional additions, defaults, ranges, and interpretation changes.
+A patch release never changes the schema.
 Before a release, compare both contract files with the previous release tag.
 The first release establishes the baseline. `human_tool check-schema-release` enforces the rule.
 The CI workflow applies it against the latest release tag (`v<version>`). Start that workflow by hand:
