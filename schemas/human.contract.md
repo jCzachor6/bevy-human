@@ -15,8 +15,9 @@ Optional additions also require a greater major. There is no `0.x` exception.
 Keep workspace product versions aligned. The first planned release is `0.1.0`.
 Before a release, compare the generated schema and this semantic contract with the previous release tag.
 A first release establishes the baseline. `human_tool check-schema-release` enforces the rule.
-Recipes cannot identify their source release. Future cross-major conversion must receive
+Recipes cannot identify their source release. A cross-major conversion must receive
 the source release explicitly and write a separate output with a change report.
+`human_tool convert-recipe` converts a recipe of release major 0.
 Package revisions and binary format versions are separate identities.
 
 ## Input and identities
@@ -47,6 +48,8 @@ All recipe numbers must be finite. Do not silently clamp invalid values.
 | `surface.material` | `null`, use the model default | Selected material ID |
 | `surface.tint_srgba` | `[1,1,1,1]` | Four `[0,1]` components; RGB is sRGB, alpha is linear |
 | `surface.roughness`, `metallic` | `null`, no override | `[0,1]` when present; replace scalar factors |
+| `face.seed` | `0` | Integer from `0` to `4294967295` |
+| `face.eyes`, `face.lashes`, `face.eyebrows` | `enabled` is `true`, `seed` is `null`, `inputs` is empty | See "Face parts" |
 | `attachments` | Empty | Explicit ordered choices |
 | `geometry.origin` | `feet` | `feet` or `source` |
 | `geometry.proxy` | `null` | Compatible selected proxy asset |
@@ -61,9 +64,10 @@ All recipe numbers must be finite. Do not silently clamp invalid values.
 | `animation.root_motion` | `in_place` | `in_place`, `preserve`, or `extract` |
 | `metadata` | Empty object | Bounded application data; excluded from geometry identity |
 
-Partial `body`, `phenotype`, `surface`, `geometry`, and `pose` objects fill omitted fields from these defaults.
+Partial `body`, `phenotype`, `surface`, `face`, face part, `geometry`, and `pose` objects fill omitted fields from these defaults.
 For example, an explicitly changed phenotype channel must still produce a valid total with the remaining channels.
 There is no implicit symmetry, randomization, LOD, subdivision, or fallback to a similar asset.
+The face parts are the one defined exception: a seed selects their images, and the left side shows the mirror image of the right side.
 
 ## Native generation rules
 
@@ -86,7 +90,8 @@ breaks ties by bone index, normalizes, and reports discarded weight.
 
 ## Attachments and materials
 
-Slots are `clothes`, `hair`, `eyes`, `eyebrows`, `eyelashes`, `teeth`, and `tongue`.
+Slots are `clothes`, `hair`, `teeth`, and `tongue`.
+The slots `eyes`, `eyebrows`, and `eyelashes` of release major 0 are removed. The `face` section builds these parts.
 Only `clothes` permits multiple enabled assets. Reject duplicate enabled asset IDs.
 Each asset must support its slot and model digest. An omitted material uses the asset default.
 `enabled` defaults to `true`. Disabled entries retain author choices and produce no geometry or masks.
@@ -98,6 +103,43 @@ Hide a body triangle only when all three logical vertices are masked.
 For an attachment, only contributing affine reference slots affect masking.
 Tint multiplies material color and texture after the correct color-space conversion.
 Report approximate legacy material conversion rather than claim identical source shading.
+
+## Face parts
+
+The `face` section builds the eyes, the eyelashes, and the eyebrows. No package supplies them.
+The generator builds each mesh on anchors of the fitted body and paints one image for each part.
+A model without eye anchors gets no face parts, and the result has a diagnostic at `/face`.
+
+Each part (`eyes`, `lashes`, `eyebrows`) has `enabled`, `seed`, and `inputs`.
+A disabled part produces no geometry and no image. Its inputs are still checked.
+A part uses its own `seed`. If that seed is `null`, the part uses `face.seed`.
+The same seed and inputs give the same image on each supported platform.
+
+An image shows its part on the right side of the human, as an observer in front of the human sees it.
+The right side is the side of negative `X`. The right edge of the image is thus at the nose.
+The right side of the face shows the image. The left side shows its mirror image.
+Each side is built on the anchors of that side, so a face that is not symmetric keeps its shape.
+
+A seed selects each property of an image. An input replaces one property and does not change the others.
+A color is the string `#rrggbb` with hexadecimal digits in upper or lower case.
+Reject an unknown input name with `HUMAN_UNKNOWN_CONTROL`.
+Reject a value of the incorrect kind and a number outside its range with `HUMAN_RANGE`.
+
+| Part | Input | Value |
+| --- | --- | --- |
+| `eyes` | `iris` | Color of the iris |
+| `eyes` | `pupil` | `[0.15,0.8]`, pupil radius as a fraction of the iris radius |
+| `lashes` | `tint` | Color of the lashes |
+| `lashes` | `length` | `[0.5,1.2]`, scale of the lash length |
+| `lashes` | `fullness` | `[0.5,1.5]`, scale of the number of lashes |
+| `eyebrows` | `tint` | Color of the brow hairs |
+| `eyebrows` | `thickness` | `[0.5,1.5]`, scale of the width of the brow |
+| `eyebrows` | `arch` | `[0.3,1.5]`, height of the arch |
+
+The face surfaces follow the attachments in draw order: eyes, lashes, eyebrows.
+Their part IDs are `human.face/parts/<part>` and their material IDs are `human.face/materials/<part>`.
+The package ID `human.face` is reserved. Reject it in `packages`.
+The skin weights of a face part come from its anchors, so poses, expressions, and clips move it with the face.
 
 ## Rig, pose, and animation
 
@@ -141,8 +183,10 @@ Expanded defaults must also fit the selected read limits.
 Canonical output expands native defaults, sorts UTF-8 object keys, and keeps array order.
 Use compact `serde_json` finite-number encoding from the locked dependency set and normalize negative zero to `0`.
 This is the project's own canonical encoding, not an RFC 8785 claim.
-Geometry digests exclude `id`, `metadata`, surface factors, attachment materials, and initial playback.
+Geometry digests exclude `id`, `metadata`, surface factors, attachment materials, initial playback,
+and the seeds and inputs of the face parts. The `enabled` value of a face part is geometry.
 Resolved build keys also fill catalog detail defaults, discard disabled attachments,
-sort the selected package lock, and include package/model content digests and generator version.
+sort the selected package lock, and include package/model content digests, the content digests
+of the programs of the enabled face parts, and generator version.
 Active attachment order is significant. Material and playback identities use separate caches.
 Do not promise identical floating-point geometry across architectures.

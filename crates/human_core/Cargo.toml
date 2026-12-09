@@ -7,7 +7,7 @@ description = "Human recipe contract, body generation, rig fitting, skinning mat
 readme = "README.md"
 keywords.workspace = true
 categories = ["game-development", "graphics", "mathematics"]
-include = ["src/**", "README.md", "LICENSE-MIT"]
+include = ["src/**", "programs/**", "README.md", "LICENSE-MIT"]
 repository.workspace = true
 license.workspace = true
 

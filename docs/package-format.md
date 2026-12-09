@@ -83,7 +83,7 @@ The planarity threshold is `1e-4` of the polygon extent.
 This rule is checked with independent analytic geometry cases.
 
 Metadata retains OBJ smoothing and material groups.
-The selected hm08 and eye profiles use `smooth_logical`: area-weighted normals shared by a logical vertex,
+The selected hm08 profile uses `smooth_logical`: area-weighted normals shared by a logical vertex,
 including its UV seam copies. Raw OBJ `s off` is retained as provenance metadata and does not force a faceted body.
 The generic OBJ adapter can use `obj_groups` to honor explicit flat and smooth groups.
 The decoder reconstructs topology and checks all stored redundant mappings and normals.
@@ -121,7 +121,7 @@ Each scale reference has two body vertex IDs and a positive source distance in m
 `DELV` lists body logical IDs to mask.
 All three fitting arrays must match the attachment vertex count.
 Negative affine weights are valid; they use a separate rule from skin weights.
-The selected eye profile permits a sum error of `2e-5` from decimal input rounding.
+The fitting profile permits a sum error of `2e-5` from decimal input rounding.
 The source `basemesh` name plus explicit import selection supplies a recorded compatibility decision;
 it is not a fabricated source asset digest. S5 qualifies the selected assets on the documented rest-fit corpus.
 

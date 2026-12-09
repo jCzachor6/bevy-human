@@ -1,0 +1,189 @@
+# Face parts
+
+The `face` section of a recipe builds the eyes, the eyelashes, and the eyebrows of a human.
+No package supplies these parts. `human_core` builds their meshes on the fitted body.
+Three [Infinite Props](https://infiniteprops.dev) programs paint their images when the human is built.
+
+The body stays the MakeHuman II `hm08` body of `mh2.core`. The face parts use it only for anchors.
+
+## One image for the two sides
+
+Each program draws a part on the right side of the human, as you see it when you stand in front of the human.
+The right side is the side of negative `X`. The right edge of each image is thus at the nose.
+
+The right side of the face shows the image. The left side shows the mirror image:
+its texture coordinate `u` is `1 - u`. Thus the two sides always agree, and one image paints both.
+
+Each side is built on the anchors of that side. A face that is not symmetric keeps its shape on each side.
+
+## Recipe
+
+```json
+"face": {
+  "seed": 7,
+  "eyes": { "inputs": { "iris": "#5a3a1e", "pupil": 0.4 } },
+  "lashes": { "enabled": true },
+  "eyebrows": { "seed": 12, "inputs": { "tint": "#2a1c14" } }
+}
+```
+
+Each field is optional. A recipe without a `face` section gets the three parts with seed `0`.
+
+| Field | Default | Function |
+| --- | --- | --- |
+| `face.seed` | `0` | The seed of each part that has no seed of its own. An integer from `0` to `4294967295`. |
+| `face.<part>.enabled` | `true` | `false` removes the part. Its mesh is not built and its image is not painted. |
+| `face.<part>.seed` | `null` | The seed of this part only. |
+| `face.<part>.inputs` | Empty | Values that replace what the seed selects. |
+
+`<part>` is `eyes`, `lashes`, or `eyebrows`.
+
+A seed selects the full look of a part: the color family and the tones of the iris, the size of the pupil,
+the color, the length, and the number of the lashes, the color and the shape of the brow.
+The same seed gives the same image on each platform.
+An input sets one property and does not change the others. Without the input, the seed selects that property.
+
+One seed gives lashes and brows of related tones: dark lashes with dark brows, and lighter lashes with light brows.
+The eye color does not depend on them. To change only one part, give that part a seed of its own.
+
+| Part | Input | Value | Function |
+| --- | --- | --- | --- |
+| `eyes` | `iris` | Color | Color of the iris. |
+| `eyes` | `pupil` | `0.15` to `0.8` | Radius of the pupil as a fraction of the iris radius. |
+| `lashes` | `tint` | Color | Color of the lashes. |
+| `lashes` | `length` | `0.5` to `1.2` | Scale of the lash length. |
+| `lashes` | `fullness` | `0.5` to `1.5` | Scale of the number of lashes. |
+| `eyebrows` | `tint` | Color | Color of the brow hairs. |
+| `eyebrows` | `thickness` | `0.5` to `1.5` | Scale of the width of the brow and of the number of hairs. |
+| `eyebrows` | `arch` | `0.3` to `1.5` | Height of the arch. |
+
+A color is the string `#rrggbb`. Recipe validation finds these errors before a build starts:
+
+- An input name that the part does not have: `HUMAN_UNKNOWN_CONTROL`.
+- A number where a color is necessary, or a color where a number is necessary: `HUMAN_RANGE`.
+- A number outside its range, or a string that is not `#rrggbb`: `HUMAN_RANGE`.
+
+The seeds and the inputs change only the images. They are not part of the geometry digest or of the build key.
+The `enabled` value changes the geometry, and thus the build key.
+The build key also contains the content digest of the compiled program of each enabled part,
+as it contains the content digest of each package. A changed program thus gives a new build key.
+
+The slots `eyes`, `eyebrows`, and `eyelashes` of release major 0 do not exist. A recipe that uses one of them
+is not valid, and the error names the `face` section. Convert such a recipe with `human_tool convert-recipe`;
+see [build outputs and conversion](exports.md#recipe-conversion-between-release-majors).
+
+## Geometry
+
+| Part | Anchors on the base model | Mesh |
+| --- | --- | --- |
+| Eyes | The groups `helper-r-eye` and `helper-l-eye` | One sphere for each eye, with the center and the mean radius of its helper group: 12 rings of 20 segments, 222 vertices. The gaze axis is `+Z`, and the center of the image is on that axis. |
+| Lashes | The groups `helper-r-eyelashes-1`, `helper-r-eyelashes-2`, and the two `l` groups | The two helper strips of each eye, as grids of 5 by 12 and 5 by 13 vertices. The row nearer to the eye is the root row. The upper strip uses the top half of the image and the lower strip the bottom half. |
+| Eyebrows | The skin polygons above each eye | A shell of the skin polygons in an area of 56 mm by 21 mm. The area starts 6 mm from the center of the face and 10 mm above the center of the eye. The shell is 0.6 mm above the skin. |
+
+The generator builds the parts from the fitted positions, after the body controls and the detail modifiers.
+The brow area is measured on the rest body, so each body shape uses the same skin polygons.
+
+With a rig, each vertex of a face part takes the skin weights of its anchor. The eyes follow the eye joints,
+the lashes follow the lids, and the brows follow the skin. Poses, expressions, and clips thus move the parts.
+
+The parts are surfaces of the human, after the fitted attachments, in this order:
+
+| Part ID | Material ID | Material |
+| --- | --- | --- |
+| `human.face/parts/eyes` | `human.face/materials/eyes` | Opaque, roughness `0.22` |
+| `human.face/parts/lashes` | `human.face/materials/lashes` | Alpha blending, two-sided, roughness `0.7` |
+| `human.face/parts/eyebrows` | `human.face/materials/eyebrows` | Alpha blending, roughness `0.7` |
+
+No package holds these IDs. The package ID `human.face` is reserved, and a recipe cannot select it.
+`human_assets::export::resolve_material` paints the image of a face material from the `face` section.
+The plugin, the baked file, and the GLB writer use that function.
+
+A model without the two eye helper groups gets no face parts. The build result then has a diagnostic at `/face`.
+
+## Inspection
+
+```sh
+cargo run --locked -p human_preview -- --human assets/humans/dressed.human.json --package-root assets/packs --view face --watch
+cargo run --locked -p human_preview -- --human assets/humans/dressed.human.json --package-root assets/packs --view face --part human.face/parts/eyes --isolate
+cargo run --locked -p human_tool -- generate assets/humans/dressed.human.json --package-root assets/packs
+```
+
+The `face` view aims at the head of each body shape. With `--watch`, a change of the `face` section in the JSON file
+shows after a moment. `--part` with `--isolate` shows one face part alone. `Tab` selects the next part.
+
+## Programs
+
+| Source | Image | Compiled program |
+| --- | --- | --- |
+| `assets/ips/pupil.ips` | 256 by 256: sclera, iris, pupil | `crates/human_core/programs/pupil.iprop` |
+| `assets/ips/lashes.ips` | 256 by 128: upper and lower lashes | `crates/human_core/programs/lashes.iprop` |
+| `assets/ips/eyebrows.ips` | 256 by 96: one brow | `crates/human_core/programs/eyebrows.iprop` |
+
+The crate `human_core` contains the compiled programs, and the crate `human_face` runs them. A build of this workspace does not compile `.ips` files.
+The file `assets/ips/README.md` describes what each seed rolls, the seeds of the review sheet, and the fuel of each program.
+To change a program:
+
+1. Change the `.ips` file. The [iprop-asset skill](https://github.com/jCzachor6/iprop-asset-skill) shows how to check each seed.
+2. Compile the three programs with the compiler `ipc` of the Infinite Props SDK 1.1.0:
+
+   ```sh
+   scripts/build-ips.sh path/to/sdk/bin/ipc
+   ```
+
+3. Run the tests:
+
+   ```sh
+   cargo test --locked -p human_face -p human_core
+   ```
+
+The script writes the hash of each source next to its program. A test fails when a source changed
+and the script did not run. A second test compares the inputs of the programs with the table
+`FaceKind::inputs` in `human_core::face`. Change that table together with the inputs of a program.
+
+The meshes use these values of the images. Do not change them in a program only:
+
+- The iris is at the center of the eye image and has a radius of 40 pixels.
+- The upper lashes grow up from the row `y = 62`. The lower lashes grow down from the row `y = 66`.
+- The brow image has a clear border of 8 pixels.
+- The right edge of each image is at the nose.
+
+## Build conditions
+
+The feature `ips` of `bevy_human` is a default feature. It adds the crate
+[`infinite_props`](https://github.com/jCzachor6/bevy-infinite-props), which contains the Infinite Props runtime.
+Cargo compiles that runtime from C++20 source, so the build needs a C++ compiler: GCC, Clang, or MSVC.
+The runtime has the MPL-2.0 license. The code of this repository stays MIT.
+The runtime does not support `wasm32` or mobile targets.
+
+A binary can contain only one copy of the native library `iprop`. If your game links that library
+through a different crate, disable the feature `ips` and supply the painter:
+
+```rust,ignore
+use bevy_human::{
+    human_core::{HumanResult, face::FaceKind, recipe::FaceInput},
+    human_face::{FaceImage, FacePainter, program, set_painter},
+};
+use std::collections::BTreeMap;
+
+struct GamePainter;
+
+impl FacePainter for GamePainter {
+    fn paint(
+        &self,
+        kind: FaceKind,
+        seed: u32,
+        inputs: &BTreeMap<String, FaceInput>,
+    ) -> HumanResult<FaceImage> {
+        // Run the compiled program `program(kind)` on the runtime of your game,
+        // with this seed and these inputs. Return its RGBA image.
+        todo!()
+    }
+}
+
+set_painter(Box::new(GamePainter));
+```
+
+Call `set_painter` one time, before the first human is built. A second call has no effect and returns `false`.
+Without the feature and without a painter, a build with an enabled face part fails,
+and the error tells you that the build has no face painter.
+A recipe can also disable the three parts.

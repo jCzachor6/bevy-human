@@ -3,7 +3,7 @@
   "packages": [
     {
       "id": "mh2.core",
-      "revision": "4f00e666-hm08-v1"
+      "revision": "4f00e666-hm08-v2"
     }
   ],
   "model": "mh2.core/models/hm08"

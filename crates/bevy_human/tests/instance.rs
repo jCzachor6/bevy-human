@@ -39,7 +39,7 @@ fn package_app() -> App {
     let manifest = PathBuf::from(
         std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"),
     )
-    .join("mh2.core/4f00e666-hm08-v1/manifest.human.pack.json");
+    .join("mh2.core/4f00e666-hm08-v2/manifest.human.pack.json");
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
@@ -337,12 +337,12 @@ fn real_package_installs_reloads_and_isolates_humans() {
     let kept = inline_active.position_digest;
     let kept_generation = inline_active.generation;
     for text in [
-        r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v1"}],"model":"mh2.core/models/hm08","surface":{"material":"mh2.core/materials/absent"}}"#,
-        r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v1"}],"model":"mh2.core/models/hm08","attachments":[{"slot":"eyes","asset":"mh2.core/eyes/example"}]}"#,
-        r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v1"}],"model":"mh2.core/models/hm08","geometry":{"proxy":"mh2.core/proxies/example"}}"#,
-        r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v1"}],"model":"mh2.core/models/hm08","rig":{"asset":"mh2.core/rigs/example"}}"#,
-        r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v1"}],"model":"mh2.core/models/hm08","rig":{"asset":"mh2.core/rigs/example"},"pose":{"body_units":{"Head":0.1}}}"#,
-        r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v1"}],"model":"mh2.core/models/hm08","rig":{"asset":"mh2.core/rigs/example"},"pose":{"animation":{"asset":"mh2.core/animations/walk"}}}"#,
+        r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v2"}],"model":"mh2.core/models/hm08","surface":{"material":"mh2.core/materials/absent"}}"#,
+        r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v2"}],"model":"mh2.core/models/hm08","attachments":[{"slot":"hair","asset":"mh2.core/hair/example"}]}"#,
+        r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v2"}],"model":"mh2.core/models/hm08","geometry":{"proxy":"mh2.core/proxies/example"}}"#,
+        r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v2"}],"model":"mh2.core/models/hm08","rig":{"asset":"mh2.core/rigs/example"}}"#,
+        r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v2"}],"model":"mh2.core/models/hm08","rig":{"asset":"mh2.core/rigs/example"},"pose":{"body_units":{"Head":0.1}}}"#,
+        r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v2"}],"model":"mh2.core/models/hm08","rig":{"asset":"mh2.core/rigs/example"},"pose":{"animation":{"asset":"mh2.core/animations/walk"}}}"#,
         include_str!("../../../assets/humans/adult.human.json"),
     ] {
         let validated = HumanRecipe::from_json(text).unwrap();

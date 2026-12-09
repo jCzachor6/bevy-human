@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod deform;
 pub mod error;
 pub mod export;
+pub mod face;
 pub mod geometry;
 pub mod ids;
 pub mod recipe;

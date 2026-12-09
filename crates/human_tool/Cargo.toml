@@ -13,7 +13,7 @@ license.workspace = true
 
 [dependencies]
 human_core.workspace = true
-human_assets = { workspace = true, features = ["source-import", "export"] }
+human_assets = { workspace = true, features = ["source-import", "export", "ips"] }
 serde_json.workspace = true
 serde.workspace = true
 schemars.workspace = true

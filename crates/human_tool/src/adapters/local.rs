@@ -27,12 +27,17 @@ pub struct LocalRecipeReader;
 
 impl RecipeReader for LocalRecipeReader {
     fn read(&self, path: &Path) -> ToolResult<ValidatedRecipe> {
+        Ok(HumanRecipe::from_json(&self.read_text(path)?)?)
+    }
+
+    fn read_text(&self, path: &Path) -> ToolResult<String> {
+        // One byte more than the limit, so the validator reports an oversized file.
         let limit = RecipeLimits::default().bytes;
         let mut text = String::new();
         std::fs::File::open(path)?
             .take((limit + 1) as u64)
             .read_to_string(&mut text)?;
-        Ok(HumanRecipe::from_json(&text)?)
+        Ok(text)
     }
 }
 
@@ -158,8 +163,13 @@ impl ClipSource for LocalClips {
 }
 
 impl MaterialSource for LocalClips {
-    fn material(&self, id: &AssetId, surface: Option<&Surface>) -> ToolResult<ResolvedMaterial> {
-        Ok(resolve_material(&self.packages, id, surface)?)
+    fn material(
+        &self,
+        id: &AssetId,
+        surface: Option<&Surface>,
+        face: &human_core::recipe::Face,
+    ) -> ToolResult<ResolvedMaterial> {
+        Ok(resolve_material(&self.packages, id, surface, face)?)
     }
 
     fn notices(&self) -> ToolResult<Vec<ExportNotice>> {

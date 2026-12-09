@@ -29,6 +29,27 @@
         "weight": 0.5
       }
     },
+    "face": {
+      "$ref": "#/$defs/Face",
+      "default": {
+        "eyebrows": {
+          "enabled": true,
+          "inputs": {},
+          "seed": null
+        },
+        "eyes": {
+          "enabled": true,
+          "inputs": {},
+          "seed": null
+        },
+        "lashes": {
+          "enabled": true,
+          "inputs": {},
+          "seed": null
+        },
+        "seed": 0
+      }
+    },
     "format": {
       "$ref": "#/$defs/RecipeFormat"
     },
@@ -192,9 +213,6 @@
       "enum": [
         "clothes",
         "hair",
-        "eyes",
-        "eyebrows",
-        "eyelashes",
         "teeth",
         "tongue"
       ]
@@ -287,6 +305,85 @@
       "required": [
         "asset"
       ]
+    },
+    "Face": {
+      "description": "Eyes, eyelashes and eyebrows that this project builds and paints itself. Each part\nis drawn for the right side of the face and mirrored to the left side.",
+      "type": "object",
+      "properties": {
+        "eyebrows": {
+          "$ref": "#/$defs/FacePart",
+          "default": {
+            "enabled": true,
+            "inputs": {},
+            "seed": null
+          }
+        },
+        "eyes": {
+          "$ref": "#/$defs/FacePart",
+          "default": {
+            "enabled": true,
+            "inputs": {},
+            "seed": null
+          }
+        },
+        "lashes": {
+          "$ref": "#/$defs/FacePart",
+          "default": {
+            "enabled": true,
+            "inputs": {},
+            "seed": null
+          }
+        },
+        "seed": {
+          "description": "Seed of each part that has no seed of its own.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "FaceInput": {
+      "description": "A number, or a colour as `#rrggbb`.",
+      "anyOf": [
+        {
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        }
+      ]
+    },
+    "FacePart": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "inputs": {
+          "description": "Values for the inputs of the part. An absent input is rolled from the seed.\n`human_core::face::FaceKind::inputs` gives the names and the ranges.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/FaceInput"
+          },
+          "default": {},
+          "maxProperties": 8
+        },
+        "seed": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
     },
     "Geometry": {
       "type": "object",

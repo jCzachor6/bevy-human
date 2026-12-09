@@ -12,7 +12,6 @@ use human_core::{
     AssetId, ContentDigest, Mat4, Quat, Vec3,
     animation::{SourcePoseBone, fitted_pose_channels},
     catalog::*,
-    recipe::AttachmentSlot,
 };
 use serde_json::Value;
 use std::{
@@ -269,65 +268,13 @@ pub fn import_makehuman(
         },
     );
     catalog.materials.insert(skin_id);
-    for selection in &manifest.attachments {
-        let (asset, material_input) = attachment::import_attachment(
-            &mut context,
-            selection,
-            manifest,
-            model.base.digest,
-            model.base.logical_positions.len(),
-            &mut report,
-        )?;
-        let path = format!("attachments/{}.hbin", asset.source_uuid);
-        writer.write(
-            &path,
-            PayloadKind::Attachment,
-            &codec::attachment::encode_attachment(&asset)?,
-        )?;
-        writer.manifest.assets.insert(
-            asset.id.clone(),
-            AssetLocation {
-                kind: AssetKind::Attachment,
-                payloads: vec![path],
-                dependencies: vec![asset.material.clone(), id.clone()],
-            },
-        );
-        catalog.attachments.insert(
-            asset.id.clone(),
-            AttachmentEntry {
-                compatibility: CompatibleAsset {
-                    models: BTreeSet::from([model.base.digest]),
-                },
-                slots: BTreeSet::from([AttachmentSlot::Eyes]),
-                default_material: asset.material.clone(),
-                z_depth: asset.z_depth,
-            },
-        );
-        if !catalog.materials.contains(&asset.material) {
-            let material = attachment::import_material(
-                &mut context,
-                &material_input
-                    .ok_or_else(|| AssetError::data(&asset.id, "required material is absent"))?,
-                asset.material.clone(),
-                &mut writer,
-                &mut report,
-                attachment::MaterialProfile::S2,
-            )?;
-            let path = format!(
-                "materials/{}.json",
-                asset.material.as_str().rsplit('/').next().unwrap()
-            );
-            writer.write_json(&path, PayloadKind::Material, &material)?;
-            writer.manifest.assets.insert(
-                asset.material.clone(),
-                AssetLocation {
-                    kind: AssetKind::Material,
-                    payloads: vec![path],
-                    dependencies: vec![],
-                },
-            );
-            catalog.materials.insert(asset.material);
-        }
+    // Eyes, eyelashes and eyebrows are built in code (`human_core::face`). The base
+    // package holds no fitted parts.
+    if !manifest.attachments.is_empty() {
+        return Err(AssetError::data(
+            "attachments",
+            "the base package takes no attachments; the face parts are built in code",
+        ));
     }
     for (path, bytes) in &context.notices {
         writer.write(path, PayloadKind::Notice, bytes)?;

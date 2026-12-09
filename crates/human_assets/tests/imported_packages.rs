@@ -9,12 +9,12 @@ fn real_packages_resolve_the_native_body_and_all_240_ual_clips() {
         std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"),
     );
     let mh = ValidatedPackage::open(
-        &root.join("mh2.core/4f00e666-hm08-v1/manifest.human.pack.json"),
+        &root.join("mh2.core/4f00e666-hm08-v2/manifest.human.pack.json"),
         &PackageLimits::default(),
     )
     .unwrap();
     let ual = ValidatedPackage::open(
-        &root.join("ual.core/desktop-ual1-v1/manifest.human.pack.json"),
+        &root.join("ual.core/desktop-ual1-v2/manifest.human.pack.json"),
         &PackageLimits::default(),
     )
     .unwrap();

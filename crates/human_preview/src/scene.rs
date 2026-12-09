@@ -5,7 +5,7 @@
 use crate::{
     adapter::CaptureTarget,
     app::PreviewConfig,
-    camera::{Orbit, orbit_transform},
+    camera::{HeadFrame, Orbit, orbit_transform},
     cli::View,
     status::StatusText,
 };
@@ -49,6 +49,7 @@ pub(crate) fn setup(
     let orbit = match cfg.view {
         View::Front => Orbit {
             frame_initial: true,
+            frame_head: None,
             yaw: 0.0,
             pitch: -0.08,
             distance: 2.55,
@@ -56,6 +57,7 @@ pub(crate) fn setup(
         },
         View::Side => Orbit {
             frame_initial: true,
+            frame_head: None,
             yaw: std::f32::consts::FRAC_PI_2,
             pitch: -0.08,
             distance: 2.55,
@@ -63,13 +65,21 @@ pub(crate) fn setup(
         },
         View::Rear => Orbit {
             frame_initial: true,
+            frame_head: None,
             yaw: std::f32::consts::PI,
             pitch: -0.08,
             distance: 2.55,
             focus: Vec3::new(0.0, 0.86, 0.0),
         },
+        // The two close views start at the head of the default body. The first human
+        // moves them to its own head; see `frame_head`.
         View::Face => Orbit {
             frame_initial: false,
+            frame_head: Some(HeadFrame {
+                below_eyes: 0.053,
+                behind_eyes: 0.092,
+                distance: 0.53,
+            }),
             yaw: 0.0,
             pitch: 0.0,
             distance: 0.53,
@@ -77,6 +87,11 @@ pub(crate) fn setup(
         },
         View::Mouth => Orbit {
             frame_initial: false,
+            frame_head: Some(HeadFrame {
+                below_eyes: 0.103,
+                behind_eyes: 0.082,
+                distance: 0.25,
+            }),
             yaw: 0.0,
             pitch: 0.0,
             distance: 0.25,

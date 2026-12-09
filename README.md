@@ -9,6 +9,8 @@ headless body generation from body macros and catalog detail modifiers, plugin i
 of that generated body with fitted attachments, materials, layer masks, and a body proxy,
 a fitted canonical 65-joint UAL1 rig with complete body and attachment skin weights,
 native body and face poses, and independent UAL clip adaptation/playback with root motion.
+The recipe also builds the eyes, the eyelashes, and the eyebrows: the generator makes their meshes,
+and three embedded Infinite Props programs paint their images from a seed.
 The preview reloads one JSON recipe onto one human, supplies surface inspection modes,
 and provides play/pause, seek, speed, and root-motion controls.
 Offline import supports the selected MakeHuman II hm08 data and both supplied UAL1 GLBs.
@@ -19,7 +21,8 @@ The tool also writes a native baked file and GLB, and converts MakeHuman II mode
 ### 1. Make the asset packages
 
 The crates contain no asset data. You make three native packages one time from their public sources.
-You need `git`, `curl`, and `unzip`.
+You need `git`, `curl`, and `unzip`. The build also needs a C++ compiler for the default feature `ips`;
+see [face parts](docs/face.md#build-conditions).
 
 ```sh
 git clone https://github.com/jCzachor6/bevy-human
@@ -74,12 +77,14 @@ uses meters, has `+Y` up, and faces `+Z`. Move the entity to move the human.
 `HumanReady` and `HumanFailed` messages report the result. Replace the `HumanRequest` to rebuild the human;
 the previous human stays until the new one is ready.
 See [integration](docs/integration.md) for animation control, root motion, and feature flags.
+See [face parts](docs/face.md) for the eyes, the eyelashes, and the eyebrows.
 
 ## Workspace
 
 | Crate | Current function |
 | --- | --- |
-| `human_core` | Recipe schema, validation, body generation, affine fitting, layer masks, proxy geometry, fitted UAL1 rig, inverse binds, weight transfer, CPU/GPU skinning math, native pose layers, UAL clip adaptation, and root-motion playback. No Bevy or I/O runtime. |
+| `human_core` | Recipe schema, validation, body generation, affine fitting, layer masks, proxy geometry, the meshes of the face parts, fitted UAL1 rig, inverse binds, weight transfer, CPU/GPU skinning math, native pose layers, UAL clip adaptation, and root-motion playback. No Bevy or I/O runtime. |
+| `human_face` | The images of the eyes, the eyelashes, and the eyebrows. It runs the three compiled Infinite Props programs of `human_core` with a seed and the recipe inputs. No Bevy or I/O runtime. |
 | `human_assets` | Explicit binary codecs, checked package loading, catalog composition, landmark/pose/UAL rig resolution, animation clip loading, the baked human codec, material resolution for build outputs, a feature-gated GLB writer, and feature-gated offline source adapters. |
 | `bevy_human` | `HumanPlugin` installs a complete generated human with instance-owned meshes and materials, joint entities, `SkinnedMesh` GPU4 surfaces, or CPU-full updating surfaces, plus independent per-instance clip and facial-layer playback. Failed reloads retain the last valid generation. |
 | `human_tool` | Asset/UAL import, package validation, catalog output, recipe validation, headless body generation, native pose and all-240-clip reports, schemas, canonical JSON, baked and GLB output, and model file conversion. |
@@ -88,10 +93,16 @@ See [integration](docs/integration.md) for animation control, root motion, and f
 `human_tool` separates CLI parsing, application services, data interfaces, and local
 adapters. See [tool architecture](docs/tool-architecture.md) for reuse and extension.
 
+`human_face` runs its programs on the crate `infinite_props` 1.1.0, the Infinite Props runtime without an engine.
+That crate is not on crates.io at this time. Until it is, this workspace uses it from a checkout of
+[bevy-infinite-props](https://github.com/jCzachor6/bevy-infinite-props) in the folder `../bevy-infinite-props`.
+
 The workspace requires Rust 1.97.1 or later and Bevy 0.20 (0.20.1 or later).
 The core uses glam 0.33, which is also the glam of Bevy 0.20.
 `Cargo.lock` records the dependency set. Validation was run with Rust 1.100.1 on macOS.
 Release `0.1.1` is the first release on crates.io. Release `0.1.0` is the schema baseline.
+The `face` section and the removed attachment slots changed the schema after release `0.1.1`.
+The next release thus needs a greater major.
 
 ## Run
 
@@ -196,8 +207,8 @@ the rig root does not also receive it.
 Import native packages:
 
 ```sh
-cargo run --locked -p human_tool -- import --source ../makehuman2 --base hm08 --output assets/packs/mh2.core/4f00e666-hm08-v1
-cargo run --locked -p human_tool -- import-ual --source 'path/to/Universal Animation Library[Pro]' --output assets/packs/ual.core/desktop-ual1-v1
+cargo run --locked -p human_tool -- import --source ../makehuman2 --base hm08 --output assets/packs/mh2.core/4f00e666-hm08-v2
+cargo run --locked -p human_tool -- import-ual --source 'path/to/Universal Animation Library[Pro]' --output assets/packs/ual.core/desktop-ual1-v2
 ```
 
 See [asset package instructions](docs/asset-packages.md) for selections, validation, screenshots, and limits.
@@ -206,7 +217,7 @@ The [binary format](docs/package-format.md) specifies all native section layouts
 Import the selected CC0 wardrobe and preview a dressed human:
 
 ```sh
-cargo run --locked -p human_tool -- import-attachments --source assets/sources/system-cc0 --base-package assets/packs/mh2.core/4f00e666-hm08-v1/manifest.human.pack.json --output assets/packs/human.wardrobe/system-20240414-hm08-v1
+cargo run --locked -p human_tool -- import-attachments --source assets/sources/system-cc0 --base-package assets/packs/mh2.core/4f00e666-hm08-v2/manifest.human.pack.json --output assets/packs/human.wardrobe/system-20240414-hm08-v2
 cargo run --locked -p human_preview -- --human assets/humans/dressed.human.json --package-root assets/packs
 ```
 
@@ -219,10 +230,13 @@ Write build outputs and convert a MakeHuman II model file:
 cargo run --locked -p human_tool -- bake assets/humans/dressed-walk.human.json --package-root assets/packs --output dressed-walk.human.baked
 cargo run --locked -p human_tool -- export-glb assets/humans/dressed-walk.human.json --package-root assets/packs --output dressed-walk.glb
 cargo run --locked -p bevy_human --example load_export -- dressed-walk.glb assets/humans/dressed-walk.human.json assets/packs --baked dressed-walk.human.baked
-cargo run --locked -p human_tool -- import-mhm ../makehuman2/data/base/hm08/base.mhm --package-root assets/packs --package mh2.core@4f00e666-hm08-v1 --output base.human.json
+cargo run --locked -p human_tool -- import-mhm ../makehuman2/data/base/hm08/base.mhm --package-root assets/packs --package mh2.core@4f00e666-hm08-v2 --output base.human.json
+cargo run --locked -p human_tool -- convert-recipe old.human.json --from 0.1.1 --output new.human.json
 ```
 
 The baked file keeps the complete weights and the fitted rig. The GLB uses four weights for each vertex.
+The last command converts a recipe of release `0.1`: it removes the eye, eyebrow, and eyelash attachments
+and sets the new package revisions.
 See [build outputs and conversion](docs/exports.md) for the formats, clip selection, limits, and the mapping report.
 
 Measure the headless build stages and check the schema release rule:
@@ -238,12 +252,12 @@ See [performance](docs/performance.md) for the measured values, the machine, and
 
 ```sh
 cargo fmt --all --check
-cargo test --locked -p human_core -p human_assets --features human_assets/source-import
+cargo test --locked -p human_core -p human_face -p human_assets --features human_assets/source-import
 cargo test --locked -p bevy_human
 cargo test --locked -p human_tool
 cargo test --locked -p human_preview
-cargo test --locked -p human_assets --features export,source-import --test export
-HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_assets --features export,source-import --test export -- --ignored
+cargo test --locked -p human_assets --features export,source-import,ips --test export
+HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_assets --features export,source-import,ips --test export -- --ignored
 HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_tool --test packages -- --ignored
 HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_assets --no-default-features --test imported_packages -- --ignored
 HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_assets --no-default-features --test fitting --test rig --test animation -- --ignored
@@ -276,6 +290,10 @@ The initial mesh and target source is MakeHuman II `hm08`.
 The Rust implementation defines its own behavior and does not translate the Python application.
 The S2 importer converts approved data offline. Generated local packages stay outside source control.
 
+The eyes, the eyelashes, and the eyebrows are not MakeHuman assets. The packages contain no such assets.
+The generator builds these parts on the `hm08` body, and the programs in `assets/ips` paint them.
+Each program draws the right side of the face. The left side shows the mirror image.
+
 Generated humans must support both supplied UAL1 GLB variants from Universal Animation Library Pro.
 The complete target contract contains the UAL rig, `cpu_full` and `gpu4` modes,
 separate clip IDs, and root-motion policies. S6 fits the canonical 65-joint hierarchy,
@@ -290,6 +308,11 @@ The detailed architecture plan remains local in the ignored `plan/` directory.
 ## License
 
 The Rust code of this repository has the [MIT license](LICENSE-MIT).
+The face programs in `assets/ips` and their compiled files are part of this repository and have the same license.
+
+The default feature `ips` of `bevy_human` compiles and links the Infinite Props runtime (the crate `infinite_props`).
+That runtime is a separate work with the MPL-2.0 license. Disable the feature if you cannot use it;
+see [face parts](docs/face.md#build-conditions).
 
 The license of the code does not apply to asset data. Each native package keeps the notices of its sources.
 The three packages that this README imports declare CC0 1.0 for their data:
@@ -297,6 +320,7 @@ the MakeHuman II `hm08` assets, the system wardrobe, and the Universal Animation
 The repository does not contain these packages.
 
 A baked file or GLB that is built only from CC0 packages is CC0 1.0. You can share it and use it without conditions.
-The tool adds no terms of its own to an exported file. Each exported file contains the source lock and the notices of its inputs.
+The tool adds no terms of its own to an exported file. This includes the face images that the tool paints.
+Each exported file contains the source lock and the notices of its inputs.
 If you add a package with other terms, those terms apply to each file that is built with it.
 See [build outputs and conversion](docs/exports.md#terms-of-exported-files).

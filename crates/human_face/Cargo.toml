@@ -1,0 +1,26 @@
+[package]
+name = "human_face"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Eye, eyelash and eyebrow textures for bevy_human, drawn at run time by embedded Infinite Props programs."
+readme = "README.md"
+keywords.workspace = true
+categories = ["game-development", "graphics"]
+include = ["src/**", "README.md", "LICENSE-MIT"]
+repository.workspace = true
+license.workspace = true
+
+[features]
+default = ["ips"]
+# Run the embedded programs with the Infinite Props runtime (C++, MPL-2.0).
+# Without it, the host gives a painter with `set_painter`.
+ips = ["dep:infinite_props"]
+
+[dependencies]
+human_core.workspace = true
+infinite_props = { workspace = true, optional = true }
+png = "0.18.1"
+
+[lints]
+workspace = true

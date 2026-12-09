@@ -31,6 +31,9 @@ impl RecipeReader for MemoryRecipes<'_> {
     fn read(&self, _: &Path) -> ToolResult<ValidatedRecipe> {
         Ok(HumanRecipe::from_json(self.0)?)
     }
+    fn read_text(&self, _: &Path) -> ToolResult<String> {
+        Ok(self.0.to_owned())
+    }
 }
 
 fn catalog() -> HumanCatalog {
@@ -99,6 +102,7 @@ impl MaterialSource for NoClips {
         &self,
         id: &AssetId,
         surface: Option<&human_core::recipe::Surface>,
+        _face: &human_core::recipe::Face,
     ) -> ToolResult<human_assets::export::ResolvedMaterial> {
         // The single body surface receives the recipe surface values.
         assert!(surface.is_some());
@@ -403,6 +407,66 @@ fn recipe_conversion_needs_a_released_source_schema() {
 }
 
 #[test]
+fn a_release_0_recipe_loses_its_face_slots_and_gets_the_new_package_revisions() {
+    const OLD: &str = r#"{"format":"bevy-human","id":"old","packages":[
+        {"id":"mh2.core","revision":"4f00e666-hm08-v1"},
+        {"id":"human.wardrobe","revision":"system-20240414-hm08-v1"},
+        {"id":"other.pack","revision":"r1"}],
+        "model":"mh2.core/models/hm08","attachments":[
+        {"slot":"eyes","asset":"mh2.core/eyes/low","material":"human.wardrobe/materials/eyes-brown"},
+        {"slot":"hair","asset":"human.wardrobe/hair/short"},
+        {"slot":"eyelashes","asset":"human.wardrobe/eyelashes/lashes"}]}"#;
+    // The current validator refuses the old slots and names their replacement.
+    let refused = HumanRecipe::from_json(OLD).unwrap_err();
+    assert_eq!(refused.pointer, "/attachments/0/slot");
+    assert!(
+        refused.message.contains("`face` section"),
+        "{}",
+        refused.message
+    );
+
+    let report = application::convert_recipe(
+        &ConvertRequest {
+            recipe: "memory/human.json".into(),
+            from: "0.1.1".into(),
+        },
+        &MemoryRecipes(OLD),
+    )
+    .unwrap();
+    assert_eq!(
+        report.changes,
+        [
+            "/attachments/0: removed; `face.eyes` builds this part",
+            "/attachments/2: removed; `face.lashes` builds this part",
+            "/packages/0/revision: 4f00e666-hm08-v1 -> 4f00e666-hm08-v2",
+            "/packages/1/revision: system-20240414-hm08-v1 -> system-20240414-hm08-v2",
+        ]
+    );
+    let recipe = HumanRecipe::from_json(&report.recipe)
+        .unwrap()
+        .into_recipe();
+    assert_eq!(recipe.id, "old");
+    assert_eq!(recipe.attachments.len(), 1);
+    assert_eq!(
+        recipe.attachments[0].asset.as_str(),
+        "human.wardrobe/hair/short"
+    );
+    assert_eq!(recipe.packages[2].revision, "r1");
+    assert!(recipe.face.eyes.enabled && recipe.face.lashes.enabled);
+    // A recipe that needs no change converts to itself.
+    let same = application::convert_recipe(
+        &ConvertRequest {
+            recipe: "memory/human.json".into(),
+            from: "0.1.0".into(),
+        },
+        &MemoryRecipes(&report.recipe),
+    )
+    .unwrap();
+    assert!(same.changes.is_empty());
+    assert_eq!(same.recipe, report.recipe);
+}
+
+#[test]
 fn a_schema_or_contract_change_needs_a_greater_release_major() {
     use human_tool::requests::{PreviousRelease, SchemaReleaseRequest};
     let check = |version: &str, previous: Option<(&str, &str, &str)>| {
@@ -470,6 +534,7 @@ fn measurement_times_each_headless_stage_of_the_injected_build() {
             "export_model",
             "bake_encode",
             "bake_decode",
+            "materials",
             "glb_write"
         ]
     );

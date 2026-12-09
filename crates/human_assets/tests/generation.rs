@@ -19,7 +19,7 @@ fn package_root() -> std::path::PathBuf {
 fn real_package_binds_every_control_and_deforms_from_the_base() {
     let root = package_root();
     let package = ValidatedPackage::open(
-        &root.join("mh2.core/4f00e666-hm08-v1/manifest.human.pack.json"),
+        &root.join("mh2.core/4f00e666-hm08-v2/manifest.human.pack.json"),
         &PackageLimits::default(),
     )
     .unwrap();

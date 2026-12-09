@@ -56,8 +56,9 @@ impl MaterialSource for ObservedClips<'_> {
         &self,
         id: &human_core::AssetId,
         surface: Option<&human_core::recipe::Surface>,
+        face: &human_core::recipe::Face,
     ) -> ToolResult<human_assets::export::ResolvedMaterial> {
-        self.inner.material(id, surface)
+        self.inner.material(id, surface, face)
     }
     fn notices(&self) -> ToolResult<Vec<human_core::export::ExportNotice>> {
         self.inner.notices()
@@ -284,12 +285,12 @@ fn mhm(text: &str, wardrobe: bool, normalize: bool) -> human_assets::source::mhm
     let input = directory.join("model.mhm");
     std::fs::write(&input, text).unwrap();
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut packages = vec![("mh2.core".parse().unwrap(), "4f00e666-hm08-v1".to_owned())];
+    let mut packages = vec![("mh2.core".parse().unwrap(), "4f00e666-hm08-v2".to_owned())];
     let mut manifests = vec![repository.join("crates/human_assets/import/makehuman-hm08.json")];
     if wardrobe {
         packages.push((
             "human.wardrobe".parse().unwrap(),
-            "system-20240414-hm08-v1".to_owned(),
+            "system-20240414-hm08-v2".to_owned(),
         ));
         manifests.push(repository.join("crates/human_assets/import/wardrobe-hm08.json"));
     }
@@ -335,16 +336,9 @@ fn a_model_file_maps_by_exact_identity_and_reports_the_rest() {
         recipe.surface.material.as_ref().unwrap().as_str(),
         "human.wardrobe/materials/skin-light"
     );
-    // The UUID matches without regard to letter case. The display name is not used.
-    assert_eq!(recipe.attachments.len(), 1);
-    assert_eq!(
-        recipe.attachments[0].asset.as_str(),
-        "mh2.core/eyes/2c12f43b-1303-432c-b7ce-d78346baf2e6"
-    );
-    assert_eq!(
-        recipe.attachments[0].material.as_ref().unwrap().as_str(),
-        "human.wardrobe/materials/eyes-brown"
-    );
+    // The recipe builds its own eyes: the eye line and its material give no attachment.
+    assert!(recipe.attachments.is_empty());
+    assert!(recipe.face.eyes.enabled);
     assert_eq!(
         recipe.metadata["mhm"]["tags"],
         serde_json::json!(["a", "b"])
@@ -361,7 +355,16 @@ fn a_model_file_maps_by_exact_identity_and_reports_the_rest() {
         assert!(unresolved.contains(expected), "{expected}: {unresolved}");
     }
     assert_eq!(report.unresolved.len(), 4);
-    assert_eq!(report.unsupported.len(), 2, "{:?}", report.unsupported);
+    // The skeleton, the unknown keyword, the eye line and the eye material.
+    assert_eq!(report.unsupported.len(), 4, "{:?}", report.unsupported);
+    assert_eq!(
+        report
+            .unsupported
+            .iter()
+            .filter(|line| line.contains("`face` section"))
+            .count(),
+        2
+    );
     // The sparse document is the same recipe.
     assert_eq!(
         human_core::HumanRecipe::from_json(&converted.document.to_string())
@@ -412,7 +415,7 @@ fn a_makehuman_1_model_file_is_refused() {
     let result = LocalPackages::default().convert(&MhmRequest {
         input,
         package_root: request("default").package_root,
-        packages: vec![("mh2.core".parse().unwrap(), "4f00e666-hm08-v1".to_owned())],
+        packages: vec![("mh2.core".parse().unwrap(), "4f00e666-hm08-v2".to_owned())],
         model: None,
         import_manifests: Vec::new(),
         normalize: false,

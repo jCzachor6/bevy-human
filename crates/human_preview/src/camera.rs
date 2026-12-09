@@ -3,7 +3,7 @@ use bevy::{
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseButton},
     prelude::*,
 };
-use bevy_human::HumanActive;
+use bevy_human::{HumanActive, HumanInspection, human_core::face::FaceKind};
 
 #[derive(Component)]
 pub(crate) struct Orbit {
@@ -12,6 +12,55 @@ pub(crate) struct Orbit {
     pub distance: f32,
     pub focus: Vec3,
     pub frame_initial: bool,
+    /// A close view of the head that waits for the first human.
+    pub frame_head: Option<HeadFrame>,
+}
+
+/// A close view of the head, relative to the point between the eyes of the default body.
+#[derive(Clone, Copy)]
+pub(crate) struct HeadFrame {
+    /// Distance of the focus below the eyes, in meters.
+    pub below_eyes: f32,
+    /// Distance of the focus behind the eyes, in meters.
+    pub behind_eyes: f32,
+    pub distance: f32,
+}
+
+/// Distance between the eye centers of the default body, in meters.
+const DEFAULT_EYE_DISTANCE: f32 = 0.0577;
+
+/// Aim a close view at the head of this human. The eyes give its place and its size, so
+/// a short, tall, or young human is framed as the default body. Returns false, and
+/// changes nothing, when the human has no eyes.
+pub(crate) fn frame_head(orbit: &mut Orbit, frame: HeadFrame, human: &HumanInspection) -> bool {
+    let eyes = FaceKind::Eyes.asset();
+    let Some(part) = human
+        .generated
+        .attachments
+        .iter()
+        .find(|part| part.asset == eyes)
+    else {
+        return false;
+    };
+    // The first half of the vertices is the right eye, the second half the left eye.
+    let (right, left) = part
+        .geometry
+        .positions
+        .split_at(part.geometry.positions.len() / 2);
+    if right.is_empty() {
+        return false;
+    }
+    let center = |eye: &[Vec3]| eye.iter().sum::<Vec3>() / eye.len() as f32;
+    let (right, left) = (center(right), center(left));
+    let scale = (right.distance(left) / DEFAULT_EYE_DISTANCE).clamp(0.4, 2.5);
+    let middle = (right + left) * 0.5;
+    orbit.focus = Vec3::new(
+        middle.x,
+        middle.y - frame.below_eyes * scale,
+        middle.z - frame.behind_eyes * scale,
+    );
+    orbit.distance = frame.distance * scale;
+    true
 }
 
 pub(crate) fn orbit_transform(orbit: &Orbit) -> Transform {
@@ -37,18 +86,26 @@ pub(crate) fn orbit(
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
     mut camera: Query<(&mut Transform, &mut Orbit), With<Camera3d>>,
-    active: Query<&HumanActive>,
+    humans: Query<(&HumanActive, &HumanInspection)>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if input.just_pressed(KeyCode::Escape) {
         exit.write(AppExit::Success);
     }
     for (mut transform, mut orbit) in &mut camera {
+        let human = humans.iter().next();
         if orbit.frame_initial
-            && let Some(active) = active.iter().next()
+            && let Some((active, _)) = human
         {
             frame_body(&mut orbit, active);
             orbit.frame_initial = false;
+        }
+        if let Some(frame) = orbit.frame_head
+            && let Some((_, human)) = human
+        {
+            // A human without eyes keeps the fixed view of the default body.
+            frame_head(&mut orbit, frame, human);
+            orbit.frame_head = None;
         }
         if buttons.pressed(MouseButton::Left) {
             orbit.yaw -= motion.delta.x * 0.005;
@@ -80,7 +137,7 @@ pub(crate) fn orbit(
             orbit.pitch = -1.15;
         }
         if input.just_pressed(KeyCode::KeyF)
-            && let Some(active) = active.iter().next()
+            && let Some((active, _)) = human
         {
             frame_body(&mut orbit, active);
         }

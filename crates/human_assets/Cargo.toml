@@ -13,12 +13,15 @@ license.workspace = true
 
 [features]
 default = []
+# Paint the face parts with the embedded Infinite Props programs (C++ runtime, MPL-2.0).
+ips = ["human_face/ips"]
 source-import = ["dep:gltf"]
 # Portable build output. PNG support is necessary only to convert normal maps.
 export = ["dep:png"]
 
 [dependencies]
 human_core.workspace = true
+human_face.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -30,4 +33,4 @@ workspace = true
 
 [[test]]
 name = "export"
-required-features = ["export", "source-import"]
+required-features = ["export", "source-import", "ips"]

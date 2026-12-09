@@ -1,0 +1,69 @@
+// eyebrows.ips: one eyebrow, 256x96, realistic style.
+//
+// Variety: medium
+//
+// The image shows the right eyebrow of the character, seen from the front: the right
+// edge is the inner end of the brow (at the nose), the left edge is the tail. The
+// brow mesh of bevy-human maps the whole canvas to a patch of skin above the eye, so
+// keep a clear border of 8 pixels.
+// Features: a band of short hairs that rises to an arch and thins to the tail; the
+// hairs point up at the inner end and along the brow toward the tail.
+// Inputs: `tint` forces the colour (transparent rolls one), `thickness` scales the
+// band (0 rolls a scale), `arch` sets the height of the arch (0 rolls one).
+// Outputs: none. The left brow shows the mirror image; the mesh mirrors it.
+
+asset Eyebrows {
+  size 256x96
+  origin 0,48
+  input color tint = #00000000
+  input f32 thickness = 0.0
+  input f32 arch = 0.0
+
+  const distribution typical = gaussian(mean=0.5, sigma=0.18)
+  palette hairs = [#17100c to #2a1c14, #2e1f14 to #54381f, #5a4128 to #8a6a44, #6f6a66 to #9a9590]
+  const distribution shades = weighted {0: 45, 1: 35, 2: 14, 3: 6}
+
+  draw {
+    // `lashes.ips` rolls its colour from a stream with the same name. Thus one face
+    // seed gives lashes and brows of related tones: dark with dark, light with light.
+    stream.push(seed.initial().fork("hair"))
+    hair = hairs[0 to 3 with shades].pick()
+    stream.pop()
+    if (tint.a != 0) { hair = color.set_a(tint, 255) }
+
+    stream.push(seed.initial().fork("brow"))
+    band = thickness
+    if (thickness <= 0.0) { band = lerp(0.7, 1.3, 0.0 to 1.0 with typical) }
+    rise = arch
+    if (arch <= 0.0) { rise = lerp(0.5, 1.2, 0.0 to 1.0 with typical) }
+    peak = lerp(0.58, 0.72, 0.0 to 1.0 with typical)
+    stream.pop()
+
+    layer strands(alpha=surface.source_over) {
+      stream.push(seed.initial().fork("hairs"))
+      count = int(1300.0 * band)
+      for strand in 0..count {
+        // `t` runs from the inner end (right edge) to the tail (left edge).
+        t = (float(strand) + (0.0 to 1.0)) / float(count)
+        // The centre line rises to the peak, then falls to the tail.
+        up = smoothstep(0.0, peak, t) * (1.0 - 0.75 * smoothstep(peak, 1.0, t))
+        centre = 60.0 - 22.0 * rise * up
+        // Thick at the inner end, thin at the tail.
+        half = 15.0 * band * (1.0 - 0.8 * smoothstep(0.35, 1.0, t)) * smoothstep(-0.04, 0.06, t)
+        offset = -1.0 to 1.0 with gaussian(mean=0.0, sigma=0.5)
+        x = 242.0 - t * 226.0
+        y = centre + offset * half
+        // The slope of the centre line, as an angle.
+        slope = -0.35 * rise
+        if (t > peak) { slope = 0.45 * rise }
+        // Inner hairs stand up; the others lie along the brow. Upper hairs lean
+        // down and lower hairs lean up, so they meet in the middle.
+        angle = lerp(-1.25, slope, smoothstep(0.0, 0.28, t)) + offset * 0.35 + (-0.18 to 0.18)
+        long = (6.0 to 12.0) * (1.0 - 0.3 * t)
+        line(x, y, x - cos(angle) * long, y + sin(angle) * long, 1, color.set_a(color.shade(hair, -3 to 4), 120 to 230))
+      }
+      stream.pop()
+    }
+    surface.paint(strands.blur(0.4), surface.source_over)
+  }
+}

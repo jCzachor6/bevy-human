@@ -128,9 +128,11 @@ pub fn export_glb(
         .iter()
         .enumerate()
         .map(|(index, mesh)| {
-            prepared
-                .clips
-                .material(&mesh.material, (index == 0).then_some(&recipe.surface))
+            prepared.clips.material(
+                &mesh.material,
+                (index == 0).then_some(&recipe.surface),
+                &recipe.face,
+            )
         })
         .collect::<ToolResult<Vec<_>>>()?;
     let (bytes, summary) = write_glb(&human, &materials, &clips)?;

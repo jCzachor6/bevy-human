@@ -313,7 +313,8 @@ fn export_and_conversion_arguments_are_checked() {
         .code(),
         Some(2)
     );
-    // No release exists. The conversion states that and writes nothing.
+    // Release major 1 has no earlier schema of its own. The conversion states that and
+    // writes nothing.
     let result = run(&[
         "convert-recipe",
         recipe,
@@ -326,7 +327,7 @@ fn export_and_conversion_arguments_are_checked() {
     assert!(
         String::from_utf8(result.stderr)
             .unwrap()
-            .starts_with("no released schema baseline exists")
+            .starts_with("no recipe conversion exists from release 1.0.0")
     );
     let result = run(&[
         "convert-recipe",
@@ -353,7 +354,8 @@ fn export_and_conversion_arguments_are_checked() {
     assert_eq!(result.status.code(), Some(1));
     let message = String::from_utf8(result.stderr).unwrap();
     assert!(
-        !message.starts_with("output already exists") && !message.starts_with("no released"),
+        !message.starts_with("output already exists")
+            && !message.starts_with("no recipe conversion"),
         "{message}"
     );
     let result = run(&[

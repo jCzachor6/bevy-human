@@ -15,6 +15,7 @@ It needs Rust 1.97.1 or later and builds on stable and nightly toolchains. The c
 | Feature | Default | Function |
 | --- | --- | --- |
 | `render` | yes | Meshes, materials, textures, and skins. A server can disable it and keep the joints. |
+| `ips` | yes | Paints the eyes, the eyelashes, and the eyebrows with the Infinite Props runtime. The runtime is C++ with the MPL-2.0 license, and Cargo compiles it with the C++ compiler of your system. Without this feature, your game supplies the painter. See [face parts](face.md#build-conditions). |
 | `animation` | no | Enables `bevy/bevy_animation`. Clip playback of the plugin does not need it. |
 | `debug` | no | Enables `bevy/bevy_gizmos`. |
 
@@ -27,12 +28,12 @@ Make the packages one time with `scripts/setup-packs.sh` (see the [README](../RE
 and copy or link the result into your game:
 
 ```text
-<game>/assets/packs/mh2.core/4f00e666-hm08-v1/manifest.human.pack.json
-<game>/assets/packs/human.wardrobe/system-20240414-hm08-v1/manifest.human.pack.json
-<game>/assets/packs/ual.core/desktop-ual1-v1/manifest.human.pack.json
+<game>/assets/packs/mh2.core/4f00e666-hm08-v2/manifest.human.pack.json
+<game>/assets/packs/human.wardrobe/system-20240414-hm08-v2/manifest.human.pack.json
+<game>/assets/packs/ual.core/desktop-ual1-v2/manifest.human.pack.json
 ```
 
-The three packages use 134 MB. Ship them with the game. Their data is CC0 1.0; each package has a `notices` folder.
+The three packages use 132 MB. Ship them with the game. Their data is CC0 1.0; each package has a `notices` folder.
 
 ```rust,ignore
 app.add_plugins(HumanPlugin)
@@ -46,7 +47,8 @@ Use `from_manifests` to select the packages explicitly.
 ## 3. Recipes
 
 A recipe is a JSON file with the extension `.human.json`. It names the packages, the body shape,
-the clothes, the rig, and an optional clip. See the [example recipes](../assets/humans),
+the clothes, the face parts, the rig, and an optional clip. The `face` section gives each human its own eyes,
+eyelashes, and eyebrows from a seed; see [face parts](face.md). See the [example recipes](../assets/humans),
 the [JSON Schema](../schemas/human.schema.json), and the [semantic contract](../schemas/human.contract.md).
 
 Put recipes in the Bevy asset folder and load them as assets, or build a recipe in code:

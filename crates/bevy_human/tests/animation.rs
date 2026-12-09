@@ -48,9 +48,9 @@ fn test_app() -> App {
         std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"),
     );
     let registry = HumanPackageRegistry::from_manifests([
-        root.join("mh2.core/4f00e666-hm08-v1/manifest.human.pack.json"),
-        root.join("human.wardrobe/system-20240414-hm08-v1/manifest.human.pack.json"),
-        root.join("ual.core/desktop-ual1-v1/manifest.human.pack.json"),
+        root.join("mh2.core/4f00e666-hm08-v2/manifest.human.pack.json"),
+        root.join("human.wardrobe/system-20240414-hm08-v2/manifest.human.pack.json"),
+        root.join("ual.core/desktop-ual1-v2/manifest.human.pack.json"),
     ])
     .unwrap();
     let mut app = App::new();

@@ -80,8 +80,8 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
         std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"),
     );
     let registry = HumanPackageRegistry::from_manifests([
-        root.join("mh2.core/4f00e666-hm08-v1/manifest.human.pack.json"),
-        root.join("human.wardrobe/system-20240414-hm08-v1/manifest.human.pack.json"),
+        root.join("mh2.core/4f00e666-hm08-v2/manifest.human.pack.json"),
+        root.join("human.wardrobe/system-20240414-hm08-v2/manifest.human.pack.json"),
     ])
     .unwrap();
     let mut app = App::new();
@@ -143,6 +143,7 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
     );
     let b_state = app.world().get::<HumanActive>(b).unwrap().clone();
 
+    let mut face_parts = 0;
     for (_, part, mesh_id, material_id) in &a_parts {
         let material = app
             .world()
@@ -197,15 +198,24 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
                 assert_eq!(material.alpha_mode, AlphaMode::Mask(0.5));
                 assert!(material.double_sided && material.cull_mode.is_none());
             }
-            if id.as_str().ends_with("eyelashes/lashes") {
+            // The face parts are built and painted by the plugin; no package holds them.
+            if id.as_str() == "human.face/parts/lashes" {
                 assert_eq!(material.alpha_mode, AlphaMode::Blend);
                 assert!(material.double_sided);
+                face_parts += 1;
             }
-            if id.as_str().contains("/eyes/") {
-                assert_eq!(material.alpha_mode, AlphaMode::Mask(0.5));
+            if id.as_str() == "human.face/parts/eyebrows" {
+                assert_eq!(material.alpha_mode, AlphaMode::Blend);
+                face_parts += 1;
+            }
+            if id.as_str() == "human.face/parts/eyes" {
+                assert_eq!(material.alpha_mode, AlphaMode::Opaque);
+                assert!(material.base_color_texture.is_some());
+                face_parts += 1;
             }
         }
     }
+    assert_eq!(face_parts, 3, "eyes, lashes and eyebrows are installed");
     assert!(
         !app.world()
             .get::<HumanDiagnostics>(a)
@@ -217,7 +227,7 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
     for (cycle, roughness) in [0.3, 0.5, 0.8].into_iter().enumerate() {
         recipe.surface.roughness = Some(roughness);
         // A material override changes only the chosen attachment surface.
-        recipe.attachments[1].material = Some("mh2.core/materials/skin-default".parse().unwrap());
+        recipe.attachments[0].material = Some("mh2.core/materials/skin-default".parse().unwrap());
         app.world_mut()
             .entity_mut(a)
             .insert(HumanRequest::from_recipe(recipe.clone()));
@@ -257,7 +267,7 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
     let generation = app.world().get::<HumanActive>(a).unwrap().generation;
     let kept = parts(&mut app, a);
     let mut missing = recipe;
-    missing.attachments[2].asset = "human.wardrobe/hair/absent".parse().unwrap();
+    missing.attachments[1].asset = "human.wardrobe/hair/absent".parse().unwrap();
     app.world_mut()
         .entity_mut(a)
         .insert(HumanRequest::from_recipe(missing));

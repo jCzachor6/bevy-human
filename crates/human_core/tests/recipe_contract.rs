@@ -221,6 +221,88 @@ fn untrusted_recipes_are_bounded_and_paths_cannot_be_asset_ids() {
 }
 
 #[test]
+fn face_inputs_are_checked_by_name_kind_and_range() {
+    use human_core::face::{FaceKind, InputKind};
+    let face = |value: Value| altered(|v| v["face"] = value);
+    // Each input at both ends of its range, and a colour in each letter case.
+    for kind in FaceKind::ALL {
+        for (name, input) in kind.inputs() {
+            let values = match input {
+                InputKind::Color => vec![json!("#2f6fd0"), json!("#2F6FD0")],
+                InputKind::Number { min, max } => vec![json!(min), json!(max)],
+            };
+            for value in values {
+                face(json!({kind.name(): {"inputs": {*name: value}}})).unwrap();
+            }
+            if let InputKind::Number { min, max } = input {
+                for outside in [min - 0.01, max + 0.01, 0.0] {
+                    let error =
+                        face(json!({kind.name(): {"inputs": {*name: outside}}})).unwrap_err();
+                    assert_eq!(error.code, ErrorCode::HumanRange);
+                    assert_eq!(
+                        error.pointer,
+                        format!("/face/{}/inputs/{name}", kind.name())
+                    );
+                }
+            }
+        }
+    }
+    // An input of another part is not an input of this part.
+    let error = face(json!({"eyes": {"inputs": {"tint": "#102030"}}})).unwrap_err();
+    assert_eq!(error.code, ErrorCode::HumanUnknownControl);
+    assert_eq!(error.pointer, "/face/eyes/inputs/tint");
+    assert!(error.message.contains("iris, pupil"), "{}", error.message);
+    let error = face(json!({"lashes": {"inputs": {"a/b": 1.0}}})).unwrap_err();
+    assert_eq!(error.pointer, "/face/lashes/inputs/a~1b");
+    for (value, pointer) in [
+        // A colour has six hexadecimal digits. Alpha and names are not accepted.
+        (
+            json!({"eyes": {"inputs": {"iris": "#2f6fd0ff"}}}),
+            "/face/eyes/inputs/iris",
+        ),
+        (
+            json!({"eyes": {"inputs": {"iris": "2f6fd0"}}}),
+            "/face/eyes/inputs/iris",
+        ),
+        (
+            json!({"eyes": {"inputs": {"iris": "#2f6fdg"}}}),
+            "/face/eyes/inputs/iris",
+        ),
+        (
+            json!({"eyebrows": {"inputs": {"tint": "brown"}}}),
+            "/face/eyebrows/inputs/tint",
+        ),
+        // A number is not a colour, and a colour is not a number.
+        (
+            json!({"eyes": {"inputs": {"iris": 0.5}}}),
+            "/face/eyes/inputs/iris",
+        ),
+        (
+            json!({"eyes": {"inputs": {"pupil": "#000000"}}}),
+            "/face/eyes/inputs/pupil",
+        ),
+    ] {
+        let error = face(value.clone()).unwrap_err();
+        assert_eq!(error.code, ErrorCode::HumanRange, "{value}");
+        assert_eq!(error.pointer, pointer, "{value}");
+    }
+    // No package can have the name that the identifiers of the face parts use.
+    let error = altered(|v| v["packages"][0]["id"] = json!("human.face")).unwrap_err();
+    assert_eq!(error.code, ErrorCode::HumanInvalidId);
+    assert_eq!(error.pointer, "/packages/0/id");
+    // A disabled part keeps its inputs, and they are still checked.
+    face(json!({"eyes": {"enabled": false, "inputs": {"pupil": 0.4}}})).unwrap();
+    assert!(face(json!({"eyes": {"enabled": false, "inputs": {"pupil": 4.0}}})).is_err());
+    // The inline path has the same checks.
+    let mut inline = HumanRecipe::from_json(MINIMAL).unwrap().into_recipe();
+    inline.face.eyebrows.inputs.insert(
+        "arch".into(),
+        human_core::recipe::FaceInput::Number(f64::NAN),
+    );
+    assert_eq!(inline.validate().unwrap_err().code, ErrorCode::HumanRange);
+}
+
+#[test]
 fn canonical_hash_uses_shape_and_preserves_meaningful_array_order() {
     let base = HumanRecipe::from_json(MINIMAL).unwrap();
     let mut recipe = base.recipe().clone();
@@ -239,13 +321,43 @@ fn canonical_hash_uses_shape_and_preserves_meaningful_array_order() {
         base.geometry_digest().unwrap(),
         changed.geometry_digest().unwrap()
     );
+    // The seed and the inputs of a face part change its image only. A part that is
+    // switched off changes the geometry.
+    let painted = altered(|v| {
+        v["face"] =
+            json!({"seed": 9, "eyes": {"seed": 4, "inputs": {"iris": "#2f6fd0", "pupil": 0.4}}})
+    })
+    .unwrap();
+    assert_eq!(
+        base.geometry_digest().unwrap(),
+        painted.geometry_digest().unwrap()
+    );
+    assert_ne!(
+        base.canonical_json().unwrap(),
+        painted.canonical_json().unwrap()
+    );
+    let without = altered(|v| v["face"] = json!({"lashes": {"enabled": false}})).unwrap();
+    assert_ne!(
+        base.geometry_digest().unwrap(),
+        without.geometry_digest().unwrap()
+    );
+    for bad in [
+        json!({"seed": -1}),
+        json!({"seed": 4294967296u64}),
+        json!({"eyes": {"inputs": {"iris": true}}}),
+        json!({"eyes": {"colour": "#102030"}}),
+        json!({"hair": {}}),
+    ] {
+        assert!(altered(|v| v["face"] = bad.clone()).is_err(), "{bad}");
+    }
+
     let zero = altered(|v| v["modifiers"] = json!({"head/a": 0.0})).unwrap();
     let minus_zero = altered(|v| v["modifiers"] = json!({"head/a": -0.0})).unwrap();
     assert_eq!(
         zero.canonical_json().unwrap(),
         minus_zero.canonical_json().unwrap()
     );
-    let reversed = r#"{"model":"mh2.core/models/hm08","packages":[{"revision":"4f00e666-hm08-v1","id":"mh2.core"}],"format":"bevy-human"}"#;
+    let reversed = r#"{"model":"mh2.core/models/hm08","packages":[{"revision":"4f00e666-hm08-v2","id":"mh2.core"}],"format":"bevy-human"}"#;
     assert_eq!(
         base.canonical_json().unwrap(),
         HumanRecipe::from_json(reversed)

@@ -17,6 +17,9 @@ use std::path::Path;
 
 pub trait RecipeReader {
     fn read(&self, path: &Path) -> ToolResult<ValidatedRecipe>;
+    /// The text of a recipe file, bounded by the contract byte limit and not validated.
+    /// A recipe of an earlier release is read with this function.
+    fn read_text(&self, path: &Path) -> ToolResult<String>;
 }
 
 pub struct PackageCatalog {
@@ -70,7 +73,13 @@ pub trait ClipSource {
 /// Surface data and notices of the selected packages, for build outputs.
 pub trait MaterialSource {
     /// Only the body material receives the recipe `surface` values.
-    fn material(&self, id: &AssetId, surface: Option<&Surface>) -> ToolResult<ResolvedMaterial>;
+    /// A face part material is painted from the recipe `face` values.
+    fn material(
+        &self,
+        id: &AssetId,
+        surface: Option<&Surface>,
+        face: &human_core::recipe::Face,
+    ) -> ToolResult<ResolvedMaterial>;
     fn notices(&self) -> ToolResult<Vec<ExportNotice>>;
 }
 

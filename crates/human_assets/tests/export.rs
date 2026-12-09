@@ -472,6 +472,7 @@ fn build(text: &str) -> Built {
                 &packages,
                 &mesh.material,
                 (index == 0).then_some(&recipe.surface),
+                &recipe.face,
             )
             .unwrap()
         })

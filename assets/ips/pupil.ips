@@ -1,0 +1,114 @@
+// pupil.ips: the texture of one eyeball, 256x256, realistic style.
+//
+// Variety: medium
+//
+// The iris is centred on the canvas and has a radius of 40 pixels. The eye mesh of
+// bevy-human maps the gaze axis to the canvas centre and keeps that radius, so do
+// not change the centre or `iris_radius` without the mesh.
+// Features: sclera (with a warm rim and faint veins), limbus, iris fibres with a
+// lighter ring around the pupil, pupil.
+// Inputs: `iris` forces the iris colour (transparent rolls one), `pupil` forces the
+// pupil size as a part of the iris radius (0 rolls one).
+// Outputs: none. The image shows the right eye of the character, seen from the
+// front. The left eye shows the mirror image; the mesh mirrors it.
+
+asset Pupil {
+  size 256x256
+  origin 128,128
+  input color iris = #00000000
+  input f32 pupil = 0.0
+
+  const f32 iris_radius = 40.0
+  const distribution typical = gaussian(mean=0.5, sigma=0.18)
+  // Brown is the common eye colour; blue, grey, green and amber are less frequent.
+  const distribution families = weighted {0: 46, 1: 18, 2: 12, 3: 10, 4: 8, 5: 6}
+  palette dark = [#3a2416, #5a3a1e, #3f6a8e, #6f8791, #4f7350, #9a6a24]
+  palette light = [#5c3a22, #8a5a2c, #7fb0d6, #a9bcc2, #86a86a, #c9973c]
+
+  draw {
+    // Sclera: off-white, a little warmer and darker away from the iris.
+    white = #e6ddd6 to #f3eee9 with typical
+    rect(0, 0, 256, 256, color.mix(white, #c9a99a, 0.55))
+    for ring in 0..24 {
+      t = float(ring) / 23.0
+      oval(128.0, 128.0, 128.0 - t * 70.0, 128.0 - t * 70.0, color.mix(color.mix(white, #c9a99a, 0.55), white, t))
+    }
+    stream.push(seed.initial().fork("veins"))
+    layer veins(alpha=surface.source_over) {
+      for vein in 0..(5 to 9) {
+        angle = 0.0 to 6.2832
+        reach = 118.0
+        x = 128.0 + cos(angle) * reach
+        y = 128.0 + sin(angle) * reach
+        for step in 0..(5 to 9) {
+          angle = angle + (-0.16 to 0.16)
+          reach = reach - (5.0 to 9.0)
+          nx = 128.0 + cos(angle) * reach
+          ny = 128.0 + sin(angle) * reach
+          line(x, y, nx, ny, 1, rgba(176, 84, 74, 46 - step * 5))
+          x = nx
+          y = ny
+        }
+      }
+    }
+    stream.pop()
+    surface.paint(veins.blur(0.6), surface.source_over)
+
+    // Iris colours. The stream name is not used by the lash and brow programs, so
+    // one face seed gives an eye colour that does not depend on the hair colour.
+    stream.push(seed.initial().fork("iris"))
+    family = 0 to 5 with families
+    outer = dark[family]
+    inner = light[family]
+    mixing = 0.0 to 1.0 with typical
+    stream.pop()
+    if (iris.a != 0) {
+      outer = color.scale(iris, 0.62)
+      inner = color.mix(iris, #fff2d8, 0.22)
+    }
+    body = color.mix(outer, inner, 0.35 + mixing * 0.3)
+
+    stream.push(seed.initial().fork("pupil"))
+    hole = pupil
+    if (pupil <= 0.0) { hole = lerp(0.30, 0.46, 0.0 to 1.0 with typical) }
+    hole = clamp(hole, 0.15, 0.8) * iris_radius
+    stream.pop()
+
+    // Limbus, then the iris disc from the dark rim to the lighter middle.
+    layer rim(alpha=surface.source_over) {
+      oval(128.0, 128.0, iris_radius + 2.5, iris_radius + 2.5, color.set_a(color.scale(outer, 0.45), 200))
+    }
+    surface.paint(rim.blur(1.4), surface.source_over)
+    for ring in 0..20 {
+      t = float(ring) / 19.0
+      radius = iris_radius - t * (iris_radius - hole)
+      oval(128.0, 128.0, radius, radius, color.mix(color.scale(outer, 0.7), body, smoothstep(0.0, 0.45, t)))
+    }
+
+    // Fibres run from the pupil to the rim. A lighter ring lies around the pupil.
+    stream.push(seed.initial().fork("fibres"))
+    layer fibres(alpha=surface.source_over) {
+      for fibre in 0..220 {
+        angle = float(fibre) * 0.02856 + (-0.02 to 0.02)
+        start = hole + (0.0 to 2.0)
+        to_r = iris_radius * (0.62 to 0.99)
+        tone = color.mix(outer, inner, 0.0 to 1.0)
+        line(128.0 + cos(angle) * start, 128.0 + sin(angle) * start, 128.0 + cos(angle) * to_r, 128.0 + sin(angle) * to_r, 1, color.set_a(tone, 60 to 150))
+      }
+      for fibre in 0..90 {
+        angle = 0.0 to 6.2832
+        start = hole + (0.0 to 1.5)
+        to_r = hole + (iris_radius - hole) * (0.25 to 0.55)
+        line(128.0 + cos(angle) * start, 128.0 + sin(angle) * start, 128.0 + cos(angle) * to_r, 128.0 + sin(angle) * to_r, 1, color.set_a(color.mix(inner, #fff4dc, 0.35), 70 to 140))
+      }
+    }
+    stream.pop()
+    surface.paint(fibres.blur(0.5), surface.source_over)
+
+    // Pupil with a soft edge.
+    layer black(alpha=surface.source_over) {
+      oval(128.0, 128.0, hole, hole, #050404)
+    }
+    surface.paint(black.blur(0.8), surface.source_over)
+  }
+}

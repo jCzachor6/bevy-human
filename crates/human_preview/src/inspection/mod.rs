@@ -159,7 +159,13 @@ pub fn controls(
                     .outfit
                     .proxy
                     .as_ref()
-                    .is_some_and(|proxy| proxy.id.as_str() == id);
+                    .is_some_and(|proxy| proxy.id.as_str() == id)
+                // A face part is built in code and has no fitting definition.
+                || human
+                    .generated
+                    .attachments
+                    .iter()
+                    .any(|part| part.asset.as_str() == id);
             (!exists).then(|| format!("selected fitting part is absent from this human: {id}"))
         })
     });

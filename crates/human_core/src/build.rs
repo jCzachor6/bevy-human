@@ -76,13 +76,19 @@ impl ResolvedHuman {
             .iter()
             .map(|p| (&p.id, &catalog.packages[&p.id].digest))
             .collect();
-        let text = canonical(&(
+        // The programs of the face parts that this build paints.
+        let face = &effective.recipe().face;
+        let face_programs: Vec<_> = crate::face::FaceKind::ALL
+            .into_iter()
+            .filter(|kind| crate::face::supported(&model) && kind.part(face).enabled)
+            .map(|kind| (kind.name(), crate::face::program_digest(kind)))
+            .collect();
+        let build_key = build_key(
             effective.geometry_digest()?,
-            package_digests,
+            &package_digests,
             model.digest,
-            env!("CARGO_PKG_VERSION"),
-        ))?;
-        let build_key = ContentDigest::of(text.as_bytes());
+            &face_programs,
+        )?;
         Ok(Self {
             recipe,
             catalog,
@@ -108,6 +114,25 @@ impl ResolvedHuman {
         resolved.body = Some(Arc::new(body));
         Ok(resolved)
     }
+}
+
+/// The identity of one resolved build: the geometry inputs of the recipe, the content of
+/// each selected package and of the model, the generator release, and the content of the
+/// compiled program of each face part that the build paints.
+fn build_key(
+    geometry: ContentDigest,
+    packages: &[(&crate::PackageId, &ContentDigest)],
+    model: ContentDigest,
+    face_programs: &[(&str, ContentDigest)],
+) -> HumanResult<ContentDigest> {
+    let text = canonical(&(
+        geometry,
+        packages,
+        model,
+        env!("CARGO_PKG_VERSION"),
+        face_programs,
+    ))?;
+    Ok(ContentDigest::of(text.as_bytes()))
 }
 
 #[derive(Clone, Debug)]
@@ -264,6 +289,28 @@ fn generate_surfaces(request: &ResolvedHuman) -> HumanResult<GeneratedHuman> {
         generated.rig = Some(fitted);
     }
     generated.clip = request.clip.clone();
+    // Eyes, lashes and brows are built in code on the fitted body. A model without
+    // the anchors gets none and a diagnostic.
+    let face_parts = if crate::face::supported(&request.model) {
+        crate::face::build(
+            &request.model,
+            &generated.logical_positions,
+            &recipe.face,
+            generated.rig.as_ref().map(|rig| rig.weights.as_slice()),
+        )?
+    } else {
+        if crate::face::FaceKind::ALL
+            .iter()
+            .any(|kind| kind.part(&recipe.face).enabled)
+        {
+            generated.diagnostics.push(HumanError::new(
+                ErrorCode::HumanIncompatibleAsset,
+                "/face",
+                "the model has no eye anchors; no face parts were built",
+            ));
+        }
+        Vec::new()
+    };
     let selected: Vec<_> = recipe
         .attachments
         .iter()
@@ -271,6 +318,8 @@ fn generate_surfaces(request: &ResolvedHuman) -> HumanResult<GeneratedHuman> {
         .filter(|(_, part)| part.enabled)
         .collect();
     if selected.is_empty() && recipe.geometry.proxy.is_none() {
+        generated.attachments = face_parts;
+        include_in_bounds(&mut generated);
         return Ok(generated);
     }
     let outfit = request.outfit.as_ref().ok_or_else(|| {
@@ -379,7 +428,13 @@ fn generate_surfaces(request: &ResolvedHuman) -> HumanResult<GeneratedHuman> {
             })
         })
         .collect::<HumanResult<Vec<_>>>()?;
-    // Include fitted surfaces in culling bounds, also when a proxy replaces the body.
+    generated.attachments.extend(face_parts);
+    include_in_bounds(&mut generated);
+    Ok(generated)
+}
+
+/// Include fitted surfaces in culling bounds, also when a proxy replaces the body.
+fn include_in_bounds(generated: &mut GeneratedHuman) {
     for position in generated.body.positions.iter().chain(
         generated
             .attachments
@@ -389,5 +444,32 @@ fn generate_surfaces(request: &ResolvedHuman) -> HumanResult<GeneratedHuman> {
         generated.rest_bounds.min = generated.rest_bounds.min.min(*position);
         generated.rest_bounds.max = generated.rest_bounds.max.max(*position);
     }
-    Ok(generated)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A changed input of the key gives another key. The program of a face part is
+    /// such an input, as the content of a package is.
+    #[test]
+    fn the_build_key_follows_each_content_digest() {
+        let digest = |text: &str| ContentDigest::of(text.as_bytes());
+        let package = crate::PackageId::new("a.pack").unwrap();
+        let (content, other) = (digest("package"), digest("other package"));
+        let programs = [("eyes", digest("eyes")), ("lashes", digest("lashes"))];
+        let key = |packages: &[(&crate::PackageId, &ContentDigest)],
+                   model: &str,
+                   programs: &[(&str, ContentDigest)]| {
+            build_key(digest("geometry"), packages, digest(model), programs).unwrap()
+        };
+        let base = key(&[(&package, &content)], "model", &programs);
+        assert_eq!(base, key(&[(&package, &content)], "model", &programs));
+        assert_ne!(base, key(&[(&package, &other)], "model", &programs));
+        assert_ne!(base, key(&[(&package, &content)], "other model", &programs));
+        // Another program for one part, and a part that is not painted.
+        let changed = [("eyes", digest("new eyes")), ("lashes", digest("lashes"))];
+        assert_ne!(base, key(&[(&package, &content)], "model", &changed));
+        assert_ne!(base, key(&[(&package, &content)], "model", &programs[..1]));
+    }
 }

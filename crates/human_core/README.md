@@ -1,8 +1,8 @@
 # human_core
 
 The core of [bevy_human](https://crates.io/crates/bevy_human): the human JSON recipe contract, validation,
-canonical hashing, body generation, attachment fitting, the fitted UAL1 rig, skin weights,
-CPU and GPU skinning math, native poses, and animation clip adaptation.
+canonical hashing, body generation, attachment fitting, the meshes of the eyes, eyelashes, and eyebrows,
+the fitted UAL1 rig, skin weights, CPU and GPU skinning math, native poses, and animation clip adaptation.
 
 The crate has no Bevy dependency and does no file or network I/O. It uses `glam` 0.33 for math.
 Use `HumanRecipe::from_json` to read and validate a recipe.

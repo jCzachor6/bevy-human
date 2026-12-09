@@ -92,16 +92,21 @@ pub fn measure(
         Ok(decode_baked(&baked, &Default::default())?)
     })?;
     let recipe = resolved.recipe.recipe();
-    let materials = human
-        .meshes
-        .iter()
-        .enumerate()
-        .map(|(index, mesh)| {
-            prepared
-                .clips
-                .material(&mesh.material, (index == 0).then_some(&recipe.surface))
-        })
-        .collect::<ToolResult<Vec<_>>>()?;
+    // The material of each surface. The images of the face parts are painted here.
+    let materials = repeat("materials", runs.min(10), &mut stages, |_| {
+        human
+            .meshes
+            .iter()
+            .enumerate()
+            .map(|(index, mesh)| {
+                prepared.clips.material(
+                    &mesh.material,
+                    (index == 0).then_some(&recipe.surface),
+                    &recipe.face,
+                )
+            })
+            .collect::<ToolResult<Vec<_>>>()
+    })?;
     let mut clip_name = None;
     let mut clips = Vec::new();
     if let (Some(fitted), Some(rig), Some(export_rig)) = (&generated.rig, &resolved.rig, &human.rig)

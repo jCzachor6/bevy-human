@@ -4,11 +4,11 @@
   "packages": [
     {
       "id": "mh2.core",
-      "revision": "4f00e666-hm08-v1"
+      "revision": "4f00e666-hm08-v2"
     },
     {
       "id": "ual.core",
-      "revision": "desktop-ual1-v1"
+      "revision": "desktop-ual1-v2"
     }
   ],
   "model": "mh2.core/models/hm08",
@@ -42,14 +42,29 @@
     ],
     "roughness": 0.65
   },
-  "attachments": [
-    {
-      "slot": "eyes",
-      "asset": "mh2.core/eyes/1cc97a30-85a1-42e6-a9f7-b3e753732baa",
-      "material": "mh2.core/materials/eyes-brown",
-      "enabled": true
+  "face": {
+    "seed": 7,
+    "eyes": {
+      "enabled": true,
+      "seed": null,
+      "inputs": {
+        "iris": "#5a3a1e",
+        "pupil": 0.4
+      }
+    },
+    "lashes": {
+      "enabled": true,
+      "seed": null,
+      "inputs": {}
+    },
+    "eyebrows": {
+      "enabled": true,
+      "seed": 12,
+      "inputs": {
+        "tint": "#2a1c14"
+      }
     }
-  ],
+  },
   "geometry": {
     "origin": "feet",
     "proxy": null

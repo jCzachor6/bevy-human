@@ -1,6 +1,6 @@
 {
   "package_id": "mh2.core",
-  "package_revision": "4f00e666-hm08-v1",
+  "package_revision": "4f00e666-hm08-v2",
   "source_revision": "4f00e666181d086b9e5717eb222e6388a7631920",
   "base": "hm08",
   "roots": [
@@ -41,22 +41,7 @@
     "root": "system",
     "path": "data/skins/hm08/default.mhmat"
   },
-  "attachments": [
-    {
-      "input": {
-        "root": "system",
-        "path": "data/eyes/hm08/low-poly/low-poly.mhclo"
-      },
-      "material_id": "mh2.core/materials/eyes-brown"
-    },
-    {
-      "input": {
-        "root": "system",
-        "path": "data/eyes/hm08/high-poly/high-poly.mhclo"
-      },
-      "material_id": "mh2.core/materials/eyes-brown"
-    }
-  ],
+  "attachments": [],
   "expected_hashes": {
     "system/data/base/hm08/base.obj": "9e8e529a386823fa0af5aa0cf4f082076f24f0f1a1a904003b2ab2b57b911342",
     "system/data/target/hm08/macro.json": "7e52d4538563d57d98ce69beb86a3cb7510a7696f8eb847a01b2ea21a01ad9d9",

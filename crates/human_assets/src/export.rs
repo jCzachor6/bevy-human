@@ -2,7 +2,13 @@
 use crate::{
     AssetError, AssetResult, ValidatedPackage, data::NativeMaterial, package::PayloadKind,
 };
-use human_core::{AssetId, build::ResolvedHuman, export::ExportNotice, recipe::Surface};
+use human_core::{
+    AssetId,
+    build::ResolvedHuman,
+    export::ExportNotice,
+    face::FaceKind,
+    recipe::{Face, Surface},
+};
 use std::{fs, io::Write, path::Path};
 
 #[cfg(feature = "export")]
@@ -73,12 +79,48 @@ pub fn linear_to_srgb(x: f32) -> f32 {
     }
 }
 
-/// Load one material from the package that owns it. Only the body receives `surface`.
+/// The material of a face part. Its colour texture is painted now from the recipe.
+fn face_material(kind: FaceKind, face: &Face) -> AssetResult<ResolvedMaterial> {
+    let failed =
+        |error: human_core::HumanError| AssetError::data(kind.material(), error.to_string());
+    let image = human_face::paint(kind, face).map_err(failed)?;
+    let path = format!("face/{}.png", kind.name());
+    let hair = kind != FaceKind::Eyes;
+    Ok(ResolvedMaterial {
+        material: NativeMaterial {
+            id: kind.material(),
+            color_srgba: [1.0; 4],
+            roughness: if hair { 0.7 } else { 0.22 },
+            metallic: 0.0,
+            double_sided: kind == FaceKind::Lashes,
+            alpha_blend: hair,
+            color_texture: Some(path.clone()),
+            normal_texture: None,
+            occlusion_texture: None,
+            alpha_cutoff: None,
+            flip_normal_y: false,
+            diagnostics: Vec::new(),
+        },
+        color: Some(MaterialTexture {
+            path,
+            bytes: image.png().map_err(failed)?,
+        }),
+        normal: None,
+        occlusion: None,
+    })
+}
+
+/// Load one material from the package that owns it, or paint the material of a face
+/// part. Only the body receives `surface`.
 pub fn resolve_material(
     packages: &[ValidatedPackage],
     id: &AssetId,
     surface: Option<&Surface>,
+    face: &Face,
 ) -> AssetResult<ResolvedMaterial> {
+    if let Some(kind) = FaceKind::from_material(id) {
+        return face_material(kind, face);
+    }
     let owner = packages
         .iter()
         .find(|package| package.catalog.materials.contains(id))

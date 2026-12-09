@@ -49,12 +49,12 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
     );
     let packages = vec![
         ValidatedPackage::open(
-            &root.join("mh2.core/4f00e666-hm08-v1/manifest.human.pack.json"),
+            &root.join("mh2.core/4f00e666-hm08-v2/manifest.human.pack.json"),
             &PackageLimits::default(),
         )
         .unwrap(),
         ValidatedPackage::open(
-            &root.join("human.wardrobe/system-20240414-hm08-v1/manifest.human.pack.json"),
+            &root.join("human.wardrobe/system-20240414-hm08-v2/manifest.human.pack.json"),
             &PackageLimits::default(),
         )
         .unwrap(),
@@ -119,15 +119,96 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         }
         assert!(human.rest_bounds.min.is_finite() && human.rest_bounds.max.is_finite());
     }
-    // The second real eye asset uses the same slot and shared fitting path.
-    let mut high_eyes = default.clone();
-    high_eyes.attachments[0].asset = "mh2.core/eyes/2c12f43b-1303-432c-b7ce-d78346baf2e6"
-        .parse()
-        .unwrap();
-    let high = run(high_eyes);
-    for part in &high.attachments {
-        assert_surface(&part.geometry);
+    // The face parts follow the fitted parts: eyes, lashes, eyebrows. Each has a right
+    // side and a left side that is its mirror.
+    let face: Vec<_> = dressed.attachments[4..]
+        .iter()
+        .map(|part| part.asset.as_str())
+        .collect();
+    assert_eq!(
+        face,
+        [
+            "human.face/parts/eyes",
+            "human.face/parts/lashes",
+            "human.face/parts/eyebrows"
+        ]
+    );
+    let [eyes, lashes, brows] = [4, 5, 6].map(|index| &dressed.attachments[index].geometry);
+    // Eyes: the left ball is the right ball moved across the face, with a mirrored image.
+    let half = eyes.positions.len() / 2;
+    let centre = |range: std::ops::Range<usize>| {
+        eyes.positions[range.clone()]
+            .iter()
+            .sum::<human_core::Vec3>()
+            / range.len() as f32
+    };
+    let (right, left) = (centre(0..half), centre(half..half * 2));
+    assert!(right.x < 0.0 && (right.x + left.x).abs() < 1e-4 && (right.y - left.y).abs() < 1e-4);
+    for index in 0..half {
+        let moved = eyes.positions[index] - right - (eyes.positions[index + half] - left);
+        assert!(moved.length() < 1e-4);
+        assert!((eyes.uvs[index].x + eyes.uvs[index + half].x - 1.0).abs() < 1e-6);
+        assert_eq!(eyes.uvs[index].y, eyes.uvs[index + half].y);
     }
+    // The gaze axis is at the image centre, and the iris keeps its radius in the image.
+    assert_eq!(eyes.uvs[0], human_core::Vec2::splat(0.5));
+    // Lashes: two strips of 5 by 12 and 5 by 13 vertices for each eye. Brows: a shell on
+    // the skin. The left side has the mirrored positions and the same image coordinates.
+    assert_eq!(lashes.positions.len(), 2 * (5 * 12 + 5 * 13));
+    for part in [lashes, brows] {
+        let half = part.positions.len() / 2;
+        assert_eq!(half * 2, part.positions.len());
+        for index in 0..half {
+            let mirrored = part.positions[index] * human_core::Vec3::new(-1.0, 1.0, 1.0);
+            let twin = (half..half * 2)
+                .find(|other| part.positions[*other].distance(mirrored) < 2e-4)
+                .unwrap_or_else(|| panic!("vertex {index} has no mirror vertex"));
+            assert!(part.uvs[index].distance(part.uvs[twin]) < 1e-4);
+        }
+        assert!(part.uvs.iter().any(|uv| uv.x < 0.2) && part.uvs.iter().any(|uv| uv.x > 0.8));
+    }
+    // An image shows its part on the right side of the character, seen from the front:
+    // on that side (negative X) the image runs to its right edge toward the nose.
+    for part in [eyes, lashes, brows] {
+        let half = part.positions.len() / 2;
+        let by_x = |index: &usize| part.positions[*index].x;
+        let outer = (0..half)
+            .min_by(|a, b| by_x(a).total_cmp(&by_x(b)))
+            .unwrap();
+        let inner = (0..half)
+            .max_by(|a, b| by_x(a).total_cmp(&by_x(b)))
+            .unwrap();
+        assert!(
+            part.positions[inner].x < 0.0,
+            "the right side is at negative X"
+        );
+        assert!(part.uvs[inner].x > part.uvs[outer].x + 0.5);
+        // The left side is the mirror: there the image runs to its right edge toward
+        // the nose too, which is the direction of negative X.
+        let outer = (half..half * 2)
+            .max_by(|a, b| by_x(a).total_cmp(&by_x(b)))
+            .unwrap();
+        let inner = (half..half * 2)
+            .min_by(|a, b| by_x(a).total_cmp(&by_x(b)))
+            .unwrap();
+        assert!(part.positions[inner].x > 0.0);
+        assert!(part.uvs[inner].x > part.uvs[outer].x + 0.5);
+    }
+    // The upper lashes use the top half of the image, the lower lashes the bottom half.
+    assert!(
+        lashes.uvs[..60].iter().all(|uv| uv.y < 0.5)
+            || lashes.uvs[..65].iter().all(|uv| uv.y < 0.5)
+    );
+    // A part that the recipe disables is not built.
+    let mut plain = default.clone();
+    plain.face.eyes.enabled = false;
+    plain.face.eyebrows.enabled = false;
+    let plain = run(plain);
+    assert_eq!(plain.attachments.len(), 5);
+    assert_eq!(
+        plain.attachments[4].asset.as_str(),
+        "human.face/parts/lashes"
+    );
 
     let mut source_recipe = default.clone();
     source_recipe.geometry.origin = Origin::Source;
@@ -169,7 +250,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         .find(|p| p.asset == inner_id)
         .unwrap();
     let mut reversed = layers_recipe;
-    reversed.attachments.swap(1, 2);
+    reversed.attachments.swap(0, 1);
     let reverse = run(reversed);
     let reverse_inner = reverse
         .attachments
@@ -208,7 +289,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
     );
 
     let mut disabled = default.clone();
-    disabled.attachments[1].enabled = false;
+    disabled.attachments[0].enabled = false;
     let undressed = run(disabled);
     assert_eq!(undressed.attachments.len(), 6);
     assert!(undressed.body.indices.len() > dressed.body.indices.len());
@@ -217,7 +298,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         "source base mutated"
     );
     let mut missing = default;
-    missing.attachments[0].asset = "mh2.core/eyes/absent".parse().unwrap();
+    missing.attachments[0].asset = "human.wardrobe/clothes/absent".parse().unwrap();
     assert_eq!(
         missing
             .validate()

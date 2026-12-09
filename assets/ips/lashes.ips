@@ -1,0 +1,98 @@
+// lashes.ips: the eyelashes of one eye, 256x128, realistic style.
+//
+// Variety: medium
+//
+// The image shows the lashes of the right eye of the character, seen from the front:
+// the right edge is the inner corner of the eye (at the nose), the left edge is the
+// outer corner. The canvas has two bands. The upper lashes grow up from the row
+// y = 62; the lower lashes grow down from the row y = 66. The lash mesh of bevy-human
+// maps its root row to the middle of the canvas, so do not move the two root rows.
+// Features: upper lashes (long, curled, longest past the middle), lower lashes
+// (short, sparse), a dark lash line at each root row.
+// Inputs: `tint` forces the colour (transparent rolls one), `length` scales the
+// lashes (0 rolls a scale), `fullness` scales their number (0 rolls a scale).
+// Outputs: none. The left eye shows the mirror image; the mesh mirrors it.
+
+asset Lashes {
+  size 256x128
+  origin 0,64
+  input color tint = #00000000
+  input f32 length = 0.0
+  input f32 fullness = 0.0
+
+  const distribution typical = gaussian(mean=0.5, sigma=0.18)
+  palette hairs = [#0c0908 to #1c1411, #1a120d to #3a2618, #2a1c12 to #5a3c24]
+  const distribution shades = weighted {0: 60, 1: 30, 2: 10}
+
+  draw {
+    // `eyebrows.ips` rolls its colour from a stream with the same name. Thus one face
+    // seed gives lashes and brows of related tones: dark with dark, light with light.
+    stream.push(seed.initial().fork("hair"))
+    hair = hairs[0 to 2 with shades].pick()
+    stream.pop()
+    if (tint.a != 0) { hair = color.set_a(tint, 255) }
+
+    stream.push(seed.initial().fork("lashes"))
+    reach = length
+    if (length <= 0.0) { reach = lerp(0.8, 1.2, 0.0 to 1.0 with typical) }
+    crowd = fullness
+    if (fullness <= 0.0) { crowd = lerp(0.8, 1.25, 0.0 to 1.0 with typical) }
+    curl = lerp(0.25, 0.6, 0.0 to 1.0 with typical)
+    stream.pop()
+
+    layer strands(alpha=surface.source_over) {
+      // Lash lines.
+      line(6.0, 63.0, 250.0, 63.0, 2, color.set_a(hair, 190))
+      line(10.0, 66.0, 246.0, 66.0, 1, color.set_a(hair, 120))
+
+      // Upper lashes: six short segments each, leaning out and curling.
+      stream.push(seed.initial().fork("upper"))
+      count = int(78.0 * crowd)
+      for lash in 0..count {
+        // `u` runs from the inner corner (right edge) to the outer corner (left edge).
+        u = (float(lash) + (0.0 to 1.0)) / float(count)
+        // The last roots stay away from the left edge: the outer lashes lean out
+        // across that room, and the edge of the canvas would cut their tips.
+        x = 248.0 - u * 216.0
+        // Short at the inner corner, longest at two thirds, shorter at the end.
+        profile = 0.35 + 0.65 * sin(3.1416 * pow(u, 0.75)) + (-0.08 to 0.08)
+        long = 50.0 * reach * profile
+        lean = -0.25 + u * 0.95 + (-0.12 to 0.12)
+        y = 62.0
+        for part in 0..6 {
+          step = long * (0.24 - float(part) * 0.03)
+          nx = x - sin(lean) * step
+          ny = y - cos(lean) * step
+          line(x, y, nx, ny, 2 - (part + 2) / 3, color.set_a(hair, 255 - part * 28))
+          x = nx
+          y = ny
+          lean = lean + curl * 0.32
+        }
+      }
+      stream.pop()
+
+      // Lower lashes: two segments each, short and sparse.
+      stream.push(seed.initial().fork("lower"))
+      count = int(40.0 * crowd)
+      for lash in 0..count {
+        u = (float(lash) + (0.0 to 1.0)) / float(count)
+        x = 242.0 - u * 228.0
+        profile = 0.4 + 0.6 * sin(3.1416 * pow(u, 0.9)) + (-0.1 to 0.1)
+        long = 22.0 * reach * profile
+        lean = -0.15 + u * 0.8 + (-0.15 to 0.15)
+        y = 66.0
+        for part in 0..2 {
+          step = long * 0.5
+          nx = x - sin(lean) * step
+          ny = y + cos(lean) * step
+          line(x, y, nx, ny, 1, color.set_a(hair, 230 - part * 80))
+          x = nx
+          y = ny
+          lean = lean + curl * 0.6
+        }
+      }
+      stream.pop()
+    }
+    surface.paint(strands.blur(0.45), surface.source_over)
+  }
+}

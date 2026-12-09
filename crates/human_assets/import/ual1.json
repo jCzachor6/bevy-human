@@ -1,10 +1,10 @@
 {
   "package_id": "ual.core",
-  "package_revision": "desktop-ual1-v1",
+  "package_revision": "desktop-ual1-v2",
   "license": "CC0-1.0",
   "license_evidence": "License.txt",
   "dependencies": {
-    "mh2.core": "4f00e666-hm08-v1"
+    "mh2.core": "4f00e666-hm08-v2"
   },
   "compatible_models": {
     "mh2.core/models/hm08": [

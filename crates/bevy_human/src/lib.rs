@@ -15,6 +15,9 @@ pub use components::*;
 pub use human_assets::PackageManifest;
 pub use human_core;
 pub use human_core::{HumanError, HumanRecipe};
+/// The painter of the eyes, eyelashes and eyebrows. A game that does not use the
+/// `ips` feature gives its own painter with `human_face::set_painter`.
+pub use human_face;
 pub use lifecycle::HumanSet;
 pub use registry::HumanPackageRegistry;
 

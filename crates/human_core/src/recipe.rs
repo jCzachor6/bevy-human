@@ -64,6 +64,8 @@ pub struct HumanRecipe {
     #[schemars(length(max = 128))]
     pub attachments: Vec<Attachment>,
     #[serde(default)]
+    pub face: Face,
+    #[serde(default)]
     pub geometry: Geometry,
     #[serde(default)]
     pub rig: Option<Rig>,
@@ -171,9 +173,6 @@ impl Default for Surface {
 pub enum AttachmentSlot {
     Clothes,
     Hair,
-    Eyes,
-    Eyebrows,
-    Eyelashes,
     Teeth,
     Tongue,
 }
@@ -187,6 +186,47 @@ pub struct Attachment {
     pub material: Option<AssetId>,
     #[serde(default = "yes")]
     pub enabled: bool,
+}
+
+/// Eyes, eyelashes and eyebrows that this project builds and paints itself. Each part
+/// is drawn for the right side of the face and mirrored to the left side.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Face {
+    /// Seed of each part that has no seed of its own.
+    pub seed: u32,
+    pub eyes: FacePart,
+    pub lashes: FacePart,
+    pub eyebrows: FacePart,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct FacePart {
+    pub enabled: bool,
+    pub seed: Option<u32>,
+    /// Values for the inputs of the part. An absent input is rolled from the seed.
+    /// `human_core::face::FaceKind::inputs` gives the names and the ranges.
+    #[schemars(extend("maxProperties" = 8))]
+    pub inputs: BTreeMap<String, FaceInput>,
+}
+
+impl Default for FacePart {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            seed: None,
+            inputs: BTreeMap::new(),
+        }
+    }
+}
+
+/// A number, or a colour as `#rrggbb`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum FaceInput {
+    Number(f64),
+    Color(#[schemars(regex(pattern = "^#[0-9a-fA-F]{6}$"))] String),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -306,13 +346,22 @@ impl ValidatedRecipe {
         canonical(&self.0)
     }
 
-    /// Rest geometry inputs only. Display labels, metadata, surface and playback do not affect it.
+    /// Rest geometry inputs only. Display labels, metadata, surface, playback and the
+    /// painting of the face parts (seeds and inputs) do not affect it.
     /// Catalog defaults and package digests are added by the resolved build key.
     pub fn geometry_digest(&self) -> HumanResult<ContentDigest> {
         let mut value = serde_json::to_value(&self.0).map_err(serialization_error)?;
         let object = value.as_object_mut().expect("recipe object");
         for key in ["id", "metadata", "surface", "pose"] {
             object.remove(key);
+        }
+        // A face part changes the geometry only when it is switched on or off.
+        let face = object["face"].as_object_mut().expect("face object");
+        face.remove("seed");
+        for part in face.values_mut() {
+            let part = part.as_object_mut().expect("face part object");
+            part.remove("seed");
+            part.remove("inputs");
         }
         for attachment in object["attachments"]
             .as_array_mut()

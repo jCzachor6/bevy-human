@@ -1,5 +1,8 @@
 use crate::{
-    AssetId, ErrorCode as Code, HumanError, HumanResult, catalog::*, error::pointer_child,
+    AssetId, ErrorCode as Code, HumanError, HumanResult,
+    catalog::*,
+    error::pointer_child,
+    face::{FaceKind, InputKind, parse_color},
     recipe::*,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -60,6 +63,50 @@ fn control_map(map: &BTreeMap<String, f64>, path: &str) -> HumanResult<()> {
     Ok(())
 }
 
+/// Each input of a face part must be an input of that part, with a value of its kind.
+fn face_inputs(face: &Face) -> HumanResult<()> {
+    for kind in FaceKind::ALL {
+        let known = kind.inputs();
+        let parent = format!("/face/{}/inputs", kind.name());
+        for (name, value) in &kind.part(face).inputs {
+            let pointer = pointer_child(&parent, name);
+            let Some((_, expected)) = known.iter().find(|(known, _)| known == name) else {
+                let names: Vec<&str> = known.iter().map(|(name, _)| *name).collect();
+                return Err(error(
+                    Code::HumanUnknownControl,
+                    &pointer,
+                    format!(
+                        "the {} have no such input; the inputs are: {}",
+                        kind.name(),
+                        names.join(", ")
+                    ),
+                ));
+            };
+            match (expected, value) {
+                (InputKind::Color, FaceInput::Color(text)) if parse_color(text).is_some() => {}
+                (InputKind::Color, _) => {
+                    return Err(error(
+                        Code::HumanRange,
+                        &pointer,
+                        "expected a colour as #rrggbb",
+                    ));
+                }
+                (InputKind::Number { min, max }, FaceInput::Number(value)) => {
+                    range(&pointer, *value, *min, *max)?;
+                }
+                (InputKind::Number { min, max }, FaceInput::Color(_)) => {
+                    return Err(error(
+                        Code::HumanRange,
+                        &pointer,
+                        format!("expected a finite number from {min} to {max}"),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 impl HumanRecipe {
     pub fn validate_with_limits(mut self, limits: &RecipeLimits) -> HumanResult<ValidatedRecipe> {
         if self.id.chars().count() > 128 {
@@ -83,6 +130,14 @@ impl HumanRecipe {
                     Code::HumanStructure,
                     &format!("/packages/{index}/id"),
                     "duplicate package ID",
+                ));
+            }
+            // The identifiers of the built-in face parts use this name. No package has it.
+            if package.id.as_str() == crate::face::PACKAGE {
+                return Err(error(
+                    Code::HumanInvalidId,
+                    &format!("/packages/{index}/id"),
+                    "this package ID is reserved for the face parts that the recipe builds",
                 ));
             }
             if package.revision.is_empty()
@@ -143,6 +198,7 @@ impl HumanRecipe {
                 range(&format!("/surface/{name}"), value, 0.0, 1.0)?;
             }
         }
+        face_inputs(&self.face)?;
         if self.attachments.len() > 128 {
             return Err(error(
                 Code::HumanResourceLimit,

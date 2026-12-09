@@ -1,0 +1,6 @@
+# Seeds to compare across revisions of the three face programs.
+# Seed 0 is the seed of a recipe without a `face` section.
+0-15
+# pupil: green 22 and 25, light brown 41. eyebrows: grey 31, 35, 47; black 24, 45.
+# lashes: the lightest are 12 (above) and 35.
+22 24 25 31 35 41 45 47

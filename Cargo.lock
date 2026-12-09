@@ -943,6 +943,7 @@ dependencies = [
  "futures-lite",
  "human_assets",
  "human_core",
+ "human_face",
  "serde_json",
  "thiserror 2.0.21",
 ]
@@ -2978,6 +2979,7 @@ version = "0.1.1"
 dependencies = [
  "gltf",
  "human_core",
+ "human_face",
  "png",
  "serde",
  "serde_json",
@@ -2996,6 +2998,15 @@ dependencies = [
  "serde_path_to_error",
  "sha2",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "human_face"
+version = "0.1.1"
+dependencies = [
+ "human_core",
+ "infinite_props",
+ "png",
 ]
 
 [[package]]
@@ -3184,6 +3195,14 @@ dependencies = [
  "hashbrown 0.17.2",
  "serde",
  "serde_core",
+]
+
+[[package]]
+name = "infinite_props"
+version = "1.1.0"
+dependencies = [
+ "cc",
+ "libz-sys",
 ]
 
 [[package]]
@@ -3533,6 +3552,18 @@ dependencies = [
  "libc",
  "plain",
  "redox_syscall 0.9.5",
+]
+
+[[package]]
+name = "libz-sys"
+version = "1.1.33"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fee3f59f4321dab0c78d828942e7aa09d0bd8ad6e78a501977e6bf3d02938045"
+dependencies = [
+ "cc",
+ "libc",
+ "pkg-config",
+ "vcpkg",
 ]
 
 [[package]]
@@ -5485,6 +5516,12 @@ dependencies = [
  "quote",
  "unsynn",
 ]
+
+[[package]]
+name = "vcpkg"
+version = "0.2.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "version_check"

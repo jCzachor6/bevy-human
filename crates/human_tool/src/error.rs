@@ -56,7 +56,7 @@ pub enum ToolError {
     #[error("{0} is not a release version; expected MAJOR.MINOR.PATCH")]
     InvalidRelease(String),
     #[error(
-        "no released schema baseline exists, so no recipe of release {0} can exist. The first baseline is the planned release 0.1.0"
+        "no recipe conversion exists from release {0}. A conversion exists from release major 0 (releases 0.1.x)"
     )]
     NoSchemaBaseline(String),
     #[error("output already exists: {0}")]

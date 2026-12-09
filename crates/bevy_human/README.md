@@ -3,6 +3,7 @@
 A Bevy plugin that generates humans at run time from a JSON recipe: body shape, clothes, hair,
 materials, a fitted 65-joint rig, and animation clips of the Universal Animation Library.
 The generator is original Rust code. It uses MakeHuman II `hm08` asset data, which you import offline.
+The plugin builds the eyes, the eyelashes, and the eyebrows itself and paints them from a seed.
 
 | `bevy_human` | Bevy |
 | --- | --- |
@@ -13,7 +14,7 @@ The generator is original Rust code. It uses MakeHuman II `hm08` asset data, whi
 ### 1. Make the asset packages
 
 The crates contain no asset data. You make three native packages one time from their public sources.
-You need `git`, `curl`, and `unzip`.
+You need `git`, `curl`, and `unzip`. The build also needs a C++ compiler for the default feature `ips`.
 
 ```sh
 git clone https://github.com/jCzachor6/bevy-human
@@ -74,12 +75,14 @@ See [integration](https://github.com/jCzachor6/bevy-human/blob/main/docs/integra
 | Feature | Default | Function |
 | --- | --- | --- |
 | `render` | yes | Meshes, materials, textures, and skins. Without it the plugin makes only the data and the joints. |
+| `ips` | yes | Paints the eyes, the eyelashes, and the eyebrows with the Infinite Props runtime (C++, MPL-2.0; Cargo compiles it with the C++ compiler of your system). Without it, give a painter to `bevy_human::human_face::set_painter`. |
 | `animation` | no | Enables `bevy/bevy_animation` for hosts that need it. Clip playback of the plugin does not need it. |
 | `debug` | no | Enables `bevy/bevy_gizmos`. |
 
 ## More
 
 - [Repository and full documentation](https://github.com/jCzachor6/bevy-human)
+- [Face parts](https://github.com/jCzachor6/bevy-human/blob/main/docs/face.md): the `face` section of a recipe, its seeds and inputs
 - [Recipe schema](https://github.com/jCzachor6/bevy-human/blob/main/schemas/human.schema.json) and
   [semantic contract](https://github.com/jCzachor6/bevy-human/blob/main/schemas/human.contract.md)
 - [Example recipes](https://github.com/jCzachor6/bevy-human/tree/main/assets/humans)
@@ -89,4 +92,5 @@ See [integration](https://github.com/jCzachor6/bevy-human/blob/main/docs/integra
 ## License
 
 The code has the MIT license. The license of the code does not apply to asset data.
+The default feature `ips` links the Infinite Props runtime, which has the MPL-2.0 license.
 The three packages of the quick start declare CC0 1.0 for their data.

@@ -13,7 +13,7 @@ use std::{
 };
 
 const PACKAGE: &str = "mh2.core";
-const REVISION: &str = "4f00e666-hm08-v1";
+const REVISION: &str = "4f00e666-hm08-v2";
 
 fn model_id() -> AssetId {
     AssetId::new(format!("{PACKAGE}/models/hm08")).unwrap()
@@ -784,7 +784,7 @@ fn body_and_details_generate_while_later_stages_stay_unsupported() {
     for (extra, pointer) in [
         (r#","surface":{"roughness":0.2}"#, "/surface"),
         (
-            r#","attachments":[{"slot":"eyes","asset":"mh2.core/eyes/example"}]"#,
+            r#","attachments":[{"slot":"hair","asset":"mh2.core/hair/example"}]"#,
             "/attachments",
         ),
         (

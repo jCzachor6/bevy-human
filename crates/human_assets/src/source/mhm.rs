@@ -448,11 +448,21 @@ pub fn convert_mhm(
     let mut attachments: Vec<Value> = Vec::new();
     let mut attached: BTreeMap<String, usize> = BTreeMap::new();
     let mut proxy = None;
+    // Parts that the recipe builds itself, by UUID.
+    let mut built_in = std::collections::BTreeSet::new();
     for item in &file.equipment {
         let label = format!(
             "line {}: {} {} {}",
             item.line, item.kind, item.name, item.uuid
         );
+        // The recipe builds these parts itself (`face`). A source mesh is not used.
+        if ["eyes", "eyebrows", "eyelashes"].contains(&item.kind.as_str()) {
+            built_in.insert(item.uuid.to_lowercase());
+            report.unsupported.push(format!(
+                "{label}: the recipe builds this part itself (the `face` section); the source mesh is not used"
+            ));
+            continue;
+        }
         if ambiguous.contains(&item.uuid.to_lowercase()) {
             report
                 .unresolved
@@ -516,6 +526,12 @@ pub fn convert_mhm(
     }
     for item in &file.materials {
         let label = format!("line {}: material {} {}", item.line, item.name, item.path);
+        if built_in.contains(&item.uuid.to_lowercase()) {
+            report.unsupported.push(format!(
+                "{label}: the recipe paints this part itself (the `face` section); the source material is not used"
+            ));
+            continue;
+        }
         match (attached.get(&item.uuid.to_lowercase()), sources.materials.get(&item.path)) {
             (Some(index), Some(id)) => {
                 attachments[*index]["material"] = json!(id.as_str());

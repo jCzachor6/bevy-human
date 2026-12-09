@@ -80,7 +80,7 @@ fn tailored(base: &str, variant: &str, pose: Option<Value>) -> String {
         value["packages"]
             .as_array_mut()
             .unwrap()
-            .push(json!({"id": "ual.core", "revision": "desktop-ual1-v1"}));
+            .push(json!({"id": "ual.core", "revision": "desktop-ual1-v2"}));
     }
     value["rig"] = json!({"asset": "ual.core/rigs/ual1", "skinning": "cpu_full"});
     if let Some(pose) = pose {
@@ -450,7 +450,7 @@ fn focused_clips_play_on_all_supported_proportions_with_attachments() {
         "Turn90_L",
     ];
     let ual = ValidatedPackage::open(
-        &package_root().join("ual.core/desktop-ual1-v1/manifest.human.pack.json"),
+        &package_root().join("ual.core/desktop-ual1-v2/manifest.human.pack.json"),
         &PackageLimits::default(),
     )
     .unwrap();

@@ -10,7 +10,7 @@ use human_core::{
     AssetId, ErrorCode, HumanError, HumanResult,
     build::GeneratedHuman,
     geometry::RenderGeometry,
-    recipe::{Skinning, Surface, ValidatedRecipe},
+    recipe::{Face, Skinning, Surface, ValidatedRecipe},
     rig::{Influence, gpu4_weights},
 };
 
@@ -45,6 +45,7 @@ pub(crate) fn prepare(
         packages,
         body_material,
         Some(&recipe.recipe().surface),
+        &recipe.recipe().face,
         &generated.body,
         body_weights,
         &mut budget,
@@ -55,6 +56,7 @@ pub(crate) fn prepare(
             packages,
             &part.material,
             None,
+            &recipe.recipe().face,
             &part.geometry,
             weights,
             &mut budget,
@@ -67,11 +69,12 @@ fn surface(
     packages: &[ValidatedPackage],
     id: &AssetId,
     overrides: Option<&Surface>,
+    face: &Face,
     geometry: &RenderGeometry,
     skin_weights: Option<&[Vec<Influence>]>,
     budget: &mut usize,
 ) -> HumanResult<PreparedSurface> {
-    let resolved = human_assets::export::resolve_material(packages, id, overrides)
+    let resolved = human_assets::export::resolve_material(packages, id, overrides, face)
         .map_err(|e| error(e.to_string()).with_asset(id))?;
     let material = resolved.material;
     let mut images = [None, None, None];
