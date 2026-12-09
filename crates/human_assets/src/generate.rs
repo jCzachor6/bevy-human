@@ -382,6 +382,14 @@ pub fn pose_data(
     ))
 }
 
+/// Source rest profile of the UAL rig in `package`. Clip adaptation needs it.
+pub fn rig_profile(package: &crate::ValidatedPackage) -> AssetResult<Ual1Profile> {
+    ual_profile(
+        &package.load_ual_rig("in_place")?,
+        &package.load_ual_rig("root_motion")?,
+    )
+}
+
 fn ual_profile(in_place: &UalRig, root_motion: &UalRig) -> AssetResult<Ual1Profile> {
     if in_place.joint_nodes.len() != UAL1_JOINT_COUNT
         || root_motion.joint_nodes.len() != UAL1_JOINT_COUNT

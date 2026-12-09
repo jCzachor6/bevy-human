@@ -285,13 +285,13 @@ fn mhm(text: &str, wardrobe: bool, normalize: bool) -> human_assets::source::mhm
     std::fs::write(&input, text).unwrap();
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut packages = vec![("mh2.core".parse().unwrap(), "4f00e666-hm08-v1".to_owned())];
-    let mut manifests = vec![repository.join("import/makehuman-hm08.json")];
+    let mut manifests = vec![repository.join("crates/human_assets/import/makehuman-hm08.json")];
     if wardrobe {
         packages.push((
             "human.wardrobe".parse().unwrap(),
             "system-20240414-hm08-v1".to_owned(),
         ));
-        manifests.push(repository.join("import/wardrobe-hm08.json"));
+        manifests.push(repository.join("crates/human_assets/import/wardrobe-hm08.json"));
     }
     let result = LocalPackages::default().convert(&MhmRequest {
         input,

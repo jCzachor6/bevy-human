@@ -131,6 +131,29 @@ impl HumanAnimation {
             base_local,
         }
     }
+    /// Looping playback of `clip` from its start for a ready human that has a rig.
+    /// Insert the result on the human root together with [`HumanRootMotion`].
+    /// Use this when the recipe selects no animation. A human whose recipe selects
+    /// an animation already has this component; change its clip with [`Self::set_clip`].
+    pub fn for_human(
+        skeleton: &HumanSkeleton,
+        human: &HumanInspection,
+        clip: Arc<AdaptedClip>,
+    ) -> Option<Self> {
+        let generated = &human.generated;
+        let rig = generated.rig.as_ref()?;
+        let base_local = match generated.pose.as_ref() {
+            Some(pose) => pose.base_local.clone(),
+            None => rig.bones.iter().map(|bone| bone.rest_local).collect(),
+        };
+        Some(Self::new(
+            skeleton.root,
+            skeleton.joints.clone(),
+            clip,
+            ClipPlayback::default(),
+            base_local,
+        ))
+    }
     /// Seek inside the clip and reset the motion baseline. No root motion is emitted.
     pub fn seek(&mut self, seconds: f32) {
         self.playback.seek_in(&self.clip, seconds);

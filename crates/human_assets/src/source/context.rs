@@ -75,10 +75,10 @@ pub struct ImportManifest {
     pub expected_hashes: BTreeMap<String, String>,
 }
 impl ImportManifest {
+    /// Text of the hm08 selection that this crate contains.
+    pub const HM08_JSON: &str = include_str!("../../import/makehuman-hm08.json");
     pub fn hm08() -> AssetResult<Self> {
-        Ok(serde_json::from_str(include_str!(
-            "../../../../import/makehuman-hm08.json"
-        ))?)
+        Ok(serde_json::from_str(Self::HM08_JSON)?)
     }
 }
 

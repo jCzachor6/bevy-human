@@ -3,7 +3,11 @@ name = "human_preview"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-publish.workspace = true
+description = "Preview window for bevy_human recipes: reload, animation controls, and screenshots."
+readme = "README.md"
+keywords.workspace = true
+categories = ["game-development", "visualization"]
+include = ["src/**", "README.md", "LICENSE-MIT"]
 repository.workspace = true
 license.workspace = true
 

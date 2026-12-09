@@ -33,6 +33,14 @@ pub struct ExtensionManifest {
     pub materials: Vec<MaterialSelection>,
 }
 
+impl ExtensionManifest {
+    /// Text of the system wardrobe selection for hm08 that this crate contains.
+    pub const SYSTEM_WARDROBE_JSON: &str = include_str!("../../import/wardrobe-hm08.json");
+    pub fn system_wardrobe() -> crate::AssetResult<Self> {
+        Ok(serde_json::from_str(Self::SYSTEM_WARDROBE_JSON)?)
+    }
+}
+
 pub fn import_extension(
     source: &Path,
     output: &Path,

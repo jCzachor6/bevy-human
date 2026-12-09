@@ -4,26 +4,26 @@ default-members = ["crates/human_core", "crates/human_assets", "crates/human_too
 resolver = "3"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.97.1"
-publish = false
 repository = "https://github.com/jCzachor6/bevy-human"
 license = "MIT"
+keywords = ["bevy", "gamedev", "character", "human", "makehuman"]
 
 [workspace.dependencies]
-human_core = { path = "crates/human_core" }
-human_assets = { path = "crates/human_assets", default-features = false }
-bevy_human = { path = "crates/bevy_human", default-features = false }
-bevy = { version = "=0.20.1", default-features = false, features = ["std", "async_executor", "multi_threaded", "bevy_asset"] }
-glam = { version = "=0.33.2", features = ["serde"] }
+human_core = { version = "0.1.1", path = "crates/human_core" }
+human_assets = { version = "0.1.1", path = "crates/human_assets", default-features = false }
+bevy_human = { version = "0.1.1", path = "crates/bevy_human", default-features = false }
+bevy = { version = "0.20.1", default-features = false, features = ["std", "async_executor", "multi_threaded", "bevy_asset"] }
+glam = { version = "0.33.2", features = ["serde"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
-serde_path_to_error = "=0.1.20"
-schemars = "=1.2.3"
-sha2 = "=0.11.3"
+serde_path_to_error = "0.1.20"
+schemars = "1.2.3"
+sha2 = "0.11.3"
 thiserror = "2.0"
-clap = { version = "=4.6.10", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive"] }
 futures-lite = "2.6"
 
 [workspace.lints.rust]

@@ -52,7 +52,8 @@ pub enum ImportRequest {
     Attachments {
         source: PathBuf,
         output: PathBuf,
-        manifest: PathBuf,
+        /// Selection file. `None` selects the system wardrobe selection of `human_assets`.
+        manifest: Option<PathBuf>,
         base_package: PathBuf,
     },
 }

@@ -153,7 +153,6 @@ If the GLB was written with `--root-motion`, give the same argument to `load_exp
 ```sh
 cargo run --locked -p human_tool -- import-mhm model.mhm --package-root assets/packs \
   --package mh2.core@4f00e666-hm08-v1 --package human.wardrobe@system-20240414-hm08-v1 \
-  --import-manifest import/makehuman-hm08.json --import-manifest import/wardrobe-hm08.json \
   --output model.human.json
 ```
 
@@ -184,7 +183,9 @@ The conversion uses exact identities only. It does not match by display name.
 | `skeleton` | none | Reported as unsupported. Add `ual.core/rigs/ual1` to the recipe. |
 
 An import manifest is the file that made a package. It is the only record of the source path of a material.
-Without the manifest, a material line stays unresolved and the default material is used.
+Without `--import-manifest`, the command uses the hm08 selection and the system wardrobe selection that the tool contains.
+Give `--import-manifest <file>` for each package that a different selection made.
+For a material that no manifest names, the line stays unresolved and the default material is used.
 The manifests record a source path only for materials that are separate import entries.
 The material that an attachment brings with it has no recorded source path. Its `material` line
 stays unresolved, the attachment keeps its default material, and the result is not complete.

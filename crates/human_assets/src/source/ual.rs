@@ -39,7 +39,7 @@ pub struct UalImportManifest {
 impl UalImportManifest {
     pub fn supplied() -> AssetResult<Self> {
         Ok(serde_json::from_str(include_str!(
-            "../../../../import/ual1.json"
+            "../../import/ual1.json"
         ))?)
     }
 }

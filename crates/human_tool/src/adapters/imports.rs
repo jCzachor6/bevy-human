@@ -9,7 +9,10 @@ use human_assets::{
     ValidatedPackage,
     package::merge_catalogs,
     source::mhm::{MHM_BYTE_LIMIT, MhmConversion, SourceIndex, convert_mhm, parse_mhm},
-    source::{ImportManifest, import_makehuman, import_ual, ual::UalImportManifest},
+    source::{
+        ImportManifest, extension::ExtensionManifest, import_makehuman, import_ual,
+        ual::UalImportManifest,
+    },
 };
 
 impl PackageImporter for LocalPackages {
@@ -45,7 +48,10 @@ impl PackageImporter for LocalPackages {
                 manifest,
                 base_package,
             } => {
-                let manifest = human_assets::path::read_json(manifest, limits.json_bytes)?;
+                let manifest = match manifest {
+                    Some(path) => human_assets::path::read_json(path, limits.json_bytes)?,
+                    None => ExtensionManifest::system_wardrobe()?,
+                };
                 let base = ValidatedPackage::open(base_package, limits)?;
                 human_assets::source::extension::import_extension(
                     source, output, &manifest, &base, limits,
@@ -85,6 +91,15 @@ impl ModelFileConverter for LocalPackages {
             let manifest: serde_json::Value =
                 human_assets::path::read_json(path, limits.json_bytes)?;
             sources.add_manifest(&manifest, &catalog)?;
+        }
+        if request.import_manifests.is_empty() {
+            // Only the materials of the selected packages are kept.
+            for text in [
+                ImportManifest::HM08_JSON,
+                ExtensionManifest::SYSTEM_WARDROBE_JSON,
+            ] {
+                sources.add_manifest(&serde_json::from_str(text)?, &catalog)?;
+            }
         }
         let text = String::from_utf8(human_assets::path::read_bounded(
             &request.input,

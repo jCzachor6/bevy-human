@@ -84,6 +84,36 @@ impl HumanPackageRegistry {
     pub fn manifests(&self) -> impl Iterator<Item = &human_assets::PackageManifest> {
         self.inner.packages.iter().map(|package| &package.manifest)
     }
+    /// Open every package revision in a package folder with the layout
+    /// `<root>/<package id>/<revision>/manifest.human.pack.json`. This is the layout
+    /// that the `human_tool` import commands write. The folder is read once.
+    pub fn from_package_root(root: impl AsRef<Path>) -> HumanResult<Self> {
+        let root = root.as_ref();
+        let failure = |message: String| HumanError::new(ErrorCode::HumanMissingAsset, "", message);
+        let mut found = Vec::new();
+        let packages = std::fs::read_dir(root)
+            .map_err(|error| failure(format!("package folder {}: {error}", root.display())))?;
+        for package in packages.flatten() {
+            let Ok(revisions) = std::fs::read_dir(package.path()) else {
+                continue;
+            };
+            for revision in revisions.flatten() {
+                let manifest = revision.path().join("manifest.human.pack.json");
+                if manifest.is_file() {
+                    found.push(manifest);
+                }
+            }
+        }
+        found.sort();
+        if found.is_empty() {
+            return Err(failure(format!(
+                "no package manifests under {}",
+                root.display()
+            )));
+        }
+        Self::from_manifests(found)
+    }
+
     pub fn from_manifests<P: AsRef<Path>>(paths: impl IntoIterator<Item = P>) -> HumanResult<Self> {
         let mut packages = Vec::new();
         for path in paths {
@@ -112,6 +142,65 @@ impl HumanPackageRegistry {
                 clips: Arc::new(Mutex::new(ClipCache::new(32))),
             },
         })
+    }
+
+    /// Adapt one clip of the selected packages to the fitted rig of a ready human.
+    /// Give the result to [`crate::HumanAnimation::set_clip`] or
+    /// [`crate::HumanAnimation::for_human`].
+    ///
+    /// The first call for a clip and a body shape reads the clip from the package and adapts it.
+    /// Later calls use a cache of the most recent clips. Do not call this for each frame.
+    pub fn adapted_clip(
+        &self,
+        human: &crate::HumanInspection,
+        clip: &AssetId,
+    ) -> HumanResult<Arc<AdaptedClip>> {
+        let rig =
+            human.generated.rig.as_ref().ok_or_else(|| {
+                HumanError::new(ErrorCode::HumanRig, "/rig", "the human has no rig")
+            })?;
+        {
+            let mut cache = self
+                .inner
+                .clips
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            let hit = cache
+                .entries
+                .keys()
+                .find(|key| {
+                    key.id == *clip
+                        && key.rig == rig.signature
+                        && key.adapter == ANIMATION_ADAPTER_VERSION
+                })
+                .cloned();
+            if let Some(hit) = hit.and_then(|key| cache.get(&key)) {
+                return Ok(hit);
+            }
+        }
+        let package = self
+            .inner
+            .packages
+            .iter()
+            .find(|package| package.catalog.animations.contains_key(clip))
+            .ok_or_else(|| {
+                HumanError::new(
+                    ErrorCode::HumanMissingAsset,
+                    "/pose/animation/asset",
+                    "no selected package has this animation",
+                )
+                .with_asset(clip)
+            })?;
+        let source = (|| {
+            let variant = package.load_ual_rig(package.clip_variant(clip)?)?;
+            let imported = package.load_clip_with_rig(clip, &variant)?;
+            Ok((
+                human_assets::generate::rig_profile(package)?,
+                human_assets::generate::source_clip(&variant, imported)?,
+            ))
+        })()
+        .map_err(human_error)?;
+        self.adapted(&source.0, rig, &source.1)
     }
 
     pub(crate) fn build(&self, recipe: ValidatedRecipe) -> HumanResult<BuiltBody> {

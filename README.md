@@ -14,6 +14,67 @@ and provides play/pause, seek, speed, and root-motion controls.
 Offline import supports the selected MakeHuman II hm08 data and both supplied UAL1 GLBs.
 The tool also writes a native baked file and GLB, and converts MakeHuman II model files to recipes.
 
+## Quick start
+
+### 1. Make the asset packages
+
+The crates contain no asset data. You make three native packages one time from their public sources.
+You need `git`, `curl`, and `unzip`.
+
+```sh
+git clone https://github.com/jCzachor6/bevy-human
+cd bevy-human
+scripts/setup-packs.sh --ual 'path/to/Universal Animation Library[Pro]'
+```
+
+The script downloads the MakeHuman II `hm08` data and the MakeHuman CC0 system assets (268 MB),
+and writes the packages into `assets/packs`. Use `--packs <folder>` for a different folder.
+The Universal Animation Library is from [Quaternius](https://quaternius.com). The script does not download it.
+The import accepts the files `Unreal-Godot/UAL1.glb` and `Unreal-Godot/UAL1_RM.glb` of the Pro edition.
+Without `--ual`, you get the body and the wardrobe only. Recipes with a rig or an animation then fail.
+
+### 2. See a human
+
+```sh
+cargo run --release -p bevy_human --example view_human -- assets/humans/dressed-walk.human.json assets/packs
+```
+
+### 3. Use the plugin in your game
+
+```toml
+[dependencies]
+bevy = "0.20.1"
+bevy_human = "0.1.1"
+```
+
+```rust,no_run
+use bevy::prelude::*;
+use bevy_human::prelude::*;
+
+fn main() {
+    App::new()
+        .add_plugins((DefaultPlugins, HumanPlugin))
+        // Read the package folder one time. The path is relative to the working directory.
+        .insert_resource(HumanPackageRegistry::from_package_root("assets/packs").unwrap())
+        .add_systems(Startup, setup)
+        .run();
+}
+
+fn setup(mut commands: Commands, assets: Res<AssetServer>) {
+    // `assets/humans/dressed-walk.human.json` in the Bevy asset folder.
+    commands.spawn((
+        HumanRequest::from_asset(assets.load("humans/dressed-walk.human.json")),
+        Transform::from_xyz(0.0, 0.0, 0.0),
+    ));
+}
+```
+
+The human is a child hierarchy of the entity with `HumanRequest`. It stands on the origin of that entity,
+uses meters, has `+Y` up, and faces `+Z`. Move the entity to move the human.
+`HumanReady` and `HumanFailed` messages report the result. Replace the `HumanRequest` to rebuild the human;
+the previous human stays until the new one is ready.
+See [integration](docs/integration.md) for animation control, root motion, and feature flags.
+
 ## Workspace
 
 | Crate | Current function |
@@ -27,10 +88,10 @@ The tool also writes a native baked file and GLB, and converts MakeHuman II mode
 `human_tool` separates CLI parsing, application services, data interfaces, and local
 adapters. See [tool architecture](docs/tool-architecture.md) for reuse and extension.
 
-The workspace requires Rust 1.97.1 or later and pins Bevy 0.20.1.
-The core uses glam 0.33.2, which is also used by the Bevy adapter.
+The workspace requires Rust 1.97.1 or later and Bevy 0.20 (0.20.1 or later).
+The core uses glam 0.33, which is also the glam of Bevy 0.20.
 `Cargo.lock` records the dependency set. Validation was run with Rust 1.100.1 on macOS.
-The first planned release is `0.1.0`. It is not published yet.
+Release `0.1.1` is the first release on crates.io. Release `0.1.0` is the schema baseline.
 
 ## Run
 
@@ -136,7 +197,7 @@ Import native packages:
 
 ```sh
 cargo run --locked -p human_tool -- import --source ../makehuman2 --base hm08 --output assets/packs/mh2.core/4f00e666-hm08-v1
-cargo run --locked -p human_tool -- import-ual --source '/Users/jakubczachor/Desktop/Universal Animation Library[Pro]' --output assets/packs/ual.core/desktop-ual1-v1
+cargo run --locked -p human_tool -- import-ual --source 'path/to/Universal Animation Library[Pro]' --output assets/packs/ual.core/desktop-ual1-v1
 ```
 
 See [asset package instructions](docs/asset-packages.md) for selections, validation, screenshots, and limits.
@@ -145,7 +206,7 @@ The [binary format](docs/package-format.md) specifies all native section layouts
 Import the selected CC0 wardrobe and preview a dressed human:
 
 ```sh
-cargo run --locked -p human_tool -- import-attachments --source assets/sources/system-cc0 --manifest import/wardrobe-hm08.json --base-package assets/packs/mh2.core/4f00e666-hm08-v1/manifest.human.pack.json --output assets/packs/human.wardrobe/system-20240414-hm08-v1
+cargo run --locked -p human_tool -- import-attachments --source assets/sources/system-cc0 --base-package assets/packs/mh2.core/4f00e666-hm08-v1/manifest.human.pack.json --output assets/packs/human.wardrobe/system-20240414-hm08-v1
 cargo run --locked -p human_preview -- --human assets/humans/dressed.human.json --package-root assets/packs
 ```
 
@@ -158,7 +219,7 @@ Write build outputs and convert a MakeHuman II model file:
 cargo run --locked -p human_tool -- bake assets/humans/dressed-walk.human.json --package-root assets/packs --output dressed-walk.human.baked
 cargo run --locked -p human_tool -- export-glb assets/humans/dressed-walk.human.json --package-root assets/packs --output dressed-walk.glb
 cargo run --locked -p bevy_human --example load_export -- dressed-walk.glb assets/humans/dressed-walk.human.json assets/packs --baked dressed-walk.human.baked
-cargo run --locked -p human_tool -- import-mhm ../makehuman2/data/base/hm08/base.mhm --package-root assets/packs --package mh2.core@4f00e666-hm08-v1 --import-manifest import/makehuman-hm08.json --output base.human.json
+cargo run --locked -p human_tool -- import-mhm ../makehuman2/data/base/hm08/base.mhm --package-root assets/packs --package mh2.core@4f00e666-hm08-v1 --output base.human.json
 ```
 
 The baked file keeps the complete weights and the fitted rig. The GLB uses four weights for each vertex.

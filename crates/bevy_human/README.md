@@ -1,0 +1,92 @@
+# bevy_human
+
+A Bevy plugin that generates humans at run time from a JSON recipe: body shape, clothes, hair,
+materials, a fitted 65-joint rig, and animation clips of the Universal Animation Library.
+The generator is original Rust code. It uses MakeHuman II `hm08` asset data, which you import offline.
+
+| `bevy_human` | Bevy |
+| --- | --- |
+| 0.1 | 0.20 |
+
+## Quick start
+
+### 1. Make the asset packages
+
+The crates contain no asset data. You make three native packages one time from their public sources.
+You need `git`, `curl`, and `unzip`.
+
+```sh
+git clone https://github.com/jCzachor6/bevy-human
+cd bevy-human
+scripts/setup-packs.sh --ual 'path/to/Universal Animation Library[Pro]'
+```
+
+The script downloads the MakeHuman II `hm08` data and the MakeHuman CC0 system assets (268 MB),
+and writes the packages into `assets/packs`. Use `--packs <folder>` for a different folder.
+The Universal Animation Library is from [Quaternius](https://quaternius.com). The script does not download it.
+The import accepts the files `Unreal-Godot/UAL1.glb` and `Unreal-Godot/UAL1_RM.glb` of the Pro edition.
+Without `--ual`, you get the body and the wardrobe only. Recipes with a rig or an animation then fail.
+
+### 2. See a human
+
+```sh
+cargo run --release -p bevy_human --example view_human -- assets/humans/dressed-walk.human.json assets/packs
+```
+
+### 3. Use the plugin in your game
+
+```toml
+[dependencies]
+bevy = "0.20.1"
+bevy_human = "0.1.1"
+```
+
+```rust,no_run
+use bevy::prelude::*;
+use bevy_human::prelude::*;
+
+fn main() {
+    App::new()
+        .add_plugins((DefaultPlugins, HumanPlugin))
+        // Read the package folder one time. The path is relative to the working directory.
+        .insert_resource(HumanPackageRegistry::from_package_root("assets/packs").unwrap())
+        .add_systems(Startup, setup)
+        .run();
+}
+
+fn setup(mut commands: Commands, assets: Res<AssetServer>) {
+    // `assets/humans/dressed-walk.human.json` in the Bevy asset folder.
+    commands.spawn((
+        HumanRequest::from_asset(assets.load("humans/dressed-walk.human.json")),
+        Transform::from_xyz(0.0, 0.0, 0.0),
+    ));
+}
+```
+
+The human is a child hierarchy of the entity with `HumanRequest`. It stands on the origin of that entity,
+uses meters, has `+Y` up, and faces `+Z`. Move the entity to move the human.
+`HumanReady` and `HumanFailed` messages report the result. Replace the `HumanRequest` to rebuild the human;
+the previous human stays until the new one is ready.
+See [integration](https://github.com/jCzachor6/bevy-human/blob/main/docs/integration.md) for animation control, root motion, and feature flags.
+
+## Features
+
+| Feature | Default | Function |
+| --- | --- | --- |
+| `render` | yes | Meshes, materials, textures, and skins. Without it the plugin makes only the data and the joints. |
+| `animation` | no | Enables `bevy/bevy_animation` for hosts that need it. Clip playback of the plugin does not need it. |
+| `debug` | no | Enables `bevy/bevy_gizmos`. |
+
+## More
+
+- [Repository and full documentation](https://github.com/jCzachor6/bevy-human)
+- [Recipe schema](https://github.com/jCzachor6/bevy-human/blob/main/schemas/human.schema.json) and
+  [semantic contract](https://github.com/jCzachor6/bevy-human/blob/main/schemas/human.contract.md)
+- [Example recipes](https://github.com/jCzachor6/bevy-human/tree/main/assets/humans)
+- `human_tool`: the command line tool that imports packages, validates recipes, and writes GLB files.
+- `human_preview`: a preview window with reload and animation controls.
+
+## License
+
+The code has the MIT license. The license of the code does not apply to asset data.
+The three packages of the quick start declare CC0 1.0 for their data.

@@ -39,8 +39,9 @@ pub(super) enum Command {
         source: PathBuf,
         #[arg(long)]
         output: PathBuf,
+        /// Selection file. Default: the system wardrobe selection for hm08.
         #[arg(long)]
-        manifest: PathBuf,
+        manifest: Option<PathBuf>,
         #[arg(long)]
         base_package: PathBuf,
     },
@@ -158,6 +159,7 @@ pub(super) enum Command {
         #[arg(long)]
         model: Option<String>,
         /// Import manifest of a selected package. It identifies materials by source path.
+        /// Default: the hm08 and system wardrobe selections that the tool contains.
         #[arg(long)]
         import_manifest: Vec<PathBuf>,
         /// Limit out-of-range values to their range and report each change.

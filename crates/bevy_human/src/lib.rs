@@ -1,4 +1,4 @@
-//! Bevy integration: typed recipe loading and generated human instances.
+#![doc = include_str!("../README.md")]
 pub mod assets;
 pub mod components;
 mod lifecycle;

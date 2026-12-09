@@ -3,7 +3,11 @@ name = "bevy_human"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-publish.workspace = true
+description = "Bevy plugin that generates rigged, dressed, animated humans at run time from a JSON recipe."
+readme = "README.md"
+keywords.workspace = true
+categories = ["game-development", "game-engines", "graphics"]
+include = ["src/**", "examples/**", "README.md", "LICENSE-MIT"]
 repository.workspace = true
 license.workspace = true
 
@@ -17,6 +21,10 @@ required-features = ["render"]
 
 [[example]]
 name = "load_export"
+required-features = ["render"]
+
+[[example]]
+name = "view_human"
 required-features = ["render"]
 
 [[example]]
@@ -53,8 +61,15 @@ bevy = { workspace = true, features = [
     # The scene spawner of the glTF loader exists only with this feature.
     "serialize",
     "reflect_auto_register",
+    # The window of the `view_human` example.
+    "bevy_log",
+    "bevy_winit",
+    "x11",
 ] }
 serde_json.workspace = true
 
 [lints]
 workspace = true
+
+[package.metadata.docs.rs]
+features = ["render", "animation"]

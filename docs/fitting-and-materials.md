@@ -11,7 +11,7 @@ See [rig and skinning](rig-and-skinning.md) and [native poses and UAL playback](
 
 The complete logical base remains MakeHuman II `hm08`, from the pinned `mh2.core` package.
 The extension uses selected external CC0 fitting assets. It does not replace that base with MakeHuman 1 data.
-The [selection manifest](../import/wardrobe-hm08.json) pins the base digest, source file hashes,
+The [selection manifest](../crates/human_assets/import/wardrobe-hm08.json) pins the base digest, source file hashes,
 license evidence, public IDs, and the explicit compatibility decision.
 
 The [MakeHuman system assets page](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html)
@@ -51,7 +51,7 @@ curl -fL --output assets/sources/makehuman_system_assets_cc0.zip https://files.m
 shasum -a 256 assets/sources/makehuman_system_assets_cc0.zip
 unzip -q assets/sources/makehuman_system_assets_cc0.zip 'clothes/male_casualsuit04/*' 'clothes/male_casualsuit05/*' 'hair/short01/*' 'hair/afro01/*' 'eyebrows/eyebrow001/*' 'eyelashes/eyelashes01/*' 'teeth/teeth_base/*' 'tongue/tongue01/*' 'proxymeshes/male_generic/*' 'skins/young_caucasian_male/*' 'eyes/materials/brown.mhmat' 'eyes/materials/brown_eye.png' -d assets/sources/system-cc0
 curl -fL --output assets/sources/system-cc0/LICENSE.ASSETS.md https://raw.githubusercontent.com/makehumancommunity/makehuman/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/LICENSE.ASSETS.md
-cargo run --locked -p human_tool -- import-attachments --source assets/sources/system-cc0 --manifest import/wardrobe-hm08.json --base-package assets/packs/mh2.core/4f00e666-hm08-v1/manifest.human.pack.json --output assets/packs/human.wardrobe/system-20240414-hm08-v1
+cargo run --locked -p human_tool -- import-attachments --source assets/sources/system-cc0 --base-package assets/packs/mh2.core/4f00e666-hm08-v1/manifest.human.pack.json --output assets/packs/human.wardrobe/system-20240414-hm08-v1
 ```
 
 Check the archive hash before extraction. Import checks every selected input against the manifest.

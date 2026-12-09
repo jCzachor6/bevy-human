@@ -523,3 +523,89 @@ fn rebuild_removes_playback_and_face_layers_from_the_previous_skeleton() {
     ));
     assert!(app.world().get::<HumanSkeleton>(root).is_none());
 }
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core and ual.core"]
+fn a_host_changes_and_adds_clips_through_the_registry() {
+    let mut app = test_app();
+    let walking = spawn_recipe(
+        &mut app,
+        include_str!("../../../assets/humans/ual-walk.human.json"),
+        Vec3::ZERO,
+    );
+    let rigged = spawn_recipe(
+        &mut app,
+        include_str!("../../../assets/humans/rigged.human.json"),
+        Vec3::X,
+    );
+    pump(&mut app, walking);
+    pump(&mut app, rigged);
+    let registry = app.world().resource::<HumanPackageRegistry>().clone();
+    let walk = "ual.core/animations/in_place/Walk_Loop".parse().unwrap();
+
+    // The recipe clip comes from the same cache as a host request for it.
+    let inspection = app.world().get::<HumanInspection>(walking).unwrap().clone();
+    let current = app
+        .world()
+        .get::<HumanAnimation>(walking)
+        .unwrap()
+        .clip
+        .clone();
+    let same = registry.adapted_clip(&inspection, &walk).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&current, &same));
+
+    // A different clip replaces the first one and moves the joints.
+    let skeleton = app.world().get::<HumanSkeleton>(walking).unwrap().clone();
+    let before = joint_locals(&mut app, &skeleton);
+    let idle = registry
+        .adapted_clip(
+            &inspection,
+            &"ual.core/animations/in_place/Idle_Loop".parse().unwrap(),
+        )
+        .unwrap();
+    assert!(!std::sync::Arc::ptr_eq(&current, &idle));
+    app.world_mut()
+        .get_mut::<HumanAnimation>(walking)
+        .unwrap()
+        .set_clip(idle.clone());
+    app.update();
+    let after = joint_locals(&mut app, &skeleton);
+    assert!(
+        before
+            .iter()
+            .zip(&after)
+            .any(|(a, b)| rotation_changed(a.rotation, b.rotation))
+    );
+
+    // A rigged human without a recipe clip receives playback from the host.
+    assert!(app.world().get::<HumanAnimation>(rigged).is_none());
+    let inspection = app.world().get::<HumanInspection>(rigged).unwrap().clone();
+    let skeleton = app.world().get::<HumanSkeleton>(rigged).unwrap().clone();
+    let clip = registry.adapted_clip(&inspection, &walk).unwrap();
+    let before = joint_locals(&mut app, &skeleton);
+    let animation = HumanAnimation::for_human(&skeleton, &inspection, clip).unwrap();
+    app.world_mut()
+        .entity_mut(rigged)
+        .insert((animation, HumanRootMotion::default()));
+    for _ in 0..3 {
+        std::thread::sleep(Duration::from_millis(20));
+        app.update();
+    }
+    let after = joint_locals(&mut app, &skeleton);
+    assert!(
+        before
+            .iter()
+            .zip(&after)
+            .any(|(a, b)| rotation_changed(a.rotation, b.rotation))
+    );
+
+    // An unknown clip and a human without a rig give errors.
+    assert!(
+        registry
+            .adapted_clip(
+                &inspection,
+                &"ual.core/animations/in_place/None".parse().unwrap()
+            )
+            .is_err()
+    );
+}

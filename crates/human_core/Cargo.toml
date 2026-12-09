@@ -3,7 +3,11 @@ name = "human_core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-publish.workspace = true
+description = "Human recipe contract, body generation, rig fitting, skinning math, and clip adaptation. No Bevy and no I/O."
+readme = "README.md"
+keywords.workspace = true
+categories = ["game-development", "graphics", "mathematics"]
+include = ["src/**", "README.md", "LICENSE-MIT"]
 repository.workspace = true
 license.workspace = true
 

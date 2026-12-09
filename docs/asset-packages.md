@@ -9,11 +9,11 @@ Use the confirmed MakeHuman II checkout and the supplied UAL directory:
 
 ```sh
 cargo run --locked -p human_tool -- import --source ../makehuman2 --base hm08 --output assets/packs/mh2.core/4f00e666-hm08-v1
-cargo run --locked -p human_tool -- import-ual --source '/Users/jakubczachor/Desktop/Universal Animation Library[Pro]' --output assets/packs/ual.core/desktop-ual1-v1
+cargo run --locked -p human_tool -- import-ual --source 'path/to/Universal Animation Library[Pro]' --output assets/packs/ual.core/desktop-ual1-v1
 ```
 
-The commands use the tracked [hm08 selection](../import/makehuman-hm08.json) and
-[UAL selection](../import/ual1.json). Use `--manifest <file>` for an explicit alternative selection.
+The commands use the tracked [hm08 selection](../crates/human_assets/import/makehuman-hm08.json) and
+[UAL selection](../crates/human_assets/import/ual1.json). Use `--manifest <file>` for an explicit alternative selection.
 Source paths in the hm08 selection are relative to named roots. Relative root paths use `--source` as their parent.
 An absolute root path must be set explicitly in the selection file.
 The importer does not read MakeHuman preferences or discover user asset directories.
