@@ -1,22 +1,28 @@
 //! Rest-relative native poses, UAL clip adaptation, and independent playback.
 //!
-//! The adapter never copies source translations onto fitted joints. Static source
-//! translation and scale channels are discarded; target rest translations define
-//! every fitted bone length. Only genuinely dynamic channels are transferred.
+//! The adapter never copies source translations onto fitted joints. Target rest
+//! translations define every fitted bone length. A source translation moves a
+//! fitted joint only by its scaled difference from the source rest pose. A static
+//! source channel equal to the rest pose, and every static scale channel, is discarded.
 
 use crate::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult, Quat, Vec3,
     recipe::RootMotion,
-    rig::{FittedRig, LocalTransform, UAL1_JOINT_COUNT, UAL1_JOINT_PARENTS, Ual1Profile},
+    rig::{
+        FittedRig, LocalTransform, UAL1_JOINT_COUNT, UAL1_JOINT_NAMES, UAL1_JOINT_PARENTS,
+        Ual1Profile, canonical_pose_source, source_bone_target,
+    },
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Bump whenever adapted output changes for the same source clip and fitted rig.
-pub const ANIMATION_ADAPTER_VERSION: u32 = 3;
+pub const ANIMATION_ADAPTER_VERSION: u32 = 4;
 /// Source samples closer than this are treated as one time.
 const TIME_TOLERANCE: f32 = 1e-6;
-/// Static translation or scale channels may differ from the source rest by this much.
+/// A translation or scale channel with a smaller value range is static.
 const STATIC_CHANNEL_TOLERANCE: f32 = 1e-5;
+/// A static translation channel this close to the source rest pose carries no offset.
+const REST_OFFSET_TOLERANCE: f32 = 1e-4;
 
 fn animation_error(message: impl Into<String>) -> HumanError {
     HumanError::new(ErrorCode::HumanRig, "/pose/animation", message)
@@ -241,10 +247,17 @@ pub fn adapt_clip(
     if times.is_empty() {
         return Err(animation_error("clip has no sample times"));
     }
-    // A static source offset must never replace a fitted rest length.
+    // A source offset must never replace a fitted rest length. A track moves its
+    // joint only by the difference from the source rest pose. That difference can
+    // change with time, or stay constant as for the pelvis of a seated clip.
     let dynamic_translation = channels
         .iter()
-        .map(|track| track[0].is_some_and(is_dynamic))
+        .enumerate()
+        .map(|(index, track)| {
+            track[0].is_some_and(|track| {
+                is_dynamic(track) || is_offset(track, profile.source_rest_local[index].translation)
+            })
+        })
         .collect::<Vec<_>>();
     let dynamic_scale = channels
         .iter()
@@ -325,6 +338,13 @@ pub fn adapt_clip(
         samples,
         rest_root: rig.bones[0].rest_local,
     })
+}
+
+/// True when a translation key differs from the source rest translation.
+fn is_offset(track: &SourceTrack, rest: Vec3) -> bool {
+    let (keys, _) = track.values.as_chunks::<3>();
+    keys.iter()
+        .any(|key| (Vec3::from_array(*key) - rest).abs().max_element() > REST_OFFSET_TOLERANCE)
 }
 
 fn is_dynamic(track: &SourceTrack) -> bool {
@@ -421,6 +441,10 @@ fn sample_factor(times: &[f32], time: f32, index: usize) -> f32 {
 }
 
 /// One native pose control channel at its full positive value.
+///
+/// In a [`PoseLibrary`] the rotation is in model space, relative to the fitted
+/// parent bone. See [`fitted_pose_channels`]. A [`FaceLayer`] holds the same
+/// channel in the rest frame of its own bone.
 #[derive(Clone, Debug)]
 pub struct PoseChannel {
     pub bone: String,
@@ -538,6 +562,7 @@ impl PoseExpression {
 /// rewrites the supplementary bones named by face controls.
 #[derive(Clone, Debug)]
 pub struct FaceLayer {
+    /// Face units with channels in the rest frame of each fitted bone.
     pub units: Vec<PoseUnit>,
     pub values: BTreeMap<String, f32>,
     pub base_local: Vec<LocalTransform>,
@@ -553,6 +578,7 @@ impl FaceLayer {
     ) -> HumanResult<Self> {
         let indices = bone_indices(rig);
         let mask = mask_for_units(&indices, &units)?;
+        let units = bone_local_units(rig, &indices, &units)?;
         Ok(Self {
             units,
             values,
@@ -632,7 +658,8 @@ pub fn evaluate_pose(
         .map(|bone| bone.rest_local)
         .collect::<Vec<_>>();
     let indices = bone_indices(rig);
-    apply_units(&mut base_local, &indices, &library.body, body_values, None)?;
+    let body = bone_local_units(rig, &indices, &library.body)?;
+    apply_units(&mut base_local, &indices, &body, body_values, None)?;
     let mut face = FaceLayer::new(rig, library.face.clone(), face_values.clone())?;
     face.base_local = base_local.clone();
     let local = face.evaluate()?;
@@ -655,6 +682,169 @@ pub fn layered_face_values(
         }
     }
     values
+}
+
+/// Convert model-space channels to the rest frame of each fitted bone.
+///
+/// A model-space rotation `D` of a bone with the rest rotation `F` is the
+/// bone-local rotation `inverse(F) * D * F`. The fitted frames follow the body
+/// shape, so the same pose data is correct for each human.
+fn bone_local_units(
+    rig: &FittedRig,
+    indices: &BTreeMap<String, u32>,
+    units: &[PoseUnit],
+) -> HumanResult<Vec<PoseUnit>> {
+    let convert = |unit: &PoseUnit, channels: &[PoseChannel]| {
+        channels
+            .iter()
+            .map(|channel| {
+                let rest = indices
+                    .get(channel.bone.as_str())
+                    .and_then(|index| rig.rest_globals.get(*index as usize))
+                    .map(|global| Quat::from_mat4(global).normalize())
+                    .filter(|rest| rest.is_finite())
+                    .ok_or_else(|| {
+                        pose_error(format!(
+                            "pose unit {} targets absent bone {}",
+                            unit.id, channel.bone
+                        ))
+                    })?;
+                Ok(PoseChannel {
+                    bone: channel.bone.clone(),
+                    rotation: (rest.inverse() * channel.rotation * rest).normalize(),
+                })
+            })
+            .collect::<HumanResult<Vec<_>>>()
+    };
+    units
+        .iter()
+        .map(|unit| {
+            Ok(PoseUnit {
+                positive: convert(unit, &unit.positive)?,
+                reverse: convert(unit, &unit.reverse)?,
+                ..unit.clone()
+            })
+        })
+        .collect()
+}
+
+/// One bone of the source skeleton that the pose data refers to.
+#[derive(Clone, Debug)]
+pub struct SourcePoseBone {
+    pub name: String,
+    pub parent: Option<u32>,
+}
+
+/// Convert one source pose to channels for the bones of a fitted rig.
+///
+/// `rotations` holds the model-space rotation of each posed source bone. A
+/// source bone turns with its parent, so its full rotation is the product of
+/// the rotations along its chain. Each canonical joint takes the full rotation
+/// of the source bone that starts at the joint ([`canonical_pose_source`]). Each
+/// other source bone becomes a supplementary bone and keeps its own full
+/// rotation. A channel holds the rotation of a bone relative to its fitted
+/// parent, in model space. Thus a rotation of a source bone that has no fitted
+/// bone of its own (a metacarpal, a shoulder or twist segment) goes to the next
+/// fitted bone in the chain and is not lost.
+pub fn fitted_pose_channels(
+    bones: &[SourcePoseBone],
+    rotations: &BTreeMap<String, Quat>,
+) -> HumanResult<Vec<PoseChannel>> {
+    let by_name = bones
+        .iter()
+        .enumerate()
+        .map(|(index, bone)| (bone.name.as_str(), index))
+        .collect::<BTreeMap<_, _>>();
+    for (name, rotation) in rotations {
+        if !by_name.contains_key(name.as_str()) {
+            return Err(pose_error(format!(
+                "pose targets absent source bone {name}"
+            )));
+        }
+        if !rotation.is_finite() || (rotation.length_squared() - 1.0).abs() > 1e-4 {
+            return Err(pose_error(format!(
+                "pose rotation of source bone {name} is invalid"
+            )));
+        }
+    }
+    // Full model-space rotation of each source bone: parent first.
+    let mut full: Vec<Option<Quat>> = vec![None; bones.len()];
+    for start in 0..bones.len() {
+        let mut chain = Vec::new();
+        let mut current = Some(start);
+        while let Some(index) = current {
+            if full[index].is_some() {
+                break;
+            }
+            if chain.len() > bones.len() {
+                return Err(pose_error("source pose skeleton has a parent cycle"));
+            }
+            chain.push(index);
+            current = match bones[index].parent {
+                Some(parent) if (parent as usize) < bones.len() => Some(parent as usize),
+                Some(_) => return Err(pose_error("source pose bone has an invalid parent")),
+                None => None,
+            };
+        }
+        for index in chain.into_iter().rev() {
+            let parent = bones[index]
+                .parent
+                .and_then(|parent| full[parent as usize])
+                .unwrap_or(Quat::IDENTITY);
+            let own = rotations
+                .get(&bones[index].name)
+                .copied()
+                .unwrap_or(Quat::IDENTITY);
+            full[index] = Some((parent * own).normalize());
+        }
+    }
+    let full_of = |index: usize| full[index].unwrap_or(Quat::IDENTITY);
+
+    // Full rotation of each canonical joint. A joint that has no source bone
+    // turns with its parent.
+    let mut canonical = [Quat::IDENTITY; UAL1_JOINT_COUNT];
+    let mut channels = BTreeMap::new();
+    for index in 0..UAL1_JOINT_COUNT {
+        let parent = UAL1_JOINT_PARENTS[index]
+            .map(|parent| canonical[parent as usize])
+            .unwrap_or(Quat::IDENTITY);
+        canonical[index] = canonical_pose_source(UAL1_JOINT_NAMES[index])
+            .and_then(|source| by_name.get(source.as_str()).copied())
+            .map(full_of)
+            .unwrap_or(parent);
+        channels.insert(
+            UAL1_JOINT_NAMES[index].to_string(),
+            (parent.inverse() * canonical[index]).normalize(),
+        );
+    }
+    let canonical_of = |name: &str| {
+        source_bone_target(name)
+            .and_then(|target| UAL1_JOINT_NAMES.iter().position(|joint| *joint == target))
+    };
+    for (index, bone) in bones.iter().enumerate() {
+        if source_bone_target(&bone.name).is_some() {
+            continue;
+        }
+        // The fitted parent of a supplementary bone is the fitted bone of its
+        // source parent. A source bone without a parent hangs from the pelvis.
+        let parent = match bone.parent {
+            None => canonical[1],
+            Some(parent) => match canonical_of(&bones[parent as usize].name) {
+                Some(joint) => canonical[joint],
+                None => full_of(parent as usize),
+            },
+        };
+        channels.insert(
+            bone.name.clone(),
+            (parent.inverse() * full_of(index)).normalize(),
+        );
+    }
+    Ok(channels
+        .into_iter()
+        // The vector part is exact near the identity; an angle from `acos` is not.
+        .filter(|(_, rotation)| rotation.xyz().length() > 1e-5)
+        .map(|(bone, rotation)| PoseChannel { bone, rotation })
+        .collect())
 }
 
 fn apply_units(
@@ -752,42 +942,67 @@ impl ClipPlayback {
     }
 
     /// Reset the motion baseline. Seeking never emits a synthetic teleport.
+    ///
+    /// This time is not limited to a clip. Use [`Self::seek_in`] when the clip is known.
     pub fn seek(&mut self, time: f32) {
-        self.time = time.max(0.0);
-        self.baseline_time = self.time;
-        self.cycle_translation = Vec3::ZERO;
-        self.cycle_rotation = Quat::IDENTITY;
+        self.time = if time.is_finite() { time.max(0.0) } else { 0.0 };
+        self.reset_baseline();
+    }
+
+    /// Seek inside `clip` and reset the motion baseline.
+    ///
+    /// A looping playback wraps a time after the clip end. Other playback stops at the end.
+    pub fn seek_in(&mut self, clip: &AdaptedClip, time: f32) {
+        self.time = clip_time(f64::from(time), clip.duration, self.looping);
+        self.reset_baseline();
     }
 
     pub fn set_root_motion(&mut self, policy: RootMotion) {
         if self.root_motion != policy {
             self.root_motion = policy;
-            self.baseline_time = self.time;
-            self.cycle_translation = Vec3::ZERO;
-            self.cycle_rotation = Quat::IDENTITY;
+            self.reset_baseline();
         }
     }
 
+    /// Start a different clip at the current time, limited to that clip.
     pub fn set_clip(&mut self, clip: &AdaptedClip) {
-        self.time = self.time.clamp(0.0, clip.duration);
+        self.seek_in(clip, self.time);
+    }
+
+    fn reset_baseline(&mut self) {
         self.baseline_time = self.time;
         self.cycle_translation = Vec3::ZERO;
         self.cycle_rotation = Quat::IDENTITY;
     }
 
     pub fn advance(&mut self, clip: &AdaptedClip, delta_seconds: f32) -> PlaybackSample {
-        if !self.paused && delta_seconds.is_finite() && delta_seconds > 0.0 {
-            let duration = clip.duration.max(1e-6);
-            let mut time = self.time + delta_seconds * self.speed.max(0.0);
-            if self.looping {
-                while time >= duration {
-                    time -= duration;
-                    self.accumulate_cycle(clip);
-                }
+        // The recipe permits very large times and speeds. Use arithmetic with a
+        // constant cost: a subtraction loop does not end when the step is smaller
+        // than the precision of the time.
+        let step = f64::from(delta_seconds) * f64::from(self.speed.max(0.0));
+        if !self.paused && step.is_finite() && step > 0.0 {
+            let duration = f64::from(clip.duration.max(1e-6));
+            let start = if self.time.is_finite() {
+                f64::from(self.time.max(0.0))
             } else {
-                time = time.clamp(0.0, duration);
+                0.0
+            };
+            let time = start + step;
+            if self.looping {
+                let wrapped = time % duration;
+                let cycles = ((time - wrapped) / duration).round();
+                if cycles >= 1.0 {
+                    self.accumulate_cycles(clip, cycles);
+                }
+                let wrapped = wrapped as f32;
+                self.time = if (0.0..clip.duration.max(1e-6)).contains(&wrapped) {
+                    wrapped
+                } else {
+                    0.0
+                };
+            } else {
+                self.time = time.min(duration) as f32;
             }
-            self.time = time;
         }
         self.sample(clip)
     }
@@ -831,13 +1046,43 @@ impl ClipPlayback {
         }
     }
 
-    fn accumulate_cycle(&mut self, clip: &AdaptedClip) {
+    /// Add the root displacement of `cycles` full loops in one step.
+    /// A result that is not finite is discarded, so the transforms stay valid.
+    fn accumulate_cycles(&mut self, clip: &AdaptedClip, cycles: f64) {
         let start = clip.root_at(0.0);
         let end = clip.root_at(clip.duration);
-        self.cycle_translation += end.translation - start.translation;
+        let translation = self.cycle_translation
+            + ((end.translation - start.translation).as_dvec3() * cycles).as_vec3();
+        if translation.is_finite() {
+            self.cycle_translation = translation;
+        }
         let turn = (end.rotation * start.rotation.inverse()).normalize();
-        self.cycle_rotation = (self.cycle_rotation * turn).normalize();
+        let turn = if cycles == 1.0 {
+            turn
+        } else {
+            let (axis, angle) = turn.to_axis_angle();
+            let angle = (f64::from(angle) * cycles) % std::f64::consts::TAU;
+            Quat::from_axis_angle(axis, angle as f32)
+        };
+        let rotation = (self.cycle_rotation * turn).normalize();
+        if rotation.is_finite() {
+            self.cycle_rotation = rotation;
+        }
     }
+}
+
+/// Limit a playback time to a clip: a looping clip wraps, another clip stops at its end.
+/// A negative or non-finite time starts at zero.
+pub fn clip_time(time: f64, duration: f32, looping: bool) -> f32 {
+    let end = duration.max(0.0);
+    if !time.is_finite() || time <= 0.0 || end <= 0.0 {
+        return 0.0;
+    }
+    if !looping {
+        return time.min(f64::from(end)) as f32;
+    }
+    let wrapped = (time % f64::from(end)) as f32;
+    if wrapped < end { wrapped } else { 0.0 }
 }
 
 #[derive(Clone, Debug)]

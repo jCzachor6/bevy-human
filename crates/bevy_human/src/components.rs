@@ -113,13 +113,16 @@ pub struct HumanAnimation {
 }
 
 impl HumanAnimation {
+    /// The playback time is limited to the clip. A time after the clip end wraps
+    /// for a looping playback and stops at the end for other playback.
     pub fn new(
         skeleton: Entity,
         joints: Vec<Entity>,
         clip: Arc<AdaptedClip>,
-        playback: ClipPlayback,
+        mut playback: ClipPlayback,
         base_local: Vec<LocalTransform>,
     ) -> Self {
+        playback.set_clip(&clip);
         Self {
             skeleton,
             joints,
@@ -128,8 +131,9 @@ impl HumanAnimation {
             base_local,
         }
     }
+    /// Seek inside the clip and reset the motion baseline. No root motion is emitted.
     pub fn seek(&mut self, seconds: f32) {
-        self.playback.seek(seconds);
+        self.playback.seek_in(&self.clip, seconds);
     }
     pub fn set_paused(&mut self, paused: bool) {
         self.playback.paused = paused;

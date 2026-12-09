@@ -13,22 +13,45 @@ fitted joint entities. Skinning then uses the same `cpu_full` or `gpu4` path as 
 
 `mh2.core` imports `body-poses.json` and `face-poses.json` into `mh2.core/poses/hm08`.
 The catalog records normalized `[-1, 1]` ranges and rig compatibility.
-The payload stores target-bone-local rotation deltas, not source runtime matrices.
+The payload stores model-space rotations for the bones of the fitted rig, not source
+runtime matrices. The payload field `basis` has the value `model_delta`.
 
-For each source control matrix:
+Each source control matrix is the model-space rotation of one source bone. A source bone
+also turns with its parent, so its full rotation is the product along its chain:
 
 ```text
-local_delta = inverse(source_rest_global_rotation) * source_pose_rotation * source_rest_global_rotation
+full(bone) = full(source_parent) * source_pose_rotation(bone)
 ```
 
-When several source bones map to one canonical target, the deepest source bone supplies the
-target channel. This preserves one chain segment per target bone instead of multiplying the
-same semantic rotation. Supplementary face bones keep their imported names.
+The fitted rig has fewer bones than the source skeleton. Each canonical joint takes the full
+rotation of the source bone that starts at the joint: `upperarm_l` takes `upperarm01.L`,
+`hand_l` takes `wrist.L`, `pelvis` takes the source `root`. The lower, middle, and upper
+spine joints take `spine05`, `spine03`, and `spine02`. A supplementary bone keeps the full
+rotation of its own source bone. The channel of a fitted bone is its rotation relative to its
+fitted parent:
+
+```text
+channel(bone) = inverse(full(fitted_parent)) * full(bone)
+```
+
+Thus no source rotation is lost. A source bone that has no fitted bone of its own gives its
+rotation to the next fitted bone in the chain. A shoulder segment turns the upper arm, a
+twist segment turns the forearm, and a metacarpal turns its finger and not the hand.
+
+At build time each channel is converted once with the rest rotation of its fitted bone:
+
+```text
+local_delta = inverse(fitted_rest_global_rotation) * channel * fitted_rest_global_rotation
+```
+
+The fitted frames follow the body shape and keep the UAL axes for canonical joints, so
+this step makes the same pose data correct for each human. A pose turns each joint about the
+same model axis as the source pose.
 
 Controls compose in stable ID order:
 
 ```text
-target_rotation = normalize(target_rotation * slerp(identity, channel_delta, value))
+target_rotation = normalize(target_rotation * slerp(identity, local_delta, value))
 ```
 
 Positive values use the imported `bones` matrix. Negative values use the imported `reverse`
@@ -84,9 +107,18 @@ Examples:
    Recalculate each upper-arm local rotation against its calibrated parent, so the arm keeps
    the sampled UAL global orientation. This preserves arm and finger motion through the chain.
 
-5. Copy fitted target rest local translations. A translation channel is dynamic only when its
-   values vary beyond `1e-5`; a static source offset is discarded. Dynamic root/pelvis motion
-   is scaled by the fitted leg-length ratio so fitted proportions remain in control.
+5. Copy fitted target rest local translations. A source translation moves a joint only by
+   its difference from the source rest pose, scaled by the fitted leg-length ratio:
+
+   ```text
+   target_translation = fitted_rest_translation + (source_translation - source_rest_translation) * scale
+   ```
+
+   A channel is transferred when its values vary beyond `1e-5`, or when a key is more than
+   `1e-4` m from the source rest pose. A static channel equal to the rest pose is discarded,
+   so no source offset replaces a fitted bone length. In the supplied library only `root` and
+   `pelvis` move. A seated, crawling, or driving clip holds the pelvis at a constant offset;
+   the adapter transfers that offset, so the hips are at the seat height.
 6. Keep target rest scale unless a source scale channel genuinely varies.
 
 The result caches by clip ID, source digest, fitted rig signature, and
@@ -94,10 +126,15 @@ The result caches by clip ID, source digest, fitted rig signature, and
 Changing a material does not refit the body or regenerate clips.
 Adapter version 2 corrects the A-pose/T-pose transfer and inherited limb rotations.
 Adapter version 3 also calibrates clavicle articulation against the fitted chest frame.
+Adapter version 4 transfers a constant pelvis offset from the source rest pose.
 
 ## Independent playback
 
 `ClipPlayback` owns time, speed, pause, looping, baseline, and accumulated cycle displacement.
+The playback time stays in the clip. A start time or a seek after the clip end wraps for a
+looping playback and stops at the end for other playback. The recipe accepts very large
+times and speeds; one playback step has a constant cost for each value and gives finite
+transforms.
 Each human root has its own `HumanAnimation` component and joint list.
 Two humans can therefore use different clips, times, speeds, proportions, and face values.
 When a rebuild removes a clip, face layer, or rig, the plugin removes its previous runtime
@@ -122,7 +159,9 @@ be played with any of these policies:
 The preview applies an extracted delta to the preview host once and resets that host when
 another policy is selected. Seeking, clip changes, policy changes, and rebuilds reset the
 motion baseline. Loop wrapping accumulates the end-minus-start cycle displacement, so a
-looping root-motion clip never emits a reverse teleport.
+looping root-motion clip never emits a reverse teleport. A start time after the clip end
+does not add cycle displacement. When a reload removes the animation, the preview host
+returns to its origin.
 
 ## Preview controls
 
@@ -142,6 +181,8 @@ cargo run --locked -p human_preview -- --human assets/humans/ual-walk-root-motio
 
 Command-line overrides: `--animation <asset-id>`, `--time <seconds>`, `--speed <factor>`,
 `--root-motion in_place|preserve|extract`, and `--paused`.
+The preview applies each override again after every reload. `Space` changes the pause state
+that later reloads also use.
 
 ## Verification
 
@@ -153,8 +194,10 @@ cargo test --locked -p human_core --test animation
 
 They cover fitted shoulder anchors and clavicle articulation on both sides,
 parent-arm motion without added wrist/finger rotations, static-translation
-preservation, dynamic root scaling, pose masking/restoration, expression layering, loop
-accumulation, seeking, and clip switching.
+preservation, transfer of a constant pelvis offset, dynamic root scaling, model-space pose
+channels on rotated rest frames, composition of source rotations along a chain,
+pose masking/restoration, expression layering, loop accumulation, very large times and
+speeds, seeking, start times after the clip end, and clip switching.
 
 Real-package tests:
 
@@ -165,16 +208,20 @@ HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p bevy_human --
 
 The asset suite adapts and samples all 240 clip/variant cases over five times each,
 checks finite rigid transforms, verifies limb and finger directions against the sampled
-UAL motion, and checks that non-dynamic translation tracks keep the fitted local lengths.
+UAL motion, and checks that only `root` and `pelvis` change translation.
+It checks that the seated, crawling, and driving clips lower the hips in model space.
 In the chest frame, each shoulder's displacement must stay within the chord length allowed
 by its source clavicle articulation. This catches an added neutral bind-angle offset.
 These direction checks catch invalid poses that finite-transform checks cannot detect.
 It also runs body/face/expression layers on default, short, tall, heavy,
 and long-arm bodies with seven fitted attachments, and exercises the focused clips.
+A body-unit test compares the model-space turn of the upper arm, elbow, and head with the
+source pose data, and checks that a finger unit does not turn the hand.
 
 The plugin suite checks independent clips/times/proportions, pause/seek, all root-motion
-policies, facial masking during animation, CPU-full mesh deformation/reset, and removal
-of old animation/face components when a recipe changes.
+policies, a start time and a seek after the clip end, facial masking during animation,
+CPU-full mesh deformation/reset, and removal of old animation/face components when a
+recipe changes.
 
 All 240 cases:
 

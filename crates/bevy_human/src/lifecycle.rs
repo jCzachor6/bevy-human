@@ -358,6 +358,40 @@ fn install_body(
             .filter_map(|(child, owned)| (owned.root == entity).then_some(child))
             .collect()
     };
+    // Do every fallible skin step before the root changes. An error after the old
+    // drivers are removed would leave the retained generation without them.
+    let body_weights = match generated.rig.as_ref() {
+        Some(rig) => rig.render_weights(&generated.body)?,
+        None => Vec::new(),
+    };
+    let skin_stats = if let Some(rig) = generated.rig.as_ref() {
+        let gpu = gpu4_weights(&body_weights)?;
+        let mut max_discarded = gpu.max_discarded();
+        let mut total_discarded = gpu.total_discarded();
+        for part in &generated.attachments {
+            let gpu = gpu4_weights(&part.skin_weights)?;
+            max_discarded = max_discarded.max(gpu.max_discarded());
+            total_discarded += gpu.total_discarded();
+        }
+        crate::HumanSkinning {
+            mode: skinning,
+            joints: rig.bones.len(),
+            canonical_joints: rig.canonical_joints,
+            gpu4_max_discarded_weight: max_discarded,
+            gpu4_total_discarded_weight: total_discarded,
+            bind_pose_max_error: human_core::rig::bind_pose_max_error_for(
+                rig,
+                &generated.logical_positions,
+            )?,
+            attachment_skin_vertices: generated
+                .attachments
+                .iter()
+                .map(|part| part.skin_weights.len())
+                .sum(),
+        }
+    } else {
+        crate::HumanSkinning::default()
+    };
     // A rebuild can remove a rig, clip, or face layer. Do not retain drivers
     // whose joint list belongs to the skeleton that is about to be removed.
     world.entity_mut(entity).remove::<(
@@ -439,35 +473,6 @@ fn install_body(
         (joints, Some(inverse_bindposes))
     } else {
         (Vec::new(), None)
-    };
-    let skin_stats = if let Some(rig) = generated.rig.as_ref() {
-        let body_weights = rig.render_weights(&generated.body)?;
-        let gpu = gpu4_weights(&body_weights)?;
-        let mut max_discarded = gpu.max_discarded();
-        let mut total_discarded = gpu.total_discarded();
-        for part in &generated.attachments {
-            let gpu = gpu4_weights(&part.skin_weights)?;
-            max_discarded = max_discarded.max(gpu.max_discarded());
-            total_discarded += gpu.total_discarded();
-        }
-        crate::HumanSkinning {
-            mode: skinning,
-            joints: rig.bones.len(),
-            canonical_joints: rig.canonical_joints,
-            gpu4_max_discarded_weight: max_discarded,
-            gpu4_total_discarded_weight: total_discarded,
-            bind_pose_max_error: human_core::rig::bind_pose_max_error_for(
-                rig,
-                &generated.logical_positions,
-            )?,
-            attachment_skin_vertices: generated
-                .attachments
-                .iter()
-                .map(|part| part.skin_weights.len())
-                .sum(),
-        }
-    } else {
-        crate::HumanSkinning::default()
     };
     let mut warnings: Vec<String> = generated
         .diagnostics
@@ -559,7 +564,7 @@ fn install_body(
                 }
                 Some(Skinning::CpuFull) => {
                     let weights = if index == 0 {
-                        rig.render_weights(&generated.body)?
+                        body_weights.clone()
                     } else {
                         generated.attachments[index - 1].skin_weights.clone()
                     };

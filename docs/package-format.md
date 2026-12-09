@@ -164,11 +164,17 @@ The native decoder validates every clip. S7 adapts it in the fitted-rig adapter.
 
 ## Native pose sets and expressions
 
-Pose-set JSON contains the compatible rig ID, model ID, and ordered body/face unit arrays.
+Pose-set JSON contains the compatible rig ID, model ID, the rotation basis, and ordered
+body/face unit arrays. The basis must be `model_delta`. A payload with a different or absent
+basis is rejected; import the package again.
 Each unit has an ID, group, normalized min/max, positive and reverse channel arrays,
 and an optional root translation vector at value one.
-Channels name a fitted target bone and store a unit local-delta quaternion in XYZW order.
-Catalog ranges must match the payload units. Units target either canonical or supplementary bones.
+Channels name a fitted target bone and store a unit quaternion in XYZW order. The quaternion
+is the model-space rotation of that bone relative to its fitted parent bone.
+The runtime converts it with the rest rotation of the fitted bone.
+Each channel must have a bone name and a unit quaternion.
+The payload must match the catalog entry of its own pose-set ID: rig and unit ranges.
+Units target either canonical or supplementary bones.
 Face units may target only supplementary bones; the runtime face mask enforces this.
 Expression JSON contains its public ID, display name, description, and a map of face-unit IDs
 to finite weights. Catalog rig compatibility must include the selected fitted rig.

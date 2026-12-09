@@ -111,6 +111,10 @@ The required generated rig is UAL1. Preserve its 65 canonical joint names,
 case, parent paths, and initial skin order. Append supplementary bones after them.
 Both supplied 120-clip GLBs are required: ordinary and `_RM` use separate asset namespaces.
 Adapt source TRS tracks to fitted human proportions. Source-static offsets must not reset bone lengths.
+A source offset from the source rest pose, constant or not, moves a joint by its scaled difference only.
+`time_seconds` and `speed` have no upper limit. Playback must stay responsive and finite for each accepted value.
+A start time after the clip end wraps when `loop` is true and stops at the clip end when `loop` is false.
+It does not add root motion.
 
 `in_place` removes horizontal root motion relative to the playback baseline and retains vertical motion.
 `preserve` keeps root motion inside the skeleton.

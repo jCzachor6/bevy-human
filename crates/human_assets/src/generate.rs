@@ -310,8 +310,8 @@ pub fn clip_source(
         .ok_or_else(|| {
             AssetError::data(&animation.asset, "required animation package is absent")
         })?;
-    let (variant, clip): (String, ImportedClip) = package.load_clip(&animation.asset)?;
-    let rig = package.load_ual_rig(&variant)?;
+    let rig = package.load_ual_rig(package.clip_variant(&animation.asset)?)?;
+    let clip: ImportedClip = package.load_clip_with_rig(&animation.asset, &rig)?;
     Ok(Some(source_clip(&rig, clip)?))
 }
 

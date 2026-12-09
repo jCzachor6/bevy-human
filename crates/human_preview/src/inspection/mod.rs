@@ -82,10 +82,11 @@ impl ModeRegistry {
         }
     }
 
-    fn toggle(&self, key: KeyCode) -> Option<InspectionMode> {
+    /// Each mode that has a key, in registration order.
+    fn keys(&self) -> impl Iterator<Item = (InspectionMode, KeyCode)> + '_ {
         self.modes
             .iter()
-            .find_map(|(mode, strategy)| (strategy.key() == Some(key)).then_some(*mode))
+            .filter_map(|(mode, strategy)| strategy.key().map(|key| (*mode, key)))
     }
 
     fn get(&self, mode: InspectionMode) -> &dyn InspectionStrategy {
@@ -111,18 +112,9 @@ pub fn controls(
     humans: Query<&HumanInspection, With<HumanRequest>>,
     mut parts: Query<(&HumanPart, &mut Visibility)>,
 ) {
-    for key in [
-        KeyCode::KeyW,
-        KeyCode::KeyN,
-        KeyCode::KeyB,
-        KeyCode::KeyM,
-        KeyCode::KeyR,
-        KeyCode::KeyH,
-        KeyCode::KeyK,
-    ] {
-        if input.just_pressed(key)
-            && let Some(mode) = registry.toggle(key)
-        {
+    // Each strategy supplies its key, so a new mode needs no change here.
+    for (mode, key) in registry.keys() {
+        if input.just_pressed(key) {
             settings.mode = if settings.mode == mode {
                 InspectionMode::Shaded
             } else {

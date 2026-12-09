@@ -1,4 +1,4 @@
-//! Base-surface triangles left visible after attachment masking.
+//! Base-surface triangles that attachment masking hides.
 use crate::inspection::{InspectionStrategy, ModeDrawCtx, gizmo_utils};
 use bevy::prelude::*;
 

@@ -77,6 +77,14 @@ pub enum Action {
     RetryCapture,
     /// Write the JSON capture report and exit.
     WriteCaptureReport,
+    /// Every attempt gave a blank or mismatched frame. A failure exit follows.
+    CaptureRejected {
+        width: u32,
+        height: u32,
+        coverage: f32,
+    },
+    /// The capture did not complete in the permitted time. A failure exit follows.
+    CaptureTimedOut,
     Exit(Exit),
 }
 
@@ -309,11 +317,17 @@ impl SessionStateMachine {
                     self.ready_frames = 0;
                     actions.push(Action::RetryCapture);
                 } else {
+                    actions.push(Action::CaptureRejected {
+                        width: self.image_width,
+                        height: self.image_height,
+                        coverage: self.coverage,
+                    });
                     actions.push(Action::Exit(Exit::Failure));
                 }
             }
         }
         if cfg.capture.is_some() && now.duration_since(cfg.started) > cfg.timeout() {
+            actions.push(Action::CaptureTimedOut);
             actions.push(Action::Exit(Exit::Failure));
         }
         actions
@@ -585,6 +599,7 @@ mod tests {
         let cfg = cfg(false, false, Some(screenshot()));
         let t0 = Instant::now();
         let mut exit = None;
+        let mut rejected = Vec::new();
         for _attempt in 0..4 {
             for frame in 0..45 {
                 let actions = machine.on_event(
@@ -610,12 +625,27 @@ mod tests {
                 t0 + Duration::from_millis(16 * 46),
                 SessionEvent::Tick(ready_facts()),
             );
+            rejected.extend(
+                actions
+                    .iter()
+                    .filter(|action| matches!(action, Action::CaptureRejected { .. }))
+                    .cloned(),
+            );
             collect_actions(actions, &mut exit);
         }
         assert_eq!(
             exit,
             Some(Exit::Failure),
             "blank captures should give up after max attempts"
+        );
+        // The adapter prints the reason from this action before it exits.
+        assert_eq!(
+            rejected,
+            vec![Action::CaptureRejected {
+                width: 1280,
+                height: 900,
+                coverage: 0.0,
+            }]
         );
     }
 
@@ -653,10 +683,10 @@ mod tests {
             Instant::now(),
             SessionEvent::Tick(TickFacts::default()),
         );
-        assert!(
-            actions
-                .iter()
-                .any(|action| matches!(action, Action::Exit(Exit::Failure)))
+        assert_eq!(
+            actions,
+            vec![Action::CaptureTimedOut, Action::Exit(Exit::Failure)],
+            "the reason must come before the exit"
         );
     }
 }

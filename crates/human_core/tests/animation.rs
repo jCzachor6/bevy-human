@@ -3,8 +3,8 @@ use human_core::{
     AssetId, ContentDigest, Mat4, Quat, Vec3,
     animation::{
         AdaptedClip, ClipPlayback, ClipVariant, PoseChannel, PoseExpression, PoseLibrary, PoseUnit,
-        SourceClip, SourceTrack, SourceTrackProperty, adapt_clip, evaluate_pose,
-        layered_face_values,
+        SourceClip, SourcePoseBone, SourceTrack, SourceTrackProperty, adapt_clip, clip_time,
+        evaluate_pose, fitted_pose_channels, layered_face_values,
     },
     recipe::RootMotion,
     rig::{
@@ -395,6 +395,139 @@ fn root_motion_policies_do_not_apply_motion_twice_and_loops_accumulate() {
     assert!(delta.translation.y.abs() < 1e-5);
 }
 
+#[test]
+fn very_large_times_and_speeds_advance_without_a_loop_and_stay_finite() {
+    let clip = playback_clip();
+    // The recipe contract accepts each of these values.
+    let cases = [
+        (1e9f32, 1.0f32),
+        (0.0, 1e12),
+        (0.0, f32::MAX),
+        (0.0, f32::INFINITY),
+    ];
+    for (time, speed) in cases {
+        for policy in [
+            RootMotion::InPlace,
+            RootMotion::Preserve,
+            RootMotion::Extract,
+        ] {
+            let mut playback = ClipPlayback::new(time, speed, true, false, policy);
+            for _ in 0..200 {
+                let sample = playback.advance(&clip, 1.0 / 60.0);
+                assert!(
+                    sample.local.iter().all(|local| local.is_valid()),
+                    "time {time} speed {speed} {policy:?} gave an invalid transform"
+                );
+                if let Some(delta) = sample.root_motion {
+                    assert!(delta.translation.is_finite() && delta.rotation.is_finite());
+                }
+                if speed.is_finite() {
+                    assert!((0.0..clip.duration).contains(&playback.time));
+                }
+            }
+        }
+    }
+    // A clip that stops at its end has the same limits.
+    let mut once = ClipPlayback::new(1e9, f32::MAX, false, false, RootMotion::Preserve);
+    assert!(once.advance(&clip, 1.0).local[0].is_valid());
+    assert_eq!(once.time, clip.duration);
+}
+
+#[test]
+fn one_long_step_accumulates_the_same_root_motion_as_single_cycles() {
+    let mut clip = playback_clip();
+    clip.samples[1][0].rotation = Quat::from_rotation_y(0.3);
+    for policy in [RootMotion::Preserve, RootMotion::Extract] {
+        let mut stepped = ClipPlayback::new(0.0, 1.0, true, false, policy);
+        for _ in 0..13 {
+            stepped.advance(&clip, 0.25);
+        }
+        let stepped = stepped.sample(&clip);
+        let mut single = ClipPlayback::new(0.0, 1.0, true, false, policy);
+        let single = single.advance(&clip, 3.25);
+        let (a, b) = (stepped.local[0], single.local[0]);
+        assert!((a.translation - b.translation).length() < 1e-4);
+        assert!(a.rotation.angle_between(b.rotation) < 1e-4);
+        match (stepped.root_motion, single.root_motion) {
+            (Some(a), Some(b)) => {
+                assert!((b.translation.x - 3.25).abs() < 1e-4);
+                assert!((a.translation - b.translation).length() < 1e-4);
+                assert!(a.rotation.angle_between(b.rotation) < 1e-4);
+                assert!((b.rotation.angle_between(Quat::IDENTITY) - 0.975).abs() < 1e-3);
+            }
+            (None, None) => assert!((b.translation.x - 3.25).abs() < 1e-4),
+            _ => panic!("root-motion policies disagree"),
+        }
+    }
+}
+
+#[test]
+fn a_seek_or_start_after_the_clip_end_stays_in_the_clip_without_a_root_jump() {
+    let clip = playback_clip();
+    let mut looping = ClipPlayback::new(0.0, 1.0, true, false, RootMotion::Extract);
+    looping.seek_in(&clip, 3.25);
+    assert!((looping.time - 0.25).abs() < 1e-6);
+    let delta = looping.sample(&clip).root_motion.unwrap();
+    assert!(delta.translation.length() < 1e-6, "seek emitted {delta:?}");
+    let delta = looping.advance(&clip, 0.5).root_motion.unwrap();
+    assert!((delta.translation.x - 0.5).abs() < 1e-5, "{delta:?}");
+
+    // A recipe start time is installed through `set_clip`.
+    let mut started = ClipPlayback::new(3.25, 1.0, true, false, RootMotion::Preserve);
+    started.set_clip(&clip);
+    let sample = started.advance(&clip, 0.25);
+    assert!(
+        (sample.local[0].translation.x - 0.5).abs() < 1e-5,
+        "start time added whole cycles: {:?}",
+        sample.local[0].translation
+    );
+
+    let mut once = ClipPlayback::new(0.0, 1.0, false, false, RootMotion::Extract);
+    once.seek_in(&clip, 3.25);
+    assert_eq!(once.time, clip.duration);
+    assert!(once.sample(&clip).root_motion.unwrap().translation.length() < 1e-6);
+
+    for time in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -2.0] {
+        looping.seek_in(&clip, time);
+        assert_eq!(looping.time, 0.0);
+        looping.seek(time);
+        assert_eq!(looping.time, 0.0);
+    }
+    assert_eq!(clip_time(1e300, 1.0, false), 1.0);
+    assert!((0.0..1.0).contains(&clip_time(1e300, 1.0, true)));
+    assert_eq!(clip_time(2.0, 1.0, true), 0.0);
+    assert_eq!(clip_time(5.0, 0.0, true), 0.0);
+}
+
+#[test]
+fn a_static_source_offset_from_the_rest_pose_moves_the_joint_by_its_scaled_difference() {
+    let source = chain_profile(1.0);
+    let target = chain_rig(0.7);
+    let mut clip = clip_for(&source, false);
+    let offset = Vec3::new(0.02, -0.3, 0.05);
+    let seated = source.source_rest_local[1].translation + offset;
+    for track in &mut clip.tracks {
+        if track.joint == 1 && track.property == SourceTrackProperty::Translation {
+            track.values = [seated.to_array(), seated.to_array()].concat();
+        }
+    }
+    let adapted = adapt_clip(&source, &clip, &target).unwrap();
+    for sample in &adapted.samples {
+        let moved = sample[1].translation - target.bones[1].rest_local.translation;
+        assert!(
+            (moved - offset * 0.7).length() < 1e-5,
+            "the constant pelvis offset was not transferred: {moved:?}"
+        );
+        for index in (0..UAL1_JOINT_COUNT).filter(|index| *index != 1) {
+            assert!(
+                (sample[index].translation - target.bones[index].rest_local.translation).length()
+                    < 1e-5,
+                "joint {index} changed its fitted length"
+            );
+        }
+    }
+}
+
 fn pose_rig() -> FittedRig {
     let mut rig = chain_rig(1.0);
     let parent_global = rig.rest_globals[UAL1_JOINT_COUNT - 1];
@@ -478,4 +611,180 @@ fn expression_weight_layers_over_face_units() {
     let layered = layered_face_values(&base, Some((&expression, 0.5)));
     assert!((layered["Jaw"] - 0.5).abs() < 1e-6);
     assert_eq!(base["Jaw"], 0.25);
+}
+
+/// Equal within single precision. An angle from `acos` is too coarse near zero.
+fn same_rotation(a: Quat, b: Quat) -> bool {
+    a.dot(b).abs() > 1.0 - 1e-5
+}
+
+/// Global rotation of each bone for a set of local transforms.
+fn global_rotations(rig: &FittedRig, local: &[LocalTransform]) -> Vec<Quat> {
+    let mut global: Vec<Quat> = Vec::with_capacity(local.len());
+    for (index, bone) in rig.bones.iter().enumerate() {
+        let parent = bone
+            .parent
+            .map(|parent| global[parent as usize])
+            .unwrap_or(Quat::IDENTITY);
+        global.push((parent * local[index].rotation).normalize());
+    }
+    global
+}
+
+#[test]
+fn a_pose_channel_turns_its_bone_in_model_space_for_any_fitted_rest_frame() {
+    // The fitted rest frames are not aligned with the model axes.
+    let (_, rig) = oriented_rigs();
+    let rest = global_rotations(
+        &rig,
+        &rig.bones
+            .iter()
+            .map(|bone| bone.rest_local)
+            .collect::<Vec<_>>(),
+    );
+    let bend = Quat::from_axis_angle(Vec3::new(0.2, -0.3, 0.9).normalize(), 0.8);
+    let curl = Quat::from_rotation_x(0.5);
+    let library = PoseLibrary {
+        body: vec![
+            unit("Bend", "lowerarm_l", bend),
+            unit("Curl", "hand_l", curl),
+        ],
+        face: Vec::new(),
+    };
+    let lower = UAL1_JOINT_NAMES
+        .iter()
+        .position(|name| *name == "lowerarm_l")
+        .unwrap();
+    let hand = UAL1_JOINT_NAMES
+        .iter()
+        .position(|name| *name == "hand_l")
+        .unwrap();
+    assert_eq!(UAL1_JOINT_PARENTS[hand], Some(lower as u32));
+
+    let values = BTreeMap::from([("Bend".to_string(), 1.0), ("Curl".to_string(), 1.0)]);
+    let posed = evaluate_pose(&rig, &library, &values, &BTreeMap::new()).unwrap();
+    let global = global_rotations(&rig, &posed.local);
+    assert!(
+        same_rotation(global[lower], bend * rest[lower]),
+        "the channel was not applied in model space"
+    );
+    // A child channel is relative to the fitted parent, also in model space.
+    assert!(same_rotation(global[hand], bend * curl * rest[hand]));
+    // A bone above the posed bone does not move.
+    assert!(same_rotation(global[lower - 1], rest[lower - 1]));
+
+    // A partial value turns the bone about the same model axis.
+    let half = BTreeMap::from([("Bend".to_string(), 0.5)]);
+    let posed = evaluate_pose(&rig, &library, &half, &BTreeMap::new()).unwrap();
+    let global = global_rotations(&rig, &posed.local);
+    let expected = Quat::from_axis_angle(Vec3::new(0.2, -0.3, 0.9).normalize(), 0.4);
+    assert!(same_rotation(global[lower], expected * rest[lower]));
+    // The test must be able to fail: the frames differ from the model axes.
+    assert!(!same_rotation(rest[lower] * bend, bend * rest[lower]));
+}
+
+fn pose_skeleton() -> Vec<SourcePoseBone> {
+    let rows = [
+        ("root", None),
+        ("spine05", Some("root")),
+        ("spine04", Some("spine05")),
+        ("spine03", Some("spine04")),
+        ("spine02", Some("spine03")),
+        ("spine01", Some("spine02")),
+        ("neck01", Some("spine01")),
+        ("neck02", Some("neck01")),
+        ("neck03", Some("neck02")),
+        ("head", Some("neck03")),
+        ("jaw", Some("head")),
+        ("breast.L", Some("spine01")),
+        ("clavicle.L", Some("spine01")),
+        ("shoulder01.L", Some("clavicle.L")),
+        ("upperarm01.L", Some("shoulder01.L")),
+        ("upperarm02.L", Some("upperarm01.L")),
+        ("lowerarm01.L", Some("upperarm02.L")),
+        ("lowerarm02.L", Some("lowerarm01.L")),
+        ("wrist.L", Some("lowerarm02.L")),
+        ("metacarpal1.L", Some("wrist.L")),
+        ("finger2-1.L", Some("metacarpal1.L")),
+        ("finger2-2.L", Some("finger2-1.L")),
+    ];
+    rows.iter()
+        .map(|(name, parent)| SourcePoseBone {
+            name: (*name).into(),
+            parent: parent
+                .map(|parent| rows.iter().position(|(other, _)| *other == parent).unwrap() as u32),
+        })
+        .collect()
+}
+
+fn channels_for(rotations: &[(&str, Quat)]) -> BTreeMap<String, Quat> {
+    let rotations = rotations
+        .iter()
+        .map(|(name, rotation)| ((*name).to_string(), *rotation))
+        .collect();
+    fitted_pose_channels(&pose_skeleton(), &rotations)
+        .unwrap()
+        .into_iter()
+        .map(|channel| (channel.bone, channel.rotation))
+        .collect()
+}
+
+fn assert_channels(actual: &BTreeMap<String, Quat>, expected: &[(&str, Quat)]) {
+    assert_eq!(
+        actual.keys().map(String::as_str).collect::<Vec<_>>(),
+        expected.iter().map(|(name, _)| *name).collect::<Vec<_>>()
+    );
+    for (name, rotation) in expected {
+        assert!(
+            same_rotation(actual[*name], *rotation),
+            "{name}: {:?} != {rotation:?}",
+            actual[*name]
+        );
+    }
+}
+
+#[test]
+fn source_rotations_without_their_own_fitted_bone_go_to_the_next_fitted_bone() {
+    let a = Quat::from_rotation_z(0.6);
+    let b = Quat::from_rotation_x(-0.4);
+    let c = Quat::from_rotation_y(0.3);
+
+    // The shoulder segment has no fitted bone. The upper arm takes both rotations.
+    let channels = channels_for(&[("shoulder01.L", a), ("upperarm01.L", b)]);
+    assert_channels(&channels, &[("upperarm_l", a * b)]);
+
+    // A twist segment turns the next fitted bone, not the bone it belongs to.
+    let channels = channels_for(&[("upperarm02.L", c)]);
+    assert_channels(&channels, &[("lowerarm_l", c)]);
+
+    // A metacarpal turns its finger. The hand and the other bones stay at rest.
+    let channels = channels_for(&[("metacarpal1.L", a), ("finger2-1.L", b)]);
+    assert_channels(&channels, &[("index_01_l", a * b)]);
+
+    // Each neck segment counts: the head keeps the full source turn.
+    let channels = channels_for(&[("neck01", a), ("neck02", b), ("head", c)]);
+    assert_channels(&channels, &[("Head", b * c), ("neck_01", a)]);
+
+    // A supplementary bone keeps its own rotation below a posed fitted bone.
+    let channels = channels_for(&[("head", a), ("jaw", b)]);
+    assert_channels(&channels, &[("Head", a), ("jaw", b)]);
+
+    // The top spine segment has no fitted bone. Each bone below it takes its rotation.
+    let channels = channels_for(&[("spine01", c)]);
+    assert_channels(
+        &channels,
+        &[("breast.L", c), ("clavicle_l", c), ("neck_01", c)],
+    );
+
+    // The source root is the pelvis. The UAL motion root stays at rest.
+    let channels = channels_for(&[("root", a), ("spine05", b)]);
+    assert_channels(&channels, &[("pelvis", a), ("spine_01", b)]);
+
+    assert!(
+        fitted_pose_channels(
+            &pose_skeleton(),
+            &BTreeMap::from([("absent".to_string(), a)])
+        )
+        .is_err()
+    );
 }

@@ -91,30 +91,6 @@ fn tailored(base: &str, variant: &str, pose: Option<Value>) -> String {
     serde_json::to_string(&value).unwrap()
 }
 
-fn dynamic_translation_joints(clip: &human_core::animation::SourceClip) -> Vec<bool> {
-    let mut dynamic = vec![false; UAL1_JOINT_COUNT];
-    for track in &clip.tracks {
-        if track.property != human_core::animation::SourceTrackProperty::Translation {
-            continue;
-        }
-        let width = 3;
-        let varying = (0..width).any(|channel| {
-            let values = track.values.iter().skip(channel).step_by(width);
-            let mut low = f32::INFINITY;
-            let mut high = f32::NEG_INFINITY;
-            for value in values {
-                low = low.min(*value);
-                high = high.max(*value);
-            }
-            high - low > 1e-5
-        });
-        if varying {
-            dynamic[track.joint] = true;
-        }
-    }
-    dynamic
-}
-
 fn assert_limb_directions(
     profile: &Ual1Profile,
     clip: &SourceClip,
@@ -238,6 +214,16 @@ fn all_240_supplied_clip_variants_adapt_and_sample_with_fitted_lengths() {
         .find(|package| package.manifest.id.as_str() == "ual.core")
         .unwrap();
     let mut cases = 0usize;
+    // These clips hold the pelvis at a constant offset from the rest pose.
+    // The minimum drop is in meters of model space for the default human.
+    let lowered = [
+        ("Sitting_Idle_Loop", 0.2),
+        ("Driving_Loop", 0.2),
+        ("Crawl_Idle_Loop", 0.4),
+        ("GroundSit_Idle_Loop", 0.4),
+    ];
+    let mut lowered_cases = 0usize;
+    let rest_height = fitted.rest_globals[1].transform_point3(Vec3::ZERO).y;
     for variant in ["in_place", "root_motion"] {
         let rig = ual.load_ual_rig(variant).unwrap();
         let prefix = format!("ual.core/animations/{variant}/");
@@ -253,7 +239,6 @@ fn all_240_supplied_clip_variants_adapt_and_sample_with_fitted_lengths() {
             let (loaded_variant, imported) = ual.load_clip(&id).unwrap();
             assert_eq!(loaded_variant, variant);
             let source = source_clip(&rig, imported).unwrap();
-            let dynamic = dynamic_translation_joints(&source);
             let adapted = adapt_clip(profile, &source, fitted).unwrap();
             assert_eq!(adapted.source_name, source.source_name);
             assert_eq!(adapted.id, source.id);
@@ -267,20 +252,46 @@ fn all_240_supplied_clip_variants_adapt_and_sample_with_fitted_lengths() {
                 assert_eq!(sample.local.len(), UAL1_JOINT_COUNT);
                 for (joint, local) in sample.local.iter().enumerate() {
                     assert!(local.is_valid(), "{} {time} joint {joint}", source.id);
-                    if !dynamic[joint] {
+                    // Only the motion root and the pelvis carry positional motion.
+                    // This check does not use the adapter's own rule.
+                    if joint > 1 {
                         let expected = fitted.bones[joint].rest_local.translation;
                         assert!(
                             (local.translation - expected).length() < 1e-5,
-                            "{} {time} joint {joint} changed a fitted static length",
+                            "{} {time} joint {joint} changed a fitted length",
                             source.id
                         );
                     }
                 }
+                let height = sample_globals(fitted, &sample.local)[1]
+                    .transform_point3(Vec3::ZERO)
+                    .y;
+                if let Some((_, drop)) =
+                    lowered.iter().find(|(name, _)| *name == source.source_name)
+                {
+                    assert!(
+                        rest_height - height > *drop,
+                        "{} {time} keeps the hips at standing height: {height} vs {rest_height}",
+                        source.id
+                    );
+                } else if source.source_name == "A_TPose" {
+                    assert!(
+                        (sample.local[1].translation - fitted.bones[1].rest_local.translation)
+                            .length()
+                            < 1e-5,
+                        "{} moved the pelvis from the fitted rest pose",
+                        source.id
+                    );
+                }
+            }
+            if lowered.iter().any(|(name, _)| *name == source.source_name) {
+                lowered_cases += 1;
             }
             cases += 1;
         }
     }
     assert_eq!(cases, 240);
+    assert_eq!(lowered_cases, 2 * lowered.len());
 }
 
 #[test]
@@ -547,6 +558,113 @@ fn root_motion_policies_preserve_or_extract_without_double_application() {
             > 0.05
     );
     assert!((extract_sample.local[0].translation - adapted.rest_root.translation).length() < 1e-5);
+}
+
+/// Model-space joint positions and rotations of a posed default human.
+fn posed_joints(units: Value) -> (Vec<Vec3>, Vec<Quat>, Vec<Vec3>, Vec<Quat>) {
+    let pose = json!({"body_units": units, "animation": null});
+    let built = build_text(&tailored(
+        include_str!("../../../assets/humans/rigged.human.json"),
+        include_str!("../../../assets/humans/rigged.human.json"),
+        Some(pose),
+    ));
+    let fitted = built.generated.rig.as_ref().unwrap();
+    let split = |globals: &[Mat4]| {
+        (
+            globals
+                .iter()
+                .map(|global| global.transform_point3(Vec3::ZERO))
+                .collect::<Vec<_>>(),
+            globals
+                .iter()
+                .map(|global| Quat::from_mat4(global).normalize())
+                .collect::<Vec<_>>(),
+        )
+    };
+    let posed = sample_globals(fitted, &built.generated.pose.as_ref().unwrap().local);
+    let (positions, rotations) = split(&posed);
+    let (rest_positions, rest_rotations) = split(&fitted.rest_globals);
+    (positions, rotations, rest_positions, rest_rotations)
+}
+
+fn joint(name: &str) -> usize {
+    human_core::rig::UAL1_JOINT_NAMES
+        .iter()
+        .position(|joint| *joint == name)
+        .unwrap()
+}
+
+/// The rotation that a pose gave to one joint, in model space.
+fn model_turn(rotations: &[Quat], rest: &[Quat], index: usize) -> (Vec3, f32) {
+    let turn = (rotations[index] * rest[index].inverse()).normalize();
+    // Use the short way round: a quaternion and its negative are the same rotation.
+    let turn = if turn.w < 0.0 { -turn } else { turn };
+    let (axis, angle) = turn.to_axis_angle();
+    (axis, angle.to_degrees())
+}
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core and ual.core"]
+fn body_pose_units_turn_fitted_joints_as_the_source_pose_does_in_model_space() {
+    let (upper, lower, hand) = (joint("upperarm_l"), joint("lowerarm_l"), joint("hand_l"));
+
+    // The source turns the clavicle, shoulder, and upper arm about the front axis
+    // by 5, 58, and 48 degrees. The fitted upper arm must show the full turn.
+    let (positions, rotations, rest_positions, rest) =
+        posed_joints(json!({"LeftUpperArmRotHorizontal": 1.0}));
+    let rest_arm = (rest_positions[lower] - rest_positions[upper]).normalize();
+    let arm = (positions[lower] - positions[upper]).normalize();
+    assert!(rest_arm.y < -0.4, "rest arm {rest_arm:?}");
+    assert!(
+        arm.y > 0.6 && arm.z.abs() < 0.2,
+        "the arm does not go up in the frontal plane: {arm:?}"
+    );
+    let (axis, angle) = model_turn(&rotations, &rest, upper);
+    assert!(axis.z > 0.98, "upper arm axis {axis:?}");
+    assert!((angle - 111.3).abs() < 3.0, "upper arm turn {angle}");
+
+    // An elbow bends about an axis across the forearm.
+    let (positions, rotations, rest_positions, rest) =
+        posed_joints(json!({"LeftLowerArmRotDepth": 1.0}));
+    let rest_forearm = (rest_positions[hand] - rest_positions[lower]).normalize();
+    let forearm = (positions[hand] - positions[lower]).normalize();
+    let (axis, angle) = model_turn(&rotations, &rest, lower);
+    assert!((angle - 108.9).abs() < 2.0, "elbow turn {angle}");
+    // The source matrix of `lowerarm01.L` turns about this model axis.
+    let source_axis = Vec3::new(-0.74, -0.67, 0.04).normalize();
+    assert!(axis.dot(source_axis) > 0.99, "elbow axis {axis:?}");
+    assert!(
+        axis.dot(rest_forearm).abs() < 0.05,
+        "the elbow axis is not across the forearm: {axis:?}"
+    );
+    assert!(
+        forearm.angle_between(rest_forearm).to_degrees() > 100.0,
+        "the forearm did not bend: {forearm:?}"
+    );
+    assert!(
+        (positions[lower] - rest_positions[lower]).length() < 1e-4,
+        "the upper arm moved"
+    );
+
+    // The neck segments and the head turn 10, 17, and 37 degrees. The head keeps the sum.
+    let (_, rotations, _, rest) = posed_joints(json!({"HeadTurn": 1.0}));
+    let (axis, angle) = model_turn(&rotations, &rest, joint("Head"));
+    assert!((angle - 64.4).abs() < 2.0, "head turn {angle}");
+    assert!(axis.y.abs() > 0.95, "head axis {axis:?}");
+
+    // The metacarpals spread the fingers. The hand itself stays at rest.
+    let (_, rotations, _, rest) = posed_joints(json!({
+        "LeftHandFingerSpread": 1.0,
+        "LeftHandIndexFinger": -1.0
+    }));
+    assert!(
+        rotations[hand].dot(rest[hand]).abs() > 1.0 - 1e-6,
+        "a finger unit turned the hand"
+    );
+    for finger in ["index_01_l", "ring_01_l", "pinky_01_l"] {
+        let (_, angle) = model_turn(&rotations, &rest, joint(finger));
+        assert!(angle > 5.0, "{finger} did not move: {angle}");
+    }
 }
 
 #[test]

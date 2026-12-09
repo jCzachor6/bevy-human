@@ -455,13 +455,13 @@ impl ValidatedPackage {
             .ok_or_else(|| AssetError::data(id, "required pose set is absent"))?;
         let set: ImportedPoseSet =
             serde_json::from_slice(&self.read_payload(&location.payloads[0])?)?;
-        if !self
+        let entry = self
             .catalog
             .pose_sets
-            .values()
-            .any(|entry| entry.rig == set.rig)
-            || !self.catalog.models.contains_key(&set.model)
-        {
+            .get(id)
+            .ok_or_else(|| AssetError::data(id, "pose set is absent from the catalog"))?;
+        check_pose_set(entry, &set).map_err(|message| AssetError::data(id, message))?;
+        if !self.catalog.models.contains_key(&set.model) {
             return Err(AssetError::data(
                 id,
                 "pose set does not match the catalog rig or model",
@@ -486,7 +486,7 @@ impl ValidatedPackage {
         }
         Ok(expression)
     }
-    pub fn load_clip(&self, id: &AssetId) -> AssetResult<(String, ImportedClip)> {
+    fn clip_location(&self, id: &AssetId) -> AssetResult<(&str, &'static str)> {
         let location = self
             .manifest
             .assets
@@ -504,8 +504,23 @@ impl ValidatedPackage {
         } else {
             return Err(AssetError::data(path, "missing clip namespace"));
         };
+        Ok((path, variant))
+    }
+    /// The namespace of a clip: `in_place` or `root_motion`. It selects the source rig.
+    pub fn clip_variant(&self, id: &AssetId) -> AssetResult<&'static str> {
+        Ok(self.clip_location(id)?.1)
+    }
+    pub fn load_clip(&self, id: &AssetId) -> AssetResult<(String, ImportedClip)> {
+        let variant = self.clip_variant(id)?;
         let rig = self.load_ual_rig(variant)?;
-        let clip = codec::animation::decode_clip(&self.read_payload(path)?, &rig, &self.limits)?;
+        Ok((variant.into(), self.load_clip_with_rig(id, &rig)?))
+    }
+    /// Decode a clip with a source rig that the caller already loaded.
+    /// `rig` must be the rig of the clip namespace ([`Self::clip_variant`]).
+    /// Use this function to decode many clips without a rig decode for each one.
+    pub fn load_clip_with_rig(&self, id: &AssetId, rig: &UalRig) -> AssetResult<ImportedClip> {
+        let (path, variant) = self.clip_location(id)?;
+        let clip = codec::animation::decode_clip(&self.read_payload(path)?, rig, &self.limits)?;
         if clip.id != *id {
             return Err(AssetError::data(
                 id,
@@ -518,7 +533,7 @@ impl ValidatedPackage {
                 "animation namespace differs from its payload path",
             ));
         }
-        Ok((variant.into(), clip))
+        Ok(clip)
     }
     pub fn load_attachment(
         &self,
@@ -739,17 +754,20 @@ impl ValidatedPackage {
                 }
                 PayloadKind::PoseSet => {
                     let set: ImportedPoseSet = serde_json::from_slice(&bytes)?;
-                    let valid = self.catalog.pose_sets.values().any(|entry| {
-                        entry.rig == set.rig
-                            && pose_ranges_match(&entry.body_units, &set.body)
-                            && pose_ranges_match(&entry.face_units, &set.face)
-                    });
-                    if !valid {
-                        return Err(AssetError::data(
-                            &entry.path,
-                            "pose set identity or ranges differ from the catalog",
-                        ));
-                    }
+                    let owner = self
+                        .manifest
+                        .assets
+                        .iter()
+                        .find(|(_, location)| {
+                            location.kind == AssetKind::PoseSet
+                                && location.payloads.contains(&entry.path)
+                        })
+                        .and_then(|(id, _)| self.catalog.pose_sets.get(id))
+                        .ok_or_else(|| {
+                            AssetError::data(&entry.path, "pose set has no catalog entry")
+                        })?;
+                    check_pose_set(owner, &set)
+                        .map_err(|message| AssetError::data(&entry.path, message))?;
                 }
                 PayloadKind::PoseExpression => {
                     let expression: ImportedExpression = serde_json::from_slice(&bytes)?;
@@ -878,6 +896,39 @@ impl ValidatedPackage {
         }
         Ok(())
     }
+}
+
+/// Compare one pose-set payload with the catalog entry that owns it.
+fn check_pose_set(
+    entry: &human_core::catalog::PoseSetEntry,
+    set: &ImportedPoseSet,
+) -> Result<(), &'static str> {
+    if set.basis != crate::data::POSE_BASIS_MODEL_DELTA {
+        return Err("pose set rotation basis is not `model_delta`; import the package again");
+    }
+    if entry.rig != set.rig
+        || !pose_ranges_match(&entry.body_units, &set.body)
+        || !pose_ranges_match(&entry.face_units, &set.face)
+    {
+        return Err("pose set identity or ranges differ from the catalog");
+    }
+    let valid = |channel: &crate::data::ImportedPoseChannel| {
+        let length = channel
+            .rotation
+            .iter()
+            .map(|value| value * value)
+            .sum::<f32>();
+        !channel.bone.is_empty() && length.is_finite() && (length - 1.0).abs() <= 1e-3
+    };
+    if !set
+        .body
+        .iter()
+        .chain(&set.face)
+        .all(|unit| unit.positive.iter().chain(&unit.reverse).all(valid))
+    {
+        return Err("pose channel has no bone name or no unit rotation");
+    }
+    Ok(())
 }
 
 fn pose_ranges_match(ranges: &BTreeMap<String, NumericRange>, units: &[ImportedPoseUnit]) -> bool {
@@ -1192,5 +1243,92 @@ impl Drop for PackageWriter {
         if !self.done {
             let _ = fs::remove_dir_all(&self.root);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::{ImportedPoseChannel, POSE_BASIS_MODEL_DELTA};
+    use human_core::catalog::PoseSetEntry;
+
+    fn range() -> NumericRange {
+        NumericRange {
+            min: -1.0,
+            max: 1.0,
+            default: 0.0,
+        }
+    }
+
+    fn unit(id: &str, rotation: [f32; 4]) -> ImportedPoseUnit {
+        ImportedPoseUnit {
+            id: id.into(),
+            group: "test".into(),
+            min: -1.0,
+            max: 1.0,
+            positive: vec![ImportedPoseChannel {
+                bone: "jaw".into(),
+                rotation,
+            }],
+            reverse: Vec::new(),
+            translation: None,
+        }
+    }
+
+    fn entry(rig: &str, body: &str) -> PoseSetEntry {
+        PoseSetEntry {
+            rig: rig.parse().unwrap(),
+            models: Default::default(),
+            body_units: BTreeMap::from([(body.to_string(), range())]),
+            face_units: BTreeMap::new(),
+        }
+    }
+
+    fn set(rig: &str, body: &str) -> ImportedPoseSet {
+        ImportedPoseSet {
+            rig: rig.parse().unwrap(),
+            model: "test.core/models/base".parse().unwrap(),
+            basis: POSE_BASIS_MODEL_DELTA.into(),
+            body: vec![unit(body, [0.0, 0.0, 0.0, 1.0])],
+            face: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_pose_set_must_match_its_own_catalog_entry() {
+        let rig = "test.core/rigs/a";
+        assert!(check_pose_set(&entry(rig, "Bend"), &set(rig, "Bend")).is_ok());
+        // Another entry of the same package is not sufficient.
+        assert!(check_pose_set(&entry("test.core/rigs/b", "Bend"), &set(rig, "Bend")).is_err());
+        assert!(check_pose_set(&entry(rig, "Turn"), &set(rig, "Bend")).is_err());
+    }
+
+    #[test]
+    fn a_pose_set_from_an_older_importer_is_rejected() {
+        let rig = "test.core/rigs/a";
+        let mut old = set(rig, "Bend");
+        old.basis = String::new();
+        let message = check_pose_set(&entry(rig, "Bend"), &old).unwrap_err();
+        assert!(message.contains("import the package again"));
+        // The payload field is optional in JSON, so an old file reaches this check.
+        let parsed: ImportedPoseSet = serde_json::from_str(
+            r#"{"rig":"test.core/rigs/a","model":"test.core/models/base","body":[],"face":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(parsed.basis, "");
+    }
+
+    #[test]
+    fn a_pose_channel_needs_a_bone_name_and_a_unit_rotation() {
+        let rig = "test.core/rigs/a";
+        let mut zero = set(rig, "Bend");
+        zero.body[0].positive[0].rotation = [0.0; 4];
+        assert!(check_pose_set(&entry(rig, "Bend"), &zero).is_err());
+        let mut unnamed = set(rig, "Bend");
+        unnamed.body[0].positive[0].bone.clear();
+        assert!(check_pose_set(&entry(rig, "Bend"), &unnamed).is_err());
+        let mut invalid = set(rig, "Bend");
+        invalid.body[0].positive[0].rotation[0] = f32::NAN;
+        assert!(check_pose_set(&entry(rig, "Bend"), &invalid).is_err());
     }
 }

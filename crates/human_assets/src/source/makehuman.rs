@@ -8,7 +8,12 @@ use crate::{
     data::*,
     package::{AssetKind, AssetLocation, PackageManifest, PackageWriter, PayloadKind},
 };
-use human_core::{AssetId, ContentDigest, Mat4, Quat, Vec3, catalog::*, recipe::AttachmentSlot};
+use human_core::{
+    AssetId, ContentDigest, Mat4, Quat, Vec3,
+    animation::{SourcePoseBone, fitted_pose_channels},
+    catalog::*,
+    recipe::AttachmentSlot,
+};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -374,11 +379,16 @@ fn import_pose_set(
 ) -> AssetResult<ImportedPoseSet> {
     let body: BTreeMap<String, Value> = context.json(&selection.body)?;
     let face: BTreeMap<String, Value> = context.json(&selection.face)?;
-    let means = joint_means(model, landmarks)?;
-    let rotations = source_rest_rotations(landmarks, &means)?;
-    let depths = source_depths(landmarks);
-    let body = pose_units(&body, &rotations, &depths, "body")?;
-    let face = pose_units(&face, &rotations, &depths, "face")?;
+    let skeleton = landmarks
+        .bones
+        .iter()
+        .map(|bone| SourcePoseBone {
+            name: bone.name.clone(),
+            parent: bone.parent,
+        })
+        .collect::<Vec<_>>();
+    let body = pose_units(&body, &skeleton, "body")?;
+    let face = pose_units(&face, &skeleton, "face")?;
     if body.is_empty() || face.is_empty() {
         return Err(AssetError::data(
             &selection.asset_id,
@@ -388,6 +398,7 @@ fn import_pose_set(
     Ok(ImportedPoseSet {
         rig: selection.rig.clone(),
         model: model.base.id.clone(),
+        basis: crate::data::POSE_BASIS_MODEL_DELTA.into(),
         body,
         face,
     })
@@ -409,108 +420,9 @@ fn pose_ranges(units: &[ImportedPoseUnit]) -> BTreeMap<String, NumericRange> {
         .collect()
 }
 
-fn joint_means(
-    model: &ImportedModel,
-    landmarks: &LandmarksAndWeights,
-) -> AssetResult<BTreeMap<String, Vec3>> {
-    let mut means = BTreeMap::new();
-    for (name, vertices) in &landmarks.joints {
-        if vertices.is_empty() {
-            return Err(AssetError::data(name, "empty joint landmark"));
-        }
-        let mut sum = Vec3::ZERO;
-        for vertex in vertices {
-            sum += *model
-                .base
-                .logical_positions
-                .get(*vertex as usize)
-                .ok_or_else(|| AssetError::data(name, "joint landmark is outside the base"))?;
-        }
-        means.insert(name.clone(), sum / vertices.len() as f32);
-    }
-    Ok(means)
-}
-
-fn source_rest_rotations(
-    landmarks: &LandmarksAndWeights,
-    means: &BTreeMap<String, Vec3>,
-) -> AssetResult<BTreeMap<String, Quat>> {
-    let mut result = BTreeMap::new();
-    for bone in &landmarks.bones {
-        let head = *means
-            .get(&bone.head)
-            .ok_or_else(|| AssetError::data(&bone.name, "bone head is absent"))?;
-        let tail = *means
-            .get(&bone.tail)
-            .ok_or_else(|| AssetError::data(&bone.name, "bone tail is absent"))?;
-        let y = tail - head;
-        if !y.is_finite() || y.length_squared() <= 1e-12 {
-            return Err(AssetError::data(&bone.name, "bone has no usable direction"));
-        }
-        let y = y.normalize();
-        let normal = landmarks
-            .planes
-            .get(&bone.rotation_plane)
-            .and_then(|joints| {
-                let first = means.get(joints.first()?).copied()?;
-                let second = means.get(joints.get(1)?).copied()?;
-                let third = means.get(joints.get(2)?).copied()?;
-                let normal = (third - second).cross(second - first);
-                (normal.is_finite() && normal.length_squared() > 1e-12).then(|| normal.normalize())
-            })
-            .unwrap_or_else(|| {
-                if y.dot(Vec3::Y).abs() < 0.95 {
-                    Vec3::Y
-                } else {
-                    Vec3::Z
-                }
-            });
-        let z = normal.cross(y);
-        let z = if z.length_squared() > 1e-12 {
-            z.normalize()
-        } else {
-            Vec3::Z
-        };
-        let x = y.cross(z).normalize();
-        let matrix = Mat4::from_cols(
-            x.extend(0.0),
-            y.extend(0.0),
-            z.extend(0.0),
-            Vec3::ZERO.extend(1.0),
-        );
-        let rotation = Quat::from_mat4(&matrix).normalize();
-        if !rotation.is_finite() {
-            return Err(AssetError::data(
-                &bone.name,
-                "bone rest rotation is invalid",
-            ));
-        }
-        result.insert(bone.name.clone(), rotation);
-    }
-    Ok(result)
-}
-
-fn source_depths(landmarks: &LandmarksAndWeights) -> BTreeMap<String, usize> {
-    let mut result = BTreeMap::new();
-    for bone in &landmarks.bones {
-        let mut depth = 0usize;
-        let mut parent = bone.parent;
-        while let Some(value) = parent {
-            depth += 1;
-            if depth > landmarks.bones.len() {
-                break;
-            }
-            parent = landmarks.bones[value as usize].parent;
-        }
-        result.insert(bone.name.clone(), depth);
-    }
-    result
-}
-
 fn pose_units(
     source: &BTreeMap<String, Value>,
-    rotations: &BTreeMap<String, Quat>,
-    depths: &BTreeMap<String, usize>,
+    skeleton: &[SourcePoseBone],
     group_default: &str,
 ) -> AssetResult<Vec<ImportedPoseUnit>> {
     let mut result = Vec::new();
@@ -552,8 +464,8 @@ fn pose_units(
             let meters = (first.abs().max(second.abs()) * 0.1) as f32;
             translation = Some((axis * meters).to_array());
         }
-        let positive = pose_channels(object.get("bones"), rotations, depths)?;
-        let reverse = pose_channels(object.get("reverse"), rotations, depths)?;
+        let positive = pose_channels(object.get("bones"), skeleton)?;
+        let reverse = pose_channels(object.get("reverse"), skeleton)?;
         if positive.is_empty() && reverse.is_empty() && translation.is_none() {
             continue;
         }
@@ -570,10 +482,15 @@ fn pose_units(
     Ok(result)
 }
 
+/// Convert the source matrices of one pose to channels for the fitted rig.
+///
+/// A source matrix is the model-space rotation of one source bone. The fitted
+/// rig has fewer bones, so `fitted_pose_channels` composes the rotations along
+/// each source chain. The payload keeps model-space rotations: the runtime
+/// converts them with the rest frame of each fitted bone.
 fn pose_channels(
     source: Option<&Value>,
-    rotations: &BTreeMap<String, Quat>,
-    depths: &BTreeMap<String, usize>,
+    skeleton: &[SourcePoseBone],
 ) -> AssetResult<Vec<ImportedPoseChannel>> {
     let Some(source) = source else {
         return Ok(Vec::new());
@@ -581,7 +498,7 @@ fn pose_channels(
     let object = source
         .as_object()
         .ok_or_else(|| AssetError::data("pose", "bone rotations are not an object"))?;
-    let mut selected: BTreeMap<String, (usize, String, Quat)> = BTreeMap::new();
+    let mut rotations = BTreeMap::new();
     for (bone, matrix) in object {
         let values = matrix
             .as_array()
@@ -592,31 +509,24 @@ fn pose_channels(
             .map(|value| value.as_f64().map(|value| value as f32))
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| AssetError::data(bone, "pose matrix is not finite"))?;
-        let rest = rotations
-            .get(bone)
-            .copied()
-            .ok_or_else(|| AssetError::data(bone, "pose unit targets an absent source bone"))?;
         let pose = row_major_rotation(&values)
             .ok_or_else(|| AssetError::data(bone, "pose matrix is not a rotation"))?;
-        let local = (rest.inverse() * pose * rest).normalize();
-        let target = human_core::rig::source_bone_target(bone).unwrap_or_else(|| bone.clone());
-        let depth = depths.get(bone).copied().unwrap_or(0);
-        match selected.get(&target) {
-            Some((current, _, _)) if *current >= depth => {}
-            _ => {
-                selected.insert(target, (depth, bone.clone(), local));
-            }
-        }
+        rotations.insert(bone.clone(), pose);
     }
-    Ok(selected
+    let channels = fitted_pose_channels(skeleton, &rotations)
+        .map_err(|error| AssetError::data("pose", error.message))?;
+    Ok(channels
         .into_iter()
-        .map(|(bone, (_, _, rotation))| ImportedPoseChannel {
-            bone,
-            rotation: rotation.to_array(),
+        .map(|channel| ImportedPoseChannel {
+            bone: channel.bone,
+            rotation: channel.rotation.to_array(),
         })
         .collect())
 }
 
+/// The supplied matrices are not exactly orthonormal (the largest deviation is
+/// about 0.1), so the nearest rotation is used. A mirrored or flat matrix has
+/// no nearest rotation and is an error.
 fn row_major_rotation(values: &[f32]) -> Option<Quat> {
     let matrix = Mat4::from_cols(
         Vec3::new(values[0], values[3], values[6]).extend(0.0),
@@ -624,6 +534,71 @@ fn row_major_rotation(values: &[f32]) -> Option<Quat> {
         Vec3::new(values[2], values[5], values[8]).extend(0.0),
         Vec3::ZERO.extend(1.0),
     );
+    // With this last row and column, the value is the determinant of the 3x3 part.
+    let determinant = matrix.determinant();
+    if !determinant.is_finite() || determinant < 0.5 {
+        return None;
+    }
     let rotation = Quat::from_mat4(&matrix).normalize();
-    (rotation.is_finite() && (rotation.length_squared() - 1.0).abs() <= 1e-4).then_some(rotation)
+    rotation.is_finite().then_some(rotation)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pose_matrix_must_have_a_nearest_rotation() {
+        let turn = Quat::from_rotation_z(0.5);
+        // Row-major: the first three values are the first row.
+        let rows = Mat4::from_quat(turn).transpose().to_cols_array();
+        let values = [
+            rows[0], rows[1], rows[2], rows[4], rows[5], rows[6], rows[8], rows[9], rows[10],
+        ];
+        let rotation = row_major_rotation(&values).unwrap();
+        assert!(rotation.dot(turn).abs() > 1.0 - 1e-6);
+
+        // The supplied data are not exactly orthonormal. The nearest rotation is used.
+        let mut loose = values;
+        loose[0] *= 1.05;
+        loose[4] *= 0.96;
+        assert!(row_major_rotation(&loose).is_some());
+
+        let mirrored = [-1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        assert!(row_major_rotation(&mirrored).is_none());
+        assert!(row_major_rotation(&[0.0; 9]).is_none());
+        let mut invalid = values;
+        invalid[3] = f32::NAN;
+        assert!(row_major_rotation(&invalid).is_none());
+    }
+
+    #[test]
+    fn pose_channels_keep_model_space_rotations_and_compose_a_source_chain() {
+        let skeleton = [
+            ("root", None),
+            ("wrist.L", Some(0)),
+            ("metacarpal1.L", Some(1)),
+            ("finger2-1.L", Some(2)),
+        ]
+        .map(|(name, parent)| SourcePoseBone {
+            name: name.into(),
+            parent,
+        });
+        let quarter = serde_json::json!([0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+        let source = serde_json::json!({"metacarpal1.L": quarter, "finger2-1.L": quarter});
+        let channels = pose_channels(Some(&source), &skeleton).unwrap();
+        // The two quarter turns about the model Z axis go to the finger. The hand has no channel.
+        assert_eq!(channels.len(), 1);
+        assert_eq!(channels[0].bone, "index_01_l");
+        let rotation = Quat::from_array(channels[0].rotation);
+        assert!(
+            rotation
+                .dot(Quat::from_rotation_z(std::f32::consts::PI))
+                .abs()
+                > 1.0 - 1e-6
+        );
+
+        let absent = serde_json::json!({"absent": quarter});
+        assert!(pose_channels(Some(&absent), &skeleton).is_err());
+    }
 }

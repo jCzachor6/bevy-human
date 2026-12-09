@@ -158,6 +158,7 @@ cargo fmt --all --check
 cargo test --locked -p human_core -p human_assets --features human_assets/source-import
 cargo test --locked -p bevy_human
 cargo test --locked -p human_tool
+cargo test --locked -p human_preview
 HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_tool --test packages -- --ignored
 HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_assets --no-default-features --test imported_packages -- --ignored
 HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_assets --no-default-features --test fitting --test rig --test animation -- --ignored

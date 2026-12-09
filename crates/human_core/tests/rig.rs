@@ -4,8 +4,9 @@ use human_core::{
     attachment::AffineBinding,
     geometry::RenderGeometry,
     rig::{
-        BoneDefinition, FittedRig, Influence, LocalTransform, bind_pose_max_error_for,
-        gpu4_weights, source_bone_target, transfer_weights, validate_gpu_capacity,
+        BoneDefinition, FittedRig, Influence, LocalTransform, UAL1_JOINT_NAMES,
+        bind_pose_max_error_for, canonical_pose_source, gpu4_weights, source_bone_target,
+        transfer_weights, validate_gpu_capacity,
     },
 };
 
@@ -184,4 +185,32 @@ fn attachment_transfer_drops_significant_negative_weights_and_reports_them() {
     assert!((weights[0][0].weight - 1.0).abs() < 1e-6);
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0].code, human_core::ErrorCode::HumanRig);
+}
+
+#[test]
+fn each_canonical_pose_source_is_a_source_bone_of_the_same_joint() {
+    let mut without = Vec::new();
+    for name in UAL1_JOINT_NAMES {
+        match canonical_pose_source(name) {
+            Some(source) => assert_eq!(
+                source_bone_target(&source).as_deref(),
+                Some(name),
+                "{source} does not belong to {name}"
+            ),
+            None => without.push(name),
+        }
+    }
+    // The motion root and the leaf joints follow their parent.
+    assert_eq!(without.len(), 13, "{without:?}");
+    assert!(
+        without
+            .iter()
+            .all(|name| *name == "root" || name.contains("leaf"))
+    );
+    assert_eq!(canonical_pose_source("pelvis").as_deref(), Some("root"));
+    assert_eq!(
+        canonical_pose_source("upperarm_l").as_deref(),
+        Some("upperarm01.L")
+    );
+    assert_eq!(canonical_pose_source("hand_r").as_deref(), Some("wrist.R"));
 }

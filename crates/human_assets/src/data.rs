@@ -222,10 +222,17 @@ pub struct ImportedPoseUnit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub translation: Option<[f32; 3]>,
 }
+/// Channel rotations are model-space rotations relative to the fitted parent bone.
+pub const POSE_BASIS_MODEL_DELTA: &str = "model_delta";
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ImportedPoseSet {
     pub rig: AssetId,
     pub model: AssetId,
+    /// The space of the channel rotations. A payload without this value comes
+    /// from an older importer and must be imported again.
+    #[serde(default)]
+    pub basis: String,
     pub body: Vec<ImportedPoseUnit>,
     pub face: Vec<ImportedPoseUnit>,
 }

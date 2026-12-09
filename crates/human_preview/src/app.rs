@@ -11,7 +11,7 @@ use crate::{
 };
 use bevy::{prelude::*, window::WindowResolution};
 use bevy_human::{
-    HumanPackageRegistry, HumanPlaybackSet, HumanPlugin,
+    HumanPackageRegistry, HumanPlaybackSet, HumanPlugin, HumanSet,
     human_core::{AssetId, recipe::RootMotion},
 };
 use clap::Parser;
@@ -48,7 +48,11 @@ impl Plugin for PreviewPlugin {
                     camera::orbit,
                     status::status,
                 )
-                    .chain(),
+                    .chain()
+                    // Read the build state after the plugin has updated it. The session
+                    // then never reports a replaced build, and a pause applies to a new
+                    // animation before its first playback step.
+                    .after(HumanSet::Commit),
             )
             .add_systems(
                 PostUpdate,
@@ -136,9 +140,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         .insert_resource(ClearColor(Color::srgb(0.055, 0.07, 0.1)))
         .insert_resource(config)
         .insert_resource(session)
-        .insert_resource(PlaybackState {
-            pause_after_ready: cli.paused,
-        })
+        .insert_resource(PlaybackState { paused: cli.paused })
         .insert_resource(InspectionSettings {
             mode: cli.mode,
             selected: cli.part,

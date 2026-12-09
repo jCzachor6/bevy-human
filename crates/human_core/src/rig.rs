@@ -458,6 +458,23 @@ pub fn source_bone_target(name: &str) -> Option<String> {
     None
 }
 
+/// The source bone whose posed orientation a canonical joint takes.
+///
+/// It is the source bone that starts at the fitted position of the joint. The
+/// rotations of the other source bones in a collapsed group go to the next
+/// joint in the chain. `root` and the leaf joints have no source bone.
+pub fn canonical_pose_source(name: &str) -> Option<String> {
+    match name {
+        "pelvis" => return Some("root".into()),
+        "spine_01" => return Some("spine05".into()),
+        "spine_02" => return Some("spine03".into()),
+        "spine_03" => return Some("spine02".into()),
+        _ => {}
+    }
+    let landmark = canonical_landmark_names(name)?.into_iter().next()?;
+    landmark.strip_suffix("____head").map(str::to_string)
+}
+
 fn rig_error(message: impl Into<String>) -> HumanError {
     HumanError::new(ErrorCode::HumanRig, "/rig", message)
 }

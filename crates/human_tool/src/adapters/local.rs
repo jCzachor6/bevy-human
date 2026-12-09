@@ -137,7 +137,7 @@ impl ClipSource for LocalClips {
             .keys()
             .filter(move |id| id.as_str().starts_with(&prefix));
         Ok(Box::new(ids.map(move |id| {
-            let (_, clip) = ual.load_clip(id)?;
+            let clip = ual.load_clip_with_rig(id, &rig)?;
             Ok(source_clip(&rig, clip)?)
         })))
     }

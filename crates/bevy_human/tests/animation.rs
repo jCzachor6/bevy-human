@@ -209,6 +209,58 @@ fn playback_advances_seeks_and_applies_all_root_motion_policies() {
 
 #[test]
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core and ual.core"]
+fn a_start_time_or_seek_after_the_clip_end_stays_in_the_clip_without_a_root_jump() {
+    let mut app = test_app();
+    let base = include_str!("../../../assets/humans/ual-walk.human.json");
+    let mut value: Value = serde_json::from_str(&tailored(
+        base,
+        "ual.core/animations/root_motion/Walk_Loop",
+        None,
+        None,
+    ))
+    .unwrap();
+    // The contract accepts this time. It is about one million cycles of the clip.
+    value["pose"]["animation"]["time_seconds"] = json!(1.0e6);
+    value["pose"]["animation"]["loop"] = json!(true);
+    value["pose"]["animation"]["root_motion"] = json!("extract");
+    let root = spawn_recipe(
+        &mut app,
+        &serde_json::to_string(&value).unwrap(),
+        Vec3::ZERO,
+    );
+    pump(&mut app, root);
+    assert!(matches!(
+        app.world().get::<HumanBuildState>(root),
+        Some(HumanBuildState::Ready)
+    ));
+    let (time, duration) = {
+        let animation = app.world().get::<HumanAnimation>(root).unwrap();
+        (animation.playback.time, animation.clip.duration)
+    };
+    assert!((0.0..duration).contains(&time), "start time {time}");
+    // Only the frames since the build can move the root. A cycle jump is far larger.
+    let delta = app.world().get::<HumanRootMotion>(root).unwrap().delta;
+    assert!(
+        delta.translation.length() < 5.0,
+        "start time emitted a root jump: {delta:?}"
+    );
+    {
+        let mut animation = app.world_mut().get_mut::<HumanAnimation>(root).unwrap();
+        animation.set_paused(true);
+        animation.seek(duration * 2.5);
+    }
+    app.update();
+    let animation = app.world().get::<HumanAnimation>(root).unwrap();
+    assert!((animation.playback.time - duration * 0.5).abs() < 1e-4);
+    let delta = app.world().get::<HumanRootMotion>(root).unwrap().delta;
+    assert!(
+        delta.translation.length() < 1e-5,
+        "seek emitted a root jump: {delta:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core and ual.core"]
 fn two_humans_keep_independent_clips_times_and_proportions() {
     let mut app = test_app();
     let base = include_str!("../../../assets/humans/ual-walk.human.json");

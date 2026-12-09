@@ -141,15 +141,6 @@ impl HumanPackageRegistry {
         let (pose, expression, clip) =
             human_assets::generate::pose_data(&owned, &recipe, &cached.base)
                 .map_err(human_error)?;
-        let playback = recipe.recipe().pose.animation.as_ref().map(|animation| {
-            human_core::animation::ClipPlayback::new(
-                animation.time_seconds as f32,
-                animation.speed as f32,
-                animation.looping,
-                false,
-                animation.root_motion,
-            )
-        });
         let skinning = recipe.recipe().rig.as_ref().map(|rig| rig.skinning);
         let mut resolved = ResolvedHuman::with_body(
             recipe,
@@ -181,6 +172,31 @@ impl HumanPackageRegistry {
             }
             _ => None,
         };
+        let playback = resolved
+            .recipe
+            .recipe()
+            .pose
+            .animation
+            .as_ref()
+            .map(|selected| {
+                // The contract accepts times and speeds that `f32` cannot hold.
+                // Limit the start time to the clip before the conversion.
+                let time = match animation.as_deref() {
+                    Some(clip) => human_core::animation::clip_time(
+                        selected.time_seconds,
+                        clip.duration,
+                        selected.looping,
+                    ),
+                    None => selected.time_seconds as f32,
+                };
+                human_core::animation::ClipPlayback::new(
+                    time,
+                    selected.speed.min(f64::from(f32::MAX)) as f32,
+                    selected.looping,
+                    false,
+                    selected.root_motion,
+                )
+            });
         #[cfg(feature = "render")]
         let surfaces = crate::surfaces::prepare(
             &owned,

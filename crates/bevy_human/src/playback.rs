@@ -29,7 +29,11 @@ pub(crate) fn update_animations(
     }
 }
 
-pub(crate) fn update_faces(faces: Query<&HumanFacialPose>, mut transforms: Query<&mut Transform>) {
+/// The clip writes only canonical joints, so a face pose stays valid until its layer changes.
+pub(crate) fn update_faces(
+    faces: Query<&HumanFacialPose, Changed<HumanFacialPose>>,
+    mut transforms: Query<&mut Transform>,
+) {
     for face in &faces {
         let Ok(local) = face.layer.evaluate() else {
             continue;

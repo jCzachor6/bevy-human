@@ -218,6 +218,14 @@ fn execute_actions(
             Action::ReportFailed(error) => ConsoleAndFile.console_failed(&error, &cfg.path),
             Action::RetryCapture => eprintln!("rendered frame is not ready; retrying capture"),
             Action::CaptureCompleted { .. } | Action::SaveCapture => {}
+            Action::CaptureRejected {
+                width,
+                height,
+                coverage,
+            } => eprintln!(
+                "screenshot is blank or does not match the window: {width}x{height} coverage {coverage:.4}"
+            ),
+            Action::CaptureTimedOut => eprintln!("preview screenshot timed out"),
             Action::WriteCaptureReport => {
                 let result = write_capture_report(cfg, details, capture_human, camera, session);
                 if let Err(error) = &result {
