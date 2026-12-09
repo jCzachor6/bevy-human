@@ -26,6 +26,30 @@ pub enum ToolError {
     InvalidAnimationSample { clip: AssetId, time: f32 },
     #[error("canonical output must use a different file from the input recipe")]
     CanonicalInputOverwrite,
+    #[error("the selected packages contain no clip {0}")]
+    MissingClip(AssetId),
+    #[error("animation clips need a rig in the recipe")]
+    ClipsNeedRig,
+    #[error(
+        "{unresolved} model file entries are not resolved; the recipe is incomplete. See {}",
+        report.display()
+    )]
+    IncompleteConversion {
+        unresolved: usize,
+        report: std::path::PathBuf,
+    },
+    #[error("the report path is the same as the output path: {0}")]
+    ReportIsOutput(std::path::PathBuf),
+    #[error("{0} is not a package selection; expected ID@REVISION")]
+    InvalidPackagePin(String),
+    #[error("{0} is not a release version; expected MAJOR.MINOR.PATCH")]
+    InvalidRelease(String),
+    #[error(
+        "no released schema baseline exists, so no recipe of release {0} can exist. The first baseline is the planned release 0.1.0"
+    )]
+    NoSchemaBaseline(String),
+    #[error("output already exists: {0}")]
+    OutputExists(std::path::PathBuf),
 }
 
 pub type ToolResult<T> = Result<T, ToolError>;

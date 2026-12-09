@@ -85,4 +85,79 @@ pub(super) enum Command {
         #[arg(long)]
         package_root: PathBuf,
     },
+    /// Write the complete build result as one native baked file: all weights, the fitted rig,
+    /// and the source lock.
+    Bake {
+        recipe: PathBuf,
+        #[arg(long)]
+        package_root: PathBuf,
+        /// New file. An existing file is not replaced.
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Write a GLB. A rigged human gets a four-influence skin and its adapted UAL clips.
+    ExportGlb {
+        recipe: PathBuf,
+        #[arg(long)]
+        package_root: PathBuf,
+        /// New file. An existing file is not replaced.
+        #[arg(long)]
+        output: PathBuf,
+        /// Apply the initial pose to the vertices. Write no skin and no animation.
+        #[arg(long = "static", conflicts_with_all = ["clip", "all_clips", "root_motion"])]
+        static_mesh: bool,
+        /// Clip asset ID to include. Repeat for more clips. Default: the clip of the recipe.
+        #[arg(long, conflicts_with = "all_clips")]
+        clip: Vec<String>,
+        /// Include all 240 clip/variant cases. Root-motion clips get the name suffix `_RM`.
+        #[arg(long)]
+        all_clips: bool,
+        /// Root policy for every clip. Default: the recipe policy for the recipe clip;
+        /// for other clips `in_place`, or `preserve` for root-motion source clips.
+        #[arg(long, value_enum)]
+        root_motion: Option<RootPolicy>,
+    },
+    /// Convert a MakeHuman II model file (.mhm) to a native recipe with a mapping report.
+    /// The result does not reproduce the MakeHuman appearance or geometry.
+    ImportMhm {
+        input: PathBuf,
+        #[arg(long)]
+        package_root: PathBuf,
+        /// Package that the recipe can use, as `id@revision`. Repeat for more packages.
+        #[arg(long = "package", required = true, value_name = "ID@REVISION")]
+        packages: Vec<String>,
+        /// Model asset ID. Necessary only when the packages have more than one model.
+        #[arg(long)]
+        model: Option<String>,
+        /// Import manifest of a selected package. It identifies materials by source path.
+        #[arg(long)]
+        import_manifest: Vec<PathBuf>,
+        /// Limit out-of-range values to their range and report each change.
+        #[arg(long)]
+        normalize: bool,
+        /// New recipe file. An existing file is not replaced.
+        #[arg(long)]
+        output: PathBuf,
+        /// New JSON report file. Default: the output path with `.report.json` added.
+        #[arg(long)]
+        report: Option<PathBuf>,
+    },
+    /// Convert a recipe of an earlier release major. The source release is never detected.
+    ConvertRecipe {
+        recipe: PathBuf,
+        /// Release that wrote the recipe, as MAJOR.MINOR.PATCH.
+        #[arg(long)]
+        from: String,
+        /// New recipe file. The input file is never changed.
+        #[arg(long)]
+        output: PathBuf,
+    },
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+#[value(rename_all = "snake_case")]
+pub(super) enum RootPolicy {
+    InPlace,
+    Preserve,
+    Extract,
 }

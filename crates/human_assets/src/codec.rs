@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub mod animation;
 pub mod attachment;
+pub mod baked;
 pub mod model;
 pub mod rig;
 pub mod targets;

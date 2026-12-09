@@ -9,6 +9,8 @@ repository.workspace = true
 [features]
 default = []
 source-import = ["dep:gltf"]
+# Portable build output. PNG support is necessary only to convert normal maps.
+export = ["dep:png"]
 
 [dependencies]
 human_core.workspace = true
@@ -16,6 +18,11 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 gltf = { version = "=1.4.1", default-features = false, features = ["utils", "names"], optional = true }
+png = { version = "=0.18.1", optional = true }
 
 [lints]
 workspace = true
+
+[[test]]
+name = "export"
+required-features = ["export", "source-import"]

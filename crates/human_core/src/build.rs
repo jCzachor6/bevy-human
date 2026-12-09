@@ -126,6 +126,9 @@ pub struct GeneratedHuman {
     pub body: RenderGeometry,
     /// Full original rest surface, including helpers. Inspection only; never draw as the body.
     pub base_surface: Arc<RenderGeometry>,
+    /// Render-vertex influences of `body`. A proxy body receives them through its
+    /// fitting references. Empty when no rig is selected.
+    pub body_weights: Vec<Vec<Influence>>,
     pub attachments: Vec<GeneratedPart>,
     /// Hidden triangles in the complete base surface, for inspection only.
     pub masked_body_indices: Vec<u32>,
@@ -140,6 +143,38 @@ pub struct GeneratedHuman {
 
 /// Build rest geometry, fitted parts and visibility from immutable inputs.
 pub fn generate(request: &ResolvedHuman) -> HumanResult<GeneratedHuman> {
+    let mut generated = generate_surfaces(request)?;
+    if generated.body_weights.is_empty()
+        && let Some(rig) = &generated.rig
+    {
+        generated.body_weights = rig.render_weights(&generated.body)?;
+    }
+    Ok(generated)
+}
+
+/// Expand logical influences to the render vertices of one fitted surface.
+fn render_influences(
+    logical: &[Vec<Influence>],
+    geometry: &RenderGeometry,
+    asset: &AssetId,
+) -> HumanResult<Vec<Vec<Influence>>> {
+    geometry
+        .render_to_logical
+        .iter()
+        .map(|index| {
+            logical.get(*index as usize).cloned().ok_or_else(|| {
+                HumanError::new(
+                    ErrorCode::HumanRig,
+                    "/rig/skinning",
+                    "fitted render vertex points outside transferred weights",
+                )
+                .with_asset(asset)
+            })
+        })
+        .collect()
+}
+
+fn generate_surfaces(request: &ResolvedHuman) -> HumanResult<GeneratedHuman> {
     request
         .recipe
         .check_capabilities(&Capabilities::rigged_generation())?;
@@ -304,6 +339,18 @@ pub fn generate(request: &ResolvedHuman) -> HumanResult<GeneratedHuman> {
                 error
             })?;
         mask_fitted(&mut geometry, &proxy.bindings, &masked)?;
+        if let Some(rig) = &generated.rig {
+            // The proxy has its own vertices. Body weights reach them through the
+            // same affine references that fit its positions.
+            let (logical, diagnostics) = crate::rig::transfer_weights(
+                &rig.weights,
+                &proxy.bindings,
+                rig.bones.len(),
+                &proxy.id,
+            )?;
+            generated.diagnostics.extend(diagnostics);
+            generated.body_weights = render_influences(&logical, &geometry, &proxy.id)?;
+        }
         generated.body = geometry;
     }
     generated.attachments = layers
@@ -317,20 +364,7 @@ pub fn generate(request: &ResolvedHuman) -> HumanResult<GeneratedHuman> {
                     &part.asset,
                 )?;
                 generated.diagnostics.extend(diagnostics);
-                geometry
-                    .render_to_logical
-                    .iter()
-                    .map(|index| {
-                        logical.get(*index as usize).cloned().ok_or_else(|| {
-                            HumanError::new(
-                                ErrorCode::HumanRig,
-                                "/rig/skinning",
-                                "attachment render vertex points outside transferred weights",
-                            )
-                            .with_asset(&part.asset)
-                        })
-                    })
-                    .collect::<HumanResult<Vec<_>>>()?
+                render_influences(&logical, &geometry, &part.asset)?
             } else {
                 Vec::new()
             };

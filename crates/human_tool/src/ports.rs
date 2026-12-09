@@ -2,13 +2,16 @@
 use crate::{
     ToolResult,
     reports::{ImportReport, PackageReport},
-    requests::ImportRequest,
+    requests::{ImportRequest, MhmRequest},
 };
+use human_assets::{export::ResolvedMaterial, source::mhm::MhmConversion};
 use human_core::{
-    ValidatedRecipe,
+    AssetId, ValidatedRecipe,
     animation::{ClipVariant, SourceClip},
     build::ResolvedHuman,
     catalog::HumanCatalog,
+    export::ExportNotice,
+    recipe::Surface,
 };
 use std::path::Path;
 
@@ -27,14 +30,14 @@ pub trait PackageSource {
     fn recipe_catalog(&self, root: &Path, recipe: &ValidatedRecipe) -> ToolResult<PackageCatalog>;
 }
 
-/// A prepared session retains its selected packages for lazy clip reads.
+/// A prepared session retains its selected packages for lazy clip and material reads.
 pub struct PreparedHuman<C> {
     pub human: ResolvedHuman,
     pub clips: C,
 }
 
 pub trait HumanResolver {
-    type Clips: ClipSource;
+    type Clips: ClipSource + MaterialSource;
 
     fn resolve(
         &self,
@@ -49,8 +52,32 @@ pub trait ClipSource {
         &self,
         variant: ClipVariant,
     ) -> ToolResult<Box<dyn Iterator<Item = ToolResult<SourceClip>> + '_>>;
+
+    /// Read one clip by its catalog ID.
+    fn clip(&self, id: &AssetId) -> ToolResult<SourceClip> {
+        for variant in [ClipVariant::InPlace, ClipVariant::RootMotion] {
+            for clip in self.clips(variant)? {
+                let clip = clip?;
+                if &clip.id == id {
+                    return Ok(clip);
+                }
+            }
+        }
+        Err(crate::ToolError::MissingClip(id.clone()))
+    }
+}
+
+/// Surface data and notices of the selected packages, for build outputs.
+pub trait MaterialSource {
+    /// Only the body material receives the recipe `surface` values.
+    fn material(&self, id: &AssetId, surface: Option<&Surface>) -> ToolResult<ResolvedMaterial>;
+    fn notices(&self) -> ToolResult<Vec<ExportNotice>>;
 }
 
 pub trait PackageImporter {
     fn import(&self, request: &ImportRequest) -> ToolResult<ImportReport>;
+}
+
+pub trait ModelFileConverter {
+    fn convert(&self, request: &MhmRequest) -> ToolResult<MhmConversion>;
 }

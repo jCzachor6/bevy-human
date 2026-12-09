@@ -622,6 +622,7 @@ pub fn deform_recipe(
         logical_positions: positions,
         body,
         base_surface,
+        body_weights: Vec::new(),
         attachments: Vec::new(),
         masked_body_indices: Vec::new(),
         rig: None,

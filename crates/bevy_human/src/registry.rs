@@ -201,7 +201,7 @@ impl HumanPackageRegistry {
         let surfaces = crate::surfaces::prepare(
             &owned,
             &resolved.recipe,
-            &catalog_material(&resolved),
+            &human_assets::export::body_material(&resolved),
             &generated,
             skinning,
         )?;
@@ -320,21 +320,6 @@ pub(crate) struct BuiltBody {
     pub outfit: Arc<human_core::attachment::OutfitAssets>,
     #[cfg(feature = "render")]
     pub surfaces: Vec<crate::surfaces::PreparedSurface>,
-}
-
-#[cfg(feature = "render")]
-fn catalog_material(resolved: &ResolvedHuman) -> AssetId {
-    resolved
-        .recipe
-        .recipe()
-        .surface
-        .material
-        .clone()
-        .unwrap_or_else(|| {
-            resolved.catalog.models[&resolved.recipe.recipe().model]
-                .default_material
-                .clone()
-        })
 }
 
 fn human_error(error: AssetError) -> HumanError {

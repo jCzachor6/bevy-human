@@ -30,6 +30,10 @@ fn every_command_keeps_its_help_and_global_limits_option() {
         "canonical",
         "generate",
         "animation-suite",
+        "bake",
+        "export-glb",
+        "import-mhm",
+        "convert-recipe",
     ] {
         let result = run(&[command, "--help"]);
         assert!(result.status.success(), "{command}: {:?}", result.stderr);
@@ -189,4 +193,183 @@ fn output_io_errors_are_reported_without_stdout() {
     assert!(result.stdout.is_empty());
     assert!(!result.stderr.is_empty());
     assert!(!output.exists());
+}
+
+#[test]
+fn build_outputs_refuse_an_existing_file_before_any_work() {
+    let directory = TempDirectory::new();
+    let existing = directory.0.join("existing.bin");
+    std::fs::write(&existing, "keep").unwrap();
+    let path = existing.to_str().unwrap();
+    // The package root does not exist. The output check must come first.
+    for arguments in [
+        vec![
+            "bake",
+            "assets/humans/default.human.json",
+            "--package-root",
+            "missing",
+            "--output",
+            path,
+        ],
+        vec![
+            "export-glb",
+            "assets/humans/default.human.json",
+            "--package-root",
+            "missing",
+            "--output",
+            path,
+        ],
+        vec![
+            "import-mhm",
+            "missing.mhm",
+            "--package-root",
+            "missing",
+            "--package",
+            "mh2.core@r",
+            "--output",
+            path,
+        ],
+        vec![
+            "convert-recipe",
+            "assets/humans/default.human.json",
+            "--from",
+            "1.0.0",
+            "--output",
+            path,
+        ],
+    ] {
+        let result = run(&arguments);
+        assert_eq!(result.status.code(), Some(1), "{arguments:?}");
+        assert!(result.stdout.is_empty());
+        assert!(
+            String::from_utf8(result.stderr)
+                .unwrap()
+                .starts_with("output already exists: "),
+            "{arguments:?}"
+        );
+        assert_eq!(std::fs::read_to_string(&existing).unwrap(), "keep");
+    }
+}
+
+#[test]
+fn export_and_conversion_arguments_are_checked() {
+    let directory = TempDirectory::new();
+    let output = directory.0.join("out.glb");
+    let output = output.to_str().unwrap();
+    let recipe = "assets/humans/default.human.json";
+    // A static file has no clips, and one selection excludes the other.
+    for extra in [
+        vec!["--static", "--all-clips"],
+        vec![
+            "--static",
+            "--clip",
+            "ual.core/animations/in_place/Walk_Loop",
+        ],
+        vec![
+            "--all-clips",
+            "--clip",
+            "ual.core/animations/in_place/Walk_Loop",
+        ],
+        vec!["--root-motion", "sideways"],
+    ] {
+        let mut arguments = vec![
+            "export-glb",
+            recipe,
+            "--package-root",
+            "missing",
+            "--output",
+            output,
+        ];
+        arguments.extend(extra);
+        assert_eq!(run(&arguments).status.code(), Some(2), "{arguments:?}");
+    }
+    let result = run(&[
+        "import-mhm",
+        "missing.mhm",
+        "--package-root",
+        "missing",
+        "--package",
+        "mh2.core",
+        "--output",
+        output,
+    ]);
+    assert_eq!(result.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8(result.stderr).unwrap().trim(),
+        "mh2.core is not a package selection; expected ID@REVISION"
+    );
+    assert_eq!(
+        run(&[
+            "import-mhm",
+            "missing.mhm",
+            "--package-root",
+            "missing",
+            "--output",
+            output
+        ])
+        .status
+        .code(),
+        Some(2)
+    );
+    // No release exists. The conversion states that and writes nothing.
+    let result = run(&[
+        "convert-recipe",
+        recipe,
+        "--from",
+        "1.0.0",
+        "--output",
+        output,
+    ]);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(
+        String::from_utf8(result.stderr)
+            .unwrap()
+            .starts_with("no released schema baseline exists")
+    );
+    let result = run(&[
+        "convert-recipe",
+        recipe,
+        "--from",
+        "latest",
+        "--output",
+        output,
+    ]);
+    assert!(
+        String::from_utf8(result.stderr)
+            .unwrap()
+            .contains("expected MAJOR.MINOR.PATCH")
+    );
+    // The input is refused as the output before the existing-file check.
+    let result = run(&[
+        "convert-recipe",
+        recipe,
+        "--from",
+        "1.0.0",
+        "--output",
+        recipe,
+    ]);
+    assert_eq!(result.status.code(), Some(1));
+    let message = String::from_utf8(result.stderr).unwrap();
+    assert!(
+        !message.starts_with("output already exists") && !message.starts_with("no released"),
+        "{message}"
+    );
+    let result = run(&[
+        "import-mhm",
+        "missing.mhm",
+        "--package-root",
+        "missing",
+        "--package",
+        "mh2.core@r",
+        "--output",
+        output,
+        "--report",
+        output,
+    ]);
+    assert!(
+        String::from_utf8(result.stderr)
+            .unwrap()
+            .starts_with("the report path is the same")
+    );
+    assert!(!Path::new(output).exists());
 }

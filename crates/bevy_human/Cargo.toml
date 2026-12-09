@@ -14,6 +14,10 @@ required-features = ["animation"]
 name = "generate_body"
 required-features = ["render"]
 
+[[example]]
+name = "load_export"
+required-features = ["render"]
+
 [features]
 default = ["render"]
 render = [
@@ -34,7 +38,17 @@ thiserror.workspace = true
 futures-lite.workspace = true
 
 [dev-dependencies]
-bevy = { workspace = true, features = ["bevy_pbr", "bevy_render", "bevy_core_pipeline", "bevy_mesh"] }
+bevy = { workspace = true, features = [
+    "bevy_pbr",
+    "bevy_render",
+    "bevy_core_pipeline",
+    "bevy_mesh",
+    "bevy_gltf",
+    "gltf_animation",
+    # The scene spawner of the glTF loader exists only with this feature.
+    "serialize",
+    "reflect_auto_register",
+] }
 serde_json.workspace = true
 
 [lints]

@@ -2,6 +2,7 @@
 pub mod codec;
 pub mod data;
 pub mod error;
+pub mod export;
 pub mod generate;
 pub mod geometry;
 pub mod package;

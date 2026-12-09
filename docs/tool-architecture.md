@@ -8,7 +8,7 @@ It does not require Bevy, a window, or a render device.
 
 | Module | Responsibility |
 | --- | --- |
-| `application` | Run validation, canonicalization, package operations, generation, and the animation suite. Return results without direct file or terminal access. |
+| `application` | Run validation, canonicalization, package operations, generation, the animation suite, build outputs, and conversion. Return results without direct file or terminal access. |
 | `requests` | Define operation inputs without `clap` attributes. |
 | `reports` | Define structured results for other Rust callers and output adapters. |
 | `ports` | Define the data interfaces used by application services. |
@@ -28,8 +28,13 @@ in `human_assets`. The tool combines these functions. It does not duplicate them
   selected clip. It returns `PreparedHuman` with the inputs for the core evaluator.
 - `ClipSource` reads the clips for one animation variant through a fallible
   iterator. The suite does not retain the complete decoded animation library.
+- `MaterialSource` supplies a material with its textures, and the notice texts of
+  the selected packages. Build outputs use it. The prepared session implements it
+  together with `ClipSource`.
 - `PackageImporter` converts an explicit import request and returns its package
   identity and output location.
+- `ModelFileConverter` converts a MakeHuman II model file against exact package
+  revisions and returns the recipe with its report.
 
 `LocalRecipeReader` reads bounded recipe text. `LocalPackages` implements package
 lookup, human resolution, and source import with the selected `PackageLimits`.
@@ -73,6 +78,13 @@ arguments or filesystem package handles.
 can inspect their codes and context. The CLI writes errors to stderr and exits
 with code 1. Argument errors use the `clap` exit code 2.
 
+`bake` and `export_glb` return an `Artifact`: the bytes and a report. `import_mhm`
+returns the recipe text and its report. The services do not write these results.
+The CLI checks that each output path is free before the operation starts. It writes
+a complete new file and never replaces a file. `import-mhm` writes the recipe and
+the report also when the conversion is incomplete, and then exits with code 1.
+See [build outputs and conversion](exports.md) for the formats and rules.
+
 Canonicalization returns a JSON document and does not write the recipe.
 The CLI checks the output path before it reads the input. It rejects the input
 path and existing symlink aliases. File output has one final newline. The output
@@ -87,8 +99,9 @@ adapter also accepts `std::io::Write` for terminal or memory output.
 5. Add CLI arguments and dispatch. Keep I/O and formatting out of the service.
 6. Test the service with injected data and test the CLI behavior separately.
 
-The existing command names, arguments, recipe schema, and successful text reports
-remain unchanged. This refactor adds no recipe fields or output-format flags.
+The command names, arguments, and successful text reports of earlier stages are
+unchanged. The commands `bake`, `export-glb`, `import-mhm`, and `convert-recipe`
+add no recipe fields.
 
 ## Verification
 
@@ -100,5 +113,6 @@ HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_tool --
 Ordinary tests check operation boundaries with a small native mesh, CLI parsing,
 typed failures, schema output, and canonical output protection. Package tests use
 real local data to check all 240 UAL cases, one preparation session, lazy clip read
-failures, resource limits, fitted attachments, and CPU/GPU4 reports. They do not
+failures, resource limits, fitted attachments, CPU/GPU4 reports, the baked file,
+GLB clip selection, and the model file mapping. They do not
 compare MakeHuman application output or require its Python runtime.

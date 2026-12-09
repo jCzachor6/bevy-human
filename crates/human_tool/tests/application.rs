@@ -10,10 +10,11 @@ use human_core::{
 use human_tool::{
     ToolError, ToolResult, application,
     ports::{
-        ClipSource, HumanResolver, PackageCatalog, PackageSource, PreparedHuman, RecipeReader,
+        ClipSource, HumanResolver, MaterialSource, PackageCatalog, PackageSource, PreparedHuman,
+        RecipeReader,
     },
     reports::PackageReport,
-    requests::{BuildRequest, ValidateRequest},
+    requests::{BuildRequest, ClipSelection, ConvertRequest, ExportRequest, ValidateRequest},
 };
 use std::{
     cell::Cell,
@@ -90,6 +91,44 @@ impl ClipSource for NoClips {
         _: ClipVariant,
     ) -> ToolResult<Box<dyn Iterator<Item = ToolResult<SourceClip>> + '_>> {
         panic!("a generation report must not enumerate the animation library")
+    }
+}
+
+impl MaterialSource for NoClips {
+    fn material(
+        &self,
+        id: &AssetId,
+        surface: Option<&human_core::recipe::Surface>,
+    ) -> ToolResult<human_assets::export::ResolvedMaterial> {
+        // The single body surface receives the recipe surface values.
+        assert!(surface.is_some());
+        Ok(human_assets::export::ResolvedMaterial {
+            material: human_assets::data::NativeMaterial {
+                id: id.clone(),
+                color_srgba: [1.0; 4],
+                roughness: 0.5,
+                metallic: 0.0,
+                double_sided: false,
+                alpha_blend: false,
+                color_texture: None,
+                normal_texture: None,
+                occlusion_texture: None,
+                alpha_cutoff: None,
+                flip_normal_y: false,
+                diagnostics: Vec::new(),
+            },
+            color: None,
+            normal: None,
+            occlusion: None,
+        })
+    }
+
+    fn notices(&self) -> ToolResult<Vec<human_core::export::ExportNotice>> {
+        Ok(vec![human_core::export::ExportNotice {
+            package: "mh2.core".parse().unwrap(),
+            path: "notices/license.txt".into(),
+            text: "CC0".into(),
+        }])
     }
 }
 
@@ -281,4 +320,84 @@ fn contract_only_does_not_apply_the_runtime_gpu_joint_limit() {
     };
     assert_eq!(error.code, ErrorCode::HumanUnsupportedFeature);
     assert_eq!(error.pointer, "/rig/skinning");
+}
+
+#[test]
+fn bake_returns_bytes_that_decode_to_the_injected_build() {
+    let resolver = MemoryResolver::default();
+    let artifact = application::bake(&build_request(), &MemoryRecipes(RECIPE), &resolver).unwrap();
+    assert_eq!(artifact.report.bytes, artifact.bytes.len());
+    assert_eq!((artifact.report.meshes, artifact.report.vertices), (1, 3));
+    assert!(artifact.report.rig.is_none());
+    assert_eq!(artifact.report.notices, 1);
+    let human = human_assets::codec::baked::decode_baked(
+        &artifact.bytes,
+        &human_assets::PackageLimits::default(),
+    )
+    .unwrap();
+    assert_eq!(human.identity.build_key, artifact.report.build_key);
+    assert_eq!(
+        human.identity.packages[0].digest,
+        ContentDigest::of(b"package")
+    );
+    assert_eq!(human.meshes[0].positions, [Vec3::ZERO, Vec3::Y, Vec3::Z]);
+    // The stored recipe is the canonical form of the input.
+    assert_eq!(
+        human.identity.recipe,
+        HumanRecipe::from_json(RECIPE)
+            .unwrap()
+            .canonical_json()
+            .unwrap()
+    );
+}
+
+#[test]
+fn glb_export_without_a_rig_is_static_and_refuses_clips() {
+    let resolver = MemoryResolver::default();
+    let mut request = ExportRequest {
+        build: build_request(),
+        static_mesh: false,
+        clips: ClipSelection::Recipe,
+        root_motion: None,
+    };
+    let artifact = application::export_glb(&request, &MemoryRecipes(RECIPE), &resolver).unwrap();
+    assert_eq!(&artifact.bytes[..4], b"glTF");
+    let summary = &artifact.report.summary;
+    assert_eq!(
+        (summary.joints, summary.vertices, summary.triangles),
+        (0, 3, 1)
+    );
+    assert!(summary.animations.is_empty());
+    // A clip selection is an error, not a silent static file. The clip source is not read.
+    for clips in [
+        ClipSelection::All,
+        ClipSelection::Listed(vec![
+            AssetId::new("ual.core/animations/in_place/Walk_Loop").unwrap(),
+        ]),
+    ] {
+        request.clips = clips;
+        let error = application::export_glb(&request, &MemoryRecipes(RECIPE), &resolver);
+        assert!(matches!(error, Err(ToolError::ClipsNeedRig)));
+    }
+}
+
+#[test]
+fn recipe_conversion_needs_a_released_source_schema() {
+    let convert = |from: &str| {
+        application::convert_recipe(
+            &ConvertRequest {
+                recipe: "memory/human.json".into(),
+                from: from.into(),
+            },
+            &MemoryRecipes(RECIPE),
+        )
+        .unwrap_err()
+    };
+    assert!(matches!(convert("1.0.0"), ToolError::NoSchemaBaseline(release) if release == "1.0.0"));
+    for malformed in ["1.0", "one", "1.0.0.0", "", "v1.0.0"] {
+        assert!(
+            matches!(convert(malformed), ToolError::InvalidRelease(_)),
+            "{malformed}"
+        );
+    }
 }

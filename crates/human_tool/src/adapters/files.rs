@@ -27,3 +27,16 @@ pub fn write_text(text: &str, path: Option<&Path>, stdout: &mut impl Write) -> T
     }
     Ok(())
 }
+
+/// Refuse an output that exists, before any expensive work starts.
+pub fn ensure_new_output(output: &Path) -> ToolResult<()> {
+    if output.symlink_metadata().is_ok() {
+        return Err(ToolError::OutputExists(output.to_path_buf()));
+    }
+    Ok(())
+}
+
+/// Write a complete build output. An existing file is never replaced.
+pub fn write_artifact(bytes: &[u8], output: &Path) -> ToolResult<()> {
+    Ok(human_assets::export::write_new_file(output, bytes)?)
+}

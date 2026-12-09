@@ -261,3 +261,59 @@ fn fitted_rig_and_bind_stay_stable_across_declared_body_proportions() {
         assert!(rig.bones.len() < human_core::rig::MAX_GPU_JOINTS);
     }
 }
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core, ual.core, and human.wardrobe"]
+fn a_proxy_body_gets_weights_through_its_own_fitting_references() {
+    let mut recipe: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../assets/humans/dressed-rigged.human.json"
+    ))
+    .unwrap();
+    recipe["geometry"] = serde_json::json!({ "proxy": "human.wardrobe/proxies/male-generic" });
+    let human = build(&recipe.to_string());
+    let rig = human.rig.as_ref().unwrap();
+    assert_eq!(human.body_weights.len(), human.body.positions.len());
+    for influences in &human.body_weights {
+        assert!((weight_sum(influences) - 1.0).abs() < 1e-5);
+    }
+    // The rest pose must return each proxy vertex to its fitted position.
+    let matrices = rig.joint_matrices(&rig.rest_globals).unwrap();
+    for (position, influences) in human.body.positions.iter().zip(&human.body_weights) {
+        let skinned = skin_position(*position, influences, &matrices).unwrap();
+        assert!((skinned - *position).length() < 1e-5);
+    }
+    // The weights must follow the proxy surface. A raised left arm must move the
+    // proxy vertices that are near the left hand joint, and no vertex near the right hand.
+    let joint = |name: &str| rig.bones.iter().position(|bone| bone.name == name).unwrap();
+    let origin = |index: usize| rig.rest_globals[index].transform_point3(Vec3::ZERO);
+    let pose = pose_with_joint_rotation(
+        rig,
+        joint("upperarm_l"),
+        Quat::from_rotation_z(60f32.to_radians()),
+    );
+    let matrices = rig.joint_matrices(&pose).unwrap();
+    let moved = |near: Vec3| {
+        let mut count = 0;
+        let mut total = 0;
+        for (position, influences) in human.body.positions.iter().zip(&human.body_weights) {
+            if (*position - near).length() < 0.06 {
+                total += 1;
+                let skinned = skin_position(*position, influences, &matrices).unwrap();
+                count += usize::from((skinned - *position).length() > 0.05);
+            }
+        }
+        (count, total)
+    };
+    let (left_moved, left_total) = moved(origin(joint("hand_l")));
+    let (right_moved, right_total) = moved(origin(joint("hand_r")));
+    assert!(
+        left_total > 20 && right_total > 20,
+        "{left_total} {right_total}"
+    );
+    assert_eq!(left_moved, left_total);
+    assert_eq!(right_moved, 0);
+    // The old lookup read body weights with proxy vertex numbers. Keep the evidence
+    // that this is a different result.
+    let old = rig.render_weights(&human.body);
+    assert!(old.is_err() || old.unwrap() != human.body_weights);
+}

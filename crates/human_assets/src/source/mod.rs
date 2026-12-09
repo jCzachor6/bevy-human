@@ -3,6 +3,7 @@ pub mod attachment;
 mod context;
 pub mod extension;
 mod makehuman;
+pub mod mhm;
 pub mod obj;
 pub mod rig;
 pub mod targets;

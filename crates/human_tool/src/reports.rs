@@ -1,4 +1,6 @@
 //! Structured operation results. Text layout belongs to the output adapter.
+use human_assets::{export::glb::GlbSummary, source::mhm::MhmReport};
+use human_core::export::SourceLock;
 use human_core::{
     AssetId, ContentDigest, HumanError, PackageId,
     animation::ClipVariant,
@@ -113,4 +115,60 @@ pub struct AnimationVariantReport {
 pub struct PoseUnitsReport {
     pub body: usize,
     pub face: usize,
+}
+
+/// A build output and the facts about it. The caller writes the bytes.
+#[derive(Clone, Debug)]
+pub struct Artifact<R> {
+    pub bytes: Vec<u8>,
+    pub report: R,
+}
+
+#[derive(Clone, Debug)]
+pub struct BakeReport {
+    pub recipe: PathBuf,
+    pub artifact_version: u32,
+    pub bytes: usize,
+    pub build_key: ContentDigest,
+    pub meshes: usize,
+    pub vertices: usize,
+    pub triangles: usize,
+    pub rig: Option<BakedRigReport>,
+    pub packages: Vec<SourceLock>,
+    pub notices: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct BakedRigReport {
+    pub id: AssetId,
+    pub signature: ContentDigest,
+    pub joints: usize,
+    pub influences: usize,
+    pub max_influences: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct GlbReport {
+    pub recipe: PathBuf,
+    pub summary: GlbSummary,
+    pub build_key: ContentDigest,
+    /// Policy of each written clip, in file order.
+    pub root_motion: Vec<RootMotion>,
+    pub adapter_version: u32,
+}
+
+#[derive(Clone, Debug)]
+pub struct MhmOutput {
+    /// Recipe JSON with only the fields that the model file sets.
+    pub recipe: String,
+    pub report: MhmReport,
+}
+
+/// Result of a cross-major recipe conversion.
+#[derive(Clone, Debug)]
+pub struct ConvertReport {
+    pub from: String,
+    pub recipe: String,
+    /// One line for each field that the conversion changed.
+    pub changes: Vec<String>,
 }

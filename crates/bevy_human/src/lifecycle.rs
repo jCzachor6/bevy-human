@@ -360,10 +360,7 @@ fn install_body(
     };
     // Do every fallible skin step before the root changes. An error after the old
     // drivers are removed would leave the retained generation without them.
-    let body_weights = match generated.rig.as_ref() {
-        Some(rig) => rig.render_weights(&generated.body)?,
-        None => Vec::new(),
-    };
+    let body_weights = generated.body_weights.clone();
     let skin_stats = if let Some(rig) = generated.rig.as_ref() {
         let gpu = gpu4_weights(&body_weights)?;
         let mut max_discarded = gpu.max_discarded();

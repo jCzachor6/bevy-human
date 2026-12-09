@@ -120,11 +120,7 @@ pub fn write_generation(report: &GenerationReport, out: &mut impl Write) -> io::
             animation.adapter_version
         )?;
         writeln!(out, "animation_sample_finite: {}", animation.sample_finite)?;
-        let root_motion = match animation.root_motion {
-            RootMotion::Preserve => "preserve",
-            RootMotion::Extract => "extract",
-            RootMotion::InPlace => "in_place",
-        };
+        let root_motion = root_motion(animation.root_motion);
         writeln!(out, "animation_root_motion: {root_motion}")?;
     }
     let bounds = report.bounds;
@@ -175,4 +171,139 @@ pub fn write_animation_suite(
     }
     writeln!(out, "animation_adapter_version: {}", report.adapter_version)?;
     writeln!(out, "recipe: {}", report.recipe.display())
+}
+
+pub fn write_bake(
+    report: &BakeReport,
+    output: &std::path::Path,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    writeln!(out, "baked_artifact_version: {}", report.artifact_version)?;
+    writeln!(out, "bytes: {}", report.bytes)?;
+    writeln!(out, "build_key: {}", report.build_key)?;
+    writeln!(
+        out,
+        "meshes: {} vertices={} triangles={}",
+        report.meshes, report.vertices, report.triangles
+    )?;
+    match &report.rig {
+        Some(rig) => writeln!(
+            out,
+            "rig: {} joints={} influences={} max_per_vertex={} signature={}",
+            rig.id, rig.joints, rig.influences, rig.max_influences, rig.signature
+        )?,
+        None => writeln!(out, "rig: none")?,
+    }
+    for lock in &report.packages {
+        writeln!(
+            out,
+            "package: {}@{} content={}",
+            lock.package, lock.revision, lock.digest
+        )?;
+    }
+    writeln!(out, "notices: {}", report.notices)?;
+    writeln!(out, "recipe: {}", report.recipe.display())?;
+    writeln!(out, "output: {}", output.display())
+}
+
+pub fn write_glb(
+    report: &GlbReport,
+    output: &std::path::Path,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    let summary = &report.summary;
+    writeln!(out, "bytes: {}", summary.bytes)?;
+    writeln!(out, "build_key: {}", report.build_key)?;
+    writeln!(
+        out,
+        "meshes: {} vertices={} triangles={}",
+        summary.meshes, summary.vertices, summary.triangles
+    )?;
+    writeln!(
+        out,
+        "materials: {} textures={}",
+        summary.materials, summary.textures
+    )?;
+    for name in &summary.skipped_empty_meshes {
+        writeln!(out, "skipped_empty_mesh: {name}")?;
+    }
+    if summary.joints == 0 {
+        writeln!(out, "skinning: none (static mesh)")?;
+    } else {
+        writeln!(
+            out,
+            "skinning: gpu4 joints={} max_discarded={:.6} total_discarded={:.6}",
+            summary.joints, summary.gpu4_max_discarded_weight, summary.gpu4_total_discarded_weight
+        )?;
+    }
+    writeln!(out, "animations: {}", summary.animations.len())?;
+    // A complete library has 240 clips. Show names only for a small selection.
+    if summary.animations.len() <= 8 {
+        for (name, policy) in summary.animations.iter().zip(&report.root_motion) {
+            writeln!(
+                out,
+                "animation: {name} root_motion={}",
+                root_motion(*policy)
+            )?;
+        }
+    }
+    if !summary.animations.is_empty() {
+        writeln!(out, "animation_adapter_version: {}", report.adapter_version)?;
+    }
+    writeln!(out, "recipe: {}", report.recipe.display())?;
+    writeln!(out, "output: {}", output.display())
+}
+
+fn root_motion(policy: RootMotion) -> &'static str {
+    match policy {
+        RootMotion::Preserve => "preserve",
+        RootMotion::Extract => "extract",
+        RootMotion::InPlace => "in_place",
+    }
+}
+
+pub fn write_mhm(
+    output: &MhmOutput,
+    recipe: &std::path::Path,
+    report: &std::path::Path,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    let data = &output.report;
+    writeln!(
+        out,
+        "mapped: {} normalized: {} unresolved: {} unsupported: {}",
+        data.mapped.len(),
+        data.normalized.len(),
+        data.unresolved.len(),
+        data.unsupported.len()
+    )?;
+    for line in &data.normalized {
+        writeln!(out, "normalized: {line}")?;
+    }
+    for line in &data.unresolved {
+        writeln!(out, "unresolved: {line}")?;
+    }
+    for line in &data.unsupported {
+        writeln!(out, "unsupported: {line}")?;
+    }
+    writeln!(out, "complete: {}", data.complete)?;
+    writeln!(
+        out,
+        "The recipe uses native generation rules. It does not reproduce the MakeHuman appearance."
+    )?;
+    writeln!(out, "recipe: {}", recipe.display())?;
+    writeln!(out, "report: {}", report.display())
+}
+
+pub fn write_conversion(
+    report: &ConvertReport,
+    output: &std::path::Path,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    writeln!(out, "source_release: {}", report.from)?;
+    for change in &report.changes {
+        writeln!(out, "change: {change}")?;
+    }
+    writeln!(out, "changes: {}", report.changes.len())?;
+    writeln!(out, "output: {}", output.display())
 }

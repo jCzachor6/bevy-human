@@ -4,5 +4,7 @@ mod imports;
 mod local;
 pub mod text;
 
-pub use files::{ensure_distinct_output, read_limits, write_text};
+pub use files::{
+    ensure_distinct_output, ensure_new_output, read_limits, write_artifact, write_text,
+};
 pub use local::{LocalClips, LocalPackages, LocalRecipeReader};

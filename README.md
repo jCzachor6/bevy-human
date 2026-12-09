@@ -3,7 +3,7 @@
 An original Rust human generator and Bevy plugin, inspired by MakeHuman II.
 Human JSON is the authoring interface. The preview uses the same plugin.
 
-Stages S1 through S7 provide the complete target recipe contract, native data types,
+Stages S1 through S8 provide the complete target recipe contract, native data types,
 validation, canonical hashing, typed Bevy recipe loading, validated native asset packages,
 headless body generation from body macros and catalog detail modifiers, plugin installation
 of that generated body with fitted attachments, materials, layer masks, and a body proxy,
@@ -12,15 +12,16 @@ native body and face poses, and independent UAL clip adaptation/playback with ro
 The preview reloads one JSON recipe onto one human, supplies surface inspection modes,
 and provides play/pause, seek, speed, and root-motion controls.
 Offline import supports the selected MakeHuman II hm08 data and both supplied UAL1 GLBs.
+The tool also writes a native baked file and GLB, and converts MakeHuman II model files to recipes.
 
 ## Workspace
 
 | Crate | Current function |
 | --- | --- |
 | `human_core` | Recipe schema, validation, body generation, affine fitting, layer masks, proxy geometry, fitted UAL1 rig, inverse binds, weight transfer, CPU/GPU skinning math, native pose layers, UAL clip adaptation, and root-motion playback. No Bevy or I/O runtime. |
-| `human_assets` | Explicit binary codecs, checked package loading, catalog composition, landmark/pose/UAL rig resolution, animation clip loading, and feature-gated offline source adapters. |
+| `human_assets` | Explicit binary codecs, checked package loading, catalog composition, landmark/pose/UAL rig resolution, animation clip loading, the baked human codec, material resolution for build outputs, a feature-gated GLB writer, and feature-gated offline source adapters. |
 | `bevy_human` | `HumanPlugin` installs a complete generated human with instance-owned meshes and materials, joint entities, `SkinnedMesh` GPU4 surfaces, or CPU-full updating surfaces, plus independent per-instance clip and facial-layer playback. Failed reloads retain the last valid generation. |
-| `human_tool` | Asset/UAL import, package validation, catalog output, recipe validation, headless body generation, native pose and all-240-clip reports, schemas, and canonical JSON. |
+| `human_tool` | Asset/UAL import, package validation, catalog output, recipe validation, headless body generation, native pose and all-240-clip reports, schemas, canonical JSON, baked and GLB output, and model file conversion. |
 | `human_preview` | One generated human, orbit camera, JSON reload, animation playback controls, screenshots with reports, and surface/mask/reference inspection. |
 
 `human_tool` separates CLI parsing, application services, data interfaces, and local
@@ -29,7 +30,7 @@ adapters. See [tool architecture](docs/tool-architecture.md) for reuse and exten
 The workspace requires Rust 1.97.1 or later and pins Bevy 0.20.1.
 The core uses glam 0.33.2, which is also used by the Bevy adapter.
 `Cargo.lock` records the dependency set. Validation was run with Rust 1.100.1 on macOS.
-The first planned complete product release is `1.0.0`. The current `0.1.0` is an unpublished development version.
+The first planned release is `0.1.0`. It is not published yet.
 
 ## Run
 
@@ -151,6 +152,18 @@ cargo run --locked -p human_preview -- --human assets/humans/dressed.human.json 
 See [fitting and materials](docs/fitting-and-materials.md) for the source download, declared body examples,
 material conversion, layer rules, proxy use, and inspection commands.
 
+Write build outputs and convert a MakeHuman II model file:
+
+```sh
+cargo run --locked -p human_tool -- bake assets/humans/dressed-walk.human.json --package-root assets/packs --output dressed-walk.human.baked
+cargo run --locked -p human_tool -- export-glb assets/humans/dressed-walk.human.json --package-root assets/packs --output dressed-walk.glb
+cargo run --locked -p bevy_human --example load_export -- dressed-walk.glb assets/humans/dressed-walk.human.json assets/packs --baked dressed-walk.human.baked
+cargo run --locked -p human_tool -- import-mhm ../makehuman2/data/base/hm08/base.mhm --package-root assets/packs --package mh2.core@4f00e666-hm08-v1 --import-manifest import/makehuman-hm08.json --output base.human.json
+```
+
+The baked file keeps the complete weights and the fitted rig. The GLB uses four weights for each vertex.
+See [build outputs and conversion](docs/exports.md) for the formats, clip selection, limits, and the mapping report.
+
 ## Validate changes
 
 ```sh
@@ -159,6 +172,8 @@ cargo test --locked -p human_core -p human_assets --features human_assets/source
 cargo test --locked -p bevy_human
 cargo test --locked -p human_tool
 cargo test --locked -p human_preview
+cargo test --locked -p human_assets --features export,source-import --test export
+HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_assets --features export,source-import --test export -- --ignored
 HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_tool --test packages -- --ignored
 HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_assets --no-default-features --test imported_packages -- --ignored
 HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_assets --no-default-features --test fitting --test rig --test animation -- --ignored
@@ -195,5 +210,7 @@ separate clip IDs, and root-motion policies. S6 fits the canonical 65-joint hier
 supplementary face/deformation bones, rest transforms, inverse binds, and normalized weights.
 S7 adds native body/face pose evaluation, masked expression layers, adaptation of all 240
 clip/variant cases, independent per-instance playback, and all three root-motion policies.
+S8 adds the native baked output, static and skinned GLB output with adapted clips,
+model file conversion, and a reload check in a separate Bevy application.
 
 The detailed architecture plan remains local in the ignored `plan/` directory.

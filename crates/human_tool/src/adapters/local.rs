@@ -1,20 +1,24 @@
 use crate::{
     ToolError, ToolResult,
     ports::{
-        ClipSource, HumanResolver, PackageCatalog, PackageSource, PreparedHuman, RecipeReader,
+        ClipSource, HumanResolver, MaterialSource, PackageCatalog, PackageSource, PreparedHuman,
+        RecipeReader,
     },
     reports::PackageReport,
 };
 use human_assets::{
     PackageLimits, ValidatedPackage, body_assets,
+    export::{ResolvedMaterial, notices, resolve_material},
     generate::{outfit_assets, pose_data, rig_assets, source_clip},
     package::{merge_catalogs, packages_for_recipe},
 };
 use human_core::{
-    Capabilities, HumanRecipe, RecipeLimits, ValidatedRecipe,
+    AssetId, Capabilities, HumanRecipe, RecipeLimits, ValidatedRecipe,
     animation::{ClipVariant, SourceClip},
     build::ResolvedHuman,
     catalog::HumanCatalog,
+    export::ExportNotice,
+    recipe::Surface,
 };
 use std::{io::Read, path::Path, sync::Arc};
 
@@ -140,5 +144,25 @@ impl ClipSource for LocalClips {
             let clip = ual.load_clip_with_rig(id, &rig)?;
             Ok(source_clip(&rig, clip)?)
         })))
+    }
+
+    fn clip(&self, id: &AssetId) -> ToolResult<SourceClip> {
+        let package = self
+            .packages
+            .iter()
+            .find(|package| package.catalog.animations.contains_key(id))
+            .ok_or_else(|| ToolError::MissingClip(id.clone()))?;
+        let rig = package.load_ual_rig(package.clip_variant(id)?)?;
+        Ok(source_clip(&rig, package.load_clip_with_rig(id, &rig)?)?)
+    }
+}
+
+impl MaterialSource for LocalClips {
+    fn material(&self, id: &AssetId, surface: Option<&Surface>) -> ToolResult<ResolvedMaterial> {
+        Ok(resolve_material(&self.packages, id, surface)?)
+    }
+
+    fn notices(&self) -> ToolResult<Vec<ExportNotice>> {
+        Ok(notices(&self.packages)?)
     }
 }

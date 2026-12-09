@@ -1,14 +1,18 @@
 mod args;
 
-use args::{Cli, Command};
+use args::{Cli, Command, RootPolicy};
 use clap::Parser;
 use human_tool::{
-    ToolResult,
+    ToolError, ToolResult,
     adapters::{
-        LocalPackages, LocalRecipeReader, ensure_distinct_output, read_limits, text, write_text,
+        LocalPackages, LocalRecipeReader, ensure_distinct_output, ensure_new_output, read_limits,
+        text, write_artifact, write_text,
     },
     application,
-    requests::{BuildRequest, ImportRequest, ValidateRequest},
+    requests::{
+        BuildRequest, ClipSelection, ConvertRequest, ExportRequest, ImportRequest, MhmRequest,
+        ValidateRequest,
+    },
 };
 
 pub(super) fn run() -> ToolResult<()> {
@@ -129,6 +133,135 @@ pub(super) fn run() -> ToolResult<()> {
             )?,
             out,
         )?,
+        Command::Bake {
+            recipe,
+            package_root,
+            output,
+        } => {
+            ensure_new_output(&output)?;
+            let artifact = application::bake(
+                &BuildRequest {
+                    recipe,
+                    package_root,
+                },
+                &recipes,
+                &packages,
+            )?;
+            write_artifact(&artifact.bytes, &output)?;
+            text::write_bake(&artifact.report, &output, out)?;
+        }
+        Command::ExportGlb {
+            recipe,
+            package_root,
+            output,
+            static_mesh,
+            clip,
+            all_clips,
+            root_motion,
+        } => {
+            ensure_new_output(&output)?;
+            let clips = if all_clips {
+                ClipSelection::All
+            } else if clip.is_empty() {
+                ClipSelection::Recipe
+            } else {
+                ClipSelection::Listed(
+                    clip.iter()
+                        .map(human_core::AssetId::new)
+                        .collect::<Result<_, _>>()?,
+                )
+            };
+            let artifact = application::export_glb(
+                &ExportRequest {
+                    build: BuildRequest {
+                        recipe,
+                        package_root,
+                    },
+                    static_mesh,
+                    clips,
+                    root_motion: root_motion.map(|policy| match policy {
+                        RootPolicy::InPlace => human_core::recipe::RootMotion::InPlace,
+                        RootPolicy::Preserve => human_core::recipe::RootMotion::Preserve,
+                        RootPolicy::Extract => human_core::recipe::RootMotion::Extract,
+                    }),
+                },
+                &recipes,
+                &packages,
+            )?;
+            write_artifact(&artifact.bytes, &output)?;
+            text::write_glb(&artifact.report, &output, out)?;
+        }
+        Command::ImportMhm {
+            input,
+            package_root,
+            packages: pins,
+            model,
+            import_manifest,
+            normalize,
+            output,
+            report,
+        } => {
+            let report_path = report.unwrap_or_else(|| {
+                let mut name = output.clone().into_os_string();
+                name.push(".report.json");
+                name.into()
+            });
+            ensure_new_output(&output)?;
+            ensure_new_output(&report_path)?;
+            if report_path == output {
+                return Err(ToolError::ReportIsOutput(output));
+            }
+            let pins = pins
+                .iter()
+                .map(|pin| {
+                    let (id, revision) = pin
+                        .split_once('@')
+                        .filter(|(_, revision)| !revision.is_empty())
+                        .ok_or_else(|| ToolError::InvalidPackagePin(pin.clone()))?;
+                    Ok((
+                        id.parse()
+                            .map_err(|_| ToolError::InvalidPackagePin(pin.clone()))?,
+                        revision.to_owned(),
+                    ))
+                })
+                .collect::<ToolResult<Vec<_>>>()?;
+            let converted = application::import_mhm(
+                &MhmRequest {
+                    input,
+                    package_root,
+                    packages: pins,
+                    model: model.map(|id| human_core::AssetId::new(&id)).transpose()?,
+                    import_manifests: import_manifest,
+                    normalize,
+                },
+                &packages,
+            )?;
+            // The report is first. A recipe never exists without its report.
+            write_artifact(
+                format!("{}\n", serde_json::to_string_pretty(&converted.report)?).as_bytes(),
+                &report_path,
+            )?;
+            write_artifact(format!("{}\n", converted.recipe).as_bytes(), &output)?;
+            text::write_mhm(&converted, &output, &report_path, out)?;
+            // The files exist for inspection. The exit code still states the incomplete result.
+            if !converted.report.complete {
+                return Err(ToolError::IncompleteConversion {
+                    unresolved: converted.report.unresolved.len(),
+                    report: report_path,
+                });
+            }
+        }
+        Command::ConvertRecipe {
+            recipe,
+            from,
+            output,
+        } => {
+            ensure_distinct_output(&recipe, Some(&output))?;
+            ensure_new_output(&output)?;
+            let report = application::convert_recipe(&ConvertRequest { recipe, from }, &recipes)?;
+            write_artifact(format!("{}\n", report.recipe).as_bytes(), &output)?;
+            text::write_conversion(&report, &output, out)?;
+        }
     }
     Ok(())
 }

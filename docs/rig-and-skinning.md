@@ -108,6 +108,10 @@ An attachment vertex transfers body weights through its normalized affine refere
 target_weight[bone] = sum(reference_weight * body_weight[bone])
 ```
 
+A body proxy has its own vertices and the same kind of references. It receives its
+weights by the same transfer. `GeneratedHuman::body_weights` has the influences of
+each render vertex of the drawn body, for the base body and for a proxy.
+
 Negative affine values can be valid during geometry fitting.
 They can produce negative transferred skin weights.
 The native transfer policy removes significant negative values and reports each removal.
