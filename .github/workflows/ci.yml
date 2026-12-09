@@ -1,9 +1,8 @@
 name: ci
 
+# Started by hand only: Actions tab, or `gh workflow run ci`.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read

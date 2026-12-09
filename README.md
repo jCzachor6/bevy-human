@@ -205,8 +205,9 @@ Human JSON has no schema version field. Every schema change requires an increase
 of the next release major, including optional additions, defaults, ranges, and interpretation changes.
 This rule also applies after a `0.x` release.
 Before a release, compare both contract files with the previous release tag.
-The first release establishes the baseline. `human_tool check-schema-release` and the CI workflow
-enforce the rule against the latest release tag (`v<version>`).
+The first release establishes the baseline. `human_tool check-schema-release` enforces the rule.
+The CI workflow applies it against the latest release tag (`v<version>`). Start that workflow by hand:
+`gh workflow run ci`.
 
 ## Asset and animation scope
 
