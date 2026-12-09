@@ -97,8 +97,6 @@ cargo run --locked -p human_tool -- export-glb assets/humans/dressed-walk.human.
   and the total discarded weight. Use the baked file when you need the complete weights.
 - Tangents are not written. A viewer calculates them for normal maps.
 - The body material has the recipe `surface` values. They are not stored as separate data.
-- The decision about redistribution of exported files is not part of this stage.
-  The file carries the source lock and the notices of its inputs.
 
 ### Clips
 
@@ -124,6 +122,17 @@ A host must not apply a root policy again to a clip from a GLB.
 
 Without `--root-motion`, the recipe clip uses the recipe policy. Other clips use `in_place`,
 or `preserve` when they come from the `root_motion` variant.
+
+## Terms of exported files
+
+The tool adds no terms to a baked file or a GLB. The terms of an exported file come from its inputs.
+
+- A file that is built only from CC0 1.0 packages is CC0 1.0. You can share, change, and sell it without conditions.
+- `mh2.core`, `human.wardrobe`, and `ual.core`, as the README imports them, declare CC0 1.0 in their notices.
+- A package with other terms, for example an asset with an attribution condition, gives those terms to each file that is built with it.
+- Each exported file contains the source lock and the full notice texts of the selected packages. Keep them in the file.
+
+The statement about a package comes from the notice files of its source. The tool records these files. It does not examine the rights of their authors.
 
 ## Reload check
 

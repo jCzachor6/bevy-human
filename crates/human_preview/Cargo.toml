@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 repository.workspace = true
+license.workspace = true
 
 [dependencies]
 bevy = { workspace = true, features = ["bevy_log", "bevy_winit", "x11", "png", "file_watcher", "bevy_ui_render", "bevy_text", "default_font", "bevy_gizmos_render"] }

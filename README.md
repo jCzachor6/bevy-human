@@ -225,3 +225,17 @@ S8 adds the native baked output, static and skinned GLB output with adapted clip
 model file conversion, and a reload check in a separate Bevy application.
 
 The detailed architecture plan remains local in the ignored `plan/` directory.
+
+## License
+
+The Rust code of this repository has the [MIT license](LICENSE-MIT).
+
+The license of the code does not apply to asset data. Each native package keeps the notices of its sources.
+The three packages that this README imports declare CC0 1.0 for their data:
+the MakeHuman II `hm08` assets, the system wardrobe, and the Universal Animation Library.
+The repository does not contain these packages.
+
+A baked file or GLB that is built only from CC0 packages is CC0 1.0. You can share it and use it without conditions.
+The tool adds no terms of its own to an exported file. Each exported file contains the source lock and the notices of its inputs.
+If you add a package with other terms, those terms apply to each file that is built with it.
+See [build outputs and conversion](docs/exports.md#terms-of-exported-files).

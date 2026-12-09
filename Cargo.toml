@@ -9,6 +9,7 @@ edition = "2024"
 rust-version = "1.97.1"
 publish = false
 repository = "https://github.com/jCzachor6/bevy-human"
+license = "MIT"
 
 [workspace.dependencies]
 human_core = { path = "crates/human_core" }
