@@ -164,6 +164,15 @@ cargo run --locked -p human_tool -- import-mhm ../makehuman2/data/base/hm08/base
 The baked file keeps the complete weights and the fitted rig. The GLB uses four weights for each vertex.
 See [build outputs and conversion](docs/exports.md) for the formats, clip selection, limits, and the mapping report.
 
+Measure the headless build stages and check the schema release rule:
+
+```sh
+cargo run --release --locked -p human_tool -- measure assets/humans/dressed-rigged.human.json --package-root assets/packs
+cargo run --locked -p human_tool -- check-schema-release
+```
+
+See [performance](docs/performance.md) for the measured values, the machine, and what is not measured.
+
 ## Validate changes
 
 ```sh
@@ -196,7 +205,8 @@ Human JSON has no schema version field. Every schema change requires an increase
 of the next release major, including optional additions, defaults, ranges, and interpretation changes.
 This rule also applies after a `0.x` release.
 Before a release, compare both contract files with the previous release tag.
-The first release establishes the baseline. Automated release enforcement belongs to S9.
+The first release establishes the baseline. `human_tool check-schema-release` and the CI workflow
+enforce the rule against the latest release tag (`v<version>`).
 
 ## Asset and animation scope
 

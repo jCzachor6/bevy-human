@@ -172,3 +172,40 @@ pub struct ConvertReport {
     /// One line for each field that the conversion changed.
     pub changes: Vec<String>,
 }
+
+/// Timing of one stage in milliseconds.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct StageTiming {
+    pub stage: String,
+    pub runs: usize,
+    pub median_ms: f64,
+    pub p95_ms: f64,
+    pub max_ms: f64,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct MeasureReport {
+    pub recipe: PathBuf,
+    pub build_key: ContentDigest,
+    pub meshes: usize,
+    pub vertices: usize,
+    pub triangles: usize,
+    pub joints: usize,
+    pub influences: usize,
+    pub clip: Option<String>,
+    pub baked_bytes: usize,
+    pub glb_bytes: usize,
+    /// First resolve of the process. It includes file reads that are not in memory yet.
+    pub first_resolve_ms: f64,
+    pub stages: Vec<StageTiming>,
+    /// False for a build with debug assertions. Such timings are not performance data.
+    pub optimized: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SchemaReleaseReport {
+    pub version: String,
+    pub previous: Option<String>,
+    pub schema_changed: bool,
+    pub contract_changed: bool,
+}

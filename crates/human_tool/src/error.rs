@@ -42,6 +42,17 @@ pub enum ToolError {
     ReportIsOutput(std::path::PathBuf),
     #[error("{0} is not a package selection; expected ID@REVISION")]
     InvalidPackagePin(String),
+    #[error("release {version} is not later than the previous release {previous}")]
+    ReleaseNotLater { version: String, previous: String },
+    #[error(
+        "the human JSON {changed} changed after release {previous}. Release {version} must have major {required} or greater"
+    )]
+    SchemaNeedsMajor {
+        changed: &'static str,
+        version: String,
+        previous: String,
+        required: u64,
+    },
     #[error("{0} is not a release version; expected MAJOR.MINOR.PATCH")]
     InvalidRelease(String),
     #[error(

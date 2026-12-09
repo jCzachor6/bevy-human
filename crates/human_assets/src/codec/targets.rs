@@ -77,6 +77,8 @@ pub fn decode_targets(
         ));
     }
     let mut targets = BTreeMap::new();
+    let mut seen = vec![0u32; vertices];
+    let mut mark = 0u32;
     let mut expected = 0;
     for range in meta.targets {
         if range.start != expected
@@ -89,7 +91,8 @@ pub fn decode_targets(
             return Err(AssetError::data("targets", "invalid delta range"));
         }
         let mut values = Vec::new();
-        let mut ids = BTreeSet::new();
+        // A vertex can occur one time in a target. The mark is the number of the target.
+        mark += 1;
         for record in section.bytes[range.start * 16..(range.start + range.count) * 16]
             .as_chunks::<16>()
             .0
@@ -101,7 +104,10 @@ pub fn decode_targets(
                 f32::from_le_bytes(record[8..12].try_into().unwrap()),
                 f32::from_le_bytes(record[12..16].try_into().unwrap()),
             );
-            if vertex as usize >= vertices || !delta.is_finite() || !ids.insert(vertex) {
+            if vertex as usize >= vertices
+                || !delta.is_finite()
+                || std::mem::replace(&mut seen[vertex as usize], mark) == mark
+            {
                 return Err(AssetError::data(
                     &range.id,
                     "invalid or duplicate sparse vertex",

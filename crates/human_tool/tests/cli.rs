@@ -34,6 +34,8 @@ fn every_command_keeps_its_help_and_global_limits_option() {
         "export-glb",
         "import-mhm",
         "convert-recipe",
+        "measure",
+        "check-schema-release",
     ] {
         let result = run(&[command, "--help"]);
         assert!(result.status.success(), "{command}: {:?}", result.stderr);
@@ -372,4 +374,77 @@ fn export_and_conversion_arguments_are_checked() {
             .starts_with("the report path is the same")
     );
     assert!(!Path::new(output).exists());
+}
+
+#[test]
+fn the_schema_release_check_compares_this_release_with_given_files() {
+    let directory = TempDirectory::new();
+    // No previous release: the checked-in contract is the baseline.
+    let result = run(&["check-schema-release"]);
+    assert!(result.status.success(), "{:?}", result.stderr);
+    assert!(
+        String::from_utf8(result.stdout)
+            .unwrap()
+            .contains("establishes the schema baseline")
+    );
+
+    let version = env!("CARGO_PKG_VERSION");
+    let schema = "schemas/human.schema.json";
+    let contract = "schemas/human.contract.md";
+    let changed = directory.0.join("old.schema.json");
+    std::fs::write(&changed, "{}").unwrap();
+    let changed = changed.to_str().unwrap();
+    // The same release is not later than itself.
+    let result = run(&[
+        "check-schema-release",
+        "--previous-version",
+        version,
+        "--previous-schema",
+        schema,
+        "--previous-contract",
+        contract,
+    ]);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(
+        String::from_utf8(result.stderr)
+            .unwrap()
+            .contains("is not later than")
+    );
+    // An unchanged schema passes for an earlier release. A changed schema needs a new major.
+    let result = run(&[
+        "check-schema-release",
+        "--previous-version",
+        "0.0.1",
+        "--previous-schema",
+        schema,
+        "--previous-contract",
+        contract,
+    ]);
+    assert!(
+        result.status.success(),
+        "{:?}",
+        String::from_utf8(result.stderr)
+    );
+    let result = run(&[
+        "check-schema-release",
+        "--previous-version",
+        "0.0.1",
+        "--previous-schema",
+        changed,
+        "--previous-contract",
+        contract,
+    ]);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(
+        String::from_utf8(result.stderr)
+            .unwrap()
+            .contains("must have major 1 or greater")
+    );
+    // The previous files are necessary with a previous version.
+    assert_eq!(
+        run(&["check-schema-release", "--previous-version", "0.0.1"])
+            .status
+            .code(),
+        Some(2)
+    );
 }

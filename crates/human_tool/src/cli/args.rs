@@ -56,6 +56,22 @@ pub(super) enum Command {
         #[arg(long)]
         output: Option<PathBuf>,
     },
+    /// Check this release against the schema release rule. A changed schema or semantic
+    /// contract needs a greater release major than the previous release.
+    CheckSchemaRelease {
+        /// Semantic contract of this release.
+        #[arg(long, default_value = "schemas/human.contract.md")]
+        contract: PathBuf,
+        /// Previous release, as MAJOR.MINOR.PATCH. Omit it when no release exists.
+        #[arg(long, requires_all = ["previous_schema", "previous_contract"])]
+        previous_version: Option<String>,
+        /// Schema file of the previous release.
+        #[arg(long, requires = "previous_version")]
+        previous_schema: Option<PathBuf>,
+        /// Semantic contract file of the previous release.
+        #[arg(long, requires = "previous_version")]
+        previous_contract: Option<PathBuf>,
+    },
     /// Check the recipe and optionally resolve its exact package references.
     Validate {
         recipe: PathBuf,
@@ -84,6 +100,18 @@ pub(super) enum Command {
         recipe: PathBuf,
         #[arg(long)]
         package_root: PathBuf,
+    },
+    /// Time the headless build stages of a recipe. Use a release build for performance data.
+    Measure {
+        recipe: PathBuf,
+        #[arg(long)]
+        package_root: PathBuf,
+        /// Timed runs of each stage.
+        #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u32).range(1..=10000))]
+        runs: u32,
+        /// New JSON file with the host facts and the timings.
+        #[arg(long)]
+        json: Option<PathBuf>,
     },
     /// Write the complete build result as one native baked file: all weights, the fitted rig,
     /// and the source lock.

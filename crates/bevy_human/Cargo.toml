@@ -18,6 +18,10 @@ required-features = ["render"]
 name = "load_export"
 required-features = ["render"]
 
+[[example]]
+name = "frame_cost"
+required-features = ["render"]
+
 [features]
 default = ["render"]
 render = [

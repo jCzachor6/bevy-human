@@ -942,6 +942,23 @@ fn pose_ranges_match(ranges: &BTreeMap<String, NumericRange>, units: &[ImportedP
         })
 }
 
+/// CRC-32 of each byte value, as PNG defines it. One table step replaces eight bit steps.
+const CRC_TABLE: [u32; 256] = {
+    let mut table = [0u32; 256];
+    let mut value = 0;
+    while value < 256 {
+        let mut crc = value as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            crc = (crc >> 1) ^ (0xedb8_8320u32 & (0u32.wrapping_sub(crc & 1)));
+            bit += 1;
+        }
+        table[value] = crc;
+        value += 1;
+    }
+    table
+};
+
 pub fn validate_png(bytes: &[u8], limits: &PackageLimits) -> AssetResult<()> {
     if bytes.len() < 33
         || bytes.len() as u64 > limits.file_bytes
@@ -995,10 +1012,7 @@ pub fn validate_png(bytes: &[u8], limits: &PackageLimits) -> AssetResult<()> {
         let tag = &bytes[offset + 4..offset + 8];
         let mut crc = 0xffff_ffffu32;
         for byte in &bytes[offset + 4..next - 4] {
-            crc ^= u32::from(*byte);
-            for _ in 0..8 {
-                crc = (crc >> 1) ^ (0xedb8_8320u32 & (0u32.wrapping_sub(crc & 1)));
-            }
+            crc = (crc >> 8) ^ CRC_TABLE[((crc ^ u32::from(*byte)) & 0xff) as usize];
         }
         if !crc != u32::from_be_bytes(bytes[next - 4..next].try_into().unwrap()) {
             return Err(AssetError::data("PNG", "chunk checksum mismatch"));
@@ -1251,6 +1265,51 @@ mod tests {
     use super::*;
     use crate::data::{ImportedPoseChannel, POSE_BASIS_MODEL_DELTA};
     use human_core::catalog::PoseSetEntry;
+
+    /// One gray pixel. The chunk checksums come from the bit-by-bit definition.
+    fn small_png() -> Vec<u8> {
+        let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut chunk = |tag: &[u8; 4], data: &[u8]| {
+            bytes.extend((data.len() as u32).to_be_bytes());
+            let start = bytes.len();
+            bytes.extend(tag);
+            bytes.extend(data);
+            let mut crc = 0xffff_ffffu32;
+            for byte in &bytes[start..] {
+                crc ^= u32::from(*byte);
+                for _ in 0..8 {
+                    crc = if crc & 1 == 1 {
+                        (crc >> 1) ^ 0xedb8_8320
+                    } else {
+                        crc >> 1
+                    };
+                }
+            }
+            bytes.extend((!crc).to_be_bytes());
+        };
+        chunk(b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0, 0, 0]);
+        chunk(
+            b"IDAT",
+            &[
+                0x78, 0x01, 0x63, 0x60, 0x60, 0x00, 0x00, 0x00, 0x03, 0x00, 0x01,
+            ],
+        );
+        chunk(b"IEND", &[]);
+        bytes
+    }
+
+    #[test]
+    fn png_validation_accepts_correct_checksums_and_finds_each_changed_byte() {
+        let limits = PackageLimits::default();
+        let png = small_png();
+        validate_png(&png, &limits).unwrap();
+        // Every byte after the signature is in a length, a tag, data, or a checksum.
+        for index in 8..png.len() {
+            let mut damaged = png.clone();
+            damaged[index] ^= 0x10;
+            assert!(validate_png(&damaged, &limits).is_err(), "byte {index}");
+        }
+    }
 
     fn range() -> NumericRange {
         NumericRange {

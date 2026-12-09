@@ -401,3 +401,86 @@ fn recipe_conversion_needs_a_released_source_schema() {
         );
     }
 }
+
+#[test]
+fn a_schema_or_contract_change_needs_a_greater_release_major() {
+    use human_tool::requests::{PreviousRelease, SchemaReleaseRequest};
+    let check = |version: &str, previous: Option<(&str, &str, &str)>| {
+        application::check_schema_release(&SchemaReleaseRequest {
+            version: version.into(),
+            schema: "{\"a\": 1,  \"b\": 2}".into(),
+            contract: "rule one\nrule two\n".into(),
+            previous: previous.map(|(version, schema, contract)| PreviousRelease {
+                version: version.into(),
+                schema: schema.into(),
+                contract: contract.into(),
+            }),
+        })
+    };
+    // The first release establishes the baseline.
+    assert_eq!(check("0.1.0", None).unwrap().previous, None);
+    // Key order, spaces, and line ends are not changes.
+    let same = ("0.1.0", "{\"b\":2,\"a\":1}", "rule one  \r\nrule two");
+    let report = check("0.1.1", Some(same)).unwrap();
+    assert!(!report.schema_changed && !report.contract_changed);
+    // A change needs a greater major, also from a 0.x release.
+    for (schema, contract) in [("{\"a\":1}", same.2), (same.1, "rule one\nrule 2\n")] {
+        for version in ["0.1.1", "0.2.0"] {
+            let error = check(version, Some(("0.1.0", schema, contract))).unwrap_err();
+            assert!(
+                matches!(error, ToolError::SchemaNeedsMajor { required: 1, .. }),
+                "{error}"
+            );
+        }
+        let report = check("1.0.0", Some(("0.1.0", schema, contract))).unwrap();
+        assert!(report.schema_changed || report.contract_changed);
+    }
+    // The candidate must be later than the previous release.
+    for version in ["0.1.0", "0.0.9"] {
+        assert!(matches!(
+            check(version, Some(same)),
+            Err(ToolError::ReleaseNotLater { .. })
+        ));
+    }
+    assert!(matches!(
+        check("1.0", None),
+        Err(ToolError::InvalidRelease(_))
+    ));
+}
+
+#[test]
+fn measurement_times_each_headless_stage_of_the_injected_build() {
+    let resolver = MemoryResolver::default();
+    let report = application::measure(
+        &human_tool::requests::MeasureRequest {
+            build: build_request(),
+            runs: 3,
+        },
+        &MemoryRecipes(RECIPE),
+        &resolver,
+    )
+    .unwrap();
+    let stages: Vec<_> = report.stages.iter().map(|s| s.stage.as_str()).collect();
+    // No rig: the clip and frame stages are absent.
+    assert_eq!(
+        stages,
+        [
+            "resolve",
+            "generate",
+            "export_model",
+            "bake_encode",
+            "bake_decode",
+            "glb_write"
+        ]
+    );
+    assert!(report.stages.iter().all(|s| s.runs == 3
+        && s.median_ms >= 0.0
+        && s.median_ms <= s.p95_ms
+        && s.p95_ms <= s.max_ms));
+    assert_eq!(
+        (report.vertices, report.triangles, report.joints),
+        (3, 1, 0)
+    );
+    // One first resolve and three timed resolves.
+    assert_eq!(resolver.calls.get(), 4);
+}

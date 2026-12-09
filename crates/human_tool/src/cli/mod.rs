@@ -81,6 +81,37 @@ pub(super) fn run() -> ToolResult<()> {
             output.as_deref(),
             out,
         )?,
+        Command::CheckSchemaRelease {
+            contract,
+            previous_version,
+            previous_schema,
+            previous_contract,
+        } => {
+            let read = |path: &std::path::Path| -> ToolResult<String> {
+                let bytes = human_assets::path::read_bounded(path, 16 << 20)?;
+                String::from_utf8(bytes).map_err(|_| {
+                    human_assets::AssetError::data(path.display(), "not UTF-8 text").into()
+                })
+            };
+            let previous = match (previous_version, previous_schema, previous_contract) {
+                (Some(version), Some(schema), Some(contract)) => {
+                    Some(human_tool::requests::PreviousRelease {
+                        version,
+                        schema: read(&schema)?,
+                        contract: read(&contract)?,
+                    })
+                }
+                _ => None,
+            };
+            let report =
+                application::check_schema_release(&human_tool::requests::SchemaReleaseRequest {
+                    version: env!("CARGO_PKG_VERSION").to_owned(),
+                    schema: serde_json::to_string(&application::schema())?,
+                    contract: read(&contract)?,
+                    previous,
+                })?;
+            text::write_schema_release(&report, out)?;
+        }
         Command::Validate {
             recipe,
             contract_only,
@@ -133,6 +164,36 @@ pub(super) fn run() -> ToolResult<()> {
             )?,
             out,
         )?,
+        Command::Measure {
+            recipe,
+            package_root,
+            runs,
+            json,
+        } => {
+            if let Some(path) = &json {
+                ensure_new_output(path)?;
+            }
+            let report = application::measure(
+                &human_tool::requests::MeasureRequest {
+                    build: BuildRequest {
+                        recipe,
+                        package_root,
+                    },
+                    runs: runs as usize,
+                },
+                &recipes,
+                &packages,
+            )?;
+            let host = human_tool::adapters::host();
+            if let Some(path) = &json {
+                let document = serde_json::json!({ "host": host, "measurement": report });
+                write_artifact(
+                    format!("{}\n", serde_json::to_string_pretty(&document)?).as_bytes(),
+                    path,
+                )?;
+            }
+            text::write_measure(&report, &host, out)?;
+        }
         Command::Bake {
             recipe,
             package_root,

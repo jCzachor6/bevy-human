@@ -8,7 +8,7 @@ It does not require Bevy, a window, or a render device.
 
 | Module | Responsibility |
 | --- | --- |
-| `application` | Run validation, canonicalization, package operations, generation, the animation suite, build outputs, and conversion. Return results without direct file or terminal access. |
+| `application` | Run validation, canonicalization, package operations, generation, the animation suite, build outputs, conversion, stage timing, and the schema release check. Return results without direct file or terminal access. |
 | `requests` | Define operation inputs without `clap` attributes. |
 | `reports` | Define structured results for other Rust callers and output adapters. |
 | `ports` | Define the data interfaces used by application services. |

@@ -3,12 +3,14 @@ mod animation;
 mod conversion;
 mod export;
 mod generation;
+mod measure;
 mod recipes;
 
 pub use animation::animation_suite;
-pub use conversion::{convert_recipe, import_mhm};
+pub use conversion::{check_schema_release, convert_recipe, import_mhm};
 pub use export::{bake, export_glb};
 pub use generation::generate;
+pub use measure::measure;
 pub use recipes::{canonical, schema, validate};
 
 use crate::{

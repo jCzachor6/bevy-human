@@ -307,3 +307,69 @@ pub fn write_conversion(
     writeln!(out, "changes: {}", report.changes.len())?;
     writeln!(out, "output: {}", output.display())
 }
+
+pub fn write_measure(
+    report: &MeasureReport,
+    host: &super::HostReport,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    writeln!(out, "recipe: {}", report.recipe.display())?;
+    writeln!(out, "build_key: {}", report.build_key)?;
+    writeln!(
+        out,
+        "host: {} / {} / {}",
+        host.os, host.architecture, host.cpu
+    )?;
+    writeln!(out, "logical_cores: {}", host.logical_cores)?;
+    writeln!(out, "tool_version: {}", host.tool_version)?;
+    writeln!(out, "optimized_build: {}", report.optimized)?;
+    writeln!(
+        out,
+        "meshes: {} vertices: {} triangles: {} joints: {} influences: {}",
+        report.meshes, report.vertices, report.triangles, report.joints, report.influences
+    )?;
+    if let Some(clip) = &report.clip {
+        writeln!(out, "clip: {clip}")?;
+    }
+    writeln!(
+        out,
+        "baked_bytes: {} glb_bytes: {}",
+        report.baked_bytes, report.glb_bytes
+    )?;
+    writeln!(out, "first_resolve_ms: {:.2}", report.first_resolve_ms)?;
+    writeln!(
+        out,
+        "{:<16} {:>5} {:>10} {:>10} {:>10}",
+        "stage", "runs", "median_ms", "p95_ms", "max_ms"
+    )?;
+    for stage in &report.stages {
+        writeln!(
+            out,
+            "{:<16} {:>5} {:>10.3} {:>10.3} {:>10.3}",
+            stage.stage, stage.runs, stage.median_ms, stage.p95_ms, stage.max_ms
+        )?;
+    }
+    if !report.optimized {
+        writeln!(
+            out,
+            "This build has debug assertions. Use --release for performance data."
+        )?;
+    }
+    Ok(())
+}
+
+pub fn write_schema_release(report: &SchemaReleaseReport, out: &mut impl Write) -> io::Result<()> {
+    writeln!(out, "release: {}", report.version)?;
+    match &report.previous {
+        None => writeln!(
+            out,
+            "No previous release. This release establishes the schema baseline."
+        ),
+        Some(previous) => {
+            writeln!(out, "previous_release: {previous}")?;
+            writeln!(out, "schema_changed: {}", report.schema_changed)?;
+            writeln!(out, "contract_changed: {}", report.contract_changed)?;
+            writeln!(out, "The schema release rule is satisfied.")
+        }
+    }
+}

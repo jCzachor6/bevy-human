@@ -14,7 +14,7 @@ Optional additions also require a greater major. There is no `0.x` exception.
 
 Keep workspace product versions aligned. The first planned release is `0.1.0`.
 Before a release, compare the generated schema and this semantic contract with the previous release tag.
-A first release establishes the baseline. S9 will add automated release enforcement.
+A first release establishes the baseline. `human_tool check-schema-release` enforces the rule.
 Recipes cannot identify their source release. Future cross-major conversion must receive
 the source release explicitly and write a separate output with a change report.
 Package revisions and binary format versions are separate identities.

@@ -127,4 +127,18 @@ fn sparse_data_and_macro_links_validate_without_a_source_runtime() {
         codec::targets::decode_targets(&bytes, ContentDigest::of(b"other"), 4, &limits).is_err()
     );
     assert!(codec::targets::decode_targets(&bytes, data.base_digest, 1, &limits).is_err());
+
+    // Two targets can move the same vertex. One target can name a vertex one time only.
+    let mut shared = data.clone();
+    let first = shared.targets.targets["native/target"].clone();
+    shared.targets.targets.insert("native/other".into(), first);
+    let bytes = codec::targets::encode_targets(&shared).unwrap();
+    let decoded = codec::targets::decode_targets(&bytes, data.base_digest, 4, &limits).unwrap();
+    assert_eq!(decoded.targets.targets.len(), 2);
+    let mut repeated = data.clone();
+    let list = repeated.targets.targets.get_mut("native/target").unwrap();
+    list.push(list[0]);
+    let refused = codec::targets::encode_targets(&repeated)
+        .and_then(|bytes| codec::targets::decode_targets(&bytes, data.base_digest, 4, &limits));
+    assert!(refused.is_err());
 }

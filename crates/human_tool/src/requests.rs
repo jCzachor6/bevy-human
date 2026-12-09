@@ -87,3 +87,29 @@ pub struct ConvertRequest {
     pub recipe: PathBuf,
     pub from: String,
 }
+
+/// Time the build stages of one recipe.
+#[derive(Clone, Debug)]
+pub struct MeasureRequest {
+    pub build: BuildRequest,
+    /// Number of timed runs of each stage.
+    pub runs: usize,
+}
+
+/// Schema and contract text of an earlier release.
+#[derive(Clone, Debug)]
+pub struct PreviousRelease {
+    pub version: String,
+    pub schema: String,
+    pub contract: String,
+}
+
+/// Check a candidate release against the schema release rule.
+#[derive(Clone, Debug)]
+pub struct SchemaReleaseRequest {
+    pub version: String,
+    pub schema: String,
+    pub contract: String,
+    /// `None` when no release exists. The candidate then establishes the baseline.
+    pub previous: Option<PreviousRelease>,
+}

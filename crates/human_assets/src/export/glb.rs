@@ -140,6 +140,8 @@ fn flip_green(bytes: &[u8]) -> AssetResult<Vec<u8>> {
     let mut encoder = png::Encoder::new(&mut output, frame.width, frame.height);
     encoder.set_color(frame.color_type);
     encoder.set_depth(frame.bit_depth);
+    // The balanced level takes most of the export time for a small gain in size.
+    encoder.set_compression(png::Compression::Fast);
     let mut writer = encoder.write_header().map_err(|e| error(&e))?;
     writer.write_image_data(&pixels).map_err(|e| error(&e))?;
     writer.finish().map_err(|e| error(&e))?;

@@ -5,10 +5,21 @@ use human_core::rig::{joint_matrices, skin_render_geometry_with_matrices};
 
 pub(crate) fn update_cpu_skins(
     mut meshes: ResMut<Assets<Mesh>>,
-    skins: Query<(&HumanCpuSkin, &Mesh3d, &GlobalTransform)>,
-    joints: Query<&GlobalTransform>,
+    skins: Query<(Ref<HumanCpuSkin>, &Mesh3d, Ref<GlobalTransform>)>,
+    joints: Query<Ref<GlobalTransform>>,
 ) {
     for (skin, mesh_handle, mesh_transform) in &skins {
+        // A pose that did not change gives the same vertices. Do not write the mesh again,
+        // because each write is also a new upload.
+        let moved = skin.is_changed()
+            || mesh_transform.is_changed()
+            || skin
+                .joints
+                .iter()
+                .any(|joint| joints.get(*joint).is_ok_and(|joint| joint.is_changed()));
+        if !moved {
+            continue;
+        }
         let mesh_inverse = mesh_transform.to_matrix().inverse();
         if !mesh_inverse.is_finite() {
             continue;

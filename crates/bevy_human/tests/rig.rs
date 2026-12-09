@@ -52,8 +52,30 @@ fn test_app() -> App {
         AssetPlugin::default(),
         HumanPlugin,
     ))
-    .insert_resource(registry);
+    .insert_resource(registry)
+    .init_resource::<MeshWrites>()
+    .add_systems(Last, count_mesh_writes);
     app
+}
+
+/// Number of mesh changes that the asset system reported. Each one is a new upload.
+#[derive(Resource, Default)]
+struct MeshWrites(usize);
+
+fn count_mesh_writes(mut events: MessageReader<AssetEvent<Mesh>>, mut writes: ResMut<MeshWrites>) {
+    writes.0 += events
+        .read()
+        .filter(|event| matches!(event, AssetEvent::Modified { .. }))
+        .count();
+}
+
+/// Run some frames and return the mesh changes of those frames.
+fn writes_in_frames(app: &mut App, frames: usize) -> usize {
+    app.world_mut().resource_mut::<MeshWrites>().0 = 0;
+    for _ in 0..frames {
+        app.update();
+    }
+    app.world().resource::<MeshWrites>().0
 }
 
 fn spawn_recipe(app: &mut App, text: &str) -> Entity {
@@ -170,6 +192,8 @@ fn cpu_full_updates_its_owned_mesh_when_a_joint_transform_changes() {
         eprintln!("mesh {mesh_global:?} root {root_transform:?} max {difference}");
     }
     assert!(difference < 1e-5);
+    // A pose that does not change must not write the mesh again.
+    assert_eq!(writes_in_frames(&mut app, 6), 0);
     let upperarm = skeleton
         .names
         .iter()
@@ -179,9 +203,9 @@ fn cpu_full_updates_its_owned_mesh_when_a_joint_transform_changes() {
     let mut transform = *app.world().get::<Transform>(joint).unwrap();
     transform.rotation = Quat::from_rotation_z(0.35) * transform.rotation;
     *app.world_mut().get_mut::<Transform>(joint).unwrap() = transform;
-    for _ in 0..3 {
-        app.update();
-    }
+    // The changed joint gives a write. The frames after it give none.
+    assert!(writes_in_frames(&mut app, 3) >= 1);
+    assert_eq!(writes_in_frames(&mut app, 6), 0);
     let mesh3d = app.world().get::<Mesh3d>(body).unwrap();
     let meshes = app.world().resource::<Assets<Mesh>>();
     let mesh = meshes.get(&mesh3d.0).unwrap();
