@@ -33,7 +33,7 @@ The compiled programs are part of the crate `human_core` (`programs/*.iprop`). T
 ## The `ips` feature
 
 The default feature `ips` runs the programs on the
-[`infinite_props`](https://github.com/jCzachor6/bevy-infinite-props) runtime. That runtime is C++
+[`infinite_props`](https://crates.io/crates/infinite_props) runtime. That runtime is C++
 and Cargo compiles it, so a C++ compiler is necessary. Its license is MPL-2.0.
 
 A binary can contain only one copy of the Infinite Props library. If your binary links

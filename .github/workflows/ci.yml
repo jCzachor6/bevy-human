@@ -17,12 +17,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      # infinite_props 1.1.0 is not on crates.io. Cargo reads it from a checkout of
-      # bevy-infinite-props beside this repository.
-      - name: Fetch bevy-infinite-props
-        run: |
-          git clone --quiet https://github.com/jCzachor6/bevy-infinite-props.git ../bevy-infinite-props
-          git -C ../bevy-infinite-props checkout --quiet --detach 7a97674d7923f9dc694c24dddbe56f521ff00e24
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy

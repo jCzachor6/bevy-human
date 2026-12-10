@@ -150,7 +150,7 @@ The meshes use these values of the images. Do not change them in a program only:
 ## Build conditions
 
 The feature `ips` of `bevy_human` is a default feature. It adds the crate
-[`infinite_props`](https://github.com/jCzachor6/bevy-infinite-props), which contains the Infinite Props runtime.
+[`infinite_props`](https://crates.io/crates/infinite_props), which contains the Infinite Props runtime.
 Cargo compiles that runtime from C++20 source, so the build needs a C++ compiler: GCC, Clang, or MSVC.
 The runtime has the MPL-2.0 license. The code of this repository stays MIT.
 The runtime does not support `wasm32` or mobile targets.

@@ -93,9 +93,9 @@ See [face parts](docs/face.md) for the eyes, the eyelashes, and the eyebrows.
 `human_tool` separates CLI parsing, application services, data interfaces, and local
 adapters. See [tool architecture](docs/tool-architecture.md) for reuse and extension.
 
-`human_face` runs its programs on the crate `infinite_props` 1.1.0, the Infinite Props runtime without an engine.
-That crate is not on crates.io at this time. Until it is, this workspace uses it from a checkout of
-[bevy-infinite-props](https://github.com/jCzachor6/bevy-infinite-props) in the folder `../bevy-infinite-props`.
+`human_face` runs its programs on the crate [`infinite_props`](https://crates.io/crates/infinite_props) 1.1.0,
+the Infinite Props runtime without an engine. The source of that crate is in the repository
+[bevy-infinite-props](https://github.com/jCzachor6/bevy-infinite-props).
 
 The workspace requires Rust 1.97.1 or later and Bevy 0.20 (0.20.1 or later).
 The core uses glam 0.33, which is also the glam of Bevy 0.20.

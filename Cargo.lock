@@ -3200,6 +3200,8 @@ dependencies = [
 [[package]]
 name = "infinite_props"
 version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e327c6d29494d23e1110624d331297759b29674ce6b8efc397e26eb81d50d36e"
 dependencies = [
  "cc",
  "libz-sys",
