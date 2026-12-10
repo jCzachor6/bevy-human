@@ -29,6 +29,14 @@ pub(crate) struct HeadFrame {
 /// Distance between the eye centers of the default body, in meters.
 const DEFAULT_EYE_DISTANCE: f32 = 0.0577;
 
+/// The view of the key `5`: the face from the front, near enough to fill the window.
+/// The camera turns about the middle of the head.
+const FACE_CLOSE: HeadFrame = HeadFrame {
+    below_eyes: 0.04,
+    behind_eyes: 0.092,
+    distance: 0.34,
+};
+
 /// Aim a close view at the head of this human. The eyes give its place and its size, so
 /// a short, tall, or young human is framed as the default body. Returns false, and
 /// changes nothing, when the human has no eyes.
@@ -135,6 +143,15 @@ pub(crate) fn orbit(
         if input.just_pressed(KeyCode::Digit4) {
             orbit.yaw = 0.0;
             orbit.pitch = -1.15;
+        }
+        if input.just_pressed(KeyCode::Digit5)
+            && let Some((_, human)) = human
+        {
+            // A human without eyes keeps the camera where it is.
+            if frame_head(&mut orbit, FACE_CLOSE, human) {
+                orbit.yaw = 0.0;
+                orbit.pitch = 0.0;
+            }
         }
         if input.just_pressed(KeyCode::KeyF)
             && let Some((active, _)) = human

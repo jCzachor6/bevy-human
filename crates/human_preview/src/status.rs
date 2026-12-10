@@ -87,7 +87,7 @@ pub(crate) fn status(
         }
     };
     let label = format!(
-        "{}\n{state}\n{detail}\n{:?}  {}\nF5 reload  1-4 views  F frame  W edges  N normals\nB bounds  M masks  R refs  H helpers  K skeleton  Tab part\nSpace play/pause  Left/Right seek  Home reset  O root motion\n[ ] speed  I isolate  A attachments  Esc exit",
+        "{}\n{state}\n{detail}\n{:?}  {}\nF5 reload  1-4 views  5 face  F frame  W edges  N normals\nB bounds  M masks  R refs  H helpers  K skeleton  Tab part\nSpace play/pause  Left/Right seek  Home reset  O root motion\n[ ] speed  I isolate  A attachments  Esc exit",
         cfg.path.display(),
         inspection.mode,
         inspection.selected.as_deref().unwrap_or("all surfaces")

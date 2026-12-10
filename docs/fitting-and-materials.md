@@ -183,6 +183,7 @@ Keys: `W` edges, `N` normals, `B` bounds, `M` masks, `R` references, `H` complet
 The first full-body view frames the generated bounds. The `face` and `mouth` views aim at the head of the first human:
 its eyes give the place and the size of the view. A recipe reload keeps the camera position.
 `F5`, orbit, pan, zoom, `F` framing, and views `1` to `4` remain available.
+The key `5` shows the face from the front, near enough to fill the window.
 These controls do not edit the recipe.
 
 A screenshot renders the same scene to a texture, so an inactive desktop surface cannot produce a blank capture.
