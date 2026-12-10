@@ -6,24 +6,40 @@ use crate::{
     requests::{ConvertRequest, MhmRequest, SchemaReleaseRequest},
 };
 
-/// The schema line of the earlier releases that have a converter here: the releases
-/// `0.1.x`. Release `0.1.0` is the first schema baseline.
-const CONVERTED_LINE: (u64, u64) = (0, 1);
+/// One earlier schema line that has a converter here. The lines are the releases
+/// `0.1.x` and `0.2.x`; release `0.1.0` is the first schema baseline. A line has the
+/// slots that the `face` section replaces since then, each with the name of its face
+/// part, and the package revisions that its importers made, each with the revision
+/// that replaces it. The new revisions hold no asset of a replaced part.
+struct Line {
+    slots: &'static [(&'static str, &'static str)],
+    revisions: &'static [(&'static str, &'static str, &'static str)],
+}
 
-/// Slots of release 0.1 that the `face` section replaces.
-const FACE_SLOTS: [&str; 3] = ["eyes", "eyebrows", "eyelashes"];
+const WARDROBE: &str = "system-20240414-hm08-v3";
 
-/// The package revisions that the importers of release 0.1 made, and the revisions
-/// that replace them. The new revisions hold no eye, eyebrow or eyelash assets.
-const REPLACED_REVISIONS: [(&str, &str, &str); 3] = [
-    ("mh2.core", "4f00e666-hm08-v1", "4f00e666-hm08-v2"),
-    (
-        "human.wardrobe",
-        "system-20240414-hm08-v1",
-        "system-20240414-hm08-v2",
-    ),
-    ("ual.core", "desktop-ual1-v1", "desktop-ual1-v2"),
-];
+const FROM_0_1: Line = Line {
+    slots: &[
+        ("eyes", "eyes"),
+        ("eyebrows", "eyebrows"),
+        ("eyelashes", "lashes"),
+        ("teeth", "teeth"),
+        ("tongue", "tongue"),
+    ],
+    revisions: &[
+        ("mh2.core", "4f00e666-hm08-v1", "4f00e666-hm08-v2"),
+        ("human.wardrobe", "system-20240414-hm08-v1", WARDROBE),
+        ("ual.core", "desktop-ual1-v1", "desktop-ual1-v2"),
+    ],
+};
+
+const FROM_0_2: Line = Line {
+    slots: &[("teeth", "teeth"), ("tongue", "tongue")],
+    revisions: &[("human.wardrobe", "system-20240414-hm08-v2", WARDROBE)],
+};
+
+/// The skin image of the earlier wardrobe packages. The `skin` section replaces it.
+const SKIN_IMAGE: &str = "human.wardrobe/materials/skin-light";
 
 /// Convert a MakeHuman II model file. An incomplete result is returned with its report;
 /// the caller decides how to signal it.
@@ -44,10 +60,12 @@ pub fn convert_recipe(
     request: &ConvertRequest,
     recipes: &impl RecipeReader,
 ) -> ToolResult<ConvertReport> {
-    if schema_line(release(&request.from)?) != CONVERTED_LINE {
-        return Err(ToolError::NoConversion(request.from.clone()));
-    }
-    let (recipe, changes) = from_0_1(&recipes.read_text(&request.recipe)?)?;
+    let line = match schema_line(release(&request.from)?) {
+        (0, 1) => &FROM_0_1,
+        (0, 2) => &FROM_0_2,
+        _ => return Err(ToolError::NoConversion(request.from.clone())),
+    };
+    let (recipe, changes) = convert(&recipes.read_text(&request.recipe)?, line)?;
     Ok(ConvertReport {
         from: request.from.clone(),
         recipe,
@@ -55,9 +73,11 @@ pub fn convert_recipe(
     })
 }
 
-/// Release 0.1 to the current schema: the `face` section builds the eyes, eyelashes and
-/// eyebrows, so their attachments go. All other fields keep their value and meaning.
-fn from_0_1(text: &str) -> ToolResult<(String, Vec<String>)> {
+/// An earlier schema line to the current schema: the `face` section builds the eyes,
+/// eyelashes, eyebrows, teeth and tongue, so their attachments go; the `skin` section
+/// paints the skin, so the skin image of the wardrobe goes. All other fields keep their
+/// value and meaning.
+fn convert(text: &str, line: &Line) -> ToolResult<(String, Vec<String>)> {
     let mut document: serde_json::Value = serde_json::from_str(text)?;
     let mut changes = Vec::new();
     if let Some(attachments) = document
@@ -69,9 +89,8 @@ fn from_0_1(text: &str) -> ToolResult<(String, Vec<String>)> {
             let position = index;
             index += 1;
             let slot = attachment.get("slot").and_then(serde_json::Value::as_str);
-            match slot.filter(|slot| FACE_SLOTS.contains(slot)) {
-                Some(slot) => {
-                    let part = if slot == "eyelashes" { "lashes" } else { slot };
+            match line.slots.iter().find(|(old, _)| Some(*old) == slot) {
+                Some((_, part)) => {
                     changes.push(format!(
                         "/attachments/{position}: removed; `face.{part}` builds this part"
                     ));
@@ -81,6 +100,20 @@ fn from_0_1(text: &str) -> ToolResult<(String, Vec<String>)> {
             }
         });
     }
+    if let Some(surface) = document
+        .get_mut("surface")
+        .and_then(serde_json::Value::as_object_mut)
+        && surface.get("material").and_then(serde_json::Value::as_str) == Some(SKIN_IMAGE)
+    {
+        surface.remove("material");
+        changes.push("/surface/material: removed; the `skin` section paints the skin".into());
+        // A section that has no other value goes too: its defaults are the same.
+        if surface.is_empty()
+            && let Some(object) = document.as_object_mut()
+        {
+            object.remove("surface");
+        }
+    }
     if let Some(packages) = document
         .get_mut("packages")
         .and_then(serde_json::Value::as_array_mut)
@@ -88,7 +121,8 @@ fn from_0_1(text: &str) -> ToolResult<(String, Vec<String>)> {
         for (index, package) in packages.iter_mut().enumerate() {
             let id = package.get("id").and_then(serde_json::Value::as_str);
             let revision = package.get("revision").and_then(serde_json::Value::as_str);
-            if let Some((_, _, new)) = REPLACED_REVISIONS
+            if let Some((_, _, new)) = line
+                .revisions
                 .iter()
                 .find(|(known, old, _)| Some(*known) == id && Some(*old) == revision)
             {

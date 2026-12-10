@@ -1,0 +1,132 @@
+// The base skin of the right hand. The palm and the palm side of the fingers are at
+// the top left, the fingers point to the left; the back of the hand is at the bottom
+// right, its fingers point down, the thumb to the right. About 1 pixel for each
+// millimetre.
+//
+// Features: the tone with large patches, a lighter palm, nails with a light free edge,
+// redder knuckles, and pores, the nails and the wrinkles of the knuckles as relief.
+// Variety: low
+import skin from "skin.ips"
+
+asset SkinHand {
+  size 403x389
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input color lips = #00000000
+  output normal relief
+
+  // The palm and the palm side of the fingers, and the palm side of the thumb: where the
+  // hanging hand faces the body. Traced from the directions of the surface of hm08.
+  const list<vec2> palm = [{124.0, 6.0}, {134.0, 11.0}, {151.0, 34.0}, {168.0, 69.0}, {193.0, 105.0}, {196.0, 116.0}, {194.0, 151.0}, {179.0, 170.0}, {152.0, 182.0}, {139.0, 203.0}, {96.0, 231.0}, {90.0, 229.0}, {89.0, 221.0}, {111.0, 198.0}, {121.0, 184.0}, {121.0, 178.0}, {109.0, 177.0}, {87.0, 193.0}, {42.0, 214.0}, {33.0, 211.0}, {33.0, 204.0}, {65.0, 179.0}, {97.0, 155.0}, {96.0, 146.0}, {85.0, 145.0}, {63.0, 152.0}, {29.0, 156.0}, {13.0, 156.0}, {7.0, 147.0}, {23.0, 137.0}, {39.0, 135.0}, {60.0, 126.0}, {77.0, 125.0}, {90.0, 114.0}, {90.0, 110.0}, {82.0, 103.0}, {23.0, 86.0}, {16.0, 81.0}, {16.0, 76.0}, {29.0, 72.0}, {74.0, 76.0}, {99.0, 83.0}, {110.0, 83.0}, {128.0, 75.0}, {143.0, 79.0}, {152.0, 77.0}, {158.0, 70.0}, {157.0, 62.0}, {138.0, 26.0}, {122.0, 9.0}]
+  const list<vec2> thumb_palm = [{354.0, 133.0}, {369.0, 137.0}, {376.0, 148.0}, {397.0, 156.0}, {396.0, 161.0}, {367.0, 173.0}, {357.0, 191.0}, {354.0, 245.0}, {374.0, 283.0}, {371.0, 295.0}, {366.0, 298.0}, {357.0, 291.0}, {351.0, 270.0}, {327.0, 240.0}, {322.0, 221.0}, {310.0, 205.0}, {303.0, 182.0}, {307.0, 173.0}, {315.0, 170.0}]
+  // For each nail: the middle of its ring of polygons, the direction to the tip of the
+  // finger, and its length and width. From the little finger to the thumb.
+  const list<vec2> nail_at = [{100.0, 238.0}, {112.0, 312.0}, {177.0, 368.0}, {287.0, 365.0}, {362.0, 287.0}]
+  const list<vec2> nail_tip = [{-1.0, 0.09}, {-0.98, 0.22}, {-0.7, 0.72}, {0.05, 1.0}, {0.2, 0.98}]
+  const list<vec2> nail_size = [{9.0, 8.0}, {10.0, 9.0}, {11.0, 9.5}, {10.5, 9.5}, {12.0, 11.5}]
+
+  draw {
+    base = #c58c6a
+    if (tone.a != 0) {
+      base = color.set_a(tone, 255)
+    }
+    m = skin.Skin(base = base)
+
+    rect(0, 0, 403, 389, m.base)
+    warm = noise.mask({0, 0}, {403, 389}, noise.mode_fbm, {0.022, 0.022}, 0.1, seed.initial().fork("warm"), octaves = 3, softness = 0.5, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(warm, color.set_a(m.warm, 34), blend = surface.source_over)
+
+    // The palm, with a soft edge.
+    layer palm_shape(alpha = surface.source_over) {
+      poly(palm, #ffffff)
+      poly(thumb_palm, #ffffff)
+    }
+    surface.paint(mask.from(palm_shape).blur(3.0), m.palm, blend = surface.source_over)
+
+    layer spots(alpha = surface.source_over) {
+      for i in 0..5 {
+        c = nail_at[i]
+        tip = vec2.normalize(nail_tip[i])
+        // The joints of the finger: the last two, and the knuckle of the hand. The
+        // thumb has one joint less.
+        glow(c.x - tip.x * 14.0, c.y - tip.y * 14.0, 7.0, 7.0, m.warm, 90)
+        glow(c.x - tip.x * 38.0, c.y - tip.y * 38.0, 9.0, 9.0, m.warm, 110)
+        glow(c.x - tip.x * 38.0, c.y - tip.y * 38.0, 6.0, 6.0, m.shadow, 50)
+        if (i < 4) {
+          glow(c.x - tip.x * 78.0, c.y - tip.y * 78.0, 10.0, 10.0, m.warm, 80)
+        }
+      }
+    }
+    surface.paint(spots, blend = surface.source_over)
+
+    layer nails(alpha = surface.source_over) {
+      for i in 0..5 {
+        size = nail_size[i]
+        nail(nail_at[i], vec2.normalize(nail_tip[i]), size.x, size.y, m.nail, m.edge)
+      }
+    }
+    surface.paint(nails, blend = surface.source_over)
+
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 403, 389, #808080)
+      pores = noise.mask({0, 0}, {403, 389}, noise.mode_value, {0.7, 0.7}, 0.6, seed.initial().fork("pores"), octaves = 1, softness = 0.2, comparison = noise.above, warp_amount = 0.0)
+      surface.paint(pores, #767676)
+      for i in 0..5 {
+        size = nail_size[i]
+        tip = vec2.normalize(nail_tip[i])
+        c = nail_at[i]
+        // The nail is smooth and a little higher; a groove at its root.
+        nail(c, tip, size.x, size.y, #989898, #9c9c9c)
+        wrinkles(c - tip * 38.0, tip)
+      }
+    }
+    layer directions(encoding = surface.normal) {
+      surface.paint(height.normal(1.0))
+    }
+    relief = directions
+  }
+
+  // One nail: a plate with round corners along `tip`, the direction to the tip of the
+  // finger, `len` long and `wid` wide. The middle of the plate is two pixels from the
+  // middle of the ring to the tip; its free edge, at the tip, has the colour `free`.
+  nail(ring: vec2, tip: vec2, len: f32, wid: f32, plate: color, free: color) {
+    c = ring + tip * 2.0
+    across_dir = {0.0 - tip.y, tip.x}
+    reach = max(len, wid) * 0.5 + 2.0
+    for row in int(c.y - reach)..int(c.y + reach) + 1 {
+      for column in int(c.x - reach)..int(c.x + reach) + 1 {
+        d = {float(column) + 0.5 - c.x, float(row) + 0.5 - c.y}
+        along = vec2.dot(d, tip)
+        across = vec2.dot(d, across_dir)
+        e = dist.roundrect({along, across}, {0.0, 0.0}, {len * 0.5, wid * 0.5}, wid * 0.4)
+        cover = dist.fill(e, 1.0)
+        if (cover > 0.0) {
+          tint = plate
+          if (along > len * 0.5 - 2.2) {
+            tint = free
+          }
+          pixel(column, row, color.set_a(tint, int(255.0 * cover)))
+        }
+      }
+    }
+  }
+
+  // Three short grooves across a finger, over its middle joint.
+  wrinkles(c: vec2, tip: vec2) {
+    across_dir = {0.0 - tip.y, tip.x}
+    for k in 0..3 {
+      middle = c + tip * (float(k) * 3.0 - 3.0)
+      line(middle - across_dir * 5.0, middle + across_dir * 5.0, 1, #606060a0)
+    }
+  }
+
+  // A soft spot: the full alpha in the middle, nothing at the edge. Eight ovals, each
+  // with an eighth of the alpha.
+  glow(x: f32, y: f32, rx: f32, ry: f32, tint: color, alpha: i32) {
+    for i in 0..8 {
+      k = 1.0 - float(i) / 8.0
+      oval(x, y, rx * k, ry * k, color.set_a(tint, alpha / 8))
+    }
+  }
+}

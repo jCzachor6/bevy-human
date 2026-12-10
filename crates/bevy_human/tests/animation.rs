@@ -49,7 +49,7 @@ fn test_app() -> App {
     );
     let registry = HumanPackageRegistry::from_manifests([
         root.join("mh2.core/4f00e666-hm08-v2/manifest.human.pack.json"),
-        root.join("human.wardrobe/system-20240414-hm08-v2/manifest.human.pack.json"),
+        root.join("human.wardrobe/system-20240414-hm08-v3/manifest.human.pack.json"),
         root.join("ual.core/desktop-ual1-v2/manifest.human.pack.json"),
     ])
     .unwrap();

@@ -1,0 +1,1219 @@
+//! The painted skin of the body.
+//!
+//! The skin image has the texture layout of the base model. That layout has nine
+//! islands: the body, the head, two hands, two feet, the mouth cavity, and two eye
+//! sockets. A program paints one region for the right side of the human. The layout
+//! here says which region and which side owns each pixel of the skin image, and where
+//! that pixel is on the canvas of the region. The left side shows the mirror image.
+
+use crate::{
+    AssetId, ContentDigest, Vec2, Vec3, face::InputKind, geometry::BaseModel, recipe::Skin,
+};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex, OnceLock},
+};
+
+/// The package name of the materials that the painted skin makes. No package holds them.
+pub const PACKAGE: &str = "human.skin";
+/// Width and height of the skin image, in pixels.
+pub const SIZE: u32 = 2048;
+/// Each island owns this number of pixels around it. A renderer that reads between
+/// pixels at a border of an island thus reads skin.
+pub const BLEED: u32 = 8;
+/// The number of rows that two bands of a region have in common. Each band owns the
+/// rows to the middle of them.
+pub const BAND_OVERLAP: u32 = 4;
+/// A layer over the base fades to nothing in this number of pixels before a border of
+/// an island. A mark thus does not stop at a seam of the body with a hard edge.
+pub const FADE: u8 = 6;
+/// The width of the band at each side of a seam of the body, in pixels. In the band the
+/// colour of the base goes to the mean of the colours of both sides of the seam, and its
+/// relief goes to flat.
+pub const STITCH: u8 = 8;
+
+/// A pixel near a seam of the body: a place of the skin that has two places in the
+/// image, one at each side of the seam.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SeamPixel {
+    /// The index of the pixel in the skin image, in rows from the top.
+    pub pixel: u32,
+    /// The nearest point of the seam at the side of the pixel, in pixels of the image.
+    pub own: Vec2,
+    /// The same point of the seam at the other side.
+    pub twin: Vec2,
+    /// How much the pixel goes to the mean of both sides: 255 at the seam and in the
+    /// margin around the island, 0 at `STITCH` pixels from the seam.
+    pub weight: u8,
+}
+/// The value of a pixel that no island owns in `Layout::owners`.
+pub const NO_OWNER: u8 = u8::MAX;
+
+/// One canvas: a part of the right side of the body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Region {
+    /// The right half of the head, upright, with the centre line of the face at the
+    /// right edge.
+    Head,
+    /// The right half of the torso with the right arm and the right leg.
+    Body,
+    Hand,
+    Foot,
+    /// The right half of the mouth cavity.
+    Mouth,
+    /// The eye socket behind the right eye.
+    Socket,
+}
+
+impl Region {
+    pub const ALL: [Self; 6] = [
+        Self::Head,
+        Self::Body,
+        Self::Hand,
+        Self::Foot,
+        Self::Mouth,
+        Self::Socket,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Head => "head",
+            Self::Body => "body",
+            Self::Hand => "hand",
+            Self::Foot => "foot",
+            Self::Mouth => "mouth",
+            Self::Socket => "socket",
+        }
+    }
+
+    /// Width and height of the canvas, in pixels. A canvas has the pixels of its island
+    /// in the skin image and a margin of 4 pixels.
+    pub fn size(self) -> (u32, u32) {
+        match self {
+            Self::Head => (690, 730),
+            Self::Body => (766, 1720),
+            Self::Hand => (403, 389),
+            Self::Foot => (352, 336),
+            Self::Mouth => (175, 264),
+            Self::Socket => (142, 184),
+        }
+    }
+}
+
+/// One compiled program of a layer. The sources are in `assets/ips/skin` of the
+/// repository; `scripts/build-ips.sh` compiles them. This crate does not run a
+/// program: the crate `human_face` does.
+#[derive(Clone, Copy, Debug)]
+pub struct Program {
+    pub name: &'static str,
+    pub region: Region,
+    /// The first canvas row that the program paints. Its image has the width of the
+    /// canvas. Two programs of a layer can share a region: each paints a band of rows,
+    /// and two bands that follow have some rows in common.
+    pub top: u32,
+    pub bytes: &'static [u8],
+}
+
+/// One layer of the skin: the base, or a layer that is painted over it.
+#[derive(Clone, Copy, Debug)]
+pub struct Layer {
+    pub name: &'static str,
+    /// The layer is painted for each side, with a different `side` input. A layer that
+    /// is not is painted one time, and the left side shows its mirror image.
+    pub each_side: bool,
+    /// The inputs that a recipe can set, by name. The layer rolls each input that the
+    /// recipe does not set from its seed.
+    pub inputs: &'static [(&'static str, InputKind)],
+    pub programs: &'static [Program],
+}
+
+/// The inputs that each program of a layer has, before the inputs of its layer: the
+/// skin tone (a colour), the side (0 for the right side, 1 for the left side), and the
+/// age of the body (0 to 1).
+pub const COMMON_INPUTS: [&str; 3] = ["tone", "side", "age"];
+
+/// The program that rolls the skin tone from the seed, or takes it from its input
+/// `tone`. Its image is one pixel. Each other program gets that colour as `tone`.
+pub const TONE: &[u8] = include_bytes!("../programs/skin/tone.iprop");
+
+/// The inputs that a recipe can set in `skin.inputs`: the tone, and the inputs of the
+/// base layer.
+pub const INPUTS: &[(&str, InputKind)] = &[("tone", InputKind::Color), ("lips", InputKind::Color)];
+
+macro_rules! program {
+    ($name:literal, $region:ident, $top:literal) => {
+        Program {
+            name: $name,
+            region: Region::$region,
+            top: $top,
+            bytes: include_bytes!(concat!("../programs/skin/", $name, ".iprop")),
+        }
+    };
+}
+
+/// A number input of a layer from 0 to 1. The program rolls a value that the recipe
+/// does not set.
+const PART: InputKind = InputKind::Number { min: 0.0, max: 1.0 };
+
+/// The layers in the order that they are painted. The first layer is the base: it is
+/// always on, it paints each region, and a recipe sets its inputs in `skin.inputs`.
+pub const LAYERS: &[Layer] = &[
+    Layer {
+        name: "base",
+        each_side: false,
+        inputs: &[("lips", InputKind::Color)],
+        programs: &[
+            program!("head", Head, 0),
+            // The body is two bands, so that each run is in the fuel budget of a program
+            // and the two runs are at the same time. The cut is between navel and crotch.
+            program!("torso", Body, 0),
+            program!("legs", Body, 1047),
+            program!("hand", Hand, 0),
+            program!("foot", Foot, 0),
+            program!("mouth", Mouth, 0),
+            program!("socket", Socket, 0),
+        ],
+    },
+    // Redder cheeks, nose, ears, knuckles, elbows and knees: the same on both sides.
+    Layer {
+        name: "blush",
+        each_side: false,
+        inputs: &[("strength", PART), ("tint", InputKind::Color)],
+        programs: &[
+            program!("blush_head", Head, 0),
+            program!("blush_body", Body, 0),
+            program!("blush_hand", Hand, 0),
+        ],
+    },
+    // Wrinkles and age spots. Without `strength` they follow the age of the body.
+    Layer {
+        name: "age",
+        each_side: true,
+        inputs: &[("strength", PART)],
+        programs: &[program!("age_head", Head, 0), program!("age_hand", Hand, 0)],
+    },
+    Layer {
+        name: "freckles",
+        each_side: true,
+        inputs: &[("amount", PART), ("tint", InputKind::Color)],
+        programs: &[
+            program!("freckles_head", Head, 0),
+            program!("freckles_body", Body, 0),
+            program!("freckles_hand", Hand, 0),
+        ],
+    },
+    // Moles, and rarely a birthmark.
+    Layer {
+        name: "moles",
+        each_side: true,
+        inputs: &[("amount", PART)],
+        programs: &[
+            program!("moles_head", Head, 0),
+            program!("moles_body", Body, 0),
+        ],
+    },
+];
+
+/// A layer that a recipe can name in `skin.layers`: each layer but the base.
+pub fn layer(name: &str) -> Option<&'static Layer> {
+    LAYERS[1..].iter().find(|layer| layer.name == name)
+}
+
+/// The identifier of the material of the painted skin. No package holds it.
+pub fn material() -> AssetId {
+    AssetId::new(format!("{PACKAGE}/materials/body")).expect("constant identifier")
+}
+
+/// The seed of the skin: its own, or the seed of the face.
+pub fn seed(skin: &Skin, face_seed: u32) -> u32 {
+    skin.seed.unwrap_or(face_seed)
+}
+
+/// One content digest of all skin programs. It is part of the build key of each human
+/// that has the painted skin, as the content digest of each package is.
+pub fn programs_digest() -> ContentDigest {
+    static DIGEST: OnceLock<ContentDigest> = OnceLock::new();
+    *DIGEST.get_or_init(|| {
+        let mut bytes = ContentDigest::of(TONE).0.to_vec();
+        for program in LAYERS.iter().flat_map(|layer| layer.programs) {
+            bytes.extend(ContentDigest::of(program.bytes).0);
+        }
+        ContentDigest::of(&bytes)
+    })
+}
+
+/// The identity of the images of one painted skin: the programs, the layout, and each
+/// value that a program gets.
+pub fn image_key(
+    skin: &Skin,
+    face_seed: u32,
+    age: f64,
+    layout: &Layout,
+) -> crate::HumanResult<ContentDigest> {
+    let text = crate::recipe::canonical(&(
+        programs_digest(),
+        layout.key(),
+        seed(skin, face_seed),
+        age,
+        skin,
+    ))?;
+    Ok(ContentDigest::of(text.as_bytes()))
+}
+
+/// One place of a region in the skin image: the right side, or the left side, which
+/// shows the mirror image of the canvas.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Placement {
+    pub region: Region,
+    pub left: bool,
+    /// The canvas x axis runs along the y axis of the skin image.
+    swap: bool,
+    /// The offset and the sign (1 or -1) of each canvas coordinate.
+    x: (i32, i32),
+    y: (i32, i32),
+}
+
+const fn place(region: Region, left: bool, swap: bool, x: (i32, i32), y: (i32, i32)) -> Placement {
+    Placement {
+        region,
+        left,
+        swap,
+        x,
+        y,
+    }
+}
+
+/// The placements of the base model `hm08`. `Layout::owners` has indices into this table.
+pub const PLACEMENTS: [Placement; 12] = [
+    place(Region::Body, false, false, (-14, 1), (-49, 1)),
+    place(Region::Body, true, false, (1544, -1), (-49, 1)),
+    // The head island lies on its side: the top of the head is at its left end, and the
+    // right half of the head is its lower half.
+    place(Region::Head, false, true, (1747, -1), (-1309, 1)),
+    place(Region::Head, true, true, (-369, 1), (-1309, 1)),
+    place(Region::Hand, false, false, (-736, 1), (-1640, 1)),
+    place(Region::Hand, true, false, (1566, -1), (-1641, 1)),
+    place(Region::Foot, false, false, (-44, 1), (-1697, 1)),
+    place(Region::Foot, true, false, (753, -1), (-1697, 1)),
+    place(Region::Mouth, false, false, (-1547, 1), (-1764, 1)),
+    place(Region::Mouth, true, false, (1895, -1), (-1764, 1)),
+    place(Region::Socket, false, false, (-20, 1), (-747, 1)),
+    place(Region::Socket, true, false, (313, -1), (-747, 1)),
+];
+
+impl Placement {
+    /// The canvas pixel that shows at the pixel `(x, y)` of the skin image. A pixel of
+    /// the bleed can be outside the canvas: `canvas_clamped` gives the nearest pixel.
+    pub fn canvas(&self, x: u32, y: u32) -> (i32, i32) {
+        let (along, across) = if self.swap {
+            (y as i32, x as i32)
+        } else {
+            (x as i32, y as i32)
+        };
+        (self.x.0 + self.x.1 * along, self.y.0 + self.y.1 * across)
+    }
+
+    /// The canvas pixel that shows at a pixel of the skin image, moved into the canvas.
+    pub fn canvas_clamped(&self, x: u32, y: u32) -> (u32, u32) {
+        let (width, height) = self.region.size();
+        let (column, row) = self.canvas(x, y);
+        (
+            column.clamp(0, width as i32 - 1) as u32,
+            row.clamp(0, height as i32 - 1) as u32,
+        )
+    }
+
+    /// The canvas position of a point of the skin image, both in pixels.
+    pub fn canvas_point(&self, point: Vec2) -> Vec2 {
+        let (along, across) = if self.swap {
+            (point.y, point.x)
+        } else {
+            (point.x, point.y)
+        };
+        // The pixel `a` of the skin image is the canvas pixel `offset - a` of a mirrored
+        // axis: the two pixels have the same extent.
+        let axis = |(offset, sign): (i32, i32), value: f32| {
+            if sign > 0 {
+                offset as f32 + value
+            } else {
+                (offset + 1) as f32 - value
+            }
+        };
+        Vec2::new(axis(self.x, along), axis(self.y, across))
+    }
+
+    /// Turn the direction of a normal image of the canvas to the skin image. The two
+    /// values are the red byte (x to the right) and the green byte (y up). `255 - b` is
+    /// the exact negation of a byte of a normal image.
+    pub fn turn(&self, [red, green]: [u8; 2]) -> [u8; 2] {
+        let sign = |sign: i32, byte: u8| if sign > 0 { byte } else { 255 - byte };
+        if self.swap {
+            // The canvas x axis is the image y axis, which points down; the canvas y
+            // axis is the image x axis.
+            [sign(-self.y.1, green), sign(-self.x.1, red)]
+        } else {
+            [sign(self.x.1, red), sign(self.y.1, green)]
+        }
+    }
+}
+
+/// How an island of the base model divides into placements.
+#[derive(Clone, Copy)]
+enum Division {
+    One(u8),
+    /// The pixel columns before `line` have the first placement.
+    Columns {
+        line: u32,
+        before: u8,
+        from: u8,
+    },
+    /// The pixel rows before `line` have the first placement.
+    Rows {
+        line: u32,
+        before: u8,
+        from: u8,
+    },
+}
+
+/// One island of the base model `hm08`: its box in the skin image (smallest x and y,
+/// largest x and y, in pixels) and its placements.
+const ISLANDS: [([f32; 4], Division); 9] = [
+    (
+        [18.86, 53.54, 1539.79, 1764.60],
+        Division::Columns {
+            line: 780,
+            before: 0,
+            from: 1,
+        },
+    ),
+    (
+        [1313.28, 373.49, 2034.72, 1743.47],
+        Division::Rows {
+            line: 1058,
+            before: 3,
+            from: 2,
+        },
+    ),
+    ([740.16, 1644.89, 1134.87, 2024.37], Division::One(4)),
+    ([1167.92, 1645.89, 1562.63, 2025.36], Division::One(5)),
+    ([48.08, 1701.30, 391.37, 2028.32], Division::One(6)),
+    ([406.22, 1701.30, 749.51, 2028.32], Division::One(7)),
+    (
+        [1551.63, 1768.57, 1891.82, 2023.70],
+        Division::Columns {
+            line: 1722,
+            before: 8,
+            from: 9,
+        },
+    ),
+    ([24.18, 751.91, 157.33, 926.94], Division::One(10)),
+    ([176.42, 751.91, 309.57, 926.94], Division::One(11)),
+];
+
+/// An island of a model matches an island of the table when each side of its box is
+/// nearer than this, in pixels.
+const BOX_TOLERANCE: f32 = 0.75;
+
+impl Division {
+    fn placement(self, x: u32, y: u32) -> u8 {
+        match self {
+            Self::One(index) => index,
+            Self::Columns { line, before, from } => {
+                if x < line {
+                    before
+                } else {
+                    from
+                }
+            }
+            Self::Rows { line, before, from } => {
+                if y < line {
+                    before
+                } else {
+                    from
+                }
+            }
+        }
+    }
+}
+
+/// The box of each texture island that the body of a model must have for the painted
+/// skin, in pixels of the skin image: left, top, right, bottom. These are the islands
+/// of the base model `hm08`.
+pub fn island_boxes() -> [[f32; 4]; 9] {
+    ISLANDS.map(|(bounds, _)| bounds)
+}
+
+/// Which placement owns each pixel of the skin image.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Layout {
+    owners: Vec<u8>,
+    edge: Vec<u8>,
+    seams: Vec<SeamPixel>,
+    key: ContentDigest,
+}
+
+/// The identity of the texture layout of the body of a model: a digest of the texture
+/// coordinates of its body polygons.
+fn layout_key(model: &BaseModel) -> ContentDigest {
+    let mut bytes = Vec::new();
+    for polygon in model.polygons.iter().filter(|p| p.group == "body") {
+        bytes.push(polygon.corners.len() as u8);
+        for corner in &polygon.corners {
+            bytes.extend(corner.uv.to_le_bytes());
+            let uv = model.uvs[corner.uv as usize];
+            bytes.extend(uv.x.to_le_bytes());
+            bytes.extend(uv.y.to_le_bytes());
+        }
+    }
+    ContentDigest::of(&bytes)
+}
+
+/// The texture islands of the body: the polygons of each island, and its box.
+struct Islands {
+    /// For each polygon of the model: its island, or `usize::MAX` for a polygon that is
+    /// not of the body.
+    of_polygon: Vec<usize>,
+    boxes: Vec<[f32; 4]>,
+}
+
+fn islands(model: &BaseModel) -> Islands {
+    // Polygons that share a texture coordinate are in one island.
+    let mut parent: Vec<u32> = (0..model.uvs.len() as u32).collect();
+    fn root(parent: &mut [u32], mut node: u32) -> u32 {
+        while parent[node as usize] != node {
+            parent[node as usize] = parent[parent[node as usize] as usize];
+            node = parent[node as usize];
+        }
+        node
+    }
+    let body = |index: &usize| model.polygons[*index].group == "body";
+    for polygon in (0..model.polygons.len()).filter(body) {
+        let corners = &model.polygons[polygon].corners;
+        let first = root(&mut parent, corners[0].uv);
+        for corner in &corners[1..] {
+            let other = root(&mut parent, corner.uv);
+            parent[other as usize] = first;
+        }
+    }
+    let mut index_of: BTreeMap<u32, usize> = BTreeMap::new();
+    let mut result = Islands {
+        of_polygon: vec![usize::MAX; model.polygons.len()],
+        boxes: Vec::new(),
+    };
+    for polygon in (0..model.polygons.len()).filter(body) {
+        let corners = &model.polygons[polygon].corners;
+        let island = root(&mut parent, corners[0].uv);
+        let index = *index_of.entry(island).or_insert_with(|| {
+            result.boxes.push([f32::MAX, f32::MAX, f32::MIN, f32::MIN]);
+            result.boxes.len() - 1
+        });
+        result.of_polygon[polygon] = index;
+        let bounds = &mut result.boxes[index];
+        for corner in corners {
+            let point = model.uvs[corner.uv as usize] * SIZE as f32;
+            *bounds = [
+                bounds[0].min(point.x),
+                bounds[1].min(point.y),
+                bounds[2].max(point.x),
+                bounds[3].max(point.y),
+            ];
+        }
+    }
+    result
+}
+
+/// The island of the table for each island of the model, or the reason that the model
+/// does not have the layout of the table.
+fn matched(found: &Islands) -> Result<Vec<usize>, String> {
+    if found.boxes.len() != ISLANDS.len() {
+        return Err(format!(
+            "the body has {} texture islands; the skin layout has {}",
+            found.boxes.len(),
+            ISLANDS.len()
+        ));
+    }
+    let mut used = [false; ISLANDS.len()];
+    found
+        .boxes
+        .iter()
+        .map(|bounds| {
+            let index = ISLANDS
+                .iter()
+                .position(|(expected, _)| {
+                    bounds
+                        .iter()
+                        .zip(expected)
+                        .all(|(a, b)| (a - b).abs() < BOX_TOLERANCE)
+                })
+                .filter(|index| !std::mem::replace(&mut used[*index], true))
+                .ok_or_else(|| {
+                    format!(
+                        "a texture island of the body at x {:.1} to {:.1}, y {:.1} to {:.1} is not in the skin layout",
+                        bounds[0], bounds[2], bounds[1], bounds[3]
+                    )
+                })?;
+            Ok(index)
+        })
+        .collect()
+}
+
+impl Layout {
+    /// Find the layout of a base model. The texture islands of its body must be the
+    /// islands of the base model `hm08`.
+    pub fn of(model: &BaseModel) -> Result<Self, String> {
+        let found = islands(model);
+        let table = matched(&found)?;
+        let size = SIZE as usize;
+        let mut owners = vec![NO_OWNER; size * size];
+        // Give each pixel that has its centre in a triangle of the body to the island
+        // of that triangle.
+        for (polygon, island) in model.polygons.iter().zip(&found.of_polygon) {
+            if *island == usize::MAX {
+                continue;
+            }
+            let division = ISLANDS[table[*island]].1;
+            let points: Vec<Vec2> = polygon
+                .corners
+                .iter()
+                .map(|corner| model.uvs[corner.uv as usize] * SIZE as f32)
+                .collect();
+            for corner in 1..points.len() - 1 {
+                let [a, b, c] = [points[0], points[corner], points[corner + 1]];
+                let area = (b - a).perp_dot(c - a);
+                if area == 0.0 {
+                    continue;
+                }
+                let low = a.min(b).min(c).floor().max(Vec2::ZERO);
+                let high = a.max(b).max(c).ceil().min(Vec2::splat(SIZE as f32));
+                for y in low.y as usize..high.y as usize {
+                    for x in low.x as usize..high.x as usize {
+                        let point = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                        // A point on an edge is in the triangle: two triangles that
+                        // share the edge leave no pixel out.
+                        let inside = [(a, b), (b, c), (c, a)]
+                            .into_iter()
+                            .all(|(from, to)| (to - from).perp_dot(point - from) * area >= 0.0);
+                        if inside {
+                            owners[y * size + x] = division.placement(x as u32, y as u32);
+                        }
+                    }
+                }
+            }
+        }
+        // The distance of each pixel of an island to the border of its island, in steps
+        // over the eight neighbours, and not more than 255. The islands do not touch,
+        // so the border of an island is where its pixels stop.
+        let mut edge: Vec<u8> = owners
+            .iter()
+            .map(|owner| if *owner == NO_OWNER { 0 } else { u8::MAX })
+            .collect();
+        let near = |edge: &[u8], x: usize, y: usize, dx: isize, dy: isize| {
+            let (nx, ny) = (x as isize + dx, y as isize + dy);
+            if nx < 0 || ny < 0 || nx >= size as isize || ny >= size as isize {
+                // The outside of the image is not skin.
+                return 0;
+            }
+            edge[ny as usize * size + nx as usize]
+        };
+        for y in 0..size {
+            for x in 0..size {
+                let least = [(-1, 0), (-1, -1), (0, -1), (1, -1)]
+                    .into_iter()
+                    .map(|(dx, dy)| near(&edge, x, y, dx, dy))
+                    .min()
+                    .expect("four neighbours");
+                let own = &mut edge[y * size + x];
+                *own = (*own).min(least.saturating_add(1));
+            }
+        }
+        for y in (0..size).rev() {
+            for x in (0..size).rev() {
+                let least = [(1, 0), (1, 1), (0, 1), (-1, 1)]
+                    .into_iter()
+                    .map(|(dx, dy)| near(&edge, x, y, dx, dy))
+                    .min()
+                    .expect("four neighbours");
+                let own = &mut edge[y * size + x];
+                *own = (*own).min(least.saturating_add(1));
+            }
+        }
+        // Widen each island by the bleed. A pixel between two islands goes to the
+        // nearer island. `outside` has the step that gave a pixel of the margin to its
+        // island: its distance to the island.
+        let mut outside = vec![0u8; owners.len()];
+        let mut border: Vec<usize> = (0..owners.len())
+            .filter(|index| owners[*index] != NO_OWNER)
+            .collect();
+        for step in 1..=BLEED as u8 {
+            let mut next = Vec::new();
+            for index in border {
+                let (x, y) = ((index % size) as i32, (index / size) as i32);
+                for (dx, dy) in [
+                    (-1, 0),
+                    (1, 0),
+                    (0, -1),
+                    (0, 1),
+                    (-1, -1),
+                    (1, -1),
+                    (-1, 1),
+                    (1, 1),
+                ] {
+                    let (nx, ny) = (x + dx, y + dy);
+                    if nx < 0 || ny < 0 || nx >= size as i32 || ny >= size as i32 {
+                        continue;
+                    }
+                    let neighbour = ny as usize * size + nx as usize;
+                    if owners[neighbour] == NO_OWNER {
+                        owners[neighbour] = owners[index];
+                        outside[neighbour] = step;
+                        next.push(neighbour);
+                    }
+                }
+            }
+            border = next;
+        }
+        let seams = seams(model, &found, &table, &owners, &edge, &outside);
+        Ok(Self {
+            owners,
+            edge,
+            seams,
+            key: layout_key(model),
+        })
+    }
+
+    /// The pixels near the seams of the body, in the order of their index.
+    pub fn seams(&self) -> &[SeamPixel] {
+        &self.seams
+    }
+
+    /// For each pixel of the skin image, in rows from the top: the number of pixels
+    /// from the pixel to the border of its island, and not more than 255. A pixel that
+    /// is not in an island has 0, also when a placement owns it.
+    pub fn edge(&self) -> &[u8] {
+        &self.edge
+    }
+
+    /// The identity of this layout. Two models with the same texture coordinates of
+    /// the body have the same layout.
+    pub fn key(&self) -> ContentDigest {
+        self.key
+    }
+
+    /// For each pixel of the skin image, in rows from the top: the index of its
+    /// placement in `PLACEMENTS`, or `NO_OWNER`.
+    pub fn owners(&self) -> &[u8] {
+        &self.owners
+    }
+
+    /// The placement that owns a pixel of the skin image.
+    pub fn placement(&self, x: u32, y: u32) -> Option<&'static Placement> {
+        let index = *self.owners.get((y * SIZE + x) as usize)?;
+        PLACEMENTS.get(index as usize)
+    }
+}
+
+/// The island of the table that each placement is a part of.
+fn placement_islands() -> [usize; 12] {
+    let mut result = [usize::MAX; 12];
+    for (index, (_, division)) in ISLANDS.iter().enumerate() {
+        match *division {
+            Division::One(placement) => result[placement as usize] = index,
+            Division::Columns { before, from, .. } | Division::Rows { before, from, .. } => {
+                result[before as usize] = index;
+                result[from as usize] = index;
+            }
+        }
+    }
+    result
+}
+
+/// One place of an edge of the body in the image: the island of the table, and the
+/// points of the lower and the higher vertex of the edge.
+type EdgePlace = (usize, Vec2, Vec2);
+
+/// The pixels near the seams of the body. A seam is an edge of the body that two
+/// polygons share with other texture coordinates: the edge has a place in the image at
+/// each side. Each pixel of an island near a seam, and each pixel of the margin around
+/// it, gets the nearest point of the seam at its side and the same point at the other
+/// side. A seam that is not the nearest border of a pixel is not used for it: two
+/// fingers that are near each other in the image do not mix.
+fn seams(
+    model: &BaseModel,
+    found: &Islands,
+    table: &[usize],
+    owners: &[u8],
+    edge: &[u8],
+    outside: &[u8],
+) -> Vec<SeamPixel> {
+    let size = SIZE as usize;
+    // For each edge of the body, by its two vertices: each place of it in the image.
+    let mut places: BTreeMap<(u32, u32), Vec<EdgePlace>> = BTreeMap::new();
+    for (polygon, island) in model.polygons.iter().zip(&found.of_polygon) {
+        if *island == usize::MAX {
+            continue;
+        }
+        let count = polygon.corners.len();
+        for index in 0..count {
+            let (a, b) = (polygon.corners[index], polygon.corners[(index + 1) % count]);
+            if a.logical_vertex == b.logical_vertex {
+                continue;
+            }
+            let (low, high) = if a.logical_vertex < b.logical_vertex {
+                (a, b)
+            } else {
+                (b, a)
+            };
+            places
+                .entry((low.logical_vertex, high.logical_vertex))
+                .or_default()
+                .push((
+                    table[*island],
+                    model.uvs[low.uv as usize] * SIZE as f32,
+                    model.uvs[high.uv as usize] * SIZE as f32,
+                ));
+        }
+    }
+    let islands = placement_islands();
+    let width = f32::from(STITCH);
+    // The nearest seam of each pixel: its distance, and the two points.
+    let mut nearest: BTreeMap<u32, (f32, Vec2, Vec2)> = BTreeMap::new();
+    for sides in places.values() {
+        let [first, second] = sides.as_slice() else {
+            continue;
+        };
+        // An edge inside an island has the same points at both polygons.
+        if first.1.distance(second.1) < 0.5 && first.2.distance(second.2) < 0.5 {
+            continue;
+        }
+        for (own, twin) in [(first, second), (second, first)] {
+            let (island, from, to) = *own;
+            let along = to - from;
+            let length = along.length_squared();
+            if length == 0.0 {
+                continue;
+            }
+            let low = (from.min(to) - width).floor().max(Vec2::ZERO);
+            let high = (from.max(to) + width).ceil().min(Vec2::splat(SIZE as f32));
+            for y in low.y as usize..high.y as usize {
+                for x in low.x as usize..high.x as usize {
+                    let pixel = y * size + x;
+                    let owner = owners[pixel];
+                    if owner == NO_OWNER || islands[owner as usize] != island {
+                        continue;
+                    }
+                    let point = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                    let t = ((point - from).dot(along) / length).clamp(0.0, 1.0);
+                    let on = from + along * t;
+                    let distance = point.distance(on);
+                    let border = if edge[pixel] > 0 {
+                        edge[pixel]
+                    } else {
+                        outside[pixel]
+                    };
+                    if distance > width || distance > f32::from(border) + 1.5 {
+                        continue;
+                    }
+                    let entry = nearest.entry(pixel as u32).or_insert((
+                        f32::INFINITY,
+                        Vec2::ZERO,
+                        Vec2::ZERO,
+                    ));
+                    if distance < entry.0 {
+                        *entry = (distance, on, twin.1 + (twin.2 - twin.1) * t);
+                    }
+                }
+            }
+        }
+    }
+    nearest
+        .into_iter()
+        .map(|(pixel, (distance, own, twin))| {
+            let weight = if edge[pixel as usize] == 0 {
+                255
+            } else {
+                ((1.0 - distance / width).clamp(0.0, 1.0) * 255.0).round() as u8
+            };
+            SeamPixel {
+                pixel,
+                own,
+                twin,
+                weight,
+            }
+        })
+        .filter(|seam| seam.weight > 0)
+        .collect()
+}
+
+/// The layout of a base model, or the reason that the model has no painted skin. A
+/// layout is found one time for each different body layout and then kept.
+pub fn layout(model: &BaseModel) -> Arc<Result<Layout, String>> {
+    static LAYOUTS: Mutex<BTreeMap<ContentDigest, Arc<Result<Layout, String>>>> =
+        Mutex::new(BTreeMap::new());
+    // The layout depends only on the texture coordinates of the body polygons.
+    let key = layout_key(model);
+    let mut layouts = LAYOUTS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    Arc::clone(
+        layouts
+            .entry(key)
+            .or_insert_with(|| Arc::new(Layout::of(model))),
+    )
+}
+
+/// One polygon edge of a region on its canvas, in pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GuideEdge {
+    pub from: Vec2,
+    pub to: Vec2,
+    /// Only one polygon of the right side has this edge: it is a border of the island,
+    /// or it is on the centre line of the body.
+    pub border: bool,
+}
+
+/// The polygon edges of one region on its canvas, for a guide image: the polygons of
+/// the right side. Each edge is there one time.
+pub fn guide(model: &BaseModel, region: Region) -> Result<Vec<GuideEdge>, String> {
+    let found = islands(model);
+    let table = matched(&found)?;
+    let mut edges: BTreeMap<(u32, u32), (GuideEdge, usize)> = BTreeMap::new();
+    for (polygon, island) in model.polygons.iter().zip(&found.of_polygon) {
+        if *island == usize::MAX {
+            continue;
+        }
+        let points: Vec<Vec2> = polygon
+            .corners
+            .iter()
+            .map(|corner| model.uvs[corner.uv as usize] * SIZE as f32)
+            .collect();
+        // The side of a polygon is the side of its middle.
+        let middle = (points.iter().sum::<Vec2>() / points.len() as f32).max(Vec2::ZERO);
+        let division = ISLANDS[table[*island]].1;
+        let placement = &PLACEMENTS[division.placement(middle.x as u32, middle.y as u32) as usize];
+        if placement.region != region || placement.left {
+            continue;
+        }
+        for (index, corner) in polygon.corners.iter().enumerate() {
+            let next = (index + 1) % polygon.corners.len();
+            let other = polygon.corners[next];
+            let key = (corner.uv.min(other.uv), corner.uv.max(other.uv));
+            let edge = GuideEdge {
+                from: placement.canvas_point(points[index]),
+                to: placement.canvas_point(points[next]),
+                border: true,
+            };
+            edges.entry(key).or_insert((edge, 0)).1 += 1;
+        }
+    }
+    Ok(edges
+        .into_values()
+        .map(|(edge, uses)| GuideEdge {
+            border: uses == 1,
+            ..edge
+        })
+        .collect())
+}
+
+/// One triangle of a region on its canvas, with the place and the direction of the
+/// surface at each corner.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GuideTriangle {
+    /// The corners on the canvas, in pixels.
+    pub canvas: [Vec2; 3],
+    /// The corners of the body at rest, in meters.
+    pub position: [Vec3; 3],
+    /// The direction away from the surface at each corner: a unit vector.
+    pub normal: [Vec3; 3],
+}
+
+/// The triangles of one region on its canvas, for a guide image that shows the shape
+/// of the body: the polygons of the right side.
+pub fn guide_triangles(model: &BaseModel, region: Region) -> Result<Vec<GuideTriangle>, String> {
+    let found = islands(model);
+    let table = matched(&found)?;
+    // The direction at a vertex is the sum of the directions of its polygons, each
+    // with the weight of its area.
+    let mut normals = vec![Vec3::ZERO; model.logical_positions.len()];
+    let position =
+        |corner: &crate::geometry::Corner| model.logical_positions[corner.logical_vertex as usize];
+    for (polygon, island) in model.polygons.iter().zip(&found.of_polygon) {
+        if *island == usize::MAX {
+            continue;
+        }
+        let first = position(&polygon.corners[0]);
+        for corner in 1..polygon.corners.len() - 1 {
+            let area = (position(&polygon.corners[corner]) - first)
+                .cross(position(&polygon.corners[corner + 1]) - first);
+            for used in [0, corner, corner + 1] {
+                normals[polygon.corners[used].logical_vertex as usize] += area;
+            }
+        }
+    }
+    let mut triangles = Vec::new();
+    for (polygon, island) in model.polygons.iter().zip(&found.of_polygon) {
+        if *island == usize::MAX {
+            continue;
+        }
+        let points: Vec<Vec2> = polygon
+            .corners
+            .iter()
+            .map(|corner| model.uvs[corner.uv as usize] * SIZE as f32)
+            .collect();
+        // The side of a polygon is the side of its middle.
+        let middle = (points.iter().sum::<Vec2>() / points.len() as f32).max(Vec2::ZERO);
+        let division = ISLANDS[table[*island]].1;
+        let placement = &PLACEMENTS[division.placement(middle.x as u32, middle.y as u32) as usize];
+        if placement.region != region || placement.left {
+            continue;
+        }
+        for corner in 1..polygon.corners.len() - 1 {
+            let corners = [0, corner, corner + 1];
+            triangles.push(GuideTriangle {
+                canvas: corners.map(|corner| placement.canvas_point(points[corner])),
+                position: corners.map(|corner| position(&polygon.corners[corner])),
+                normal: corners.map(|corner| {
+                    normals[polygon.corners[corner].logical_vertex as usize].normalize_or_zero()
+                }),
+            });
+        }
+    }
+    Ok(triangles)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        AssetId,
+        geometry::{Corner, Polygon},
+    };
+
+    /// A model with one quad for each island of the table, as large as its box.
+    /// `shift` moves the box of one island.
+    pub(crate) fn boxes(shift: Option<(usize, f32)>) -> BaseModel {
+        let mut uvs = Vec::new();
+        let mut polygons = Vec::new();
+        for (index, (bounds, _)) in ISLANDS.iter().enumerate() {
+            let moved = shift
+                .filter(|(island, _)| *island == index)
+                .map_or(0.0, |(_, by)| by);
+            let first = uvs.len() as u32;
+            for (x, y) in [
+                (bounds[0], bounds[1]),
+                (bounds[2], bounds[1]),
+                (bounds[2], bounds[3]),
+                (bounds[0], bounds[3]),
+            ] {
+                uvs.push(Vec2::new(x + moved, y) / SIZE as f32);
+            }
+            polygons.push(Polygon {
+                corners: (0..4)
+                    .map(|corner| Corner {
+                        logical_vertex: 0,
+                        uv: first + corner,
+                    })
+                    .collect(),
+                group: "body".into(),
+            });
+        }
+        // A helper polygon is not a part of the body: its island does not count.
+        uvs.extend([Vec2::ZERO, Vec2::new(0.001, 0.0), Vec2::new(0.0, 0.001)]);
+        polygons.push(Polygon {
+            corners: (0..3)
+                .map(|corner| Corner {
+                    logical_vertex: 0,
+                    uv: uvs.len() as u32 - 3 + corner,
+                })
+                .collect(),
+            group: "helper-skirt".into(),
+        });
+        BaseModel {
+            id: AssetId::new("test.core/models/boxes").unwrap(),
+            digest: ContentDigest([0; 32]),
+            logical_positions: vec![Vec3::ZERO],
+            uvs,
+            polygons,
+            groups: BTreeMap::new(),
+            visible_body_vertices: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn each_canvas_has_the_pixels_of_its_island_and_a_margin() {
+        // The box of each island of the table is in the canvas of its right placement,
+        // or is the mirror image of it, with a margin of 3 to 5.5 pixels at each side.
+        for (bounds, division) in ISLANDS {
+            let corners = [
+                Vec2::new(bounds[0], bounds[1]),
+                Vec2::new(bounds[2], bounds[3]),
+            ];
+            let placements: Vec<u8> = match division {
+                Division::One(index) => vec![index],
+                Division::Columns { before, from, .. } | Division::Rows { before, from, .. } => {
+                    vec![before, from]
+                }
+            };
+            for index in placements {
+                let placement = PLACEMENTS[index as usize];
+                let (width, height) = placement.region.size();
+                let size = Vec2::new(width as f32, height as f32);
+                let [a, b] = corners.map(|corner| placement.canvas_point(corner));
+                let (low, high) = (a.min(b), a.max(b));
+                // A half of a divided island ends at the mirror line, which is at the
+                // right edge of the canvas: the other half is past that edge.
+                let one = matches!(division, Division::One(_));
+                let far = if one { size - high } else { Vec2::splat(4.0) };
+                for margin in [low.x, low.y, far.x, far.y, size.y - high.y] {
+                    assert!((3.0..5.5).contains(&margin), "{placement:?}: {margin}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_left_side_shows_the_mirror_image_and_the_head_is_upright() {
+        let [body, body_left, head, head_left] = [0, 1, 2, 3].map(|index| PLACEMENTS[index]);
+        // A pixel and its mirror pixel show the same canvas pixel.
+        assert_eq!(body.canvas(14, 49), (0, 0));
+        assert_eq!(body.canvas(779, 60), (765, 11));
+        assert_eq!(body_left.canvas(780, 60), (764, 11));
+        assert_eq!(body_left.canvas(1544, 49), (0, 0));
+        // The top of the head is at the left end of its island: the top of the canvas.
+        // The mirror line of the head is the row 1058: the right edge of the canvas.
+        assert_eq!(head.canvas(1309, 1747), (0, 0));
+        assert_eq!(head.canvas(2038, 1058), (689, 729));
+        assert_eq!(head_left.canvas(2038, 1057), (688, 729));
+        assert_eq!(head_left.canvas(1309, 369), (0, 0));
+        // Points: the mirror line of the body is the same place for both sides.
+        let line = Vec2::new(779.3265, 700.0);
+        let (right, left) = (body.canvas_point(line), body_left.canvas_point(line));
+        assert!((right - Vec2::new(765.3265, 651.0)).length() < 1e-3);
+        assert!((left - right).length() < 0.4);
+        // A pixel of the bleed is moved into the canvas.
+        assert_eq!(body.canvas(10, 40), (-4, -9));
+        assert_eq!(body.canvas_clamped(10, 40), (0, 0));
+        assert_eq!(body_left.canvas_clamped(2047, 2047), (0, 1719));
+
+        // Normal directions. The mirror image has the opposite x.
+        assert_eq!(body.turn([200, 90]), [200, 90]);
+        assert_eq!(body_left.turn([200, 90]), [55, 90]);
+        // On the head, "up" of the canvas is "left" of the skin image, and "right" of
+        // the canvas (to the nose) is "up" of the image for the right half and "down"
+        // for the left half.
+        assert_eq!(head.turn([128, 255]), [0, 128]);
+        assert_eq!(head.turn([255, 128]), [127, 255]);
+        assert_eq!(head_left.turn([128, 255]), [0, 127]);
+        assert_eq!(head_left.turn([255, 128]), [127, 0]);
+        // A flat direction stays flat within one step of a byte.
+        for placement in PLACEMENTS {
+            let [red, green] = placement.turn([128, 128]);
+            assert!((127..=128).contains(&red) && (127..=128).contains(&green));
+        }
+    }
+
+    #[test]
+    fn the_layout_gives_each_pixel_of_an_island_and_its_bleed_to_a_placement() {
+        let model = boxes(None);
+        let layout = Layout::of(&model).expect("layout");
+        let name = |x: u32, y: u32| {
+            layout
+                .placement(x, y)
+                .map(|placement| (placement.region, placement.left))
+        };
+        // The body is divided at the column 780 and the head at the row 1058.
+        assert_eq!(name(400, 900), Some((Region::Body, false)));
+        assert_eq!(name(779, 900), Some((Region::Body, false)));
+        assert_eq!(name(780, 900), Some((Region::Body, true)));
+        assert_eq!(name(1800, 1058), Some((Region::Head, false)));
+        assert_eq!(name(1800, 1057), Some((Region::Head, true)));
+        assert_eq!(name(900, 1900), Some((Region::Hand, false)));
+        assert_eq!(name(1300, 1900), Some((Region::Hand, true)));
+        assert_eq!(name(200, 1900), Some((Region::Foot, false)));
+        assert_eq!(name(600, 1900), Some((Region::Foot, true)));
+        assert_eq!(name(1700, 1900), Some((Region::Mouth, false)));
+        assert_eq!(name(1722, 1900), Some((Region::Mouth, true)));
+        assert_eq!(name(90, 800), Some((Region::Socket, false)));
+        assert_eq!(name(250, 800), Some((Region::Socket, true)));
+        // The bleed: 8 pixels around an island, and no more.
+        assert_eq!(name(18, 900), Some((Region::Body, false)));
+        assert_eq!(name(11, 900), Some((Region::Body, false)));
+        assert_eq!(name(10, 900), None);
+        assert_eq!(name(2040, 300), None);
+        // A pixel between two islands goes to the nearer island: the two feet are
+        // 15 pixels apart.
+        assert_eq!(name(396, 1900), Some((Region::Foot, false)));
+        assert_eq!(name(402, 1900), Some((Region::Foot, true)));
+        // The two hands are 33 pixels apart: the middle has no owner.
+        assert_eq!(name(1142, 1900), Some((Region::Hand, false)));
+        assert_eq!(name(1151, 1900), None);
+        assert_eq!(name(1160, 1900), Some((Region::Hand, true)));
+        // The helper polygon at the corner of the image owns nothing.
+        assert_eq!(name(0, 0), None);
+        assert_eq!(layout.owners().len(), (SIZE * SIZE) as usize);
+        // The same model gives the kept layout.
+        let kept = layout_of(&model);
+        assert_eq!(*kept, layout);
+        assert!(Arc::ptr_eq(&layout_arc(&model), &layout_arc(&model)));
+    }
+
+    fn layout_arc(model: &BaseModel) -> Arc<Result<Layout, String>> {
+        layout(model)
+    }
+
+    fn layout_of(model: &BaseModel) -> Arc<Layout> {
+        Arc::new(layout(model).as_ref().as_ref().expect("layout").clone())
+    }
+
+    #[test]
+    fn a_model_with_another_texture_layout_has_no_layout() {
+        // One island is moved by two pixels.
+        let moved = Layout::of(&boxes(Some((4, 2.0)))).unwrap_err();
+        assert!(moved.contains("is not in the skin layout"), "{moved}");
+        // Half a pixel is inside the tolerance.
+        assert!(Layout::of(&boxes(Some((4, 0.5)))).is_ok());
+        // One island less.
+        let mut fewer = boxes(None);
+        fewer.polygons.remove(8);
+        let error = Layout::of(&fewer).unwrap_err();
+        assert!(error.contains("8 texture islands"), "{error}");
+        assert!(layout(&fewer).is_err());
+        assert!(guide(&fewer, Region::Head).is_err());
+    }
+
+    #[test]
+    fn the_guide_has_the_edges_of_the_right_side_on_the_canvas() {
+        let model = boxes(None);
+        // The quad of the right hand: four border edges, at the margin of the canvas.
+        let hand = guide(&model, Region::Hand).expect("guide");
+        assert_eq!(hand.len(), 4);
+        let (width, height) = Region::Hand.size();
+        for edge in &hand {
+            assert!(edge.border);
+            for point in [edge.from, edge.to] {
+                assert!(point.x > 3.0 && point.x < width as f32 - 3.0);
+                assert!(point.y > 3.0 && point.y < height as f32 - 3.0);
+            }
+        }
+        assert_eq!(guide(&model, Region::Socket).expect("guide").len(), 4);
+        // Two polygons that share an edge: that edge is not a border.
+        let mut two = boxes(None);
+        let hand = two.polygons[2].corners.clone();
+        let first = two.uvs.len() as u32;
+        let (b, c) = (two.uvs[hand[1].uv as usize], two.uvs[hand[2].uv as usize]);
+        two.uvs.push((b + c) / 2.0 - Vec2::new(0.001, 0.0));
+        two.polygons.push(Polygon {
+            corners: vec![
+                hand[1],
+                hand[2],
+                Corner {
+                    logical_vertex: 0,
+                    uv: first,
+                },
+            ],
+            group: "body".into(),
+        });
+        let edges = guide(&two, Region::Hand).expect("guide");
+        assert_eq!(edges.len(), 6);
+        assert_eq!(edges.iter().filter(|edge| !edge.border).count(), 1);
+    }
+}

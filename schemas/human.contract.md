@@ -46,11 +46,14 @@ All recipe numbers must be finite. Do not silently clamp invalid values.
 | `body.gender`, `age`, `muscle`, `weight`, `height`, `proportions`, `breast_size`, `breast_firmness` | `0.5` each | `[0,1]`, normalized shape controls, not physical measurements |
 | `body.phenotype` | Equal thirds for `african`, `asian`, `caucasian` | Each `[0,1]`, sum within `1e-6` of one; normalize only this rounding difference |
 | `modifiers` | Empty | Catalog detail IDs and ranges. Paired controls normally `[-1,1]`, single controls normally `[0,1]`. Reject macros in this map. Missing details use catalog defaults. |
-| `surface.material` | `null`, use the model default | Selected material ID |
+| `surface.material` | `null`: the painted skin, or the model default for a model without the skin layout | Selected material ID |
 | `surface.tint_srgba` | `[1,1,1,1]` | Four `[0,1]` components; RGB is sRGB, alpha is linear |
 | `surface.roughness`, `metallic` | `null`, no override | `[0,1]` when present; replace scalar factors |
 | `face.seed` | `0` | Integer from `0` to `4294967295` |
-| `face.eyes`, `face.lashes`, `face.eyebrows` | `enabled` is `true`, `seed` is `null`, `inputs` is empty | See "Face parts" |
+| `face.eyes`, `face.lashes`, `face.eyebrows`, `face.teeth`, `face.tongue` | `enabled` is `true`, `seed` is `null`, `inputs` is empty | See "Face parts" |
+| `skin.seed` | `null`, use `face.seed` | Integer from `0` to `4294967295` |
+| `skin.inputs` | Empty | See "Painted skin" |
+| `skin.layers` | Empty: each layer is on with the seed of the skin | Map from a layer name to `enabled` (default `true`), `seed` (default `null`), and `inputs` (default empty) |
 | `attachments` | Empty | Explicit ordered choices |
 | `geometry.origin` | `feet` | `feet` or `source` |
 | `geometry.proxy` | `null` | Compatible selected proxy asset |
@@ -65,10 +68,10 @@ All recipe numbers must be finite. Do not silently clamp invalid values.
 | `animation.root_motion` | `in_place` | `in_place`, `preserve`, or `extract` |
 | `metadata` | Empty object | Bounded application data; excluded from geometry identity |
 
-Partial `body`, `phenotype`, `surface`, `face`, face part, `geometry`, and `pose` objects fill omitted fields from these defaults.
+Partial `body`, `phenotype`, `surface`, `face`, face part, `skin`, skin layer, `geometry`, and `pose` objects fill omitted fields from these defaults.
 For example, an explicitly changed phenotype channel must still produce a valid total with the remaining channels.
 There is no implicit symmetry, randomization, LOD, subdivision, or fallback to a similar asset.
-The face parts are the one defined exception: a seed selects their images, and the left side shows the mirror image of the right side.
+The face parts and the painted skin are the defined exceptions: a seed selects their images, and the left side shows the mirror image of the right side.
 
 ## Native generation rules
 
@@ -91,8 +94,9 @@ breaks ties by bone index, normalizes, and reports discarded weight.
 
 ## Attachments and materials
 
-Slots are `clothes`, `hair`, `teeth`, and `tongue`.
-The slots `eyes`, `eyebrows`, and `eyelashes` of the releases `0.1.x` are removed. The `face` section builds these parts.
+Slots are `clothes` and `hair`.
+The slots `eyes`, `eyebrows`, and `eyelashes` of the releases `0.1.x`, and the slots `teeth` and `tongue` of the
+releases `0.2.x`, are removed. The `face` section builds these parts.
 Only `clothes` permits multiple enabled assets. Reject duplicate enabled asset IDs.
 Each asset must support its slot and model digest. An omitted material uses the asset default.
 `enabled` defaults to `true`. Disabled entries retain author choices and produce no geometry or masks.
@@ -107,17 +111,18 @@ Report approximate legacy material conversion rather than claim identical source
 
 ## Face parts
 
-The `face` section builds the eyes, the eyelashes, and the eyebrows. No package supplies them.
+The `face` section builds the eyes, the eyelashes, the eyebrows, the teeth, and the tongue. No package supplies them.
 The generator builds each mesh on anchors of the fitted body and paints one image for each part.
-A model without eye anchors gets no face parts, and the result has a diagnostic at `/face`.
+A model without the anchors of a part does not get that part, and the result has a diagnostic at `/face`
+(eyes, lashes, eyebrows), `/face/teeth`, or `/face/tongue`.
 
-Each part (`eyes`, `lashes`, `eyebrows`) has `enabled`, `seed`, and `inputs`.
+Each part (`eyes`, `lashes`, `eyebrows`, `teeth`, `tongue`) has `enabled`, `seed`, and `inputs`.
 A disabled part produces no geometry and no image. Its inputs are still checked.
 A part uses its own `seed`. If that seed is `null`, the part uses `face.seed`.
 The same seed and inputs give the same image on each supported platform.
 
 An image shows its part on the right side of the human, as an observer in front of the human sees it.
-The right side is the side of negative `X`. The right edge of the image is thus at the nose.
+The right side is the side of negative `X`. The right edge of the image is thus at the center line of the face.
 The right side of the face shows the image. The left side shows its mirror image.
 Each side is built on the anchors of that side, so a face that is not symmetric keeps its shape.
 
@@ -136,11 +141,43 @@ Reject a value of the incorrect kind and a number outside its range with `HUMAN_
 | `eyebrows` | `tint` | Color of the brow hairs |
 | `eyebrows` | `thickness` | `[0.5,1.5]`, scale of the width of the brow |
 | `eyebrows` | `arch` | `[0.3,1.5]`, height of the arch |
+| `teeth` | `tint` | Color of the teeth |
+| `tongue` | `tint` | Color of the tongue |
 
-The face surfaces follow the attachments in draw order: eyes, lashes, eyebrows.
+The face surfaces follow the attachments in draw order: eyes, lashes, eyebrows, teeth, tongue.
 Their part IDs are `human.face/parts/<part>` and their material IDs are `human.face/materials/<part>`.
 The package ID `human.face` is reserved. Reject it in `packages`.
 The skin weights of a face part come from its anchors, so poses, expressions, and clips move it with the face.
+
+## Painted skin
+
+Without `surface.material`, the body gets the painted skin: the material `human.skin/materials/body`
+with a color image and a normal image of 2048 by 2048 pixels in the texture layout of the base model `hm08`.
+A model with another texture layout gets its default material, and the result has a diagnostic at `/skin`.
+The package ID `human.skin` is reserved. Reject it in `packages`.
+
+The skin is a base and the layers `blush`, `age`, `freckles`, and `moles`, painted in this order.
+The base uses `skin.seed`, or `face.seed` when `skin.seed` is `null`. A layer uses its own `seed`;
+if that seed is `null`, the layer uses the seed of the skin. A layer that `skin.layers` does not name is on.
+A disabled layer is not painted. Its inputs are still checked. Reject an unknown layer name, `base` included,
+with `HUMAN_UNKNOWN_CONTROL`. Inputs follow the rules of the face parts.
+
+| Owner | Input | Value |
+| --- | --- | --- |
+| `skin` | `tone` | Color of the skin |
+| `skin` | `lips` | Color of the lips |
+| `blush` | `strength` | `[0,1]` |
+| `blush` | `tint` | Color of the blush |
+| `age` | `strength` | `[0,1]`; without it, the strength follows `body.age` |
+| `freckles` | `amount` | `[0,1]` |
+| `freckles` | `tint` | Color of the freckles |
+| `moles` | `amount` | `[0,1]` |
+
+The base and `blush` show on the left side the mirror image of the right side. `age`, `freckles`, and `moles`
+are painted for each side: the number and the color of their marks are the same on both sides, their places are not.
+At each seam of the body the colors of the base go to the mean of both sides.
+The same skin values give the same images on each supported platform, with any number of threads.
+`surface.tint_srgba`, `surface.roughness`, and `surface.metallic` apply to the painted skin.
 
 ## Rig, pose, and animation
 
@@ -185,9 +222,10 @@ Canonical output expands native defaults, sorts UTF-8 object keys, and keeps arr
 Use compact `serde_json` finite-number encoding from the locked dependency set and normalize negative zero to `0`.
 This is the project's own canonical encoding, not an RFC 8785 claim.
 Geometry digests exclude `id`, `metadata`, surface factors, attachment materials, initial playback,
-and the seeds and inputs of the face parts. The `enabled` value of a face part is geometry.
+the seeds and inputs of the face parts, and the `skin` section. The `enabled` value of a face part is geometry.
 Resolved build keys also fill catalog detail defaults, discard disabled attachments,
 sort the selected package lock, and include package/model content digests, the content digests
-of the programs of the enabled face parts, and generator version.
+of the programs of the enabled face parts, one content digest of all skin programs when the model has the skin layout,
+and generator version.
 Active attachment order is significant. Material and playback identities use separate caches.
 Do not promise identical floating-point geometry across architectures.

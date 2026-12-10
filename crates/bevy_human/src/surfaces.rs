@@ -4,15 +4,107 @@ use bevy::{
     image::{CompressedImageFormats, ImageSampler, ImageType},
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
-use human_assets::{ValidatedPackage, data::NativeMaterial};
+use human_assets::{
+    data::NativeMaterial,
+    export::{Materials, TextureImage, body_material},
+};
 use human_core::{
     AssetId, ErrorCode, HumanError, HumanResult,
     build::GeneratedHuman,
     geometry::RenderGeometry,
-    recipe::{Face, Skinning, Surface, ValidatedRecipe},
+    recipe::{Skinning, Surface},
     rig::{Influence, gpu4_weights},
 };
+use std::sync::Arc;
+
+/// Add each smaller level of an RGBA8 image after its pixels: a level has half the
+/// width and half the height of the level before it, and each of its pixels is the mean
+/// of four pixels. A renderer that draws the image small reads a small level, so fine
+/// detail does not flicker.
+///
+/// The mean of an sRGB image is taken on linear values. The mean of a normal image is
+/// taken on its bytes: a renderer makes the direction a unit vector after it reads it.
+fn add_mip_levels(image: &mut Image, srgb: bool) {
+    let (mut width, mut height) = (image.width() as usize, image.height() as usize);
+    let Some(mut data) = image.data.take() else {
+        return;
+    };
+    // sRGB to linear for each byte, and linear to sRGB for 4096 steps of the linear value.
+    let (to_linear, to_srgb) = srgb_tables();
+    let mut levels = 1;
+    let mut start = 0;
+    while width > 1 || height > 1 {
+        let (next_width, next_height) = ((width / 2).max(1), (height / 2).max(1));
+        let level = data.len();
+        data.resize(level + next_width * next_height * 4, 0);
+        let (source, target) = data.split_at_mut(level);
+        let source = &source[start..];
+        for y in 0..next_height {
+            // A level with one row or one column takes the mean of two pixels.
+            let rows = [y * 2, (y * 2 + 1).min(height - 1)];
+            for x in 0..next_width {
+                let columns = [x * 2, (x * 2 + 1).min(width - 1)];
+                let at = |row: usize, column: usize, channel: usize| {
+                    source[(rows[row] * width + columns[column]) * 4 + channel]
+                };
+                let out = &mut target[(y * next_width + x) * 4..][..4];
+                for (channel, out) in out.iter_mut().enumerate() {
+                    let values = [
+                        at(0, 0, channel),
+                        at(0, 1, channel),
+                        at(1, 0, channel),
+                        at(1, 1, channel),
+                    ];
+                    *out = if srgb && channel < 3 {
+                        let mean = values
+                            .iter()
+                            .map(|value| to_linear[*value as usize])
+                            .sum::<f32>()
+                            * 0.25;
+                        to_srgb[(mean * 4095.0 + 0.5) as usize]
+                    } else {
+                        ((values.iter().map(|value| u32::from(*value)).sum::<u32>() + 2) / 4) as u8
+                    };
+                }
+            }
+        }
+        start = level;
+        (width, height) = (next_width, next_height);
+        levels += 1;
+    }
+    image.data = Some(data);
+    image.texture_descriptor.mip_level_count = levels;
+}
+
+/// The tables for the mean of sRGB values: each byte as a linear value, and 4096 steps
+/// of a linear value as bytes.
+fn srgb_tables() -> &'static ([f32; 256], Vec<u8>) {
+    static TABLES: std::sync::OnceLock<([f32; 256], Vec<u8>)> = std::sync::OnceLock::new();
+    TABLES.get_or_init(|| {
+        let to_linear = std::array::from_fn(|byte| {
+            let value = byte as f32 / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        let to_srgb = (0..4096)
+            .map(|step| {
+                let value = step as f32 / 4095.0;
+                let encoded = if value <= 0.003_130_8 {
+                    value * 12.92
+                } else {
+                    1.055 * value.powf(1.0 / 2.4) - 0.055
+                };
+                (encoded * 255.0 + 0.5) as u8
+            })
+            .collect();
+        (to_linear, to_srgb)
+    })
+}
 
 pub(crate) struct PreparedSurface {
     pub mesh: Mesh,
@@ -25,9 +117,7 @@ fn error(message: impl Into<String>) -> HumanError {
 }
 
 pub(crate) fn prepare(
-    packages: &[ValidatedPackage],
-    recipe: &ValidatedRecipe,
-    body_material: &AssetId,
+    materials: &Materials<'_>,
     generated: &GeneratedHuman,
     skinning: Option<Skinning>,
 ) -> HumanResult<Vec<PreparedSurface>> {
@@ -41,24 +131,26 @@ pub(crate) fn prepare(
     } else {
         None
     };
+    // The body is large on the screen and small on the screen, and its painted skin has
+    // fine detail: it gets mip levels.
     result.push(surface(
-        packages,
-        body_material,
-        Some(&recipe.recipe().surface),
-        &recipe.recipe().face,
+        materials,
+        &body_material(materials.human),
+        Some(&materials.human.recipe.recipe().surface),
         &generated.body,
         body_weights,
+        true,
         &mut budget,
     )?);
     for part in &generated.attachments {
         let weights = (skinning == Some(Skinning::Gpu4)).then_some(part.skin_weights.as_slice());
         result.push(surface(
-            packages,
+            materials,
             &part.material,
             None,
-            &recipe.recipe().face,
             &part.geometry,
             weights,
+            false,
             &mut budget,
         )?);
     }
@@ -66,15 +158,15 @@ pub(crate) fn prepare(
 }
 
 fn surface(
-    packages: &[ValidatedPackage],
+    materials: &Materials<'_>,
     id: &AssetId,
     overrides: Option<&Surface>,
-    face: &Face,
     geometry: &RenderGeometry,
     skin_weights: Option<&[Vec<Influence>]>,
+    mips: bool,
     budget: &mut usize,
 ) -> HumanResult<PreparedSurface> {
-    let resolved = human_assets::export::resolve_material(packages, id, overrides, face)
+    let resolved = human_assets::export::resolve_material(materials, id, overrides)
         .map_err(|e| error(e.to_string()).with_asset(id))?;
     let material = resolved.material;
     let mut images = [None, None, None];
@@ -82,42 +174,89 @@ fn surface(
         .into_iter()
         .enumerate()
     {
-        if let Some(texture) = texture {
-            let (path, bytes) = (texture.path, texture.bytes);
-            // Package validation has checked PNG header and chunk bounds. Bound decoded pixels before allocation.
-            let dimensions = bytes
-                .get(16..24)
-                .ok_or_else(|| error("missing PNG dimensions"))?;
-            let width =
-                u32::from_be_bytes(dimensions[..4].try_into().expect("four bytes")) as usize;
-            let height =
-                u32::from_be_bytes(dimensions[4..].try_into().expect("four bytes")) as usize;
-            // PNG expands to at most RGBA8 or RGBA16. Reserve twice its decoded size
-            // for decoder storage and the retained image, before the decoder runs.
-            let pixel_bytes = if bytes.get(24) == Some(&16) { 16 } else { 8 };
-            let estimate = width
-                .checked_mul(height)
-                .and_then(|n| n.checked_mul(pixel_bytes))
-                .ok_or_else(|| error("texture allocation overflow"))?;
-            *budget = budget.checked_sub(estimate).ok_or_else(|| {
-                HumanError::new(
-                    ErrorCode::HumanResourceLimit,
-                    "/surface",
-                    "selected decoded textures exceed the 512 MiB build budget",
-                )
-            })?;
-            images[index] = Some(
+        let Some(texture) = texture else {
+            continue;
+        };
+        let over_budget = || {
+            HumanError::new(
+                ErrorCode::HumanResourceLimit,
+                "/surface",
+                "selected decoded textures exceed the 512 MiB build budget",
+            )
+        };
+        let usages = RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD;
+        // The first image is the colour: its values are sRGB.
+        let srgb = index == 0;
+        images[index] = Some(match texture.image {
+            TextureImage::Png(bytes) => {
+                // Package validation has checked PNG header and chunk bounds. Bound decoded pixels before allocation.
+                let dimensions = bytes
+                    .get(16..24)
+                    .ok_or_else(|| error("missing PNG dimensions"))?;
+                let width =
+                    u32::from_be_bytes(dimensions[..4].try_into().expect("four bytes")) as usize;
+                let height =
+                    u32::from_be_bytes(dimensions[4..].try_into().expect("four bytes")) as usize;
+                // PNG expands to at most RGBA8 or RGBA16. Reserve twice its decoded size
+                // for decoder storage and the retained image, before the decoder runs.
+                let pixel_bytes = if bytes.get(24) == Some(&16) { 16 } else { 8 };
+                let estimate = width
+                    .checked_mul(height)
+                    .and_then(|n| n.checked_mul(pixel_bytes))
+                    .ok_or_else(|| error("texture allocation overflow"))?;
+                *budget = budget.checked_sub(estimate).ok_or_else(over_budget)?;
                 Image::from_buffer(
                     &bytes,
                     ImageType::Extension("png"),
                     CompressedImageFormats::NONE,
-                    index == 0,
+                    srgb,
                     ImageSampler::linear(),
-                    RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+                    usages,
                 )
-                .map_err(|e| error(format!("cannot decode {path}: {e}")))?,
-            );
-        }
+                .map_err(|e| error(format!("cannot decode {}: {e}", texture.path)))?
+            }
+            // A painted image has its pixels. It needs no decoder.
+            TextureImage::Rgba8 {
+                width,
+                height,
+                pixels,
+            } => {
+                if pixels.len() as u64 != u64::from(width) * u64::from(height) * 4 {
+                    return Err(error(format!(
+                        "{} has a wrong number of pixels",
+                        texture.path
+                    )));
+                }
+                // The mip levels together are a third of the image.
+                let size = if mips {
+                    pixels.len() + pixels.len() / 3
+                } else {
+                    pixels.len()
+                };
+                *budget = budget.checked_sub(size).ok_or_else(over_budget)?;
+                let format = if srgb {
+                    TextureFormat::Rgba8UnormSrgb
+                } else {
+                    TextureFormat::Rgba8Unorm
+                };
+                let mut image = Image::new(
+                    Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    TextureDimension::D2,
+                    Arc::unwrap_or_clone(pixels),
+                    format,
+                    usages,
+                );
+                image.sampler = ImageSampler::linear();
+                if mips {
+                    add_mip_levels(&mut image, srgb);
+                }
+                image
+            }
+        });
     }
     let mut mesh = Mesh::new(
         PrimitiveTopology::TriangleList,
@@ -179,4 +318,64 @@ fn surface(
         material,
         images,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn image(width: u32, height: u32, pixels: Vec<u8>, srgb: bool) -> Image {
+        Image::new(
+            Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            pixels,
+            if srgb {
+                TextureFormat::Rgba8UnormSrgb
+            } else {
+                TextureFormat::Rgba8Unorm
+            },
+            RenderAssetUsages::RENDER_WORLD,
+        )
+    }
+
+    #[test]
+    fn each_mip_level_is_the_mean_of_four_pixels_of_the_level_before() {
+        // 4 x 2 pixels: the left half is black and white, the right half is one grey.
+        let mut pixels = Vec::new();
+        for row in 0..2 {
+            for column in 0..4 {
+                let value = match (column, row) {
+                    (0, 0) | (1, 1) => 255,
+                    (0, 1) | (1, 0) => 0,
+                    _ => 100,
+                };
+                pixels.extend([value, value, value, 255]);
+            }
+        }
+        // Data: the mean of the bytes.
+        let mut data = image(4, 2, pixels.clone(), false);
+        add_mip_levels(&mut data, false);
+        assert_eq!(data.texture_descriptor.mip_level_count, 3);
+        let bytes = data.data.as_ref().unwrap();
+        assert_eq!(bytes.len(), (8 + 2 + 1) * 4);
+        assert_eq!(bytes[..32], pixels[..]);
+        assert_eq!(bytes[32..40], [128, 128, 128, 255, 100, 100, 100, 255]);
+        assert_eq!(bytes[40..44], [114, 114, 114, 255]);
+        // Colour: the mean of the linear values. Half of white is the sRGB value 188.
+        let mut color = image(4, 2, pixels, true);
+        add_mip_levels(&mut color, true);
+        let bytes = color.data.as_ref().unwrap();
+        assert_eq!(bytes[32..40], [188, 188, 188, 255, 100, 100, 100, 255]);
+        // An image of one colour keeps its colour at each level.
+        let mut plain = image(8, 8, [197, 140, 106, 255].repeat(64), true);
+        add_mip_levels(&mut plain, true);
+        assert_eq!(plain.texture_descriptor.mip_level_count, 4);
+        let bytes = plain.data.as_ref().unwrap();
+        assert_eq!(bytes.len(), (64 + 16 + 4 + 1) * 4);
+        assert!(bytes.chunks(4).all(|pixel| pixel == [197, 140, 106, 255]));
+    }
 }

@@ -1,14 +1,161 @@
 #![doc = include_str!("../README.md")]
 
 use human_core::{
-    ErrorCode, HumanError, HumanResult,
-    face::FaceKind,
+    ContentDigest, ErrorCode, HumanError, HumanResult,
+    face::{FaceKind, InputKind, parse_color, program_digest},
     recipe::{Face, FaceInput},
 };
 use std::{collections::BTreeMap, sync::OnceLock};
 
 #[cfg(feature = "ips")]
 mod ips;
+pub mod skin;
+
+/// One run of a compiled Infinite Props program.
+#[derive(Clone, Copy, Debug)]
+pub struct PaintJob<'a> {
+    /// The name of the program, for messages.
+    pub name: &'a str,
+    /// The compiled program.
+    pub program: &'a [u8],
+    /// The content digest of `program`. A painter can keep its loaded programs by it.
+    pub digest: ContentDigest,
+    pub seed: u32,
+    /// The inputs that are set, by name. Each other input keeps the default of the program.
+    pub inputs: &'a [(&'a str, PaintInput)],
+    /// The limit of the native work steps of this run. `None` is the default of the runtime.
+    pub work_limit: Option<u64>,
+}
+
+/// The value of one program input.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PaintInput {
+    /// Red, green, blue, alpha.
+    Color([u8; 4]),
+    Number(f32),
+}
+
+/// The images of one program run: tight RGBA8 rows from the top.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Painted {
+    pub width: u32,
+    pub height: u32,
+    /// The colour image: sRGB with straight alpha.
+    pub rgba: Vec<u8>,
+    /// The normal image of a program that has one, of the same size: red is x to the
+    /// right, green is y up, blue is z to the viewer, and `(128, 128, 255)` is flat.
+    pub normal: Option<Vec<u8>>,
+}
+
+/// Runs compiled Infinite Props programs. Several threads call `run` at the same time.
+pub trait Painter: Send + Sync {
+    fn run(&self, job: &PaintJob<'_>) -> Result<Painted, String>;
+}
+
+static PAINTER: OnceLock<Box<dyn Painter>> = OnceLock::new();
+
+/// Use this painter in place of the embedded runtime. It can be set one time, before
+/// the first image is painted. Returns false if a painter was set before.
+pub fn set_painter(painter: Box<dyn Painter>) -> bool {
+    PAINTER.set(painter).is_ok()
+}
+
+/// Why a run gave no images.
+enum Failure {
+    /// The build has no runtime and the host gave no painter.
+    #[cfg(not(feature = "ips"))]
+    NoPainter,
+    Run(String),
+}
+
+impl Failure {
+    fn at(self, pointer: &str, name: &str) -> HumanError {
+        match self {
+            #[cfg(not(feature = "ips"))]
+            Self::NoPainter => HumanError::new(
+                ErrorCode::HumanUnsupportedFeature,
+                pointer,
+                "this build has no painter: enable the `ips` feature or call set_painter",
+            ),
+            Self::Run(message) => HumanError::new(
+                ErrorCode::HumanInfrastructure,
+                pointer,
+                format!("the {name} program failed: {message}"),
+            ),
+        }
+    }
+}
+
+/// Run one program with the painter of the host, or with the embedded runtime.
+fn run(job: &PaintJob<'_>) -> Result<Painted, Failure> {
+    let painted = if let Some(painter) = PAINTER.get() {
+        painter.run(job).map_err(Failure::Run)?
+    } else {
+        #[cfg(feature = "ips")]
+        {
+            ips::run(job).map_err(Failure::Run)?
+        }
+        #[cfg(not(feature = "ips"))]
+        {
+            return Err(Failure::NoPainter);
+        }
+    };
+    let bytes = (painted.width as usize)
+        .checked_mul(painted.height as usize)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .filter(|bytes| *bytes > 0);
+    let sized = |image: &Vec<u8>| Some(image.len()) == bytes;
+    if !sized(&painted.rgba) || !painted.normal.as_ref().is_none_or(sized) {
+        return Err(Failure::Run(
+            "the painter returned an image of a wrong size".into(),
+        ));
+    }
+    Ok(painted)
+}
+
+/// Give the inputs of a recipe their kinds from the input table of the program.
+/// `pointer` is the place of the `inputs` object in the recipe. A validated recipe has
+/// only inputs of the table, with values of their kind. The checks here keep a
+/// hand-made request from a silent fault.
+fn typed_inputs<'a>(
+    pointer: &str,
+    table: &[(&'static str, InputKind)],
+    inputs: &'a BTreeMap<String, FaceInput>,
+) -> HumanResult<Vec<(&'a str, PaintInput)>> {
+    inputs
+        .iter()
+        .map(|(name, value)| {
+            let wrong = |code: ErrorCode, message: &str| {
+                HumanError::new(code, format!("{pointer}/{name}"), message)
+            };
+            let (_, kind) = table
+                .iter()
+                .find(|(known, _)| known == name)
+                .ok_or_else(|| {
+                    wrong(
+                        ErrorCode::HumanUnknownControl,
+                        "the program has no such input",
+                    )
+                })?;
+            let value = match (kind, value) {
+                (InputKind::Color, FaceInput::Color(text)) => {
+                    let [red, green, blue] = parse_color(text).ok_or_else(|| {
+                        wrong(ErrorCode::HumanRange, "expected a colour as #rrggbb")
+                    })?;
+                    PaintInput::Color([red, green, blue, 255])
+                }
+                (InputKind::Number { .. }, FaceInput::Number(number)) if number.is_finite() => {
+                    PaintInput::Number(*number as f32)
+                }
+                (InputKind::Color, _) => {
+                    return Err(wrong(ErrorCode::HumanRange, "expected a colour as #rrggbb"));
+                }
+                _ => return Err(wrong(ErrorCode::HumanRange, "expected a finite number")),
+            };
+            Ok((name.as_str(), value))
+        })
+        .collect()
+}
 
 /// One painted image: tight RGBA8 rows from the top, sRGB with straight alpha.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,35 +168,27 @@ pub struct FaceImage {
 impl FaceImage {
     /// Encode the image as a PNG file.
     pub fn png(&self) -> HumanResult<Vec<u8>> {
-        let failed =
-            |error: png::EncodingError| failure(format!("cannot encode a face image: {error}"));
-        let mut bytes = Vec::new();
-        let mut encoder = png::Encoder::new(&mut bytes, self.width, self.height);
-        encoder.set_color(png::ColorType::Rgba);
-        encoder.set_depth(png::BitDepth::Eight);
-        let mut writer = encoder.write_header().map_err(failed)?;
-        writer.write_image_data(&self.rgba).map_err(failed)?;
-        writer.finish().map_err(failed)?;
-        Ok(bytes)
+        png(self.width, self.height, &self.rgba)
     }
 }
 
-/// Draws the image of one face part.
-pub trait FacePainter: Send + Sync {
-    fn paint(
-        &self,
-        kind: FaceKind,
-        seed: u32,
-        inputs: &BTreeMap<String, FaceInput>,
-    ) -> HumanResult<FaceImage>;
-}
-
-static PAINTER: OnceLock<Box<dyn FacePainter>> = OnceLock::new();
-
-/// Use this painter in place of the embedded runtime. It can be set one time, before
-/// the first image is painted. Returns false if a painter was set before.
-pub fn set_painter(painter: Box<dyn FacePainter>) -> bool {
-    PAINTER.set(painter).is_ok()
+/// Encode tight RGBA8 rows as a PNG file.
+pub fn png(width: u32, height: u32, rgba: &[u8]) -> HumanResult<Vec<u8>> {
+    let failed = |error: png::EncodingError| {
+        HumanError::new(
+            ErrorCode::HumanInfrastructure,
+            "/face",
+            format!("cannot encode a painted image: {error}"),
+        )
+    };
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().map_err(failed)?;
+    writer.write_image_data(rgba).map_err(failed)?;
+    writer.finish().map_err(failed)?;
+    Ok(bytes)
 }
 
 /// The compiled Infinite Props program of one part. `human_core` contains the programs.
@@ -57,25 +196,24 @@ pub use human_core::face::program;
 
 /// Paint one face part for a recipe.
 pub fn paint(kind: FaceKind, face: &Face) -> HumanResult<FaceImage> {
-    let part = kind.part(face);
-    let seed = kind.seed(face);
-    if let Some(painter) = PAINTER.get() {
-        return painter.paint(kind, seed, &part.inputs);
-    }
-    #[cfg(feature = "ips")]
-    {
-        ips::paint(kind, seed, &part.inputs)
-    }
-    #[cfg(not(feature = "ips"))]
-    {
-        Err(HumanError::new(
-            ErrorCode::HumanUnsupportedFeature,
-            format!("/face/{}", kind.name()),
-            "this build has no face painter: enable the `ips` feature or call set_painter",
-        ))
-    }
-}
-
-fn failure(message: String) -> HumanError {
-    HumanError::new(ErrorCode::HumanInfrastructure, "/face", message)
+    let pointer = format!("/face/{}", kind.name());
+    let inputs = typed_inputs(
+        &format!("{pointer}/inputs"),
+        kind.inputs(),
+        &kind.part(face).inputs,
+    )?;
+    let job = PaintJob {
+        name: kind.name(),
+        program: program(kind),
+        digest: program_digest(kind),
+        seed: kind.seed(face),
+        inputs: &inputs,
+        work_limit: None,
+    };
+    let painted = run(&job).map_err(|failure| failure.at(&pointer, kind.name()))?;
+    Ok(FaceImage {
+        width: painted.width,
+        height: painted.height,
+        rgba: painted.rgba,
+    })
 }

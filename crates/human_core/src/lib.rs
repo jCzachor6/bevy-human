@@ -12,6 +12,7 @@ pub mod geometry;
 pub mod ids;
 pub mod recipe;
 pub mod rig;
+pub mod skin;
 pub mod validation;
 
 pub use error::{ErrorCode, HumanError, HumanResult};

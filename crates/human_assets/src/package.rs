@@ -250,7 +250,15 @@ impl ValidatedPackage {
             }
             Ok(bytes)
         };
-        let mut catalog: HumanCatalog = serde_json::from_slice(&read("catalog.json")?)?;
+        // A package of an earlier release can have a catalog that this release cannot
+        // read. The message names the file, because a package root can hold many packages.
+        let mut catalog: HumanCatalog =
+            serde_json::from_slice(&read("catalog.json")?).map_err(|error| {
+                AssetError::data(
+                    root.join("catalog.json").display(),
+                    format!("the catalog is not of this release of the tools: {error}"),
+                )
+            })?;
         if !catalog.packages.is_empty() {
             return Err(AssetError::data(
                 "catalog",

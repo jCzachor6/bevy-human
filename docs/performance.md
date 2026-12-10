@@ -21,7 +21,8 @@ Use a release build. A build with debug assertions prints a warning, and its val
 | `generate` | Body, attachments, masks, proxy, fitted rig, and weights from resolved data. |
 | `export_model` | The shared build result with compacted meshes. |
 | `bake_encode`, `bake_decode` | The native baked file. The encoder checks its own result. |
-| `materials` | The material of each surface: the texture bytes from the packages, and the three painted face images as PNG data. |
+| `body_material` | The material of the body: the painted skin (all skin programs, at most four at the same time, and the composition of the two images of 2048 by 2048 pixels), or the texture bytes of a package material. |
+| `materials` | The material of each other surface: the texture bytes from the packages, and the five painted face images. |
 | `adapt_clip` | Adaptation of one clip to the fitted rig. Without a recipe clip, `Walk_Loop` is used. |
 | `cpu_full_frame` | One frame of the complete-weight path: clip sample, joint matrices, and positions and normals of all surfaces. |
 | `glb_write` | The GLB with the measured clip. |
@@ -30,45 +31,57 @@ The command needs no window and no GPU. It does not measure the Bevy systems, me
 
 ## Results
 
-Machine: Apple M5, 10 logical cores, macOS 26.6.2, `aarch64`. Build: release profile, rustc 1.100.1.
-Data: `mh2.core@4f00e666-hm08-v2`, `human.wardrobe@system-20240414-hm08-v2`, `ual.core@desktop-ual1-v2`.
-Date: 2026-12-10. Each value is the 95th percentile in milliseconds, from 200 runs (10 runs for `resolve`, `materials`, and `glb_write`).
+Machine: Apple M5, 10 logical cores, macOS 26.6.2, `aarch64`. Build: release profile, rustc 1.100.1, release 0.3.0.
+Data: `mh2.core@4f00e666-hm08-v2`, `human.wardrobe@system-20240414-hm08-v3`, `ual.core@desktop-ual1-v2`.
+Date: 2026-12-10. Each value is the 95th percentile in milliseconds, from 30 runs
+(10 runs for `resolve`, `materials`, and `glb_write`; 3 runs for `body_material`).
 
-| Recipe | Vertices | `resolve` | `generate` | `materials` | `adapt_clip` | `cpu_full_frame` | `bake_encode` | `glb_write` |
+| Recipe | `resolve` | `generate` | `body_material` | `materials` | `adapt_clip` | `cpu_full_frame` | `bake_encode` | `glb_write` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `default` | 15 649 | 136.8 | 3.8 | 11.8 | | | 1.2 | 0.3 |
-| `ual-walk` (rig) | 15 649 | 188.8 | 6.1 | 11.5 | 0.20 | 0.50 | 2.0 | 1.0 |
-| `dressed` (4 attachments) | 23 162 | 266.4 | 4.2 | 19.7 | | | 1.8 | 101.8 |
-| `dressed-heavy` | 22 261 | 262.4 | 4.1 | 20.4 | | | 1.7 | 102.6 |
-| `dressed-proxy` | 23 433 | 275.5 | 4.5 | 19.5 | | | 1.8 | 102.5 |
-| `dressed-rigged` (rig, 126 joints) | 23 162 | 322.7 | 6.8 | 19.2 | 0.20 | 0.70 | 2.8 | 103.6 |
+| `default` | 138.4 | 4.7 | 127.7 | 15.8 | | | 1.3 | 647.6 |
+| `ual-walk` (rig) | 199.1 | 6.7 | 130.4 | 15.7 | 0.21 | 0.51 | 2.2 | 649.3 |
+| `dressed` (2 attachments) | 256.3 | 4.7 | 431.3 | 21.2 | | | 1.5 | 797.8 |
+| `dressed-heavy` | 256.4 | 4.7 | 404.9 | 21.9 | | | 1.4 | 807.4 |
+| `dressed-proxy` | 270.7 | 5.5 | 395.9 | 20.0 | | | 1.8 | 798.8 |
+| `dressed-rigged` (rig, 126 joints) | 337.5 | 7.6 | 445.7 | 21.3 | 0.20 | 0.59 | 3.1 | 782.8 |
 
-Each human has the three face parts. Their meshes are part of `generate`, and their images are part of `materials`.
-The `default` recipe has no other texture. Its `materials` value is thus the time to paint the three face images
-of one human and to encode them as PNG data: 11.8 ms.
+Each human has the five face parts and the painted skin. The meshes of the face parts are part of `generate`,
+and their images are part of `materials`: about 15 ms for the five images of one human.
 
-The first resolve of a process took 163 ms to 329 ms on this machine with the files already read once.
+`body_material` is the time to paint the skin. It depends on the layers that the seed or the recipe selects.
+The seed `0` of `default` and `ual-walk` gives no freckles: about 130 ms. The seeds of the `dressed` recipes give
+freckles on both sides: about 400 to 450 ms. A recipe with each layer strong (blush, age marks, freckles, and moles,
+all set by inputs) took 428 ms. The programs of one skin use at most about 140 million fuel units together.
+The plugin paints a skin one time and keeps it (see [painted skin](skin.md#run-time)).
+
+`glb_write` encodes the two images of the skin as PNG data: about 0.5 s of its time. A GLB with the painted skin
+is about 4 MB larger than without it.
+
+The first resolve of a process took 230 ms to 402 ms on this machine with the files already read once.
 A resolve after a restart of the machine was not measured.
 
-`export-glb --all-clips` for `rigged` (240 clips) took 0.39 s and used at most 476 MB of memory.
+`export-glb --all-clips` for `rigged` (240 clips) took 0.39 s and used at most 476 MB of memory in release 0.2.0.
+It was not measured again.
 
 ## Comparison with the engineering targets
 
 | Work | Target | Measured (95th percentile) |
 | --- | --- | --- |
-| Default rest-body build from resolved data | 100 ms | 3.8 ms, or 15.6 ms with the face images |
-| Dressed build with attachments and a rig | 250 ms | 6.8 ms, or 26.0 ms with all materials |
+| Default rest-body build from resolved data | 100 ms | 4.7 ms, or 20.5 ms with the face images |
+| Dressed build with attachments and a rig | 250 ms | 7.6 ms, or 28.9 ms with the materials of the face parts and the clothes |
+| A new painted skin | none | 128 ms to 446 ms; the plugin keeps it for later builds |
 | Adaptation of one clip (`Walk_Loop`, 41 keys) | 100 ms | 0.20 ms |
 | One complete-weight animated human, skinning of all surfaces | 8 ms | 0.70 ms |
 
-These targets are satisfied on this machine. The package resolve is the largest cost.
+These targets are satisfied on this machine. The package resolve and a new painted skin are the largest costs.
 It reads and checks about 130 MB, and it is not part of a build from resolved data.
 The plugin keeps resolved packages, so a recipe change does not do this work again.
 
 ## Not measured
 
 - The Bevy main-world installation time for each frame, mesh upload, and frame rate at `1080p`.
-- Memory of the plugin caches against the `256 MiB` budget.
+- Memory of the plugin caches against the `256 MiB` budget. The cache of painted skins alone can hold 128 MiB (four skins).
+- The CPU time of a painted skin with one thread.
 - Other machines, operating systems, and graphics backends.
 - Clips longer than `Walk_Loop`.
 

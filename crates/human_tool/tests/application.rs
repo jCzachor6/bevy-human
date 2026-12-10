@@ -100,9 +100,9 @@ impl ClipSource for NoClips {
 impl MaterialSource for NoClips {
     fn material(
         &self,
+        _human: &human_core::build::ResolvedHuman,
         id: &AssetId,
         surface: Option<&human_core::recipe::Surface>,
-        _face: &human_core::recipe::Face,
     ) -> ToolResult<human_assets::export::ResolvedMaterial> {
         // The single body surface receives the recipe surface values.
         assert!(surface.is_some());
@@ -397,8 +397,9 @@ fn recipe_conversion_needs_a_released_source_schema() {
         )
         .unwrap_err()
     };
-    // Only the releases 0.1.x have a conversion. The schema of 0.2.0 is the current one.
-    for other in ["1.0.0", "0.2.0", "0.0.9"] {
+    // Only the releases 0.1.x and 0.2.x have a conversion. The schema of 0.3.0 is the
+    // current one.
+    for other in ["1.0.0", "0.3.0", "0.0.9"] {
         assert!(matches!(convert(other), ToolError::NoConversion(release) if release == other));
     }
     for malformed in ["1.0", "one", "1.0.0.0", "", "v1.0.0"] {
@@ -418,7 +419,9 @@ fn a_release_0_recipe_loses_its_face_slots_and_gets_the_new_package_revisions() 
         "model":"mh2.core/models/hm08","attachments":[
         {"slot":"eyes","asset":"mh2.core/eyes/low","material":"human.wardrobe/materials/eyes-brown"},
         {"slot":"hair","asset":"human.wardrobe/hair/short"},
-        {"slot":"eyelashes","asset":"human.wardrobe/eyelashes/lashes"}]}"#;
+        {"slot":"eyelashes","asset":"human.wardrobe/eyelashes/lashes"},
+        {"slot":"teeth","asset":"human.wardrobe/teeth/base"}],
+        "surface":{"material":"human.wardrobe/materials/skin-light","roughness":0.5}}"#;
     // The current validator refuses the old slots and names their replacement.
     let refused = HumanRecipe::from_json(OLD).unwrap_err();
     assert_eq!(refused.pointer, "/attachments/0/slot");
@@ -441,8 +444,10 @@ fn a_release_0_recipe_loses_its_face_slots_and_gets_the_new_package_revisions() 
         [
             "/attachments/0: removed; `face.eyes` builds this part",
             "/attachments/2: removed; `face.lashes` builds this part",
+            "/attachments/3: removed; `face.teeth` builds this part",
+            "/surface/material: removed; the `skin` section paints the skin",
             "/packages/0/revision: 4f00e666-hm08-v1 -> 4f00e666-hm08-v2",
-            "/packages/1/revision: system-20240414-hm08-v1 -> system-20240414-hm08-v2",
+            "/packages/1/revision: system-20240414-hm08-v1 -> system-20240414-hm08-v3",
         ]
     );
     let recipe = HumanRecipe::from_json(&report.recipe)
@@ -455,7 +460,12 @@ fn a_release_0_recipe_loses_its_face_slots_and_gets_the_new_package_revisions() 
         "human.wardrobe/hair/short"
     );
     assert_eq!(recipe.packages[2].revision, "r1");
-    assert!(recipe.face.eyes.enabled && recipe.face.lashes.enabled);
+    assert!(recipe.face.eyes.enabled && recipe.face.lashes.enabled && recipe.face.teeth.enabled);
+    // The other fields of the surface keep their values.
+    assert_eq!(
+        (recipe.surface.material, recipe.surface.roughness),
+        (None, Some(0.5))
+    );
     // A recipe that needs no change converts to itself.
     let same = application::convert_recipe(
         &ConvertRequest {
@@ -467,6 +477,83 @@ fn a_release_0_recipe_loses_its_face_slots_and_gets_the_new_package_revisions() 
     .unwrap();
     assert!(same.changes.is_empty());
     assert_eq!(same.recipe, report.recipe);
+}
+
+#[test]
+fn a_release_0_2_recipe_loses_its_teeth_tongue_and_skin_image() {
+    const OLD: &str = r##"{"format":"bevy-human","id":"old","packages":[
+        {"id":"mh2.core","revision":"4f00e666-hm08-v2"},
+        {"id":"human.wardrobe","revision":"system-20240414-hm08-v2"}],
+        "model":"mh2.core/models/hm08","face":{"seed":5,"eyes":{"inputs":{"iris":"#3a6ea5"}}},
+        "attachments":[
+        {"slot":"clothes","asset":"human.wardrobe/clothes/casual-suit"},
+        {"slot":"teeth","asset":"human.wardrobe/teeth/base"},
+        {"slot":"tongue","asset":"human.wardrobe/tongue/base","enabled":false},
+        {"slot":"hair","asset":"human.wardrobe/hair/short"}],
+        "surface":{"material":"human.wardrobe/materials/skin-light"}}"##;
+    let refused = HumanRecipe::from_json(OLD).unwrap_err();
+    assert_eq!(refused.pointer, "/attachments/1/slot");
+    assert!(
+        refused.message.contains("`face` section"),
+        "{}",
+        refused.message
+    );
+    let convert = |from: &str, text: &'static str| {
+        application::convert_recipe(
+            &ConvertRequest {
+                recipe: "memory/human.json".into(),
+                from: from.into(),
+            },
+            &MemoryRecipes(text),
+        )
+        .unwrap()
+    };
+    let report = convert("0.2.0", OLD);
+    assert_eq!(
+        report.changes,
+        [
+            "/attachments/1: removed; `face.teeth` builds this part",
+            "/attachments/2: removed; `face.tongue` builds this part",
+            "/surface/material: removed; the `skin` section paints the skin",
+            "/packages/1/revision: system-20240414-hm08-v2 -> system-20240414-hm08-v3",
+        ]
+    );
+    let recipe = HumanRecipe::from_json(&report.recipe)
+        .unwrap()
+        .into_recipe();
+    let assets: Vec<_> = recipe
+        .attachments
+        .iter()
+        .map(|attachment| attachment.asset.as_str())
+        .collect();
+    assert_eq!(
+        assets,
+        [
+            "human.wardrobe/clothes/casual-suit",
+            "human.wardrobe/hair/short"
+        ]
+    );
+    assert_eq!(recipe.packages[0].revision, "4f00e666-hm08-v2");
+    assert_eq!(recipe.face.seed, 5);
+    assert_eq!(recipe.face.eyes.inputs.len(), 1);
+    assert_eq!(recipe.surface.material, None);
+    // The surface section had only the material: it goes, and its defaults stay.
+    let written: serde_json::Value = serde_json::from_str(&report.recipe).unwrap();
+    assert!(written.get("surface").is_none(), "{written}");
+    // A material of another package stays: that human gets no painted skin.
+    const OTHER: &str = r#"{"format":"bevy-human","id":"old","packages":[
+        {"id":"mh2.core","revision":"4f00e666-hm08-v2"}],
+        "model":"mh2.core/models/hm08",
+        "surface":{"material":"mh2.core/materials/skin-default"}}"#;
+    let same = convert("0.2.0", OTHER);
+    assert!(same.changes.is_empty(), "{:?}", same.changes);
+    // The package revisions of release 0.1 are not the revisions of release 0.2: the
+    // step from 0.2 does not move them.
+    const MIXED: &str = r#"{"format":"bevy-human","id":"old","packages":[
+        {"id":"mh2.core","revision":"4f00e666-hm08-v1"},
+        {"id":"human.wardrobe","revision":"system-20240414-hm08-v1"}],
+        "model":"mh2.core/models/hm08"}"#;
+    assert!(convert("0.2.0", MIXED).changes.is_empty());
 }
 
 #[test]
@@ -550,6 +637,7 @@ fn measurement_times_each_headless_stage_of_the_injected_build() {
             "export_model",
             "bake_encode",
             "bake_decode",
+            "body_material",
             "materials",
             "glb_write"
         ]

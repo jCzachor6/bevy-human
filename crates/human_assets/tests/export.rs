@@ -3,7 +3,9 @@ use human_assets::{
     PackageLimits, body_assets,
     codec::baked::{decode_baked, encode_baked},
     data::NativeMaterial,
-    export::{ResolvedMaterial, body_material, glb::write_glb, notices, resolve_material},
+    export::{
+        Materials, ResolvedMaterial, body_material, glb::write_glb, notices, resolve_material,
+    },
     generate::{outfit_assets, pose_data, rig_assets},
     package::{merge_catalogs, packages_for_recipe, validate_png},
 };
@@ -469,10 +471,9 @@ fn build(text: &str) -> Built {
         .enumerate()
         .map(|(index, mesh)| {
             resolve_material(
-                &packages,
+                &Materials::new(&packages, &resolved),
                 &mesh.material,
                 (index == 0).then_some(&recipe.surface),
-                &recipe.face,
             )
             .unwrap()
         })

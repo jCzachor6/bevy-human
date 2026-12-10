@@ -66,6 +66,8 @@ pub struct HumanRecipe {
     #[serde(default)]
     pub face: Face,
     #[serde(default)]
+    pub skin: Skin,
+    #[serde(default)]
     pub geometry: Geometry,
     #[serde(default)]
     pub rig: Option<Rig>,
@@ -173,8 +175,6 @@ impl Default for Surface {
 pub enum AttachmentSlot {
     Clothes,
     Hair,
-    Teeth,
-    Tongue,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -188,8 +188,8 @@ pub struct Attachment {
     pub enabled: bool,
 }
 
-/// Eyes, eyelashes and eyebrows that this project builds and paints itself. Each part
-/// is drawn for the right side of the face and mirrored to the left side.
+/// Eyes, eyelashes, eyebrows, teeth and tongue that this project builds and paints
+/// itself. Each part is drawn for the right side of the face and mirrored to the left side.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Face {
@@ -198,6 +198,8 @@ pub struct Face {
     pub eyes: FacePart,
     pub lashes: FacePart,
     pub eyebrows: FacePart,
+    pub teeth: FacePart,
+    pub tongue: FacePart,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -212,6 +214,44 @@ pub struct FacePart {
 }
 
 impl Default for FacePart {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            seed: None,
+            inputs: BTreeMap::new(),
+        }
+    }
+}
+
+/// The painted skin of the body: a base and layers over it, each drawn by programs of
+/// this project. The body has it when `surface.material` is absent.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Skin {
+    /// Seed of the skin and of each layer that has no seed of its own. The default is
+    /// the seed of the face.
+    pub seed: Option<u32>,
+    /// Values for the inputs of the skin. An absent input is rolled from the seed.
+    /// `human_core::skin::INPUTS` gives the names.
+    #[schemars(extend("maxProperties" = 8))]
+    pub inputs: BTreeMap<String, FaceInput>,
+    /// The layers over the base, by name. A layer that is not here is on, with the seed
+    /// of the skin. `human_core::skin::LAYERS` gives the names.
+    #[schemars(extend("maxProperties" = 16))]
+    pub layers: BTreeMap<String, SkinLayer>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct SkinLayer {
+    pub enabled: bool,
+    pub seed: Option<u32>,
+    /// Values for the inputs of the layer. An absent input is rolled from the seed.
+    #[schemars(extend("maxProperties" = 8))]
+    pub inputs: BTreeMap<String, FaceInput>,
+}
+
+impl Default for SkinLayer {
     fn default() -> Self {
         Self {
             enabled: true,
@@ -346,13 +386,13 @@ impl ValidatedRecipe {
         canonical(&self.0)
     }
 
-    /// Rest geometry inputs only. Display labels, metadata, surface, playback and the
-    /// painting of the face parts (seeds and inputs) do not affect it.
+    /// Rest geometry inputs only. Display labels, metadata, surface, skin, playback and
+    /// the painting of the face parts (seeds and inputs) do not affect it.
     /// Catalog defaults and package digests are added by the resolved build key.
     pub fn geometry_digest(&self) -> HumanResult<ContentDigest> {
         let mut value = serde_json::to_value(&self.0).map_err(serialization_error)?;
         let object = value.as_object_mut().expect("recipe object");
-        for key in ["id", "metadata", "surface", "pose"] {
+        for key in ["id", "metadata", "surface", "skin", "pose"] {
             object.remove(key);
         }
         // A face part changes the geometry only when it is switched on or off.

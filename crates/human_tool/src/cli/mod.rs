@@ -14,6 +14,7 @@ use human_tool::{
         ValidateRequest,
     },
 };
+use std::io::Write;
 
 pub(super) fn run() -> ToolResult<()> {
     let cli = Cli::parse();
@@ -75,6 +76,27 @@ pub(super) fn run() -> ToolResult<()> {
         }
         Command::Catalog { package } => {
             text::write_json(&application::catalog(&package, &packages)?, out)?
+        }
+        Command::SkinGuide {
+            package,
+            output,
+            scale,
+        } => {
+            ensure_new_output(&output)?;
+            let images = application::skin_guide(&package, scale, &packages)?;
+            std::fs::create_dir(&output)?;
+            for image in images {
+                let path = output.join(format!("{}.png", image.name));
+                write_artifact(&image.png, &path)?;
+                writeln!(
+                    out,
+                    "{}: {} x {} canvas pixels, {}",
+                    image.name,
+                    image.width / scale,
+                    image.height / scale,
+                    path.display()
+                )?;
+            }
         }
         Command::Schema { output } => write_text(
             &serde_json::to_string_pretty(&application::schema())?,

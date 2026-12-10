@@ -8,7 +8,7 @@ use crate::{
 };
 use human_assets::{
     PackageLimits, ValidatedPackage, body_assets,
-    export::{ResolvedMaterial, notices, resolve_material},
+    export::{Materials, ResolvedMaterial, notices, resolve_material},
     generate::{outfit_assets, pose_data, rig_assets, source_clip},
     package::{merge_catalogs, packages_for_recipe},
 };
@@ -80,6 +80,21 @@ impl PackageSource for LocalPackages {
             catalog: merge_catalogs(&packages)?,
             packages: packages.len(),
         })
+    }
+}
+
+impl crate::ports::ModelSource for LocalPackages {
+    fn base_model(&self, manifest: &Path) -> ToolResult<human_core::geometry::BaseModel> {
+        let package = ValidatedPackage::open(manifest, &self.limits)?;
+        let mut models = package.catalog.models.keys();
+        match (models.next(), models.next()) {
+            (Some(id), None) => Ok(package.load_model(id)?.base),
+            _ => Err(human_assets::AssetError::data(
+                manifest.display(),
+                "the package does not hold one model",
+            )
+            .into()),
+        }
     }
 }
 
@@ -165,11 +180,15 @@ impl ClipSource for LocalClips {
 impl MaterialSource for LocalClips {
     fn material(
         &self,
+        human: &human_core::build::ResolvedHuman,
         id: &AssetId,
         surface: Option<&Surface>,
-        face: &human_core::recipe::Face,
     ) -> ToolResult<ResolvedMaterial> {
-        Ok(resolve_material(&self.packages, id, surface, face)?)
+        Ok(resolve_material(
+            &Materials::new(&self.packages, human),
+            id,
+            surface,
+        )?)
     }
 
     fn notices(&self) -> ToolResult<Vec<ExportNotice>> {

@@ -1,0 +1,56 @@
+// tongue.ips: the upper side of one half of the tongue, 128x256, realistic style.
+//
+// Variety: low
+//
+// The image shows the right half of the tongue of the character, seen from above: the
+// right edge is the centre line, the left edge is the side of the tongue, the tip is
+// at the top and the root at the bottom. The tongue mesh of bevy-human projects the
+// image flat from above. The left third of the image is thus stretched down the side
+// of the tongue, so it has a plain tone.
+// Features: the body with a darker root and side, the centre groove, papillae as fine
+// lighter dots, a pale coat on the middle of the back.
+// Inputs: `tint` forces the colour (transparent rolls one).
+// Outputs: none. The left half shows the mirror image; the mesh mirrors it.
+
+asset Tongue {
+  size 128x256
+  input color tint = #00000000
+
+  const distribution typical = gaussian(mean=0.5, sigma=0.18)
+
+  draw {
+    stream.push(seed.initial().fork("shade"))
+    flesh = #c05f69 to #dc8a8d with typical
+    coat = 0.0 to 1.0 with typical
+    cleft = lerp(0.45, 1.0, 0.0 to 1.0 with typical)
+    stream.pop()
+    if (tint.a != 0) { flesh = color.set_a(tint, 255) }
+
+    // The body, in rows from the tip to the root. The root is darker.
+    for y in 0..256 {
+      t = float(y) / 255.0
+      rect(0, y, 128, 1, color.mix(flesh, color.scale(flesh, 0.7), 0.6 * smoothstep(0.5, 1.0, t)))
+    }
+    // Papillae: fine lighter dots.
+    dots = noise.mask({0, 0}, {128, 256}, noise.mode_cell, {0.2, 0.2}, 0.2, seed.initial().fork("papillae"), octaves = 1, softness = 0.25, comparison = noise.below, warp_amount = 0.0)
+    surface.paint(dots, color.set_a(color.mix(flesh, #f6cfc8, 0.7), 90), blend = surface.source_over)
+
+    // The side is darker and plain: this tone covers the dots there.
+    for x in 0..60 {
+      edge = 1.0 - float(x) / 60.0
+      rect(x, 0, 1, 256, color.set_a(color.scale(flesh, 0.66), int(215.0 * edge * edge)))
+    }
+
+    // A pale coat on the middle of the back.
+    layer film(alpha=surface.source_over) {
+      oval(128.0, 150.0, 46.0, 78.0, rgba(238, 222, 210, int(30.0 + 70.0 * coat)))
+    }
+    surface.paint(film.blur(9.0), surface.source_over)
+
+    // The centre groove.
+    layer groove(alpha=surface.source_over) {
+      line(127.0, 26.0, 127.0, 232.0, 3, color.set_a(color.scale(flesh, 0.5), int(190.0 * cleft)))
+    }
+    surface.paint(groove.blur(1.6), surface.source_over)
+  }
+}

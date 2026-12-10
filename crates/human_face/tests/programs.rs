@@ -2,7 +2,7 @@
 #![cfg(feature = "ips")]
 
 use human_core::{
-    ErrorCode,
+    ContentDigest, ErrorCode,
     face::FaceKind,
     recipe::{Face, FaceInput},
 };
@@ -17,6 +17,8 @@ fn each_part_paints_the_same_image_for_the_same_seed() {
         (FaceKind::Eyes, (256, 256)),
         (FaceKind::Lashes, (256, 128)),
         (FaceKind::Eyebrows, (256, 96)),
+        (FaceKind::Teeth, (256, 128)),
+        (FaceKind::Tongue, (128, 256)),
     ] {
         let first = human_face::paint(kind, &face).expect("image");
         assert_eq!((first.width, first.height), size);
@@ -102,6 +104,8 @@ fn each_part_paints_over_the_full_range_of_its_inputs() {
                 FaceKind::Eyes => &mut face.eyes,
                 FaceKind::Lashes => &mut face.lashes,
                 FaceKind::Eyebrows => &mut face.eyebrows,
+                FaceKind::Teeth => &mut face.teeth,
+                FaceKind::Tongue => &mut face.tongue,
             };
             for (name, value) in values {
                 part.inputs
@@ -204,4 +208,138 @@ fn one_seed_gives_a_free_eye_colour_and_related_lashes_and_brows() {
         .map(|s| s.lash)
         .fold(f32::MAX, f32::min);
     assert!(lightest > darkest + 10.0, "{lightest} {darkest}");
+}
+
+/// The teeth mesh cuts out the transparent pixels of the image, and it uses fixed rows
+/// for the tips. The tongue image is opaque: its mesh covers the whole image.
+#[test]
+fn the_teeth_image_has_a_cut_out_and_the_tongue_image_is_opaque() {
+    for seed in [0, 7, 31] {
+        let mut face = Face {
+            seed,
+            ..Face::default()
+        };
+        let teeth = human_face::paint(FaceKind::Teeth, &face).expect("teeth");
+        let alpha = |x: u32, y: u32| teeth.rgba[((y * teeth.width + x) * 4 + 3) as usize];
+        // Each pixel is fully opaque or fully transparent: a cut-out needs no blending.
+        assert!(
+            teeth
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|pixel| pixel[3] == 0 || pixel[3] == 255)
+        );
+        for x in 0..teeth.width {
+            // Gum at the top and at the bottom; nothing between the two rows of crowns.
+            assert_eq!((alpha(x, 2), alpha(x, 125)), (255, 255), "column {x}");
+            for y in 60..68 {
+                assert_eq!(alpha(x, y), 0, "column {x} row {y}");
+            }
+        }
+        // The mesh has the biting edge of the upper arch between the rows 58 and 59,
+        // and the biting edge of the lower arch between the rows 68 and 69. The middle
+        // of each crown is opaque there. Between two crowns the end is cut out.
+        for tooth in 0..8 {
+            let middle = 16 + tooth * 32;
+            for y in [50, 58, 59, 68, 69, 78] {
+                assert_eq!(alpha(middle, y), 255, "tooth {tooth} row {y}");
+            }
+        }
+        for boundary in 1..8 {
+            assert_eq!(alpha(boundary * 32, 58), 0, "boundary {boundary}");
+        }
+
+        let tongue = human_face::paint(FaceKind::Tongue, &face).expect("tongue");
+        assert!(
+            tongue
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|pixel| pixel[3] == 255)
+        );
+
+        // A tint is the tooth colour: more blue than the rolled ivory.
+        let crown = ((50 * 256 + 240) * 4) as usize;
+        let rolled = teeth.rgba[crown + 2];
+        face.teeth
+            .inputs
+            .insert("tint".into(), FaceInput::Color("#d0e0ff".into()));
+        let tinted = human_face::paint(FaceKind::Teeth, &face).expect("tinted teeth");
+        assert!(tinted.rgba[crown + 2] > rolled);
+    }
+}
+
+/// The eyes, the lashes and the brows keep the bytes of release 0.2.0. A human that a
+/// game stores by its seed thus keeps its face. A change of one of these programs, of
+/// the runtime, or of the way from the recipe to the program changes a digest here.
+#[test]
+fn the_images_of_release_0_2_0_keep_their_bytes() {
+    const KINDS: [FaceKind; 3] = [FaceKind::Eyes, FaceKind::Lashes, FaceKind::Eyebrows];
+    let digest = |kind: FaceKind, face: &Face| {
+        let image = human_face::paint(kind, face).expect("image");
+        ContentDigest::of(&image.rgba).to_string()
+    };
+    let by_seed = [
+        (
+            0,
+            [
+                "24150c506bb5eb4c99df41cf072209491434974b8e83f60c22ed1ee6b20fde5f",
+                "48a3c81b3746f016526472c6e62631365d570626c616c6a9cf8cbd8a5d22fbed",
+                "b6248e5e316a6271980c4aebc54bfd725968461a10da15b754b5ba9cf946f620",
+            ],
+        ),
+        (
+            7,
+            [
+                "215a64742895e52244d757da822c50d9cdc0f9f0b5f9c3abc75cf8278911981e",
+                "b0a9644d3ad7886cbe17f6691b1192a4071db5b69192477f56483d1d5b7ecbc9",
+                "1c5853be5e4ae359e36cb0c03123f74a778e1fc0fdb8d05e4218f2ef7c684ed9",
+            ],
+        ),
+        (
+            4_000_000_000,
+            [
+                "8583bca2023b26e9296788fba11a712d483df514b63ece8fc9c6eaa89d8c0a34",
+                "6483afa8c239f7d4702fa2e6eb72768fd56458d6a71b630293493d4294396555",
+                "77998adc03363a577bde3f7a44efe9fa61d0d752c4e1bee44ef7c20983137a8d",
+            ],
+        ),
+    ];
+    for (seed, expected) in by_seed {
+        let face = Face {
+            seed,
+            ..Face::default()
+        };
+        for (kind, expected) in KINDS.into_iter().zip(expected) {
+            assert_eq!(digest(kind, &face), expected, "{} seed {seed}", kind.name());
+        }
+    }
+    // With inputs of each kind and a part seed.
+    let mut face = Face {
+        seed: 3,
+        ..Face::default()
+    };
+    let color = |text: &str| FaceInput::Color(text.into());
+    face.eyes.inputs.insert("iris".into(), color("#2f6fd0"));
+    face.eyes
+        .inputs
+        .insert("pupil".into(), FaceInput::Number(0.5));
+    face.lashes
+        .inputs
+        .insert("length".into(), FaceInput::Number(1.2));
+    face.lashes.inputs.insert("tint".into(), color("#402010"));
+    face.eyebrows.seed = Some(11);
+    face.eyebrows
+        .inputs
+        .insert("arch".into(), FaceInput::Number(0.3));
+    let expected = [
+        "223ee9da1cb777bdd731be715d41afb1d8a3b25366b4954b46f0126da56a3db7",
+        "4dff694e8126c6e3cdfccb22182f275971a85ce6762608ad32f590ef823453e5",
+        "fe0cc12ffca087a591fa852d90fdbb34d5c62981919a3d473737fef9a937b5f8",
+    ];
+    for (kind, expected) in KINDS.into_iter().zip(expected) {
+        assert_eq!(digest(kind, &face), expected, "{} with inputs", kind.name());
+    }
 }

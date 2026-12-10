@@ -145,13 +145,13 @@ pub(super) fn parse(text: &str, limits: &RecipeLimits) -> HumanResult<HumanRecip
             }
         }
         let mut message = error.inner().to_string();
-        // Release 0.1 had these slots. The `face` section replaces them.
-        if let Some(slot) = ["eyes", "eyebrows", "eyelashes"]
+        // Earlier releases had these slots. The `face` section replaces them.
+        if let Some(slot) = ["eyes", "eyebrows", "eyelashes", "teeth", "tongue"]
             .into_iter()
             .find(|slot| message.starts_with(&format!("unknown variant `{slot}`")))
         {
             message = format!(
-                "the slot `{slot}` is not available: the `face` section builds the eyes, eyelashes and eyebrows"
+                "the slot `{slot}` is not available: the `face` section builds the eyes, eyelashes, eyebrows, teeth and tongue"
             );
         }
         let code = if let Some(field) = message

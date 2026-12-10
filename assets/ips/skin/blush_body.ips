@@ -1,0 +1,64 @@
+// Blush and complexion of the body (the whole body canvas, 766 x 1720): the shoulders,
+// the upper chest, the elbows, the knees and the buttocks are a little redder. Painted
+// one time; the left side shows the mirror image. The same rolls as blush_head.ips.
+//
+// Inputs: `strength` from 0 to 1 (-1 rolls it), `tint` (transparent rolls it).
+// Variety: medium
+import skin from "skin.ips"
+
+asset BlushBody {
+  size 766x1720
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input f32 strength = -1.0
+  input color tint = #00000000
+
+  draw {
+    base = #c58c6a
+    if (tone.a != 0) {
+      base = color.set_a(tone, 255)
+    }
+    m = skin.Skin(base = base)
+    level = blush_level(strength)
+    flush = blush_tint(m.base, tint)
+    layer marks(alpha = surface.source_over) {
+      // The shoulder and the upper chest.
+      glow(472.0, 202.0, 44.0, 40.0, flush, int(level * 80.0))
+      glow(690.0, 330.0, 80.0, 70.0, flush, int(level * 60.0))
+      // The elbow, the knee and the buttock.
+      glow(240.0, 211.0, 24.0, 19.0, flush, int(level * 110.0))
+      glow(506.0, 1372.0, 30.0, 26.0, flush, int(level * 120.0))
+      glow(341.0, 975.0, 60.0, 50.0, flush, int(level * 60.0))
+    }
+    surface.paint(marks, blend = surface.source_over)
+  }
+
+  // The same rolls as blush_head.ips.
+  blush_level(chosen: f32) -> f32 {
+    stream.push(seed.initial().fork("blush"))
+    rolled = 0.1 + 0.9 * (0.0 to 1.0 with beta(alpha = 2.0, beta = 3.0))
+    stream.pop()
+    if (chosen >= 0.0) {
+      return chosen
+    }
+    return rolled
+  }
+
+  blush_tint(tone_base: color, chosen: color) -> color {
+    stream.push(seed.initial().fork("blush tint"))
+    rose = #c8404c to #d86a5c
+    stream.pop()
+    if (chosen.a != 0) {
+      return color.set_a(chosen, 255)
+    }
+    return color.mix(rose, tone_base, 0.3)
+  }
+
+  glow(x: f32, y: f32, rx: f32, ry: f32, tint_color: color, alpha: i32) {
+    for i in 0..8 {
+      k = 1.0 - float(i) / 8.0
+      oval(x, y, rx * k, ry * k, color.set_a(tint_color, alpha / 8))
+    }
+  }
+}

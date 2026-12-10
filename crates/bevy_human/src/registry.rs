@@ -29,7 +29,14 @@ struct RegistryInner {
     packages: Vec<Arc<ValidatedPackage>>,
     cache: Arc<Mutex<BTreeMap<(AssetId, human_core::ContentDigest), CachedModel>>>,
     clips: Arc<Mutex<ClipCache>>,
+    /// The painted skins of the most recent humans.
+    #[cfg(feature = "render")]
+    skins: Arc<human_face::skin::SkinCache>,
 }
+
+/// The default memory for kept painted skins: four skins of two images of 16 MiB.
+#[cfg(feature = "render")]
+const SKIN_CACHE_BYTES: usize = 128 * 1024 * 1024;
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct ClipKey {
@@ -140,8 +147,26 @@ impl HumanPackageRegistry {
                 packages: packages.into_iter().map(Arc::new).collect(),
                 cache: Arc::new(Mutex::new(BTreeMap::new())),
                 clips: Arc::new(Mutex::new(ClipCache::new(32))),
+                #[cfg(feature = "render")]
+                skins: Arc::new(human_face::skin::SkinCache::new(SKIN_CACHE_BYTES)),
             },
         })
+    }
+
+    /// Keep at most this number of bytes of painted skins. A painted skin has 32 MiB.
+    /// The plugin keeps the skins of the most recent humans, so a human that is built
+    /// again for new clothes or a new pose is not painted again. The default is 128 MiB.
+    /// With 0 the plugin keeps no skin and paints at each build.
+    #[cfg(feature = "render")]
+    pub fn with_skin_memory(mut self, bytes: usize) -> Self {
+        self.inner.skins = Arc::new(human_face::skin::SkinCache::new(bytes));
+        self
+    }
+
+    /// The number of kept painted skins, and their bytes.
+    #[cfg(feature = "render")]
+    pub fn skin_memory(&self) -> (usize, usize) {
+        self.inner.skins.usage()
     }
 
     /// Adapt one clip of the selected packages to the fitted rig of a ready human.
@@ -288,9 +313,12 @@ impl HumanPackageRegistry {
             });
         #[cfg(feature = "render")]
         let surfaces = crate::surfaces::prepare(
-            &owned,
-            &resolved.recipe,
-            &human_assets::export::body_material(&resolved),
+            &human_assets::export::Materials {
+                packages: &owned,
+                human: &resolved,
+                skins: Some(&self.inner.skins),
+                threads: human_assets::export::paint_threads(),
+            },
             &generated,
             skinning,
         )?;

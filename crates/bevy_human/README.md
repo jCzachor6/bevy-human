@@ -3,10 +3,12 @@
 A Bevy plugin that generates humans at run time from a JSON recipe: body shape, clothes, hair,
 materials, a fitted 65-joint rig, and animation clips of the Universal Animation Library.
 The generator is original Rust code. It uses MakeHuman II `hm08` asset data, which you import offline.
-The plugin builds the eyes, the eyelashes, and the eyebrows itself and paints them from a seed.
+The plugin builds the eyes, the eyelashes, the eyebrows, the teeth, and the tongue itself, and paints them
+and the skin of the body from a seed.
 
 | `bevy_human` | Bevy |
 | --- | --- |
+| 0.3 | 0.20 |
 | 0.2 | 0.20 |
 | 0.1 | 0.20 |
 
@@ -40,7 +42,7 @@ cargo run --release -p bevy_human --example view_human -- assets/humans/dressed-
 ```toml
 [dependencies]
 bevy = "0.20.1"
-bevy_human = "0.2.0"
+bevy_human = "0.3.0"
 ```
 
 ```rust,no_run
@@ -76,7 +78,7 @@ See [integration](https://github.com/jCzachor6/bevy-human/blob/main/docs/integra
 | Feature | Default | Function |
 | --- | --- | --- |
 | `render` | yes | Meshes, materials, textures, and skins. Without it the plugin makes only the data and the joints. |
-| `ips` | yes | Paints the eyes, the eyelashes, and the eyebrows with the Infinite Props runtime (C++, MPL-2.0; Cargo compiles it with the C++ compiler of your system). Without it, give a painter to `bevy_human::human_face::set_painter`. |
+| `ips` | yes | Paints the face parts and the skin with the Infinite Props runtime (C++, MPL-2.0; Cargo compiles it with the C++ compiler of your system). Without it, give a painter to `bevy_human::human_face::set_painter`. |
 | `animation` | no | Enables `bevy/bevy_animation` for hosts that need it. Clip playback of the plugin does not need it. |
 | `debug` | no | Enables `bevy/bevy_gizmos`. |
 
@@ -84,6 +86,7 @@ See [integration](https://github.com/jCzachor6/bevy-human/blob/main/docs/integra
 
 - [Repository and full documentation](https://github.com/jCzachor6/bevy-human)
 - [Face parts](https://github.com/jCzachor6/bevy-human/blob/main/docs/face.md): the `face` section of a recipe, its seeds and inputs
+- [Painted skin](https://github.com/jCzachor6/bevy-human/blob/main/docs/skin.md): the `skin` section of a recipe, its layers, seeds and inputs
 - [Recipe schema](https://github.com/jCzachor6/bevy-human/blob/main/schemas/human.schema.json) and
   [semantic contract](https://github.com/jCzachor6/bevy-human/blob/main/schemas/human.contract.md)
 - [Example recipes](https://github.com/jCzachor6/bevy-human/tree/main/assets/humans)

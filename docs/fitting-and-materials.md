@@ -31,14 +31,14 @@ Only asset data is read. No source application code is executed.
 | `clothes/casual-suit` | `male_casualsuit04`, shirt and jeans |
 | `clothes/outer-coat` | `male_casualsuit05`, coat and trousers |
 | `hair/short` and `hair/afro` | `short01` and `afro01` |
-| `teeth/base` and `tongue/base` | `teeth_base` and `tongue01` |
 | `proxies/male-generic` | `male_generic`, 13,652 logical vertices |
-| `materials/skin-light` | Selected textured skin |
 
-The extension has 6 attachments, 1 proxy, and 7 materials. It depends on the exact core revision.
+The extension has 4 attachments, 1 proxy, and 4 materials. It depends on the exact core revision.
+Its revision is `system-20240414-hm08-v3`: the revision `-v2` also had teeth, a tongue, and a textured skin.
 
-The eyes, the eyelashes, and the eyebrows are not fitted assets. No package contains them.
+The eyes, the eyelashes, the eyebrows, the teeth, and the tongue are not fitted assets. No package contains them.
 The `face` section of a recipe builds them on the body; see [face parts](face.md).
+The skin of the body is painted when the human is built; see [painted skin](skin.md).
 
 ## Prepare and import
 
@@ -48,15 +48,16 @@ Run these commands from the workspace root. The source archive and generated pac
 mkdir -p assets/sources
 curl -fL --output assets/sources/makehuman_system_assets_cc0.zip https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip
 shasum -a 256 assets/sources/makehuman_system_assets_cc0.zip
-unzip -q assets/sources/makehuman_system_assets_cc0.zip 'clothes/male_casualsuit04/*' 'clothes/male_casualsuit05/*' 'hair/short01/*' 'hair/afro01/*' 'teeth/teeth_base/*' 'tongue/tongue01/*' 'proxymeshes/male_generic/*' 'skins/young_caucasian_male/*' -d assets/sources/system-cc0
+unzip -q assets/sources/makehuman_system_assets_cc0.zip 'clothes/male_casualsuit04/*' 'clothes/male_casualsuit05/*' 'hair/short01/*' 'hair/afro01/*' 'proxymeshes/male_generic/*' -d assets/sources/system-cc0
 curl -fL --output assets/sources/system-cc0/LICENSE.ASSETS.md https://raw.githubusercontent.com/makehumancommunity/makehuman/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/LICENSE.ASSETS.md
-cargo run --locked -p human_tool -- import-attachments --source assets/sources/system-cc0 --base-package assets/packs/mh2.core/4f00e666-hm08-v2/manifest.human.pack.json --output assets/packs/human.wardrobe/system-20240414-hm08-v2
+cargo run --locked -p human_tool -- import-attachments --source assets/sources/system-cc0 --base-package assets/packs/mh2.core/4f00e666-hm08-v2/manifest.human.pack.json --output assets/packs/human.wardrobe/system-20240414-hm08-v3
 ```
 
 Check the archive hash before extraction. Import checks every selected input against the manifest.
 Missing meshes, materials, textures, references, or required license evidence stop import.
 An existing package directory is immutable. Use a new revision for changed data or conversion rules.
-The base importer keeps its S2 material conversion for the skin material.
+The base importer keeps its S2 material conversion for the skin material: `mh2.core/materials/skin-default`
+is the default material of the model. A body gets it only when it cannot get the painted skin.
 
 An extension records the foreign model ID, digest, and logical vertex count in `compatibility.json`.
 Package composition checks these values against the actual loaded base before generation.
@@ -127,7 +128,11 @@ They are not represented as an equivalent source shader.
 The selected short hair uses a mask and two-sided rendering.
 The face parts have materials of their own, which no package holds; see [face parts](face.md#geometry).
 
-`surface.material` selects the body preset. Tint multiplies the preset color in linear light.
+The body gets the painted skin `human.skin/materials/body` when the recipe has no `surface.material`:
+a color image and a normal image of 2048 by 2048 pixels, roughness `0.55`, metallic `0`. See [painted skin](skin.md).
+`surface.material` selects a package material for the body in place of the painted skin.
+`surface.tint_srgba`, `surface.roughness`, and `surface.metallic` apply to both.
+Tint multiplies the preset color in linear light.
 Color textures are also decoded as sRGB. Alpha remains linear.
 `surface.roughness` and `surface.metallic` replace their scalar factors.
 An attachment's `material` replaces only that attachment's preset. Omitted values use catalog defaults.
@@ -152,7 +157,7 @@ The checked corpus contains these recipes. Values are normalized geometry contro
 
 | Recipe | Selected change |
 | --- | --- |
-| `dressed.human.json` | Native default body; four fitted attachments and the three face parts |
+| `dressed.human.json` | Native default body; two fitted attachments, the five face parts, and the painted skin |
 | `dressed-short.human.json` | Height `0.2`, gender `0`, proportions `0.35`, weight `0.35` |
 | `dressed-tall.human.json` | Height `0.8`, gender `1`, proportions `0.6`, weight `0.4` |
 | `dressed-heavy.human.json` | Weight `0.8`, muscle `0.6`, gender `1`; afro hair |
@@ -167,10 +172,12 @@ Use the isolated part and reference views when adding another asset.
 cargo run --locked -p human_preview -- --human assets/humans/dressed.human.json --package-root assets/packs --view face --screenshot screenshots/s5-face.png
 cargo run --locked -p human_preview -- --human assets/humans/dressed.human.json --package-root assets/packs --mode masked
 cargo run --locked -p human_preview -- --human assets/humans/dressed.human.json --package-root assets/packs --mode references --part human.wardrobe/clothes/casual-suit
-cargo run --locked -p human_preview -- --human assets/humans/dressed.human.json --package-root assets/packs --view mouth --part human.wardrobe/teeth/base --isolate
+cargo run --locked -p human_preview -- --human assets/humans/dressed.human.json --package-root assets/packs --view mouth --part human.face/parts/teeth --isolate
 ```
 
 Use `--view front|side|rear|face|mouth` and `--mode shaded|edges|normals|bounds|masked|references|helpers`.
+`--focus x,y,z`, `--distance`, `--yaw`, and `--pitch` put the camera at a point of your choice, for a close look at a
+hand or a foot. `--light-yaw` turns the light about the vertical axis, to look at the relief of the skin from two sides.
 Keys: `W` edges, `N` normals, `B` bounds, `M` masks, `R` references, `H` complete helper surface,
 `Tab` next part, `I` isolate, and `A` attachment visibility. Press the active mode key again for shaded mode.
 The first full-body view frames the generated bounds. The `face` and `mouth` views aim at the head of the first human:
@@ -189,7 +196,7 @@ Local screenshots and reports remain ignored. They are inspection evidence, not 
 
 Focused mathematical cases cover single and triple references, negative weights, scale, common translation,
 UV copies, conservative body masks, and contributing-reference masks.
-The real package check covers the selected body cases, the three face parts and their mirror rule,
+The real package check covers the selected body cases, the five face parts and their mirror rule,
 proxy retention, disabled data, and layer order.
 The plugin check covers tangent bases, sRGB/linear images, alpha/culling, overrides, two independent instances,
 rebuild cleanup, despawn, and retention after an invalid request.

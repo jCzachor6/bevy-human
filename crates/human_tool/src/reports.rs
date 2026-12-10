@@ -117,6 +117,18 @@ pub struct PoseUnitsReport {
     pub face: usize,
 }
 
+/// The guide image of one region of the painted skin, as a PNG file.
+#[derive(Clone, Debug)]
+pub struct GuideImage {
+    /// The name of the image: the name of the region, with `-shape` for the image
+    /// that shows the shape of the body.
+    pub name: String,
+    pub region: &'static str,
+    pub width: u32,
+    pub height: u32,
+    pub png: Vec<u8>,
+}
+
 /// A build output and the facts about it. The caller writes the bytes.
 #[derive(Clone, Debug)]
 pub struct Artifact<R> {

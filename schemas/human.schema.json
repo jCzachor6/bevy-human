@@ -47,7 +47,17 @@
           "inputs": {},
           "seed": null
         },
-        "seed": 0
+        "seed": 0,
+        "teeth": {
+          "enabled": true,
+          "inputs": {},
+          "seed": null
+        },
+        "tongue": {
+          "enabled": true,
+          "inputs": {},
+          "seed": null
+        }
       }
     },
     "format": {
@@ -116,6 +126,14 @@
         }
       ],
       "default": null
+    },
+    "skin": {
+      "$ref": "#/$defs/Skin",
+      "default": {
+        "inputs": {},
+        "layers": {},
+        "seed": null
+      }
     },
     "surface": {
       "$ref": "#/$defs/Surface",
@@ -212,9 +230,7 @@
       "type": "string",
       "enum": [
         "clothes",
-        "hair",
-        "teeth",
-        "tongue"
+        "hair"
       ]
     },
     "Body": {
@@ -307,7 +323,7 @@
       ]
     },
     "Face": {
-      "description": "Eyes, eyelashes and eyebrows that this project builds and paints itself. Each part\nis drawn for the right side of the face and mirrored to the left side.",
+      "description": "Eyes, eyelashes, eyebrows, teeth and tongue that this project builds and paints\nitself. Each part is drawn for the right side of the face and mirrored to the left side.",
       "type": "object",
       "properties": {
         "eyebrows": {
@@ -340,6 +356,22 @@
           "format": "uint32",
           "default": 0,
           "minimum": 0
+        },
+        "teeth": {
+          "$ref": "#/$defs/FacePart",
+          "default": {
+            "enabled": true,
+            "inputs": {},
+            "seed": null
+          }
+        },
+        "tongue": {
+          "$ref": "#/$defs/FacePart",
+          "default": {
+            "enabled": true,
+            "inputs": {},
+            "seed": null
+          }
         }
       },
       "additionalProperties": false
@@ -540,6 +572,69 @@
         "preserve",
         "extract"
       ]
+    },
+    "Skin": {
+      "description": "The painted skin of the body: a base and layers over it, each drawn by programs of\nthis project. The body has it when `surface.material` is absent.",
+      "type": "object",
+      "properties": {
+        "inputs": {
+          "description": "Values for the inputs of the skin. An absent input is rolled from the seed.\n`human_core::skin::INPUTS` gives the names.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/FaceInput"
+          },
+          "default": {},
+          "maxProperties": 8
+        },
+        "layers": {
+          "description": "The layers over the base, by name. A layer that is not here is on, with the seed\nof the skin. `human_core::skin::LAYERS` gives the names.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/SkinLayer"
+          },
+          "default": {},
+          "maxProperties": 16
+        },
+        "seed": {
+          "description": "Seed of the skin and of each layer that has no seed of its own. The default is\nthe seed of the face.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "SkinLayer": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "inputs": {
+          "description": "Values for the inputs of the layer. An absent input is rolled from the seed.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/FaceInput"
+          },
+          "default": {},
+          "maxProperties": 8
+        },
+        "seed": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
     },
     "Skinning": {
       "type": "string",

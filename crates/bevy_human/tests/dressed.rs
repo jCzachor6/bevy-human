@@ -81,7 +81,7 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
     );
     let registry = HumanPackageRegistry::from_manifests([
         root.join("mh2.core/4f00e666-hm08-v2/manifest.human.pack.json"),
-        root.join("human.wardrobe/system-20240414-hm08-v2/manifest.human.pack.json"),
+        root.join("human.wardrobe/system-20240414-hm08-v3/manifest.human.pack.json"),
     ])
     .unwrap();
     let mut app = App::new();
@@ -213,9 +213,22 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
                 assert!(material.base_color_texture.is_some());
                 face_parts += 1;
             }
+            // The image of the teeth has a cut-out between the crowns, and the strips
+            // of the teeth show both of their sides.
+            if id.as_str() == "human.face/parts/teeth" {
+                assert_eq!(material.alpha_mode, AlphaMode::Mask(0.5));
+                assert!(material.double_sided && material.cull_mode.is_none());
+                assert!(material.base_color_texture.is_some());
+                face_parts += 1;
+            }
+            if id.as_str() == "human.face/parts/tongue" {
+                assert_eq!(material.alpha_mode, AlphaMode::Opaque);
+                assert!(material.base_color_texture.is_some());
+                face_parts += 1;
+            }
         }
     }
-    assert_eq!(face_parts, 3, "eyes, lashes and eyebrows are installed");
+    assert_eq!(face_parts, 5, "the five face parts are installed");
     assert!(
         !app.world()
             .get::<HumanDiagnostics>(a)

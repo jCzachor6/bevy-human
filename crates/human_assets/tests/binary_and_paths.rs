@@ -126,6 +126,31 @@ fn manifest_checksums_and_paths_fail_before_payload_use() {
             .code,
         "HUMAN_PACKAGE_CHECKSUM"
     );
+    // A catalog that this release cannot read, such as the catalog of a package made by
+    // an earlier release, gives an error that names the file.
+    let old = br#"{"attachments":{"test.core/teeth/base":{"slots":["teeth"]}}}"#;
+    manifest.payloads[0].bytes = old.len() as u64;
+    manifest.payloads[0].digest = ContentDigest::of(old);
+    manifest.content_digest = manifest.calculate_digest().unwrap();
+    std::fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    std::fs::write(root.join("catalog.json"), old).unwrap();
+    let error = ValidatedPackage::open(&path, &PackageLimits::default()).unwrap_err();
+    assert_eq!(error.code, "HUMAN_ASSET_DATA");
+    assert_eq!(
+        error.context,
+        std::fs::canonicalize(&root)
+            .unwrap()
+            .join("catalog.json")
+            .display()
+            .to_string()
+    );
+    assert!(
+        error
+            .message
+            .starts_with("the catalog is not of this release of the tools: "),
+        "{}",
+        error.message
+    );
     manifest.payloads[0].path = "../outside".into();
     manifest.content_digest = manifest.calculate_digest().unwrap();
     std::fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();

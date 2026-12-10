@@ -19,7 +19,8 @@ A notice of a package must be UTF-8 text.
 
 Both outputs use the same build result, `human_core::export::ExportHuman`:
 
-- The body mesh is first. The attachments follow in draw order. The face parts come last: eyes, lashes, eyebrows.
+- The body mesh is first. The attachments follow in draw order. The face parts come last: eyes, lashes, eyebrows,
+  teeth, tongue.
 - A proxy body replaces the body mesh. Its skin weights come through its fitting references.
 - Each mesh has only the vertices that a visible triangle uses. Helper and masked vertices are removed.
 - With a rig, each vertex has its complete normalized influences.
@@ -54,8 +55,10 @@ the package format, and a package revision.
 
 `WOFF`, `WIDX`, `WGHT`, `IBND`, and `JLOC` are present only when the recipe has a rig.
 A file does not contain textures. The mesh table names each material by its asset ID.
-A face part has the material ID `human.face/materials/<part>`, which no package holds.
-`human_assets::export::resolve_material` paints its image from the `face` section of the canonical recipe in the identity.
+A face part has the material ID `human.face/materials/<part>`, and the painted skin has the material ID
+`human.skin/materials/body`. No package holds these IDs. `human_assets::export::resolve_material` paints their images
+from the `face` and `skin` sections of the canonical recipe in the identity. Painting the skin takes about a second
+of CPU time and needs a painter (the feature `ips`, or `human_face::set_painter`); see [painted skin](skin.md).
 
 `decode_baked` applies the package limits and checks each index, weight, parent, and transform.
 The weights of a vertex must sum to 1 within `1e-4`. A joint must come after its parent.
@@ -89,8 +92,11 @@ cargo run --locked -p human_tool -- export-glb assets/humans/dressed-walk.human.
   `alpha_cutoff` gives `MASK`, `alpha_blend` gives `BLEND`.
 - Textures are embedded PNG files. A normal map that the package marks with `flip_normal_y`
   is written with an inverted green channel, because glTF has no flag for it.
-- The images of the face parts are embedded with the names `face/eyes.png`, `face/lashes.png`, and `face/eyebrows.png`.
-  The mesh of each part has the two sides of the face. The left side has mirrored texture coordinates.
+- The images of the face parts are embedded with the names `face/eyes.png`, `face/lashes.png`, `face/eyebrows.png`,
+  `face/teeth.png`, and `face/tongue.png`. The mesh of each part has the two sides of the face.
+  The left side has mirrored texture coordinates.
+- The painted skin is embedded as `skin/color.png` and `skin/normal.png`, 2048 by 2048 pixels each.
+  A GLB with the painted skin is about 4 MB larger.
 - `asset.extras.bevy_human` has the identity, the coordinate statement, the skinning profile,
   and the notice texts.
 
@@ -134,7 +140,7 @@ The tool adds no terms to a baked file or a GLB. The terms of an exported file c
 - A file that is built only from CC0 1.0 packages is CC0 1.0. You can share, change, and sell it without conditions.
 - `mh2.core`, `human.wardrobe`, and `ual.core`, as the README imports them, declare CC0 1.0 in their notices.
 - A package with other terms, for example an asset with an attribution condition, gives those terms to each file that is built with it.
-- The images of the face parts are output of the tool. The tool adds no terms to them.
+- The images of the face parts and the painted skin are output of the tool. The tool adds no terms to them.
 - Each exported file contains the source lock and the full notice texts of the selected packages. Keep them in the file.
 
 The statement about a package comes from the notice files of its source. The tool records these files. It does not examine the rights of their authors.
@@ -157,7 +163,7 @@ If the GLB was written with `--root-motion`, give the same argument to `load_exp
 
 ```sh
 cargo run --locked -p human_tool -- import-mhm model.mhm --package-root assets/packs \
-  --package mh2.core@4f00e666-hm08-v2 --package human.wardrobe@system-20240414-hm08-v2 \
+  --package mh2.core@4f00e666-hm08-v2 --package human.wardrobe@system-20240414-hm08-v3 \
   --output model.human.json
 ```
 
@@ -181,9 +187,9 @@ The conversion uses exact identities only. It does not match by display name.
 | `modifier breast/BreastFirmness` | `body.breast_firmness` | |
 | `modifier macrodetails/African`, `Asian`, `Caucasian` | `body.phenotype` | An absent channel has the value one third. The three values must sum to 1. |
 | other `modifier` | `modifiers` | The name must be a control ID of the model catalog. The range comes from the catalog. |
-| `skinMaterial` | `surface.material` | The source path must be in an import manifest. |
-| `hair`, `clothes`, `teeth`, `tongue` | `attachments` | The UUID must be the source UUID of an attachment in a selected package. |
-| `eyes`, `eyebrows`, `eyelashes` | none | Reported as unsupported. The `face` section of the recipe builds these parts with its default values. The source mesh and its `material` line are not used. |
+| `skinMaterial` | `surface.material` | The source path must be in an import manifest. Without such a path the line is reported as unsupported: the recipe paints the skin itself (the `skin` section). |
+| `hair`, `clothes` | `attachments` | The UUID must be the source UUID of an attachment in a selected package. |
+| `eyes`, `eyebrows`, `eyelashes`, `teeth`, `tongue` | none | Reported as unsupported. The `face` section of the recipe builds these parts with its default values. The source mesh and its `material` line are not used. |
 | `proxy` | `geometry.proxy` | The UUID must be the source UUID of a proxy. |
 | `material` | attachment `material` | The UUID selects the attachment. The source path must be in an import manifest. |
 | `skeleton` | none | Reported as unsupported. Add `ual.core/rigs/ual1` to the recipe. |
@@ -207,7 +213,7 @@ with `.report.json` added. The report has these lists:
 | `mapped` | Lines that the recipe contains. |
 | `normalized` | Values that `--normalize` changed. |
 | `unresolved` | Lines of a supported kind without an exact match: an unknown control, a user target, an unknown UUID, a material path that no manifest names, or a value outside its range. |
-| `unsupported` | Lines without a native equivalent: `skeleton`, unknown keywords, and the eye, eyebrow, and eyelash lines with their `material` lines. |
+| `unsupported` | Lines without a native equivalent: `skeleton`, unknown keywords, the eye, eyebrow, eyelash, teeth, and tongue lines with their `material` lines, and a skin material that no manifest names. |
 
 When `unresolved` is not empty, `complete` is `false` and the exit code is 1. The two files are still
 written for inspection. A value outside its range is not changed silently. With `--normalize`, the
@@ -222,20 +228,24 @@ cargo run --locked -p human_tool -- convert-recipe old.human.json --from 0.1.1 -
 A recipe has no version field, so the source release is a necessary argument. It is never detected.
 The command writes a new file and does not change the input. It prints one line for each change.
 
-The command converts a recipe of the releases `0.1.x`:
+The command converts a recipe of the releases `0.1.x` and `0.2.x`:
 
-| Recipe of release 0.1 | Result |
+| Recipe | Result |
 | --- | --- |
-| An attachment with the slot `eyes`, `eyebrows`, or `eyelashes` | Removed. The `face` section builds the part with its default values: seed `0` and no inputs. |
-| The package pin `mh2.core` at `4f00e666-hm08-v1` | Revision `4f00e666-hm08-v2` |
-| The package pin `human.wardrobe` at `system-20240414-hm08-v1` | Revision `system-20240414-hm08-v2` |
-| The package pin `ual.core` at `desktop-ual1-v1` | Revision `desktop-ual1-v2` |
+| Release 0.1: an attachment with the slot `eyes`, `eyebrows`, or `eyelashes` | Removed. The `face` section builds the part with its default values: seed `0` and no inputs. |
+| Release 0.1 or 0.2: an attachment with the slot `teeth` or `tongue` | Removed. The `face` section builds the part. |
+| Release 0.1 or 0.2: `surface.material` is `human.wardrobe/materials/skin-light` | Removed. The `skin` section paints the skin. |
+| Release 0.1: the package pin `mh2.core` at `4f00e666-hm08-v1` | Revision `4f00e666-hm08-v2` |
+| Release 0.1: the package pin `human.wardrobe` at `system-20240414-hm08-v1` | Revision `system-20240414-hm08-v3` |
+| Release 0.2: the package pin `human.wardrobe` at `system-20240414-hm08-v2` | Revision `system-20240414-hm08-v3` |
+| Release 0.1: the package pin `ual.core` at `desktop-ual1-v1` | Revision `desktop-ual1-v2` |
 
 Other fields keep their values. A pin of a different package or of a different revision stays as it is.
-The material of a removed eye attachment has no equivalent. Set `face.eyes.inputs.iris` for an eye color.
+The material of a removed eye attachment has no equivalent. Set `face.eyes.inputs.iris` for an eye color,
+and `skin.inputs.tone` for a skin tone.
 The result is checked as a recipe of this release. If it is not valid, the command writes no file.
 
-The new package revisions have no eye, eyebrow, or eyelash assets. Make them with `scripts/setup-packs.sh`.
+The new package revisions have no eye, eyebrow, eyelash, teeth, tongue, or skin assets. Make them with `scripts/setup-packs.sh`.
 For a different source release, the command stops and writes nothing.
 
 ## Verification

@@ -1,0 +1,86 @@
+// Freckles of the head, for one side: bevy-human paints this program for each side
+// with `side` 0 (right) and 1 (left). Most on the nose and the cheeks, a few on the
+// forehead, the chin and the temples.
+//
+// The family (whether there are freckles, how many, their colour) comes from named
+// streams without the side, so both sides and freckles_body.ips agree. Only the places
+// of the freckles depend on the side.
+//
+// Inputs: `amount` from 0 to 1 (-1 rolls it: no freckles for about half of the seeds),
+// `tint` (transparent: a brown of the tone).
+// Variety: high
+import skin from "skin.ips"
+
+asset FrecklesHead {
+  size 690x730
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input f32 amount = -1.0
+  input color tint = #00000000
+
+  draw {
+    base = #c58c6a
+    if (tone.a != 0) {
+      base = color.set_a(tone, 255)
+    }
+    m = skin.Skin(base = base)
+    share = freckle_density(amount)
+    dot = freckle_tint(m.base, tint)
+    side_seed = int(side)
+    if (share > 0.01) {
+      // Larger and smaller spots, and about half of them faded or gone, so that the
+      // freckles are not a regular pattern. The noise is only in the box of the areas
+      // that have freckles: the face from the temple to the centre line.
+      large = noise.mask({420, 236}, {270, 420}, noise.mode_cell, {0.2, 0.2}, 0.14 + 0.12 * share, seed.initial().fork("freckle spots").fork(side_seed), octaves = 1, softness = 0.06, comparison = noise.below, warp_amount = 0.35)
+      small = noise.mask({420, 236}, {270, 420}, noise.mode_cell, {0.42, 0.42}, 0.12 + 0.1 * share, seed.initial().fork("small freckles").fork(side_seed), octaves = 1, softness = 0.06, comparison = noise.below, warp_amount = 0.0)
+      keep = noise.mask({420, 236}, {270, 420}, noise.mode_value, {0.3, 0.3}, 0.55 - 0.25 * share, seed.initial().fork("freckle keep").fork(side_seed), octaves = 1, softness = 0.3, comparison = noise.above, warp_amount = 0.0)
+      spots = mask.intersect(mask.union(large, small), keep)
+      clusters = noise.mask({420, 236}, {270, 420}, noise.mode_fbm, {0.03, 0.03}, 0.25 - 0.5 * share, seed.initial().fork("freckle clusters").fork(side_seed), octaves = 2, softness = 0.6, comparison = noise.above, warp_amount = 0.0)
+      layer area(alpha = surface.source_over) {
+        area_spot(600.0, 470.0, 72.0, 54.0, 80)
+        area_spot(675.0, 462.0, 24.0, 42.0, 80)
+        area_spot(640.0, 300.0, 60.0, 56.0, 30)
+        area_spot(660.0, 622.0, 40.0, 30.0, 24)
+        area_spot(470.0, 420.0, 50.0, 60.0, 20)
+      }
+      marks = mask.intersect(mask.intersect(spots, clusters), mask.from(area))
+      surface.paint(marks, color.set_a(dot, int(90.0 + 130.0 * share)), blend = surface.source_over)
+    }
+  }
+
+  // How many freckles: the input, or a roll. Without the input about half of the seeds
+  // have none.
+  freckle_density(chosen: f32) -> f32 {
+    stream.push(seed.initial().fork("freckles"))
+    has = 0.0 to 1.0
+    level = 0.0 to 1.0 with beta(alpha = 2.0, beta = 2.0)
+    stream.pop()
+    if (chosen >= 0.0) {
+      return chosen
+    }
+    if (has < 0.5) {
+      return 0.0
+    }
+    return 0.15 + 0.85 * level
+  }
+
+  // The colour of the freckles: the input, or a brown of the tone.
+  freckle_tint(tone_base: color, chosen: color) -> color {
+    stream.push(seed.initial().fork("freckle tint"))
+    shade = 0.0 to 1.0 with gaussian(mean = 0.5, sigma = 0.18)
+    stream.pop()
+    if (chosen.a != 0) {
+      return color.set_a(chosen, 255)
+    }
+    return color.mix(tone_base, #6a3418, 0.3 + 0.25 * shade)
+  }
+
+  // A soft area for a mask: ovals that grow toward the middle, each with `alpha`.
+  area_spot(x: f32, y: f32, rx: f32, ry: f32, alpha: i32) {
+    for i in 0..8 {
+      k = 1.0 - float(i) / 8.0
+      oval(x, y, rx * k, ry * k, color.set_a(#ffffff, alpha))
+    }
+  }
+}

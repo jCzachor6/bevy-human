@@ -129,9 +129,9 @@ pub fn export_glb(
         .enumerate()
         .map(|(index, mesh)| {
             prepared.clips.material(
+                &prepared.human,
                 &mesh.material,
                 (index == 0).then_some(&recipe.surface),
-                &recipe.face,
             )
         })
         .collect::<ToolResult<Vec<_>>>()?;

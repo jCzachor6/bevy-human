@@ -303,6 +303,105 @@ fn face_inputs_are_checked_by_name_kind_and_range() {
 }
 
 #[test]
+fn skin_inputs_and_layers_are_checked_by_name_and_kind() {
+    use human_core::{face::InputKind, skin};
+    let with = |value: Value| altered(|v| v["skin"] = value);
+    let values = |input: &InputKind| match input {
+        InputKind::Color => vec![json!("#c58c6a"), json!("#C58C6A")],
+        InputKind::Number { min, max } => vec![json!(min), json!(max)],
+    };
+    // A value of the other kind for an input.
+    let wrong = |input: &InputKind| match input {
+        InputKind::Color => json!(0.5),
+        InputKind::Number { .. } => json!("#102030"),
+    };
+    // Each input of the skin and of each layer, at both ends of its range.
+    for (name, input) in skin::INPUTS {
+        for value in values(input) {
+            with(json!({"inputs": {*name: value}})).unwrap();
+        }
+        let error = with(json!({"inputs": {*name: wrong(input)}})).unwrap_err();
+        assert_eq!(error.code, ErrorCode::HumanRange);
+        assert_eq!(error.pointer, format!("/skin/inputs/{name}"));
+    }
+    for layer in &skin::LAYERS[1..] {
+        assert!(skin::layer(layer.name).is_some());
+        for (name, input) in layer.inputs {
+            for value in values(input) {
+                with(json!({"layers": {layer.name: {"inputs": {*name: value}}}})).unwrap();
+            }
+            let pointer = format!("/skin/layers/{}/inputs/{name}", layer.name);
+            let error = with(json!({"layers": {layer.name: {"inputs": {*name: wrong(input)}}}}))
+                .unwrap_err();
+            assert_eq!(error.code, ErrorCode::HumanRange);
+            assert_eq!(error.pointer, pointer);
+            if let InputKind::Number { min, max } = input {
+                for outside in [min - 0.01, max + 0.01] {
+                    let error = with(json!({"layers": {layer.name: {"inputs": {*name: outside}}}}))
+                        .unwrap_err();
+                    assert_eq!(error.code, ErrorCode::HumanRange);
+                    assert_eq!(error.pointer, pointer);
+                }
+            }
+        }
+        // A layer that is off keeps its seed and its inputs, and they are still checked.
+        with(json!({"layers": {layer.name: {"enabled": false, "seed": 4}}})).unwrap();
+        let error =
+            with(json!({"layers": {layer.name: {"enabled": false, "inputs": {"none": 1}}}}))
+                .unwrap_err();
+        assert_eq!(error.code, ErrorCode::HumanUnknownControl);
+        assert_eq!(
+            error.pointer,
+            format!("/skin/layers/{}/inputs/none", layer.name)
+        );
+        assert!(error.message.contains(layer.name), "{}", error.message);
+    }
+    // The base is not a layer that a recipe can name: its inputs are the inputs of the skin.
+    for name in ["base", "tattoo", "a/b"] {
+        let error = with(json!({"layers": {name: {}}})).unwrap_err();
+        assert_eq!(error.code, ErrorCode::HumanUnknownControl, "{name}");
+        assert_eq!(
+            error.pointer,
+            format!("/skin/layers/{}", name.replace('/', "~1"))
+        );
+    }
+    let error = with(json!({"inputs": {"freckles": 1.0}})).unwrap_err();
+    assert_eq!(error.code, ErrorCode::HumanUnknownControl);
+    assert_eq!(error.pointer, "/skin/inputs/freckles");
+    assert!(error.message.contains("tone, lips"), "{}", error.message);
+    for bad in [
+        json!({"seed": -1}),
+        json!({"seed": 4294967296u64}),
+        json!({"enabled": false}),
+        json!({"inputs": {"tone": "#c58c6aff"}}),
+        json!({"inputs": {"tone": "tan"}}),
+        json!({"layers": []}),
+    ] {
+        assert!(with(bad.clone()).is_err(), "{bad}");
+    }
+    // No package can have the name that the identifier of the painted skin uses.
+    let error = altered(|v| v["packages"][0]["id"] = json!(skin::PACKAGE)).unwrap_err();
+    assert_eq!(error.code, ErrorCode::HumanInvalidId);
+    assert_eq!(error.pointer, "/packages/0/id");
+    assert_eq!(skin::material().as_str(), "human.skin/materials/body");
+
+    // The skin changes images only: the geometry digest does not follow it.
+    let base = HumanRecipe::from_json(MINIMAL).unwrap();
+    let painted = with(json!({"seed": 9, "inputs": {"tone": "#8a5a3c"}})).unwrap();
+    assert_eq!(
+        base.geometry_digest().unwrap(),
+        painted.geometry_digest().unwrap()
+    );
+    assert_ne!(
+        base.canonical_json().unwrap(),
+        painted.canonical_json().unwrap()
+    );
+    // The seed of the skin is its own, or the seed of the face.
+    assert_eq!(skin::seed(&base.recipe().skin, 7), 7);
+    assert_eq!(skin::seed(&painted.recipe().skin, 7), 9);
+}
+
+#[test]
 fn canonical_hash_uses_shape_and_preserves_meaningful_array_order() {
     let base = HumanRecipe::from_json(MINIMAL).unwrap();
     let mut recipe = base.recipe().clone();

@@ -54,11 +54,11 @@ impl ClipSource for ObservedClips<'_> {
 impl MaterialSource for ObservedClips<'_> {
     fn material(
         &self,
+        human: &human_core::build::ResolvedHuman,
         id: &human_core::AssetId,
         surface: Option<&human_core::recipe::Surface>,
-        face: &human_core::recipe::Face,
     ) -> ToolResult<human_assets::export::ResolvedMaterial> {
-        self.inner.material(id, surface, face)
+        self.inner.material(human, id, surface)
     }
     fn notices(&self) -> ToolResult<Vec<human_core::export::ExportNotice>> {
         self.inner.notices()
@@ -290,7 +290,7 @@ fn mhm(text: &str, wardrobe: bool, normalize: bool) -> human_assets::source::mhm
     if wardrobe {
         packages.push((
             "human.wardrobe".parse().unwrap(),
-            "system-20240414-hm08-v2".to_owned(),
+            "system-20240414-hm08-v3".to_owned(),
         ));
         manifests.push(repository.join("crates/human_assets/import/wardrobe-hm08.json"));
     }
@@ -318,6 +318,8 @@ fn a_model_file_maps_by_exact_identity_and_reports_the_rest() {
         skeleton default.mhskel\n\
         eyes HighPolyEyes 2C12F43B-1303-432c-b7ce-d78346baf2e6\n\
         material HighPolyEyes 2c12f43b-1303-432c-b7ce-d78346baf2e6 eyes/materials/brown.mhmat\n\
+        teeth Teeth_Base 3a5c6fd0-1f55-4bd7-a3dc-8b9c5ae29d6e\n\
+        tongue Tongue01 5d7f7ab0-6c5e-4b5b-9a58-0c5a3a0c2a11\n\
         hair SomeHair 00000000-0000-0000-0000-000000000000\n\
         material SomeHair 00000000-0000-0000-0000-000000000000 hair/x.mhmat\n\
         subdivide 1\n";
@@ -332,13 +334,12 @@ fn a_model_file_maps_by_exact_identity_and_reports_the_rest() {
     assert_eq!(recipe.modifiers["head/head-oval"], 0.4);
     assert_eq!(recipe.modifiers["head/head-scale-horiz-decr|incr"], -0.3);
     assert_eq!(recipe.modifiers.len(), 2);
-    assert_eq!(
-        recipe.surface.material.as_ref().unwrap().as_str(),
-        "human.wardrobe/materials/skin-light"
-    );
-    // The recipe builds its own eyes: the eye line and its material give no attachment.
+    // The recipe paints its own skin: the skin line gives no material.
+    assert_eq!(recipe.surface.material, None);
+    // The recipe builds its own eyes, teeth and tongue: their lines and the eye
+    // material give no attachment.
     assert!(recipe.attachments.is_empty());
-    assert!(recipe.face.eyes.enabled);
+    assert!(recipe.face.eyes.enabled && recipe.face.teeth.enabled && recipe.face.tongue.enabled);
     assert_eq!(
         recipe.metadata["mhm"]["tags"],
         serde_json::json!(["a", "b"])
@@ -355,16 +356,17 @@ fn a_model_file_maps_by_exact_identity_and_reports_the_rest() {
         assert!(unresolved.contains(expected), "{expected}: {unresolved}");
     }
     assert_eq!(report.unresolved.len(), 4);
-    // The skeleton, the unknown keyword, the eye line and the eye material.
-    assert_eq!(report.unsupported.len(), 4, "{:?}", report.unsupported);
-    assert_eq!(
+    // The skeleton, the unknown keyword, the skin line, the eye line, the eye material,
+    // the teeth line and the tongue line.
+    assert_eq!(report.unsupported.len(), 7, "{:?}", report.unsupported);
+    let count = |text: &str| {
         report
             .unsupported
             .iter()
-            .filter(|line| line.contains("`face` section"))
-            .count(),
-        2
-    );
+            .filter(|line| line.contains(text))
+            .count()
+    };
+    assert_eq!((count("`face` section"), count("`skin` section")), (4, 1));
     // The sparse document is the same recipe.
     assert_eq!(
         human_core::HumanRecipe::from_json(&converted.document.to_string())

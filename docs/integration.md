@@ -6,7 +6,7 @@ This page shows how to add generated humans to a game that uses Bevy 0.20.
 
 ```toml
 [dependencies]
-bevy_human = "0.2.0"
+bevy_human = "0.3.0"
 ```
 
 `bevy_human` uses the `bevy` and `glam` versions of your game: Bevy `0.20.1` or later in the `0.20` series, glam `0.33`.
@@ -15,7 +15,7 @@ It needs Rust 1.97.1 or later and builds on stable and nightly toolchains. The c
 | Feature | Default | Function |
 | --- | --- | --- |
 | `render` | yes | Meshes, materials, textures, and skins. A server can disable it and keep the joints. |
-| `ips` | yes | Paints the eyes, the eyelashes, and the eyebrows with the Infinite Props runtime. The runtime is C++ with the MPL-2.0 license, and Cargo compiles it with the C++ compiler of your system. Without this feature, your game supplies the painter. See [face parts](face.md#build-conditions). |
+| `ips` | yes | Paints the face parts and the skin with the Infinite Props runtime. The runtime is C++ with the MPL-2.0 license, and Cargo compiles it with the C++ compiler of your system. Without this feature, your game supplies the painter. See [face parts](face.md#build-conditions). |
 | `animation` | no | Enables `bevy/bevy_animation`. Clip playback of the plugin does not need it. |
 | `debug` | no | Enables `bevy/bevy_gizmos`. |
 
@@ -29,11 +29,11 @@ and copy or link the result into your game:
 
 ```text
 <game>/assets/packs/mh2.core/4f00e666-hm08-v2/manifest.human.pack.json
-<game>/assets/packs/human.wardrobe/system-20240414-hm08-v2/manifest.human.pack.json
+<game>/assets/packs/human.wardrobe/system-20240414-hm08-v3/manifest.human.pack.json
 <game>/assets/packs/ual.core/desktop-ual1-v2/manifest.human.pack.json
 ```
 
-The three packages use 132 MB. Ship them with the game. Their data is CC0 1.0; each package has a `notices` folder.
+The three packages use 126 MB. Ship them with the game. Their data is CC0 1.0; each package has a `notices` folder.
 
 ```rust,ignore
 app.add_plugins(HumanPlugin)
@@ -47,8 +47,10 @@ Use `from_manifests` to select the packages explicitly.
 ## 3. Recipes
 
 A recipe is a JSON file with the extension `.human.json`. It names the packages, the body shape,
-the clothes, the face parts, the rig, and an optional clip. The `face` section gives each human its own eyes,
-eyelashes, and eyebrows from a seed; see [face parts](face.md). See the [example recipes](../assets/humans),
+the clothes, the face parts, the skin, the rig, and an optional clip. The `face` section gives each human its own eyes,
+eyelashes, eyebrows, teeth, and tongue from a seed; see [face parts](face.md). The `skin` section gives each human
+its own painted skin: a tone, freckles, moles, blush, and age marks; see [painted skin](skin.md).
+See the [example recipes](../assets/humans),
 the [JSON Schema](../schemas/human.schema.json), and the [semantic contract](../schemas/human.contract.md).
 
 Put recipes in the Bevy asset folder and load them as assets, or build a recipe in code:
@@ -86,6 +88,14 @@ The human stands on the origin of the root, in meters, with `+Y` up, and faces `
 Move, rotate, or parent the root as an ordinary entity. Despawn the root to remove the human.
 To change the body or the clothes, insert a new `HumanRequest` on the same root.
 The previous human stays visible until the new one is ready. If the build fails, the previous human stays.
+
+A new skin takes about a second of CPU time to paint (see [performance](performance.md)). The registry keeps the
+skins of the most recent humans (128 MiB, four skins), so a new request with the same skin values does not paint again:
+for example new clothes or a new clip. To keep more skins, or none:
+
+```rust,ignore
+let registry = HumanPackageRegistry::from_package_root("assets/packs")?.with_skin_memory(256 * 1024 * 1024);
+```
 
 To attach an item to a hand, make it a child of the joint entity:
 

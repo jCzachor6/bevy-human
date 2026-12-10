@@ -80,14 +80,19 @@ impl ResolvedHuman {
         let face = &effective.recipe().face;
         let face_programs: Vec<_> = crate::face::FaceKind::ALL
             .into_iter()
-            .filter(|kind| crate::face::supported(&model) && kind.part(face).enabled)
+            .filter(|kind| crate::face::supported(&model, *kind) && kind.part(face).enabled)
             .map(|kind| (kind.name(), crate::face::program_digest(kind)))
             .collect();
+        // The programs of the painted skin, for a model that can have it.
+        let skin_programs = crate::skin::layout(&model)
+            .is_ok()
+            .then(crate::skin::programs_digest);
         let build_key = build_key(
             effective.geometry_digest()?,
             &package_digests,
             model.digest,
             &face_programs,
+            skin_programs,
         )?;
         Ok(Self {
             recipe,
@@ -117,13 +122,15 @@ impl ResolvedHuman {
 }
 
 /// The identity of one resolved build: the geometry inputs of the recipe, the content of
-/// each selected package and of the model, the generator release, and the content of the
-/// compiled program of each face part that the build paints.
+/// each selected package and of the model, the generator release, the content of the
+/// compiled program of each face part that the build paints, and the content of the
+/// skin programs when the model can have the painted skin.
 fn build_key(
     geometry: ContentDigest,
     packages: &[(&crate::PackageId, &ContentDigest)],
     model: ContentDigest,
     face_programs: &[(&str, ContentDigest)],
+    skin_programs: Option<ContentDigest>,
 ) -> HumanResult<ContentDigest> {
     let text = canonical(&(
         geometry,
@@ -131,6 +138,7 @@ fn build_key(
         model,
         env!("CARGO_PKG_VERSION"),
         face_programs,
+        skin_programs,
     ))?;
     Ok(ContentDigest::of(text.as_bytes()))
 }
@@ -289,28 +297,30 @@ fn generate_surfaces(request: &ResolvedHuman) -> HumanResult<GeneratedHuman> {
         generated.rig = Some(fitted);
     }
     generated.clip = request.clip.clone();
-    // Eyes, lashes and brows are built in code on the fitted body. A model without
-    // the anchors gets none and a diagnostic.
-    let face_parts = if crate::face::supported(&request.model) {
-        crate::face::build(
-            &request.model,
-            &generated.logical_positions,
-            &recipe.face,
-            generated.rig.as_ref().map(|rig| rig.weights.as_slice()),
-        )?
-    } else {
-        if crate::face::FaceKind::ALL
-            .iter()
-            .any(|kind| kind.part(&recipe.face).enabled)
-        {
-            generated.diagnostics.push(HumanError::new(
-                ErrorCode::HumanIncompatibleAsset,
-                "/face",
-                "the model has no eye anchors; no face parts were built",
-            ));
-        }
-        Vec::new()
-    };
+    // The face parts are built in code on the fitted body. A model without the anchors
+    // of a part gets a diagnostic in place of that part.
+    generated
+        .diagnostics
+        .extend(crate::face::missing_anchors(&request.model, &recipe.face));
+    // The body has the painted skin when the recipe names no material. A model with
+    // another texture layout keeps its default material.
+    if recipe.surface.material.is_none()
+        && let Err(reason) = crate::skin::layout(&request.model).as_ref()
+    {
+        generated.diagnostics.push(HumanError::new(
+            ErrorCode::HumanIncompatibleAsset,
+            "/skin",
+            format!(
+                "the model has no painted skin: {reason}. The body has the default material of the model"
+            ),
+        ));
+    }
+    let face_parts = crate::face::build(
+        &request.model,
+        &generated.logical_positions,
+        &recipe.face,
+        generated.rig.as_ref().map(|rig| rig.weights.as_slice()),
+    )?;
     let selected: Vec<_> = recipe
         .attachments
         .iter()
@@ -451,7 +461,7 @@ mod tests {
     use super::*;
 
     /// A changed input of the key gives another key. The program of a face part is
-    /// such an input, as the content of a package is.
+    /// such an input, as the content of a package is, and so are the skin programs.
     #[test]
     fn the_build_key_follows_each_content_digest() {
         let digest = |text: &str| ContentDigest::of(text.as_bytes());
@@ -460,16 +470,31 @@ mod tests {
         let programs = [("eyes", digest("eyes")), ("lashes", digest("lashes"))];
         let key = |packages: &[(&crate::PackageId, &ContentDigest)],
                    model: &str,
-                   programs: &[(&str, ContentDigest)]| {
-            build_key(digest("geometry"), packages, digest(model), programs).unwrap()
+                   programs: &[(&str, ContentDigest)],
+                   skin: Option<&str>| {
+            build_key(
+                digest("geometry"),
+                packages,
+                digest(model),
+                programs,
+                skin.map(digest),
+            )
+            .unwrap()
         };
-        let base = key(&[(&package, &content)], "model", &programs);
-        assert_eq!(base, key(&[(&package, &content)], "model", &programs));
-        assert_ne!(base, key(&[(&package, &other)], "model", &programs));
-        assert_ne!(base, key(&[(&package, &content)], "other model", &programs));
+        let packages = [(&package, &content)];
+        let base = key(&packages, "model", &programs, Some("skin"));
+        assert_eq!(base, key(&packages, "model", &programs, Some("skin")));
+        assert_ne!(
+            base,
+            key(&[(&package, &other)], "model", &programs, Some("skin"))
+        );
+        assert_ne!(base, key(&packages, "other model", &programs, Some("skin")));
         // Another program for one part, and a part that is not painted.
         let changed = [("eyes", digest("new eyes")), ("lashes", digest("lashes"))];
-        assert_ne!(base, key(&[(&package, &content)], "model", &changed));
-        assert_ne!(base, key(&[(&package, &content)], "model", &programs[..1]));
+        assert_ne!(base, key(&packages, "model", &changed, Some("skin")));
+        assert_ne!(base, key(&packages, "model", &programs[..1], Some("skin")));
+        // Other skin programs, and a model that cannot have the painted skin.
+        assert_ne!(base, key(&packages, "model", &programs, Some("new skin")));
+        assert_ne!(base, key(&packages, "model", &programs, None));
     }
 }

@@ -1,0 +1,33 @@
+// The skin tone of one human: one pixel. bevy-human runs this program first and gives
+// its colour to each other program of the skin as the input `tone`.
+//
+// A recipe sets the tone with the input `tone`. Without it the seed rolls a tone from
+// very light to very dark skin, all with the same probability, and a small shift of
+// the undertone to yellow or to pink.
+// Variety: medium
+asset SkinTone {
+  size 1x1
+  input color tone = #00000000
+
+  // From very light to very dark skin.
+  palette depth = [#f3dbcb, #e9c3a7, #dcaa88, #c99271, #b17a57, #94613f, #764b30, #583725, #3e271c]
+
+  draw {
+    // Roll in one named stream, whatever the input, so a tone that a recipe sets does
+    // not move another roll.
+    stream.push(seed.initial().fork("tone"))
+    t = 0.0 to 1.0
+    under = -1.0 to 1.0 with gaussian(mean = 0.0, sigma = 0.45)
+    stream.pop()
+    base = ramp(depth, t)
+    if (under > 0.0) {
+      base = color.mix(base, #c4a058, under * 0.14)
+    } else {
+      base = color.mix(base, #d07c78, (0.0 - under) * 0.14)
+    }
+    if (tone.a != 0) {
+      base = tone
+    }
+    pixel(0, 0, color.set_a(base, 255))
+  }
+}

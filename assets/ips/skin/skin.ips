@@ -1,0 +1,35 @@
+// Tones of the skin, for each program of the skin. Each program makes one
+// `Skin(base = tone)`, so all regions and layers derive the same tones from the tone
+// that tone.ips rolled. A file without an asset: the programs that import it contain it.
+
+material Skin {
+  base = #c58c6a
+  // The lightness of the tone: 0 is black, 1 is white.
+  light = (float(base.r) * 0.299 + float(base.g) * 0.587 + float(base.b) * 0.114) / 255.0
+  // Darker and a little redder: folds, the navel, the nostrils.
+  shadow = color.mix(base, #3a1a12, 0.3)
+  // Blood under thin skin: the nose, the ears, knees, elbows, knuckles.
+  warm = color.mix(base, #c4504c, 0.28)
+  // The skin under the eyes: darker and cooler.
+  under = color.mix(base, #5a3438, 0.22)
+  // The eyelids: a little darker and redder.
+  lid = color.mix(base, #7a3a34, 0.18)
+  // Palms and soles: lighter and pinker, more so on dark skin.
+  palm = color.mix(base, #e6bba5, 0.16 + 0.42 * (1.0 - light))
+  // The nail plate shows the pink nail bed; its free edge is near white.
+  nail = color.mix(base, #e8c0b8, 0.28 + 0.22 * (1.0 - light))
+  edge = color.mix(base, #f0e4da, 0.5)
+  // The areola: darker and browner, a little pink on light skin.
+  areola = color.mix(color.mix(base, #5a2c20, 0.34), #c07068, 0.08 + 0.16 * light)
+  // The lips before the roll of the recipe.
+  lip = color.mix(color.scale(base, 0.75), #9a3a4a, 0.22 + 0.18 * light)
+}
+
+// The inside of the mouth and of the eyelids, from the colour of the lips.
+material Mouth {
+  base = #a04450
+  // Wet skin: pinker and lighter than the lips.
+  mucosa = color.mix(base, #d87080, 0.42)
+  // The back of the mouth, where little light goes.
+  deep = color.scale(color.mix(base, #401820, 0.5), 0.4)
+}

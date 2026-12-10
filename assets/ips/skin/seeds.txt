@@ -1,0 +1,8 @@
+# Seeds to compare across revisions of the skin programs. A recipe without `skin.seed`
+# uses `face.seed`, so seed 0 is the seed of a recipe without a `face` section.
+0-15
+# tone: the lightest are 10, 42, and 7; the darkest are 9, 1, and 8; 6 and 21 are mid-dark.
+1 6 7 8 9 10 21 42
+# freckles: 2, 3, 5, 9, and 11 have freckles; 1 and 4 have none.
+# moles: 25, 157, 62, and 110 are the heaviest seeds of moles_body.ips.
+25 62 110 157

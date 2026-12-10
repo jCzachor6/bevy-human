@@ -13,7 +13,8 @@ human_tool --help
 | `validate`, `canonical`, `schema` | Check a recipe, write canonical JSON, write the JSON Schema. |
 | `generate`, `animation-suite`, `measure` | Build a human without a window and report the result. |
 | `bake`, `export-glb` | Write a native baked file or a GLB with skin and clips. |
-| `import-mhm` | Convert a MakeHuman II model file to a recipe with a mapping report. |
+| `import-mhm`, `convert-recipe` | Convert a MakeHuman II model file, or a recipe of an earlier release, to a recipe of this release. |
+| `skin-guide` | Write the guide images of the regions of the painted skin, for the authors of skin programs. |
 
 The script [`scripts/setup-packs.sh`](https://github.com/jCzachor6/bevy-human/blob/main/scripts/setup-packs.sh)
 of the repository downloads the sources and runs the three import commands.

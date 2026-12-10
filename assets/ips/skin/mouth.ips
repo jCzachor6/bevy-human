@@ -1,0 +1,64 @@
+// The base skin of the inside of the mouth, for the right side. The lips are at the
+// bottom and at the left edge of the canvas, the back of the mouth at the top; the
+// centre line is the right edge.
+//
+// Features: wet pink skin, lighter near the lips and dark at the back, where little
+// light goes. The colour follows the lips: the same roll as head.ips.
+// Variety: low
+import skin from "skin.ips"
+
+asset SkinMouth {
+  size 175x264
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input color lips = #00000000
+  output normal relief
+
+  const distribution typical = gaussian(mean = 0.5, sigma = 0.18)
+
+  draw {
+    base = #c58c6a
+    if (tone.a != 0) {
+      base = color.set_a(tone, 255)
+    }
+    m = skin.Skin(base = base)
+    mo = skin.Mouth(base = lip_color(m.lip, lips))
+    // From the back of the mouth at the top to the lips at the bottom.
+    for row in 0..264 {
+      t = smoothstep(20.0, 200.0, float(row))
+      rect(0, row, 175, 1, color.mix(mo.deep, mo.mucosa, t))
+    }
+    spots = noise.mask({0, 0}, {175, 264}, noise.mode_fbm, {0.05, 0.05}, 0.2, seed.initial().fork("mouth"), octaves = 2, softness = 0.4, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(spots, color.set_a(mo.base, 40), blend = surface.source_over)
+
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 175, 264, #808080)
+      bumps = noise.mask({0, 0}, {175, 264}, noise.mode_value, {0.35, 0.35}, 0.6, seed.initial().fork("mouth bumps"), octaves = 1, softness = 0.3, comparison = noise.above, warp_amount = 0.0)
+      surface.paint(bumps, #909090)
+    }
+    layer directions(encoding = surface.normal) {
+      surface.paint(height.normal(0.8))
+    }
+    relief = directions
+  }
+
+  // The same as in head.ips: the colour of the recipe, or the lip tone of the skin with
+  // a small roll from the same named stream.
+  lip_color(tone_lip: color, chosen: color) -> color {
+    stream.push(seed.initial().fork("lips"))
+    shade = 0.0 to 1.0 with typical
+    red = 0.0 to 1.0 with typical
+    stream.pop()
+    if (chosen.a != 0) {
+      return color.set_a(chosen, 255)
+    }
+    result = color.mix(color.scale(tone_lip, 1.08), color.scale(tone_lip, 0.86), shade)
+    if (red > 0.5) {
+      result = color.mix(result, #b8404c, (red - 0.5) * 0.3)
+    } else {
+      result = color.mix(result, #7a4a50, (0.5 - red) * 0.3)
+    }
+    return result
+  }
+}

@@ -7,8 +7,9 @@ use bevy::{
     light::{DirectionalLight, PointLight, SpotLight},
     mesh::VertexAttributeValues,
     prelude::*,
+    render::render_resource::TextureFormat,
 };
-use bevy_human::human_core::{Capabilities, ErrorCode, HumanRecipe};
+use bevy_human::human_core::{self, Capabilities, ErrorCode, HumanRecipe};
 use bevy_human::{
     HumanActive, HumanBuildState, HumanDiagnostics, HumanFailed, HumanOwned, HumanPackageRegistry,
     HumanPart, HumanPlugin, HumanRequest,
@@ -178,9 +179,26 @@ fn assert_ready_body(app: &mut App, entity: Entity, transform: Transform) {
         .resource::<Assets<StandardMaterial>>()
         .get(&material_handle)
         .expect("material asset");
-    assert_eq!(material.base_color, Color::srgb(0.593, 0.442, 0.340));
-    assert!(material.base_color_texture.is_none());
-    assert_eq!(material.perceptual_roughness, 0.65);
+    // The body has the painted skin: a colour image and a normal image of 2048 x 2048.
+    assert_eq!(material.base_color, Color::srgba(1.0, 1.0, 1.0, 1.0));
+    assert_eq!(material.perceptual_roughness, 0.55);
+    assert!(!material.flip_normal_map_y);
+    let images = app.world().resource::<Assets<Image>>();
+    for (texture, format) in [
+        (&material.base_color_texture, TextureFormat::Rgba8UnormSrgb),
+        (&material.normal_map_texture, TextureFormat::Rgba8Unorm),
+    ] {
+        let image = images
+            .get(texture.as_ref().expect("skin image"))
+            .expect("image asset");
+        assert_eq!(image.width(), human_core::skin::SIZE);
+        assert_eq!(image.height(), human_core::skin::SIZE);
+        assert_eq!(image.texture_descriptor.format, format);
+        // The mip levels from 2048 to 1 follow the pixels.
+        assert_eq!(image.texture_descriptor.mip_level_count, 12);
+        let pixels: usize = (0..12).map(|level| (2048usize >> level).pow(2) * 4).sum();
+        assert_eq!(image.data.as_ref().expect("pixels").len(), pixels);
+    }
 }
 
 fn body_child(app: &mut App, root: Entity) -> Entity {

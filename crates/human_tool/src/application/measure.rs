@@ -92,21 +92,21 @@ pub fn measure(
         Ok(decode_baked(&baked, &Default::default())?)
     })?;
     let recipe = resolved.recipe.recipe();
-    // The material of each surface. The images of the face parts are painted here.
-    let materials = repeat("materials", runs.min(10), &mut stages, |_| {
-        human
-            .meshes
+    // The material of the body. A painted skin is painted here: this stage has the
+    // time of all its programs. It is the longest stage, so it has few runs.
+    let body = repeat("body_material", runs.min(3), &mut stages, |_| {
+        prepared
+            .clips
+            .material(resolved, &human.meshes[0].material, Some(&recipe.surface))
+    })?;
+    // The material of each other surface. The images of the face parts are painted here.
+    let mut materials = repeat("materials", runs.min(10), &mut stages, |_| {
+        human.meshes[1..]
             .iter()
-            .enumerate()
-            .map(|(index, mesh)| {
-                prepared.clips.material(
-                    &mesh.material,
-                    (index == 0).then_some(&recipe.surface),
-                    &recipe.face,
-                )
-            })
+            .map(|mesh| prepared.clips.material(resolved, &mesh.material, None))
             .collect::<ToolResult<Vec<_>>>()
     })?;
+    materials.insert(0, body);
     let mut clip_name = None;
     let mut clips = Vec::new();
     if let (Some(fitted), Some(rig), Some(export_rig)) = (&generated.rig, &resolved.rig, &human.rig)

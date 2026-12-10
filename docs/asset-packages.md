@@ -19,7 +19,8 @@ An absolute root path must be set explicitly in the selection file.
 The importer does not read MakeHuman preferences or discover user asset directories.
 
 The hm08 selection pins critical input hashes and names the skin material.
-It selects no fitted parts: the `face` section of a recipe builds the eyes, the eyelashes, and the eyebrows.
+It selects no fitted parts: the `face` section of a recipe builds the eyes, the eyelashes, the eyebrows, the teeth,
+and the tongue, and the `skin` section paints the skin.
 It also selects `body-poses.json`, `face-poses.json`, and the three native expression definitions.
 Target roots use manifest order. A later root replaces a target with the same virtual ID,
 merges modelling entries, and can replace the complete macro table.
@@ -42,8 +43,10 @@ Generated packages stay under the ignored `assets/packs/` directory.
 source polygon groups, helper ranges, joint ranges, sparse targets, native control associations,
 raw joint/plane data, and all original bone influences.
 It also contains the native hm08 body/face pose set and three expression payloads.
-The plain skin material is included. The package contains no eye, eyebrow, or eyelash assets;
-see [face parts](face.md). The helper groups of the eyes and the eyelashes stay in the base, because the face parts use them as anchors.
+The plain skin material is included: it is the default material of the model, for a body that cannot get the
+[painted skin](skin.md). The package contains no eye, eyebrow, eyelash, teeth, or tongue assets;
+see [face parts](face.md). The helper groups of the eyes, the eyelashes, the teeth, and the tongue stay in the base,
+because the face parts use them as anchors. The texture coordinates of the body give the layout of the painted skin.
 Legacy shader fields produce diagnostics. They are not executed or treated as identical PBR shading.
 
 Native generation rules are independent of MakeHuman results.

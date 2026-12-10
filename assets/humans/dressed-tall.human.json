@@ -8,13 +8,10 @@
     },
     {
       "id": "human.wardrobe",
-      "revision": "system-20240414-hm08-v2"
+      "revision": "system-20240414-hm08-v3"
     }
   ],
   "model": "mh2.core/models/hm08",
-  "surface": {
-    "material": "human.wardrobe/materials/skin-light"
-  },
   "face": {
     "seed": 34
   },
@@ -26,14 +23,6 @@
     {
       "slot": "hair",
       "asset": "human.wardrobe/hair/short"
-    },
-    {
-      "slot": "teeth",
-      "asset": "human.wardrobe/teeth/base"
-    },
-    {
-      "slot": "tongue",
-      "asset": "human.wardrobe/tongue/base"
     }
   ],
   "body": {

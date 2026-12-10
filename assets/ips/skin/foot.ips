@@ -1,0 +1,90 @@
+// The base skin of the right foot. The outer side of the ankle is at the top left, the
+// top of the foot in the middle, the sole at the right, the heel at the top right, the
+// toes at the bottom. About 1.2 pixels for each millimetre.
+//
+// Features: the tone with large patches, a lighter sole, nails with a light free edge,
+// and pores and the nails as relief.
+// Variety: low
+import skin from "skin.ips"
+
+asset SkinFoot {
+  size 352x336
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input color lips = #00000000
+  output normal relief
+
+  // The sole and the pads of the toes: where the foot faces down. Traced from the
+  // directions of the surface of hm08.
+  const list<vec2> sole = [{257.0, 84.0}, {269.0, 88.0}, {283.0, 106.0}, {297.0, 139.0}, {302.0, 183.0}, {316.0, 217.0}, {346.0, 237.0}, {341.0, 242.0}, {324.0, 238.0}, {311.0, 240.0}, {326.0, 276.0}, {320.0, 278.0}, {304.0, 265.0}, {292.0, 270.0}, {297.0, 300.0}, {295.0, 310.0}, {288.0, 308.0}, {277.0, 285.0}, {264.0, 282.0}, {261.0, 285.0}, {262.0, 323.0}, {259.0, 326.0}, {252.0, 322.0}, {244.0, 288.0}, {232.0, 279.0}, {206.0, 313.0}, {197.0, 312.0}, {197.0, 297.0}, {206.0, 265.0}, {208.0, 155.0}, {214.0, 140.0}, {234.0, 119.0}, {242.0, 102.0}]
+  // For each nail: the middle of its ring of polygons, the direction to the tip of the
+  // toe, and its length and width. From the little toe to the big toe.
+  const list<vec2> nail_at = [{9.0, 231.0}, {28.0, 274.0}, {66.0, 305.0}, {113.0, 323.0}, {175.0, 304.0}]
+  const list<vec2> nail_tip = [{-0.71, 0.71}, {-0.96, 0.29}, {-0.41, 0.91}, {-0.11, 0.99}, {0.82, 0.58}]
+  const list<vec2> nail_size = [{6.0, 6.0}, {7.0, 6.5}, {7.5, 7.0}, {8.0, 7.5}, {14.0, 14.0}]
+
+  draw {
+    base = #c58c6a
+    if (tone.a != 0) {
+      base = color.set_a(tone, 255)
+    }
+    m = skin.Skin(base = base)
+
+    rect(0, 0, 352, 336, m.base)
+    warm = noise.mask({0, 0}, {352, 336}, noise.mode_fbm, {0.022, 0.022}, 0.1, seed.initial().fork("warm"), octaves = 3, softness = 0.5, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(warm, color.set_a(m.warm, 34), blend = surface.source_over)
+
+    layer sole_shape(alpha = surface.source_over) {
+      poly(sole, #ffffff)
+    }
+    surface.paint(mask.from(sole_shape).blur(3.0), m.palm, blend = surface.source_over)
+
+    layer nails(alpha = surface.source_over) {
+      for i in 0..5 {
+        size = nail_size[i]
+        nail(nail_at[i], vec2.normalize(nail_tip[i]), size.x, size.y, m.nail, m.edge)
+      }
+    }
+    surface.paint(nails, blend = surface.source_over)
+
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 352, 336, #808080)
+      pores = noise.mask({0, 0}, {352, 336}, noise.mode_value, {0.7, 0.7}, 0.6, seed.initial().fork("pores"), octaves = 1, softness = 0.2, comparison = noise.above, warp_amount = 0.0)
+      surface.paint(pores, #767676)
+      for i in 0..5 {
+        size = nail_size[i]
+        nail(nail_at[i], vec2.normalize(nail_tip[i]), size.x, size.y, #989898, #9c9c9c)
+      }
+    }
+    layer directions(encoding = surface.normal) {
+      surface.paint(height.normal(1.0))
+    }
+    relief = directions
+  }
+
+  // One nail: a plate with round corners along `tip`, the direction to the tip of the
+  // toe, `len` long and `wid` wide. The middle of the plate is one pixel from the middle
+  // of the ring to the tip; its free edge, at the tip, has the colour `free`.
+  nail(ring: vec2, tip: vec2, len: f32, wid: f32, plate: color, free: color) {
+    c = ring + tip
+    across_dir = {0.0 - tip.y, tip.x}
+    reach = max(len, wid) * 0.5 + 2.0
+    for row in int(c.y - reach)..int(c.y + reach) + 1 {
+      for column in int(c.x - reach)..int(c.x + reach) + 1 {
+        d = {float(column) + 0.5 - c.x, float(row) + 0.5 - c.y}
+        along = vec2.dot(d, tip)
+        across = vec2.dot(d, across_dir)
+        e = dist.roundrect({along, across}, {0.0, 0.0}, {len * 0.5, wid * 0.5}, wid * 0.4)
+        cover = dist.fill(e, 1.0)
+        if (cover > 0.0) {
+          tint = plate
+          if (along > len * 0.5 - 1.8) {
+            tint = free
+          }
+          pixel(column, row, color.set_a(tint, int(255.0 * cover)))
+        }
+      }
+    }
+  }
+}

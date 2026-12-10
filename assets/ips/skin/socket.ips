@@ -1,0 +1,44 @@
+// The base skin of the inside of the eyelids, for the right eye. The edge of the oval
+// is the edge of the eyelids; the middle is the back of the socket, behind the eye.
+//
+// Features: wet pink skin at the edge of the eyelids that goes dark at the back, with
+// small redder patches.
+// Variety: low
+import skin from "skin.ips"
+
+asset SkinSocket {
+  size 142x184
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input color lips = #00000000
+  output normal relief
+
+  draw {
+    base = #c58c6a
+    if (tone.a != 0) {
+      base = color.set_a(tone, 255)
+    }
+    m = skin.Skin(base = base)
+    // The inside of the eyelids follows the default lips of the tone, without the roll
+    // of the lips: it does not change with the lipstick of a recipe.
+    mo = skin.Mouth(base = m.lip)
+    rect(0, 0, 142, 184, color.mix(mo.mucosa, m.lid, 0.35))
+    // Rings from the edge to the back: lighter at the edge, dark behind the eye.
+    for i in 0..24 {
+      k = 1.0 - float(i) / 24.0
+      t = smoothstep(0.25, 0.9, k)
+      oval(66.0, 92.0, 64.0 * k, 88.0 * k, color.mix(mo.deep, mo.mucosa, t))
+    }
+    // Small patches of a little redder skin.
+    patches = noise.mask({0, 0}, {142, 184}, noise.mode_fbm, {0.05, 0.05}, 0.15, seed.initial().fork("socket"), octaves = 2, softness = 0.4, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(patches, color.set_a(mo.base, 40), blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 142, 184, #808080)
+    }
+    layer directions(encoding = surface.normal) {
+      surface.paint(height.normal(0.5))
+    }
+    relief = directions
+  }
+}

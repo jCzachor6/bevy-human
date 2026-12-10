@@ -52,6 +52,21 @@ pub(super) enum Command {
         #[arg(long)]
         package: PathBuf,
     },
+    /// Write two guide images for each region of the painted skin, for the right side of
+    /// the body on the canvas of the region: the polygon edges, and the shape of the body
+    /// (the direction of the surface as a colour, with a line at each 10 mm). An author
+    /// of a skin program uses the images to place its features.
+    SkinGuide {
+        /// The manifest of the package that holds the base model.
+        #[arg(long)]
+        package: PathBuf,
+        /// A new directory for the images.
+        #[arg(long)]
+        output: PathBuf,
+        /// Image pixels for each canvas pixel.
+        #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u32).range(1..=8))]
+        scale: u32,
+    },
     /// Generate the complete draft 2020-12 recipe schema.
     Schema {
         #[arg(long)]
@@ -176,7 +191,7 @@ pub(super) enum Command {
         #[arg(long)]
         report: Option<PathBuf>,
     },
-    /// Convert a recipe of an earlier release (0.1.x). The source release is never detected.
+    /// Convert a recipe of an earlier release (0.1.x or 0.2.x). The source release is never detected.
     ConvertRecipe {
         recipe: PathBuf,
         /// Release that wrote the recipe, as MAJOR.MINOR.PATCH.

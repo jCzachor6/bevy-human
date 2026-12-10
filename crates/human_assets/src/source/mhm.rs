@@ -192,21 +192,8 @@ impl SourceIndex {
                 add(path, id)?;
             }
         }
-        if let (Some(skin), Some(package)) = (
-            manifest["skin_material"]["path"].as_str(),
-            manifest["package_id"].as_str(),
-        ) {
-            // The base import makes the model default material from this input.
-            let owned: Vec<_> = catalog
-                .models
-                .values()
-                .map(|model| &model.default_material)
-                .filter(|id| id.package() == package)
-                .collect();
-            if let [id] = owned[..] {
-                add(model_file_path(skin, base), id.as_str())?;
-            }
-        }
+        // The skin material of a base import is the default material of its model. It
+        // has no entry here: a human with that source skin gets the painted skin.
         Ok(())
     }
 }
@@ -406,8 +393,10 @@ pub fn convert_mhm(
                 recipe.insert("surface".into(), json!({ "material": id.as_str() }));
                 report.mapped.push(format!("{label} -> surface.material {id}"));
             }
-            None => report.unresolved.push(format!(
-                "{label}: no import manifest names this source path; the model default material is used"
+            // The recipe paints the skin itself (`skin`), unless a package holds this
+            // source material.
+            None => report.unsupported.push(format!(
+                "{label}: the recipe paints the skin itself (the `skin` section); the source material is not used"
             )),
         }
     }
@@ -456,7 +445,7 @@ pub fn convert_mhm(
             item.line, item.kind, item.name, item.uuid
         );
         // The recipe builds these parts itself (`face`). A source mesh is not used.
-        if ["eyes", "eyebrows", "eyelashes"].contains(&item.kind.as_str()) {
+        if ["eyes", "eyebrows", "eyelashes", "teeth", "tongue"].contains(&item.kind.as_str()) {
             built_in.insert(item.uuid.to_lowercase());
             report.unsupported.push(format!(
                 "{label}: the recipe builds this part itself (the `face` section); the source mesh is not used"

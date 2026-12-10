@@ -25,6 +25,13 @@ use std::{
 #[derive(Resource)]
 pub(crate) struct PreviewConfig {
     pub view: View,
+    /// The turn of the light about the vertical axis, in degrees.
+    pub light_yaw: f32,
+    /// A camera that the command line sets: these values replace the values of the view.
+    pub focus: Option<Vec3>,
+    pub distance: Option<f32>,
+    pub yaw: Option<f32>,
+    pub pitch: Option<f32>,
     pub path: PathBuf,
     pub screenshot: Option<PathBuf>,
     pub animation_override: Option<AssetId>,
@@ -106,6 +113,11 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let config = PreviewConfig {
         view: cli.view,
+        light_yaw: cli.light_yaw,
+        focus: cli.focus.map(Vec3::from_array),
+        distance: cli.distance,
+        yaw: cli.yaw,
+        pitch: cli.pitch,
         path: cli.human,
         screenshot: cli.screenshot,
         animation_override,

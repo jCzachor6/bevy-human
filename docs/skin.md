@@ -1,0 +1,156 @@
+# Painted skin
+
+The body of a human gets a skin that [Infinite Props](https://infiniteprops.dev) programs paint
+when the human is built: a color image and a normal image of 2048 by 2048 pixels, in the texture
+layout of the MakeHuman II `hm08` body. No package holds this skin.
+
+The skin is a base and four layers over it. The base gives the tone and the features of each part
+of the body: lips, eyelids, nose, ears, nails, palms and soles, areolas, the inside of the mouth and
+of the eyelids, pores, and lines on the lips and the knuckles. The layers add blush, age marks,
+freckles, and moles. Each layer has its own seed, inputs, and switch.
+
+## Recipe
+
+```json
+"skin": {
+  "seed": 7,
+  "inputs": { "tone": "#c58c6a", "lips": "#a8564f" },
+  "layers": {
+    "freckles": { "seed": 3, "inputs": { "amount": 0.8 } },
+    "moles": { "enabled": false },
+    "age": { "inputs": { "strength": 0.6 } }
+  }
+}
+```
+
+Each field is optional. A recipe without a `skin` section gets the painted skin with the seed of the face,
+and all layers on.
+
+| Field | Default | Function |
+| --- | --- | --- |
+| `skin.seed` | `face.seed` | The seed of the skin, and of each layer that has no seed of its own. One seed thus gives a full look: the face parts and the skin. |
+| `skin.inputs.tone` | Rolled | The skin tone, as `#rrggbb`. Without it the seed rolls a tone from very light to very dark skin, with the same probability for each part of that range. |
+| `skin.inputs.lips` | Rolled | The color of the lips. Without it the lips have a color of the tone, with a small change from the seed. The inside of the mouth follows the lips. |
+| `skin.layers.<layer>.enabled` | `true` | `false` removes the layer. |
+| `skin.layers.<layer>.seed` | `skin.seed` | The seed of this layer only. |
+| `skin.layers.<layer>.inputs` | Empty | Values that replace what the seed selects. |
+
+| Layer | Inputs | Sides | What it paints |
+| --- | --- | --- | --- |
+| `blush` | `strength` (`0` to `1`), `tint` (color) | The same on both sides | Redder cheeks, nose, ears, chin, shoulders, elbows, knees, buttocks, and knuckles. The seed rolls a light blush for most humans. |
+| `age` | `strength` (`0` to `1`) | Each side | Wrinkles as relief (forehead, between the brows, the corners of the eyes, under the eyes, from the nose to the mouth, from the mouth down, over the upper lip, the neck, the knuckles) and brown age spots on the face and the back of the hands. Without `strength`, the strength follows `body.age`: nothing before about 40 years, the full strength at the highest age. |
+| `freckles` | `amount` (`0` to `1`), `tint` (color) | Each side | Freckles on the nose and the cheeks, the forehead, the arms, the shoulders, the upper back and chest, the backs of the hands, and the shins. Without `amount`, about half of the seeds have no freckles. |
+| `moles` | `amount` (`0` to `1`) | Each side | Small dark moles on the head and the body, most of them a little raised, and for about one seed in eight a birthmark on one side. |
+
+A layer that is painted for each side has a second run for the left side, with other places
+for its marks. The number of the marks and their color are the same on both sides.
+A layer that is the same on both sides is painted one time, and the left side shows its mirror image.
+
+The skin replaces nothing that a recipe names. A recipe that names `surface.material` gets that package material
+on the body and no painted skin. `surface.tint_srgba`, `surface.roughness`, and `surface.metallic` apply to
+both. The material of the painted skin has the ID `human.skin/materials/body`, roughness `0.55`, and metallic `0`.
+The package ID `human.skin` is reserved, and a recipe cannot select it.
+
+Recipe validation finds these errors before a build starts:
+
+- A layer name that the skin does not have, or an input name that the skin or the layer does not have:
+  `HUMAN_UNKNOWN_CONTROL`. `base` is not a layer name: the inputs of the base are `skin.inputs`.
+- A number where a color is necessary, or a color where a number is necessary: `HUMAN_RANGE`.
+- A number outside its range, or a string that is not `#rrggbb`: `HUMAN_RANGE`.
+
+The `skin` section changes only the images. It is not part of the geometry digest. The build key contains
+one content digest of all skin programs, as it contains the content digest of each package: a changed
+program thus gives a new build key.
+
+## Regions
+
+Each program paints one region of the body for the right side, on a canvas of its own. The canvases
+follow the texture islands of the body. bevy-human puts each canvas into the skin image as a pixel copy for
+the right side and as its mirror image for the left side.
+
+| Region | Canvas | Programs of the base | Notes |
+| --- | --- | --- | --- |
+| Head | 690 by 730 | `head` | The face looks to the right: the center line of the face is the right edge, the top of the head is at the top. About 2.3 pixels for each millimeter on the face. |
+| Body | 766 by 1720 | `torso` (rows 0 to 1051), `legs` (rows 1047 to 1720) | The neck at the top, the arm at the top left, the back at the left edge, the center line of the front at the right edge, the legs at the bottom. About 1.1 pixels for each millimeter. The base is two runs, each in the fuel budget of one program; the layers paint the full canvas. |
+| Hand | 403 by 389 | `hand` | The palm and the palm side of the fingers at the top left; the back of the hand at the bottom right. |
+| Foot | 352 by 336 | `foot` | The outer side at the top left, the top of the foot in the middle, the sole at the right, the toes at the bottom. |
+| Mouth | 175 by 264 | `mouth` | The inside of the mouth: the lips at the bottom and at the left edge, the back of the mouth at the top. |
+| Socket | 142 by 184 | `socket` | The inside of the eyelids: the edge of the lids at the edge of the oval. |
+
+`human_tool skin-guide` writes two guide images for each region: the polygon edges of the region on its
+canvas, and the shape of the body (the direction of the surface as a color, with a line at each 10 mm).
+
+```sh
+cargo run --locked -p human_tool -- skin-guide --package assets/packs/mh2.core/4f00e666-hm08-v2/manifest.human.pack.json --output guide --scale 2
+```
+
+`human_core::skin::Layout` finds the texture islands of the body in the texture coordinates of the model
+and makes a map of the placement that owns each pixel of the skin image. Each island owns a margin of
+8 pixels around it, so a renderer that reads between pixels at the border of an island reads skin.
+A model with other texture coordinates gets the default material of the model,
+and the build result has a diagnostic at `/skin`.
+
+## Seams
+
+A seam is an edge of the body that has a place in the image at each side: the neck between the head and the body,
+the wrists, the ankles, the cut along each arm and each leg, the sides of the fingers and the toes, the lips and the
+mouth, the eyelids and the sockets. At each seam the colors of the base go to the mean of both sides
+in a band of 8 pixels, and the relief of the base goes to flat. A layer over the base fades to nothing in 6 pixels
+before the border of its island. Thus no seam shows as a line, and the programs need no data about the seams.
+
+## Run time
+
+The plugin and the tools paint the skin while they build the human. A run of the programs paints the tone first;
+each other program gets that tone as the input `tone`, the side (`0` right, `1` left) as `side`, and `body.age` as `age`.
+At most four programs run at the same time. The images do not depend on the number of threads, and the
+same recipe gives the same bytes on each platform.
+
+The registry of the plugin keeps the painted skins of the most recent humans, up to 128 MiB
+(four skins). A human that is built again for new clothes or a new pose gets its skin from there.
+`HumanPackageRegistry::with_skin_memory` changes that limit; `0` keeps no skin.
+`human_tool` paints at each call.
+
+A painted skin has two images of 16 MiB. The plugin adds the mip levels of both images on the CPU: a third more.
+See [performance](performance.md) for the paint time.
+
+The same painter runs the face parts and the skin: without the feature `ips`, give your own runtime to
+`human_face::set_painter`. See [face parts](face.md#build-conditions).
+
+## Programs
+
+The sources are in `assets/ips/skin`. `scripts/build-ips.sh` compiles each source with an asset into
+`crates/human_core/programs/skin`. The file `skin.ips` has no asset: it is the library of tones that each
+program imports. The file `assets/ips/README.md` has the fuel of each program.
+
+| Program | Layer | Canvas |
+| --- | --- | --- |
+| `tone.ips` | (first) | 1 by 1: the skin tone |
+| `head.ips`, `torso.ips`, `legs.ips`, `hand.ips`, `foot.ips`, `mouth.ips`, `socket.ips` | base | Their region |
+| `blush_head.ips`, `blush_body.ips`, `blush_hand.ips` | `blush` | Head, body, hand |
+| `age_head.ips`, `age_hand.ips` | `age` | Head, hand |
+| `freckles_head.ips`, `freckles_body.ips`, `freckles_hand.ips` | `freckles` | Head, body, hand |
+| `moles_head.ips`, `moles_body.ips` | `moles` | Head, body |
+
+Rules for a program of the skin:
+
+- It declares the inputs `tone` (color), `side`, and `age` (numbers), and the inputs of its layer;
+  the base also declares `lips`. A test compares them with the table `human_core::skin::LAYERS`.
+- It paints the full width of its canvas. The base is opaque; a layer is transparent where it paints nothing.
+- A layer that is painted for each side forks the streams of the places of its marks on `side`.
+  The streams that roll the family of the layer (how many, which color) do not fork, and have the same name
+  in each program of the layer, so both sides and all regions agree.
+- The relief is a normal output: red is `x` to the right, green is `y` up, blue is `z` to the viewer.
+  Keep the relief of large canvases unsmoothed: a smoothed normal costs about six times the fuel.
+- The two programs of the body base sample their noise in the coordinates of the full body canvas,
+  so the four rows that they share are the same.
+
+After a change, check each seed with the [iprop-asset skill](https://github.com/jCzachor6/iprop-asset-skill),
+compile, and run the tests:
+
+```sh
+scripts/build-ips.sh path/to/sdk/bin/ipc
+cargo test --locked -p human_core -p human_face
+HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_assets --features ips --test skin -- --ignored
+```
+
+The script writes one hash of all skin sources. A test fails when a source changed and the script did not run.

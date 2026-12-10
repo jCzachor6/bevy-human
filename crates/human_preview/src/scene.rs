@@ -44,9 +44,12 @@ pub(crate) fn setup(
             shadow_maps_enabled: false,
             ..default()
         },
-        Transform::from_xyz(2.2, 4.5, 3.0).looking_at(Vec3::new(0.0, 0.9, 0.0), Vec3::Y),
+        Transform::from_translation(
+            Quat::from_rotation_y(cfg.light_yaw.to_radians()) * Vec3::new(2.2, 4.5, 3.0),
+        )
+        .looking_at(Vec3::new(0.0, 0.9, 0.0), Vec3::Y),
     ));
-    let orbit = match cfg.view {
+    let mut orbit = match cfg.view {
         View::Front => Orbit {
             frame_initial: true,
             frame_head: None,
@@ -98,6 +101,19 @@ pub(crate) fn setup(
             focus: Vec3::new(0.0, 1.45, 0.04),
         },
     };
+    if cfg.focus.is_some() || cfg.distance.is_some() {
+        // The command line gives the place of the camera: no automatic framing.
+        orbit.frame_initial = false;
+        orbit.frame_head = None;
+        orbit.focus = cfg.focus.unwrap_or(orbit.focus);
+        orbit.distance = cfg.distance.unwrap_or(orbit.distance).clamp(0.05, 12.0);
+    }
+    if let Some(yaw) = cfg.yaw {
+        orbit.yaw = yaw.to_radians();
+    }
+    if let Some(pitch) = cfg.pitch {
+        orbit.pitch = -pitch.to_radians().clamp(-1.5, 1.5);
+    }
     let render_target = if cfg.screenshot.is_some() {
         let mut image = Image::new_target_texture(1280, 900, TextureFormat::Rgba8UnormSrgb, None);
         image.texture_descriptor.usage |= bevy::render::render_resource::TextureUsages::COPY_SRC;

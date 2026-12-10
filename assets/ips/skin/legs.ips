@@ -1,0 +1,71 @@
+// The base skin of the body, rows 1047 to 1720 of its canvas (766 x 1720), for the
+// right side: the hip at the top, the ankle at the bottom. torso.ips paints the rows
+// before; both sample their noise in the coordinates of the whole canvas, so the 4
+// rows that they share are the same. About 1.1 pixels for each millimetre.
+//
+// Features: the tone with large patches, a redder knee and inner ankle, a darker skin
+// over the pubic bone, and pores and the wrinkles over the knee as relief.
+// Variety: low
+import skin from "skin.ips"
+
+asset SkinLegs {
+  size 766x673
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input color lips = #00000000
+  output normal relief
+
+  // The first row of this program on the canvas of the body.
+  const f32 top = 1047.0
+
+  draw {
+    base = #c58c6a
+    if (tone.a != 0) {
+      base = color.set_a(tone, 255)
+    }
+    m = skin.Skin(base = base)
+
+    rect(0, 0, 766, 673, m.base)
+    // The noise of the whole body canvas, moved up to this program's rows.
+    warm = mask.offset(noise.mask({0, 1047}, {766, 673}, noise.mode_fbm, {0.02, 0.02}, 0.12, seed.initial().fork("warm"), octaves = 3, softness = 0.5, comparison = noise.above, warp_amount = 0.0), 0, -1047)
+    surface.paint(warm, color.set_a(m.warm, 30), blend = surface.source_over)
+    dark = mask.offset(noise.mask({0, 1047}, {766, 673}, noise.mode_fbm, {0.03, 0.03}, 0.18, seed.initial().fork("dark"), octaves = 3, softness = 0.5, comparison = noise.above, warp_amount = 0.0), 0, -1047)
+    surface.paint(dark, color.set_a(m.shadow, 20), blend = surface.source_over)
+
+    layer spots(alpha = surface.source_over) {
+      // The knee, the inner ankle, and the skin over the pubic bone.
+      glow(506.0, 1372.0 - top, 28.0, 24.0, m.warm, 110)
+      glow(506.0, 1372.0 - top, 16.0, 13.0, m.shadow, 40)
+      glow(423.0, 1703.0 - top, 12.0, 10.0, m.warm, 90)
+      glow(758.0, 1110.0 - top, 34.0, 44.0, m.shadow, 50)
+    }
+    surface.paint(spots, blend = surface.source_over)
+
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 766, 673, #808080)
+      pores = mask.offset(noise.mask({0, 1047}, {766, 673}, noise.mode_value, {0.7, 0.7}, 0.6, seed.initial().fork("pores"), octaves = 1, softness = 0.2, comparison = noise.above, warp_amount = 0.0), 0, -1047)
+      surface.paint(pores, #767676)
+      // Wrinkles over the knee cap.
+      stream.push(seed.initial().fork("knee"))
+      for i in 0..4 {
+        y = 1338.0 - top + float(i) * 4.5 + (-1.0 to 1.0)
+        curve({488.0, y + 2.0}, {506.0, y - 1.5}, {524.0, y + 2.0}, 1.0, #606060a0)
+      }
+      stream.pop()
+    }
+    layer directions(encoding = surface.normal) {
+      surface.paint(height.normal(1.0))
+    }
+    relief = directions
+  }
+
+  // A soft spot: the full alpha in the middle, nothing at the edge. Eight ovals, each
+  // with an eighth of the alpha.
+  glow(x: f32, y: f32, rx: f32, ry: f32, tint: color, alpha: i32) {
+    for i in 0..8 {
+      k = 1.0 - float(i) / 8.0
+      oval(x, y, rx * k, ry * k, color.set_a(tint, alpha / 8))
+    }
+  }
+}

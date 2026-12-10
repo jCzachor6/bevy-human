@@ -8,17 +8,53 @@ use human_core::{
     export::ExportNotice,
     face::FaceKind,
     recipe::{Face, Surface},
+    skin,
 };
-use std::{fs, io::Write, path::Path};
+use human_face::skin::{SkinCache, SkinRequest};
+use std::{borrow::Cow, fs, io::Write, path::Path, sync::Arc};
 
 #[cfg(feature = "export")]
 pub mod glb;
 
-/// A checked PNG payload of one material.
+/// The image of one material texture.
+#[derive(Clone, Debug)]
+pub enum TextureImage {
+    /// A checked PNG payload of a package.
+    Png(Vec<u8>),
+    /// A painted image: tight RGBA8 rows from the top.
+    Rgba8 {
+        width: u32,
+        height: u32,
+        pixels: Arc<Vec<u8>>,
+    },
+}
+
+/// One texture of a material. `path` names it in a written file.
 #[derive(Clone, Debug)]
 pub struct MaterialTexture {
     pub path: String,
-    pub bytes: Vec<u8>,
+    pub image: TextureImage,
+}
+
+impl MaterialTexture {
+    /// The image as a PNG file. A painted image is encoded now.
+    pub fn png(&self) -> AssetResult<Cow<'_, [u8]>> {
+        match &self.image {
+            TextureImage::Png(bytes) => Ok(Cow::Borrowed(bytes)),
+            TextureImage::Rgba8 {
+                width,
+                height,
+                pixels,
+            } => encode_png(*width, *height, pixels)
+                .map(Cow::Owned)
+                .map_err(|error| AssetError::data(&self.path, error.message)),
+        }
+    }
+}
+
+/// Encode tight RGBA8 rows from the top as a PNG file.
+pub fn encode_png(width: u32, height: u32, rgba: &[u8]) -> AssetResult<Vec<u8>> {
+    human_face::png(width, height, rgba).map_err(|error| AssetError::data("PNG", error.to_string()))
 }
 
 /// A material with the recipe surface values applied and its textures loaded.
@@ -30,14 +66,52 @@ pub struct ResolvedMaterial {
     pub occlusion: Option<MaterialTexture>,
 }
 
-/// The recipe skin material, or the default material of the model.
+/// The material of the body: the material that the recipe names, or the painted skin.
+/// A model that has another texture layout than the painted skin gets its default
+/// material.
 pub fn body_material(resolved: &ResolvedHuman) -> AssetId {
     let recipe = resolved.recipe.recipe();
     recipe.surface.material.clone().unwrap_or_else(|| {
-        resolved.catalog.models[&recipe.model]
-            .default_material
-            .clone()
+        if skin::layout(&resolved.model).is_ok() {
+            skin::material()
+        } else {
+            resolved.catalog.models[&recipe.model]
+                .default_material
+                .clone()
+        }
     })
+}
+
+/// The roughness of the painted skin. The `surface` section of a recipe can change it.
+const SKIN_ROUGHNESS: f32 = 0.55;
+
+/// What the materials of one human are made from.
+#[derive(Clone, Copy)]
+pub struct Materials<'a> {
+    pub packages: &'a [ValidatedPackage],
+    pub human: &'a ResolvedHuman,
+    /// Painted skins that are kept between builds. Without it, each call paints.
+    pub skins: Option<&'a SkinCache>,
+    /// The largest number of skin programs that run at the same time.
+    pub threads: usize,
+}
+
+impl<'a> Materials<'a> {
+    /// Materials without kept skins, with as many threads as the painted skin uses.
+    pub fn new(packages: &'a [ValidatedPackage], human: &'a ResolvedHuman) -> Self {
+        Self {
+            packages,
+            human,
+            skins: None,
+            threads: paint_threads(),
+        }
+    }
+}
+
+/// The number of threads for the skin programs: the processors of the host, and not
+/// more than four.
+pub fn paint_threads() -> usize {
+    std::thread::available_parallelism().map_or(1, |count| count.get().min(4))
 }
 
 /// Multiply sRGB factors in linear light. Texture decoding performs its own sRGB conversion.
@@ -85,42 +159,115 @@ fn face_material(kind: FaceKind, face: &Face) -> AssetResult<ResolvedMaterial> {
         |error: human_core::HumanError| AssetError::data(kind.material(), error.to_string());
     let image = human_face::paint(kind, face).map_err(failed)?;
     let path = format!("face/{}.png", kind.name());
-    let hair = kind != FaceKind::Eyes;
+    // Hair is blended. The teeth strips show both of their sides, and the transparent
+    // pixels between two crowns are cut out.
+    let (roughness, double_sided, alpha_blend, alpha_cutoff) = match kind {
+        FaceKind::Eyes => (0.22, false, false, None),
+        FaceKind::Lashes => (0.7, true, true, None),
+        FaceKind::Eyebrows => (0.7, false, true, None),
+        FaceKind::Teeth => (0.3, true, false, Some(0.5)),
+        FaceKind::Tongue => (0.5, false, false, None),
+    };
     Ok(ResolvedMaterial {
         material: NativeMaterial {
             id: kind.material(),
             color_srgba: [1.0; 4],
-            roughness: if hair { 0.7 } else { 0.22 },
+            roughness,
             metallic: 0.0,
-            double_sided: kind == FaceKind::Lashes,
-            alpha_blend: hair,
+            double_sided,
+            alpha_blend,
             color_texture: Some(path.clone()),
             normal_texture: None,
             occlusion_texture: None,
-            alpha_cutoff: None,
+            alpha_cutoff,
             flip_normal_y: false,
             diagnostics: Vec::new(),
         },
         color: Some(MaterialTexture {
             path,
-            bytes: image.png().map_err(failed)?,
+            image: TextureImage::Rgba8 {
+                width: image.width,
+                height: image.height,
+                pixels: Arc::new(image.rgba),
+            },
         }),
         normal: None,
         occlusion: None,
     })
 }
 
+/// The painted skin of the body, with the `surface` values of the recipe.
+fn skin_material(
+    materials: &Materials<'_>,
+    surface: Option<&Surface>,
+) -> AssetResult<ResolvedMaterial> {
+    let id = skin::material();
+    let recipe = materials.human.recipe.recipe();
+    let found = skin::layout(&materials.human.model);
+    let layout = found.as_ref().as_ref().map_err(|reason| {
+        AssetError::data(&id, format!("the model has no painted skin: {reason}"))
+    })?;
+    let request = SkinRequest {
+        skin: &recipe.skin,
+        face_seed: recipe.face.seed,
+        age: recipe.body.age,
+        layout,
+        threads: materials.threads,
+    };
+    let image = match materials.skins {
+        Some(kept) => kept.paint(&request),
+        None => human_face::skin::paint(&request),
+    }
+    .map_err(|error| AssetError::new(error.code.as_str(), error.pointer, error.message))?;
+    let mut material = NativeMaterial {
+        id,
+        color_srgba: [1.0; 4],
+        roughness: SKIN_ROUGHNESS,
+        metallic: 0.0,
+        double_sided: false,
+        alpha_blend: false,
+        color_texture: Some("skin/color.png".into()),
+        normal_texture: Some("skin/normal.png".into()),
+        occlusion_texture: None,
+        alpha_cutoff: None,
+        flip_normal_y: false,
+        diagnostics: Vec::new(),
+    };
+    if let Some(surface) = surface {
+        apply_surface(&mut material, surface);
+    }
+    let texture = |path: &Option<String>, pixels: &Arc<Vec<u8>>| {
+        Some(MaterialTexture {
+            path: path.clone().expect("the skin has both images"),
+            image: TextureImage::Rgba8 {
+                width: skin::SIZE,
+                height: skin::SIZE,
+                pixels: Arc::clone(pixels),
+            },
+        })
+    };
+    Ok(ResolvedMaterial {
+        color: texture(&material.color_texture, &image.color),
+        normal: texture(&material.normal_texture, &image.normal),
+        occlusion: None,
+        material,
+    })
+}
+
 /// Load one material from the package that owns it, or paint the material of a face
-/// part. Only the body receives `surface`.
+/// part or of the skin. Only the body receives `surface`.
 pub fn resolve_material(
-    packages: &[ValidatedPackage],
+    materials: &Materials<'_>,
     id: &AssetId,
     surface: Option<&Surface>,
-    face: &Face,
 ) -> AssetResult<ResolvedMaterial> {
     if let Some(kind) = FaceKind::from_material(id) {
-        return face_material(kind, face);
+        return face_material(kind, &materials.human.recipe.recipe().face);
     }
+    if *id == skin::material() {
+        return skin_material(materials, surface);
+    }
+    let packages = materials.packages;
     let owner = packages
         .iter()
         .find(|package| package.catalog.materials.contains(id))
@@ -134,7 +281,7 @@ pub fn resolve_material(
             .map(|path| {
                 Ok(MaterialTexture {
                     path: path.clone(),
-                    bytes: owner.read_payload(path)?,
+                    image: TextureImage::Png(owner.read_payload(path)?),
                 })
             })
             .transpose()

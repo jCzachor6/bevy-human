@@ -162,13 +162,11 @@ impl Textures {
         texture: &MaterialTexture,
         flip: bool,
     ) -> AssetResult<usize> {
-        let converted;
-        let bytes = if flip {
-            converted = flip_green(&texture.bytes)?;
-            &converted
-        } else {
-            &texture.bytes
-        };
+        let mut bytes = texture.png()?;
+        if flip {
+            bytes = flip_green(&bytes)?.into();
+        }
+        let bytes: &[u8] = &bytes;
         let digest = ContentDigest::of(bytes);
         if let Some(index) = self.by_digest.get(&digest) {
             return Ok(*index);

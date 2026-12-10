@@ -149,6 +149,44 @@ fn dressed_attachments_transfer_normalized_weights_and_keep_bind_pose() {
     ));
     let rig = generated.rig.as_ref().expect("selected rig was fitted");
     assert_eq!(generated.attachments.len(), 7);
+    // The teeth and the tongue take the weights of their helper vertices: the upper
+    // arch follows the head, the lower arch follows the jaw, the tongue its own bones.
+    let part = |asset: &str| {
+        generated
+            .attachments
+            .iter()
+            .find(|part| part.asset.as_str() == asset)
+            .unwrap()
+    };
+    let weight_of = |influences: &[human_core::rig::Influence], prefix: &str| -> f32 {
+        influences
+            .iter()
+            .filter(|influence| rig.bones[influence.bone as usize].name.starts_with(prefix))
+            .map(|influence| influence.weight)
+            .sum()
+    };
+    let teeth = part("human.face/parts/teeth");
+    assert_eq!(teeth.skin_weights.len(), 2 * 7 * 17);
+    // Two vertices of the source have a weight of 0.021 on the neck.
+    assert!(
+        teeth.skin_weights[..7 * 17]
+            .iter()
+            .all(|influences| weight_of(influences, "Head") > 0.97)
+    );
+    assert!(
+        teeth.skin_weights[7 * 17..]
+            .iter()
+            .all(|influences| weight_of(influences, "jaw") > 0.999)
+    );
+    // Some vertices at the root of the tongue have a small weight on the head.
+    let tongue: Vec<f32> = part("human.face/parts/tongue")
+        .skin_weights
+        .iter()
+        .map(|influences| weight_of(influences, "tongue"))
+        .collect();
+    assert_eq!(tongue.len(), 226);
+    assert!(tongue.iter().all(|weight| *weight > 0.8), "{tongue:?}");
+    assert!(tongue.iter().sum::<f32>() > 0.99 * 226.0);
     let matrices = rig.joint_matrices(&rig.rest_globals).unwrap();
     for part in &generated.attachments {
         assert_eq!(part.skin_weights.len(), part.geometry.positions.len());

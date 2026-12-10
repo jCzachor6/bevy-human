@@ -1,0 +1,106 @@
+// Moles of the body (the whole body canvas, 766 x 1720), for one side: small dark
+// spots, most of them a little raised, and rarely a birthmark: a light brown patch, or
+// more rarely a red one. A birthmark is on one side only.
+//
+// The number comes from a named stream without the side, so both sides have about the
+// same number; the places, sizes and colours depend on the side.
+//
+// Inputs: `amount` from 0 to 1 (-1 rolls it: mostly few).
+// Variety: high
+import skin from "skin.ips"
+
+asset MolesBody {
+  size 766x1720
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input f32 amount = -1.0
+  output normal relief
+
+  draw {
+    base = #c58c6a
+    if (tone.a != 0) {
+      base = color.set_a(tone, 255)
+    }
+    m = skin.Skin(base = base)
+    stream.push(seed.initial().fork("moles"))
+    rolled = 0.0 to 1.0 with beta(alpha = 1.6, beta = 3.0)
+    stream.pop()
+    level = rolled
+    if (amount >= 0.0) {
+      level = amount
+    }
+    count = int(level * 48.0 + 0.5)
+    // A roll gives at least one mole.
+    if (amount < 0.0) {
+      count = max(count, 1)
+    }
+    dark = color.mix(m.base, #2e1810, 0.6)
+    side_seed = int(side)
+
+    // A birthmark: on one side, for about one seed in eight.
+    stream.push(seed.initial().fork("birthmark"))
+    // 0: none, 1: light brown, 2: red. Three seeds in 24 have one.
+    kind = choose(seed.initial().fork("birthmark kind"), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2)
+    mark_side = choose(seed.initial().fork("birthmark side"), 0, 1)
+    mark_x = 120.0 to 720.0
+    mark_y = 120.0 to 1600.0
+    mark_rx = 10.0 to 30.0
+    mark_ry = mark_rx * (0.6 to 1.4)
+    stream.pop()
+    if (kind > 0 && mark_side == side_seed) {
+      patch = color.mix(m.base, #9a6a44, 0.35)
+      if (kind == 2) {
+        patch = color.mix(m.base, #8a2440, 0.45)
+      }
+      shape = noise.mask({mark_x - 40.0, mark_y - 40.0}, {80, 80}, noise.mode_fbm, {0.06, 0.06}, -0.1, seed.initial().fork("birthmark shape"), octaves = 3, softness = 0.3, comparison = noise.above, warp_amount = 0.6)
+      layer region(alpha = surface.source_over) {
+        for i in 0..8 {
+          k = 1.0 - float(i) / 8.0
+          oval(mark_x, mark_y, mark_rx * k, mark_ry * k, color.set_a(#ffffff, 80))
+        }
+      }
+      surface.paint(mask.intersect(shape, mask.from(region)), color.set_a(patch, 150), blend = surface.source_over)
+    }
+
+    layer spots(alpha = surface.source_over) {
+      moles(count, side_seed, dark, m.base, 0)
+    }
+    surface.paint(spots, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 766, 1720, #808080)
+      moles(count, side_seed, dark, m.base, 1)
+    }
+    layer directions(encoding = surface.normal) {
+      surface.paint(height.normal(1.2))
+    }
+    relief = directions
+  }
+
+  // The moles: their colour, or their height when `heights` is 1. Both calls roll the
+  // same values from the same named stream.
+  moles(count: i32, side_seed: i32, dark: color, skin_base: color, heights: i32) {
+    stream.push(seed.initial().fork("mole spots").fork(side_seed))
+    for i in 0..count {
+      x = 10.0 to 760.0
+      y = 10.0 to 1710.0
+      radius = lerp(1.0, 2.8, 0.0 to 1.0 with gaussian(mean = 0.4, sigma = 0.2))
+      shade = 0.0 to 1.0
+      raised = chance(0.6)
+      // Not on the areola.
+      inside = (x - 651.0) * (x - 651.0) + (y - 568.0) * (y - 568.0) < 900.0
+      if (!inside) {
+        if (heights == 1) {
+          if (raised == 1) {
+            oval(x, y, radius, radius, #b4b4b4)
+          }
+        } else {
+          tint = color.mix(dark, skin_base, shade * 0.45)
+          oval(x, y, radius + 0.6, radius + 0.6, color.set_a(tint, 90))
+          oval(x, y, radius, radius, tint)
+        }
+      }
+    }
+    stream.pop()
+  }
+}

@@ -1,0 +1,734 @@
+//! The composition of the skin image, with programs that a test paints itself.
+
+use super::*;
+use human_core::{
+    AssetId, Vec2, Vec3,
+    face::InputKind,
+    geometry::{BaseModel, Corner, Polygon},
+    recipe::SkinLayer,
+    skin::island_boxes,
+};
+use std::sync::OnceLock;
+
+/// A model that has one quad for each island of the body. With `seam`, the right edge
+/// of the mouth and the bottom edge of the right hand are one edge of the body: a seam.
+/// (The quads of some other islands cover each other at their corners; these two edges
+/// are clear.)
+fn boxes(seam: bool) -> Layout {
+    let mut uvs = Vec::new();
+    let mut polygons = Vec::new();
+    for (island, bounds) in island_boxes().into_iter().enumerate() {
+        let first = uvs.len() as u32;
+        for (x, y) in [
+            (bounds[0], bounds[1]),
+            (bounds[2], bounds[1]),
+            (bounds[2], bounds[3]),
+            (bounds[0], bounds[3]),
+        ] {
+            uvs.push(Vec2::new(x, y) / SIZE as f32);
+        }
+        // Without the seam each corner has the vertex 0, and no edge is a seam.
+        let vertices = match (seam, island_name(island)) {
+            (false, _) => [0; 4],
+            (true, "mouth") => [1, 2, 3, 4],
+            (true, "hand") => [5, 6, 3, 2],
+            (true, _) => {
+                let first = 10 + island as u32 * 4;
+                [first, first + 1, first + 2, first + 3]
+            }
+        };
+        polygons.push(Polygon {
+            corners: (0..4)
+                .map(|corner| Corner {
+                    logical_vertex: vertices[corner],
+                    uv: first + corner as u32,
+                })
+                .collect(),
+            group: "body".into(),
+        });
+    }
+    Layout::of(&BaseModel {
+        id: AssetId::new("test.core/models/boxes").unwrap(),
+        digest: ContentDigest([0; 32]),
+        logical_positions: vec![Vec3::ZERO; 64],
+        uvs,
+        polygons,
+        groups: BTreeMap::new(),
+        visible_body_vertices: Vec::new(),
+    })
+    .expect("layout")
+}
+
+/// The mouth and the right hand among the islands of the table.
+fn island_name(island: usize) -> &'static str {
+    let bounds = island_boxes()[island];
+    let (x, y) = ((bounds[0] + bounds[2]) * 0.5, (bounds[1] + bounds[3]) * 0.5);
+    match (x as u32, y as u32) {
+        (1700..=1750, 1850..=1950) => "mouth",
+        (900..=1000, 1800..=1900) => "hand",
+        _ => "other",
+    }
+}
+
+fn layout() -> &'static Layout {
+    static LAYOUT: OnceLock<Layout> = OnceLock::new();
+    LAYOUT.get_or_init(|| boxes(false))
+}
+
+const fn program(name: &'static str, region: Region, top: u32) -> Program {
+    Program {
+        name,
+        region,
+        top,
+        bytes: name.as_bytes(),
+    }
+}
+
+/// A base with two bands for the body, a layer that is painted one time, and a layer
+/// that is painted for each side.
+static LAYERS: [Layer; 3] = [
+    Layer {
+        name: "base",
+        each_side: false,
+        inputs: &[("lips", InputKind::Color)],
+        programs: &[
+            program("head", Region::Head, 0),
+            program("torso", Region::Body, 0),
+            program("legs", Region::Body, 1047),
+            program("hand", Region::Hand, 0),
+            program("foot", Region::Foot, 0),
+            program("mouth", Region::Mouth, 0),
+            program("socket", Region::Socket, 0),
+        ],
+    },
+    Layer {
+        name: "glaze",
+        each_side: false,
+        inputs: &[("amount", InputKind::Number { min: 0.0, max: 1.0 })],
+        programs: &[program("glaze_head", Region::Head, 0)],
+    },
+    Layer {
+        name: "marks",
+        each_side: true,
+        inputs: &[],
+        programs: &[program("marks_body", Region::Body, 0)],
+    },
+];
+const TABLE: Table<'static> = Table {
+    tone: b"tone",
+    layers: &LAYERS,
+};
+
+const TONE_COLOR: [u8; 3] = [197, 140, 106];
+/// The direction that each base program paints. It is not flat, so a turn shows.
+const BASE_DIRECTION: [u8; 3] = [200, 100, 230];
+const GLAZE: [u8; 4] = [250, 10, 10, 128];
+/// The rectangle of the marks on the canvas of the body: columns and rows.
+const MARKS: (std::ops::Range<u32>, std::ops::Range<u32>) = (400..500, 200..300);
+const MARK_DIRECTION: [u8; 3] = [128, 200, 240];
+
+/// The marker of a base program in the blue channel.
+fn marker(name: &str) -> u8 {
+    match name {
+        "head" => 10,
+        "torso" => 20,
+        "legs" => 30,
+        "hand" => 40,
+        "foot" => 50,
+        "mouth" => 60,
+        _ => 70,
+    }
+}
+
+/// The colour that a base program paints at a pixel of the canvas of its region.
+fn base_color(name: &str, column: u32, row: u32) -> [u8; 3] {
+    [(column % 251) as u8, (row % 241) as u8, marker(name)]
+}
+
+/// One call of the test painter.
+#[derive(Clone, Debug, PartialEq)]
+struct Call {
+    name: String,
+    seed: u32,
+    inputs: Vec<(String, PaintInput)>,
+    work_limit: Option<u64>,
+}
+
+/// Paints each program of `TABLE` and keeps its calls.
+#[derive(Default)]
+struct TestPainter {
+    calls: Mutex<Vec<Call>>,
+    /// The name of a program that fails.
+    broken: Option<&'static str>,
+    /// The name of a program that paints a canvas of a wrong width.
+    narrow: Option<&'static str>,
+}
+
+impl TestPainter {
+    fn run(&self, job: &PaintJob<'_>) -> Result<Painted, Failure> {
+        self.calls.lock().unwrap().push(Call {
+            name: job.name.into(),
+            seed: job.seed,
+            inputs: job
+                .inputs
+                .iter()
+                .map(|(name, value)| ((*name).into(), *value))
+                .collect(),
+            work_limit: job.work_limit,
+        });
+        assert_eq!(job.digest, ContentDigest::of(job.program));
+        let name = job.name.strip_prefix("skin/").expect("a skin program");
+        assert_eq!(job.program, name.as_bytes());
+        if self.broken == Some(name) {
+            return Err(Failure::Run("out of fuel".into()));
+        }
+        if name == "tone" {
+            let color = job
+                .inputs
+                .iter()
+                .find_map(|(name, value)| match value {
+                    PaintInput::Color(color) if *name == "tone" => Some(*color),
+                    _ => None,
+                })
+                .unwrap_or([TONE_COLOR[0], TONE_COLOR[1], TONE_COLOR[2], 255]);
+            return Ok(Painted {
+                width: 1,
+                height: 1,
+                rgba: color.to_vec(),
+                normal: None,
+            });
+        }
+        let found = LAYERS
+            .iter()
+            .flat_map(|layer| layer.programs)
+            .find(|program| program.name == name)
+            .expect("a program of the table");
+        let (mut width, full) = found.region.size();
+        if self.narrow == Some(name) {
+            width -= 1;
+        }
+        // The two bands of the body have 4 rows in common.
+        let height = match name {
+            "torso" => 1051,
+            _ => full - found.top,
+        };
+        let side = job
+            .inputs
+            .iter()
+            .find_map(|(name, value)| match value {
+                PaintInput::Number(side) if *name == "side" => Some(*side),
+                _ => None,
+            })
+            .expect("each program gets its side");
+        let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+        let mut normal = Vec::with_capacity(rgba.capacity());
+        for row in 0..height {
+            for column in 0..width {
+                let (color, direction) = match name {
+                    "glaze_head" => (GLAZE, None),
+                    "marks_body" => {
+                        if MARKS.0.contains(&column) && MARKS.1.contains(&row) {
+                            let color = if side == 0.0 {
+                                [0, 255, 0, 255]
+                            } else {
+                                [0, 0, 255, 255]
+                            };
+                            (color, Some(MARK_DIRECTION))
+                        } else {
+                            ([0, 0, 0, 0], Some(FLAT))
+                        }
+                    }
+                    _ => {
+                        let [red, green, blue] = base_color(name, column, found.top + row);
+                        ([red, green, blue, 255], Some(BASE_DIRECTION))
+                    }
+                };
+                rgba.extend(color);
+                if let Some([x, y, z]) = direction {
+                    normal.extend([x, y, z, 255]);
+                }
+            }
+        }
+        Ok(Painted {
+            width,
+            height,
+            rgba,
+            normal: (!normal.is_empty()).then_some(normal),
+        })
+    }
+}
+
+fn request(skin: &Skin, threads: usize) -> SkinRequest<'_> {
+    SkinRequest {
+        skin,
+        face_seed: 11,
+        age: 0.25,
+        layout: layout(),
+        threads,
+    }
+}
+
+fn painted(skin: &Skin, painter: &TestPainter, threads: usize) -> HumanResult<SkinImage> {
+    paint_with(&request(skin, threads), &TABLE, &|job| painter.run(job))
+}
+
+fn pixel(image: &[u8], x: u32, y: u32) -> [u8; 3] {
+    let at = ((y * SIZE + x) * 4) as usize;
+    assert_eq!(image[at + 3], 255, "each pixel of a skin image is opaque");
+    image[at..at + 3].try_into().unwrap()
+}
+
+/// Source-over of a colour with an alpha over an opaque colour.
+fn over(source: [u8; 3], alpha: u32, under: [u8; 3]) -> [u8; 3] {
+    std::array::from_fn(|channel| {
+        ((u32::from(source[channel]) * alpha + u32::from(under[channel]) * (255 - alpha) + 127)
+            / 255) as u8
+    })
+}
+
+/// One pixel of the skin image for each placement, in the order of `PLACEMENTS`, with
+/// the base program and the canvas pixel that it shows. The two pixels of a region
+/// show the same canvas pixel.
+type Point = ((u32, u32), &'static str, (u32, u32));
+const POINTS: [Point; 12] = [
+    ((500, 300), "torso", (486, 251)),
+    ((1058, 300), "torso", (486, 251)),
+    ((1800, 1400), "head", (347, 491)),
+    ((1800, 716), "head", (347, 491)),
+    ((900, 1900), "hand", (164, 260)),
+    ((1402, 1901), "hand", (164, 260)),
+    ((200, 1900), "foot", (156, 203)),
+    ((597, 1900), "foot", (156, 203)),
+    ((1600, 1900), "mouth", (53, 136)),
+    ((1842, 1900), "mouth", (53, 136)),
+    ((90, 840), "socket", (70, 93)),
+    ((243, 840), "socket", (70, 93)),
+];
+
+#[test]
+fn the_base_is_a_pixel_copy_for_the_right_side_and_its_mirror_image_for_the_left_side() {
+    let skin = Skin {
+        layers: BTreeMap::from([("glaze".into(), disabled()), ("marks".into(), disabled())]),
+        ..Skin::default()
+    };
+    let painter = TestPainter::default();
+    let image = painted(&skin, &painter, 3).unwrap();
+    assert_eq!(image.color.len(), (SIZE * SIZE * 4) as usize);
+    assert_eq!(image.bytes(), 2 * (SIZE * SIZE * 4) as usize);
+    for (index, ((x, y), name, (column, row))) in POINTS.into_iter().enumerate() {
+        assert_eq!(layout().owners()[(y * SIZE + x) as usize], index as u8);
+        assert_eq!(
+            pixel(&image.color, x, y),
+            base_color(name, column, row),
+            "placement {index}"
+        );
+    }
+    // A direction turns with its pixels: the mirror image has the opposite x, and the
+    // head is a quarter turn from its canvas.
+    let [x, y, z] = BASE_DIRECTION;
+    let turned = [
+        [x, y],
+        [255 - x, y],
+        [255 - y, x],
+        [255 - y, 255 - x],
+        [x, y],
+        [255 - x, y],
+    ];
+    for (((px, py), _, _), [red, green]) in POINTS.into_iter().zip(turned) {
+        assert_eq!(pixel(&image.normal, px, py), [red, green, z]);
+    }
+    // A pixel that no placement owns has the tone and a flat direction.
+    assert_eq!(layout().owners()[0], NO_OWNER);
+    assert_eq!(pixel(&image.color, 0, 0), TONE_COLOR);
+    assert_eq!(pixel(&image.normal, 0, 0), FLAT);
+    // The two bands of the body: the first owns the rows to the middle of the rows
+    // that the bands share.
+    assert_eq!(
+        pixel(&image.color, 500, 49 + 1048),
+        base_color("torso", 486, 1048)
+    );
+    assert_eq!(
+        pixel(&image.color, 500, 49 + 1049),
+        base_color("legs", 486, 1049)
+    );
+    // Only the programs of the base ran, each one time, after the tone.
+    let calls = painter.calls.lock().unwrap();
+    assert_eq!(calls.len(), 8);
+    assert_eq!(calls[0].name, "skin/tone");
+    assert_eq!(calls[0].work_limit, None);
+    for call in &calls[1..] {
+        assert_eq!(call.seed, 11);
+        assert_eq!(call.work_limit, Some(WORK_LIMIT));
+        assert_eq!(
+            call.inputs,
+            [
+                (
+                    "tone".to_string(),
+                    PaintInput::Color([TONE_COLOR[0], TONE_COLOR[1], TONE_COLOR[2], 255])
+                ),
+                ("age".to_string(), PaintInput::Number(0.25)),
+                ("side".to_string(), PaintInput::Number(0.0)),
+            ]
+        );
+    }
+}
+
+fn disabled() -> SkinLayer {
+    SkinLayer {
+        enabled: false,
+        ..SkinLayer::default()
+    }
+}
+
+#[test]
+fn a_layer_is_painted_over_the_base_and_fades_at_the_border_of_its_island() {
+    let painter = TestPainter::default();
+    let image = painted(&Skin::default(), &painter, 4).unwrap();
+    let base_only = painted(
+        &Skin {
+            layers: BTreeMap::from([("glaze".into(), disabled()), ("marks".into(), disabled())]),
+            ..Skin::default()
+        },
+        &TestPainter::default(),
+        1,
+    )
+    .unwrap();
+    // The glaze is painted one time: both sides of the head show it.
+    let alpha = u32::from(GLAZE[3]);
+    let glaze = [GLAZE[0], GLAZE[1], GLAZE[2]];
+    for ((x, y), _, (column, row)) in &POINTS[2..4] {
+        assert_eq!(
+            pixel(&image.color, *x, *y),
+            over(glaze, alpha, base_color("head", *column, *row))
+        );
+        // The glaze has no relief.
+        assert_eq!(
+            pixel(&image.normal, *x, *y),
+            pixel(&base_only.normal, *x, *y)
+        );
+    }
+    // The marks are painted for each side: green at the right side, blue at the left.
+    assert_eq!(pixel(&image.color, 500, 300), [0, 255, 0]);
+    assert_eq!(pixel(&image.color, 1058, 300), [0, 0, 255]);
+    // Their relief leans up on both sides, more than the base does.
+    for x in [500, 1058] {
+        let (with, without) = (
+            pixel(&image.normal, x, 300),
+            pixel(&base_only.normal, x, 300),
+        );
+        assert!(with[1] > without[1] + 40, "{with:?} {without:?}");
+        assert_eq!(with[0] < 128, without[0] < 128);
+    }
+    // Next to the marks the base shows, with its own direction.
+    assert_eq!(pixel(&image.color, 300, 300), base_color("torso", 286, 251));
+    assert_eq!(
+        pixel(&image.normal, 300, 300),
+        pixel(&base_only.normal, 300, 300)
+    );
+    // The other regions have only the base.
+    for ((x, y), _, _) in &POINTS[4..] {
+        assert_eq!(pixel(&image.color, *x, *y), pixel(&base_only.color, *x, *y));
+    }
+
+    // At 3 pixels from the border of the head the glaze has half of its alpha, and a
+    // pixel of the margin around the island has none.
+    let head_right = 2;
+    let find = |distance: u8| {
+        let index = (0..(SIZE * SIZE) as usize)
+            .find(|index| {
+                layout().owners()[*index] == head_right && layout().edge()[*index] == distance
+            })
+            .expect("a pixel of the head at this distance");
+        (index as u32 % SIZE, index as u32 / SIZE)
+    };
+    let (x, y) = find(3);
+    let (column, row) = PLACEMENTS[head_right as usize].canvas_clamped(x, y);
+    let under = base_color("head", column, row);
+    assert_eq!(pixel(&base_only.color, x, y), under);
+    assert_eq!(pixel(&image.color, x, y), over(glaze, alpha * 3 / 6, under));
+    let (x, y) = find(0);
+    assert_eq!(pixel(&image.color, x, y), pixel(&base_only.color, x, y));
+
+    // The second run of the marks is for the left side.
+    let calls = painter.calls.lock().unwrap();
+    // Several threads run the programs: the order of the calls is not fixed.
+    let mut sides: Vec<f32> = calls
+        .iter()
+        .filter(|call| call.name == "skin/marks_body")
+        .map(|call| match call.inputs[2] {
+            (_, PaintInput::Number(side)) => side,
+            _ => panic!("the third input is the side"),
+        })
+        .collect();
+    sides.sort_by(f32::total_cmp);
+    assert_eq!(sides, [0.0, 1.0]);
+    assert_eq!(calls.len(), 1 + 7 + 1 + 2);
+}
+
+#[test]
+fn the_recipe_gives_each_program_its_seed_and_its_inputs() {
+    let skin = Skin {
+        seed: Some(5),
+        inputs: BTreeMap::from([
+            ("tone".into(), FaceInput::Color("#804020".into())),
+            ("lips".into(), FaceInput::Color("#aa5050".into())),
+        ]),
+        layers: BTreeMap::from([
+            (
+                "glaze".into(),
+                SkinLayer {
+                    enabled: true,
+                    seed: Some(9),
+                    inputs: BTreeMap::from([("amount".into(), FaceInput::Number(0.5))]),
+                },
+            ),
+            ("marks".into(), disabled()),
+        ]),
+    };
+    let painter = TestPainter::default();
+    let image = painted(&skin, &painter, 2).unwrap();
+    // The tone of the recipe is the colour of a pixel that no placement owns.
+    assert_eq!(pixel(&image.color, 0, 0), [0x80, 0x40, 0x20]);
+    let calls = painter.calls.lock().unwrap();
+    let call = |name: &str| calls.iter().find(|call| call.name == name).expect("call");
+    let tone = (
+        "tone".to_string(),
+        PaintInput::Color([0x80, 0x40, 0x20, 255]),
+    );
+    assert_eq!(call("skin/tone").seed, 5);
+    assert_eq!(call("skin/tone").inputs, std::slice::from_ref(&tone));
+    // The base has the seed and the inputs of the skin.
+    assert_eq!(call("skin/head").seed, 5);
+    assert_eq!(
+        call("skin/head").inputs,
+        [
+            tone.clone(),
+            ("age".to_string(), PaintInput::Number(0.25)),
+            ("side".to_string(), PaintInput::Number(0.0)),
+            (
+                "lips".to_string(),
+                PaintInput::Color([0xaa, 0x50, 0x50, 255])
+            ),
+        ]
+    );
+    // A layer has its own seed and inputs. A layer that is off is not painted.
+    assert_eq!(call("skin/glaze_head").seed, 9);
+    assert_eq!(
+        call("skin/glaze_head").inputs[3],
+        ("amount".to_string(), PaintInput::Number(0.5))
+    );
+    assert!(calls.iter().all(|call| call.name != "skin/marks_body"));
+    drop(calls);
+
+    // A request that was not validated: the fault has the place of the input.
+    let mut unknown = skin.clone();
+    unknown
+        .layers
+        .get_mut("glaze")
+        .unwrap()
+        .inputs
+        .insert("shine".into(), FaceInput::Number(1.0));
+    let error = painted(&unknown, &TestPainter::default(), 1).unwrap_err();
+    assert_eq!(error.code, ErrorCode::HumanUnknownControl);
+    assert_eq!(error.pointer, "/skin/layers/glaze/inputs/shine");
+    let mut unknown = skin;
+    unknown
+        .inputs
+        .insert("freckles".into(), FaceInput::Number(1.0));
+    let error = painted(&unknown, &TestPainter::default(), 1).unwrap_err();
+    assert_eq!(error.pointer, "/skin/inputs/freckles");
+}
+
+#[test]
+fn the_colours_of_both_sides_of_a_seam_meet_at_their_mean() {
+    let layout = boxes(true);
+    // The left edge of the head and the top edge of the right hand.
+    assert!(
+        layout.seams().len() > 2 * 8 * 300,
+        "{}",
+        layout.seams().len()
+    );
+    let skin = Skin {
+        layers: BTreeMap::from([("glaze".into(), disabled()), ("marks".into(), disabled())]),
+        ..Skin::default()
+    };
+    let request = SkinRequest {
+        skin: &skin,
+        face_seed: 11,
+        age: 0.25,
+        layout: &layout,
+        threads: 2,
+    };
+    let painter = TestPainter::default();
+    let image = paint_with(&request, &TABLE, &|job| painter.run(job)).unwrap();
+    // The blue channel has the marker of the region: 60 for the mouth, 40 for the hand.
+    let blue = |x: u32, y: u32| pixel(&image.color, x, y)[2];
+    // At the seam both sides are near the mean, 50.
+    for (x, y) in [(1891, 1900), (944, 2023)] {
+        assert!((48..=52).contains(&blue(x, y)), "{x},{y}: {}", blue(x, y));
+    }
+    // Half of the band from the seam, half of the way.
+    assert!(
+        (54..=57).contains(&blue(1887, 1900)),
+        "{}",
+        blue(1887, 1900)
+    );
+    // After the band, and at an edge that is not a seam, the colour does not change.
+    assert_eq!(blue(1880, 1900), 60);
+    assert_eq!(blue(944, 2010), 40);
+    assert_eq!(blue(1800, 1769), 60);
+    // In the margin outside the island the colour is the mean.
+    assert_eq!(blue(1896, 1900), 50);
+    // The relief of the base is flat at the seam and as painted after the band.
+    let flat_enough =
+        |direction: [u8; 3]| direction[0].abs_diff(128) <= 12 && direction[1].abs_diff(128) <= 12;
+    assert!(flat_enough(pixel(&image.normal, 1891, 1900)));
+    assert!(!flat_enough(pixel(&image.normal, 1880, 1900)));
+    assert_eq!(
+        pixel(&image.normal, 1880, 1900),
+        pixel(&image.normal, 1850, 1900)
+    );
+}
+
+#[test]
+fn the_images_do_not_depend_on_the_number_of_threads() {
+    let skin = Skin::default();
+    let one = painted(&skin, &TestPainter::default(), 1).unwrap();
+    for threads in [0, 2, 4, 64] {
+        assert_eq!(
+            painted(&skin, &TestPainter::default(), threads).unwrap(),
+            one
+        );
+    }
+}
+
+#[test]
+fn a_program_that_fails_gives_the_place_of_its_layer() {
+    let fails = |name: &'static str| {
+        painted(
+            &Skin::default(),
+            &TestPainter {
+                broken: Some(name),
+                ..TestPainter::default()
+            },
+            4,
+        )
+        .unwrap_err()
+    };
+    for (name, pointer) in [
+        ("tone", "/skin"),
+        ("legs", "/skin"),
+        ("glaze_head", "/skin/layers/glaze"),
+        ("marks_body", "/skin/layers/marks"),
+    ] {
+        let error = fails(name);
+        assert_eq!(error.code, ErrorCode::HumanInfrastructure, "{name}");
+        assert_eq!(error.pointer, pointer, "{name}");
+        assert!(error.message.contains("out of fuel"), "{error}");
+    }
+    // An image that is not as wide as the canvas of its region.
+    let error = painted(
+        &Skin::default(),
+        &TestPainter {
+            narrow: Some("hand"),
+            ..TestPainter::default()
+        },
+        1,
+    )
+    .unwrap_err();
+    assert_eq!(error.pointer, "/skin");
+    assert!(error.message.contains("402 x 389"), "{error}");
+}
+
+#[test]
+fn the_cache_keeps_the_newest_skins_up_to_its_limit() {
+    let one_skin = 2 * (SIZE * SIZE * 4) as usize;
+    let image = |value: u8| SkinImage {
+        color: Arc::new(vec![value; one_skin / 2]),
+        normal: Arc::new(vec![value; one_skin / 2]),
+    };
+    let skins: Vec<Skin> = (0..3)
+        .map(|seed| Skin {
+            seed: Some(seed),
+            ..Skin::default()
+        })
+        .collect();
+    let cache = SkinCache::new(2 * one_skin);
+    let runs = AtomicUsize::new(0);
+    let get = |skin: usize| {
+        cache
+            .get_or_paint(&request(&skins[skin], 1), || {
+                runs.fetch_add(1, Ordering::Relaxed);
+                Ok(image(skin as u8))
+            })
+            .unwrap()
+    };
+    assert_eq!(get(0), image(0));
+    assert_eq!(get(0), image(0));
+    assert_eq!(runs.load(Ordering::Relaxed), 1);
+    assert_eq!(cache.usage(), (1, one_skin));
+    // The number of threads is not a part of the identity of a skin.
+    let more_threads = cache
+        .get_or_paint(&request(&skins[0], 4), || {
+            panic!("the skin is in the cache")
+        })
+        .unwrap();
+    assert_eq!(more_threads, image(0));
+    // A third skin removes the skin with the oldest use: skin 1, after a use of skin 0.
+    get(1);
+    get(0);
+    get(2);
+    assert_eq!(cache.usage(), (2, 2 * one_skin));
+    assert_eq!(runs.load(Ordering::Relaxed), 3);
+    get(0);
+    get(2);
+    assert_eq!(runs.load(Ordering::Relaxed), 3);
+    get(1);
+    assert_eq!(runs.load(Ordering::Relaxed), 4);
+    // A failed run keeps nothing, and a cache that is smaller than one skin keeps nothing.
+    let failed = cache.get_or_paint(
+        &request(
+            &Skin {
+                seed: Some(77),
+                ..Skin::default()
+            },
+            1,
+        ),
+        || {
+            Err(HumanError::new(
+                ErrorCode::HumanInfrastructure,
+                "/skin",
+                "no",
+            ))
+        },
+    );
+    assert!(failed.is_err());
+    assert_eq!(cache.usage().0, 2);
+    let small = SkinCache::new(one_skin - 1);
+    for _ in 0..2 {
+        small
+            .get_or_paint(&request(&skins[0], 1), || {
+                runs.fetch_add(1, Ordering::Relaxed);
+                Ok(image(0))
+            })
+            .unwrap();
+    }
+    assert_eq!(runs.load(Ordering::Relaxed), 6);
+    assert_eq!(small.usage(), (0, 0));
+}
+
+#[test]
+fn the_relief_of_a_layer_adds_its_slope_to_the_base() {
+    // A flat layer changes nothing, and a flat base takes the direction of the layer.
+    assert_eq!(add_relief([200, 90, 220], FLAT), [200, 90, 220]);
+    assert_eq!(add_relief(FLAT, [200, 90, 220]), [200, 90, 220]);
+    // Two slopes to the right give a steeper slope to the right.
+    let once = [180, 128, 240];
+    let twice = add_relief(once, once);
+    assert!(twice[0] > once[0] && twice[2] < once[2]);
+    assert!((127..=128).contains(&twice[1]));
+    // Opposite slopes cancel.
+    let back = add_relief(once, [75, 127, 240]);
+    assert!((127..=129).contains(&back[0]), "{back:?}");
+    assert!(back[2] >= 254);
+}

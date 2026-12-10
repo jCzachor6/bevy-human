@@ -1,0 +1,67 @@
+// Blush and complexion of the head: the cheeks, the nose, the ears and the chin are
+// redder. Painted one time; the left side shows the mirror image. blush_body.ips and
+// blush_hand.ips roll the same strength and colour from the same named streams.
+//
+// Inputs: `strength` from 0 to 1 (-1 rolls it: from 0.1, mostly light), `tint`
+// (transparent rolls a rosy colour near the tone).
+// Variety: medium
+import skin from "skin.ips"
+
+asset BlushHead {
+  size 690x730
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input f32 strength = -1.0
+  input color tint = #00000000
+
+  draw {
+    base = #c58c6a
+    if (tone.a != 0) {
+      base = color.set_a(tone, 255)
+    }
+    m = skin.Skin(base = base)
+    level = blush_level(strength)
+    flush = blush_tint(m.base, tint)
+    layer marks(alpha = surface.source_over) {
+      glow(594.0, 470.0, 54.0, 40.0, flush, int(level * 190.0))
+      glow(682.0, 468.0, 18.0, 16.0, flush, int(level * 150.0))
+      glow(664.0, 487.0, 11.0, 9.0, flush, int(level * 120.0))
+      glow(398.0, 425.0, 26.0, 44.0, flush, int(level * 140.0))
+      glow(684.0, 640.0, 16.0, 13.0, flush, int(level * 90.0))
+      glow(640.0, 300.0, 50.0, 40.0, flush, int(level * 50.0))
+    }
+    surface.paint(marks, blend = surface.source_over)
+  }
+
+  // The strength of the blush: the input, or a roll that is mostly light.
+  blush_level(chosen: f32) -> f32 {
+    stream.push(seed.initial().fork("blush"))
+    rolled = 0.1 + 0.9 * (0.0 to 1.0 with beta(alpha = 2.0, beta = 3.0))
+    stream.pop()
+    if (chosen >= 0.0) {
+      return chosen
+    }
+    return rolled
+  }
+
+  // The colour of the blush: the input, or a rosy colour, a little of the tone in it.
+  blush_tint(tone_base: color, chosen: color) -> color {
+    stream.push(seed.initial().fork("blush tint"))
+    rose = #c8404c to #d86a5c
+    stream.pop()
+    if (chosen.a != 0) {
+      return color.set_a(chosen, 255)
+    }
+    return color.mix(rose, tone_base, 0.3)
+  }
+
+  // A soft spot: the full alpha in the middle, nothing at the edge. Eight ovals, each
+  // with an eighth of the alpha.
+  glow(x: f32, y: f32, rx: f32, ry: f32, tint_color: color, alpha: i32) {
+    for i in 0..8 {
+      k = 1.0 - float(i) / 8.0
+      oval(x, y, rx * k, ry * k, color.set_a(tint_color, alpha / 8))
+    }
+  }
+}

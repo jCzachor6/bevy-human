@@ -63,46 +63,95 @@ fn control_map(map: &BTreeMap<String, f64>, path: &str) -> HumanResult<()> {
     Ok(())
 }
 
+/// Each input in `values` must be an input of the table, with a value of its kind.
+/// `parent` is the pointer of the `inputs` object and `owner` names its owner in a message.
+fn inputs(
+    parent: &str,
+    owner: &str,
+    known: &[(&'static str, InputKind)],
+    values: &BTreeMap<String, FaceInput>,
+) -> HumanResult<()> {
+    for (name, value) in values {
+        let pointer = pointer_child(parent, name);
+        let Some((_, expected)) = known.iter().find(|(known, _)| known == name) else {
+            let names: Vec<&str> = known.iter().map(|(name, _)| *name).collect();
+            return Err(error(
+                Code::HumanUnknownControl,
+                &pointer,
+                format!(
+                    "{owner} has no such input; its inputs are: {}",
+                    names.join(", ")
+                ),
+            ));
+        };
+        match (expected, value) {
+            (InputKind::Color, FaceInput::Color(text)) if parse_color(text).is_some() => {}
+            (InputKind::Color, _) => {
+                return Err(error(
+                    Code::HumanRange,
+                    &pointer,
+                    "expected a colour as #rrggbb",
+                ));
+            }
+            (InputKind::Number { min, max }, FaceInput::Number(value)) => {
+                range(&pointer, *value, *min, *max)?;
+            }
+            (InputKind::Number { min, max }, FaceInput::Color(_)) => {
+                return Err(error(
+                    Code::HumanRange,
+                    &pointer,
+                    format!("expected a finite number from {min} to {max}"),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Each input of a face part must be an input of that part, with a value of its kind.
 fn face_inputs(face: &Face) -> HumanResult<()> {
     for kind in FaceKind::ALL {
-        let known = kind.inputs();
-        let parent = format!("/face/{}/inputs", kind.name());
-        for (name, value) in &kind.part(face).inputs {
-            let pointer = pointer_child(&parent, name);
-            let Some((_, expected)) = known.iter().find(|(known, _)| known == name) else {
-                let names: Vec<&str> = known.iter().map(|(name, _)| *name).collect();
-                return Err(error(
-                    Code::HumanUnknownControl,
-                    &pointer,
-                    format!(
-                        "the {} have no such input; the inputs are: {}",
-                        kind.name(),
-                        names.join(", ")
-                    ),
-                ));
-            };
-            match (expected, value) {
-                (InputKind::Color, FaceInput::Color(text)) if parse_color(text).is_some() => {}
-                (InputKind::Color, _) => {
-                    return Err(error(
-                        Code::HumanRange,
-                        &pointer,
-                        "expected a colour as #rrggbb",
-                    ));
-                }
-                (InputKind::Number { min, max }, FaceInput::Number(value)) => {
-                    range(&pointer, *value, *min, *max)?;
-                }
-                (InputKind::Number { min, max }, FaceInput::Color(_)) => {
-                    return Err(error(
-                        Code::HumanRange,
-                        &pointer,
-                        format!("expected a finite number from {min} to {max}"),
-                    ));
-                }
-            }
-        }
+        inputs(
+            &format!("/face/{}/inputs", kind.name()),
+            &format!("the part `{}`", kind.name()),
+            kind.inputs(),
+            &kind.part(face).inputs,
+        )?;
+    }
+    Ok(())
+}
+
+/// Each layer of the skin must be a layer of this release, and each input an input of
+/// the skin or of its layer.
+fn skin_inputs(skin: &Skin) -> HumanResult<()> {
+    inputs(
+        "/skin/inputs",
+        "the skin",
+        crate::skin::INPUTS,
+        &skin.inputs,
+    )?;
+    for (name, layer) in &skin.layers {
+        let pointer = pointer_child("/skin/layers", name);
+        let Some(known) = crate::skin::layer(name) else {
+            let names: Vec<&str> = crate::skin::LAYERS[1..]
+                .iter()
+                .map(|layer| layer.name)
+                .collect();
+            return Err(error(
+                Code::HumanUnknownControl,
+                &pointer,
+                format!(
+                    "the skin has no such layer; its layers are: {}",
+                    names.join(", ")
+                ),
+            ));
+        };
+        inputs(
+            &format!("{pointer}/inputs"),
+            &format!("the layer `{name}`"),
+            known.inputs,
+            &layer.inputs,
+        )?;
     }
     Ok(())
 }
@@ -132,12 +181,13 @@ impl HumanRecipe {
                     "duplicate package ID",
                 ));
             }
-            // The identifiers of the built-in face parts use this name. No package has it.
-            if package.id.as_str() == crate::face::PACKAGE {
+            // The identifiers of the built-in face parts and of the painted skin use
+            // these names. No package has them.
+            if [crate::face::PACKAGE, crate::skin::PACKAGE].contains(&package.id.as_str()) {
                 return Err(error(
                     Code::HumanInvalidId,
                     &format!("/packages/{index}/id"),
-                    "this package ID is reserved for the face parts that the recipe builds",
+                    "this package ID is reserved for the parts and the skin that the recipe makes",
                 ));
             }
             if package.revision.is_empty()
@@ -199,6 +249,7 @@ impl HumanRecipe {
             }
         }
         face_inputs(&self.face)?;
+        skin_inputs(&self.skin)?;
         if self.attachments.len() > 128 {
             return Err(error(
                 Code::HumanResourceLimit,

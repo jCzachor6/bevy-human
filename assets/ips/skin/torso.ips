@@ -1,0 +1,89 @@
+// The base skin of the body, rows 0 to 1051 of its canvas (766 x 1720), for the right
+// side: the neck at the top, the arm at the top left, the back at the left edge, the
+// centre line of the front at the right edge. legs.ips paints the rows from 1047. Both
+// sample their noise in the coordinates of the whole canvas, so the 4 rows that they
+// share are the same. About 1.1 pixels for each millimetre.
+//
+// Features: the tone with large patches, the areola and the nipple, the navel, a redder
+// elbow, a darker armpit, and pores and the wrinkles of the elbow as relief.
+// Variety: low
+import skin from "skin.ips"
+
+asset SkinTorso {
+  size 766x1051
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input color lips = #00000000
+  output normal relief
+
+  const distribution typical = gaussian(mean = 0.5, sigma = 0.18)
+
+  draw {
+    base = #c58c6a
+    if (tone.a != 0) {
+      base = color.set_a(tone, 255)
+    }
+    m = skin.Skin(base = base)
+    stream.push(seed.initial().fork("areola"))
+    radius = lerp(14.0, 21.0, 0.0 to 1.0 with typical)
+    depth = 0.0 to 1.0 with typical
+    stream.pop()
+    areola = color.mix(m.areola, color.scale(m.areola, 0.85), depth)
+
+    rect(0, 0, 766, 1051, m.base)
+    warm = noise.mask({0, 0}, {766, 1051}, noise.mode_fbm, {0.02, 0.02}, 0.12, seed.initial().fork("warm"), octaves = 3, softness = 0.5, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(warm, color.set_a(m.warm, 30), blend = surface.source_over)
+    dark = noise.mask({0, 0}, {766, 1051}, noise.mode_fbm, {0.03, 0.03}, 0.18, seed.initial().fork("dark"), octaves = 3, softness = 0.5, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(dark, color.set_a(m.shadow, 20), blend = surface.source_over)
+
+    layer spots(alpha = surface.source_over) {
+      // The areola and the nipple.
+      glow(651.0, 568.0, radius + 6.0, radius + 6.0, areola, 120)
+      glow(651.0, 568.0, radius, radius, areola, 240)
+      glow(651.0, 568.0, 6.0, 6.0, color.mix(areola, m.shadow, 0.5), 220)
+      // The navel.
+      glow(763.0, 845.0, 7.0, 9.0, m.shadow, 210)
+      // The back of the elbow, and the armpit.
+      glow(240.0, 211.0, 22.0, 17.0, m.warm, 120)
+      glow(240.0, 211.0, 14.0, 11.0, m.shadow, 60)
+      glow(327.0, 499.0, 26.0, 20.0, m.shadow, 60)
+    }
+    surface.paint(spots, blend = surface.source_over)
+
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 766, 1051, #808080)
+      pores = noise.mask({0, 0}, {766, 1051}, noise.mode_value, {0.7, 0.7}, 0.6, seed.initial().fork("pores"), octaves = 1, softness = 0.2, comparison = noise.above, warp_amount = 0.0)
+      surface.paint(pores, #767676)
+      // The nipple, and small bumps around the edge of the areola.
+      glow(651.0, 568.0, 5.0, 5.0, #c0c0c0, 255)
+      stream.push(seed.initial().fork("bumps"))
+      for i in 0..9 {
+        angle = float(i) * 0.698 + (0.0 to 0.5)
+        r = radius * (0.65 to 0.95)
+        oval(651.0 + cos(angle) * r, 568.0 + sin(angle) * r, 1.2, 1.2, #a0a0a0)
+      }
+      stream.pop()
+      // Wrinkles across the back of the elbow.
+      stream.push(seed.initial().fork("elbow"))
+      for i in 0..5 {
+        x = 230.0 + float(i) * 5.0 + (-1.0 to 1.0)
+        curve({x, 199.0}, {x + 2.5, 211.0}, {x, 223.0}, 1.0, #606060a0)
+      }
+      stream.pop()
+    }
+    layer directions(encoding = surface.normal) {
+      surface.paint(height.normal(1.0))
+    }
+    relief = directions
+  }
+
+  // A soft spot: the full alpha in the middle, nothing at the edge. Eight ovals, each
+  // with an eighth of the alpha.
+  glow(x: f32, y: f32, rx: f32, ry: f32, tint: color, alpha: i32) {
+    for i in 0..8 {
+      k = 1.0 - float(i) / 8.0
+      oval(x, y, rx * k, ry * k, color.set_a(tint, alpha / 8))
+    }
+  }
+}

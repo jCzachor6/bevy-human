@@ -9,8 +9,9 @@ headless body generation from body macros and catalog detail modifiers, plugin i
 of that generated body with fitted attachments, materials, layer masks, and a body proxy,
 a fitted canonical 65-joint UAL1 rig with complete body and attachment skin weights,
 native body and face poses, and independent UAL clip adaptation/playback with root motion.
-The recipe also builds the eyes, the eyelashes, and the eyebrows: the generator makes their meshes,
-and three embedded Infinite Props programs paint their images from a seed.
+The recipe also builds the eyes, the eyelashes, the eyebrows, the teeth, and the tongue, and it paints the skin
+of the body: the generator makes the meshes of the face parts, and embedded Infinite Props programs paint
+their images and the skin from a seed.
 The preview reloads one JSON recipe onto one human, supplies surface inspection modes,
 and provides play/pause, seek, speed, and root-motion controls.
 Offline import supports the selected MakeHuman II hm08 data and both supplied UAL1 GLBs.
@@ -47,7 +48,7 @@ cargo run --release -p bevy_human --example view_human -- assets/humans/dressed-
 ```toml
 [dependencies]
 bevy = "0.20.1"
-bevy_human = "0.2.0"
+bevy_human = "0.3.0"
 ```
 
 ```rust,no_run
@@ -77,14 +78,15 @@ uses meters, has `+Y` up, and faces `+Z`. Move the entity to move the human.
 `HumanReady` and `HumanFailed` messages report the result. Replace the `HumanRequest` to rebuild the human;
 the previous human stays until the new one is ready.
 See [integration](docs/integration.md) for animation control, root motion, and feature flags.
-See [face parts](docs/face.md) for the eyes, the eyelashes, and the eyebrows.
+See [face parts](docs/face.md) for the eyes, the eyelashes, the eyebrows, the teeth, and the tongue,
+and [painted skin](docs/skin.md) for the skin of the body.
 
 ## Workspace
 
 | Crate | Current function |
 | --- | --- |
 | `human_core` | Recipe schema, validation, body generation, affine fitting, layer masks, proxy geometry, the meshes of the face parts, fitted UAL1 rig, inverse binds, weight transfer, CPU/GPU skinning math, native pose layers, UAL clip adaptation, and root-motion playback. No Bevy or I/O runtime. |
-| `human_face` | The images of the eyes, the eyelashes, and the eyebrows. It runs the three compiled Infinite Props programs of `human_core` with a seed and the recipe inputs. No Bevy or I/O runtime. |
+| `human_face` | The images of the face parts and the painted skin of the body. It runs the compiled Infinite Props programs of `human_core` with a seed and the recipe inputs, and puts the images of the skin regions into one skin image. No Bevy or I/O runtime. |
 | `human_assets` | Explicit binary codecs, checked package loading, catalog composition, landmark/pose/UAL rig resolution, animation clip loading, the baked human codec, material resolution for build outputs, a feature-gated GLB writer, and feature-gated offline source adapters. |
 | `bevy_human` | `HumanPlugin` installs a complete generated human with instance-owned meshes and materials, joint entities, `SkinnedMesh` GPU4 surfaces, or CPU-full updating surfaces, plus independent per-instance clip and facial-layer playback. Failed reloads retain the last valid generation. |
 | `human_tool` | Asset/UAL import, package validation, catalog output, recipe validation, headless body generation, native pose and all-240-clip reports, schemas, canonical JSON, baked and GLB output, and model file conversion. |
@@ -102,7 +104,8 @@ The core uses glam 0.33, which is also the glam of Bevy 0.20.
 `Cargo.lock` records the dependency set. Validation was run with Rust 1.100.1 on macOS.
 Release `0.1.1` is the first release on crates.io. Release `0.1.0` is the schema baseline.
 Release `0.2.0` changes the schema: it adds the `face` section and removes the attachment slots
-`eyes`, `eyebrows`, and `eyelashes`.
+`eyes`, `eyebrows`, and `eyelashes`. Release `0.3.0` changes the schema: it adds the `skin` section
+and the face parts `teeth` and `tongue`, and removes the attachment slots `teeth` and `tongue`.
 
 ## Run
 
@@ -277,7 +280,7 @@ Use `HumanRecipe::from_json` for text input and `HumanRecipe::validate` for inli
 Both return a `ValidatedRecipe`. Catalog validation is a separate step with explicit capabilities.
 
 Human JSON has no schema version field. Every schema change requires a release with a greater major.
-While the major is `0`, a greater minor is sufficient: release `0.2.0` can change the schema of release `0.1.1`.
+While the major is `0`, a greater minor is sufficient: release `0.3.0` can change the schema of release `0.2.0`.
 The rule includes optional additions, defaults, ranges, and interpretation changes.
 A patch release never changes the schema.
 Before a release, compare both contract files with the previous release tag.
@@ -291,9 +294,10 @@ The initial mesh and target source is MakeHuman II `hm08`.
 The Rust implementation defines its own behavior and does not translate the Python application.
 The S2 importer converts approved data offline. Generated local packages stay outside source control.
 
-The eyes, the eyelashes, and the eyebrows are not MakeHuman assets. The packages contain no such assets.
-The generator builds these parts on the `hm08` body, and the programs in `assets/ips` paint them.
-Each program draws the right side of the face. The left side shows the mirror image.
+The eyes, the eyelashes, the eyebrows, the teeth, the tongue, and the painted skin are not MakeHuman assets.
+The packages contain no such assets. The generator builds the face parts on the `hm08` body, and the programs in
+`assets/ips` paint them and the skin. Each program draws the right side. The left side shows the mirror image,
+or the result of a second run of the program for that side.
 
 Generated humans must support both supplied UAL1 GLB variants from Universal Animation Library Pro.
 The complete target contract contains the UAL rig, `cpu_full` and `gpu4` modes,

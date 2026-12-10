@@ -1,0 +1,81 @@
+// Moles of the head, for one side: a few small dark spots, most of them a little
+// raised. Not on the lips, the eyes and the nostrils.
+//
+// The number comes from a named stream without the side, so both sides have about the
+// same number; the places, sizes and colours of the moles depend on the side.
+//
+// Inputs: `amount` from 0 to 1 (-1 rolls it: mostly few).
+// Variety: high
+import skin from "skin.ips"
+
+asset MolesHead {
+  size 690x730
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input f32 amount = -1.0
+  output normal relief
+
+  draw {
+    base = #c58c6a
+    if (tone.a != 0) {
+      base = color.set_a(tone, 255)
+    }
+    m = skin.Skin(base = base)
+    stream.push(seed.initial().fork("moles"))
+    rolled = 0.0 to 1.0 with beta(alpha = 1.6, beta = 3.0)
+    stream.pop()
+    level = rolled
+    if (amount >= 0.0) {
+      level = amount
+    }
+    count = int(level * 8.0 + 0.5)
+    // A roll gives at least one mole.
+    if (amount < 0.0) {
+      count = max(count, 1)
+    }
+    dark = color.mix(m.base, #2e1810, 0.6)
+    side_seed = int(side)
+    layer spots(alpha = surface.source_over) {
+      moles(count, side_seed, dark, m.base, 0)
+    }
+    surface.paint(spots, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 690, 730, #808080)
+      moles(count, side_seed, dark, m.base, 1)
+    }
+    layer directions(encoding = surface.normal) {
+      surface.paint(height.normal(1.5))
+    }
+    relief = directions
+  }
+
+  // The moles: their colour, or their height when `heights` is 1. Both calls roll the
+  // same values from the same named stream.
+  moles(count: i32, side_seed: i32, dark: color, skin_base: color, heights: i32) {
+    stream.push(seed.initial().fork("mole spots").fork(side_seed))
+    for i in 0..count {
+      x = 330.0 to 688.0
+      y = 60.0 to 700.0
+      radius = lerp(1.8, 4.6, 0.0 to 1.0 with gaussian(mean = 0.4, sigma = 0.2))
+      shade = 0.0 to 1.0
+      raised = chance(0.65)
+      // Not on the lips, the eye, the nostril: a mole there moves to the cheek.
+      inside = (x > 638.0 && y > 518.0 && y < 592.0) || (x > 588.0 && x < 658.0 && y > 392.0 && y < 428.0) || (x > 656.0 && y > 478.0 && y < 500.0)
+      if (inside) {
+        x = x - 70.0
+      }
+      if (heights == 1) {
+        if (raised == 1) {
+          oval(x, y, radius, radius, #b4b4b4)
+          oval(x, y, radius * 0.6, radius * 0.6, #c4c4c4)
+        }
+      } else {
+        tint = color.mix(dark, skin_base, shade * 0.45)
+        oval(x, y, radius + 0.6, radius + 0.6, color.set_a(tint, 90))
+        oval(x, y, radius, radius, tint)
+      }
+    }
+    stream.pop()
+  }
+}

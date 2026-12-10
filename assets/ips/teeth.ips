@@ -1,0 +1,93 @@
+// teeth.ips: the teeth of one side of the mouth, 256x128, realistic style.
+//
+// Variety: low
+//
+// The image shows the right half of both dental arches of the character, seen from
+// the front: the right edge is the centre line between the central incisors, the left
+// edge is behind the last molar. The upper arch is in the top half (gum at the top,
+// each crown ends at the row y = 60); the lower arch is its mirror image in the bottom
+// half (each crown starts at the row y = 68, gum at the bottom). Each tooth has a
+// column of 32 pixels. A pixel without gum or tooth is transparent: the teeth mesh of
+// bevy-human cuts it out, so each tooth has its own outline. The mesh shows the last
+// 7 rows of each crown a second time, on the biting face of the tooth. Do not move
+// the end rows or the columns without the mesh.
+// Features: eight crowns for each arch (two incisors, a canine, two premolars, three
+// molars), a warmer neck on each crown, gum with a margin that rises over each crown.
+// Inputs: `tint` forces the tooth colour (transparent rolls one).
+// Outputs: none. The left half shows the mirror image; the mesh mirrors it.
+
+asset Teeth {
+  size 256x128
+  input color tint = #00000000
+
+  const distribution typical = gaussian(mean=0.5, sigma=0.18)
+  // Each crown ends at this row. The mesh has its biting edge there.
+  const f32 tip = 60.0
+  // The crowns from the centre: incisors, canine, premolars, molars.
+  // 0: a flat cutting edge, 1: a point (canine), 2: a rounded chewing face.
+  const list<i32> kinds = [0, 0, 1, 2, 2, 2, 2, 2]
+
+  draw {
+    stream.push(seed.initial().fork("shade"))
+    ivory = #e6dcc4 to #f8f4ea with typical
+    gum = #b45c66 to #d4868a with typical
+    stream.pop()
+    if (tint.a != 0) { ivory = color.set_a(tint, 255) }
+
+    stream.push(seed.initial().fork("teeth"))
+    for arch in 0..2 {
+      for k in 0..8 {
+        // Columns run from the centre (right edge) to the last molar (left edge).
+        left = 256.0 - float(k + 1) * 32.0
+        shade = color.shade(ivory, -2 to 2)
+        // Lower crowns are a little narrower.
+        gap = (1.0 to 2.0) + float(arch)
+        crown(left + gap * 0.5, 32.0 - gap, kinds[k], shade, arch)
+      }
+    }
+    stream.pop()
+
+    // The gum covers the necks. Its margin rises over each crown and comes down
+    // between two crowns.
+    deep = color.scale(gum, 0.82)
+    for arch in 0..2 {
+      for x in 0..256 {
+        local = (float(x % 32) + 0.5) / 32.0
+        margin = 19.0 + 9.0 * pow(abs(cos(3.1416 * local)), 1.6)
+        band(float(x), 0.0, 1.0, margin - 4.0, deep, arch)
+        band(float(x), margin - 4.0, 1.0, 3.0, gum, arch)
+        band(float(x), margin - 1.0, 1.0, 1.0, color.mix(gum, #f0c4c0, 0.35), arch)
+      }
+    }
+  }
+
+  // One row of the upper arch, or its mirror image in the lower arch.
+  band(x: f32, y: f32, w: f32, h: f32, tone: color, arch: i32) {
+    if (arch == 0) { rect(x, y, w, h, tone) } else { rect(x, 128.0 - y - h, w, h, tone) }
+  }
+
+  // One crown, painted in rows from the neck (under the gum) to the tip.
+  crown(left: f32, width: f32, kind: i32, shade: color, arch: i32) {
+    top = 14.0
+    rows = int(tip - top)
+    for r in 0..rows {
+      y = top + float(r)
+      t = (float(r) + 0.5) / float(rows)
+      // Distance to the tip in pixels.
+      d = tip - y - 0.5
+      // The crown is narrower at the neck.
+      half = width * 0.5 * (0.84 + 0.16 * smoothstep(0.0, 0.45, t))
+      if (kind == 0 && d < 4.0) { half = half - (4.0 - d) * (4.0 - d) * 0.22 }
+      if (kind == 1 && d < 11.0) { half = half * (0.22 + 0.78 * pow(d / 11.0, 0.7)) }
+      if (kind == 2 && d < 6.0) { half = half * sqrt(1.0 - (6.0 - d) * (6.0 - d) / 36.0 * 0.7) }
+      // A warmer neck, and a cooler, lighter edge at the tip.
+      tone = color.mix(shade, #d2b17c, 0.4 * (1.0 - smoothstep(0.15, 0.5, t)))
+      tone = color.mix(tone, #f2f6f8, 0.25 * smoothstep(0.78, 1.0, t))
+      middle = left + width * 0.5
+      band(middle - half, y, half * 2.0, 1.0, tone, arch)
+      // A darker line at each side separates the crowns.
+      band(middle - half, y, 1.0, 1.0, color.shade(tone, -5), arch)
+      band(middle + half - 1.0, y, 1.0, 1.0, color.shade(tone, -5), arch)
+    }
+  }
+}

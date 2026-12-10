@@ -1,0 +1,182 @@
+// The base skin of the head, for the right side of the human. The face looks to the
+// right: the centre line of the face is the right edge, the top of the head is at the
+// top, the neck at the bottom. About 2.3 pixels for each millimetre on the face.
+//
+// Features: the tone with large patches, lips, eyelids and the skin under the eye,
+// redder nose, ear and cheek, dark nostril, and pores and lip lines as relief.
+// bevy-human gives `tone` (from tone.ips) and `lips` (a colour of the recipe, or
+// transparent: the seed rolls a small change of the lip colour of the tone).
+// Variety: low
+import skin from "skin.ips"
+
+asset SkinHead {
+  size 690x730
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input color lips = #00000000
+  output normal relief
+
+  const distribution typical = gaussian(mean = 0.5, sigma = 0.18)
+  // The edges of the lips on the canvas: the top of the upper lip and the bottom of
+  // the lower lip, from the corner of the mouth to the centre line.
+  const list<vec2> upper = [{644.0, 551.5}, {649.0, 549.5}, {652.0, 545.0}, {657.0, 540.0}, {663.0, 536.0}, {670.0, 533.0}, {678.0, 531.0}, {686.0, 530.0}, {690.0, 530.0}]
+  const list<vec2> lower = [{644.0, 552.5}, {649.0, 554.0}, {655.0, 560.0}, {662.0, 567.0}, {668.0, 572.0}, {675.0, 577.0}, {682.0, 580.0}, {690.0, 581.0}]
+  // The line between the lips.
+  const list<vec2> parting = [{644.0, 552.0}, {655.0, 551.0}, {670.0, 550.0}, {690.0, 552.5}]
+
+  draw {
+    base = #c58c6a
+    if (tone.a != 0) {
+      base = color.set_a(tone, 255)
+    }
+    m = skin.Skin(base = base)
+    lip = lip_color(m.lip, lips)
+    mo = skin.Mouth(base = lip)
+
+    rect(0, 0, 690, 730, m.base)
+    // Large patches, a little warmer or a little darker.
+    warm = noise.mask({0, 0}, {690, 730}, noise.mode_fbm, {0.011, 0.011}, 0.12, seed.initial().fork("warm"), octaves = 3, softness = 0.5, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(warm, color.set_a(m.warm, 34), blend = surface.source_over)
+    dark = noise.mask({0, 0}, {690, 730}, noise.mode_fbm, {0.016, 0.016}, 0.18, seed.initial().fork("dark"), octaves = 3, softness = 0.5, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(dark, color.set_a(m.shadow, 22), blend = surface.source_over)
+
+    layer spots(alpha = surface.source_over) {
+      // The cheek, the nose and the ear have more blood under the skin.
+      glow(592.0, 470.0, 46.0, 36.0, m.warm, 70)
+      glow(681.0, 468.0, 18.0, 16.0, m.warm, 130)
+      glow(664.0, 486.0, 11.0, 9.0, m.warm, 130)
+      glow(398.0, 425.0, 26.0, 44.0, m.warm, 120)
+      glow(406.0, 432.0, 9.0, 14.0, m.shadow, 150)
+      // The nostril.
+      glow(673.0, 490.0, 7.0, 3.5, m.shadow, 230)
+      // The upper eyelid, its fold, and the skin under the eye.
+      glow(624.0, 397.0, 30.0, 13.0, m.lid, 170)
+      glow(622.0, 390.0, 28.0, 7.0, m.shadow, 70)
+      glow(618.0, 424.0, 30.0, 13.0, m.under, 120)
+      // The inner corner of the eye.
+      glow(647.0, 410.0, 4.0, 3.0, mo.mucosa, 220)
+    }
+    surface.paint(spots, blend = surface.source_over)
+
+    layer mouth(alpha = surface.source_over) {
+      lips_shape(color.scale(lip, 0.94), lip)
+      // The middle of the lower lip is pinker.
+      glow(676.0, 567.0, 15.0, 7.0, mo.mucosa, 90)
+      // The edge of the eyelid, where the lashes grow.
+      line(602.0, 408.5, 614.0, 406.5, 1, color.set_a(m.shadow, 110))
+      line(614.0, 406.5, 628.0, 406.5, 1, color.set_a(m.shadow, 110))
+      line(628.0, 406.5, 640.0, 407.5, 1, color.set_a(m.shadow, 110))
+      line(640.0, 407.5, 648.0, 409.0, 1, color.set_a(m.shadow, 100))
+    }
+    surface.paint(mouth, blend = surface.source_over)
+
+    // Relief: the height is grey; pores are small pits, lip lines are thin grooves.
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 690, 730, #808080)
+      pores = noise.mask({0, 0}, {690, 730}, noise.mode_value, {0.7, 0.7}, 0.6, seed.initial().fork("pores"), octaves = 1, softness = 0.2, comparison = noise.above, warp_amount = 0.0)
+      surface.paint(pores, #747474)
+      // Deeper pores on the nose and the cheek.
+      layer zone(alpha = surface.source_over) {
+        oval(678.0, 470.0, 20.0, 34.0, #ffffff)
+        oval(600.0, 472.0, 46.0, 32.0, #ffffff)
+      }
+      clip(mask.from(zone)) {
+        surface.paint(pores, #6a6a6a)
+      }
+      // The lips have no pores, only lines across them.
+      lips_shape(#808080, #808080)
+      lip_lines()
+    }
+    layer directions(encoding = surface.normal) {
+      surface.paint(height.normal(1.0))
+    }
+    relief = directions
+  }
+
+  // The colour of the lips: the colour of the recipe, or the lip tone of the skin with a
+  // small roll. mouth.ips makes the same roll from the same named stream.
+  lip_color(tone_lip: color, chosen: color) -> color {
+    stream.push(seed.initial().fork("lips"))
+    shade = 0.0 to 1.0 with typical
+    red = 0.0 to 1.0 with typical
+    stream.pop()
+    if (chosen.a != 0) {
+      return color.set_a(chosen, 255)
+    }
+    result = color.mix(color.scale(tone_lip, 1.08), color.scale(tone_lip, 0.86), shade)
+    if (red > 0.5) {
+      result = color.mix(result, #b8404c, (red - 0.5) * 0.3)
+    } else {
+      result = color.mix(result, #7a4a50, (0.5 - red) * 0.3)
+    }
+    return result
+  }
+
+  // The value of a polyline at `x`: the polyline is sorted by x.
+  along(points: list<vec2>, x: f32) -> f32 {
+    count = list.len(points)
+    if (x <= points[0].x) {
+      return points[0].y
+    }
+    for i in 1..count {
+      if (x <= points[i].x) {
+        a = points[i - 1]
+        b = points[i]
+        return lerp(a.y, b.y, (x - a.x) / (b.x - a.x))
+      }
+    }
+    return points[count - 1].y
+  }
+
+  // Both lips, one column at a time, with soft ends. The upper lip is a little darker.
+  lips_shape(top_color: color, bottom_color: color) {
+    for column in 644..690 {
+      x = float(column) + 0.5
+      top = along(upper, x)
+      middle = along(parting, x)
+      bottom = along(lower, x)
+      if (bottom - top > 0.5) {
+        soft_span(column, top, middle, top_color)
+        soft_span(column, middle, bottom, bottom_color)
+      }
+    }
+  }
+
+  // One column from `top` to `bottom`, with a partial pixel at each end.
+  soft_span(column: i32, top: f32, bottom: f32, tint: color) {
+    first = ceil(top)
+    last = floor(bottom)
+    if (last > first) {
+      rect(float(column), first, 1.0, last - first, tint)
+    }
+    pixel(column, int(first) - 1, color.set_a(tint, int(255.0 * (first - top))))
+    pixel(column, int(last), color.set_a(tint, int(255.0 * (bottom - last))))
+  }
+
+  // Thin grooves across the lips, about one millimetre apart.
+  lip_lines() {
+    stream.push(seed.initial().fork("lip lines"))
+    x = 650.0
+    while (x < 689.0) {
+      shift = -0.4 to 0.4
+      lean = (x - 690.0) * 0.04
+      top = along(upper, x) + 1.5
+      bottom = along(lower, x) - 1.5
+      if (bottom - top > 2.0) {
+        line(x + shift, top, x + shift + lean, bottom, 1, #6a6a6a90)
+      }
+      x = x + 1.9 + (0.0 to 0.8)
+    }
+    stream.pop()
+  }
+
+  // A soft spot: the full alpha in the middle, nothing at the edge. Eight ovals, each
+  // with an eighth of the alpha.
+  glow(x: f32, y: f32, rx: f32, ry: f32, tint: color, alpha: i32) {
+    for i in 0..8 {
+      k = 1.0 - float(i) / 8.0
+      oval(x, y, rx * k, ry * k, color.set_a(tint, alpha / 8))
+    }
+  }
+}
