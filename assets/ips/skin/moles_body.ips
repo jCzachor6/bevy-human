@@ -16,6 +16,7 @@ asset MolesBody {
   input f32 age = 0.0
   input f32 amount = -1.0
   output normal relief
+  output roughness finish
 
   draw {
     base = #c58c6a
@@ -75,9 +76,15 @@ asset MolesBody {
       surface.paint(height.normal(1.2))
     }
     relief = directions
+    // A raised mole has no lines of the skin on it: it is smoother.
+    layer rough(alpha = surface.source_over) {
+      moles(count, side_seed, dark, m.base, 2)
+    }
+    finish = rough
   }
 
-  // The moles: their colour, or their height when `heights` is 1. Both calls roll the
+  // The moles: their colour, their height when `heights` is 1, or the roughness of the
+  // raised moles when it is 2. Each call rolls the
   // same values from the same named stream.
   moles(count: i32, side_seed: i32, dark: color, skin_base: color, heights: i32) {
     stream.push(seed.initial().fork("mole spots").fork(side_seed))
@@ -90,7 +97,11 @@ asset MolesBody {
       // Not on the areola.
       inside = (x - 651.0) * (x - 651.0) + (y - 568.0) * (y - 568.0) < 900.0
       if (!inside) {
-        if (heights == 1) {
+        if (heights == 2) {
+          if (raised == 1) {
+            oval(x, y, radius, radius, #c8c8c8)
+          }
+        } else if (heights == 1) {
           if (raised == 1) {
             oval(x, y, radius, radius, #b4b4b4)
           }

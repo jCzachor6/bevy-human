@@ -6,6 +6,7 @@
 //
 // Features: the tone with large patches, the areola and the nipple, the navel, a redder
 // elbow, a darker armpit, and pores and the wrinkles of the elbow as relief.
+// Maps: the plain skin, a drier elbow, and shade in the navel and the armpit.
 // Variety: low
 import skin from "skin.ips"
 
@@ -16,6 +17,9 @@ asset SkinTorso {
   input f32 age = 0.0
   input color lips = #00000000
   output normal relief
+  output roughness finish
+  output specular shine
+  output ao occluded
 
   const distribution typical = gaussian(mean = 0.5, sigma = 0.18)
 
@@ -76,6 +80,31 @@ asset SkinTorso {
       surface.paint(height.normal(1.0))
     }
     relief = directions
+
+    // Material maps, with the greys of skin.ips.
+    layer rough(alpha = surface.source_over) {
+      rect(0, 0, 766, 1051, m.rough)
+      spot(240.0, 211.0, 22.0, 17.0, m.rough_palm)
+    }
+    finish = rough
+    layer gloss(alpha = surface.source_over) {
+      rect(0, 0, 766, 1051, m.shine)
+    }
+    shine = gloss
+    layer occlusion(alpha = surface.source_over) {
+      spot(763.0, 845.0, 7.0, 9.0, m.shade_hole)
+      spot(327.0, 499.0, 26.0, 20.0, m.shade_fold)
+    }
+    occluded = occlusion
+  }
+
+  // A soft spot of a map: about nine tenths of the grey in the middle, nothing at the
+  // edge. Eight ovals, each with a quarter of the alpha.
+  spot(x: f32, y: f32, rx: f32, ry: f32, grey: color) {
+    for i in 0..8 {
+      k = 1.0 - float(i) / 8.0
+      oval(x, y, rx * k, ry * k, color.set_a(grey, 64))
+    }
   }
 
   // A soft spot: the full alpha in the middle, nothing at the edge. Eight ovals, each

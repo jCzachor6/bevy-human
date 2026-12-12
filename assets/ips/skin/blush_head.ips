@@ -4,6 +4,7 @@
 //
 // Inputs: `strength` from 0 to 1 (-1 rolls it: from 0.1, mostly light), `tint`
 // (transparent rolls a rosy colour near the tone).
+// Maps: the blush makes the skin a little smoother where it is.
 // Variety: medium
 import skin from "skin.ips"
 
@@ -14,6 +15,7 @@ asset BlushHead {
   input f32 age = 0.0
   input f32 strength = -1.0
   input color tint = #00000000
+  output roughness finish
 
   draw {
     base = #c58c6a
@@ -24,14 +26,24 @@ asset BlushHead {
     level = blush_level(strength)
     flush = blush_tint(m.base, tint)
     layer marks(alpha = surface.source_over) {
-      glow(594.0, 470.0, 54.0, 40.0, flush, int(level * 190.0))
-      glow(682.0, 468.0, 18.0, 16.0, flush, int(level * 150.0))
-      glow(664.0, 487.0, 11.0, 9.0, flush, int(level * 120.0))
-      glow(398.0, 425.0, 26.0, 44.0, flush, int(level * 140.0))
-      glow(684.0, 640.0, 16.0, 13.0, flush, int(level * 90.0))
-      glow(640.0, 300.0, 50.0, 40.0, flush, int(level * 50.0))
+      spots(flush, level)
     }
     surface.paint(marks, blend = surface.source_over)
+    // Warm, flushed skin is a little smoother.
+    layer sheen(alpha = surface.source_over) {
+      spots(m.rough_flush, level)
+    }
+    finish = sheen
+  }
+
+  // The places of the blush, in `tint_color` with the alpha of `level`.
+  spots(tint_color: color, level: f32) {
+    glow(594.0, 470.0, 54.0, 40.0, tint_color, int(level * 190.0))
+    glow(682.0, 468.0, 18.0, 16.0, tint_color, int(level * 150.0))
+    glow(664.0, 487.0, 11.0, 9.0, tint_color, int(level * 120.0))
+    glow(398.0, 425.0, 26.0, 44.0, tint_color, int(level * 140.0))
+    glow(684.0, 640.0, 16.0, 13.0, tint_color, int(level * 90.0))
+    glow(640.0, 300.0, 50.0, 40.0, tint_color, int(level * 50.0))
   }
 
   // The strength of the blush: the input, or a roll that is mostly light.

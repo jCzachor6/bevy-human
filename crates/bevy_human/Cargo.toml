@@ -44,6 +44,16 @@ render = [
     "bevy/bevy_mesh",
 ]
 tinynedo = ["render", "bevy/bevy_log", "dep:wgpu", "dep:bytemuck"]
+# Show the clear coat, specular, subsurface, thickness and anisotropy maps of the
+# painted skin and face parts. The roughness and occlusion maps need no feature. These
+# Bevy features add texture bindings to each StandardMaterial of the app.
+material-maps = [
+    "render",
+    "bevy/pbr_specular_textures",
+    "bevy/pbr_multi_layer_material_textures",
+    "bevy/pbr_transmission_textures",
+    "bevy/pbr_anisotropy_texture",
+]
 animation = ["bevy/bevy_animation"]
 debug = ["bevy/bevy_gizmos"]
 
@@ -79,4 +89,4 @@ serde_json.workspace = true
 workspace = true
 
 [package.metadata.docs.rs]
-features = ["render", "animation", "tinynedo"]
+features = ["render", "animation", "tinynedo", "material-maps"]

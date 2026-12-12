@@ -124,6 +124,7 @@ impl MaterialSource for NoClips {
             color: None,
             normal: None,
             occlusion: None,
+            maps: Default::default(),
         })
     }
 

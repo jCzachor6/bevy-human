@@ -10,7 +10,8 @@
 // hairs point up at the inner end and along the brow toward the tail.
 // Inputs: `tint` forces the colour (transparent rolls one), `thickness` scales the
 // band (0 rolls a scale), `arch` sets the height of the arch (0 rolls one).
-// Outputs: none. The left brow shows the mirror image; the mesh mirrors it.
+// Maps: anisotropy along each hair, so the highlights stretch along the hairs.
+// The left brow shows the mirror image; the mesh mirrors it.
 
 asset Eyebrows {
   size 256x96
@@ -18,6 +19,7 @@ asset Eyebrows {
   input color tint = #00000000
   input f32 thickness = 0.0
   input f32 arch = 0.0
+  output anisotropy flow
 
   const distribution typical = gaussian(mean=0.5, sigma=0.18)
   palette hairs = [#17100c to #2a1c14, #2e1f14 to #54381f, #5a4128 to #8a6a44, #6f6a66 to #9a9590]
@@ -65,5 +67,30 @@ asset Eyebrows {
       stream.pop()
     }
     surface.paint(strands.blur(0.4), surface.source_over)
+
+    // The direction of each hair: the same hairs from the same named stream. The two
+    // rolls of the colour of a hair are rolled here too, so each hair keeps its place.
+    layer along(encoding = surface.normal) {
+      stream.push(seed.initial().fork("hairs"))
+      count = int(1300.0 * band)
+      for strand in 0..count {
+        t = (float(strand) + (0.0 to 1.0)) / float(count)
+        up = smoothstep(0.0, peak, t) * (1.0 - 0.75 * smoothstep(peak, 1.0, t))
+        centre = 60.0 - 22.0 * rise * up
+        half = 15.0 * band * (1.0 - 0.8 * smoothstep(0.35, 1.0, t)) * smoothstep(-0.04, 0.06, t)
+        offset = -1.0 to 1.0 with gaussian(mean=0.0, sigma=0.5)
+        x = 242.0 - t * 226.0
+        y = centre + offset * half
+        slope = -0.35 * rise
+        if (t > peak) { slope = 0.45 * rise }
+        angle = lerp(-1.25, slope, smoothstep(0.0, 0.28, t)) + offset * 0.35 + (-0.18 to 0.18)
+        long = (6.0 to 12.0) * (1.0 - 0.3 * t)
+        shade_roll = -3 to 4
+        alpha_roll = 120 to 230
+        line(x, y, x - cos(angle) * long, y + sin(angle) * long, 1, color.anisotropy(0.0 - cos(angle), sin(angle), 0.7))
+      }
+      stream.pop()
+    }
+    flow = along
   }
 }

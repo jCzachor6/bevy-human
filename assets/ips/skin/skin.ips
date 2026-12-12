@@ -23,6 +23,48 @@ material Skin {
   areola = color.mix(color.mix(base, #5a2c20, 0.34), #c07068, 0.08 + 0.16 * light)
   // The lips before the roll of the recipe.
   lip = color.mix(color.scale(base, 0.75), #9a3a4a, 0.22 + 0.18 * light)
+
+  // The material maps, as greys: a grey of 0 to 255 is the value of the map (see
+  // docs/skin.md). They do not depend on the tone, so all regions agree at the seams.
+  // Roughness: the plain skin 0.55, drier palms and soles, the oily forehead and nose,
+  // smoother lips and nails, the wet inside of the mouth and of the eyelids.
+  rough = #8c8c8c
+  rough_palm = #9e9e9e
+  rough_oily = #737373
+  rough_lip = #5c5c5c
+  rough_nail = #4d4d4d
+  rough_wet = #404040
+  // Reflections: weaker on the plain skin than on a usual surface, a little stronger on
+  // the oily skin, the usual on wet skin and on the nails.
+  shine = #d5d5d5
+  shine_oily = #e8e8e8
+  shine_wet = #ffffff
+  // A wet coat: thin on the lips, wetter in their middle, and full inside the mouth and
+  // the eyelids. Its roughness: smooth where it is wettest.
+  coat_lip = #c8c8c8
+  coat_lip_edge = #6e6e6e
+  coat_wet = #ffffff
+  coat_rough_lip = #262626
+  coat_rough_edge = #8c8c8c
+  coat_rough_wet = #1a1a1a
+  // Light that scatters through thin parts: the ear, the wings of the nose, the fingers.
+  scatter_ear = #ffffff
+  scatter_nose = #8c8c8c
+  scatter_finger = #707070
+  // The thickness under those parts: the full thickness is 5 cm in bevy-human.
+  thin_ear = #1a1a1a
+  thin_nose = #4d4d4d
+  thin_finger = #666666
+  // Ambient occlusion in folds and holes: the nostril, the ear, the corner of the mouth,
+  // the fold of the eyelid, the navel, the armpit, the folds of the nails.
+  shade_hole = #6e6e6e
+  shade_ear = #9a9a9a
+  shade_fold = #b4b4b4
+  shade_nail = #c8c8c8
+  // The layers multiply the maps under them. A blush makes the warm skin a little
+  // smoother; a freckle reflects a little less, as in the reflection maps of scanned skin.
+  rough_flush = #d6d6d6
+  shine_freckle = #d0d0d0
 }
 
 // The inside of the mouth and of the eyelids, from the colour of the lips.

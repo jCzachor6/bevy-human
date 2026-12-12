@@ -10,8 +10,11 @@ use human_core::{
     recipe::{Face, Surface},
     skin,
 };
-use human_face::skin::{SkinCache, SkinRequest};
-use std::{borrow::Cow, fs, io::Write, path::Path, sync::Arc};
+use human_face::{
+    MapKind, MaterialMaps,
+    skin::{SkinCache, SkinRequest},
+};
+use std::{borrow::Cow, collections::BTreeSet, fs, io::Write, path::Path, sync::Arc};
 
 #[cfg(feature = "export")]
 pub mod glb;
@@ -64,6 +67,62 @@ pub struct ResolvedMaterial {
     pub color: Option<MaterialTexture>,
     pub normal: Option<MaterialTexture>,
     pub occlusion: Option<MaterialTexture>,
+    /// The material maps of a painted material.
+    pub maps: PaintedMaps,
+}
+
+/// The diffuse transmission of a subsurface value of 255. A surface does not reflect the
+/// light that it lets through, so a skin that scatters light is darker in front light.
+pub const SUBSURFACE_SCALE: f32 = 0.3;
+/// The thickness of a thickness value of 255, in meters.
+pub const THICKNESS_SCALE: f32 = 0.05;
+/// The roughness of a clear coat without a roughness map.
+pub const COAT_ROUGHNESS: f32 = 0.1;
+
+/// The painted material maps of a material, in the packed images of
+/// `human_face::MaterialMaps`.
+#[derive(Clone, Debug, Default)]
+pub struct PaintedMaps {
+    /// The kinds that apply. A recipe that sets the roughness of the skin takes the
+    /// roughness map away.
+    pub kinds: BTreeSet<MapKind>,
+    /// Ambient occlusion in red, roughness in green, the specular strength in alpha.
+    pub surface: Option<MaterialTexture>,
+    /// The clear coat in red, its roughness in green, subsurface scattering in alpha.
+    pub coat: Option<MaterialTexture>,
+    /// The thickness in green.
+    pub thickness: Option<MaterialTexture>,
+    /// The direction of stretched highlights in red and green, their strength in blue.
+    pub anisotropy: Option<MaterialTexture>,
+}
+
+impl PaintedMaps {
+    /// The textures of the packed maps of an image. The path of each texture is `prefix`
+    /// and the name of its packed image.
+    fn new(prefix: &str, width: u32, height: u32, maps: &MaterialMaps) -> Self {
+        let texture = |name: &str, image: &Option<Arc<Vec<u8>>>| {
+            image.as_ref().map(|pixels| MaterialTexture {
+                path: format!("{prefix}{name}.png"),
+                image: TextureImage::Rgba8 {
+                    width,
+                    height,
+                    pixels: Arc::clone(pixels),
+                },
+            })
+        };
+        Self {
+            kinds: maps.kinds.clone(),
+            surface: texture("surface", &maps.surface),
+            coat: texture("coat", &maps.coat),
+            thickness: texture("thickness", &maps.thickness),
+            anisotropy: texture("anisotropy", &maps.anisotropy),
+        }
+    }
+
+    /// Whether a map of this kind applies.
+    pub fn has(&self, kind: MapKind) -> bool {
+        self.kinds.contains(&kind)
+    }
 }
 
 /// The material of the body: the material that the recipe names, or the painted skin.
@@ -193,6 +252,12 @@ fn face_material(kind: FaceKind, face: &Face) -> AssetResult<ResolvedMaterial> {
         }),
         normal: None,
         occlusion: None,
+        maps: PaintedMaps::new(
+            &format!("face/{}-", kind.name()),
+            image.width,
+            image.height,
+            &image.maps,
+        ),
     })
 }
 
@@ -233,8 +298,13 @@ fn skin_material(
         flip_normal_y: false,
         diagnostics: Vec::new(),
     };
+    let mut maps = PaintedMaps::new("skin/", skin::SIZE, skin::SIZE, &image.maps);
     if let Some(surface) = surface {
         apply_surface(&mut material, surface);
+        // A roughness of the recipe is the roughness of the whole skin.
+        if surface.roughness.is_some() {
+            maps.kinds.remove(&MapKind::Roughness);
+        }
     }
     let texture = |path: &Option<String>, pixels: &Arc<Vec<u8>>| {
         Some(MaterialTexture {
@@ -250,6 +320,7 @@ fn skin_material(
         color: texture(&material.color_texture, &image.color),
         normal: texture(&material.normal_texture, &image.normal),
         occlusion: None,
+        maps,
         material,
     })
 }
@@ -290,6 +361,7 @@ pub fn resolve_material(
         color: texture(&material.color_texture)?,
         normal: texture(&material.normal_texture)?,
         occlusion: texture(&material.occlusion_texture)?,
+        maps: PaintedMaps::default(),
         material,
     })
 }

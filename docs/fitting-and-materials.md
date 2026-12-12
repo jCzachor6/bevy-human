@@ -129,18 +129,20 @@ The selected short hair uses a mask and two-sided rendering.
 The face parts have materials of their own, which no package holds; see [face parts](face.md#geometry).
 
 The body gets the painted skin `human.skin/materials/body` when the recipe has no `surface.material`:
-a color image and a normal image of 2048 by 2048 pixels, roughness `0.55`, metallic `0`. See [painted skin](skin.md).
+a color image, a normal image, and material maps of 2048 by 2048 pixels, and metallic `0`. See [painted skin](skin.md).
 `surface.material` selects a package material for the body in place of the painted skin.
 `surface.tint_srgba`, `surface.roughness`, and `surface.metallic` apply to both.
 Tint multiplies the preset color in linear light.
 Color textures are also decoded as sRGB. Alpha remains linear.
-`surface.roughness` and `surface.metallic` replace their scalar factors.
+`surface.roughness` and `surface.metallic` replace their scalar factors. On the painted skin `surface.roughness`
+also replaces the roughness map.
 An attachment's `material` replaces only that attachment's preset. Omitted values use catalog defaults.
 
 Each instance owns its meshes, materials, and decoded image handles.
 Package bytes and source model data can be shared. Mutable material handles are not shared across humans.
 The worker checks PNG data, decodes textures, and prepares tangents before installation.
-Its texture budget is `512 MiB`, estimated as twice the expanded RGBA8/RGBA16 size.
+Its texture budget is `576 MiB`. The painted skin takes 107 MiB of it with its mip levels.
+A package texture counts as twice its expanded RGBA8/RGBA16 size.
 At most two build jobs can hold generation buffers, including obsolete jobs.
 An error retains the previous surfaces and reports the failed request.
 

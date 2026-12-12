@@ -152,7 +152,7 @@ The skin weights of a face part come from its anchors, so poses, expressions, an
 ## Painted skin
 
 Without `surface.material`, the body gets the painted skin: the material `human.skin/materials/body`
-with a color image and a normal image of 2048 by 2048 pixels in the texture layout of the base model `hm08`.
+with a color image, a normal image, and material maps of 2048 by 2048 pixels in the texture layout of the base model `hm08`.
 A model with another texture layout gets its default material, and the result has a diagnostic at `/skin`.
 The package ID `human.skin` is reserved. Reject it in `packages`.
 
@@ -178,6 +178,7 @@ are painted for each side: the number and the color of their marks are the same 
 At each seam of the body the colors of the base go to the mean of both sides.
 The same skin values give the same images on each supported platform, with any number of threads.
 `surface.tint_srgba`, `surface.roughness`, and `surface.metallic` apply to the painted skin.
+`surface.roughness` replaces its roughness map.
 
 ## Rig, pose, and animation
 

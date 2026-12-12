@@ -42,6 +42,7 @@ impl Painter for Recorder {
                 height: 2,
                 rgba: vec![0; 15],
                 normal: None,
+                maps: Vec::new(),
             }),
             // A normal image of another size.
             92 => Ok(Painted {
@@ -49,18 +50,21 @@ impl Painter for Recorder {
                 height: 2,
                 rgba: vec![0; 16],
                 normal: Some(vec![0; 4]),
+                maps: Vec::new(),
             }),
             93 => Ok(Painted {
                 width: 0,
                 height: 0,
                 rgba: Vec::new(),
                 normal: None,
+                maps: Vec::new(),
             }),
             seed => Ok(Painted {
                 width: 2,
                 height: 1,
                 rgba: vec![seed as u8; 8],
                 normal: Some(vec![128; 8]),
+                maps: Vec::new(),
             }),
         }
     }

@@ -95,8 +95,16 @@ cargo run --locked -p human_tool -- export-glb assets/humans/dressed-walk.human.
 - The images of the face parts are embedded with the names `face/eyes.png`, `face/lashes.png`, `face/eyebrows.png`,
   `face/teeth.png`, and `face/tongue.png`. The mesh of each part has the two sides of the face.
   The left side has mirrored texture coordinates.
-- The painted skin is embedded as `skin/color.png` and `skin/normal.png`, 2048 by 2048 pixels each.
-  A GLB with the painted skin is about 4 MB larger.
+- The painted skin is embedded as `skin/color.png` and `skin/normal.png`, 2048 by 2048 pixels each,
+  and its material maps. A GLB with the painted skin is about 4 MB larger.
+- The material maps of the face parts and of the skin are embedded with the names `face/<part>-<map>.png`
+  and `skin/<map>.png`. `surface` has the ambient occlusion in red, the roughness in green, and the specular
+  reflection in alpha. `coat` has the clear coat in red, its roughness in green, and the subsurface scattering
+  in alpha. `thickness` has the thickness in green. `anisotropy` has the direction of the highlights.
+  The materials read them through the occlusion and metallic-roughness textures, and through
+  `KHR_materials_specular`, `KHR_materials_clearcoat`, `KHR_materials_diffuse_transmission`, `KHR_materials_volume`,
+  and `KHR_materials_anisotropy`, which the file lists in `extensionsUsed`.
+  The Bevy glTF loader does not read `KHR_materials_diffuse_transmission`.
 - `asset.extras.bevy_human` has the identity, the coordinate statement, the skinning profile,
   and the notice texts.
 

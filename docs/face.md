@@ -94,13 +94,19 @@ and the tongue follows the tongue joints. Poses, expressions, and clips thus mov
 
 The parts are surfaces of the human, after the fitted attachments, in this order:
 
-| Part ID | Material ID | Material |
-| --- | --- | --- |
-| `human.face/parts/eyes` | `human.face/materials/eyes` | Opaque, roughness `0.22` |
-| `human.face/parts/lashes` | `human.face/materials/lashes` | Alpha blending, two-sided, roughness `0.7` |
-| `human.face/parts/eyebrows` | `human.face/materials/eyebrows` | Alpha blending, roughness `0.7` |
-| `human.face/parts/teeth` | `human.face/materials/teeth` | Alpha cut-out at `0.5`, two-sided, roughness `0.3` |
-| `human.face/parts/tongue` | `human.face/materials/tongue` | Opaque, roughness `0.5` |
+| Part ID | Material ID | Material | Material maps |
+| --- | --- | --- | --- |
+| `human.face/parts/eyes` | `human.face/materials/eyes` | Opaque | Roughness, ambient occlusion, clear coat and its roughness |
+| `human.face/parts/lashes` | `human.face/materials/lashes` | Alpha blending, two-sided, roughness `0.7` | The direction of the highlights |
+| `human.face/parts/eyebrows` | `human.face/materials/eyebrows` | Alpha blending, roughness `0.7` | The direction of the highlights |
+| `human.face/parts/teeth` | `human.face/materials/teeth` | Alpha cut-out at `0.5`, two-sided | Roughness, ambient occlusion, clear coat, subsurface scattering, thickness |
+| `human.face/parts/tongue` | `human.face/materials/tongue` | Opaque | Roughness, ambient occlusion, clear coat |
+
+A roughness map replaces the roughness of the material. A painter that gives no roughness map gives roughness
+`0.22` to the eyes, `0.3` to the teeth, and `0.5` to the tongue. The direction of the highlights makes the highlights
+of the hairs long, along each hair. The plugin shows the maps as it shows the maps of the
+[painted skin](skin.md#material-maps): the clear coat, the subsurface scattering, the thickness,
+and the direction of the highlights need the feature `material-maps`.
 
 No package holds these IDs. The package ID `human.face` is reserved, and a recipe cannot select it.
 `human_assets::export::resolve_material` paints the image of a face material from the `face` section.
@@ -180,8 +186,8 @@ impl Painter for GamePainter {
     fn run(&self, job: &PaintJob<'_>) -> Result<Painted, String> {
         // Load `job.program` (keep it by `job.digest`), and generate one image with
         // `job.seed` and the inputs in `job.inputs` (`PaintInput::Color` or
-        // `PaintInput::Number`). Return the RGBA pixels, and the normal pixels of a
-        // program that has a normal output.
+        // `PaintInput::Number`). Return the RGBA pixels, the normal pixels of a
+        // program that has a normal output, and its material maps (`MapKind`).
         todo!()
     }
 }

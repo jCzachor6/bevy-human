@@ -9,14 +9,20 @@
 // lighter ring around the pupil, pupil.
 // Inputs: `iris` forces the iris colour (transparent rolls one), `pupil` forces the
 // pupil size as a part of the iris radius (0 rolls one).
-// Outputs: none. The image shows the right eye of the character, seen from the
-// front. The left eye shows the mirror image; the mesh mirrors it.
+// Maps: the smooth cornea over the iris with a thin wet coat, a white that is a little
+// rougher, and less ambient light on the white far from the iris, under the lids.
+// The image shows the right eye of the character, seen from the front. The left eye
+// shows the mirror image; the mesh mirrors it.
 
 asset Pupil {
   size 256x256
   origin 128,128
   input color iris = #00000000
   input f32 pupil = 0.0
+  output roughness finish
+  output clearcoat wet
+  output clearcoat_roughness wet_finish
+  output ao occluded
 
   const f32 iris_radius = 40.0
   const distribution typical = gaussian(mean=0.5, sigma=0.18)
@@ -110,5 +116,36 @@ asset Pupil {
       oval(128.0, 128.0, hole, hole, #050404)
     }
     surface.paint(black.blur(0.8), surface.source_over)
+
+    // Material maps: a grey of 0 to 255 is the value of the map.
+    layer rough(alpha=surface.source_over) {
+      rect(0, 0, 256, 256, #404040)
+      cornea(#1a1a1a)
+    }
+    finish = rough
+    layer film(alpha=surface.source_over) {
+      cornea(#666666)
+    }
+    wet = film
+    layer film_finish(alpha=surface.source_over) {
+      rect(0, 0, 256, 256, #0d0d0d)
+    }
+    wet_finish = film_finish
+    layer occlusion(alpha=surface.source_over) {
+      rect(0, 0, 256, 256, #b4b4b4)
+      for ring in 0..24 {
+        t = float(ring) / 23.0
+        oval(128.0, 128.0, 128.0 - t * 70.0, 128.0 - t * 70.0, color.mix(#b4b4b4, #ffffff, t))
+      }
+    }
+    occluded = occlusion
+  }
+
+  // The cornea: the clear dome over the iris, a little wider than the iris.
+  cornea(grey: color) {
+    layer dome(alpha=surface.source_over) {
+      oval(128.0, 128.0, iris_radius + 4.0, iris_radius + 4.0, grey)
+    }
+    surface.paint(dome.blur(1.5), surface.source_over)
   }
 }

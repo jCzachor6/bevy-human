@@ -1,8 +1,8 @@
 //! The embedded Infinite Props runtime.
 
-use crate::{PaintInput, PaintJob, Painted};
+use crate::{MapKind, PaintInput, PaintJob, Painted};
 use human_core::ContentDigest;
-use infinite_props::{InputValue, Program, Request};
+use infinite_props::{ImageKind, InputValue, Program, Request};
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
@@ -43,12 +43,33 @@ pub(crate) fn run(job: &PaintJob<'_>) -> Result<Painted, String> {
     let generated = program
         .generate(&request)
         .map_err(|error| error.to_string())?;
-    let normal = generated.normal().map(|image| image.rgba.clone());
+    let mut normal = None;
+    let mut maps = Vec::new();
+    for image in generated.images {
+        let kind = match image.kind {
+            ImageKind::Normal => {
+                normal = Some(image.rgba);
+                continue;
+            }
+            ImageKind::Ao => MapKind::Ao,
+            ImageKind::Roughness => MapKind::Roughness,
+            ImageKind::Specular => MapKind::Specular,
+            ImageKind::Clearcoat => MapKind::Clearcoat,
+            ImageKind::ClearcoatRoughness => MapKind::ClearcoatRoughness,
+            ImageKind::Subsurface => MapKind::Subsurface,
+            ImageKind::Thickness => MapKind::Thickness,
+            ImageKind::Anisotropy => MapKind::Anisotropy,
+            // bevy-human paints no metal, glow or clear glass.
+            _ => continue,
+        };
+        maps.push((kind, image.rgba));
+    }
     Ok(Painted {
         width: generated.width,
         height: generated.height,
         rgba: generated.rgba,
         normal,
+        maps,
     })
 }
 
@@ -132,6 +153,8 @@ mod tests {
         assert_eq!(declared(&tone), BTreeMap::from([("tone".into(), true)]));
         let image = run(&tone).expect("tone");
         assert_eq!((image.width, image.height, image.rgba[3]), (1, 1, 255));
+        let kinds: Vec<MapKind> = image.maps.iter().map(|(kind, _)| *kind).collect();
+        assert_eq!(kinds, [MapKind::Roughness, MapKind::Specular]);
         assert_eq!(COMMON_INPUTS, ["tone", "side", "age"]);
         for (index, layer) in LAYERS.iter().enumerate() {
             let mut expected = BTreeMap::from([
@@ -166,6 +189,11 @@ mod tests {
                     assert_eq!(normal.len(), image.rgba.len(), "{}", program.name);
                     assert!(normal.chunks(4).all(|pixel| pixel[3] == 255));
                 }
+                let kinds: Vec<MapKind> = image.maps.iter().map(|(kind, _)| *kind).collect();
+                assert_eq!(kinds, skin_maps(program.name), "{}", program.name);
+                for (_, map) in &image.maps {
+                    assert_eq!(map.len(), image.rgba.len(), "{}", program.name);
+                }
                 // The base has no gap.
                 if index == 0 {
                     assert!(
@@ -175,6 +203,47 @@ mod tests {
                     );
                 }
             }
+        }
+        // With an age and with freckles, those layers paint their maps.
+        for (name, input, kind) in [
+            ("age", "age", MapKind::Ao),
+            ("freckles", "amount", MapKind::Specular),
+        ] {
+            let layer = LAYERS.iter().find(|layer| layer.name == name).expect(name);
+            let inputs = [(input, PaintInput::Number(1.0))];
+            for program in layer.programs {
+                let job = PaintJob {
+                    inputs: &inputs,
+                    ..job(program.name, program.bytes)
+                };
+                let image = run(&job).expect(program.name);
+                let kinds: Vec<MapKind> = image.maps.iter().map(|(kind, _)| *kind).collect();
+                assert_eq!(kinds, [kind], "{}", program.name);
+            }
+        }
+    }
+
+    /// The material maps of each skin program, in the order of the runtime. The kinds of
+    /// an age layer need an age to show, and those of the freckles need freckles.
+    fn skin_maps(name: &str) -> Vec<MapKind> {
+        use MapKind::*;
+        match name {
+            "head" => vec![
+                Roughness,
+                Ao,
+                Subsurface,
+                Thickness,
+                Clearcoat,
+                ClearcoatRoughness,
+                Specular,
+            ],
+            "torso" | "foot" => vec![Roughness, Ao, Specular],
+            "legs" => vec![Roughness, Specular],
+            "hand" => vec![Roughness, Ao, Subsurface, Thickness, Specular],
+            "mouth" | "socket" => vec![Roughness, Ao, Clearcoat, ClearcoatRoughness, Specular],
+            "moles_head" | "moles_body" => vec![Roughness],
+            "blush_head" | "blush_body" | "blush_hand" => vec![Roughness],
+            _ => Vec::new(),
         }
     }
 

@@ -2,8 +2,8 @@
 
 The five [Infinite Props](https://infiniteprops.dev) programs that paint the eyes, the eyelashes,
 the eyebrows, the teeth, and the tongue of a generated human. Realistic style. Variety: medium for
-the eyes, the eyelashes, and the eyebrows; low for the teeth and the tongue. They have no outputs:
-bevy-human reads only the image.
+the eyes, the eyelashes, and the eyebrows; low for the teeth and the tongue. Besides its image,
+each program paints the material maps of its part: see [material maps](#material-maps).
 
 Each image shows its part on the right side of the human, as you see it from the front.
 The right edge of the image is thus at the nose, or at the center line of the mouth. bevy-human
@@ -21,6 +21,21 @@ The programs that paint the skin of the body are in the folder [skin](skin/READM
 | `eyebrows.ips` | 256 x 96 | A band of short hairs that rises to an arch and becomes thin at the tail. |
 | `teeth.ips` | 256 x 128 | Eight crowns for each arch (two incisors, a canine, two premolars, three molars), a warmer neck on each crown, and gum with a margin that rises on each crown. The upper arch is in the top half. The pixels between the crowns are transparent. |
 | `tongue.ips` | 128 x 256 | The top of the tongue from the tip (top of the image) to the root: a darker root and side, the center groove, papillae, and a pale coat on the middle of the back. |
+
+## Material maps
+
+| Program | Outputs | Maps |
+| --- | --- | --- |
+| `pupil.ips` | `finish` (roughness), `wet` (clear coat), `wet_finish` (clear coat roughness), `occluded` (ambient occlusion) | A smooth cornea over the iris with a thin wet coat, a white that is a little rougher, and less ambient light on the white far from the iris, under the lids. |
+| `lashes.ips`, `eyebrows.ips` | `flow` (anisotropy) | The direction of each hair, so the highlights stretch along the hairs. |
+| `teeth.ips` | `finish`, `wet`, `flesh` (subsurface), `depth` (thickness), `occluded` | Wet, smooth enamel and wetter gums under a coat of saliva; light through the thin edges of the crowns and through the gums; less ambient light at the necks of the crowns and on the gum away from them. |
+| `tongue.ips` | `finish`, `wet`, `occluded` | Rough papillae under a wet coat, a smoother side and groove, a less wet pale coat; less ambient light in the groove and toward the root. |
+
+A grey gives the value of a map. `lashes.ips`, `eyebrows.ips`, and `teeth.ips` paint their maps with a second
+pass over the streams of their hairs and crowns, with the same rolls in the same order, so each value is on
+its hair or crown. Change the rolls of both passes together.
+
+## Streams
 
 A seed rolls each property in a stream of its own. An input that is set does not move the other rolls.
 

@@ -1,8 +1,8 @@
 # Painted skin
 
 The body of a human gets a skin that [Infinite Props](https://infiniteprops.dev) programs paint
-when the human is built: a color image and a normal image of 2048 by 2048 pixels, in the texture
-layout of the MakeHuman II `hm08` body. No package holds this skin.
+when the human is built: a color image, a normal image, and material maps of 2048 by 2048 pixels,
+in the texture layout of the MakeHuman II `hm08` body. No package holds this skin.
 
 The skin is a base and four layers over it. The base gives the tone and the features of each part
 of the body: lips, eyelids, nose, ears, nails, palms and soles, areolas, the inside of the mouth and
@@ -48,7 +48,9 @@ A layer that is the same on both sides is painted one time, and the left side sh
 
 The skin replaces nothing that a recipe names. A recipe that names `surface.material` gets that package material
 on the body and no painted skin. `surface.tint_srgba`, `surface.roughness`, and `surface.metallic` apply to
-both. The material of the painted skin has the ID `human.skin/materials/body`, roughness `0.55`, and metallic `0`.
+both. The material of the painted skin has the ID `human.skin/materials/body` and metallic `0`.
+Its roughness comes from the roughness map (see [material maps](#material-maps)). `surface.roughness` replaces
+the map: the skin then has that roughness everywhere. A painter that gives no roughness map gives roughness `0.55`.
 The package ID `human.skin` is reserved, and a recipe cannot select it.
 
 Recipe validation finds these errors before a build starts:
@@ -98,6 +100,33 @@ mouth, the eyelids and the sockets. At each seam the colors of the base go to th
 in a band of 8 pixels, and the relief of the base goes to flat. A layer over the base fades to nothing in 6 pixels
 before the border of its island. Thus no seam shows as a line, and the programs need no data about the seams.
 
+## Material maps
+
+The programs also paint material maps. A map tells the renderer how the skin reflects light,
+and where light goes through the skin.
+
+| Map | Painted skin |
+| --- | --- |
+| Roughness | Oily skin on the forehead and the nose is smoother. The palms, the soles, the elbows, and the knees are drier. The lips, the nails, the raised moles, and the wet skin of the mouth and the eyelids are smooth. A blush makes the warm skin a little smoother. |
+| Specular reflection | Oily skin reflects more. The nails and the wet skin reflect the most. A freckle reflects a little less, as in the reflection maps of scanned skin. |
+| Ambient occlusion | Shade in the nostrils, the hollows of the ears, the corners of the mouth, the folds of the eyelids, the navel, the armpits, the folds of the nails, the back of the mouth and of the eyelids, and the wrinkles of the layer `age`. |
+| Clear coat and its roughness | A wet film on the lips, wettest in their middle, and on the skin of the mouth and the eyelids. |
+| Subsurface scattering and thickness | Light through the ears, the nose, and the fingers. |
+
+`tone.ips` gives the roughness and the specular reflection of plain skin. A pixel that no region owns
+gets these values, and the neutral value of each other map. The base gives its maps as a pixel copy, as it
+gives its colors. A layer changes the maps under it. Where the neutral value of a map is 255 (roughness,
+specular reflection, ambient occlusion, the roughness of the coat, and thickness), the layer multiplies the map.
+Where the neutral value is 0 (clear coat and subsurface scattering), the larger value stays.
+A layer goes to its neutral values at the border of its island, as its colors go to transparent.
+At each seam the maps of both sides go to their mean, as the colors do.
+
+The plugin puts the maps on the material of the body. The roughness and the ambient occlusion need no feature.
+The specular reflection, the clear coat, and the light through thin parts need the feature `material-maps`
+of `bevy_human` (see [integration](integration.md#1-dependency)). The light through thin parts is diffuse
+transmission: a mesh with diffuse transmission gets the Bevy component `TransmittedShadowReceiver`, so the light
+that goes through an ear has shadows. A GLB has the maps as textures; see [exports](exports.md#glb).
+
 ## Run time
 
 The plugin and the tools paint the skin while they build the human. A run of the programs paints the tone first;
@@ -105,12 +134,13 @@ each other program gets that tone as the input `tone`, the side (`0` right, `1` 
 At most four programs run at the same time. The images do not depend on the number of threads, and the
 same recipe gives the same bytes on each platform.
 
-The registry of the plugin keeps the painted skins of the most recent humans, up to 128 MiB
+The registry of the plugin keeps the painted skins of the most recent humans, up to 320 MiB
 (four skins). A human that is built again for new clothes or a new pose gets its skin from there.
 `HumanPackageRegistry::with_skin_memory` changes that limit; `0` keeps no skin.
 `human_tool` paints at each call.
 
-A painted skin has two images of 16 MiB. The plugin adds the mip levels of both images on the CPU: a third more.
+A painted skin has five images of 16 MiB: the color, the normal directions, and three images of material maps.
+The plugin adds the mip levels of each image on the CPU: a third more.
 See [performance](performance.md) for the paint time.
 
 The same painter runs the face parts and the skin: without the feature `ips`, give your own runtime to
@@ -141,6 +171,12 @@ Rules for a program of the skin:
   in each program of the layer, so both sides and all regions agree.
 - The relief is a normal output: red is `x` to the right, green is `y` up, blue is `z` to the viewer.
   Keep the relief of large canvases unsmoothed: a smoothed normal is several times slower to paint.
+- The material maps are outputs of the kinds `roughness`, `specular`, `ao`, `clearcoat`,
+  `clearcoat_roughness`, `subsurface`, and `thickness`. bevy-human ignores the other kinds on the skin.
+  A grey gives the value. The material `Skin` of `skin.ips` has the greys, for example `rough` for plain skin
+  and `rough_lip` for the lips.
+- Each base program paints the roughness and the specular reflection on its full canvas. A layer paints
+  its maps only at its marks: the rest of each map has the neutral value of its kind.
 - The two programs of the body base sample their noise in the coordinates of the full body canvas,
   so the four rows that they share are the same.
 

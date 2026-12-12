@@ -132,6 +132,7 @@ fn plain_material() -> ResolvedMaterial {
         color: None,
         normal: None,
         occlusion: None,
+        maps: Default::default(),
     }
 }
 
@@ -655,4 +656,82 @@ fn a_real_glb_has_the_fitted_skin_textures_and_the_adapted_clip() {
     assert_eq!(extras["rig"]["signature"], rig.signature.to_string());
     assert_eq!(extras["packages"].as_array().unwrap().len(), 3);
     assert_eq!(extras["animation"]["adapter_version"], 4);
+}
+
+/// The painted maps go to the glTF textures and material extensions that read their
+/// channels. Equal pixels are one image.
+#[test]
+fn a_glb_material_reads_the_painted_maps_from_their_channels() {
+    use human_assets::export::{
+        MaterialTexture, PaintedMaps, SUBSURFACE_SCALE, THICKNESS_SCALE, TextureImage,
+    };
+    use human_face::MapKind;
+    let texture = |name: &str, value: u8| {
+        Some(MaterialTexture {
+            path: format!("test/{name}.png"),
+            image: TextureImage::Rgba8 {
+                width: 2,
+                height: 2,
+                pixels: Arc::new(vec![value; 16]),
+            },
+        })
+    };
+    let mut material = plain_material();
+    material.maps = PaintedMaps {
+        kinds: MapKind::ALL.into_iter().collect(),
+        surface: texture("surface", 10),
+        coat: texture("coat", 20),
+        thickness: texture("thickness", 30),
+        anisotropy: texture("anisotropy", 40),
+    };
+    let human = small_human();
+    let (bytes, _) = write_glb(&human, std::slice::from_ref(&material), &[]).unwrap();
+    let json = Glb::parse(&bytes).json;
+    assert_eq!(
+        json["extensionsUsed"],
+        serde_json::json!([
+            "KHR_materials_anisotropy",
+            "KHR_materials_clearcoat",
+            "KHR_materials_diffuse_transmission",
+            "KHR_materials_specular",
+            "KHR_materials_volume"
+        ])
+    );
+    assert_eq!(json["images"].as_array().unwrap().len(), 4);
+    let written = &json["materials"][0];
+    let surface = &written["occlusionTexture"]["index"];
+    let pbr = &written["pbrMetallicRoughness"];
+    assert_eq!(&pbr["metallicRoughnessTexture"]["index"], surface);
+    assert_eq!(pbr["roughnessFactor"], 1.0);
+    // The blue channel of the map is 255: the metal stays the value of the material.
+    assert_eq!(pbr["metallicFactor"], f64::from(0.1f32));
+    let extensions = &written["extensions"];
+    assert_eq!(
+        &extensions["KHR_materials_specular"]["specularTexture"]["index"],
+        surface
+    );
+    let clearcoat = &extensions["KHR_materials_clearcoat"];
+    let coat = &clearcoat["clearcoatTexture"]["index"];
+    assert_ne!(coat, surface);
+    assert_eq!(&clearcoat["clearcoatRoughnessTexture"]["index"], coat);
+    let transmission = &extensions["KHR_materials_diffuse_transmission"];
+    assert_eq!(&transmission["diffuseTransmissionTexture"]["index"], coat);
+    assert_eq!(
+        transmission["diffuseTransmissionFactor"],
+        f64::from(SUBSURFACE_SCALE)
+    );
+    assert_eq!(
+        extensions["KHR_materials_volume"]["thicknessFactor"],
+        f64::from(THICKNESS_SCALE)
+    );
+    assert!(extensions["KHR_materials_anisotropy"]["anisotropyTexture"]["index"].is_u64());
+
+    // A material without its roughness map keeps its roughness factor, as the skin of a
+    // recipe that sets the roughness does.
+    material.maps.kinds.remove(&MapKind::Roughness);
+    let (bytes, _) = write_glb(&human, &[material], &[]).unwrap();
+    let json = Glb::parse(&bytes).json;
+    let pbr = &json["materials"][0]["pbrMetallicRoughness"];
+    assert!(pbr.get("metallicRoughnessTexture").is_none());
+    assert_eq!(pbr["roughnessFactor"], f64::from(0.6f32));
 }

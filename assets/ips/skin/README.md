@@ -2,9 +2,10 @@
 
 The [Infinite Props](https://infiniteprops.dev) programs that paint the skin of a generated human:
 one program for the tone, seven for the base, and eleven for the layers blush, age, freckles, and
-moles. Realistic style. Each program has one output besides its image, the normal map `relief`,
-when it paints relief. See [painted skin](../../../docs/skin.md) for the recipe, the regions, the
-seams, and the rules that each program follows.
+moles. Realistic style. Besides its image, a program has the normal map `relief` when it paints
+relief, and the material maps of its skin (see [material maps](#material-maps)). See
+[painted skin](../../../docs/skin.md) for the recipe, the regions, the seams, and the rules that each
+program follows.
 
 Each program paints one region for the right side of the human. bevy-human puts the image into the
 skin image of 2048 by 2048 pixels as a pixel copy for the right side and as a mirror image for the
@@ -29,6 +30,33 @@ left side, or runs the program a second time for the left side (`side` = 1).
 | `moles_head.ips`, `moles_body.ips` | head, body | high | Small dark moles, most of them a little raised; rarely a light brown or a red birthmark on the body. Relief: the raised moles. |
 
 The base is low variety on purpose: the tone and the layers give the variety of the skin.
+
+## Material maps
+
+The material `Skin` of `skin.ips` has the greys of the maps: `rough` (roughness), `shine` (specular
+reflection), `coat` (clear coat and its roughness), `scatter` (subsurface scattering), `thin` (thickness),
+and `shade` (ambient occlusion), each with variants for the parts of the body, and `rough_flush` and
+`shine_freckle` for the layers.
+
+| Program | Outputs | Maps |
+| --- | --- | --- |
+| `tone.ips` | `finish` (roughness), `shine` (specular) | The plain skin, 1 x 1. bevy-human gives these values to each pixel that no region owns. |
+| `head.ips` | `finish`, `shine`, `wet` (clear coat), `wet_finish` (clear coat roughness), `occluded` (ambient occlusion), `flesh` (subsurface), `depth` (thickness) | An oily forehead and nose, smoother lips with a wet coat that is wettest in their middle, light through the ear and the nose, and shade in the nostril, the hollow of the ear, the corner of the mouth, and the fold of the eyelid. |
+| `torso.ips` | `finish`, `shine`, `occluded` | The plain skin, a drier elbow, and shade in the navel and the armpit. |
+| `legs.ips` | `finish`, `shine` | The plain skin and a drier knee. |
+| `hand.ips` | `finish`, `shine`, `occluded`, `flesh`, `depth` | A drier palm, smooth shiny nails with shade at their folds, and light through the fingers. |
+| `foot.ips` | `finish`, `shine`, `occluded` | A drier sole, and smooth shiny nails with shade at their folds. |
+| `mouth.ips`, `socket.ips` | `finish`, `shine`, `wet`, `wet_finish`, `occluded` | Wet skin with a smooth coat, and less ambient light toward the back. |
+| `age_head.ips`, `age_hand.ips` | `occluded` | Shade in the wrinkles, and in the grooves over the joints of the hand. |
+| `moles_head.ips`, `moles_body.ips` | `finish` | Smoother raised moles. |
+| `blush_*.ips` | `finish` | The warm skin of the blush is a little smoother. |
+| `freckles_*.ips` | `shine` | Each freckle reflects a little less light. |
+
+`blush_*.ips` paint the color and the roughness with the same function `spots`, and `freckles_*.ips` paint the
+color and the reflection with the same mask, so each map is where its marks are.
+`age_head.ips` calls `wrinkles` for the relief and again for the shade. The function starts its stream from
+the seed at each call, so both calls give the same wrinkles. `age_hand.ips` uses the same lines and grooves for
+the relief and the shade.
 
 ## Streams
 

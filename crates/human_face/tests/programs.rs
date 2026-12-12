@@ -343,3 +343,36 @@ fn the_images_of_release_0_2_0_keep_their_bytes() {
         assert_eq!(digest(kind, &face), expected, "{} with inputs", kind.name());
     }
 }
+
+/// Each part publishes the material maps of its surface: a wet eye, hairs with
+/// stretched highlights, wet teeth that let light through their edges, a wet tongue.
+#[test]
+fn each_part_has_the_material_maps_of_its_surface() {
+    use human_face::MapKind::*;
+    let face = Face::default();
+    let expected: [(FaceKind, &[human_face::MapKind]); 5] = [
+        (
+            FaceKind::Eyes,
+            &[Ao, Roughness, Clearcoat, ClearcoatRoughness],
+        ),
+        (FaceKind::Lashes, &[Anisotropy]),
+        (FaceKind::Eyebrows, &[Anisotropy]),
+        (
+            FaceKind::Teeth,
+            &[Ao, Roughness, Clearcoat, Subsurface, Thickness],
+        ),
+        (FaceKind::Tongue, &[Ao, Roughness, Clearcoat]),
+    ];
+    for (kind, kinds) in expected {
+        let image = human_face::paint(kind, &face).expect("image");
+        assert_eq!(
+            image.maps.kinds,
+            kinds.iter().copied().collect(),
+            "{}",
+            kind.name()
+        );
+        for (_, packed) in image.maps.images() {
+            assert_eq!(packed.len(), image.rgba.len(), "{}", kind.name());
+        }
+    }
+}

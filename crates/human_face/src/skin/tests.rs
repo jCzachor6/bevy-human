@@ -161,6 +161,36 @@ struct TestPainter {
     broken: Option<&'static str>,
     /// The name of a program that paints a canvas of a wrong width.
     narrow: Option<&'static str>,
+    /// Whether the programs paint material maps: see `test_maps`.
+    maps: bool,
+}
+
+/// The maps of a test program when the painter paints maps. The tone gives the plain
+/// roughness 100. Each base program has its marker as its roughness, and the mouth a
+/// coat of 200. The glaze has an occlusion of 128 and a coat of 50. The marks have a
+/// roughness of 128 in their rectangle.
+fn test_maps(name: &str, width: u32, height: u32, top: u32) -> Vec<(MapKind, Vec<u8>)> {
+    let plain = |value: u8| [value, value, value, 255].repeat((width * height) as usize);
+    match name {
+        "tone" => vec![(MapKind::Roughness, plain(100))],
+        "glaze_head" => vec![(MapKind::Ao, plain(128)), (MapKind::Clearcoat, plain(50))],
+        "marks_body" => {
+            let mut map = Vec::with_capacity((width * height * 4) as usize);
+            for row in 0..height {
+                for column in 0..width {
+                    let inside = MARKS.0.contains(&column) && MARKS.1.contains(&(top + row));
+                    let value = if inside { 128 } else { 255 };
+                    map.extend([value, value, value, 255]);
+                }
+            }
+            vec![(MapKind::Roughness, map)]
+        }
+        "mouth" => vec![
+            (MapKind::Roughness, plain(marker(name))),
+            (MapKind::Clearcoat, plain(200)),
+        ],
+        _ => vec![(MapKind::Roughness, plain(marker(name)))],
+    }
 }
 
 impl TestPainter {
@@ -194,6 +224,11 @@ impl TestPainter {
                 height: 1,
                 rgba: color.to_vec(),
                 normal: None,
+                maps: if self.maps {
+                    test_maps("tone", 1, 1, 0)
+                } else {
+                    Vec::new()
+                },
             });
         }
         let found = LAYERS
@@ -252,6 +287,11 @@ impl TestPainter {
             height,
             rgba,
             normal: (!normal.is_empty()).then_some(normal),
+            maps: if self.maps {
+                test_maps(name, width, height, found.top)
+            } else {
+                Vec::new()
+            },
         })
     }
 }
@@ -642,6 +682,7 @@ fn the_cache_keeps_the_newest_skins_up_to_its_limit() {
     let image = |value: u8| SkinImage {
         color: Arc::new(vec![value; one_skin / 2]),
         normal: Arc::new(vec![value; one_skin / 2]),
+        maps: MaterialMaps::default(),
     };
     let skins: Vec<Skin> = (0..3)
         .map(|seed| Skin {
@@ -727,4 +768,55 @@ fn the_relief_of_a_layer_adds_its_slope_to_the_base() {
     let back = add_relief(once, [75, 127, 240]);
     assert!((127..=129).contains(&back[0]), "{back:?}");
     assert!(back[2] >= 254);
+}
+
+#[test]
+fn the_maps_of_the_base_are_copied_and_a_layer_multiplies_or_keeps_the_larger_value() {
+    let painter = TestPainter {
+        maps: true,
+        ..TestPainter::default()
+    };
+    let image = painted(&Skin::default(), &painter, 4).unwrap();
+    let maps = &image.maps;
+    assert_eq!(
+        maps.kinds,
+        BTreeSet::from([MapKind::Ao, MapKind::Roughness, MapKind::Clearcoat])
+    );
+    assert_eq!((&maps.thickness, &maps.anisotropy), (&None, &None));
+    let surface = maps.surface.as_ref().expect("roughness and occlusion");
+    let coat = maps.coat.as_ref().expect("a coat");
+    assert_eq!(image.bytes(), 4 * (SIZE * SIZE * 4) as usize);
+    let at = |x: u32, y: u32| ((y * SIZE + x) * 4) as usize;
+    // A pixel that no region owns has the plain skin: the roughness of the tone, and the
+    // neutral value of each other kind.
+    assert_eq!(layout().owners()[0], NO_OWNER);
+    assert_eq!(surface[..4], [255, 100, 255, 255]);
+    assert_eq!(coat[..4], [0, 255, 0, 0]);
+    // The base: the roughness of each program on both sides of its region (the points of
+    // the body are in the marks), and the second band of the body.
+    for ((x, y), name, _) in &POINTS[2..] {
+        assert_eq!(surface[at(*x, *y) + 1], marker(name), "{name}");
+    }
+    assert_eq!(surface[at(500, 49 + 1049) + 1], marker("legs"));
+    for ((x, y), _, _) in &POINTS[8..10] {
+        assert_eq!(coat[at(*x, *y)], 200);
+    }
+    // The glaze over the head multiplies the occlusion, whose neutral value is 255, and
+    // keeps the larger coat, whose neutral value is 0.
+    for ((x, y), _, _) in &POINTS[2..4] {
+        assert_eq!((surface[at(*x, *y)], coat[at(*x, *y)]), (128, 50));
+    }
+    // The marks multiply the roughness of the body in their rectangle, on both sides.
+    for x in [500, 1058] {
+        assert_eq!(surface[at(x, 300) + 1], ((20 * 128 + 127) / 255) as u8);
+    }
+    assert_eq!(surface[at(300, 300) + 1], marker("torso"));
+    // At 3 pixels from the border of the head the glaze has half of its effect: its
+    // values go half of the way to the neutral values.
+    let head_right = 2;
+    let index = (0..(SIZE * SIZE) as usize)
+        .find(|index| layout().owners()[*index] == head_right && layout().edge()[*index] == 3)
+        .expect("a pixel of the head at 3 pixels from its border");
+    let (x, y) = (index as u32 % SIZE, index as u32 / SIZE);
+    assert_eq!((surface[at(x, y)], coat[at(x, y)]), (192, 25));
 }

@@ -82,6 +82,7 @@ See [integration](https://github.com/jCzachor6/bevy-human/blob/main/docs/integra
 | `ips` | yes | Paints the face parts and the skin with the Infinite Props runtime (C++, MPL-2.0; Cargo compiles it with the C++ compiler of your system). Without it, give a painter to `bevy_human::human_face::set_painter`. |
 | `animation` | no | Enables `bevy/bevy_animation` for hosts that need it. Clip playback of the plugin does not need it. |
 | `tinynedo` | no | Adds `HumanClothPlugin` and the `HumanCloth` root component for the casual-suit shirt. Enables `render`. |
+| `material-maps` | no | Shows the specular reflection, the clear coat, the light through thin parts, and the direction of the hair highlights from the painted material maps. Enables four texture features of the Bevy PBR shader, which add textures to each `StandardMaterial`. Without it, only the roughness and the ambient occlusion of the maps show. Enables `render`. |
 | `debug` | no | Enables `bevy/bevy_gizmos`. |
 
 ## More

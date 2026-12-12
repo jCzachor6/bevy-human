@@ -8,6 +8,7 @@
 //
 // Inputs: `amount` from 0 to 1 (-1 rolls it: no freckles for about half of the seeds),
 // `tint` (transparent: a brown of the tone).
+// Maps: each freckle reflects a little less light.
 // Variety: high
 import skin from "skin.ips"
 
@@ -18,6 +19,7 @@ asset FrecklesHead {
   input f32 age = 0.0
   input f32 amount = -1.0
   input color tint = #00000000
+  output specular shine
 
   draw {
     base = #c58c6a
@@ -46,6 +48,11 @@ asset FrecklesHead {
       }
       marks = mask.intersect(mask.intersect(spots, clusters), mask.from(area))
       surface.paint(marks, color.set_a(dot, int(90.0 + 130.0 * share)), blend = surface.source_over)
+      // A freckle reflects a little less light.
+      layer pigment(alpha = surface.source_over) {
+        surface.paint(marks, color.set_a(m.shine_freckle, int(90.0 + 130.0 * share)), blend = surface.source_over)
+      }
+      shine = pigment
     }
   }
 
