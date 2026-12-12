@@ -940,12 +940,14 @@ name = "bevy_human"
 version = "0.3.0"
 dependencies = [
  "bevy",
+ "bytemuck",
  "futures-lite",
  "human_assets",
  "human_core",
  "human_face",
  "serde_json",
  "thiserror 2.0.21",
+ "wgpu",
 ]
 
 [[package]]

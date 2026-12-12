@@ -27,6 +27,7 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       # Tests that need the local packages are ignored here. The packages are not in the repository.
       - run: cargo test --locked --workspace
+      - run: cargo test --locked -p bevy_human -p human_preview --features tinynedo --lib
       - run: cargo test --locked -p human_assets --features export,source-import,ips
       - name: Schema release rule
         run: |

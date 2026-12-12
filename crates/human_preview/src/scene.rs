@@ -114,8 +114,9 @@ pub(crate) fn setup(
     if let Some(pitch) = cfg.pitch {
         orbit.pitch = -pitch.to_radians().clamp(-1.5, 1.5);
     }
-    let render_target = if cfg.screenshot.is_some() {
-        let mut image = Image::new_target_texture(1280, 900, TextureFormat::Rgba8UnormSrgb, None);
+    let render_target = if let Some((width, height)) = cfg.offscreen_size {
+        let mut image =
+            Image::new_target_texture(width, height, TextureFormat::Rgba8UnormSrgb, None);
         image.texture_descriptor.usage |= bevy::render::render_resource::TextureUsages::COPY_SRC;
         let handle = images.add(image);
         commands.insert_resource(CaptureTarget(handle.clone()));

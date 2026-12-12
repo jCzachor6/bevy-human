@@ -41,6 +41,10 @@ pub(crate) struct Cli {
     pub speed: Option<f32>,
     #[arg(long, value_enum)]
     pub root_motion: Option<RootMotionArg>,
+    /// Simulate the casual-suit shirt with tinyNeDO v3.
+    #[cfg(feature = "tinynedo")]
+    #[arg(long)]
+    pub cloth_tinynedo: bool,
     /// Start paused. Space resumes.
     #[arg(long)]
     pub paused: bool,

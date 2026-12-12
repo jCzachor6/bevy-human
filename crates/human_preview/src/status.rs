@@ -17,6 +17,10 @@ pub(crate) fn status(
     session: Res<Session>,
     inspection: Res<InspectionSettings>,
     human: PreviewHumanQuery,
+    #[cfg(feature = "tinynedo")] cloth: Query<
+        &bevy_human::HumanClothStatus,
+        With<bevy_human::HumanCloth>,
+    >,
     mut failures: MessageReader<HumanFailed>,
     mut text: Query<&mut Text, With<StatusText>>,
 ) {
@@ -92,6 +96,19 @@ pub(crate) fn status(
         inspection.mode,
         inspection.selected.as_deref().unwrap_or("all surfaces")
     );
+    #[cfg(feature = "tinynedo")]
+    let label = match cloth.iter().next() {
+        Some(bevy_human::HumanClothStatus::Waiting) => {
+            format!("{label}\ntinyNeDO v3: waiting for the renderer")
+        }
+        Some(bevy_human::HumanClothStatus::Simulating { .. }) => {
+            format!("{label}\ntinyNeDO v3: shirt simulation active")
+        }
+        Some(bevy_human::HumanClothStatus::Skinned(reason)) => {
+            format!("{label}\ntinyNeDO v3: skinned outfit ({reason})")
+        }
+        None => label,
+    };
     for mut text in &mut text {
         text.0 = label.clone();
     }

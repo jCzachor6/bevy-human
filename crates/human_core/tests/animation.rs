@@ -368,6 +368,24 @@ fn playback_clip() -> AdaptedClip {
 }
 
 #[test]
+fn playback_discontinuities_exclude_loops_and_pauses() {
+    let clip = playback_clip();
+    let mut playback = ClipPlayback::default();
+    let start = playback.discontinuity();
+    playback.advance(&clip, clip.duration * 2.5);
+    playback.paused = true;
+    playback.advance(&clip, 0.1);
+    playback.set_root_motion(RootMotion::InPlace);
+    assert_eq!(playback.discontinuity(), start);
+    playback.seek_in(&clip, playback.time);
+    assert_eq!(playback.discontinuity(), start + 1);
+    playback.set_root_motion(RootMotion::Extract);
+    assert_eq!(playback.discontinuity(), start + 2);
+    playback.set_clip(&clip);
+    assert_eq!(playback.discontinuity(), start + 3);
+}
+
+#[test]
 fn root_motion_policies_do_not_apply_motion_twice_and_loops_accumulate() {
     let clip = playback_clip();
 

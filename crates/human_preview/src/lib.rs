@@ -1,9 +1,10 @@
 //! Interactive preview of one generated human: orbit camera, hot reload,
 //! inspection overlays, and screenshot capture with a JSON sidecar report.
 //!
-//! The binary crate is a thin wrapper; everything lives in the library so
-//! systems, the inspection strategies, and the headless [`session`] core can
-//! be unit tested.
+//! Enable the `tinynedo` feature to use `--cloth-tinynedo` with the casual-suit shirt.
+//!
+//! The library contains the systems, the inspection strategies, and the headless
+//! `session` core so that tests can run them separately.
 mod adapter;
 mod app;
 mod camera;

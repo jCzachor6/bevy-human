@@ -207,6 +207,15 @@ Animation keys: `Space` play/pause, `Left`/`Right` seek, `Home` reset, `O` cycle
 When extraction is selected, the preview applies the emitted root delta to its host entity once;
 the rig root does not also receive it.
 
+To simulate the lower part of the casual-suit shirt during the walk, enable tinyNeDO v3.
+
+```sh
+cargo run --locked --release -p human_preview --features tinynedo -- \
+  --human assets/humans/dressed-walk.human.json --package-root assets/packs --cloth-tinynedo
+```
+
+The status text shows when cloth simulation is active. If the preview uses the skinned outfit, it shows the reason. See [cloth integration](docs/integration.md#optional-shirt-simulation).
+
 Import native packages:
 
 ```sh
@@ -314,6 +323,8 @@ The detailed architecture plan remains local in the ignored `plan/` directory.
 
 The Rust code of this repository has the [MIT license](LICENSE-MIT).
 The face programs in `assets/ips` and their compiled files are part of this repository and have the same license.
+
+The tinyNeDO shaders and pretrained weights use the Apache License, Version 2.0. See the [cloth source and notices](crates/bevy_human/src/cloth/upstream/README.md).
 
 The default feature `ips` of `bevy_human` compiles and links the Infinite Props runtime (the crate `infinite_props`).
 That runtime is a separate work with the MPL-2.0 license. Disable the feature if you cannot use it;

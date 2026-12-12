@@ -232,6 +232,20 @@ fn start_if_needed(
         .get::<HumanRuntime>(entity)
         .and_then(|runtime| runtime.settled);
     if settled == Some(generation) {
+        // A successful resubmission of the installed recipe reuses its generation.
+        #[cfg(feature = "tinynedo")]
+        if !changed
+            && world
+                .get::<HumanActive>(entity)
+                .is_some_and(|active| active.generation == generation)
+            && world
+                .entity(entity)
+                .get_ref::<HumanRequest>()
+                .is_some_and(|request| request.is_changed())
+            && let Some(mut epoch) = world.get_mut::<crate::cloth::ClothEpoch>(entity)
+        {
+            epoch.0 = epoch.0.wrapping_add(1);
+        }
         return;
     }
     // Obsolete jobs still hold buffers until they finish. Count them in the bound.
@@ -482,6 +496,15 @@ fn install_body(
             skin_stats.gpu4_max_discarded_weight, skin_stats.gpu4_total_discarded_weight
         ));
     }
+    // Keep fitted tangents so the host can enable cloth after the body is installed.
+    #[cfg(feature = "tinynedo")]
+    let pose_tangents = body.cloth_profile
+        && crate::cloth::live_renderer(world)
+        && skinning == Some(Skinning::CpuFull)
+        && generated
+            .attachments
+            .iter()
+            .any(|a| a.asset.as_str() == crate::cloth::SUIT);
     // All fallible decoding and tangent work finished in the worker. Install one complete generation.
     for (index, surface) in body.surfaces.into_iter().enumerate() {
         warnings.extend(
@@ -526,6 +549,16 @@ fn install_body(
         let material = world
             .resource_mut::<Assets<StandardMaterial>>()
             .add(material);
+        // Preserve the fitted MikkTSpace tangent, including the sign at each UV seam.
+        #[cfg(feature = "tinynedo")]
+        let body_tangents = match surface.mesh.attribute(Mesh::ATTRIBUTE_TANGENT) {
+            Some(bevy::mesh::VertexAttributeValues::Float32x4(rest))
+                if index == 0 && pose_tangents =>
+            {
+                Some(crate::skin::BodyTangents(rest.clone()))
+            }
+            _ => None,
+        };
         let mesh = world.resource_mut::<Assets<Mesh>>().add(surface.mesh);
         let part = if index == 0 {
             crate::HumanPart::Body
@@ -546,6 +579,19 @@ fn install_body(
                 Visibility::Visible,
             ))
             .id();
+        #[cfg(feature = "tinynedo")]
+        if let Some(tangents) = body_tangents {
+            world.entity_mut(mesh_entity).insert(tangents);
+        }
+        #[cfg(feature = "tinynedo")]
+        if body.cloth_profile
+            && index > 0
+            && generated.attachments[index - 1].asset.as_str() == crate::cloth::SUIT
+        {
+            world
+                .entity_mut(mesh_entity)
+                .insert(crate::cloth::CasualSuit);
+        }
         if let Some(rig) = generated.rig.as_ref() {
             match skinning {
                 Some(Skinning::Gpu4) => {
@@ -585,7 +631,8 @@ fn install_body(
         }
     }
     for child in previous {
-        world.despawn(child);
+        // A parent joint can already have removed this descendant.
+        let _ = world.try_despawn(child);
     }
     if world.get::<Visibility>(entity).is_none() {
         world.entity_mut(entity).insert(Visibility::Visible);

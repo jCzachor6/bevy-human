@@ -17,6 +17,7 @@ It needs Rust 1.97.1 or later and builds on stable and nightly toolchains. The c
 | `render` | yes | Meshes, materials, textures, and skins. A server can disable it and keep the joints. |
 | `ips` | yes | Paints the face parts and the skin with the Infinite Props runtime. The runtime is C++ with the MPL-2.0 license, and Cargo compiles it with the C++ compiler of your system. Without this feature, your game supplies the painter. See [face parts](face.md#build-conditions). |
 | `animation` | no | Enables `bevy/bevy_animation`. Clip playback of the plugin does not need it. |
+| `tinynedo` | no | Enables the GPU cloth solver for the casual-suit shirt. Includes `render`. |
 | `debug` | no | Enables `bevy/bevy_gizmos`. |
 
 The plugin adds the Bevy features that it needs. Your game selects the window and renderer features.
@@ -160,6 +161,43 @@ The plugin does not blend clips. For blending, ragdolls, or inverse kinematics, 
 `Transform` of the joint entities after `HumanPlaybackSet::Animation`, or remove `HumanAnimation` and
 drive the joints itself. The joint names and order are those of the UAL1 skeleton, so clips and tools
 made for that skeleton apply.
+
+### Optional shirt simulation
+
+Use the local crate with the `tinynedo` Cargo feature. For example, if the game and this repository are in the same parent directory, set the dependency as follows.
+
+```toml
+[dependencies]
+bevy_human = { path = "../bevy-human/crates/bevy_human", features = ["tinynedo"] }
+```
+
+Add the cloth plugin after `DefaultPlugins` and `HumanPlugin`. Add the marker to each human that needs cloth.
+
+```rust,ignore
+use bevy_human::prelude::*;
+
+app.add_plugins((HumanPlugin, HumanClothPlugin));
+commands.spawn((HumanRequest::from_recipe(recipe), HumanCloth));
+```
+
+Use the `casual-suit` from wardrobe revision `system-20240414-hm08-v3`, the UAL1 rig, `cpu_full` skinning, and a world scale of 1. The bottom 45% of the fitted shirt can move. The upper shirt and sleeves follow the skeleton. The trousers and two capsules on the pelvis and lower torso provide moving contact surfaces. See the [walking recipe](../assets/humans/dressed-walk.human.json).
+
+Each human has an independent tinyNeDO v3 solver. The contact calculation uses all 810 logical shirt vertices and all 886 trouser vertices. The network uses the free vertices and one ring of adjacent pinned vertices. In the walking recipe, this gives 238 free vertices and 40 pins. The renderer maps the result back to each copy of a vertex at a UV seam.
+
+The device uses FP16 weights when available and FP32 weights otherwise. The solver runs five iterations per 1/300 s step in world space. A pause freezes the cloth. A seek, clip change, root-motion policy change, or successful reload starts it from the current pose. A frame that needs more than eight steps also starts it from the current pose.
+
+Read `HumanClothStatus` on the root. `Waiting` means that the human or the GPU mesh is not ready. `Simulating` gives the step and reset counts. `Skinned` gives the reason the renderer uses the skinned outfit. A host without a renderer can keep the plugin installed. To retry after a GPU error, submit the request again.
+
+The game selects which shirts to simulate. For a distant human, remove the marker. Add the marker again when the human approaches the camera. The solver starts from the current pose. Use different distances for these two changes to prevent frequent switches.
+
+```rust,ignore
+// When the human leaves the near range
+commands.entity(root).remove::<HumanCloth>();
+// When the human enters the near range again
+commands.entity(root).insert(HumanCloth);
+```
+
+For a marked human in the supported outfit, the CPU transforms the fitted body tangents with the joints. It makes them perpendicular to the posed normals and keeps the original sign at UV seams. This saves the cost of a new MikkTSpace calculation for the body at each pose. Clothing keeps its own tangent calculation. When you remove the marker, the plugin clears the status and releases the solver. Unmarked humans use the standard skinning path.
 
 ## 6. Use an exported file as an alternative
 

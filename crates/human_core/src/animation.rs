@@ -905,6 +905,7 @@ pub struct ClipPlayback {
     pub paused: bool,
     pub root_motion: RootMotion,
     baseline_time: f32,
+    discontinuity: u64,
     cycle_translation: Vec3,
     cycle_rotation: Quat,
 }
@@ -918,6 +919,7 @@ impl Default for ClipPlayback {
             paused: false,
             root_motion: RootMotion::InPlace,
             baseline_time: 0.0,
+            discontinuity: 0,
             cycle_translation: Vec3::ZERO,
             cycle_rotation: Quat::IDENTITY,
         }
@@ -969,7 +971,13 @@ impl ClipPlayback {
         self.seek_in(clip, self.time);
     }
 
+    /// Changes on explicit seek, clip replacement, and root-motion policy changes.
+    pub fn discontinuity(&self) -> u64 {
+        self.discontinuity
+    }
+
     fn reset_baseline(&mut self) {
+        self.discontinuity = self.discontinuity.wrapping_add(1);
         self.baseline_time = self.time;
         self.cycle_translation = Vec3::ZERO;
         self.cycle_rotation = Quat::IDENTITY;

@@ -80,6 +80,7 @@ See [integration](https://github.com/jCzachor6/bevy-human/blob/main/docs/integra
 | `render` | yes | Meshes, materials, textures, and skins. Without it the plugin makes only the data and the joints. |
 | `ips` | yes | Paints the face parts and the skin with the Infinite Props runtime (C++, MPL-2.0; Cargo compiles it with the C++ compiler of your system). Without it, give a painter to `bevy_human::human_face::set_painter`. |
 | `animation` | no | Enables `bevy/bevy_animation` for hosts that need it. Clip playback of the plugin does not need it. |
+| `tinynedo` | no | Adds `HumanClothPlugin` and the `HumanCloth` root component for the casual-suit shirt. Requires `render`. |
 | `debug` | no | Enables `bevy/bevy_gizmos`. |
 
 ## More
@@ -95,6 +96,6 @@ See [integration](https://github.com/jCzachor6/bevy-human/blob/main/docs/integra
 
 ## License
 
-The code has the MIT license. The license of the code does not apply to asset data.
+The Bevy plugin code has the MIT license. The tinyNeDO shaders and pretrained weights use the Apache License, Version 2.0. See the [cloth source and notices](src/cloth/upstream/README.md).
 The default feature `ips` links the Infinite Props runtime, which has the MPL-2.0 license.
 The three packages of the quick start declare CC0 1.0 for their data.

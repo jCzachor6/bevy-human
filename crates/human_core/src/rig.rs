@@ -1124,13 +1124,17 @@ pub fn skin_position(
     Ok(result)
 }
 
-fn skin_normal(rest: Vec3, influences: &[Influence], joint_matrices: &[Mat4]) -> HumanResult<Vec3> {
+fn skin_normal(
+    rest: Vec3,
+    influences: &[Influence],
+    normal_matrices: &[Mat4],
+) -> HumanResult<Vec3> {
     let mut result = Vec3::ZERO;
     for influence in influences {
-        let matrix = joint_matrices
+        let matrix = normal_matrices
             .get(influence.bone as usize)
             .ok_or_else(|| rig_error("skin influence is outside the joint matrices"))?;
-        result += (matrix.inverse().transpose().transform_vector3(rest)) * influence.weight;
+        result += matrix.transform_vector3(rest) * influence.weight;
     }
     let normal = result.normalize_or_zero();
     if normal == Vec3::ZERO || !normal.is_finite() {
@@ -1161,10 +1165,12 @@ pub fn skin_render_geometry_with_matrices(
             "render geometry and skin weights differ in length",
         ));
     }
+    // All vertices influenced by a joint use the same inverse transpose.
+    let normal_matrices: Vec<_> = matrices.iter().map(|m| m.inverse().transpose()).collect();
     let mut result = geometry.clone();
     for (index, influence) in weights.iter().enumerate() {
         result.positions[index] = skin_position(geometry.positions[index], influence, matrices)?;
-        result.normals[index] = skin_normal(geometry.normals[index], influence, matrices)?;
+        result.normals[index] = skin_normal(geometry.normals[index], influence, &normal_matrices)?;
     }
     Ok(result)
 }

@@ -11,6 +11,9 @@ include = ["src/**", "README.md", "LICENSE-MIT"]
 repository.workspace = true
 license.workspace = true
 
+[features]
+tinynedo = ["bevy_human/tinynedo"]
+
 [dependencies]
 bevy = { workspace = true, features = ["bevy_log", "bevy_winit", "x11", "png", "file_watcher", "bevy_ui_render", "bevy_text", "default_font", "bevy_gizmos_render"] }
 bevy_human = { workspace = true, features = ["render", "animation", "ips"] }

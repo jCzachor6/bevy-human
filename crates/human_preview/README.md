@@ -14,6 +14,17 @@ Animation keys: `Space` play/pause, `Left`/`Right` seek, `Home` reset, `O` root-
 The preview needs the native asset packages. See the
 [quick start](https://github.com/jCzachor6/bevy-human#quick-start).
 
+## Simulate the casual-suit shirt
+
+From the workspace root, run the walking recipe with the `tinynedo` feature.
+
+```sh
+cargo run --locked --release -p human_preview --features tinynedo -- \
+  --human assets/humans/dressed-walk.human.json --package-root assets/packs --cloth-tinynedo
+```
+
+The status text shows when the GPU simulates the shirt. If the solver cannot run, the preview shows the skinned outfit and gives the reason. The playback keys also control the simulated shirt.
+
 See the [repository](https://github.com/jCzachor6/bevy-human) for the full documentation.
 
 ## License

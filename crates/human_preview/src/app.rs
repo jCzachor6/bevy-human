@@ -34,6 +34,7 @@ pub(crate) struct PreviewConfig {
     pub pitch: Option<f32>,
     pub path: PathBuf,
     pub screenshot: Option<PathBuf>,
+    pub offscreen_size: Option<(u32, u32)>,
     pub animation_override: Option<AssetId>,
     pub time_override: Option<f32>,
     pub speed_override: Option<f32>,
@@ -72,7 +73,18 @@ impl Plugin for PreviewPlugin {
 }
 
 pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let cli = Cli::parse();
+    let mut app = build_app(Cli::parse(), DefaultPlugins.build())?;
+    let result = app.run();
+    if let AppExit::Error(code) = result {
+        return Err(format!("preview failed with exit code {code}").into());
+    }
+    Ok(())
+}
+
+fn build_app(
+    cli: Cli,
+    plugins: bevy::app::PluginGroupBuilder,
+) -> Result<App, Box<dyn std::error::Error>> {
     let show_window = cli.screenshot.is_none();
     if let Some(part) = &cli.part
         && part != "body"
@@ -120,6 +132,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         pitch: cli.pitch,
         path: cli.human,
         screenshot: cli.screenshot,
+        offscreen_size: (!show_window).then_some((1280, 900)),
         animation_override,
         time_override: cli.time,
         speed_override: cli.speed,
@@ -143,46 +156,52 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             started: Instant::now(),
         },
     };
-    let result = App::new()
-        .insert_resource(if show_window {
-            bevy::winit::WinitSettings::game()
-        } else {
-            bevy::winit::WinitSettings::continuous()
-        })
-        .insert_resource(ClearColor(Color::srgb(0.055, 0.07, 0.1)))
-        .insert_resource(config)
-        .insert_resource(session)
-        .insert_resource(PlaybackState { paused: cli.paused })
-        .insert_resource(InspectionSettings {
-            mode: cli.mode,
-            selected: cli.part,
-            isolate: cli.isolate,
-            ..default()
-        })
-        .insert_resource(ModeRegistry::new())
-        .insert_resource(registry)
-        .add_plugins(
-            DefaultPlugins
-                .set(AssetPlugin {
-                    watch_for_changes_override: Some(false),
-                    ..default()
-                })
-                .set(WindowPlugin {
-                    primary_window: Some(Window {
-                        title: "Bevy Human".into(),
-                        visible: show_window,
-                        resolution: WindowResolution::new(1280, 900)
-                            .with_scale_factor_override(1.0),
-                        ..default()
-                    }),
+    let mut app = App::new();
+    app.insert_resource(if show_window {
+        bevy::winit::WinitSettings::game()
+    } else {
+        bevy::winit::WinitSettings::continuous()
+    })
+    .insert_resource(ClearColor(Color::srgb(0.055, 0.07, 0.1)))
+    .insert_resource(config)
+    .insert_resource(session)
+    .insert_resource(PlaybackState { paused: cli.paused })
+    .insert_resource(InspectionSettings {
+        mode: cli.mode,
+        selected: cli.part,
+        isolate: cli.isolate,
+        ..default()
+    })
+    .insert_resource(ModeRegistry::new())
+    .insert_resource(registry)
+    .add_plugins(
+        plugins
+            .set(AssetPlugin {
+                watch_for_changes_override: Some(false),
+                ..default()
+            })
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    title: "Bevy Human".into(),
+                    visible: show_window,
+                    resolution: WindowResolution::new(1280, 900).with_scale_factor_override(1.0),
                     ..default()
                 }),
-        )
-        .add_plugins(HumanPlugin)
-        .add_plugins(PreviewPlugin)
-        .run();
-    if let AppExit::Error(code) = result {
-        return Err(format!("preview failed with exit code {code}").into());
+                ..default()
+            }),
+    )
+    .add_plugins(HumanPlugin)
+    .add_plugins(PreviewPlugin);
+    #[cfg(feature = "tinynedo")]
+    if cli.cloth_tinynedo {
+        app.add_plugins(bevy_human::HumanClothPlugin).add_observer(
+            |event: On<Add<bevy_human::HumanRequest>>, mut commands: Commands| {
+                commands.entity(event.entity).insert(bevy_human::HumanCloth);
+            },
+        );
     }
-    Ok(())
+    Ok(app)
 }
+
+#[cfg(all(test, feature = "tinynedo"))]
+mod cloth_tests;

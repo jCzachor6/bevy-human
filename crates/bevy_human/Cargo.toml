@@ -9,7 +9,7 @@ keywords.workspace = true
 categories = ["game-development", "game-engines", "graphics"]
 include = ["src/**", "examples/**", "README.md", "LICENSE-MIT"]
 repository.workspace = true
-license.workspace = true
+license = "MIT AND Apache-2.0"
 
 [[example]]
 name = "minimal_host"
@@ -43,11 +43,14 @@ render = [
     "bevy/bevy_core_pipeline",
     "bevy/bevy_mesh",
 ]
+tinynedo = ["render", "bevy/bevy_log", "dep:wgpu", "dep:bytemuck"]
 animation = ["bevy/bevy_animation"]
 debug = ["bevy/bevy_gizmos"]
 
 [dependencies]
 bevy.workspace = true
+wgpu = { version = "30.0.2", default-features = false, features = ["wgsl"], optional = true }
+bytemuck = { version = "1.25", optional = true }
 human_core.workspace = true
 human_assets.workspace = true
 human_face.workspace = true
@@ -76,4 +79,4 @@ serde_json.workspace = true
 workspace = true
 
 [package.metadata.docs.rs]
-features = ["render", "animation"]
+features = ["render", "animation", "tinynedo"]

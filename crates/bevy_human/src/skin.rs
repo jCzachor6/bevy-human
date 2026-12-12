@@ -3,12 +3,59 @@ use crate::HumanCpuSkin;
 use bevy::{mesh::VertexAttributeValues, prelude::*};
 use human_core::rig::{joint_matrices, skin_render_geometry_with_matrices};
 
+/// Store one fitted tangent for each render vertex of a normal-mapped body.
+/// The generated clothing keeps its separate tangent reconstruction.
+#[cfg(feature = "tinynedo")]
+#[derive(Component)]
+pub(crate) struct BodyTangents(pub Vec<[f32; 4]>);
+
+#[cfg(feature = "tinynedo")]
+impl BodyTangents {
+    fn pose(
+        &self,
+        skin: &HumanCpuSkin,
+        matrices: &[Mat4],
+        normals: &[Vec3],
+        mesh: &mut Mesh,
+    ) -> bool {
+        let Some(VertexAttributeValues::Float32x4(output)) =
+            mesh.attribute_mut(Mesh::ATTRIBUTE_TANGENT)
+        else {
+            return false;
+        };
+        if self.0.len() != output.len()
+            || normals.len() != output.len()
+            || skin.weights.len() != output.len()
+        {
+            return false;
+        }
+        // skin_render_geometry_with_matrices already checked the joint indices.
+        for (i, (dst, src)) in output.iter_mut().zip(&self.0).enumerate() {
+            let rest = Vec3::from_slice(src);
+            let mut t = Vec3::ZERO;
+            for influence in &skin.weights[i] {
+                t += matrices[influence.bone as usize].transform_vector3(rest) * influence.weight;
+            }
+            // Tangents transform as vectors. Remove the component along the posed
+            // normal after the weighted blend. Use the original UV handedness.
+            let n = normals[i];
+            let tangent = (t - n * n.dot(t))
+                .try_normalize()
+                .unwrap_or_else(|| n.any_orthonormal_vector());
+            *dst = tangent.extend(src[3]).to_array();
+        }
+        true
+    }
+}
+
 pub(crate) fn update_cpu_skins(
     mut meshes: ResMut<Assets<Mesh>>,
-    skins: Query<(Ref<HumanCpuSkin>, &Mesh3d, Ref<GlobalTransform>)>,
+    skins: Query<(Entity, Ref<HumanCpuSkin>, &Mesh3d, Ref<GlobalTransform>)>,
+    #[cfg(feature = "tinynedo")] body_tangents: Query<&BodyTangents>,
+    #[cfg(feature = "tinynedo")] cloth_roots: Query<(), With<crate::HumanCloth>>,
     joints: Query<Ref<GlobalTransform>>,
 ) {
-    for (skin, mesh_handle, mesh_transform) in &skins {
+    for (_entity, skin, mesh_handle, mesh_transform) in &skins {
         // A pose that did not change gives the same vertices. Do not write the mesh again,
         // because each write is also a new upload.
         let moved = skin.is_changed()
@@ -69,6 +116,13 @@ pub(crate) fn update_cpu_skins(
                     .collect(),
             ),
         );
+        #[cfg(feature = "tinynedo")]
+        if let Ok(rest) = body_tangents.get(_entity)
+            && cloth_roots.contains(skin.skeleton)
+            && rest.pose(&skin, &matrices, &posed.normals, &mut mesh)
+        {
+            continue;
+        }
         if mesh.attribute(Mesh::ATTRIBUTE_TANGENT).is_some() {
             let _ = mesh.generate_tangents();
         }

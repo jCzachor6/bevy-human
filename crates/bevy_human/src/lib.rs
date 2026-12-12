@@ -1,6 +1,10 @@
 #![doc = include_str!("../README.md")]
 pub mod assets;
+#[cfg(feature = "tinynedo")]
+mod cloth;
 pub mod components;
+#[cfg(feature = "tinynedo")]
+pub use cloth::{HumanCloth, HumanClothPlugin, HumanClothStatus};
 mod lifecycle;
 mod playback;
 mod registry;
@@ -96,5 +100,7 @@ pub mod prelude {
         HumanPackageRegistry, HumanPart, HumanPlaybackSet, HumanPlugin, HumanReady,
         HumanRecipeAsset, HumanRequest, HumanRootMotion, HumanSet, HumanSkeleton, HumanSkinning,
     };
+    #[cfg(feature = "tinynedo")]
+    pub use crate::{HumanCloth, HumanClothPlugin, HumanClothStatus};
     pub use human_core::{HumanError, HumanRecipe, recipe::ValidatedRecipe};
 }

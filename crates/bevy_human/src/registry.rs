@@ -328,6 +328,11 @@ impl HumanPackageRegistry {
             &cached.assets.ranges,
         )?;
         Ok(BuiltBody {
+            #[cfg(feature = "tinynedo")]
+            cloth_profile: resolved.recipe.recipe().packages.iter().any(|p| {
+                p.id.as_str() == "human.wardrobe"
+                    && p.revision.as_str() == crate::cloth::WARDROBE_REVISION
+            }),
             generated,
             visible_min_y,
             skinning,
@@ -429,6 +434,8 @@ impl HumanPackageRegistry {
 }
 
 pub(crate) struct BuiltBody {
+    #[cfg(feature = "tinynedo")]
+    pub cloth_profile: bool,
     pub generated: GeneratedHuman,
     pub visible_min_y: f32,
     pub skinning: Option<Skinning>,

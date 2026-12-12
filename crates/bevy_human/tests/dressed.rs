@@ -74,6 +74,42 @@ fn assert_ready(app: &App, root: Entity) {
 }
 
 #[test]
+#[cfg(feature = "tinynedo")]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the walking packages"]
+fn cloth_without_a_renderer_keeps_the_skinned_suit() {
+    use bevy_human::{HumanCloth, HumanClothPlugin, HumanClothStatus, HumanCpuSkin};
+    let packs = PathBuf::from(std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").unwrap());
+    let registry = HumanPackageRegistry::from_package_root(packs).unwrap();
+    let recipe = HumanRecipe::from_json(include_str!(
+        "../../../assets/humans/dressed-walk.human.json"
+    ))
+    .unwrap()
+    .into_recipe();
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        AssetPlugin::default(),
+        HumanPlugin,
+        HumanClothPlugin,
+    ))
+    .insert_resource(registry);
+    let root = app
+        .world_mut()
+        .spawn((HumanRequest::from_recipe(recipe), HumanCloth))
+        .id();
+    pump(&mut app, &[root]);
+    assert_ready(&app, root);
+    assert!(matches!(
+        app.world().get::<HumanClothStatus>(root),
+        Some(HumanClothStatus::Skinned(reason)) if reason.contains("render device")
+    ));
+    let (suit, ..) = parts(&mut app, root).into_iter()
+        .find(|(_, part, ..)| matches!(part, HumanPart::Attachment(id) if id.as_str() == "human.wardrobe/clothes/casual-suit"))
+        .expect("the suit is still installed");
+    assert!(app.world().get::<HumanCpuSkin>(suit).is_some());
+}
+
+#[test]
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core and human.wardrobe"]
 fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate() {
     let root = PathBuf::from(
