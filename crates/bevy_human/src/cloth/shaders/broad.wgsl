@@ -4,7 +4,10 @@ struct Shape {
     count: u32,
     moving_edges: u32,
     faces: u32,
-    edges: u32
+    edges: u32,
+    solid_start: u32,
+    solid_end: u32,
+    skin_start: u32,
 }
 struct Bounds {
     lo: vec4<f32>,
@@ -111,6 +114,8 @@ fn pairs(@builtin(global_invocation_id) id: vec3<u32>) {
     if !face && i >= shape.moving_edges {
         return;
     }
+    // Interior lattice nodes are not part of the contact surface.
+    if face && i >= shape.solid_start && i < shape.solid_end { return; }
     var query: Bounds;
     var e = vec2<u32>(0u);
     if face {
@@ -136,7 +141,7 @@ fn pairs(@builtin(global_invocation_id) id: vec3<u32>) {
             for (var j = l * 8u; j < min(l * 8u + 8u, n); j++) {
                 if face {
                     let t = faces[j].xyz;
-                    if any(t == vec3<u32>(i)) || !intersects(query, bounds[offset + j]) {
+                    if (i >= shape.skin_start && t.x >= shape.skin_start) || any(t == vec3<u32>(i)) || !intersects(query, bounds[offset + j]) {
                         continue;
                     }
                     let k = atomicAdd(&counts[0], 1u);
@@ -145,7 +150,7 @@ fn pairs(@builtin(global_invocation_id) id: vec3<u32>) {
                     }
                 } else if j > i {
                     let o = edges[j];
-                    if any(o == vec2<u32>(e.x)) || any(o == vec2<u32>(e.y)) || !intersects(query, bounds[offset + j]) {
+                    if (e.x >= shape.skin_start && o.x >= shape.skin_start) || any(o == vec2<u32>(e.x)) || any(o == vec2<u32>(e.y)) || !intersects(query, bounds[offset + j]) {
                         continue;
                     }
                     let k = atomicAdd(&counts[1], 1u);

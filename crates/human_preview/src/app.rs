@@ -193,12 +193,27 @@ fn build_app(
     .add_plugins(HumanPlugin)
     .add_plugins(PreviewPlugin);
     #[cfg(feature = "tinynedo")]
-    if cli.cloth_tinynedo {
-        app.add_plugins(bevy_human::HumanClothPlugin).add_observer(
-            |event: On<Add<bevy_human::HumanRequest>>, mut commands: Commands| {
-                commands.entity(event.entity).insert(bevy_human::HumanCloth);
-            },
-        );
+    {
+        app.add_plugins((
+            bevy_human::HumanClothPlugin,
+            bevy_human::HumanSoftBodyPlugin,
+        ));
+        if cli.jelly_tinynedo {
+            app.add_observer(
+                |event: On<Add<bevy_human::HumanRequest>>, mut commands: Commands| {
+                    commands
+                        .entity(event.entity)
+                        .insert(bevy_human::HumanSoftBody::default());
+                },
+            );
+        }
+        if cli.cloth_tinynedo {
+            app.add_observer(
+                |event: On<Add<bevy_human::HumanRequest>>, mut commands: Commands| {
+                    commands.entity(event.entity).insert(bevy_human::HumanCloth);
+                },
+            );
+        }
     }
     Ok(app)
 }

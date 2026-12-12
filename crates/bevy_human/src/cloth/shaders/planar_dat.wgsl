@@ -22,6 +22,8 @@ struct DatParams {
     box_rot0: vec4<f32>,   // xyz = local X axis
     box_rot1: vec4<f32>,   // xyz = local Y axis
     box_rot2: vec4<f32>,   // xyz = local Z axis
+    solid_start: u32,
+    solid_end: u32,
 };
 
 struct Capsule {
@@ -173,6 +175,14 @@ fn dat_init(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 }
 
+// A plane fixed in world space would also truncate the common motion
+// of the two surfaces. Move it with a rear pin during prediction.
+// The network writes zero displacement for pins during the iterations.
+fn frame_delta() -> vec3<f32> {
+    if dat.solid_end > dat.solid_start { return update_in[dat.solid_start].xyz; }
+    return vec3<f32>(0.);
+}
+
 // 2a. Planar-DAT VT separator truncation (Indirect dispatch offset 0)
 @compute @workgroup_size(64)
 fn dat_vt_truncate(@builtin(global_invocation_id) gid: vec3<u32>) {
@@ -186,10 +196,10 @@ fn dat_vt_truncate(@builtin(global_invocation_id) gid: vec3<u32>) {
     let p0 = candidate[f.x].xyz;
     let p1 = candidate[f.y].xyz;
     let p2 = candidate[f.z].xyz;
-    let dv = update_in[v].xyz;
-    let d0 = update_in[f.x].xyz;
-    let d1 = update_in[f.y].xyz;
-    let d2 = update_in[f.z].xyz;
+    let dv = update_in[v].xyz - frame_delta();
+    let d0 = update_in[f.x].xyz - frame_delta();
+    let d1 = update_in[f.y].xyz - frame_delta();
+    let d2 = update_in[f.z].xyz - frame_delta();
 
     let closest = tri_closest_pt(p0, p1, p2, pv);
     let axis = pv - closest;
@@ -234,8 +244,8 @@ fn dat_ee_truncate(@builtin(global_invocation_id) gid: vec3<u32>) {
     let eb = edges[pair.y];
     let p1 = candidate[ea.x].xyz; let q1 = candidate[ea.y].xyz;
     let p2 = candidate[eb.x].xyz; let q2 = candidate[eb.y].xyz;
-    let dp1 = update_in[ea.x].xyz; let dq1 = update_in[ea.y].xyz;
-    let dp2 = update_in[eb.x].xyz; let dq2 = update_in[eb.y].xyz;
+    let dp1 = update_in[ea.x].xyz - frame_delta(); let dq1 = update_in[ea.y].xyz - frame_delta();
+    let dp2 = update_in[eb.x].xyz - frame_delta(); let dq2 = update_in[eb.y].xyz - frame_delta();
 
     let st = seg_seg_st(p1, q1, p2, q2);
     let c1 = mix(p1, q1, st.x);
@@ -281,12 +291,13 @@ fn dat_apply_pred(@builtin(global_invocation_id) gid: vec3<u32>) {
         prop = cur + update_in[i].xyz;
     } else {
         let t = bitcast<f32>(atomicLoad(&frac_u32[i]));
-        var disp = update_in[i].xyz * t;
+        var disp = mix(frame_delta(), update_in[i].xyz, t);
         let dlen = length(disp);
         if (dlen > dat.safe_radius && dat.safe_radius > 0.0) {
             disp = disp * (dat.safe_radius / dlen);
         }
-        prop = project_sdf(cur + disp);
+        prop = cur + disp;
+        if i < dat.solid_start || i >= dat.solid_end { prop = project_sdf(prop); }
     }
     candidate[i] = vec4<f32>(prop, vel_curr[i].w);
 }
@@ -309,7 +320,8 @@ fn dat_apply_and_accept(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (next_len > dat.safe_radius && dat.safe_radius > 0.0) {
             disp = next_off * (dat.safe_radius / next_len) - offset;
         }
-        prop = project_sdf(cur + disp);
+        prop = cur + disp;
+        if i < dat.solid_start || i >= dat.solid_end { prop = project_sdf(prop); }
     }
 
     candidate[i] = vec4<f32>(prop, vel_curr[i].w);

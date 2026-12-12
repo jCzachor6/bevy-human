@@ -40,6 +40,10 @@ pub(in crate::cloth) fn inject_non_finite_fault(solver: &Solver, q: &w::Queue) {
     q.write_buffer(&solver.fault, 0, cast_slice(&[1u32]));
 }
 
+pub(in crate::cloth) fn positions(solver: &Solver) -> &Buffer {
+    &solver.position
+}
+
 pub(in crate::cloth) fn read(
     d: &w::Device,
     q: &w::Queue,
@@ -120,10 +124,10 @@ fn trained_v3_forward_matches_upstream_goldens() {
             let last_update = fields.next().unwrap();
             let ls = fields.next().unwrap();
             let grad = buffer(&d, "reference gradient", input, STORAGE);
-            let net = Network::new(&d, &p, &graph, n, &grad);
+            let net = Network::new(&d, &p, &[(0, &graph)], n, &grad);
             q.write_buffer(&net.last_grad, 0, cast_slice(last_grad));
             q.write_buffer(&net.last_update, 0, cast_slice(last_update));
-            q.write_buffer(&net.controller, 0, cast_slice(ls));
+            q.write_buffer(&net.controllers[0], 0, cast_slice(ls));
             let mut encoder = d.create_command_encoder(&default());
             {
                 let mut pass = encoder.begin_compute_pass(&default());
@@ -133,7 +137,7 @@ fn trained_v3_forward_matches_upstream_goldens() {
             }
             q.submit([encoder.finish()]);
             let got = read(&d, &q, &net.update, 0, 4 * n);
-            let scale = read(&d, &q, &net.controller, 16, 3);
+            let scale = read(&d, &q, &net.controllers[0], 16, 3);
             let mut difference = 0f32;
             let mut maximum = 0f32;
             for (i, (&actual, &expected)) in got.iter().zip(values).enumerate() {
@@ -344,4 +348,170 @@ fn dat_truncates_a_vertex_sweeping_through_a_triangle() {
         "crossing was not truncated: {accepted:?}"
     );
     assert_eq!(&accepted[1..], &[1.; 3]);
+}
+
+#[test]
+#[ignore = "requires a native compute device"]
+fn jelly_gradient_matches_uniaxial_neo_hookean_stress() {
+    // Unit tet, F=diag(1.1,1,1), mu=3, lambda=6. P=diag(.9,.36,.36).
+    let (d, q) = device();
+    let p = Programs::new(&d).unwrap();
+    let acc = alloc(&d, "scatter", 4 * 32, STORAGE);
+    let params = buffer(&d, "one tet", &[1u32, 0, 0, 0], UNIFORM);
+    let tet = buffer(&d, "solid", &[0u32, 1, 2, 3], STORAGE);
+    let inv = buffer(
+        &d,
+        "inverse",
+        &[[1f32, 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]],
+        STORAGE,
+    );
+    let mat = buffer(&d, "material", &[1f32 / 6., 3., 6., 0.], STORAGE);
+    let x = buffer(
+        &d,
+        "stretched",
+        &[
+            [0f32; 4],
+            [1.1, 0., 0., 0.],
+            [0., 1., 0., 0.],
+            [0., 0., 1., 0.],
+        ],
+        STORAGE,
+    );
+    let step = p.bind(
+        &d,
+        "tet_elastic_grad",
+        &[
+            (0, &params),
+            (1, &tet),
+            (2, &inv),
+            (3, &mat),
+            (4, &x),
+            (5, &acc),
+        ],
+        1,
+    );
+    let mut enc = d.create_command_encoder(&default());
+    step.run(&mut enc.begin_compute_pass(&default()));
+    q.submit([enc.finish()]);
+    let words = read(&d, &q, &acc, 0, 32);
+    let expected = [
+        [-0.15, -0.06, -0.06],
+        [0.15, 0., 0.],
+        [0., 0.06, 0.],
+        [0., 0., 0.06],
+    ];
+    for (v, g) in words.as_chunks::<8>().0.iter().zip(expected) {
+        for k in 0..3 {
+            let value = v[k + 4].to_bits() as i32 as f64 + v[k].to_bits() as f64 / 4294967296.;
+            assert!((value - g[k]).abs() < 1e-6);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a native compute device and hm08, wardrobe and UAL1 packs"]
+fn jelly_and_shirt_exchange_contact_forces() {
+    use crate::cloth::{HumanSoftBody, jelly};
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let packs = std::env::var_os("HUMAN_TEST_PACKAGE_ROOT")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| root.join("assets/packs"));
+    let registry = crate::HumanPackageRegistry::from_package_root(packs).unwrap();
+    let recipe = crate::HumanRecipe::from_json(
+        &std::fs::read_to_string(root.join("assets/humans/jelly-casual-suit.human.json")).unwrap(),
+    )
+    .unwrap();
+    let (d, q) = device();
+    let p = Programs::new(&d).unwrap();
+    for size in [0.25, 0.5, 0.9] {
+        let mut r = recipe.clone().into_recipe();
+        r.body.breast_size = size;
+        let built = registry.build(r.validate().unwrap()).unwrap();
+        let h = &built.generated;
+        let rig = h.rig.as_ref().unwrap();
+        let j = jelly::Jelly::fit(h, rig, built.profile, HumanSoftBody::default()).unwrap();
+        assert_eq!(j.tets.len(), 1000);
+        let shirt = &h
+            .attachments
+            .iter()
+            .find(|a| a.asset.as_str() == crate::cloth::SUIT)
+            .unwrap()
+            .geometry;
+        let mut t = Topology::suit(shirt, &h.body.positions, rig, Some(&j)).unwrap();
+        j.attach(&mut t, Some(shirt));
+        let end = t.shirt + jelly::NODES;
+        let skin = t.rest.len() - t.jelly.as_ref().unwrap().surface.len();
+        assert!(
+            t.mass[t.shirt..end]
+                .iter()
+                .all(|&m| m > 0. && m.is_finite())
+        );
+        let mut pose: Vec<_> = t.rest.iter().map(|p| p.extend(0.).to_array()).collect();
+        pose.extend([[0.; 4]; 4]);
+        // Compress the free front panel. Compare the same input with and
+        // without the contact skin, leaving all other energy terms intact.
+        for (i, p) in pose[..t.shirt].iter_mut().enumerate() {
+            if !t.pinned[i] && p[2] > 0.09 {
+                p[2] -= 0.0025;
+            }
+        }
+        let pose = Arc::new(pose);
+        let sample = |t: &Topology| {
+            let mut solver = Solver::new(&d, &p, t, 48).unwrap();
+            solver.reset(&q, t, &pose);
+            let mut enc = d.create_command_encoder(&default());
+            // Isolate the first gradient before either network changes the pose.
+            let pairs: Vec<_> = pose.iter().map(|p| [*p, *p]).collect();
+            q.write_buffer(&solver.poses, 0, cast_slice(&pairs));
+            {
+                let mut pass = enc.begin_compute_pass(&default());
+                solver.interpolate[0].run(&mut pass);
+                for stage in solver.initialize.iter().chain(&solver.gradients) {
+                    stage.run(&mut pass);
+                }
+            }
+            q.submit([enc.finish()]);
+            let gradient = read(&d, &q, &solver.reference.gradient, 0, t.rest.len() * 4);
+            let mut enc = d.create_command_encoder(&default());
+            solver.advance(&q, &mut enc, t, &pose, DT, false);
+            q.submit([enc.finish()]);
+            (
+                read(&d, &q, &solver.position, 0, t.rest.len() * 4),
+                gradient,
+            )
+        };
+        let (coupled, grad) = sample(&t);
+        t.contact_faces.retain(|f| f[0] < skin as u32);
+        t.rebuild_contacts();
+        let (clear, base) = sample(&t);
+        let force = |i: usize| Vec3::from_slice(&base[4 * i..]) - Vec3::from_slice(&grad[4 * i..]);
+        // Equal and opposite interface loads, including the reaction at pins.
+        let panel = (0..t.shirt).map(force).sum::<Vec3>();
+        let surface = (skin..t.rest.len()).map(force).sum::<Vec3>();
+        assert!(surface.length() > 1e-5 && (panel + surface).length() < 1e-4);
+        let mut reaction = vec![Vec3::ZERO; jelly::NODES];
+        for (i, b) in t.jelly.as_ref().unwrap().embedding.iter().enumerate() {
+            for k in 0..4 {
+                reaction[b[k] as usize - t.shirt] += force(skin + i) * f32::from_bits(b[k + 4]);
+            }
+        }
+        assert!(reaction.iter().any(|g| g.length() > 1e-5));
+        for (i, g) in reaction.iter().enumerate() {
+            assert!(force(t.shirt + i).distance(*g) < 1e-5);
+        }
+        let delta = |range: std::ops::Range<usize>| {
+            range
+                .map(|i| {
+                    let x = Vec3::from_slice(&coupled[4 * i..]);
+                    let y = Vec3::from_slice(&clear[4 * i..]);
+                    assert!(x.is_finite() && y.is_finite());
+                    x.distance(y)
+                })
+                .fold(0., f32::max)
+        };
+        let shirt_motion = delta(0..t.shirt);
+        let solid_motion = delta(t.shirt..end);
+        eprintln!("size {size}, coupled change shirt={shirt_motion} solid={solid_motion}");
+        assert!(shirt_motion > 1e-6 && solid_motion > 1e-6);
+    }
 }

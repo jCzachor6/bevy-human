@@ -498,13 +498,14 @@ fn install_body(
     }
     // Keep fitted tangents so the host can enable cloth after the body is installed.
     #[cfg(feature = "tinynedo")]
-    let pose_tangents = body.cloth_profile
+    let pose_tangents = (body.profile.eligible
+        || (body.cloth_profile
+            && generated
+                .attachments
+                .iter()
+                .any(|a| a.asset.as_str() == crate::cloth::SUIT)))
         && crate::cloth::live_renderer(world)
-        && skinning == Some(Skinning::CpuFull)
-        && generated
-            .attachments
-            .iter()
-            .any(|a| a.asset.as_str() == crate::cloth::SUIT);
+        && skinning == Some(Skinning::CpuFull);
     // All fallible decoding and tangent work finished in the worker. Install one complete generation.
     for (index, surface) in body.surfaces.into_iter().enumerate() {
         warnings.extend(
@@ -651,6 +652,8 @@ fn install_body(
             .map(|part| part.geometry.indices.len())
             .sum::<usize>())
         / 3;
+    #[cfg(feature = "tinynedo")]
+    crate::cloth::install(world, entity, body.profile, body.physics);
     warnings.sort();
     warnings.dedup();
     world.entity_mut(entity).insert((

@@ -34,7 +34,8 @@ const OFF_S2_B: u32   = 9156u;
 struct NedoUniforms {
     num_verts: u32,
     num_reduce_parts: u32,
-    padding: vec2u,
+    start: u32,
+    padding: u32,
 }
 
 @group(0) @binding(0) var<uniform> u_nedo: NedoUniforms;
@@ -84,12 +85,12 @@ fn nedo_reduce(
     var g = vec3<f32>(0.0);
     var is_free = 0.0;
     if (i < u_nedo.num_verts) {
-        let g4 = grad_in[i];
+        let g4 = grad_in[u_nedo.start + i];
         if (g4.w < 0.5) {
             g = g4.xyz;
             is_free = 1.0;
         }
-        raw_grad[i] = vec4<f32>(g, g4.w);
+        raw_grad[u_nedo.start + i] = vec4<f32>(g, g4.w);
     }
 
     let ag = abs(g);
@@ -218,10 +219,10 @@ fn nedo_encode(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocatio
     if c < 3u {
         var v = vec3f(0.0);
         if valid {
-            let g = raw_grad[i];
+            let g = raw_grad[u_nedo.start + i];
             if g.w < 0.5 {
                 let inv_scale = 1.0 / max(exp(log_scale[0][c]), TINY_F32);
-                v = vec3f(g[c] / wg_rms, last_grad[i][c] / wg_rms, last_update[i][c] * inv_scale);
+                v = vec3f(g[c] / wg_rms, last_grad[u_nedo.start + i][c] / wg_rms, last_update[u_nedo.start + i][c] * inv_scale);
             }
         }
         features[row * 9u + c] = soft_clip(v.x);
@@ -346,7 +347,7 @@ fn nedo_finish(@builtin(local_invocation_id) lane: vec3<u32>, @builtin(local_inv
         log_scale[1] = vec4<f32>(ls, 0.0);
     }
     for (var i = tid; i < u_nedo.num_verts; i += 256u) {
-        let mask = select(0.0, 1.0, raw_grad[i].w < 0.5);
-        update_out[i] = vec4<f32>(exp(ls) * dir_buf[i].xyz * mask, mask);
+        let mask = select(0.0, 1.0, raw_grad[u_nedo.start + i].w < 0.5);
+        update_out[u_nedo.start + i] = vec4<f32>(exp(ls) * dir_buf[i].xyz * mask, mask);
     }
 }

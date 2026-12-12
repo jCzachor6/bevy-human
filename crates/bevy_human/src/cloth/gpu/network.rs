@@ -124,120 +124,131 @@ pub(super) struct Network {
     pub raw: Buffer,
     pub last_grad: Buffer,
     pub last_update: Buffer,
-    pub controller: Buffer,
+    pub controllers: Vec<Buffer>,
 }
 
 impl Network {
-    pub fn new(d: &w::Device, p: &Programs, graph: &Rows, total: usize, gradient: &Buffer) -> Self {
-        let n = graph.offsets.len() - 1;
-        let coarse = Level::build(graph);
-        let sup = Level::build(&coarse.graph);
-        let blocks = (n as u32).div_ceil(64);
-        let tiles = (n as u32).div_ceil(16);
-        let shape = buffer(
-            d,
-            "tinyNeDO graph dimensions",
-            &[n as u32, blocks, 0, 0],
-            UNIFORM,
-        );
-        let fine_offsets = buffer(d, "fine row offsets", &graph.offsets, STORAGE);
-        let fine_neighbors = buffer(d, "fine neighbors", &graph.indices, STORAGE);
+    pub fn new(
+        d: &w::Device,
+        p: &Programs,
+        graphs: &[(usize, &Rows)],
+        total: usize,
+        gradient: &Buffer,
+    ) -> Self {
         let raw = alloc(d, "masked gradient history input", total * 16, STORAGE);
         let last_grad = alloc(d, "accepted gradient history", total * 16, STORAGE);
         let last_update = alloc(d, "accepted displacement history", total * 16, STORAGE);
-        let controller = alloc(d, "current and next log scale", 32, STORAGE);
+
         let update = alloc(d, "tinyNeDO displacement", total * 16, STORAGE);
-        let stats = alloc(d, "fine reduction partials", blocks as usize * 16, STORAGE);
-        let hidden = alloc(d, "fine hidden state", n * 128, STORAGE);
-        let value = alloc(d, "fine value channels", n * 128, STORAGE);
-        let direction = alloc(d, "fine update direction", n * 16, STORAGE);
-        let pool = alloc(d, "normalized fine channels", n * 128, STORAGE);
-        // Offsets are scalar indices into tiny_nedo_v3_w32.manifest.json.
-        let (coarse_hidden, [restrict, coarse1, coarse2, prolong]) =
-            coarse.stages(d, p, [9160, 10216], &value, &hidden);
-        let (_, [super_restrict, super1, super2, super_prolong]) =
-            sup.stages(d, p, [11272, 12328], &coarse_hidden, &coarse_hidden);
-        let stages = vec![
-            p.bind(
+        let mut stages = Vec::new();
+        let mut controllers = Vec::new();
+        // Keep separate gradient normalization and learned step scales for
+        // cloth and solids. Both passes read the same contact gradient.
+        for &(start, graph) in graphs {
+            let controller = alloc(d, "current and next log scale", 32, STORAGE);
+            let n = graph.offsets.len() - 1;
+            let coarse = Level::build(graph);
+            let sup = Level::build(&coarse.graph);
+            let blocks = (n as u32).div_ceil(64);
+            let tiles = (n as u32).div_ceil(16);
+            let shape = buffer(
                 d,
-                "nedo_reduce",
-                &[(0, &shape), (4, gradient), (5, &raw), (10, &stats)],
-                blocks,
-            ),
-            p.bind(
-                d,
-                "nedo_encode",
-                &[
-                    (0, &shape),
-                    (1, &p.weights),
-                    (5, &raw),
-                    (6, &last_grad),
-                    (7, &last_update),
-                    (8, &controller),
-                    (10, &stats),
-                    (11, &hidden),
-                    (12, &value),
-                ],
-                tiles,
-            ),
-            restrict,
-            coarse1,
-            super_restrict,
-            super1,
-            super2,
-            super_prolong,
-            coarse2,
-            prolong,
-            p.bind(
-                d,
-                "nedo_update",
-                &[
-                    (0, &shape),
-                    (1, &p.weights),
-                    (2, &fine_offsets),
-                    (3, &fine_neighbors),
-                    (11, &hidden),
-                    (12, &value),
-                    (13, &direction),
-                    (14, &pool),
-                ],
-                tiles,
-            ),
-            p.bind(
-                d,
-                "nedo_finish",
-                &[
-                    (0, &shape),
-                    (1, &p.weights),
-                    (5, &raw),
-                    (8, &controller),
-                    (9, &update),
-                    (13, &direction),
-                    (14, &pool),
-                ],
-                1,
-            ),
-        ];
+                "tinyNeDO graph dimensions",
+                &[n as u32, blocks, start as u32, 0],
+                UNIFORM,
+            );
+            let fine_offsets = buffer(d, "fine row offsets", &graph.offsets, STORAGE);
+            let fine_neighbors = buffer(d, "fine neighbors", &graph.indices, STORAGE);
+            let stats = alloc(d, "fine reduction partials", blocks as usize * 16, STORAGE);
+            let hidden = alloc(d, "fine hidden state", n * 128, STORAGE);
+            let value = alloc(d, "fine value channels", n * 128, STORAGE);
+            let direction = alloc(d, "fine update direction", n * 16, STORAGE);
+            let pool = alloc(d, "normalized fine channels", n * 128, STORAGE);
+            // Offsets are scalar indices into tiny_nedo_v3_w32.manifest.json.
+            let (coarse_hidden, [restrict, coarse1, coarse2, prolong]) =
+                coarse.stages(d, p, [9160, 10216], &value, &hidden);
+            let (_, [super_restrict, super1, super2, super_prolong]) =
+                sup.stages(d, p, [11272, 12328], &coarse_hidden, &coarse_hidden);
+            stages.extend([
+                p.bind(
+                    d,
+                    "nedo_reduce",
+                    &[(0, &shape), (4, gradient), (5, &raw), (10, &stats)],
+                    blocks,
+                ),
+                p.bind(
+                    d,
+                    "nedo_encode",
+                    &[
+                        (0, &shape),
+                        (1, &p.weights),
+                        (5, &raw),
+                        (6, &last_grad),
+                        (7, &last_update),
+                        (8, &controller),
+                        (10, &stats),
+                        (11, &hidden),
+                        (12, &value),
+                    ],
+                    tiles,
+                ),
+                restrict,
+                coarse1,
+                super_restrict,
+                super1,
+                super2,
+                super_prolong,
+                coarse2,
+                prolong,
+                p.bind(
+                    d,
+                    "nedo_update",
+                    &[
+                        (0, &shape),
+                        (1, &p.weights),
+                        (2, &fine_offsets),
+                        (3, &fine_neighbors),
+                        (11, &hidden),
+                        (12, &value),
+                        (13, &direction),
+                        (14, &pool),
+                    ],
+                    tiles,
+                ),
+                p.bind(
+                    d,
+                    "nedo_finish",
+                    &[
+                        (0, &shape),
+                        (1, &p.weights),
+                        (5, &raw),
+                        (8, &controller),
+                        (9, &update),
+                        (13, &direction),
+                        (14, &pool),
+                    ],
+                    1,
+                ),
+            ]);
+            controllers.push(controller);
+        }
         Self {
             stages,
             update,
             raw,
             last_grad,
             last_update,
-            controller,
+            controllers,
         }
     }
-
     pub fn reset(&self, q: &w::Queue, total: usize) {
         let zeros = vec![[0.0f32; 4]; total];
         q.write_buffer(&self.last_grad, 0, cast_slice(&zeros));
         q.write_buffer(&self.last_update, 0, cast_slice(&zeros));
         let log = 1.0e-4f32.ln();
-        q.write_buffer(
-            &self.controller,
-            0,
-            cast_slice(&[log, log, log, 0., log, log, log, 0.]),
-        );
+        for ctrl in &self.controllers {
+            q.write_buffer(ctrl, 0, cast_slice(&[log, log, log, 0., log, log, log, 0.]));
+        }
     }
 }
 

@@ -33,6 +33,22 @@ cargo run --locked --release -p human_preview --features tinynedo -- \
 The status text shows when the GPU simulates the shirt. If the solver cannot run, the preview shows the skinned outfit and gives the reason. The playback keys also control the simulated shirt.
 See the [shirt simulation guide](https://github.com/jCzachor6/bevy-human/blob/v0.4.0/docs/integration.md#optional-shirt-simulation) for the supported rig, wardrobe, and movement limits.
 
+### Jelly in the preview
+
+Use the workspace build with `tinynedo`. Both examples select `Walk_Loop` and enable physics in the recipe.
+The second example adds two-way contact with the shirt.
+
+```sh
+cargo run --locked --release -p human_preview --features tinynedo -- \
+  --human assets/humans/jelly-mannequin.human.json --package-root assets/packs --watch
+cargo run --locked --release -p human_preview --features tinynedo -- \
+  --human assets/humans/jelly-casual-suit.human.json --package-root assets/packs --watch
+```
+
+To see a run, add `--animation ual.core/animations/in_place/Jog_Fwd_Loop`.
+Use `--jelly-tinynedo` to force Jelly with default multipliers. Use `--cloth-tinynedo` to force shirt simulation.
+Omit the switches to use the recipe values. Check the status text for the active mode and reset count.
+
 See the [repository](https://github.com/jCzachor6/bevy-human) for the full documentation.
 
 ## License

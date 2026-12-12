@@ -52,7 +52,11 @@ fn wait_generation(app: &mut App, root: Entity, generation: u64) {
             panic!("cloth fell back: {reason}");
         }
         let state = app.sub_app(RenderApp).world().resource::<RenderState>();
-        if state.instances.contains_key(&(root, generation)) {
+        if state
+            .instances
+            .keys()
+            .any(|k| k.0 == root && k.1 == generation)
+        {
             return;
         }
         assert!(
@@ -77,16 +81,15 @@ fn render_vertices(app: &App, handle: &Handle<Mesh>) -> (usize, Vec<usize>, Vec<
         .resource::<RenderAssets<RenderMesh>>()
         .get(handle.id())
         .unwrap();
-    let layout = mesh
-        .layout
-        .0
-        .get_layout(&[
-            Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
-            Mesh::ATTRIBUTE_NORMAL.at_shader_location(1),
-            Mesh::ATTRIBUTE_TANGENT.at_shader_location(2),
-            Mesh::ATTRIBUTE_UV_0.at_shader_location(3),
-        ])
-        .unwrap();
+    let mut attrs = vec![
+        Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
+        Mesh::ATTRIBUTE_NORMAL.at_shader_location(1),
+    ];
+    if mesh.layout.0.contains(Mesh::ATTRIBUTE_TANGENT) {
+        attrs.push(Mesh::ATTRIBUTE_TANGENT.at_shader_location(2));
+    }
+    attrs.push(Mesh::ATTRIBUTE_UV_0.at_shader_location(3));
+    let layout = mesh.layout.0.get_layout(&attrs).unwrap();
     let stride = layout.array_stride as usize / 4;
     let off: Vec<_> = layout
         .attributes
@@ -229,17 +232,12 @@ fn check_skinned_mesh(app: &App, mesh: &Handle<Mesh>) {
     }
 }
 
-#[test]
-#[ignore = "requires a native GPU and the pinned wardrobe and UAL1 packs"]
-fn dressed_walk_render_and_playback_lifecycle() {
+fn render_app() -> (App, PathBuf) {
     let root_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let packs = std::env::var_os("HUMAN_TEST_PACKAGE_ROOT")
         .map(PathBuf::from)
         .unwrap_or_else(|| root_dir.join("assets/packs"));
     let registry = HumanPackageRegistry::from_package_root(packs).unwrap();
-    let walking =
-        std::fs::read_to_string(root_dir.join("assets/humans/dressed-walk.human.json")).unwrap();
-    let mut recipe = HumanRecipe::from_json(&walking).unwrap().into_recipe();
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -249,10 +247,11 @@ fn dressed_walk_render_and_playback_lifecycle() {
                 exit_condition: ExitCondition::DontExit,
                 ..default()
             })
+            .disable::<bevy::log::LogPlugin>()
             .disable::<WinitPlugin>()
             .disable::<PipelinedRenderingPlugin>(),
     )
-    .add_plugins((HumanPlugin, HumanClothPlugin))
+    .add_plugins((HumanPlugin, HumanClothPlugin, HumanSoftBodyPlugin))
     .insert_resource(registry)
     .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME));
     while app.plugins_state() != PluginsState::Ready {
@@ -275,6 +274,16 @@ fn dressed_walk_render_and_playback_lifecycle() {
         RenderTarget::Image(image.into()),
         Transform::from_xyz(0., 1., 3.).looking_at(Vec3::Y, Vec3::Y),
     ));
+    (app, root_dir)
+}
+
+#[test]
+#[ignore = "requires a native GPU and the pinned wardrobe and UAL1 packs"]
+fn dressed_walk_render_and_playback_lifecycle() {
+    let (mut app, root_dir) = render_app();
+    let walking =
+        std::fs::read_to_string(root_dir.join("assets/humans/dressed-walk.human.json")).unwrap();
+    let mut recipe = HumanRecipe::from_json(&walking).unwrap().into_recipe();
     let a = app
         .world_mut()
         .spawn((HumanRequest::from_recipe(recipe.clone()), HumanCloth))
@@ -427,7 +436,7 @@ fn dressed_walk_render_and_playback_lifecycle() {
             .world()
             .resource::<RenderState>()
             .instances
-            .contains_key(&(a, 1))
+            .contains_key(&(a, 1, true, None))
     );
     assert!(sample(&app, b).steps > before.steps);
     app.world_mut().get_mut::<Transform>(a).unwrap().scale = Vec3::splat(1.1);
@@ -451,7 +460,7 @@ fn dressed_walk_render_and_playback_lifecycle() {
     app.update();
     {
         let rw = app.sub_app(RenderApp).world();
-        let healthy = &rw.resource::<RenderState>().instances[&(b, 1)].solver;
+        let healthy = &rw.resource::<RenderState>().instances[&(b, 1, true, None)].solver;
         gpu::tests::inject_non_finite_fault(healthy, rw.resource::<RenderQueue>());
     }
     for _ in 0..8 {
@@ -475,7 +484,7 @@ fn dressed_walk_render_and_playback_lifecycle() {
             .world()
             .resource::<RenderState>()
             .instances
-            .contains_key(&(b, 1))
+            .contains_key(&(b, 1, true, None))
     );
     check_skinned_mesh(&app, &mesh);
     let retry = app.world().get::<HumanRequest>(b).unwrap().clone();
@@ -507,7 +516,7 @@ fn dressed_walk_render_and_playback_lifecycle() {
             .world()
             .resource::<RenderState>()
             .instances
-            .contains_key(&(b, 1))
+            .contains_key(&(b, 1, true, None))
     );
     check_skinned_mesh(&app, &mesh);
     check_body_tangents(&mut app, b);
@@ -516,4 +525,214 @@ fn dressed_walk_render_and_playback_lifecycle() {
     let enabled = sample(&app, b);
     assert_eq!(enabled.steps, 0);
     assert!(enabled.free_delta < 2e-6);
+}
+
+fn sample_jelly(app: &App, root: Entity) -> (f32, f32, f32) {
+    let frame = app
+        .world()
+        .resource::<Frames>()
+        .inputs
+        .iter()
+        .find(|f| f.key.0 == root)
+        .unwrap();
+    let t = &frame.topology;
+    let j = t.jelly.as_ref().unwrap();
+    let rw = app.sub_app(RenderApp).world();
+    let solver = &rw
+        .resource::<RenderState>()
+        .instances
+        .get(&frame.key)
+        .unwrap_or_else(|| {
+            panic!(
+                "lost Jelly instance: {:?}",
+                app.world()
+                    .resource::<Feedback>()
+                    .0
+                    .lock()
+                    .unwrap()
+                    .get(&frame.key)
+                    .map(|r| &r.status)
+            )
+        })
+        .solver;
+    let positions = gpu::tests::read(
+        rw.resource::<RenderDevice>().wgpu_device(),
+        rw.resource::<RenderQueue>(),
+        gpu::tests::positions(solver),
+        0,
+        t.rest.len() * 4,
+    );
+    let at = |i: u32| Vec3::from_slice(&positions[4 * i as usize..]);
+    let mut total = 0.;
+    let mut reference = 0.;
+    let mut worst = f32::INFINITY;
+    for (tet, material) in j.tets.iter().zip(&j.material) {
+        let [a, b, c, d] = tet.map(at);
+        let vol = Mat3::from_cols(b - a, c - a, d - a).determinant() / 6.;
+        assert!(vol.is_finite());
+        worst = worst.min(vol / material[0]);
+        total += vol;
+        reference += material[0];
+    }
+    let body = frame.body_mesh.as_ref().unwrap();
+    let cpu = app.world().resource::<Assets<Mesh>>().get(body).unwrap();
+    let Some(VertexAttributeValues::Float32x3(expected)) = cpu.attribute(Mesh::ATTRIBUTE_POSITION)
+    else {
+        panic!()
+    };
+    let (stride, off, words) = render_vertices(app, body);
+    let mut delta = 0f32;
+    let mut shared = HashMap::new();
+    for v in &j.vertices {
+        if v[7] == 0 {
+            continue;
+        }
+        let r = v[6] as usize;
+        let p = Vec3::from_slice(&words[stride * r + off[0]..]);
+        let n = Vec3::from_slice(&words[stride * r + off[1]..]);
+        assert!(p.is_finite() && (n.length() - 1.).abs() < 1e-3);
+        if let Some(other) = shared.insert(v[0], p) {
+            assert_eq!(p, other);
+        }
+        delta = delta.max(p.distance(Vec3::from_array(expected[r])));
+    }
+    (delta, worst, total / reference)
+}
+
+#[test]
+#[ignore = "requires a native GPU and the pinned hm08, wardrobe and UAL1 packs"]
+fn jelly_playback_and_render() {
+    let (mut app, root_dir) = render_app();
+    for preset in ["casual-suit", "mannequin"] {
+        let json = std::fs::read_to_string(
+            root_dir.join(format!("assets/humans/jelly-{preset}.human.json")),
+        )
+        .unwrap();
+        let recipe = HumanRecipe::from_json(&json).unwrap().into_recipe();
+        let root = app
+            .world_mut()
+            .spawn(HumanRequest::from_recipe(recipe))
+            .id();
+        wait_generation(&mut app, root, 1);
+        assert!(app.world().get::<HumanSoftBody>(root).is_some());
+        assert_eq!(
+            app.world().get::<HumanCloth>(root).is_some(),
+            preset == "casual-suit"
+        );
+        let mut peaks = Vec::new();
+        for name in [
+            "Idle_Loop",
+            "Walk_Loop",
+            "Jog_Fwd_Loop",
+            "Sprint_Loop",
+            "Jump_Start",
+            "Jump_Land",
+        ] {
+            let clip = app
+                .world()
+                .resource::<HumanPackageRegistry>()
+                .adapted_clip(
+                    app.world().get::<HumanInspection>(root).unwrap(),
+                    &format!("ual.core/animations/in_place/{name}")
+                        .parse()
+                        .unwrap(),
+                )
+                .unwrap();
+            {
+                let mut animation = app.world_mut().get_mut::<HumanAnimation>(root).unwrap();
+                animation.playback.looping = name.ends_with("_Loop");
+                animation.set_clip(clip);
+                animation.seek(0.);
+            }
+            app.update();
+            assert!(sample_jelly(&app, root).0 < 2e-6);
+            let mut peak = 0f32;
+            let mut min_j = 1f32;
+            let mut volume_error = 0f32;
+            for _ in 0..15 {
+                for _ in 0..5 {
+                    app.update();
+                }
+                let (d, j, v) = sample_jelly(&app, root);
+                peak = peak.max(d);
+                min_j = min_j.min(j);
+                volume_error = volume_error.max((v - 1.).abs());
+            }
+            eprintln!(
+                "{preset} {name} peak={peak:.5} m, min J={min_j:.3}, volume error={volume_error:.3}"
+            );
+            peaks.push(peak);
+            assert!(peak < 0.05 && min_j > 0.3 && volume_error < 0.10);
+            if preset == "casual-suit" && name == "Walk_Loop" {
+                assert!(sample(&app, root).free_delta > 0.0002);
+            }
+        }
+        assert!((0.0001..0.012).contains(&peaks[1]));
+        assert!(peaks[2].min(peaks[3]) > 2. * peaks[1]);
+        app.world_mut()
+            .get_mut::<HumanAnimation>(root)
+            .unwrap()
+            .set_paused(true);
+        app.update();
+        let frozen = sample_jelly(&app, root);
+        app.update();
+        assert_eq!(frozen, sample_jelly(&app, root));
+        app.world_mut()
+            .get_mut::<Transform>(root)
+            .unwrap()
+            .translation
+            .x += 1.;
+        app.update();
+        assert!(sample_jelly(&app, root).0 < 2e-6);
+        let body = app.world().resource::<Frames>().inputs[0]
+            .body_mesh
+            .clone()
+            .unwrap();
+        app.world_mut().entity_mut(root).remove::<HumanSoftBody>();
+        app.update();
+        check_skinned_mesh(&app, &body);
+        assert_eq!(
+            app.world().get::<HumanSoftBodyStatus>(root).is_some(),
+            preset == "casual-suit"
+        );
+        app.world_mut().despawn(root);
+        app.update();
+    }
+}
+
+#[test]
+fn recipe_reload_preserves_host_settings_and_removes_recipe_markers() {
+    let mut world = World::new();
+    world.insert_resource(RenderAvailable(false));
+    let root = world.spawn_empty().id();
+    let profile = Profile {
+        eligible: true,
+        firmness: 0.5,
+    };
+    let mut physics = human_core::recipe::Physics::default();
+    physics.breasts.enabled = true;
+    physics.cloth.enabled = true;
+    physics.breasts.damping = 1.5;
+    install(&mut world, root, profile, physics);
+    assert_eq!(world.get::<HumanSoftBody>(root).unwrap().damping, 1.5);
+    assert!(world.get::<HumanCloth>(root).is_some());
+    physics.breasts.damping = 0.5;
+    install(&mut world, root, profile, physics);
+    assert_eq!(world.get::<HumanSoftBody>(root).unwrap().damping, 0.5);
+    let custom = HumanSoftBody {
+        stiffness: 1.25,
+        damping: 1.0,
+    };
+    world.entity_mut(root).insert(custom);
+    install(&mut world, root, profile, default());
+    assert_eq!(world.get::<HumanSoftBody>(root), Some(&custom));
+    assert!(world.get::<HumanCloth>(root).is_none());
+    world
+        .entity_mut(root)
+        .remove::<HumanSoftBody>()
+        .insert(HumanCloth);
+    install(&mut world, root, profile, physics);
+    install(&mut world, root, profile, default());
+    assert!(world.get::<HumanSoftBody>(root).is_none());
+    assert!(world.get::<HumanCloth>(root).is_some());
 }

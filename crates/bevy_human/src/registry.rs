@@ -327,7 +327,22 @@ impl HumanPackageRegistry {
             &cached.base.visible_body_vertices,
             &cached.assets.ranges,
         )?;
+        #[cfg(feature = "tinynedo")]
+        let config = resolved.recipe.recipe();
         Ok(BuiltBody {
+            #[cfg(feature = "tinynedo")]
+            physics: config.physics,
+            #[cfg(feature = "tinynedo")]
+            profile: crate::cloth::Profile {
+                firmness: config.body.breast_firmness as f32,
+                eligible: config.model.as_str() == "mh2.core/models/hm08"
+                    && config.geometry.proxy.is_none()
+                    && config.body.age >= 0.5
+                    && config
+                        .packages
+                        .iter()
+                        .any(|p| p.id.as_str() == "mh2.core" && p.revision == "4f00e666-hm08-v2"),
+            },
             #[cfg(feature = "tinynedo")]
             cloth_profile: resolved.recipe.recipe().packages.iter().any(|p| {
                 p.id.as_str() == "human.wardrobe"
@@ -436,6 +451,10 @@ impl HumanPackageRegistry {
 pub(crate) struct BuiltBody {
     #[cfg(feature = "tinynedo")]
     pub cloth_profile: bool,
+    #[cfg(feature = "tinynedo")]
+    pub profile: crate::cloth::Profile,
+    #[cfg(feature = "tinynedo")]
+    pub physics: human_core::recipe::Physics,
     pub generated: GeneratedHuman,
     pub visible_min_y: f32,
     pub skinning: Option<Skinning>,

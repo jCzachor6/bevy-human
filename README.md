@@ -47,6 +47,8 @@ cargo run --release -p bevy_human --example view_human -- assets/humans/dressed-
 
 ### 3. Use the plugin in your game
 
+The example uses the published crate. For Jelly, use the local `0.5.0` source with the `tinynedo` feature.
+
 ```toml
 [dependencies]
 bevy = "0.20.1"
@@ -109,6 +111,8 @@ Release `0.2.0` changes the schema: it adds the `face` section and removes the a
 `eyes`, `eyebrows`, and `eyelashes`. Release `0.3.0` changes the schema: it adds the `skin` section
 and the face parts `teeth` and `tongue`, and removes the attachment slots `teeth` and `tongue`.
 Release `0.4.0` adds tinyNeDO v3. It uses the same Human JSON schema and asset packages as `0.3.0`.
+The `0.5.0` source tree adds optional [runtime physics](schemas/human.contract.md#runtime-physics).
+Existing `0.3.x` and `0.4.x` recipes keep their defaults.
 
 ## Run
 
@@ -220,7 +224,24 @@ cargo run --locked --release -p human_preview --features tinynedo -- \
 For a sprint, add `--animation ual.core/animations/in_place/Sprint_Loop`.
 The status text shows when cloth simulation is active. If the preview uses the skinned outfit, it shows the reason. See [cloth integration](docs/integration.md#optional-shirt-simulation).
 
-Import native packages:
+### Jelly in the preview
+
+Use the workspace build with `tinynedo`. Both examples select `Walk_Loop` and enable physics in the recipe.
+The second example adds two-way contact with the shirt.
+
+```sh
+cargo run --locked --release -p human_preview --features tinynedo -- \
+  --human assets/humans/jelly-mannequin.human.json --package-root assets/packs --watch
+cargo run --locked --release -p human_preview --features tinynedo -- \
+  --human assets/humans/jelly-casual-suit.human.json --package-root assets/packs --watch
+```
+
+To see a run, add `--animation ual.core/animations/in_place/Jog_Fwd_Loop`.
+Use `--jelly-tinynedo` to force Jelly with default multipliers. Use `--cloth-tinynedo` to force shirt simulation.
+Omit the switches to use the recipe values. Check the status text for the active mode and reset count.
+See [Jelly integration](docs/integration.md#optional-jelly-simulation).
+
+### Import native packages
 
 ```sh
 cargo run --locked -p human_tool -- import --source ../makehuman2 --base hm08 --output assets/packs/mh2.core/4f00e666-hm08-v2

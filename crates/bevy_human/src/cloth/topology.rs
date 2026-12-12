@@ -88,6 +88,7 @@ impl Capsule {
 
 /// All topology tables use fitted logical vertices. Only the last scatter uses UV splits.
 pub(super) struct Topology {
+    pub jelly: Option<super::jelly::Jelly>,
     pub shirt: usize,
     pub rest: Vec<Vec3>,
     pub representative: Vec<usize>,
@@ -111,7 +112,32 @@ pub(super) struct Topology {
 }
 
 impl Topology {
-    pub fn suit(g: &RenderGeometry, body: &[Vec3], rig: &FittedRig) -> Result<Self, String> {
+    pub fn standalone() -> Result<Self, String> {
+        Self::build(
+            0,
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            std::array::from_fn(|_| Capsule {
+                joint: 0,
+                a: Vec3::ZERO,
+                b: Vec3::ZERO,
+                radius: 0.,
+            }),
+        )
+    }
+
+    pub fn suit(
+        g: &RenderGeometry,
+        body: &[Vec3],
+        rig: &FittedRig,
+        jelly: Option<&super::jelly::Jelly>,
+    ) -> Result<Self, String> {
         let count = SHIRT + TROUSERS;
         if g.positions.len() != g.render_to_logical.len()
             || g.positions.len() != g.uvs.len()
@@ -141,7 +167,7 @@ impl Topology {
         {
             return Err("unsupported shirt vertex range".into());
         }
-        let rest: Vec<_> = representative.iter().map(|&i| g.positions[i]).collect();
+        let mut rest: Vec<_> = representative.iter().map(|&i| g.positions[i]).collect();
         let lo = rest[..SHIRT]
             .iter()
             .map(|p| p.y)
@@ -150,7 +176,7 @@ impl Topology {
             .iter()
             .map(|p| p.y)
             .fold(f32::NEG_INFINITY, f32::max);
-        let pinned: Vec<_> = rest
+        let mut pinned: Vec<_> = rest
             .iter()
             .enumerate()
             .map(|(i, p)| i >= SHIRT || p.y >= lo + 0.45 * (hi - lo))
@@ -172,6 +198,9 @@ impl Topology {
                 render_faces.push(r);
             }
             contacts.push([t[0], t[1], t[2], 0]);
+        }
+        if let Some(jelly) = jelly {
+            jelly.fit_shirt(&mut rest[..SHIRT], &mut pinned[..SHIRT], &faces);
         }
         let capsules = [
             Capsule::fit(rig, body, "pelvis", "spine_01").ok_or("cannot fit pelvis capsule")?,
@@ -216,7 +245,7 @@ impl Topology {
             }
         }
         let nodes = active.iter().filter(|&&live| live).count();
-        if nodes == 0 {
+        if nodes == 0 && shirt > 0 {
             return Err("shirt has no free triangles".into());
         }
         let mut order: Vec<_> = (0..rest.len()).collect();
@@ -262,7 +291,7 @@ impl Topology {
             }
         }
         // Match the upstream mesh builder for small triangles in fitted garments.
-        let min_mass = (mass[..shirt].iter().sum::<f32>() / shirt as f32).max(1e-4) * 0.2;
+        let min_mass = (mass[..shirt].iter().sum::<f32>() / shirt.max(1) as f32).max(1e-4) * 0.2;
         for value in &mut mass[..shirt] {
             *value = value.max(min_mass);
         }
@@ -286,8 +315,39 @@ impl Topology {
             .into_keys()
             .filter(|&[_, b]| b < nodes as u32)
             .collect();
+        let mut topology = Self {
+            jelly: None,
+            shirt,
+            graph: graph(nodes, &edges),
+            face_rows: Rows::corners(&faces, shirt),
+            render_rows: Rows::corners(&render_faces, render_map.len()),
+            rest,
+            representative,
+            pinned,
+            mass,
+            faces,
+            dm,
+            area,
+            hinges,
+            hinge_mat,
+            contact_faces,
+            contact_edges: vec![],
+            moving_edges: 0,
+            render_map,
+            render_faces,
+            uv,
+            capsules,
+        };
+        topology.rebuild_contacts();
+        Ok(topology)
+    }
+
+    pub(super) fn rebuild_contacts(&mut self) {
+        let contact_faces = &mut self.contact_faces;
+        let rest = &self.rest;
+        let pinned = &self.pinned;
         let mut all_edges = BTreeSet::new();
-        for &[a, b, c, _] in &contact_faces {
+        for &[a, b, c, _] in contact_faces.iter() {
             for (i, j) in [(a, b), (b, c), (c, a)] {
                 all_edges.insert([i.min(j), i.max(j)]);
             }
@@ -321,30 +381,10 @@ impl Topology {
         contact_edges.sort_by_key(fixed);
         let moving_edges = contact_edges.partition_point(|e| !fixed(e));
         let (moving, kinematic) = contact_edges.split_at_mut(moving_edges);
-        spatial_sort(moving, &rest, 2);
-        spatial_sort(kinematic, &rest, 2);
-        spatial_sort(&mut contact_faces, &rest, 3);
-        Ok(Self {
-            shirt,
-            graph: graph(nodes, &edges),
-            face_rows: Rows::corners(&faces, shirt),
-            render_rows: Rows::corners(&render_faces, render_map.len()),
-            rest,
-            representative,
-            pinned,
-            mass,
-            faces,
-            dm,
-            area,
-            hinges,
-            hinge_mat,
-            contact_faces,
-            contact_edges,
-            moving_edges: moving_edges as u32,
-            render_map,
-            render_faces,
-            uv,
-            capsules,
-        })
+        spatial_sort(moving, rest, 2);
+        spatial_sort(kinematic, rest, 2);
+        spatial_sort(contact_faces, rest, 3);
+        self.contact_edges = contact_edges;
+        self.moving_edges = moving_edges as u32;
     }
 }

@@ -62,6 +62,8 @@ fn all_author_examples_validate_against_the_generated_schema() {
         MINIMAL,
         FULL,
         UAL,
+        include_str!("../../../assets/humans/jelly-mannequin.human.json"),
+        include_str!("../../../assets/humans/jelly-casual-suit.human.json"),
         include_str!("../../../assets/humans/dressed.human.json"),
         include_str!("../../../assets/humans/dressed-short.human.json"),
         include_str!("../../../assets/humans/dressed-tall.human.json"),
@@ -591,4 +593,31 @@ fn resolved_keys_include_content_identity_and_effective_detail_defaults() {
         ContentDigest::of(b"different package content");
     let changed = ResolvedHuman::new(checked, Arc::new(changed), model, &capabilities).unwrap();
     assert_ne!(implicit.build_key, changed.build_key);
+}
+
+#[test]
+fn physics_is_optional_bounded_and_excluded_from_rest_geometry() {
+    let base = HumanRecipe::from_json(UAL).unwrap();
+    assert_eq!(base.recipe().physics, Physics::default());
+    let mut recipe = base.clone().into_recipe();
+    recipe.physics.breasts.enabled = true;
+    recipe.physics.breasts.damping = 2.;
+    recipe.physics.breasts.stiffness = 0.5;
+    let active = recipe.validate().unwrap();
+    assert_eq!(
+        base.geometry_digest().unwrap(),
+        active.geometry_digest().unwrap()
+    );
+    assert_ne!(
+        base.canonical_json().unwrap(),
+        active.canonical_json().unwrap()
+    );
+    for name in ["damping", "stiffness"] {
+        for value in [0.49, 2.01] {
+            let error = altered(|v| v["physics"]["breasts"][name] = json!(value)).unwrap_err();
+            assert_eq!(error.pointer, format!("/physics/breasts/{name}"));
+        }
+    }
+    assert!(altered(|v| v["physics"]["cloth"]["enabled"] = json!(true)).is_err());
+    assert!(altered(|v| v["physics"]["breasts"]["mass"] = json!(2)).is_err());
 }

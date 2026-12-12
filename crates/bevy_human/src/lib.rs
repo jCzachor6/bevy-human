@@ -4,7 +4,10 @@ pub mod assets;
 mod cloth;
 pub mod components;
 #[cfg(feature = "tinynedo")]
-pub use cloth::{HumanCloth, HumanClothPlugin, HumanClothStatus};
+pub use cloth::{
+    HumanCloth, HumanClothPlugin, HumanClothStatus, HumanSoftBody, HumanSoftBodyPlugin,
+    HumanSoftBodyStatus,
+};
 mod lifecycle;
 mod playback;
 mod registry;
@@ -101,6 +104,9 @@ pub mod prelude {
         HumanRecipeAsset, HumanRequest, HumanRootMotion, HumanSet, HumanSkeleton, HumanSkinning,
     };
     #[cfg(feature = "tinynedo")]
-    pub use crate::{HumanCloth, HumanClothPlugin, HumanClothStatus};
+    pub use crate::{
+        HumanCloth, HumanClothPlugin, HumanClothStatus, HumanSoftBody, HumanSoftBodyPlugin,
+        HumanSoftBodyStatus,
+    };
     pub use human_core::{HumanError, HumanRecipe, recipe::ValidatedRecipe};
 }

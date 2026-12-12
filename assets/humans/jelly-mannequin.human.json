@@ -1,0 +1,103 @@
+{
+  "format": "bevy-human",
+  "id": "jelly-mannequin",
+  "packages": [
+    {
+      "id": "mh2.core",
+      "revision": "4f00e666-hm08-v2"
+    },
+    {
+      "id": "ual.core",
+      "revision": "desktop-ual1-v2"
+    }
+  ],
+  "model": "mh2.core/models/hm08",
+  "profile": "human-default",
+  "body": {
+    "gender": 0.0,
+    "age": 0.5,
+    "muscle": 0.6,
+    "weight": 0.45,
+    "height": 0.5,
+    "proportions": 0.5,
+    "breast_size": 0.9,
+    "breast_firmness": 0.45,
+    "phenotype": {
+      "african": 0.2,
+      "asian": 0.3,
+      "caucasian": 0.5
+    }
+  },
+  "modifiers": {
+    "head/head-scale-horiz-decr|incr": 0.12,
+    "head/head-oval": 0.08
+  },
+  "surface": {
+    "material": "mh2.core/materials/skin-default",
+    "tint_srgba": [
+      0.49,
+      0.78,
+      1.0,
+      1.0
+    ],
+    "roughness": 0.65,
+    "metallic": 0.35
+  },
+  "face": {
+    "seed": 7,
+    "eyes": {
+      "enabled": true,
+      "seed": null,
+      "inputs": {
+        "iris": "#5a3a1e",
+        "pupil": 0.4
+      }
+    },
+    "lashes": {
+      "enabled": true,
+      "seed": null,
+      "inputs": {}
+    },
+    "eyebrows": {
+      "enabled": true,
+      "seed": 12,
+      "inputs": {
+        "tint": "#2a1c14"
+      }
+    }
+  },
+  "geometry": {
+    "origin": "feet",
+    "proxy": null
+  },
+  "rig": {
+    "asset": "ual.core/rigs/ual1",
+    "skinning": "cpu_full"
+  },
+  "pose": {
+    "face_units": {
+      "JawDrop": 0.15
+    },
+    "expression": null,
+    "animation": {
+      "asset": "ual.core/animations/in_place/Walk_Loop",
+      "time_seconds": 0.0,
+      "speed": 1.0,
+      "loop": true,
+      "root_motion": "in_place"
+    }
+  },
+  "metadata": {
+    "description": "Adult hm08 mannequin for the tinyNeDO soft body preview."
+  },
+  "physics": {
+    "breasts": {
+      "enabled": true,
+      "stiffness": 1.0,
+      "damping": 1.0
+    },
+    "cloth": {
+      "enabled": false
+    }
+  }
+}

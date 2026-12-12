@@ -17,10 +17,11 @@ pub(crate) fn status(
     session: Res<Session>,
     inspection: Res<InspectionSettings>,
     human: PreviewHumanQuery,
-    #[cfg(feature = "tinynedo")] cloth: Query<
+    #[cfg(feature = "tinynedo")] cloth: Query<(
         &bevy_human::HumanClothStatus,
-        With<bevy_human::HumanCloth>,
-    >,
+        Has<bevy_human::HumanCloth>,
+        Has<bevy_human::HumanSoftBody>,
+    )>,
     mut failures: MessageReader<HumanFailed>,
     mut text: Query<&mut Text, With<StatusText>>,
 ) {
@@ -98,14 +99,19 @@ pub(crate) fn status(
     );
     #[cfg(feature = "tinynedo")]
     let label = match cloth.iter().next() {
-        Some(bevy_human::HumanClothStatus::Waiting) => {
+        Some((bevy_human::HumanClothStatus::Waiting, ..)) => {
             format!("{label}\ntinyNeDO v3: waiting for the renderer")
         }
-        Some(bevy_human::HumanClothStatus::Simulating { .. }) => {
-            format!("{label}\ntinyNeDO v3: shirt simulation active")
+        Some((bevy_human::HumanClothStatus::Simulating { steps, resets }, shirt, jelly)) => {
+            let mode = match (shirt, jelly) {
+                (true, true) => "Jelly + shirt",
+                (false, true) => "Jelly",
+                _ => "shirt simulation",
+            };
+            format!("{label}\ntinyNeDO v3: {mode} active  {steps} steps  {resets} resets")
         }
-        Some(bevy_human::HumanClothStatus::Skinned(reason)) => {
-            format!("{label}\ntinyNeDO v3: skinned outfit ({reason})")
+        Some((bevy_human::HumanClothStatus::Skinned(reason), ..)) => {
+            format!("{label}\ntinyNeDO v3: skinning ({reason})")
         }
         None => label,
     };

@@ -65,7 +65,7 @@ fn reference_parameters(s: &Solver, q: &w::Queue, t: &Topology) {
             18000.,
             0.35,
             0.01,
-            0.036,
+            f32::from_bits(N as u32),
             0.,
         ]
         .map(f32::to_bits),

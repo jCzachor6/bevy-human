@@ -13,9 +13,13 @@ Both binary checkpoints contain the same 13,384 trained parameters. The Rust loa
 
 - The fine graph in [tiny_nedo.wgsl](../shaders/tiny_nedo.wgsl) uses the upstream `tiny_nedo_v2.wgsl` and `tiny_nedo_v2_f16.wgsl` algorithms with the v3 tensors. Each lane calculates four adjacent channels. A group processes 16 vertices.
 - [tiny_graph.wgsl](../shaders/tiny_graph.wgsl) combines the coarse passes and the additional level from `tiny_nedo_v3_super.wgsl`. It sums the fixed-point features of each cluster in one lane per channel. [network.rs](../gpu/network.rs) builds both partitions and selects the corresponding learned tensors.
-- The fine graph includes the free shirt vertices and the adjacent pins. The full shirt and trousers supply contact geometry. Each human has separate GPU buffers for its solver state.
+- [tet_grad.wgsl](../shaders/tet_grad.wgsl) is the original tetrahedral elasticity shader from the pinned revision. [jelly.rs](../jelly.rs) fits two volumes to the hm08 body and calculates the rest frames, masses, and skin weights.
+- [embedding.wgsl](../shaders/embedding.wgsl) applies damping relative to the chest and maps the volume displacement to the skin. The contact pass transfers the force back to the nodes with the transpose of the same map. The trial motion and displacement limits use this surface too.
+- For cloth alone, the fine graph includes the free shirt vertices and the adjacent pins. The full shirt and trousers supply contact geometry. Each human has separate GPU buffers for its solver state.
 - [physics_grad.wgsl](../shaders/physics_grad.wgsl) includes the fitted rest angle of each hinge. [broad.wgsl](../shaders/broad.wgsl) replaces the spatial hash with swept bounds for each vertex, triangle and edge. [motion.wgsl](../shaders/motion.wgsl) interpolates the pins and two capsules for each step.
-- [planar_dat.wgsl](../shaders/planar_dat.wgsl) is the upstream displacement-aware truncation shader. It limits each trial motion and stores the accepted displacement in the solver history.
+- [planar_dat.wgsl](../shaders/planar_dat.wgsl) adapts the upstream displacement-aware truncation shader. The solid nodes skip the cloth capsule projection. It limits each trial motion and stores the accepted displacement in the solver history.
+
+With Jelly, a second graph contains the tetrahedral edges. Each graph has a separate scale controller. They share contact forces at each iteration. The contact pass uses the chest surface before the clothing mask. The solid nodes do not collide with their own skin. The GPU tests check a uniaxial strain, contact with three fitted shapes, and the rendered motion of both presets.
 
 ## Conformance data
 

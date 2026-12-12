@@ -52,7 +52,7 @@ pub(crate) fn update_cpu_skins(
     mut meshes: ResMut<Assets<Mesh>>,
     skins: Query<(Entity, Ref<HumanCpuSkin>, &Mesh3d, Ref<GlobalTransform>)>,
     #[cfg(feature = "tinynedo")] body_tangents: Query<&BodyTangents>,
-    #[cfg(feature = "tinynedo")] cloth_roots: Query<(), With<crate::HumanCloth>>,
+    #[cfg(feature = "tinynedo")] cloth_roots: Query<(), crate::cloth::PhysicsRoot>,
     joints: Query<Ref<GlobalTransform>>,
 ) {
     for (_entity, skin, mesh_handle, mesh_transform) in &skins {

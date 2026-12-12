@@ -4,6 +4,9 @@ This page shows how to add generated humans to a game that uses Bevy 0.20.
 
 ## 1. Dependency
 
+The following example uses the published crate. For Jelly and the `physics` section,
+use the [local source dependency](#optional-jelly-simulation).
+
 ```toml
 [dependencies]
 bevy_human = "0.4.0"
@@ -17,7 +20,7 @@ It needs Rust 1.97.1 or later and builds on stable and nightly toolchains. The c
 | `render` | yes | Meshes, materials, textures, and skins. A server can disable it and keep the joints. |
 | `ips` | yes | Paints the face parts and the skin with the Infinite Props runtime. The runtime is C++ with the MPL-2.0 license, and Cargo compiles it with the C++ compiler of your system. Without this feature, your game supplies the painter. See [face parts](face.md#build-conditions). |
 | `animation` | no | Enables `bevy/bevy_animation`. Clip playback of the plugin does not need it. |
-| `tinynedo` | no | Enables the GPU cloth solver for the casual-suit shirt. Includes `render`. |
+| `tinynedo` | no | Enables GPU simulation of hm08 Jelly and the casual-suit shirt. Includes `render`. |
 | `debug` | no | Enables `bevy/bevy_gizmos`. |
 
 The plugin adds the Bevy features that it needs. Your game selects the window and renderer features.
@@ -200,6 +203,58 @@ commands.entity(root).insert(HumanCloth);
 ```
 
 For a marked human in the supported outfit, the CPU transforms the fitted body tangents with the joints. It makes them perpendicular to the posed normals and keeps the original sign at UV seams. This saves the cost of a new MikkTSpace calculation for the body at each pose. Clothing keeps its own tangent calculation. When you remove the marker, the plugin clears the status and releases the solver. Unmarked humans use the standard skinning path.
+
+### Optional Jelly simulation
+
+Use the `0.5.0` workspace with the `tinynedo` feature. For local development, set the path to your copy.
+
+```toml
+[dependencies]
+bevy_human = { path = "../bevy-human/crates/bevy_human", features = ["tinynedo"] }
+```
+
+Add the plugins after `DefaultPlugins`. They share one set of systems. Each human has its own solver.
+
+```rust,ignore
+use bevy_human::prelude::*;
+
+app.add_plugins((HumanPlugin, HumanSoftBodyPlugin, HumanClothPlugin));
+commands.spawn(HumanRequest::from_recipe(recipe));
+```
+
+Set the switches in the recipe. For a human without the suit, omit `cloth` or set its switch to `false`.
+Both switches default to `false`.
+
+```json
+{
+  "physics": {
+    "breasts": { "enabled": true, "stiffness": 1.0, "damping": 1.0 },
+    "cloth": { "enabled": true }
+  }
+}
+```
+
+- Use the adult hm08 body (`mh2.core` revision `4f00e666-hm08-v2`, `age` at least `0.5`) without a proxy.
+  Use UAL1, `cpu_full` skinning, and a world scale of 1.
+- The solver fits two tetrahedral volumes to the body. The shape sets the mass distribution.
+  The firmness sets the elastic modulus. Use `stiffness` to change resistance to deformation.
+  Increase `damping` to reduce oscillation. Both multipliers accept 0.5 to 2.0 and default to 1.0.
+- With both switches on, use the v3 casual-suit from the preceding section. The front panel can move.
+  The fit targets a 3 mm gap. The skin under the shirt participates in contact even where the garment hides it.
+  The shirt can compress the body and the body can push the shirt. Inspect folds during fast movements.
+  Contact does not guarantee a gap at all times. Other outfits do not have this coupling.
+- The renderer updates the GPU vertices, normals, and available tangents. CPU meshes and exports keep their skinned shape.
+  The solver uses eight iterations per 1/300 s step. It resets after a seek, a change of clip or root motion,
+  a successful reload, a frame that needs more than 16 steps, or an abrupt displacement of the chest.
+  Pause stops the solver.
+
+To override the recipe, put `HumanSoftBody { stiffness: 1.0, damping: 1.0 }` or `HumanCloth` on the root
+with the request. To stop one simulation, remove its component. The solver starts again in the remaining mode.
+Read `HumanSoftBodyStatus` on the root. This is the same component as `HumanClothStatus`.
+On failure, `Skinned` gives the reason. Without the feature or a physics plugin, the mesh uses ordinary skinning.
+
+See the [mannequin](../assets/humans/jelly-mannequin.human.json) and
+[casual-suit](../assets/humans/jelly-casual-suit.human.json) examples.
 
 ## 6. Use an exported file as an alternative
 

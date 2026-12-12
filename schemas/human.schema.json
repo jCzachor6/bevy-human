@@ -101,6 +101,19 @@
       "maxItems": 32,
       "minItems": 1
     },
+    "physics": {
+      "$ref": "#/$defs/Physics",
+      "default": {
+        "breasts": {
+          "damping": 1.0,
+          "enabled": false,
+          "stiffness": 1.0
+        },
+        "cloth": {
+          "enabled": false
+        }
+      }
+    },
     "pose": {
       "$ref": "#/$defs/Pose",
       "default": {
@@ -303,6 +316,41 @@
       },
       "additionalProperties": false
     },
+    "BreastPhysics": {
+      "description": "Multipliers for the material of the fitted hm08 chest.",
+      "type": "object",
+      "properties": {
+        "damping": {
+          "type": "number",
+          "format": "double",
+          "default": 1.0,
+          "maximum": 2.0,
+          "minimum": 0.5
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "stiffness": {
+          "type": "number",
+          "format": "double",
+          "default": 1.0,
+          "maximum": 2.0,
+          "minimum": 0.5
+        }
+      },
+      "additionalProperties": false
+    },
+    "ClothPhysics": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
     "Expression": {
       "type": "object",
       "properties": {
@@ -493,6 +541,27 @@
           "default": 0.3333333333333333,
           "maximum": 1.0,
           "minimum": 0.0
+        }
+      },
+      "additionalProperties": false
+    },
+    "Physics": {
+      "description": "Runtime simulation requests. They do not change the rest geometry.",
+      "type": "object",
+      "properties": {
+        "breasts": {
+          "$ref": "#/$defs/BreastPhysics",
+          "default": {
+            "damping": 1.0,
+            "enabled": false,
+            "stiffness": 1.0
+          }
+        },
+        "cloth": {
+          "$ref": "#/$defs/ClothPhysics",
+          "default": {
+            "enabled": false
+          }
         }
       },
       "additionalProperties": false

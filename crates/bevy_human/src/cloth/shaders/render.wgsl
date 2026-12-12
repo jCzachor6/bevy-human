@@ -8,7 +8,8 @@ struct Vertex {
     tangents: u32,
     end: u32,
     uv: vec2<f32>,
-    pad: vec2<u32>
+    destination: u32,
+    write_vertex: u32
 }
 @group(0) @binding(0) var<uniform> inverse: mat4x4<f32>;
 @group(0) @binding(1) var<storage, read> cand: array<vec4<f32>>;
@@ -41,7 +42,8 @@ fn scatter(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let v = vertices[i];
-    let base = i * layout_info.x;
+    if v.write_vertex == 0u { return; }
+    let base = v.destination * layout_info.x;
     write3(base + layout_info.y, local[v.logical].xyz);
     var n = vec3<f32>(0.);
     for (var k = v.normals; k < v.tangents; k++) {
@@ -54,6 +56,7 @@ fn scatter(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     n = normalize(n);
     write3(base + layout_info.z, n);
+    if layout_info.w == 0xffffffffu { return; }
     var t = vec3<f32>(0.);
     var b = vec3<f32>(0.);
     for (var k = v.tangents; k < v.end; k++) {

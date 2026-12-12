@@ -32,13 +32,13 @@ struct SimParams {
     contact_k: f32,
     friction: f32,
     friction_eps: f32,
-    query_radius: f32,
+    skin_start: u32,
     curv_thresh: f32,          // >0.5 => spinning sphere (omega_y = sphere_vel.y)
     pull_target: vec4<f32>,    // xyz = cursor 3D pos, w = stiffness (0 = inactive)
     pull_vertex: u32,
     max_vt_pairs: u32,
-    rest_excl_r2: f32,         // Squared rest-pose exclusion radius for same-layer neighbors
-    hash_table_mask: u32,      // power-of-2 - 1 (e.g. 16383)
+    solid_start: u32,
+    solid_end: u32,
     sphere_pos: vec4<f32>,     // xyz = center, w = radius
     sphere_vel: vec4<f32>,     // xyz = vel/omega, w = sdf_stiffness
     // Oriented Rigid ABD Box collider
@@ -226,7 +226,9 @@ fn prepare_step(@builtin(global_invocation_id) gid: vec3<u32>) {
     let p = pos_curr[i];
     let v = vel_curr[i];
     let pinned = v.w > 0.5;
-    let damp = exp(-sim.damping * sim.dt);
+    // hm08 morphs already include the static gravity deformation.
+    let solid = i >= sim.solid_start && i < sim.solid_end;
+    let damp = select(exp(-sim.damping * sim.dt), 1., solid);
     let y = p.xyz + (sim.dt * damp) * v.xyz;
 
     if (pinned) {
@@ -245,7 +247,7 @@ fn prepare_step(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     inertial[i] = vec4<f32>(y, p.w);
     var pred = y;
-    pred.y -= sim.gravity * sim.dt * sim.dt;
+    pred.y -= select(sim.gravity, 0., solid) * sim.dt * sim.dt;
     pred.y = max(pred.y, sim.aniso_params.w);
     if (sim.sphere_pos.w > 0.0) {
         let rel = pred - sim.sphere_pos.xyz;
@@ -260,7 +262,7 @@ fn prepare_step(@builtin(global_invocation_id) gid: vec3<u32>) {
             pred -= bs.w * bs.xyz;
         }
     }
-    let ncap = min(sim.ee_params.z, 32u);
+    let ncap = select(min(sim.ee_params.z, 32u), 0u, solid);
     for (var ci: u32 = 0u; ci < ncap; ci++) {
         let cap = cap_set.caps[ci];
         if (cap.p0_r.w > 0.0) {
@@ -290,7 +292,8 @@ fn vertex_grad_sdf(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     let inv_dt2 = 1.0 / (sim.dt * sim.dt);
     var g = (mass * inv_dt2) * (x - y);
-    g.y += sim.gravity * mass;
+    let solid = i >= sim.solid_start && i < sim.solid_end;
+    g.y += select(sim.gravity, 0., solid) * mass;
 
     let eps = max(sim.friction_eps * sim.dt, 1.0e-6);
 
@@ -329,7 +332,7 @@ fn vertex_grad_sdf(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 
     // Dynamic Capsule Set (skinned character limbs/torso, up to 32 capsules)
-    let ncap = min(sim.ee_params.z, 32u);
+    let ncap = select(min(sim.ee_params.z, 32u), 0u, solid);
     for (var ci: u32 = 0u; ci < ncap; ci++) {
         let cap = cap_set.caps[ci];
         if (cap.p0_r.w > 0.0) {
@@ -598,6 +601,11 @@ fn seg_seg_closest(p1: vec3<f32>, q1: vec3<f32>, p2: vec3<f32>, q2: vec3<f32>) -
 // ============================================================================
 // 5. cloth_vt_contact_grad & cloth_ee_contact_grad (Indirect Dispatches!)
 // ============================================================================
+// The hm08 patch has many more contact samples per unit area than the
+// shirt. Reduce each contribution on this interface, on both sides.
+fn contact_stiffness(i: u32, j: u32) -> f32 {
+    return sim.contact_k * select(1., 0.1, max(i, j) >= sim.skin_start);
+}
 @compute @workgroup_size(64)
 fn cloth_vt_contact_grad(@builtin(global_invocation_id) gid: vec3<u32>) {
     let pair_idx = gid.x;
@@ -625,7 +633,7 @@ fn cloth_vt_contact_grad(@builtin(global_invocation_id) gid: vec3<u32>) {
               - bary.z * (c - pos_curr[f.z].xyz);
     let eps = max(sim.friction_eps * sim.dt, 1.0e-6);
     let force = eval_contact_and_friction(
-        dist, normal, rel_u, sim.contact_r, sim.contact_k, sim.friction, eps
+        dist, normal, rel_u, sim.contact_r, contact_stiffness(v_id, f.x), sim.friction, eps
     );
 
     add_grad_vec3(v_id, force);
@@ -659,11 +667,30 @@ fn cloth_ee_contact_grad(@builtin(global_invocation_id) gid: vec3<u32>) {
               - (1.0 - t) * (p2 - pos_curr[eb.x].xyz) - t * (q2 - pos_curr[eb.y].xyz);
     let eps = max(sim.friction_eps * sim.dt, 1.0e-6);
     let force = eval_contact_and_friction(
-        dist, normal, rel_u, sim.contact_r, sim.contact_k * 0.5, sim.friction, eps
+        dist, normal, rel_u, sim.contact_r, 0.5 * contact_stiffness(ea.x, eb.x), sim.friction, eps
     );
 
     add_grad_vec3(ea.x, (1.0 - s) * force);
     add_grad_vec3(ea.y, s * force);
     add_grad_vec3(eb.x, -(1.0 - t) * force);
     add_grad_vec3(eb.y, -t * force);
+}
+
+// Transfer the contact energy gradient to the solid with the transpose
+// of the same interpolation used by embed_skin. Keep fixed-point scatter.
+struct SkinBinding { nodes: vec4<u32>, weights: vec4<f32> }
+@group(0) @binding(8) var<storage, read> skin_table: array<SkinBinding>;
+@compute @workgroup_size(64)
+fn transfer_contact(@builtin(global_invocation_id) id: vec3<u32>) {
+    let count = arrayLength(&skin_table);
+    if id.x >= count { return; }
+    let b = skin_table[id.x];
+    let a = (sim.num_verts - count + id.x) * 8u;
+    var g = vec3<f32>(0.);
+    for (var k = 0u; k < 3u; k++) {
+        g[k] = grad_fix_to_f32(atomicLoad(&grad_acc[a+4u+k]), atomicLoad(&grad_acc[a+k]));
+    }
+    if any(g != vec3<f32>(0.)) {
+        for (var k = 0u; k < 4u; k++) { add_grad_vec3(b.nodes[k], b.weights[k] * g); }
+    }
 }

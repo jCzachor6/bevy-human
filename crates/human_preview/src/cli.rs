@@ -45,6 +45,10 @@ pub(crate) struct Cli {
     #[cfg(feature = "tinynedo")]
     #[arg(long)]
     pub cloth_tinynedo: bool,
+    /// Enable tinyNeDO Jelly on an adult hm08 character.
+    #[cfg(feature = "tinynedo")]
+    #[arg(long)]
+    pub jelly_tinynedo: bool,
     /// Start paused. Space resumes.
     #[arg(long)]
     pub paused: bool,

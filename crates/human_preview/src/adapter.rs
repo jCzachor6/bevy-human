@@ -355,6 +355,10 @@ fn submit_recipe(
     match HumanRecipe::from_json(&text) {
         Ok(recipe) => {
             let mut recipe = recipe.into_recipe();
+            #[cfg(not(feature = "tinynedo"))]
+            if recipe.physics.breasts.enabled || recipe.physics.cloth.enabled {
+                warn!("Recipe physics needs the tinynedo feature. The preview will use skinning.");
+            }
             if let Some(asset) = &cfg.animation_override {
                 if recipe.rig.is_none() {
                     let message = "--animation requires a rigged recipe".to_string();

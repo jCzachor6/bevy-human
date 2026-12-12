@@ -203,6 +203,23 @@ Seeking, clip changes, policy changes, and rebuilds reset the explicit motion ba
 No policy changes the host-owned world `Transform` automatically.
 Native pose units, expressions, fitted UAL playback, and cache identities are implemented in S7.
 
+## Runtime physics
+
+Version `0.5.0` adds the optional `physics` object. Recipes from `0.3.x` and `0.4.x` need no conversion.
+All fields in this object are optional. Reject unknown keys in each object.
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `physics.breasts.enabled` | Boolean | `false` | Request a fitted soft body on each side of the chest. |
+| `physics.breasts.stiffness` | Number, 0.5 to 2 inclusive | `1.0` | Multiply the fitted elastic modulus. |
+| `physics.breasts.damping` | Number, 0.5 to 2 inclusive | `1.0` | Multiply the damping rate relative to the chest. |
+| `physics.cloth.enabled` | Boolean | `false` | Request simulation of the shirt. |
+
+If either switch is on, require a `rig`. Check the numeric ranges even if the switches are off.
+Both switches together request two-way contact. The renderer checks the body, rig, clothing, and device
+at run time. The host can override the requests. A missing capability leaves the skinned mesh in use.
+Physics does not change the rest geometry, package selection, or exported mesh.
+
 ## Validation and canonical encoding
 
 Text loading checks syntax, duplicate keys, structure, and numeric/structural invariants.
@@ -222,7 +239,7 @@ Canonical output expands native defaults, sorts UTF-8 object keys, and keeps arr
 Use compact `serde_json` finite-number encoding from the locked dependency set and normalize negative zero to `0`.
 This is the project's own canonical encoding, not an RFC 8785 claim.
 Geometry digests exclude `id`, `metadata`, surface factors, attachment materials, initial playback,
-the seeds and inputs of the face parts, and the `skin` section. The `enabled` value of a face part is geometry.
+the seeds and inputs of the face parts, and the `skin` and `physics` sections. The `enabled` value of a face part is geometry.
 Resolved build keys also fill catalog detail defaults, discard disabled attachments,
 sort the selected package lock, and include package/model content digests, the content digests
 of the programs of the enabled face parts, one content digest of all skin programs when the model has the skin layout,

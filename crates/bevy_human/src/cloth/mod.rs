@@ -1,5 +1,7 @@
-//! Optional world-space tinyNeDO v3 cloth for the pinned casual-suit wardrobe profile.
+//! World-space tinyNeDO v3 simulation for hm08 Jelly and the casual-suit shirt.
 mod gpu;
+mod jelly;
+pub(crate) use jelly::Profile;
 mod topology;
 mod weights;
 
@@ -59,7 +61,77 @@ pub enum HumanClothStatus {
 #[derive(Default)]
 pub struct HumanClothPlugin;
 
-type Key = (Entity, u64);
+/// Simulate the fitted hm08 chest. Values multiply the automatic material.
+#[derive(Component, Clone, Copy, PartialEq, Debug)]
+#[require(HumanSoftBodyStatus, ClothEpoch)]
+pub struct HumanSoftBody {
+    pub stiffness: f32,
+    pub damping: f32,
+}
+
+impl Default for HumanSoftBody {
+    fn default() -> Self {
+        Self {
+            stiffness: 1.,
+            damping: 1.,
+        }
+    }
+}
+
+/// A coupled human has one solver and one status for both surfaces.
+pub use HumanClothStatus as HumanSoftBodyStatus;
+
+/// Install after HumanPlugin. Both physics plugins share the same render systems.
+#[derive(Default)]
+pub struct HumanSoftBodyPlugin;
+impl Plugin for HumanSoftBodyPlugin {
+    fn build(&self, app: &mut App) {
+        install_runtime(app);
+    }
+}
+
+#[derive(Component, Default)]
+struct FromRecipe {
+    cloth: bool,
+    jelly: Option<HumanSoftBody>,
+}
+
+// Only update components previously installed by the recipe. A host may
+// supply its own component before the request, or override it at run time.
+pub(crate) fn install(
+    world: &mut World,
+    entity: Entity,
+    profile: Profile,
+    physics: human_core::recipe::Physics,
+) {
+    if !world.contains_resource::<RenderAvailable>() {
+        return;
+    }
+    let mut root = world.entity_mut(entity);
+    let old = root.take::<FromRecipe>().unwrap_or_default();
+    let mut next = FromRecipe::default();
+    if old.cloth {
+        root.remove::<HumanCloth>();
+    }
+    if old.jelly.is_some() && root.get::<HumanSoftBody>() == old.jelly.as_ref() {
+        root.remove::<HumanSoftBody>();
+    }
+    if physics.cloth.enabled && !root.contains::<HumanCloth>() {
+        root.insert(HumanCloth);
+        next.cloth = true;
+    }
+    if physics.breasts.enabled && !root.contains::<HumanSoftBody>() {
+        let marker = HumanSoftBody {
+            stiffness: physics.breasts.stiffness as f32,
+            damping: physics.breasts.damping as f32,
+        };
+        root.insert(marker);
+        next.jelly = Some(marker);
+    }
+    root.insert((profile, next));
+}
+
+type Key = (Entity, u64, bool, Option<[u32; 2]>);
 #[derive(Clone)]
 struct Report {
     epoch: u64,
@@ -78,6 +150,7 @@ struct Frames {
 struct Input {
     key: Key,
     mesh: Handle<Mesh>,
+    body_mesh: Option<Handle<Mesh>>,
     topology: Arc<Topology>,
     pose: Arc<Vec<[f32; 4]>>,
     inverse: Mat4,
@@ -89,35 +162,41 @@ struct Input {
 
 impl Plugin for HumanClothPlugin {
     fn build(&self, app: &mut App) {
-        let feedback = Feedback::default();
-        app.insert_resource(feedback.clone())
-            .init_resource::<Frames>();
-        // The allocator reads its settings in Plugin::finish. A host may install
-        // the render sub-app without the mesh plugin, or omit the renderer entirely.
-        let available = if let Some(mut settings) =
-            app.get_sub_app_mut(RenderApp).and_then(|render| {
-                render
-                    .world_mut()
-                    .get_resource_mut::<MeshAllocatorSettings>()
-            }) {
-            settings.extra_buffer_usages |= wgpu::BufferUsages::COPY_SRC;
-            true
-        } else {
-            false
-        };
-        app.insert_resource(RenderAvailable(available)).add_systems(
-            PostUpdate,
-            (remove_inactive_status, collect)
-                .after(crate::skin::update_cpu_skins)
-                .before(bevy::asset::AssetEventSystems),
-        );
-        if available {
-            app.add_plugins(ExtractResourcePlugin::<Frames>::default());
-            app.sub_app_mut(RenderApp)
-                .insert_resource(feedback)
-                .init_resource::<RenderState>()
-                .add_systems(RenderGraph, render.before(camera_driver));
-        }
+        install_runtime(app);
+    }
+}
+
+fn install_runtime(app: &mut App) {
+    if app.world().contains_resource::<RenderAvailable>() {
+        return;
+    }
+    let feedback = Feedback::default();
+    app.insert_resource(feedback.clone())
+        .init_resource::<Frames>();
+    // The allocator reads its settings in Plugin::finish. A host may install
+    // the render sub-app without the mesh plugin, or omit the renderer entirely.
+    let available = if let Some(mut settings) = app.get_sub_app_mut(RenderApp).and_then(|render| {
+        render
+            .world_mut()
+            .get_resource_mut::<MeshAllocatorSettings>()
+    }) {
+        settings.extra_buffer_usages |= wgpu::BufferUsages::COPY_SRC;
+        true
+    } else {
+        false
+    };
+    app.insert_resource(RenderAvailable(available)).add_systems(
+        PostUpdate,
+        (remove_inactive_status, collect)
+            .after(crate::skin::update_cpu_skins)
+            .before(bevy::asset::AssetEventSystems),
+    );
+    if available {
+        app.add_plugins(ExtractResourcePlugin::<Frames>::default());
+        app.sub_app_mut(RenderApp)
+            .insert_resource(feedback)
+            .init_resource::<RenderState>()
+            .add_systems(RenderGraph, render.before(camera_driver));
     }
 }
 
@@ -133,10 +212,14 @@ pub(super) fn live_renderer(world: &World) -> bool {
 
 // Removing a marker in Bevy normally leaves its required components on the entity.
 // Check the final state so a remove and insert in the same frame keeps the new status.
-fn remove_inactive_status(
-    mut commands: Commands,
-    disabled: Query<Entity, (With<ClothEpoch>, Without<HumanCloth>)>,
-) {
+type Inactive = (
+    With<ClothEpoch>,
+    Without<HumanCloth>,
+    Without<HumanSoftBody>,
+);
+pub(crate) type PhysicsRoot = Or<(With<HumanCloth>, With<HumanSoftBody>)>;
+
+fn remove_inactive_status(mut commands: Commands, disabled: Query<Entity, Inactive>) {
     for entity in &disabled {
         commands
             .entity(entity)
@@ -155,10 +238,13 @@ type MarkedRoot<'w, 's> = Query<
         Option<&'static HumanAnimation>,
         Option<&'static HumanSkeleton>,
         &'static mut HumanClothStatus,
+        Has<HumanCloth>,
+        Option<&'static HumanSoftBody>,
+        &'static Profile,
     ),
-    With<HumanCloth>,
+    PhysicsRoot,
 >;
-type Suits<'w, 's> = Query<
+type Surfaces<'w, 's> = Query<
     'w,
     's,
     (
@@ -166,8 +252,9 @@ type Suits<'w, 's> = Query<
         &'static Mesh3d,
         &'static GlobalTransform,
         Option<&'static HumanCpuSkin>,
+        &'static crate::HumanPart,
+        Has<CasualSuit>,
     ),
-    With<CasualSuit>,
 >;
 
 #[allow(clippy::too_many_arguments)]
@@ -177,7 +264,7 @@ fn collect(
     feedback: Res<Feedback>,
     time: Res<Time>,
     mut roots: MarkedRoot,
-    suits: Suits,
+    surfaces: Surfaces,
     joints: Query<&GlobalTransform>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut cache: Local<HashMap<Key, Result<Arc<Topology>, String>>>,
@@ -186,8 +273,15 @@ fn collect(
     frames.number = frames.number.wrapping_add(1);
     let mut live = HashSet::new();
     let mut reports = feedback.0.lock().unwrap();
-    for (entity, active, human, epoch, anim, skeleton, mut status) in &mut roots {
-        let key = (entity, active.generation);
+    for (entity, active, human, epoch, anim, skeleton, mut status, cloth, soft, profile) in
+        &mut roots
+    {
+        let key = (
+            entity,
+            active.generation,
+            cloth,
+            soft.map(|m| [m.stiffness.to_bits(), m.damping.to_bits()]),
+        );
         live.insert(key);
         let last = reports
             .get(&key)
@@ -200,11 +294,23 @@ fn collect(
             if let Some(HumanClothStatus::Skinned(reason)) = last {
                 return Err(reason.clone());
             }
-            let (_, mesh, transform, skin) = suits
+            let owned = |o: &HumanOwned| o.root == entity && o.generation == key.1;
+            let (_, body_mesh, transform, body_skin, ..) = surfaces
                 .iter()
-                .find(|(o, ..)| o.root == entity && o.generation == key.1)
-                .ok_or_else(|| format!("requires casual-suit from wardrobe {WARDROBE_REVISION}"))?;
-            let skin = skin.ok_or("requires cpu_full skinning")?;
+                .find(|(o, _, _, _, part, _)| owned(o) && matches!(part, crate::HumanPart::Body))
+                .ok_or("missing body")?;
+            body_skin.ok_or("requires cpu_full skinning")?;
+            let garment = if cloth {
+                let (_, mesh, _, skin, ..) = surfaces
+                    .iter()
+                    .find(|(o, _, _, _, _, suit)| owned(o) && *suit)
+                    .ok_or_else(|| {
+                        format!("requires casual-suit from wardrobe {WARDROBE_REVISION}")
+                    })?;
+                Some((mesh, skin.ok_or("requires cpu_full skinning")?))
+            } else {
+                None
+            };
             let skeleton = skeleton.ok_or("requires a fitted UAL1 skeleton")?;
             let rig = human
                 .generated
@@ -223,27 +329,75 @@ fn collect(
             let topology = cache
                 .entry(key)
                 .or_insert_with(|| {
-                    Topology::suit(&skin.rest_geometry, &human.generated.body.positions, rig)
-                        .map(Arc::new)
+                    let jelly = soft
+                        .map(|settings| {
+                            jelly::Jelly::fit(&human.generated, rig, *profile, *settings)
+                        })
+                        .transpose()?;
+                    let suit = garment.map(|(_, skin)| skin.rest_geometry.as_ref());
+                    let mut topology = match suit {
+                        Some(g) => {
+                            Topology::suit(g, &human.generated.body.positions, rig, jelly.as_ref())?
+                        }
+                        None => Topology::standalone()?,
+                    };
+                    if let Some(jelly) = jelly {
+                        jelly.attach(&mut topology, suit);
+                    }
+                    Ok(Arc::new(topology))
                 })
                 .clone()?;
-            let Some(VertexAttributeValues::Float32x3(positions)) = meshes
+            let positions = |mesh: &Mesh3d| match meshes
                 .get(&mesh.0)
                 .and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION))
-            else {
-                return Err("missing CPU-skinned garment positions".into());
+            {
+                Some(VertexAttributeValues::Float32x3(p)) => Ok(p),
+                _ => Err("missing skinned positions"),
             };
             let mut pose = Vec::with_capacity(topology.rest.len() + 4);
-            for &id in &topology.representative {
-                let p = positions
-                    .get(id)
-                    .ok_or("skinned garment topology changed")?;
-                pose.push(
-                    world
-                        .transform_point3(Vec3::from_array(*p))
-                        .extend(0.)
-                        .to_array(),
+            let surface_point = |p: &[f32; 3]| world.transform_point3(Vec3::from_array(*p));
+            let jacket = garment.map(|(mesh, _)| positions(mesh)).transpose()?;
+            let chest = if let Some(j) = &topology.jelly {
+                let id = skeleton.joints.get(j.chest).ok_or("missing chest joint")?;
+                joints
+                    .get(*id)
+                    .map_err(|_| "missing chest transform")?
+                    .to_matrix()
+                    * rig.inverse_binds[j.chest]
+            } else {
+                Mat4::IDENTITY
+            };
+            let garment_point = |i: usize| -> Result<[f32; 4], String> {
+                let mut p = surface_point(
+                    jacket
+                        .and_then(|ps| ps.get(topology.representative[i]))
+                        .ok_or("garment topology changed")?,
                 );
+                if let Some(lift) = topology.jelly.as_ref().and_then(|j| j.lift.get(i)) {
+                    p += chest.transform_vector3(Vec3::Z * *lift);
+                }
+                Ok(p.extend(0.).to_array())
+            };
+            for i in 0..topology.shirt {
+                pose.push(garment_point(i)?);
+            }
+            if topology.jelly.is_some() {
+                for &point in &topology.rest[topology.shirt..topology.shirt + jelly::NODES] {
+                    pose.push(chest.transform_point3(point).extend(0.).to_array());
+                }
+            }
+            for i in topology.shirt..topology.representative.len() {
+                pose.push(garment_point(i)?);
+            }
+            if let Some(j) = &topology.jelly {
+                let body = positions(body_mesh)?;
+                for &i in &j.surface {
+                    pose.push(
+                        surface_point(body.get(i).ok_or("body topology changed")?)
+                            .extend(0.)
+                            .to_array(),
+                    );
+                }
             }
             for c in &topology.capsules {
                 let id = skeleton
@@ -260,7 +414,8 @@ fn collect(
             }
             Ok(Input {
                 key,
-                mesh: mesh.0.clone(),
+                mesh: garment.map_or(body_mesh, |(m, _)| m).0.clone(),
+                body_mesh: soft.map(|_| body_mesh.0.clone()),
                 topology,
                 pose: Arc::new(pose),
                 inverse: world.inverse(),
@@ -282,8 +437,20 @@ fn collect(
             Err(reason) => HumanClothStatus::Skinned(reason),
         };
         if *status != next {
-            if let HumanClothStatus::Skinned(reason) = &next {
-                warn!("tinyNeDO v3 {entity:?} generation {}: {reason}", key.1);
+            match &next {
+                HumanClothStatus::Skinned(reason) => {
+                    warn!("tinyNeDO v3 {entity:?} generation {}: {reason}", key.1)
+                }
+                HumanClothStatus::Simulating { .. }
+                    if !matches!(*status, HumanClothStatus::Simulating { .. }) =>
+                {
+                    info!(
+                        "tinyNeDO v3 {entity:?} generation {} active, Jelly={}, shirt={cloth}",
+                        key.1,
+                        soft.is_some()
+                    );
+                }
+                _ => {}
             }
             *status = next;
         }
@@ -292,11 +459,12 @@ fn collect(
     cache.retain(|key, _| live.contains(key));
     // Re-upload the CPU mesh if cloth was disabled or failed while animation was paused.
     for old in previous {
-        if !frames.inputs.iter().any(|input| input.key == old.key)
-            && let Some(mesh) = meshes.get_mut(&old.mesh)
-        {
-            // AssetMut emits Modified when the inner mesh is borrowed.
-            mesh.into_inner();
+        if !frames.inputs.iter().any(|input| input.key == old.key) {
+            for id in std::iter::once(&old.mesh).chain(&old.body_mesh) {
+                if let Some(mesh) = meshes.get_mut(id) {
+                    mesh.into_inner();
+                }
+            }
         }
     }
 }
@@ -345,48 +513,80 @@ fn render(
     for f in &frames.inputs {
         let report = (|| -> Result<HumanClothStatus, String> {
             let p = programs.as_ref().map_err(Clone::clone)?;
-            let id = f.mesh.id();
-            let (Some(m), Some(slice)) = (meshes.get(id), allocator.mesh_vertex_slice(&id)) else {
-                return Ok(HumanClothStatus::Waiting);
-            };
-            let layout = m
-                .layout
-                .0
-                .get_layout(&[
+            let slice_for = |handle: &Handle<Mesh>,
+                             vertices: usize|
+             -> Result<Option<gpu::MeshSlice>, String> {
+                let id = handle.id();
+                let (Some(m), Some(slice)) = (meshes.get(id), allocator.mesh_vertex_slice(&id))
+                else {
+                    return Ok(None);
+                };
+                let mut attributes = vec![
                     Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
                     Mesh::ATTRIBUTE_NORMAL.at_shader_location(1),
-                    Mesh::ATTRIBUTE_TANGENT.at_shader_location(2),
-                ])
-                .map_err(|_| "shirt needs position, normal, and tangent attributes")?;
-            let attrs = &layout.attributes;
-            if attrs[0].format != wgpu::VertexFormat::Float32x3
-                || attrs[1].format != wgpu::VertexFormat::Float32x3
-                || attrs[2].format != wgpu::VertexFormat::Float32x4
-                || layout.array_stride % 4 != 0
-            {
-                return Err("unsupported shirt vertex layout".into());
-            }
-            let stride = layout.array_stride;
-            let size = f.topology.render_map.len() as u64 * stride;
-            if size > (slice.range.len() as u64) * stride {
-                return Err("shirt exceeds its mesh allocation".into());
-            }
-            if !slice
-                .buffer
-                .usage()
-                .contains(wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST)
-            {
-                return Err("shirt vertex buffer does not support GPU copies".into());
-            }
-            let instance = match instances.entry(f.key) {
-                std::collections::hash_map::Entry::Occupied(e) => {
-                    if e.get().solver.shirt_bytes() != size {
-                        return Err("shirt vertex layout changed after initialization".into());
-                    }
-                    e.into_mut()
+                ];
+                if m.layout.0.contains(Mesh::ATTRIBUTE_TANGENT) {
+                    attributes.push(Mesh::ATTRIBUTE_TANGENT.at_shader_location(2));
                 }
+                let layout = m
+                    .layout
+                    .0
+                    .get_layout(&attributes)
+                    .map_err(|_| "missing positions or normals")?;
+                let attrs = &layout.attributes;
+                let stride = layout.array_stride;
+                if attrs[0].format != wgpu::VertexFormat::Float32x3
+                    || attrs[1].format != wgpu::VertexFormat::Float32x3
+                    || attrs
+                        .get(2)
+                        .is_some_and(|a| a.format != wgpu::VertexFormat::Float32x4)
+                    || stride % 4 != 0
+                    || vertices > slice.range.len()
+                    || !slice
+                        .buffer
+                        .usage()
+                        .contains(wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST)
+                {
+                    return Err("unsupported tinyNeDO mesh allocation".into());
+                }
+                Ok(Some(gpu::MeshSlice {
+                    buffer: wgpu::Buffer::clone(slice.buffer),
+                    start: slice.range.start as u64 * stride,
+                    bytes: vertices as u64 * stride,
+                    layout: [
+                        (stride / 4) as u32,
+                        (attrs[0].offset / 4) as u32,
+                        (attrs[1].offset / 4) as u32,
+                        attrs.get(2).map_or(u32::MAX, |a| (a.offset / 4) as u32),
+                    ],
+                }))
+            };
+            let shirt = if f.topology.shirt > 0 {
+                let Some(slice) = slice_for(&f.mesh, f.topology.render_map.len())? else {
+                    return Ok(HumanClothStatus::Waiting);
+                };
+                Some(slice)
+            } else {
+                None
+            };
+            let body = if let (Some(id), Some(j)) = (&f.body_mesh, &f.topology.jelly) {
+                let Some(slice) = slice_for(id, j.body_len)? else {
+                    return Ok(HumanClothStatus::Waiting);
+                };
+                Some(slice)
+            } else {
+                None
+            };
+            let instance = match instances.entry(f.key) {
+                std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
                 std::collections::hash_map::Entry::Vacant(e) => e.insert(Instance {
-                    solver: gpu::Solver::new(device.wgpu_device(), p, &f.topology, stride as u32)?,
+                    solver: gpu::Solver::with_meshes(
+                        device.wgpu_device(),
+                        p,
+                        &f.topology,
+                        shirt.as_ref().map_or(0, |s| s.layout[0] * 4),
+                        body.as_ref().map_or(0, |s| s.layout[0] * 4),
+                    )?,
                     number: 0,
                     discontinuity: f.discontinuity,
                     clip: f.clip.clone(),
@@ -406,22 +606,9 @@ fn render(
             instance
                 .solver
                 .advance(&queue, encoder, &f.topology, &f.pose, f.elapsed, reset);
-            let offsets = [
-                stride / 4,
-                attrs[0].offset / 4,
-                attrs[1].offset / 4,
-                attrs[2].offset / 4,
-            ]
-            .map(|v| v as u32);
-            let start = slice.range.start as u64 * stride;
-            instance.solver.draw(
-                &queue,
-                encoder,
-                slice.buffer,
-                start..start + size,
-                f.inverse,
-                offsets,
-            );
+            instance
+                .solver
+                .draw(&queue, encoder, f.inverse, shirt, body)?;
             instance.solver.check_health(encoder)?;
             instance.number = frames.number;
             instance.discontinuity = f.discontinuity;

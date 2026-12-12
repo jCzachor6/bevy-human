@@ -74,6 +74,8 @@ pub struct HumanRecipe {
     #[serde(default)]
     pub pose: Pose,
     #[serde(default)]
+    pub physics: Physics,
+    #[serde(default)]
     #[schemars(extend("maxProperties" = 256))]
     pub metadata: BTreeMap<String, Value>,
 }
@@ -345,6 +347,41 @@ pub struct Animation {
     pub root_motion: RootMotion,
 }
 
+/// Runtime simulation requests. They do not change the rest geometry.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Physics {
+    pub breasts: BreastPhysics,
+    pub cloth: ClothPhysics,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct ClothPhysics {
+    pub enabled: bool,
+}
+
+/// Multipliers for the material of the fitted hm08 chest.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct BreastPhysics {
+    pub enabled: bool,
+    #[schemars(range(min = 0.5, max = 2.0))]
+    pub stiffness: f64,
+    #[schemars(range(min = 0.5, max = 2.0))]
+    pub damping: f64,
+}
+
+impl Default for BreastPhysics {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            stiffness: 1.0,
+            damping: 1.0,
+        }
+    }
+}
+
 /// Hard caps for untrusted recipes. Callers may select smaller limits.
 #[derive(Clone, Debug)]
 pub struct RecipeLimits {
@@ -392,7 +429,7 @@ impl ValidatedRecipe {
     pub fn geometry_digest(&self) -> HumanResult<ContentDigest> {
         let mut value = serde_json::to_value(&self.0).map_err(serialization_error)?;
         let object = value.as_object_mut().expect("recipe object");
-        for key in ["id", "metadata", "surface", "skin", "pose"] {
+        for key in ["id", "metadata", "surface", "skin", "pose", "physics"] {
             object.remove(key);
         }
         // A face part changes the geometry only when it is switched on or off.

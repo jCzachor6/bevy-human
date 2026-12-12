@@ -16,6 +16,8 @@ use wgpu::{self as w, Buffer, BufferUsages as Usage, util::DeviceExt};
 const STORAGE: Usage = Usage::STORAGE.union(Usage::COPY_DST).union(Usage::COPY_SRC);
 const UNIFORM: Usage = Usage::UNIFORM.union(Usage::COPY_DST);
 const CAP: u32 = 65_536;
+// Match BUDGET in broad.wgsl.
+const SAFE_RADIUS: f32 = 0.012;
 pub(super) const DT: f64 = 1.0 / 300.0;
 const ITERATIONS: usize = 5;
 const MAX_STEPS: usize = 8;
@@ -123,6 +125,22 @@ impl Programs {
                 "cloth_vt_contact_grad",
                 "cloth_ee_contact_grad",
                 "grad_resolve",
+                "transfer_contact",
+            ],
+        )?;
+        compile(
+            "tetrahedral elasticity",
+            include_str!("shaders/tet_grad.wgsl"),
+            &["tet_elastic_grad"],
+        )?;
+        compile(
+            "embedded skin",
+            include_str!("shaders/embedding.wgsl"),
+            &[
+                "embed_skin",
+                "damp_solid",
+                "trial_prediction",
+                "trial_iteration",
             ],
         )?;
         let precision = if half {
@@ -248,29 +266,40 @@ fn sim_settings(t: &Topology) -> [u32; 64] {
         t.contact_edges.len() as u32,
     ]);
     // tinyNeDO uses 3*k*penetration². The fitted garment uses 1500*penetration²/radius.
-    let radius = 0.003f32;
+    let radius = super::jelly::RADIUS;
     let contact_k = 1500.0 / (3.0 * radius);
     words[4..16].copy_from_slice(
         &[
-            DT as f32, 9.81, 0.2, 10., 30., -2e11, radius, contact_k, 0.6, 0.01, 0.027, 0.,
+            DT as f32, 9.81, 0.2, 10., 30., -2e11, radius, contact_k, 0.6, 0.01, 0., 0.,
         ]
         .map(f32::to_bits),
     );
-    words[21] = CAP;
+    // The embedded surface adds a dense ring of triangles under the shirt.
+    let capacity = if t.jelly.is_some() && t.shirt > 0 {
+        4 * CAP
+    } else {
+        CAP
+    };
+    words[21] = capacity;
+    if t.jelly.is_some() {
+        words[22] = t.shirt as u32;
+        words[23] = (t.shirt + super::jelly::NODES) as u32;
+    }
+    words[14] = (t.rest.len() - t.jelly.as_ref().map_or(0, |j| j.surface.len())) as u32;
     words[31] = contact_k.to_bits(); // SDF contact stiffness
-    words[52..56].copy_from_slice(&[CAP, 1, 2, 1]); // EE pairs, EE enabled, capsules, moving pins
+    words[52..56].copy_from_slice(&[capacity, 1, 2, 1]); // EE pairs, EE enabled, capsules, moving pins
     words[60..64].copy_from_slice(&[1., 1., 0., -1e20].map(f32::to_bits));
     words
 }
 
-fn dat_settings(n: usize, faces: u32) -> [u32; 32] {
-    let mut words = [0; 32];
+fn dat_settings(n: usize, faces: u32) -> [u32; 36] {
+    let mut words = [0; 36];
     words[..8].copy_from_slice(&[
         n as u32,
         faces,
         (DT as f32).to_bits(),
         0.85f32.to_bits(),
-        0.012f32.to_bits(),
+        SAFE_RADIUS.to_bits(),
         0,
         (-1e20f32).to_bits(),
         2,
@@ -287,7 +316,10 @@ pub(super) struct Solver {
     finish: [Dispatch; 2],
     interpolate: Vec<Dispatch>,
     network: Network,
-    export: [Dispatch; 2],
+    local_positions: Dispatch,
+    shirt_export: Option<Export>,
+    body_export: Option<Export>,
+    iterations: usize,
     position: Buffer,
     candidate: Buffer,
     velocity: Buffer,
@@ -295,8 +327,6 @@ pub(super) struct Solver {
     poses: Buffer,
     clock: Buffer,
     inverse: Buffer,
-    layout: Buffer,
-    scratch: Buffer,
     fault: Buffer,
     readback: Buffer,
     health: Arc<AtomicU8>,
@@ -307,18 +337,38 @@ pub(super) struct Solver {
 }
 
 impl Solver {
+    #[cfg(test)]
     pub fn new(d: &w::Device, p: &Programs, t: &Topology, stride: u32) -> Result<Self, String> {
+        Self::with_meshes(d, p, t, stride, 32)
+    }
+    pub fn with_meshes(
+        d: &w::Device,
+        p: &Programs,
+        t: &Topology,
+        stride: u32,
+        body_stride: u32,
+    ) -> Result<Self, String> {
         let scopes = allocation_scopes(d);
         let n = t.rest.len();
         let s = t.shirt;
         let groups = (n as u32).div_ceil(64);
-        let sg = (s as u32).div_ceil(64);
+        let simulation = sim_settings(t);
+        let skin = simulation[14] as usize;
         let cf = t.contact_faces.len() as u32;
         let ce = t.contact_edges.len() as u32;
         let shape = buffer(
             d,
             "garment counts",
-            &[n as u32, t.moving_edges, cf, ce],
+            &[
+                n as u32,
+                t.moving_edges,
+                cf,
+                ce,
+                simulation[22],
+                simulation[23],
+                skin as u32,
+                0,
+            ],
             UNIFORM,
         );
         let positions = alloc(d, "world positions and mass", n * 16, STORAGE);
@@ -329,26 +379,23 @@ impl Solver {
         let poses = alloc(d, "frame pose pairs", (n + 4) * 32, STORAGE);
         let clock = alloc(d, "frame interpolation", 16, UNIFORM);
         let inverse = alloc(d, "mesh from world", 64, UNIFORM);
-        let layout = alloc(d, "allocator attribute offsets", 16, UNIFORM);
-        let scratch = alloc(
-            d,
-            "shirt vertex scratch",
-            t.render_map.len() * stride as usize,
-            STORAGE,
-        );
         let predicted = alloc(d, "trial displacement", n * 16, STORAGE);
         let fractions = alloc(d, "DAT fractions", n * 4, STORAGE);
         let gradient = alloc(d, "energy gradient", n * 16, STORAGE);
-        let network = Network::new(d, p, &t.graph, n, &gradient);
+        let mut graphs = Vec::new();
+        if s > 0 {
+            graphs.push((0, &t.graph));
+        }
+        if let Some(j) = &t.jelly {
+            graphs.push((s, &j.graph));
+        }
+        let network = Network::new(d, p, &graphs, n, &gradient);
         let pins = alloc(d, "fixed-step pin targets", n * 16, STORAGE);
         let capsules = alloc(d, "two fitted capsules", 16 + 32 * 48, STORAGE | UNIFORM);
-        let sim = buffer(
-            d,
-            "tinyNeDO simulation parameters",
-            &sim_settings(t),
-            UNIFORM,
-        );
-        let dat = buffer(d, "tinyNeDO DAT parameters", &dat_settings(n, cf), UNIFORM);
+        let sim = buffer(d, "tinyNeDO simulation parameters", &simulation, UNIFORM);
+        let mut dat_words = dat_settings(n, cf);
+        dat_words[32..34].copy_from_slice(&simulation[22..24]);
+        let dat = buffer(d, "tinyNeDO DAT parameters", &dat_words, UNIFORM);
         let accumulator = alloc(d, "fixed-point gradient scatter", n * 32, STORAGE);
         let fault = alloc(d, "solver failure", 4, STORAGE);
         let readback = alloc(
@@ -357,7 +404,8 @@ impl Solver {
             4,
             Usage::COPY_DST | Usage::MAP_READ,
         );
-        let interpolate = (0..MAX_STEPS as u32)
+        let max_steps = if t.jelly.is_some() { 16 } else { MAX_STEPS };
+        let interpolate = (0..max_steps as u32)
             .map(|step| {
                 let slot = buffer(d, "substep index", &[step, 0, 0, 0], UNIFORM);
                 p.bind(
@@ -408,12 +456,17 @@ impl Solver {
         let bounds = alloc(
             d,
             "swept bounds",
-            (leaf + parents + cf + ce) as usize * 32,
+            (leaf + parents + cf + ce).max(1) as usize * 32,
             STORAGE,
         );
         let counts = alloc(d, "active contact counts", 16, STORAGE);
-        let vt = alloc(d, "vertex triangle pairs", CAP as usize * 8, STORAGE);
-        let ee = alloc(d, "edge edge pairs", CAP as usize * 8, STORAGE);
+        let vt = alloc(
+            d,
+            "vertex triangle pairs",
+            simulation[21] as usize * 8,
+            STORAGE,
+        );
+        let ee = alloc(d, "edge edge pairs", simulation[21] as usize * 8, STORAGE);
         let args = alloc(d, "contact dispatch sizes", 24, STORAGE | Usage::INDIRECT);
         let leaves = p.bind(
             d,
@@ -546,12 +599,7 @@ impl Solver {
             ],
             groups,
         );
-        let commit_scale = p.grouped(
-            d,
-            "dat_commit_scale",
-            &[&[], &[(7, &network.controller)]],
-            1,
-        );
+
         let finish_step = p.grouped(
             d,
             "finish_step",
@@ -610,50 +658,144 @@ impl Solver {
             .indirect(&args, 12)
         };
         let dat_init = p.grouped(d, "dat_init", &[&[(0, &dat)], &[(8, &fractions)]], groups);
-        let initialize = vec![
-            fit_capsules,
-            prepare,
-            leaves,
-            coarse,
-            pairs,
-            indirect,
-            dat_init.clone(),
-            project_v(&predicted),
-            project_e(&predicted),
-            apply_prediction,
-        ];
-        let accept = vec![
-            dat_init,
-            project_v(&network.update),
-            project_e(&network.update),
-            apply_update,
-            commit_scale,
-        ];
-        let (vertices, corners) = render_tables(t);
-        let vertices = buffer(d, "UV vertex map", &vertices, STORAGE);
-        let corners = buffer(d, "shading neighborhoods", &corners, STORAGE);
-        let local = alloc(d, "mesh-local shirt", s * 16, STORAGE);
-        let export = [
-            p.bind(
-                d,
-                "local_positions",
-                &[(0, &inverse), (1, &candidate), (2, &poses), (3, &local)],
-                sg,
-            ),
-            p.bind(
+        let mut initialize = Vec::new();
+        let mut gradients = vec![vertex_grad];
+        let mut accept = vec![dat_init.clone()];
+        let mut embed = None;
+        let mut prediction = None;
+        if s > 0 {
+            gradients.extend([elastic_grad, contact_v, contact_e]);
+        }
+        let local = alloc(d, "mesh-local solver points", n * 16, STORAGE);
+        let local_positions = p.bind(
+            d,
+            "local_positions",
+            &[(0, &inverse), (1, &candidate), (2, &poses), (3, &local)],
+            groups,
+        );
+        let export = |vertices: &[[u32; 8]], corners: &[[u32; 4]], size: usize| {
+            let scratch = alloc(d, "render scratch", size, STORAGE);
+            let layout = alloc(d, "allocator attribute offsets", 16, UNIFORM);
+            let scatter = p.bind(
                 d,
                 "scatter",
                 &[
                     (3, &local),
-                    (4, &vertices),
-                    (5, &corners),
+                    (4, &buffer(d, "UV vertex map", vertices, STORAGE)),
+                    (5, &buffer(d, "shading neighborhoods", corners, STORAGE)),
                     (6, &scratch),
                     (7, &layout),
                     (8, &fault),
                 ],
-                (t.render_map.len() as u32).div_ceil(64),
-            ),
-        ];
+                (vertices.len() as u32).div_ceil(64),
+            );
+            Export {
+                scratch,
+                layout,
+                scatter,
+            }
+        };
+        let shirt_export = (s > 0).then(|| {
+            let (vertices, corners) = render_tables(t);
+            export(&vertices, &corners, t.render_map.len() * stride as usize)
+        });
+        let mut body_export = None;
+        if let Some(j) = &t.jelly {
+            let count = j.tets.len() as u32;
+            gradients.push(p.bind(
+                d,
+                "tet_elastic_grad",
+                &[
+                    (0, &buffer(d, "tet count", &[count, 0, 0, 0], UNIFORM)),
+                    (1, &buffer(d, "tet nodes", &j.tets, STORAGE)),
+                    (2, &buffer(d, "tet inverse", &j.inverse, STORAGE)),
+                    (3, &buffer(d, "tet materials", &j.material, STORAGE)),
+                    (4, &candidate),
+                    (5, &accumulator),
+                ],
+                count.div_ceil(64),
+            ));
+            let region = buffer(
+                d,
+                "solid ranges",
+                &[
+                    simulation[22],
+                    simulation[23],
+                    skin as u32,
+                    (-j.damping * DT as f32).exp().to_bits(),
+                ],
+                UNIFORM,
+            );
+            let table = buffer(d, "skin embedding", &j.embedding, STORAGE);
+            let tiles = (j.surface.len() as u32).div_ceil(64);
+            initialize.push(p.bind(
+                d,
+                "damp_solid",
+                &[(0, &region), (2, &targets), (3, &velocity)],
+                (super::jelly::NODES as u32).div_ceil(64),
+            ));
+            if s > 0 {
+                let transfer = p.grouped(
+                    d,
+                    "transfer_contact",
+                    &[&[(0, &sim), (8, &table)], &[(6, &accumulator)]],
+                    tiles,
+                );
+                gradients.push(transfer);
+                let trial = |name, delta: &Buffer| {
+                    p.bind(
+                        d,
+                        name,
+                        &[(0, &region), (1, &table), (2, &targets), (4, delta)],
+                        tiles,
+                    )
+                };
+                prediction = Some(trial("trial_prediction", &predicted));
+                accept.push(trial("trial_iteration", &network.update));
+            }
+            embed = Some(p.bind(
+                d,
+                "embed_skin",
+                &[(0, &region), (1, &table), (2, &targets), (3, &candidate)],
+                tiles,
+            ));
+            let mut vertices = j.vertices.clone();
+            let mut corners = j.corners.clone();
+            for v in &mut vertices {
+                v[0] += skin as u32;
+                for f in &mut corners[v[1] as usize..v[2] as usize] {
+                    for i in &mut f[..3] {
+                        *i += skin as u32;
+                    }
+                }
+            }
+            body_export = Some(export(
+                &vertices,
+                &corners,
+                j.body_len * body_stride as usize,
+            ));
+        }
+        initialize.extend([fit_capsules, prepare]);
+        initialize.extend(prediction);
+        if s > 0 {
+            initialize.extend([leaves, coarse, pairs, indirect]);
+        }
+        initialize.push(dat_init);
+        if s > 0 {
+            initialize.extend([project_v(&predicted), project_e(&predicted)]);
+            accept.extend([project_v(&network.update), project_e(&network.update)]);
+        }
+        initialize.push(apply_prediction);
+        initialize.extend(embed.clone());
+        accept.push(apply_update);
+        accept.extend(embed);
+        accept.extend(
+            network
+                .controllers
+                .iter()
+                .map(|controller| p.grouped(d, "dat_commit_scale", &[&[], &[(7, controller)]], 1)),
+        );
+        gradients.push(resolve);
         check_allocation(scopes)?;
         Ok(Self {
             #[cfg(test)]
@@ -664,12 +806,15 @@ impl Solver {
                 gradient,
             },
             initialize,
-            gradients: vec![vertex_grad, elastic_grad, contact_v, contact_e, resolve],
+            gradients,
             accept,
             finish: [finish_step, check_positions],
             interpolate,
             network,
-            export,
+            local_positions,
+            shirt_export,
+            body_export,
+            iterations: if t.jelly.is_some() { 8 } else { ITERATIONS },
             position: positions,
             candidate,
             velocity,
@@ -677,8 +822,7 @@ impl Solver {
             poses,
             clock,
             inverse,
-            layout,
-            scratch,
+
             fault,
             readback,
             health: Arc::new(AtomicU8::new(0)),
@@ -720,7 +864,20 @@ impl Solver {
         let steps = ((self.remainder + elapsed) / DT).floor() as usize;
         let must_reset = reset
             || self.previous.is_empty()
-            || steps > MAX_STEPS
+            || (t.jelly.is_some()
+                && self
+                    .previous
+                    .iter()
+                    .zip(pose.iter())
+                    // The rear anchors must not outrun the DAT displacement
+                    // limit. A discontinuity would invert the first layer.
+                    .skip(t.shirt)
+                    .take(super::jelly::NODES)
+                    .any(|(a, b)| {
+                        let limit = SAFE_RADIUS * (elapsed / DT).max(1.) as f32;
+                        Vec3::from_slice(a).distance_squared(Vec3::from_slice(b)) > limit * limit
+                    }))
+            || steps > self.interpolate.len()
             || !elapsed.is_finite()
             || elapsed < 0.0;
         if must_reset {
@@ -757,7 +914,7 @@ impl Solver {
             ..default()
         });
         for step in &self.interpolate[..steps] {
-            self.substep(&mut pass, step, ITERATIONS);
+            self.substep(&mut pass, step, self.iterations);
         }
         self.steps += steps as u64;
     }
@@ -783,33 +940,52 @@ impl Solver {
         }
     }
 
-    pub fn shirt_bytes(&self) -> u64 {
-        self.scratch.size()
-    }
-
     pub fn draw(
         &self,
         q: &w::Queue,
         encoder: &mut w::CommandEncoder,
-        mesh: &Buffer,
-        shirt: std::ops::Range<u64>,
         inverse: Mat4,
-        layout: [u32; 4],
-    ) {
+        shirt: Option<MeshSlice>,
+        body: Option<MeshSlice>,
+    ) -> Result<(), String> {
         q.write_buffer(&self.inverse, 0, cast_slice(&inverse.to_cols_array()));
-        q.write_buffer(&self.layout, 0, cast_slice(&layout));
-        let size = shirt.end - shirt.start;
-        encoder.copy_buffer_to_buffer(mesh, shirt.start, &self.scratch, 0, size);
         {
             let mut pass = encoder.begin_compute_pass(&w::ComputePassDescriptor {
-                label: Some("tinyNeDO shirt shading"),
+                label: Some("tinyNeDO mesh coordinates"),
                 ..default()
             });
-            for k in &self.export {
-                k.run(&mut pass);
+            self.local_positions.run(&mut pass);
+        }
+        for (export, slice) in [(&self.shirt_export, shirt), (&self.body_export, body)] {
+            if let (Some(e), Some(slice)) = (export, slice) {
+                if e.scratch.size() != slice.bytes {
+                    return Err("mesh layout changed after initialization".into());
+                }
+                q.write_buffer(&e.layout, 0, cast_slice(&slice.layout));
+                encoder.copy_buffer_to_buffer(
+                    &slice.buffer,
+                    slice.start,
+                    &e.scratch,
+                    0,
+                    slice.bytes,
+                );
+                {
+                    let mut pass = encoder.begin_compute_pass(&w::ComputePassDescriptor {
+                        label: Some("tinyNeDO shading"),
+                        ..default()
+                    });
+                    e.scatter.run(&mut pass);
+                }
+                encoder.copy_buffer_to_buffer(
+                    &e.scratch,
+                    0,
+                    &slice.buffer,
+                    slice.start,
+                    slice.bytes,
+                );
             }
         }
-        encoder.copy_buffer_to_buffer(&self.scratch, 0, mesh, shirt.start, size);
+        Ok(())
     }
 
     pub fn check_health(&self, encoder: &mut w::CommandEncoder) -> Result<(), String> {
@@ -850,6 +1026,19 @@ impl Solver {
     }
 }
 
+struct Export {
+    scratch: Buffer,
+    layout: Buffer,
+    scatter: Dispatch,
+}
+
+pub(super) struct MeshSlice {
+    pub buffer: Buffer,
+    pub start: u64,
+    pub bytes: u64,
+    pub layout: [u32; 4],
+}
+
 fn render_tables(t: &Topology) -> (Vec<[u32; 8]>, Vec<[u32; 4]>) {
     let mut vertices = Vec::new();
     let mut corners = Vec::new();
@@ -873,8 +1062,8 @@ fn render_tables(t: &Topology) -> (Vec<[u32; 8]>, Vec<[u32; 4]>) {
             corners.len() as u32,
             t.uv[r][0].to_bits(),
             t.uv[r][1].to_bits(),
-            0,
-            0,
+            r as u32,
+            1,
         ]);
     }
     (vertices, corners)

@@ -397,9 +397,8 @@ fn recipe_conversion_needs_a_released_source_schema() {
         )
         .unwrap_err()
     };
-    // Only the releases 0.1.x and 0.2.x have a conversion. The schema of 0.3.0 is the
-    // current one.
-    for other in ["1.0.0", "0.3.0", "0.0.9"] {
+    // The optional physics section needs no conversion from 0.3.x or 0.4.x.
+    for other in ["1.0.0", "0.3.0", "0.4.0", "0.0.9"] {
         assert!(matches!(convert(other), ToolError::NoConversion(release) if release == other));
     }
     for malformed in ["1.0", "one", "1.0.0.0", "", "v1.0.0"] {
