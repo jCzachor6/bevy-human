@@ -4,7 +4,7 @@ default-members = ["crates/human_core", "crates/human_face", "crates/human_asset
 resolver = "3"
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.97.1"
 repository = "https://github.com/jCzachor6/bevy-human"
@@ -12,12 +12,12 @@ license = "MIT"
 keywords = ["bevy", "gamedev", "character", "human", "makehuman"]
 
 [workspace.dependencies]
-human_core = { version = "0.3.0", path = "crates/human_core" }
-human_face = { version = "0.3.0", path = "crates/human_face", default-features = false }
-human_assets = { version = "0.3.0", path = "crates/human_assets", default-features = false }
+human_core = { version = "0.4.0", path = "crates/human_core" }
+human_face = { version = "0.4.0", path = "crates/human_face", default-features = false }
+human_assets = { version = "0.4.0", path = "crates/human_assets", default-features = false }
 # The engine-free runtime of Infinite Props, from the bevy-infinite-props repository.
 infinite_props = "1.1.0"
-bevy_human = { version = "0.3.0", path = "crates/bevy_human", default-features = false }
+bevy_human = { version = "0.4.0", path = "crates/bevy_human", default-features = false }
 bevy = { version = "0.20.1", default-features = false, features = ["std", "async_executor", "multi_threaded", "bevy_asset"] }
 glam = { version = "0.33.2", features = ["serde"] }
 serde = { version = "1.0", features = ["derive"] }

@@ -6,7 +6,7 @@ This page shows how to add generated humans to a game that uses Bevy 0.20.
 
 ```toml
 [dependencies]
-bevy_human = "0.3.0"
+bevy_human = "0.4.0"
 ```
 
 `bevy_human` uses the `bevy` and `glam` versions of your game: Bevy `0.20.1` or later in the `0.20` series, glam `0.33`.
@@ -164,11 +164,11 @@ made for that skeleton apply.
 
 ### Optional shirt simulation
 
-Use the local crate with the `tinynedo` Cargo feature. For example, if the game and this repository are in the same parent directory, set the dependency as follows.
+Enable the `tinynedo` feature in the dependency from section 1. The crate includes the tinyNeDO v3 shaders and model weights.
 
 ```toml
 [dependencies]
-bevy_human = { path = "../bevy-human/crates/bevy_human", features = ["tinynedo"] }
+bevy_human = { version = "0.4.0", features = ["tinynedo"] }
 ```
 
 Add the cloth plugin after `DefaultPlugins` and `HumanPlugin`. Add the marker to each human that needs cloth.
@@ -181,6 +181,8 @@ commands.spawn((HumanRequest::from_recipe(recipe), HumanCloth));
 ```
 
 Use the `casual-suit` from wardrobe revision `system-20240414-hm08-v3`, the UAL1 rig, `cpu_full` skinning, and a world scale of 1. The bottom 45% of the fitted shirt can move. The upper shirt and sleeves follow the skeleton. The trousers and two capsules on the pelvis and lower torso provide moving contact surfaces. See the [walking recipe](../assets/humans/dressed-walk.human.json).
+
+Check the hem during fast movements. A raised thigh can pass through the shirt during a sprint.
 
 Each human has an independent tinyNeDO v3 solver. The contact calculation uses all 810 logical shirt vertices and all 886 trouser vertices. The network uses the free vertices and one ring of adjacent pinned vertices. In the walking recipe, this gives 238 free vertices and 40 pins. The renderer maps the result back to each copy of a vertex at a UV seam.
 

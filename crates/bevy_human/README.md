@@ -8,6 +8,7 @@ and the skin of the body from a seed.
 
 | `bevy_human` | Bevy |
 | --- | --- |
+| 0.4 | 0.20 |
 | 0.3 | 0.20 |
 | 0.2 | 0.20 |
 | 0.1 | 0.20 |
@@ -16,7 +17,7 @@ and the skin of the body from a seed.
 
 ### 1. Make the asset packages
 
-The crates contain no asset data. You make three native packages one time from their public sources.
+The crates do not include the body, wardrobe, or animation packages. Make these three packages once from their sources.
 You need `git`, `curl`, and `unzip`. The build also needs a C++ compiler for the default feature `ips`.
 
 ```sh
@@ -42,7 +43,7 @@ cargo run --release -p bevy_human --example view_human -- assets/humans/dressed-
 ```toml
 [dependencies]
 bevy = "0.20.1"
-bevy_human = "0.3.0"
+bevy_human = "0.4.0"
 ```
 
 ```rust,no_run
@@ -80,12 +81,13 @@ See [integration](https://github.com/jCzachor6/bevy-human/blob/main/docs/integra
 | `render` | yes | Meshes, materials, textures, and skins. Without it the plugin makes only the data and the joints. |
 | `ips` | yes | Paints the face parts and the skin with the Infinite Props runtime (C++, MPL-2.0; Cargo compiles it with the C++ compiler of your system). Without it, give a painter to `bevy_human::human_face::set_painter`. |
 | `animation` | no | Enables `bevy/bevy_animation` for hosts that need it. Clip playback of the plugin does not need it. |
-| `tinynedo` | no | Adds `HumanClothPlugin` and the `HumanCloth` root component for the casual-suit shirt. Requires `render`. |
+| `tinynedo` | no | Adds `HumanClothPlugin` and the `HumanCloth` root component for the casual-suit shirt. Enables `render`. |
 | `debug` | no | Enables `bevy/bevy_gizmos`. |
 
 ## More
 
 - [Repository and full documentation](https://github.com/jCzachor6/bevy-human)
+- [Shirt simulation with tinyNeDO](https://github.com/jCzachor6/bevy-human/blob/v0.4.0/docs/integration.md#optional-shirt-simulation)
 - [Face parts](https://github.com/jCzachor6/bevy-human/blob/main/docs/face.md): the `face` section of a recipe, its seeds and inputs
 - [Painted skin](https://github.com/jCzachor6/bevy-human/blob/main/docs/skin.md): the `skin` section of a recipe, its layers, seeds and inputs
 - [Recipe schema](https://github.com/jCzachor6/bevy-human/blob/main/schemas/human.schema.json) and
@@ -96,6 +98,6 @@ See [integration](https://github.com/jCzachor6/bevy-human/blob/main/docs/integra
 
 ## License
 
-The Bevy plugin code has the MIT license. The tinyNeDO shaders and pretrained weights use the Apache License, Version 2.0. See the [cloth source and notices](src/cloth/upstream/README.md).
+The Bevy plugin code has the MIT license. The tinyNeDO shaders and pretrained weights use the Apache License, Version 2.0. See the [cloth source and notices](https://github.com/jCzachor6/bevy-human/blob/v0.4.0/crates/bevy_human/src/cloth/upstream/README.md).
 The default feature `ips` links the Infinite Props runtime, which has the MPL-2.0 license.
 The three packages of the quick start declare CC0 1.0 for their data.

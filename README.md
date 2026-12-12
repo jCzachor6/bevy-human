@@ -14,6 +14,8 @@ of the body: the generator makes the meshes of the face parts, and embedded Infi
 their images and the skin from a seed.
 The preview reloads one JSON recipe onto one human, supplies surface inspection modes,
 and provides play/pause, seek, speed, and root-motion controls.
+With the optional [`tinynedo` feature](docs/integration.md#optional-shirt-simulation),
+the GPU simulates the lower part of the casual-suit shirt during animation.
 Offline import supports the selected MakeHuman II hm08 data and both supplied UAL1 GLBs.
 The tool also writes a native baked file and GLB, and converts MakeHuman II model files to recipes.
 
@@ -21,7 +23,7 @@ The tool also writes a native baked file and GLB, and converts MakeHuman II mode
 
 ### 1. Make the asset packages
 
-The crates contain no asset data. You make three native packages one time from their public sources.
+The crates do not include the body, wardrobe, or animation packages. Make these three packages once from their sources.
 You need `git`, `curl`, and `unzip`. The build also needs a C++ compiler for the default feature `ips`;
 see [face parts](docs/face.md#build-conditions).
 
@@ -48,7 +50,7 @@ cargo run --release -p bevy_human --example view_human -- assets/humans/dressed-
 ```toml
 [dependencies]
 bevy = "0.20.1"
-bevy_human = "0.3.0"
+bevy_human = "0.4.0"
 ```
 
 ```rust,no_run
@@ -106,6 +108,7 @@ Release `0.1.1` is the first release on crates.io. Release `0.1.0` is the schema
 Release `0.2.0` changes the schema: it adds the `face` section and removes the attachment slots
 `eyes`, `eyebrows`, and `eyelashes`. Release `0.3.0` changes the schema: it adds the `skin` section
 and the face parts `teeth` and `tongue`, and removes the attachment slots `teeth` and `tongue`.
+Release `0.4.0` adds tinyNeDO v3. It uses the same Human JSON schema and asset packages as `0.3.0`.
 
 ## Run
 
@@ -214,6 +217,7 @@ cargo run --locked --release -p human_preview --features tinynedo -- \
   --human assets/humans/dressed-walk.human.json --package-root assets/packs --cloth-tinynedo
 ```
 
+For a sprint, add `--animation ual.core/animations/in_place/Sprint_Loop`.
 The status text shows when cloth simulation is active. If the preview uses the skinned outfit, it shows the reason. See [cloth integration](docs/integration.md#optional-shirt-simulation).
 
 Import native packages:
