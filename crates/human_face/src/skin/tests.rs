@@ -151,7 +151,6 @@ struct Call {
     name: String,
     seed: u32,
     inputs: Vec<(String, PaintInput)>,
-    work_limit: Option<u64>,
 }
 
 /// Paints each program of `TABLE` and keeps its calls.
@@ -174,13 +173,12 @@ impl TestPainter {
                 .iter()
                 .map(|(name, value)| ((*name).into(), *value))
                 .collect(),
-            work_limit: job.work_limit,
         });
         assert_eq!(job.digest, ContentDigest::of(job.program));
         let name = job.name.strip_prefix("skin/").expect("a skin program");
         assert_eq!(job.program, name.as_bytes());
         if self.broken == Some(name) {
-            return Err(Failure::Run("out of fuel".into()));
+            return Err(Failure::Run("the program trapped".into()));
         }
         if name == "tone" {
             let color = job
@@ -355,10 +353,8 @@ fn the_base_is_a_pixel_copy_for_the_right_side_and_its_mirror_image_for_the_left
     let calls = painter.calls.lock().unwrap();
     assert_eq!(calls.len(), 8);
     assert_eq!(calls[0].name, "skin/tone");
-    assert_eq!(calls[0].work_limit, None);
     for call in &calls[1..] {
         assert_eq!(call.seed, 11);
-        assert_eq!(call.work_limit, Some(WORK_LIMIT));
         assert_eq!(
             call.inputs,
             [
@@ -624,7 +620,7 @@ fn a_program_that_fails_gives_the_place_of_its_layer() {
         let error = fails(name);
         assert_eq!(error.code, ErrorCode::HumanInfrastructure, "{name}");
         assert_eq!(error.pointer, pointer, "{name}");
-        assert!(error.message.contains("out of fuel"), "{error}");
+        assert!(error.message.contains("the program trapped"), "{error}");
     }
     // An image that is not as wide as the canvas of its region.
     let error = painted(

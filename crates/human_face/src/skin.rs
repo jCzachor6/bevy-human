@@ -23,9 +23,6 @@ use std::{
     },
 };
 
-/// The limit of native work steps for one skin program. The largest program uses less
-/// than a tenth of it.
-const WORK_LIMIT: u64 = 1_000_000_000;
 /// A flat direction of a normal image.
 const FLAT: [u8; 3] = [128, 128, 255];
 
@@ -142,7 +139,6 @@ fn paint_with(
         digest: ContentDigest::of(table.tone),
         seed: skin_seed,
         inputs: &tone_inputs,
-        work_limit: None,
     })
     .map_err(|failure| failure.at("/skin", "skin tone"))?;
     let tone: [u8; 3] = tone.rgba[..3].try_into().expect("an image has a pixel");
@@ -311,7 +307,6 @@ fn run_all(
                 digest: ContentDigest::of(task.program.bytes),
                 seed: task.seed,
                 inputs: &task.inputs,
-                work_limit: Some(WORK_LIMIT),
             });
             results
                 .lock()

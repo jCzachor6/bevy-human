@@ -51,7 +51,7 @@ and their images are part of `materials`: about 15 ms for the five images of one
 `body_material` is the time to paint the skin. It depends on the layers that the seed or the recipe selects.
 The seed `0` of `default` and `ual-walk` gives no freckles: about 130 ms. The seeds of the `dressed` recipes give
 freckles on both sides: about 400 to 450 ms. A recipe with each layer strong (blush, age marks, freckles, and moles,
-all set by inputs) took 428 ms. The programs of one skin use at most about 140 million fuel units together.
+all set by inputs) took 428 ms.
 The plugin paints a skin one time and keeps it (see [painted skin](skin.md#run-time)).
 
 `glb_write` encodes the two images of the skin as PNG data: about 0.5 s of its time. A GLB with the painted skin

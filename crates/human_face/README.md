@@ -57,8 +57,9 @@ and Cargo compiles it, so a C++ compiler is necessary. Its license is MPL-2.0.
 A binary can contain only one copy of the Infinite Props library. If your binary links
 a different copy, disable the feature and give your runtime to `set_painter`: a type that
 implements `Painter` runs one compiled program (`PaintJob`: the bytes, their digest, the seed,
-the inputs, the work limit) and returns its images (`Painted`: RGBA pixels, and the normal
-pixels of a program that has a normal output). Several threads call it at the same time.
+the inputs) and returns its images (`Painted`: RGBA pixels, and the normal pixels of a program
+that has a normal output). Several threads call it at the same time. The programs are compiled
+by `ipc` 2.0.0, so a painter needs an Infinite Props runtime 2.0.
 
 ## License
 

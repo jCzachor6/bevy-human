@@ -9,8 +9,8 @@ use human_core::{
 use human_face::{PaintInput, PaintJob, Painted, Painter};
 use std::sync::Mutex;
 
-/// One recorded job: name, program length, seed, inputs, work limit.
-type Seen = (String, usize, u32, Vec<(String, PaintInput)>, Option<u64>);
+/// One recorded job: name, program length, seed, inputs.
+type Seen = (String, usize, u32, Vec<(String, PaintInput)>);
 
 static JOBS: Mutex<Vec<Seen>> = Mutex::new(Vec::new());
 
@@ -33,7 +33,6 @@ impl Painter for Recorder {
                 .iter()
                 .map(|(name, value)| ((*name).into(), *value))
                 .collect(),
-            job.work_limit,
         ));
         match job.seed {
             90 => Err("the host has no runtime".into()),
@@ -98,14 +97,12 @@ fn the_host_painter_gets_each_job_and_its_faults_are_errors() {
                     ("iris".to_owned(), PaintInput::Color([16, 32, 48, 255])),
                     ("pupil".to_owned(), PaintInput::Number(0.25)),
                 ],
-                None
             ),
             (
                 "teeth".to_owned(),
                 program(FaceKind::Teeth).len(),
                 6,
                 Vec::new(),
-                None
             ),
         ]
     );

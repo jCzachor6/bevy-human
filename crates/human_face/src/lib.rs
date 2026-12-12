@@ -23,8 +23,6 @@ pub struct PaintJob<'a> {
     pub seed: u32,
     /// The inputs that are set, by name. Each other input keeps the default of the program.
     pub inputs: &'a [(&'a str, PaintInput)],
-    /// The limit of the native work steps of this run. `None` is the default of the runtime.
-    pub work_limit: Option<u64>,
 }
 
 /// The value of one program input.
@@ -208,7 +206,6 @@ pub fn paint(kind: FaceKind, face: &Face) -> HumanResult<FaceImage> {
         digest: program_digest(kind),
         seed: kind.seed(face),
         inputs: &inputs,
-        work_limit: None,
     };
     let painted = run(&job).map_err(|failure| failure.at(&pointer, kind.name()))?;
     Ok(FaceImage {

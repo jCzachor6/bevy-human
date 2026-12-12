@@ -86,28 +86,7 @@ layer of a full canvas), `level` of `tone.ips` (one pixel), `light` (the relief 
 prop lit from the upper left), and `input lips` of `socket.ips`. Without `amount`, about half of the seeds of the
 freckle programs paint nothing, as the family of the freckles asks: the `empty` check of those runs is not a fault.
 
-| Program | Largest fuel of the seeds 1 to 200 |
-| --- | ---: |
-| `tone.ips` | 246 |
-| `head.ips` | 10 182 679 (41% of the budget) |
-| `torso.ips` | 13 637 931 (55%) |
-| `legs.ips` | 8 742 948 (35%) |
-| `hand.ips` | 6 424 631 (26%) |
-| `foot.ips` | 4 674 634 (19%) |
-| `mouth.ips` | 580 861 |
-| `socket.ips` | 400 915 |
-| `blush_head.ips` | 716 093 |
-| `blush_body.ips` | 1 829 394 |
-| `blush_hand.ips` | 223 418 |
-| `age_head.ips` with `age=0.9` | 3 714 160 (15%) |
-| `age_hand.ips` with `age=0.9` | 1 893 125 |
-| `freckles_head.ips` with `amount=0.8` | 3 768 510 (15%) |
-| `freckles_body.ips` with `amount=0.8` | 12 753 193 (51%) |
-| `freckles_hand.ips` with `amount=0.8` | 6 441 689 (26%) |
-| `moles_head.ips` | 3 682 687 (15%) |
-| `moles_body.ips` | 12 467 078 (50%) |
-
-Compile the programs with `ipc` of the Infinite Props SDK 1.1.0, then run the tests:
+Compile the programs with `ipc` of the Infinite Props SDK 2.0.0, then run the tests:
 
 ```sh
 scripts/build-ips.sh path/to/sdk/bin/ipc

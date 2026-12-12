@@ -131,11 +131,11 @@ shows after a moment. `--part` with `--isolate` shows one face part alone. `Tab`
 | `assets/ips/tongue.ips` | 128 by 256: the right half of the tongue, seen from above | `crates/human_core/programs/tongue.iprop` |
 
 The crate `human_core` contains the compiled programs, and the crate `human_face` runs them. A build of this workspace does not compile `.ips` files.
-The file `assets/ips/README.md` describes what each seed rolls, the seeds of the review sheet, and the fuel of each program.
+The file `assets/ips/README.md` describes what each seed rolls and the seeds of the review sheet.
 To change a program:
 
 1. Change the `.ips` file. The [iprop-asset skill](https://github.com/jCzachor6/iprop-asset-skill) shows how to check each seed.
-2. Compile the programs with the compiler `ipc` of the Infinite Props SDK 1.1.0:
+2. Compile the programs with the compiler `ipc` of the Infinite Props SDK 2.0.0:
 
    ```sh
    scripts/build-ips.sh path/to/sdk/bin/ipc
@@ -179,9 +179,9 @@ struct GamePainter;
 impl Painter for GamePainter {
     fn run(&self, job: &PaintJob<'_>) -> Result<Painted, String> {
         // Load `job.program` (keep it by `job.digest`), and generate one image with
-        // `job.seed`, the inputs in `job.inputs` (`PaintInput::Color` or
-        // `PaintInput::Number`), and the work limit `job.work_limit`. Return the
-        // RGBA pixels, and the normal pixels of a program that has a normal output.
+        // `job.seed` and the inputs in `job.inputs` (`PaintInput::Color` or
+        // `PaintInput::Number`). Return the RGBA pixels, and the normal pixels of a
+        // program that has a normal output.
         todo!()
     }
 }
@@ -190,6 +190,7 @@ set_painter(Box::new(GamePainter));
 ```
 
 A painter runs any compiled program: the face parts and the [painted skin](skin.md) use the same interface.
+The programs are compiled by `ipc` 2.0.0, so a painter needs an Infinite Props runtime 2.0.
 Several threads call `run` at the same time. Call `set_painter` one time, before the first human is built.
 A second call has no effect and returns `false`.
 Without the feature and without a painter, a build with an enabled face part or with the painted skin fails,

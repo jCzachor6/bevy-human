@@ -164,8 +164,8 @@ pub const LAYERS: &[Layer] = &[
         inputs: &[("lips", InputKind::Color)],
         programs: &[
             program!("head", Head, 0),
-            // The body is two bands, so that each run is in the fuel budget of a program
-            // and the two runs are at the same time. The cut is between navel and crotch.
+            // The body is two bands, so that the two runs are at the same time. The cut is
+            // between navel and crotch.
             program!("torso", Body, 0),
             program!("legs", Body, 1047),
             program!("hand", Hand, 0),

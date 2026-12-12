@@ -92,15 +92,7 @@ The check renders the seeds 1 to 200. `seeds.txt` lists the seeds of the review 
 `teeth.ips` and `tongue.ips` paint to the edges of the canvas, and `tongue.ips` has one outline. Their `edge` warnings and the
 `silhouette` warning of `tongue.ips` are thus correct too.
 
-| Program | Largest fuel of the seeds 1 to 200 | With the inputs that cost most |
-| --- | ---: | --- |
-| `pupil.ips` | 3 527 607 (14% of the budget) | 3 554 714 with `pupil=0.8` |
-| `lashes.ips` | 315 248 | 328 284 with `length=1.2` and `fullness=1.5` |
-| `eyebrows.ips` | 518 097 | 573 326 with `thickness=1.5` |
-| `teeth.ips` | 267 740 | 267 744 with `tint` |
-| `tongue.ips` | 3 035 197 (12% of the budget) | 3 035 201 with `tint` |
-
-Compile the programs with `ipc` of the Infinite Props SDK 1.1.0, then run the tests:
+Compile the programs with `ipc` of the Infinite Props SDK 2.0.0, then run the tests:
 
 ```sh
 scripts/build-ips.sh path/to/sdk/bin/ipc

@@ -40,9 +40,6 @@ pub(crate) fn run(job: &PaintJob<'_>) -> Result<Painted, String> {
         };
         request = request.input(*name, value);
     }
-    if let Some(steps) = job.work_limit {
-        request = request.work_limit(steps);
-    }
     let generated = program
         .generate(&request)
         .map_err(|error| error.to_string())?;
@@ -71,7 +68,6 @@ mod tests {
                 digest: program_digest(kind),
                 seed: 0,
                 inputs: &[],
-                work_limit: None,
             };
             let program = loaded(&job).expect("program");
             let declared: Vec<(&str, bool)> = program
@@ -111,7 +107,6 @@ mod tests {
             digest: ContentDigest::of(bytes),
             seed: 1,
             inputs: &[],
-            work_limit: Some(1_000_000_000),
         };
         // For each input: its name, and whether it is a colour.
         let declared = |job: &PaintJob<'_>| -> BTreeMap<String, bool> {
@@ -194,7 +189,6 @@ mod tests {
             digest: program_digest(kind),
             seed: 3,
             inputs,
-            work_limit: None,
         };
         assert!(Arc::ptr_eq(
             &loaded(&job(&[])).unwrap(),
@@ -208,9 +202,5 @@ mod tests {
         assert!(unknown.contains("no input `colour`"), "{unknown}");
         let kind_error = run(&job(&[("pupil", PaintInput::Color([0, 0, 0, 255]))])).unwrap_err();
         assert!(kind_error.contains("another kind"), "{kind_error}");
-        // A work limit that is too small stops the run.
-        let mut small = job(&[]);
-        small.work_limit = Some(10);
-        assert!(run(&small).is_err());
     }
 }

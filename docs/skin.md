@@ -71,7 +71,7 @@ the right side and as its mirror image for the left side.
 | Region | Canvas | Programs of the base | Notes |
 | --- | --- | --- | --- |
 | Head | 690 by 730 | `head` | The face looks to the right: the center line of the face is the right edge, the top of the head is at the top. About 2.3 pixels for each millimeter on the face. |
-| Body | 766 by 1720 | `torso` (rows 0 to 1051), `legs` (rows 1047 to 1720) | The neck at the top, the arm at the top left, the back at the left edge, the center line of the front at the right edge, the legs at the bottom. About 1.1 pixels for each millimeter. The base is two runs, each in the fuel budget of one program; the layers paint the full canvas. |
+| Body | 766 by 1720 | `torso` (rows 0 to 1051), `legs` (rows 1047 to 1720) | The neck at the top, the arm at the top left, the back at the left edge, the center line of the front at the right edge, the legs at the bottom. About 1.1 pixels for each millimeter. The base is two runs at the same time; the layers paint the full canvas. |
 | Hand | 403 by 389 | `hand` | The palm and the palm side of the fingers at the top left; the back of the hand at the bottom right. |
 | Foot | 352 by 336 | `foot` | The outer side at the top left, the top of the foot in the middle, the sole at the right, the toes at the bottom. |
 | Mouth | 175 by 264 | `mouth` | The inside of the mouth: the lips at the bottom and at the left edge, the back of the mouth at the top. |
@@ -120,7 +120,7 @@ The same painter runs the face parts and the skin: without the feature `ips`, gi
 
 The sources are in `assets/ips/skin`. `scripts/build-ips.sh` compiles each source with an asset into
 `crates/human_core/programs/skin`. The file `skin.ips` has no asset: it is the library of tones that each
-program imports. The file `assets/ips/README.md` has the fuel of each program.
+program imports.
 
 | Program | Layer | Canvas |
 | --- | --- | --- |
@@ -140,7 +140,7 @@ Rules for a program of the skin:
   The streams that roll the family of the layer (how many, which color) do not fork, and have the same name
   in each program of the layer, so both sides and all regions agree.
 - The relief is a normal output: red is `x` to the right, green is `y` up, blue is `z` to the viewer.
-  Keep the relief of large canvases unsmoothed: a smoothed normal costs about six times the fuel.
+  Keep the relief of large canvases unsmoothed: a smoothed normal is several times slower to paint.
 - The two programs of the body base sample their noise in the coordinates of the full body canvas,
   so the four rows that they share are the same.
 
