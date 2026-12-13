@@ -1,15 +1,18 @@
 //! The trained v3 V-cycle. The two partitions use upstream's ordered breadth-first traversal.
-use super::*;
+use super::{
+    compiled::{Compiled, GraphState, Hierarchy, Kind},
+    *,
+};
 use std::collections::{BTreeSet, VecDeque};
 
-struct Level {
+pub(in crate::cloth) struct Level {
     ids: Vec<u32>,
     members: Vec<[u32; 17]>,
     graph: Rows,
 }
 
 impl Level {
-    fn build(fine: &Rows) -> Self {
+    pub(in crate::cloth) fn build(fine: &Rows) -> Self {
         let count = fine.offsets.len() - 1;
         let neighbors =
             |i: usize| &fine.indices[fine.offsets[i] as usize..fine.offsets[i + 1] as usize];
@@ -61,6 +64,30 @@ impl Level {
             ),
         }
     }
+    /// The tables that `Network::new` passes to the generated modules for a fine graph.
+    #[cfg(test)]
+    pub(in crate::cloth) fn tables(fine: &Rows) -> Hierarchy {
+        let coarse = Level::build(fine);
+        let sup = Level::build(&coarse.graph);
+        Level::hierarchy(fine, &coarse, &sup)
+    }
+
+    /// The tables of the generated modules for this fine graph and its two levels.
+    pub(in crate::cloth) fn hierarchy(fine: &Rows, coarse: &Level, sup: &Level) -> Hierarchy {
+        let inverse = |level: &Level| -> Vec<f32> {
+            level.members.iter().map(|m| 1.0 / m[0] as f32).collect()
+        };
+        Hierarchy {
+            fine: fine.clone(),
+            cluster_id: coarse.ids.clone(),
+            cluster_inv: inverse(coarse),
+            coarse: coarse.graph.clone(),
+            super_id: sup.ids.clone(),
+            super_inv: inverse(sup),
+            supers: sup.graph.clone(),
+        }
+    }
+
     /// The two levels use the same operations with independent learned tensors.
     /// Return the intermediate state for the next, coarser level.
     fn stages(
@@ -118,8 +145,19 @@ impl Level {
     }
 }
 
+/// The network kernels that run for a solver.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::cloth) enum Active {
+    Existing,
+    Generated(Kind),
+}
+
 pub(super) struct Network {
-    pub stages: Vec<Dispatch>,
+    existing: Vec<Dispatch>,
+    generated: Option<(Kind, Vec<Dispatch>)>,
+    active: Active,
+    plans: Vec<(usize, Hierarchy)>,
+    gradient: Buffer,
     pub update: Buffer,
     pub raw: Buffer,
     pub last_grad: Buffer,
@@ -142,6 +180,7 @@ impl Network {
         let update = alloc(d, "tinyNeDO displacement", total * 16, STORAGE);
         let mut stages = Vec::new();
         let mut controllers = Vec::new();
+        let mut plans = Vec::new();
         // Keep separate gradient normalization and learned step scales for
         // cloth and solids. Both passes read the same contact gradient.
         for &(start, graph) in graphs {
@@ -149,6 +188,7 @@ impl Network {
             let n = graph.offsets.len() - 1;
             let coarse = Level::build(graph);
             let sup = Level::build(&coarse.graph);
+            plans.push((start, Level::hierarchy(graph, &coarse, &sup)));
             let blocks = (n as u32).div_ceil(64);
             let tiles = (n as u32).div_ceil(16);
             let shape = buffer(
@@ -233,13 +273,63 @@ impl Network {
             controllers.push(controller);
         }
         Self {
-            stages,
+            existing: stages,
+            generated: None,
+            active: Active::Existing,
+            plans,
+            gradient: gradient.clone(),
             update,
             raw,
             last_grad,
             last_update,
             controllers,
         }
+    }
+
+    /// The kernels of one forward pass for every graph, in order.
+    pub fn stages(&self) -> &[Dispatch] {
+        match (&self.active, &self.generated) {
+            (Active::Generated(kind), Some((built, stages))) if kind == built => stages,
+            _ => &self.existing,
+        }
+    }
+
+    pub fn active(&self) -> Active {
+        self.active
+    }
+
+    /// Choose the network kernels for the next forward. Call between solver steps only. Both
+    /// choices read and write the same history and scale buffers, so the state carries over.
+    /// On error the solver keeps the incumbent kernels.
+    pub fn select(
+        &mut self,
+        d: &w::Device,
+        generated: Option<&Compiled>,
+    ) -> Result<Active, String> {
+        let Some(compiled) = generated else {
+            self.active = Active::Existing;
+            return Ok(self.active);
+        };
+        if self.generated.as_ref().map(|(kind, _)| *kind) != Some(compiled.kind) {
+            self.generated = None;
+            self.active = Active::Existing;
+            let mut stages = Vec::new();
+            for (index, (start, hierarchy)) in self.plans.iter().enumerate() {
+                let state = GraphState {
+                    start: *start,
+                    gradient: &self.gradient,
+                    raw: &self.raw,
+                    last_grad: &self.last_grad,
+                    last_update: &self.last_update,
+                    update: &self.update,
+                    controller: &self.controllers[index],
+                };
+                stages.extend(compiled.stages(d, hierarchy, &state)?);
+            }
+            self.generated = Some((compiled.kind, stages));
+        }
+        self.active = Active::Generated(compiled.kind);
+        Ok(self.active)
     }
     pub fn reset(&self, q: &w::Queue, total: usize) {
         let zeros = vec![[0.0f32; 4]; total];

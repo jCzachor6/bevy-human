@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) const SHIRT: usize = 810;
 const TROUSERS: usize = 886;
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Rows {
     pub offsets: Vec<u32>,
     pub indices: Vec<u32>,

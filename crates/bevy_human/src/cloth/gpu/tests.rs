@@ -131,7 +131,7 @@ fn trained_v3_forward_matches_upstream_goldens() {
             let mut encoder = d.create_command_encoder(&default());
             {
                 let mut pass = encoder.begin_compute_pass(&default());
-                for stage in &net.stages {
+                for stage in net.stages() {
                     stage.run(&mut pass);
                 }
             }
@@ -166,6 +166,7 @@ fn trained_v3_forward_matches_upstream_goldens() {
 }
 
 mod cloth_hang;
+mod generated;
 
 // Access the same physics passes as the garment, with the upstream test parameters.
 pub(super) struct ReferenceBuffers {

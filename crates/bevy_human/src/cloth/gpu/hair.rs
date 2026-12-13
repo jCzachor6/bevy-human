@@ -360,6 +360,19 @@ impl HairSolver {
         })
     }
 
+    /// Select the network kernels before the next `advance`. See `Network::select`.
+    pub fn select_network(
+        &mut self,
+        d: &w::Device,
+        generated: Option<&Compiled>,
+    ) -> Result<Active, String> {
+        self.network.select(d, generated)
+    }
+
+    pub fn network(&self) -> Active {
+        self.network.active()
+    }
+
     pub fn same_surface(&self, trace: Option<&Trace>) -> bool {
         self.trace.as_ref() == trace.map(|t| &t.buffer)
     }
@@ -468,7 +481,7 @@ impl HairSolver {
                 for kernel in &self.gradients {
                     kernel.run(&mut pass);
                 }
-                for kernel in &self.network.stages {
+                for kernel in self.network.stages() {
                     kernel.run(&mut pass);
                 }
                 self.accept.run(&mut pass);

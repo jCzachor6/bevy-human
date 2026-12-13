@@ -60,9 +60,14 @@ fn check_allocation(scopes: [w::ErrorScopeGuard; 3]) -> Result<(), String> {
     result
 }
 
+mod compiled;
 mod hair;
 mod network;
+pub(super) use compiled::{Compiled, Kind};
 pub(super) use hair::HairSolver;
+pub(super) use network::Active;
+#[cfg(test)]
+use network::Level;
 use network::Network;
 
 pub(super) struct Programs {
@@ -857,6 +862,19 @@ impl Solver {
         self.resets += 1;
     }
 
+    /// Select the network kernels before the next `advance`. See `Network::select`.
+    pub fn select_network(
+        &mut self,
+        d: &w::Device,
+        generated: Option<&Compiled>,
+    ) -> Result<Active, String> {
+        self.network.select(d, generated)
+    }
+
+    pub fn network(&self) -> Active {
+        self.network.active()
+    }
+
     pub fn record_surface(&mut self, d: &w::Device, enabled: bool) -> Result<(), String> {
         if !enabled {
             self.trace = None;
@@ -988,7 +1006,7 @@ impl Solver {
             for k in &self.gradients {
                 k.run(pass);
             }
-            for k in &self.network.stages {
+            for k in self.network.stages() {
                 k.run(pass);
             }
             for k in &self.accept {
