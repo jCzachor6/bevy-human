@@ -154,6 +154,8 @@ pub(in crate::cloth) enum Active {
 pub(in crate::cloth) struct Network {
     existing: Vec<Dispatch>,
     generated: Option<(Kind, Vec<Dispatch>)>,
+    /// Bytes of the buffers that the generated kernels add to this network.
+    generated_bytes: u64,
     active: Active,
     plans: Vec<(usize, Hierarchy)>,
     gradient: Buffer,
@@ -274,6 +276,7 @@ impl Network {
         Self {
             existing: stages,
             generated: None,
+            generated_bytes: 0,
             active: Active::Existing,
             plans,
             gradient: gradient.clone(),
@@ -357,6 +360,12 @@ impl Network {
         Ok(out)
     }
 
+    /// Bytes of the buffers that the selected generated kernels added, 0 before the first selection.
+    #[cfg(test)]
+    pub fn generated_bytes(&self) -> u64 {
+        self.generated_bytes
+    }
+
     /// Start, vertices, clusters, supers, and the three CSR sizes of each graph.
     #[cfg(test)]
     pub fn graphs(&self) -> Vec<[usize; 7]> {
@@ -392,6 +401,7 @@ impl Network {
             self.generated = None;
             self.active = Active::Existing;
             let mut stages = Vec::new();
+            let mut bytes = 0;
             for (index, (start, hierarchy)) in self.plans.iter().enumerate() {
                 let state = GraphState {
                     start: *start,
@@ -402,9 +412,12 @@ impl Network {
                     update: &self.update,
                     controller: &self.controllers[index],
                 };
-                stages.extend(compiled.stages(d, hierarchy, &state)?);
+                let (graph, size) = compiled.stages(d, hierarchy, &state)?;
+                stages.extend(graph);
+                bytes += size;
             }
             self.generated = Some((compiled.kind, stages));
+            self.generated_bytes = bytes;
         }
         self.active = Active::Generated(compiled.kind);
         Ok(self.active)

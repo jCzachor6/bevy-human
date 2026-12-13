@@ -54,6 +54,15 @@ pub(super) fn networks_settled(app: &App) -> bool {
     if ready != state.generated.target() {
         return false;
     }
+    // A forced backend must not pass on the existing kernels after a failure.
+    if !state.generated.reject_self_test {
+        assert_eq!(
+            ready,
+            state.generated.wanted(),
+            "requested generated kernels are not in use: {:?}",
+            state.generated.failures()
+        );
+    }
     let solvers = state
         .instances
         .values()

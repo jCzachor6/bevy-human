@@ -103,7 +103,7 @@ pub(super) fn forward_once(
         ),
     ];
     check_allocation(scopes)?;
-    let stages = compiled.stages(
+    let (stages, _) = compiled.stages(
         d,
         h,
         &compiled::GraphState {
@@ -954,6 +954,11 @@ impl Solver {
     #[cfg(test)]
     pub fn network_mut(&mut self) -> &mut Network {
         &mut self.network
+    }
+
+    #[cfg(test)]
+    pub fn iterations(&self) -> usize {
+        self.iterations
     }
 
     pub fn record_surface(&mut self, d: &w::Device, enabled: bool) -> Result<(), String> {

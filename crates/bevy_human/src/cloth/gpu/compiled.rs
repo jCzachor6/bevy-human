@@ -334,7 +334,7 @@ impl Compiled {
         d: &w::Device,
         h: &Hierarchy,
         state: &GraphState,
-    ) -> Result<Vec<Dispatch>, String> {
+    ) -> Result<(Vec<Dispatch>, u64), String> {
         let [n, c1, c2] = h.sizes();
         if n == 0
             || c1 == 0
@@ -451,7 +451,13 @@ impl Compiled {
             });
         }
         check_allocation(scopes)?;
-        Ok(dispatches)
+        let bytes = std::iter::once(&uniform)
+            .chain(&table)
+            .chain(&scratch)
+            .chain(&top)
+            .map(Buffer::size)
+            .sum();
+        Ok((dispatches, bytes))
     }
 }
 

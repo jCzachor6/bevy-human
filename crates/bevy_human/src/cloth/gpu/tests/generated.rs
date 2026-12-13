@@ -351,7 +351,7 @@ pub(super) fn hierarchy_forward(
         alloc(d, "update", n * 16, STORAGE),
         buffer(d, "log scale", &case.log_scale, STORAGE),
     ];
-    let stages = compiled
+    let (stages, _) = compiled
         .stages(
             d,
             h,

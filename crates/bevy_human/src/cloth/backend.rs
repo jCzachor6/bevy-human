@@ -117,6 +117,9 @@ enum Stage {
 pub(super) struct Generated {
     stage: Option<Stage>,
     target: Option<Kind>,
+    /// The first choice for the request and device, before any failure.
+    #[cfg(test)]
+    wanted: Option<Kind>,
     /// Make the self-test fail, to test the failure path.
     #[cfg(test)]
     pub reject_self_test: bool,
@@ -142,6 +145,10 @@ impl Generated {
         };
         let (target, reason) = resolve(request, limit, &failed);
         self.target = target;
+        #[cfg(test)]
+        {
+            self.wanted = resolve(request, limit, &|_| None).0;
+        }
         let ready = match (&self.stage, target) {
             (Some(Stage::Ready(c)), Some(kind)) if c.kind == kind => Some(c.clone()),
             _ => None,
@@ -232,6 +239,12 @@ impl Generated {
     #[cfg(test)]
     pub fn target(&self) -> Option<Kind> {
         self.target
+    }
+
+    /// The generated kernels that the request selects on this device when nothing fails.
+    #[cfg(test)]
+    pub fn wanted(&self) -> Option<Kind> {
+        self.wanted
     }
 
     #[cfg(test)]

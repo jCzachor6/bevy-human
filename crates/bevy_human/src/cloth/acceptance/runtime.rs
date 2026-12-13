@@ -25,7 +25,7 @@ struct Variant {
     limit8: bool,
 }
 
-const VARIANTS: [Variant; 5] = [
+const VARIANTS: [Variant; 6] = [
     Variant {
         name: "existing_fp16",
         backend: HumanTinyNedoBackend::Existing,
@@ -56,6 +56,13 @@ const VARIANTS: [Variant; 5] = [
         backend: HumanTinyNedoBackend::StrictDense,
         half: true,
         limit8: false,
+    },
+    // The same-device baseline for fallback8.
+    Variant {
+        name: "existing_limit8",
+        backend: HumanTinyNedoBackend::Existing,
+        half: true,
+        limit8: true,
     },
 ];
 
@@ -638,9 +645,9 @@ fn summary(mut values: Vec<f64>) -> Value {
 /// Frame and GPU timing in real Bevy apps, variants interleaved. Then an isolated forward
 /// comparison on the networks of the first human, on that app's render device.
 #[test]
-#[ignore = "requires a native GPU, timestamp queries, BEVY_HUMAN_TINYNEDO_PROFILE=1 and the packs"]
+#[ignore = "requires a native GPU and the packs; GPU times need BEVY_HUMAN_TINYNEDO_PROFILE=1"]
 fn runtime_benchmark() {
-    assert!(profile::enabled(), "set {}=1", profile::PROFILE_VARIABLE);
+    let profiled = profile::enabled();
     assert!(
         std::env::var(backend::BACKEND_VARIABLE).is_err(),
         "unset {}",
@@ -649,7 +656,17 @@ fn runtime_benchmark() {
     let rounds = number("TINYNEDO_BENCH_ROUNDS", 3);
     let warm = number("TINYNEDO_BENCH_WARMUP", 120);
     let frames = number("TINYNEDO_BENCH_FRAMES", 600);
-    let variants = list("TINYNEDO_RUN_VARIANTS", &VARIANTS[..4], |v| v.name);
+    let variants = list(
+        "TINYNEDO_RUN_VARIANTS",
+        &[
+            VARIANTS[0],
+            VARIANTS[1],
+            VARIANTS[2],
+            VARIANTS[3],
+            VARIANTS[5],
+        ],
+        |v| v.name,
+    );
     let cases: Vec<(Scene, usize)> = match std::env::var("TINYNEDO_BENCH_CASES") {
         Ok(text) => text
             .split(',')
@@ -663,8 +680,12 @@ fn runtime_benchmark() {
             .collect(),
         Err(_) => vec![
             (SCENES[0], 1),
+            (SCENES[0], 2),
             (SCENES[0], 4),
+            (SCENES[0], 8),
+            (SCENES[2], 1),
             (SCENES[3], 1),
+            (SCENES[3], 4),
             (SCENES[5], 1),
         ],
     };
@@ -723,12 +744,22 @@ fn runtime_benchmark() {
                         steps += s.steps as u64;
                     }
                 };
+                let mut generated_bytes = 0;
+                let mut body_forwards_per_step = 0;
                 for instance in state.instances.values_mut() {
-                    gather(instance.solver.profile(&d, &q, 0));
+                    if profiled {
+                        gather(instance.solver.profile(&d, &q, 0));
+                    }
+                    body_forwards_per_step +=
+                        instance.solver.iterations() * instance.solver.network_mut().graphs().len();
+                    generated_bytes += instance.solver.network_mut().generated_bytes();
                 }
                 for &root in &roots {
                     if let Some(h) = state.hair.solver_mut(root) {
-                        gather(h.profile(&d, &q, 0));
+                        if profiled {
+                            gather(h.profile(&d, &q, 0));
+                        }
+                        generated_bytes += h.network_mut().generated_bytes();
                     }
                 }
                 let gpu: Vec<f64> = per_frame
@@ -797,8 +828,13 @@ fn runtime_benchmark() {
                     "kernels": kernels,
                     "device_storage_buffers_per_stage": d.limits().max_storage_buffers_per_shader_stage,
                     "device_shader_f16": d.features().contains(wgpu::Features::SHADER_F16),
+                    "profiled": profiled,
+                    "warmup_frames": warm,
+                    "frames": frames,
                     "solvers_timed": solvers,
                     "fixed_steps_in_window": steps,
+                    "body_network_forwards_per_fixed_step": body_forwards_per_step,
+                    "generated_buffer_bytes_all_humans": generated_bytes,
                     "gpu_physics_ms_per_frame": gpu_summary,
                     "cpu_frame_ms": cpu_summary,
                     "gpu_samples": gpu,
@@ -808,7 +844,11 @@ fn runtime_benchmark() {
             }
         }
     }
-    let path = out_dir().join("tinynedo-runtime-benchmark.json");
+    let path = out_dir().join(if profiled {
+        "tinynedo-runtime-benchmark.json"
+    } else {
+        "tinynedo-runtime-benchmark-unprofiled.json"
+    });
     std::fs::write(
         &path,
         serde_json::to_string_pretty(&json!({"runs": raw})).unwrap(),
