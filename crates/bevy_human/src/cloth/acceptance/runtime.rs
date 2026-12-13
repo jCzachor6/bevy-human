@@ -714,6 +714,18 @@ fn runtime_benchmark() {
                 for _ in 0..warm {
                     app.update();
                 }
+                let wait = |app: &App| {
+                    app.sub_app(RenderApp)
+                        .world()
+                        .resource::<RenderDevice>()
+                        .poll(wgpu::PollType::wait_indefinitely())
+                        .unwrap();
+                };
+                // Throughput over the window, from an idle GPU to an idle GPU. The headless app has no
+                // swap chain to limit how far the CPU runs ahead, so per-frame CPU time alone
+                // understates the frame cost when the GPU is the bottleneck.
+                wait(&app);
+                let window = Instant::now();
                 let first = app.world().resource::<Frames>().number + 1;
                 let mut cpu = Vec::with_capacity(frames);
                 for _ in 0..frames {
@@ -721,6 +733,8 @@ fn runtime_benchmark() {
                     app.update();
                     cpu.push(t.elapsed().as_secs_f64() * 1000.);
                 }
+                wait(&app);
+                let throughput_ms = window.elapsed().as_secs_f64() * 1000. / frames as f64;
                 let last = app.world().resource::<Frames>().number;
                 // Let the delayed timestamp readbacks of the last frames arrive.
                 for _ in 0..8 {
@@ -790,21 +804,23 @@ fn runtime_benchmark() {
                         let key = *state.instances.keys().find(|k| k.0 == roots[0]).unwrap();
                         let net = state.instances.get_mut(&key).unwrap().solver.network_mut();
                         let graphs = net.graphs();
-                        if let Ok([existing, generated]) = net.benchmark(&d, &q, &compiled, 64, 9) {
+                        if let Ok(([existing, generated], invalid)) =
+                            net.benchmark(&d, &q, &compiled, 64, 15)
+                        {
                             isolated.insert(
                                 format!("body_{}", kind.name()),
-                                json!({"graphs": graphs, "existing_ms_per_forward": summary(existing), "generated_ms_per_forward": summary(generated)}),
+                                json!({"graphs": graphs, "forwards_per_sample": 64, "invalid_samples": invalid, "existing_ms_per_forward": summary(existing), "generated_ms_per_forward": summary(generated)}),
                             );
                         }
                         if let Some(h) = state.hair.solver_mut(roots[0]) {
                             let net = h.network_mut();
                             let graphs = net.graphs();
-                            if let Ok([existing, generated]) =
-                                net.benchmark(&d, &q, &compiled, 64, 9)
+                            if let Ok(([existing, generated], invalid)) =
+                                net.benchmark(&d, &q, &compiled, 64, 15)
                             {
                                 isolated.insert(
                                     format!("hair_{}", kind.name()),
-                                    json!({"graphs": graphs, "existing_ms_per_forward": summary(existing), "generated_ms_per_forward": summary(generated)}),
+                                    json!({"graphs": graphs, "forwards_per_sample": 64, "invalid_samples": invalid, "existing_ms_per_forward": summary(existing), "generated_ms_per_forward": summary(generated)}),
                                 );
                             }
                         }
@@ -813,7 +829,7 @@ fn runtime_benchmark() {
                 let gpu_summary = summary(gpu.clone());
                 let cpu_summary = summary(cpu.clone());
                 eprintln!(
-                    "BENCH round {round} {}x{humans} {} [{kernels}] GPU physics ms/frame median {:.4} p95 {:.4} (n {}), CPU frame ms median {:.3} p95 {:.3}",
+                    "BENCH round {round} {}x{humans} {} [{kernels}] GPU physics ms/frame median {:.4} p95 {:.4} (n {}), CPU frame ms median {:.3} p95 {:.3}, synchronized wall ms/frame {throughput_ms:.3}",
                     scene.name,
                     variant.name,
                     gpu_summary["median"].as_f64().unwrap_or(f64::NAN),
@@ -847,6 +863,7 @@ fn runtime_benchmark() {
                     "generated_buffer_bytes_all_humans": generated_bytes,
                     "gpu_physics_ms_per_frame": gpu_summary,
                     "cpu_frame_ms": cpu_summary,
+                    "synchronized_wall_ms_per_frame": throughput_ms,
                     "gpu_samples": gpu,
                     "cpu_samples": cpu,
                     "isolated_forward": Value::Object(isolated),

@@ -8,7 +8,7 @@ use std::sync::{Mutex, atomic::AtomicBool};
 
 /// The environment variable that enables the profiler.
 pub const PROFILE_VARIABLE: &str = "BEVY_HUMAN_TINYNEDO_PROFILE";
-const RING: usize = 4;
+const RING: usize = 16;
 
 pub(in crate::cloth) fn enabled() -> bool {
     static VALUE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

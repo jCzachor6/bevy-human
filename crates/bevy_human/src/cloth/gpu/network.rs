@@ -301,8 +301,10 @@ impl Network {
     }
 
     /// GPU milliseconds per forward of the existing and of the generated kernels on this network's
-    /// own buffers: `forwards` dependent forwards in one timed pass, repeated and interleaved.
-    /// The selection is restored afterwards. Changes the scratch and next-scale state.
+    /// own buffers. Each sample is one timed pass of `forwards` dependent forwards. All passes go
+    /// into one submission, alternating the kernels, so that the GPU does not idle between
+    /// samples. The first pair is a warm-up. Returns the samples and the number of invalid
+    /// (zero-length) samples. The selection is restored afterwards. Changes the scratch state.
     #[cfg(test)]
     pub fn benchmark(
         &mut self,
@@ -311,53 +313,71 @@ impl Network {
         generated: &Compiled,
         forwards: u32,
         repeats: usize,
-    ) -> Result<[Vec<f64>; 2], String> {
+    ) -> Result<([Vec<f64>; 2], usize), String> {
         let restore = self.active;
+        let passes = 2 * (repeats + 1);
         let set = d.create_query_set(&w::QuerySetDescriptor {
             label: None,
             ty: w::QueryType::Timestamp,
-            count: 2,
+            count: 2 * passes as u32,
         });
-        let resolve = alloc(d, "timestamps", 16, Usage::QUERY_RESOLVE | Usage::COPY_SRC);
-        let mut out = [Vec::new(), Vec::new()];
-        for repeat in 0..repeats {
+        let resolve = alloc(
+            d,
+            "timestamps",
+            16 * passes,
+            Usage::QUERY_RESOLVE | Usage::COPY_SRC,
+        );
+        let mut encoder = d.create_command_encoder(&default());
+        let mut order = Vec::new();
+        for repeat in 0..=repeats {
             for index in [repeat % 2, 1 - repeat % 2] {
                 self.select(d, (index == 1).then_some(generated))?;
-                let mut encoder = d.create_command_encoder(&default());
-                {
-                    let mut pass = encoder.begin_compute_pass(&w::ComputePassDescriptor {
-                        label: Some("tinyNeDO forward benchmark"),
-                        timestamp_writes: Some(w::ComputePassTimestampWrites {
-                            query_set: &set,
-                            beginning_of_pass_write_index: Some(0),
-                            end_of_pass_write_index: Some(1),
-                        }),
-                    });
-                    for _ in 0..forwards {
-                        for stage in self.stages() {
-                            stage.run(&mut pass);
-                        }
+                let slot = order.len() as u32;
+                order.push((repeat, index));
+                let mut pass = encoder.begin_compute_pass(&w::ComputePassDescriptor {
+                    label: Some("tinyNeDO forward benchmark"),
+                    timestamp_writes: Some(w::ComputePassTimestampWrites {
+                        query_set: &set,
+                        beginning_of_pass_write_index: Some(2 * slot),
+                        end_of_pass_write_index: Some(2 * slot + 1),
+                    }),
+                });
+                for _ in 0..forwards {
+                    for stage in self.stages() {
+                        stage.run(&mut pass);
                     }
                 }
-                encoder.resolve_query_set(&set, 0..2, &resolve, 0);
-                q.submit([encoder.finish()]);
-                let words = super::tests::read(d, q, &resolve, 0, 4);
-                let ticks: Vec<u64> = words
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|[low, high]| low.to_bits() as u64 | (high.to_bits() as u64) << 32)
-                    .collect();
-                let ms = (ticks[1] - ticks[0]) as f64 * q.get_timestamp_period() as f64 * 1e-6;
-                out[index].push(ms / forwards as f64);
             }
+        }
+        encoder.resolve_query_set(&set, 0..2 * passes as u32, &resolve, 0);
+        q.submit([encoder.finish()]);
+        let words = super::tests::read(d, q, &resolve, 0, 4 * passes);
+        let ticks: Vec<u64> = words
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|[low, high]| low.to_bits() as u64 | (high.to_bits() as u64) << 32)
+            .collect();
+        let mut out = [Vec::new(), Vec::new()];
+        let mut invalid = 0;
+        for (slot, (repeat, index)) in order.into_iter().enumerate() {
+            let (begin, end) = (ticks[2 * slot], ticks[2 * slot + 1]);
+            if repeat == 0 {
+                continue;
+            }
+            if end <= begin {
+                invalid += 1;
+                continue;
+            }
+            let ms = (end - begin) as f64 * q.get_timestamp_period() as f64 * 1e-6;
+            out[index].push(ms / forwards as f64);
         }
         self.select(
             d,
             matches!(restore, Active::Generated(kind) if kind == generated.kind)
                 .then_some(generated),
         )?;
-        Ok(out)
+        Ok((out, invalid))
     }
 
     /// Bytes of the buffers that the selected generated kernels added, 0 before the first selection.
