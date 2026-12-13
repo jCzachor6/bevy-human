@@ -22,6 +22,7 @@ pub(in crate::cloth) struct Sample {
     pub gpu_ms: f64,
     pub steps: u32,
     /// The frame number that the host set with `Profile::frame`.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub frame: u64,
 }
 
@@ -120,8 +121,10 @@ impl Profile {
                 if let Ok(view) = buffer.get_mapped_range(0..bytes) {
                     let ticks: &[u64] = cast_slice(&view);
                     let total: u64 = ticks
-                        .chunks_exact(2)
-                        .map(|t| t[1].saturating_sub(t[0]))
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|[begin, end]| end.saturating_sub(*begin))
                         .sum();
                     let mut samples = samples.lock().unwrap();
                     if samples.len() < 1 << 20 {

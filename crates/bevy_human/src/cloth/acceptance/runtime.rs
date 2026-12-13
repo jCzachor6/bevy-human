@@ -330,7 +330,12 @@ fn observe(
     let state = rw.resource::<RenderState>();
     let solver = &state.instances[&frame.key].solver;
     let words = gpu::tests::read(d, q, gpu::tests::positions(solver), 0, t.rest.len() * 4);
-    let body: Vec<Vec3> = words.chunks_exact(4).map(Vec3::from_slice).collect();
+    let body: Vec<Vec3> = words
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| Vec3::from_slice(p))
+        .collect();
     env.finite &= body.iter().all(|p| p.is_finite());
     for controller in gpu::tests::controllers(solver) {
         let ls = gpu::tests::read(d, q, controller, 0, 3);
@@ -380,8 +385,10 @@ fn observe(
         let [position, reference] = h.buffers();
         let read = |b: &wgpu::Buffer| -> Vec<Vec3> {
             gpu::tests::read(d, q, b, 0, b.size() as usize / 4)
-                .chunks_exact(4)
-                .map(Vec3::from_slice)
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|p| Vec3::from_slice(p))
                 .collect()
         };
         hair = read(position);

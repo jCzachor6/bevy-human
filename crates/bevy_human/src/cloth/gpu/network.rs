@@ -340,8 +340,10 @@ impl Network {
                 q.submit([encoder.finish()]);
                 let words = super::tests::read(d, q, &resolve, 0, 4);
                 let ticks: Vec<u64> = words
-                    .chunks_exact(2)
-                    .map(|w| w[0].to_bits() as u64 | (w[1].to_bits() as u64) << 32)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|[low, high]| low.to_bits() as u64 | (high.to_bits() as u64) << 32)
                     .collect();
                 let ms = (ticks[1] - ticks[0]) as f64 * q.get_timestamp_period() as f64 * 1e-6;
                 out[index].push(ms / forwards as f64);
