@@ -377,6 +377,7 @@ pub(super) struct State {
 struct Instance {
     solver: gpu::HairSolver,
     rejected: Option<gpu::Kind>,
+    reported: usize,
     number: u64,
     discontinuity: (u64, u64),
     clip: Option<Arc<human_core::animation::AdaptedClip>>,
@@ -384,6 +385,14 @@ struct Instance {
 }
 
 impl State {
+    #[cfg(test)]
+    pub(super) fn solver_mut(&mut self, entity: Entity) -> Option<&mut gpu::HairSolver> {
+        self.instances
+            .iter_mut()
+            .find(|(k, _)| k.0 == entity)
+            .map(|(_, i)| &mut i.solver)
+    }
+
     #[cfg(test)]
     pub(super) fn solver(&self, entity: Entity) -> Option<&gpu::HairSolver> {
         self.instances
@@ -458,6 +467,7 @@ impl State {
                     std::collections::hash_map::Entry::Vacant(e) => e.insert(Instance {
                         solver: gpu::HairSolver::new(d, p, &f.fit, trace, slice.layout[0] * 4)?,
                         rejected: None,
+                        reported: 0,
                         number: 0,
                         discontinuity: f.discontinuity,
                         clip: f.clip.clone(),
@@ -474,6 +484,12 @@ impl State {
                         "tinyNeDO hair {:?} keeps the existing network kernels: {reason}",
                         f.key.0
                     );
+                }
+                if gpu::profile::enabled()
+                    && let Some(samples) = instance.solver.profile(d, q, frames.number)
+                {
+                    let what = format!("hair {:?} {:?}", f.key.0, instance.solver.network());
+                    gpu::profile::report(&samples, &mut instance.reported, &what);
                 }
                 let same_clip = match (&instance.clip, &f.clip) {
                     (Some(a), Some(b)) => Arc::ptr_eq(a, b),

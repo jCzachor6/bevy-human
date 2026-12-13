@@ -63,10 +63,12 @@ fn check_allocation(scopes: [w::ErrorScopeGuard; 3]) -> Result<(), String> {
 mod compiled;
 mod hair;
 mod network;
+pub(super) mod profile;
 pub(super) use compiled::{Builder, Compiled, Kind};
 pub(super) use hair::HairSolver;
 pub(super) use network::Active;
-use network::{Level, Network};
+use network::Level;
+pub(super) use network::Network;
 
 /// The generated-module tables that a solver builds for a fine graph.
 pub(super) fn hierarchy(fine: &Rows) -> compiled::Hierarchy {
@@ -414,6 +416,7 @@ pub(super) struct Solver {
     pub resets: u64,
     previous: Arc<Vec<[f32; 4]>>,
     remainder: f64,
+    profile: Option<profile::Profile>,
 }
 
 impl Solver {
@@ -896,7 +899,24 @@ impl Solver {
             resets: 0,
             previous: Arc::new(vec![]),
             remainder: 0.0,
+            profile: None,
         })
+    }
+
+    /// Time the compute passes of `advance` from now on. Off when the device has no timestamps.
+    /// `frame` labels the samples of the next `advance`.
+    pub fn profile(
+        &mut self,
+        d: &w::Device,
+        q: &w::Queue,
+        frame: u64,
+    ) -> Option<Arc<std::sync::Mutex<Vec<profile::Sample>>>> {
+        if self.profile.is_none() {
+            self.profile = profile::Profile::new(d, q, self.interpolate.len() as u32);
+        }
+        let profile = self.profile.as_mut()?;
+        profile.frame = frame;
+        Some(profile.samples.clone())
     }
 
     fn reset(&mut self, q: &w::Queue, t: &Topology, pose: &Arc<Vec<[f32; 4]>>) {
@@ -929,6 +949,11 @@ impl Solver {
 
     pub fn network(&self) -> Active {
         self.network.active()
+    }
+
+    #[cfg(test)]
+    pub fn network_mut(&mut self) -> &mut Network {
+        &mut self.network
     }
 
     pub fn record_surface(&mut self, d: &w::Device, enabled: bool) -> Result<(), String> {
@@ -1026,14 +1051,14 @@ impl Solver {
             ]),
         );
         self.remainder = (self.remainder + elapsed - DT * steps as f64).max(0.0);
-        let descriptor = w::ComputePassDescriptor {
-            label: Some("tinyNeDO fixed substeps"),
-            ..default()
-        };
+        let label = Some("tinyNeDO fixed substeps");
         if let Some(trace) = &self.trace {
             let bytes = self.position.size();
             for (i, step) in self.interpolate[..steps].iter().enumerate() {
-                let mut pass = encoder.begin_compute_pass(&descriptor);
+                let mut pass = encoder.begin_compute_pass(&w::ComputePassDescriptor {
+                    label,
+                    timestamp_writes: self.profile.as_mut().and_then(profile::Profile::pass),
+                });
                 self.substep(&mut pass, step, self.iterations);
                 drop(pass);
                 encoder.copy_buffer_to_buffer(
@@ -1045,10 +1070,16 @@ impl Solver {
                 );
             }
         } else {
-            let mut pass = encoder.begin_compute_pass(&descriptor);
+            let mut pass = encoder.begin_compute_pass(&w::ComputePassDescriptor {
+                label,
+                timestamp_writes: self.profile.as_mut().and_then(profile::Profile::pass),
+            });
             for step in &self.interpolate[..steps] {
                 self.substep(&mut pass, step, self.iterations);
             }
+        }
+        if let Some(profile) = &mut self.profile {
+            profile.finish(encoder, steps as u32);
         }
         self.steps += steps as u64;
     }

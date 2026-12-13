@@ -520,6 +520,7 @@ struct RenderState {
 struct Instance {
     solver: gpu::Solver,
     rejected: Option<gpu::Kind>,
+    reported: usize,
     number: u64,
     discontinuity: (u64, u64),
     clip: Option<Arc<human_core::animation::AdaptedClip>>,
@@ -643,6 +644,7 @@ fn render(
                         body.as_ref().map_or(0, |s| s.layout[0] * 4),
                     )?,
                     rejected: None,
+                    reported: 0,
                     number: 0,
                     discontinuity: f.discontinuity,
                     clip: f.clip.clone(),
@@ -670,6 +672,15 @@ fn render(
                 || instance.discontinuity != f.discontinuity
                 || instance.policy != f.policy
                 || !same_clip;
+            if gpu::profile::enabled()
+                && let Some(samples) =
+                    instance
+                        .solver
+                        .profile(device.wgpu_device(), &queue, frames.number)
+            {
+                let what = format!("{:?} {:?}", f.key.0, instance.solver.network());
+                gpu::profile::report(&samples, &mut instance.reported, &what);
+            }
             let needs_trace = frames.hair.iter().any(|h| h.tracks(f.key));
             if let Err(e) = instance
                 .solver

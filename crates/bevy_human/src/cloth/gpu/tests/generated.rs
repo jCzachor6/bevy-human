@@ -1029,3 +1029,27 @@ fn pipeline_creation_times() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires a native compute device"]
+fn adapter_report() {
+    futures_lite::future::block_on(async {
+        let adapter = w::Instance::new(w::InstanceDescriptor::new_without_display_handle())
+            .request_adapter(&w::RequestAdapterOptions::default())
+            .await
+            .unwrap();
+        let f = adapter.features();
+        let l = adapter.limits();
+        eprintln!(
+            "ADAPTER {:?} timestamp={} inside_encoders={} inside_passes={} f16={} storage_per_stage={} storage_align={} max_compute_wg={}",
+            adapter.get_info(),
+            f.contains(w::Features::TIMESTAMP_QUERY),
+            f.contains(w::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS),
+            f.contains(w::Features::TIMESTAMP_QUERY_INSIDE_PASSES),
+            f.contains(w::Features::SHADER_F16),
+            l.max_storage_buffers_per_shader_stage,
+            l.min_storage_buffer_offset_alignment,
+            l.max_compute_invocations_per_workgroup
+        );
+    });
+}

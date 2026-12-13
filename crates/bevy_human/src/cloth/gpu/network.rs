@@ -151,7 +151,7 @@ pub(in crate::cloth) enum Active {
     Generated(Kind),
 }
 
-pub(super) struct Network {
+pub(in crate::cloth) struct Network {
     existing: Vec<Dispatch>,
     generated: Option<(Kind, Vec<Dispatch>)>,
     active: Active,
@@ -286,7 +286,7 @@ impl Network {
     }
 
     /// The kernels of one forward pass for every graph, in order.
-    pub fn stages(&self) -> &[Dispatch] {
+    pub(super) fn stages(&self) -> &[Dispatch] {
         match (&self.active, &self.generated) {
             (Active::Generated(kind), Some((built, stages))) if kind == built => stages,
             _ => &self.existing,
@@ -295,6 +295,72 @@ impl Network {
 
     pub fn active(&self) -> Active {
         self.active
+    }
+
+    /// GPU milliseconds per forward of the existing and of the generated kernels on this network's
+    /// own buffers: `forwards` dependent forwards in one timed pass, repeated and interleaved.
+    /// The selection is restored afterwards. Changes the scratch and next-scale state.
+    #[cfg(test)]
+    pub fn benchmark(
+        &mut self,
+        d: &w::Device,
+        q: &w::Queue,
+        generated: &Compiled,
+        forwards: u32,
+        repeats: usize,
+    ) -> Result<[Vec<f64>; 2], String> {
+        let restore = self.active;
+        let set = d.create_query_set(&w::QuerySetDescriptor {
+            label: None,
+            ty: w::QueryType::Timestamp,
+            count: 2,
+        });
+        let resolve = alloc(d, "timestamps", 16, Usage::QUERY_RESOLVE | Usage::COPY_SRC);
+        let mut out = [Vec::new(), Vec::new()];
+        for repeat in 0..repeats {
+            for index in [repeat % 2, 1 - repeat % 2] {
+                self.select(d, (index == 1).then_some(generated))?;
+                let mut encoder = d.create_command_encoder(&default());
+                {
+                    let mut pass = encoder.begin_compute_pass(&w::ComputePassDescriptor {
+                        label: Some("tinyNeDO forward benchmark"),
+                        timestamp_writes: Some(w::ComputePassTimestampWrites {
+                            query_set: &set,
+                            beginning_of_pass_write_index: Some(0),
+                            end_of_pass_write_index: Some(1),
+                        }),
+                    });
+                    for _ in 0..forwards {
+                        for stage in self.stages() {
+                            stage.run(&mut pass);
+                        }
+                    }
+                }
+                encoder.resolve_query_set(&set, 0..2, &resolve, 0);
+                q.submit([encoder.finish()]);
+                let words = super::tests::read(d, q, &resolve, 0, 4);
+                let ticks: Vec<u64> = words
+                    .chunks_exact(2)
+                    .map(|w| w[0].to_bits() as u64 | (w[1].to_bits() as u64) << 32)
+                    .collect();
+                let ms = (ticks[1] - ticks[0]) as f64 * q.get_timestamp_period() as f64 * 1e-6;
+                out[index].push(ms / forwards as f64);
+            }
+        }
+        self.select(
+            d,
+            matches!(restore, Active::Generated(kind) if kind == generated.kind)
+                .then_some(generated),
+        )?;
+        Ok(out)
+    }
+
+    #[cfg(test)]
+    pub fn graphs(&self) -> Vec<(usize, usize)> {
+        self.plans
+            .iter()
+            .map(|(start, h)| (*start, h.cluster_id.len()))
+            .collect()
     }
 
     /// Choose the network kernels for the next forward. Call between solver steps only. Both

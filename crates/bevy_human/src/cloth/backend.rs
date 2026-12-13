@@ -116,6 +116,7 @@ enum Stage {
 #[derive(Default)]
 pub(super) struct Generated {
     stage: Option<Stage>,
+    target: Option<Kind>,
     failed: Vec<(Kind, String)>,
     logged: Option<(HumanTinyNedoBackend, Option<Kind>, bool)>,
 }
@@ -137,6 +138,7 @@ impl Generated {
                 .map(|(_, reason)| reason.clone())
         };
         let (target, reason) = resolve(request, limit, &failed);
+        self.target = target;
         let ready = match (&self.stage, target) {
             (Some(Stage::Ready(c)), Some(kind)) if c.kind == kind => Some(c.clone()),
             _ => None,
@@ -211,6 +213,12 @@ impl Generated {
     #[cfg(test)]
     pub fn settled(&self) -> bool {
         matches!(self.stage, None | Some(Stage::Ready(_)))
+    }
+
+    /// The generated kernels that the last update aimed for.
+    #[cfg(test)]
+    pub fn target(&self) -> Option<Kind> {
+        self.target
     }
 
     #[cfg(test)]

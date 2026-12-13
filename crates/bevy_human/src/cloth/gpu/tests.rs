@@ -44,6 +44,10 @@ pub(in crate::cloth) fn positions(solver: &Solver) -> &Buffer {
     &solver.position
 }
 
+pub(in crate::cloth) fn controllers(solver: &Solver) -> &[Buffer] {
+    &solver.network.controllers
+}
+
 pub(in crate::cloth) fn read(
     d: &w::Device,
     q: &w::Queue,

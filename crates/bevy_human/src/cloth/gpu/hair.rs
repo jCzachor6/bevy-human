@@ -33,6 +33,7 @@ pub(in crate::cloth) struct HairSolver {
     remainder: f64,
     pub steps: u64,
     pub resets: u64,
+    profile: Option<super::profile::Profile>,
 }
 
 impl HairSolver {
@@ -357,7 +358,23 @@ impl HairSolver {
             remainder: 0.,
             steps: 0,
             resets: 0,
+            profile: None,
         })
+    }
+
+    /// Time the compute passes of `advance` from now on. Off when the device has no timestamps.
+    pub fn profile(
+        &mut self,
+        d: &w::Device,
+        q: &w::Queue,
+        frame: u64,
+    ) -> Option<Arc<std::sync::Mutex<Vec<super::profile::Sample>>>> {
+        if self.profile.is_none() {
+            self.profile = super::profile::Profile::new(d, q, MAX_STEPS as u32 + 1);
+        }
+        let profile = self.profile.as_mut()?;
+        profile.frame = frame;
+        Some(profile.samples.clone())
     }
 
     /// Select the network kernels before the next `advance`. See `Network::select`.
@@ -371,6 +388,11 @@ impl HairSolver {
 
     pub fn network(&self) -> Active {
         self.network.active()
+    }
+
+    #[cfg(test)]
+    pub fn network_mut(&mut self) -> &mut Network {
+        &mut self.network
     }
 
     pub fn same_surface(&self, trace: Option<&Trace>) -> bool {
@@ -467,7 +489,10 @@ impl HairSolver {
             }
             let mut pass = encoder.begin_compute_pass(&w::ComputePassDescriptor {
                 label: Some("tinyNeDO hair"),
-                ..default()
+                timestamp_writes: self
+                    .profile
+                    .as_mut()
+                    .and_then(super::profile::Profile::pass),
             });
             if let Some(raster) = &self.raster {
                 raster.run(&mut pass)
@@ -488,6 +513,9 @@ impl HairSolver {
                 self.commit.run(&mut pass);
             }
             self.finish.run(&mut pass);
+        }
+        if let Some(profile) = &mut self.profile {
+            profile.finish(encoder, times.len() as u32);
         }
         self.steps += times.len() as u64;
         self.previous = Some(f.pose);

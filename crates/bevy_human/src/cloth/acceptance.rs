@@ -1,5 +1,6 @@
 use super::*;
 mod hair_motion;
+mod runtime;
 use crate::{
     HumanAnimation, HumanBuildState, HumanPackageRegistry, HumanPlugin, HumanRecipe, HumanRequest,
 };
@@ -42,28 +43,17 @@ fn removing_the_marker_clears_the_status_on_a_headless_host() {
     assert_eq!(app.world().get(root), Some(&HumanClothStatus::Waiting));
 }
 
-/// With `BEVY_HUMAN_TINYNEDO_BACKEND` set to generated kernels, every solver uses them or has
-/// recorded why it cannot. Without the variable, every solver keeps the existing kernels.
+/// The kernel selection is complete: every solver uses the generated kernels that the device
+/// selected, or has recorded why it cannot, or every solver uses the existing kernels.
 pub(super) fn networks_settled(app: &App) -> bool {
     let state = app.sub_app(RenderApp).world().resource::<RenderState>();
     if !state.generated.settled() {
         return false;
     }
     let ready = state.generated.ready();
-    let wanted = std::env::var(backend::BACKEND_VARIABLE)
-        .ok()
-        .and_then(|v| HumanTinyNedoBackend::parse(&v))
-        .is_some_and(|b| {
-            !matches!(
-                b,
-                HumanTinyNedoBackend::Auto | HumanTinyNedoBackend::Existing
-            )
-        });
-    assert_eq!(
-        ready.is_some(),
-        wanted,
-        "generated kernels requested but not ready"
-    );
+    if ready != state.generated.target() {
+        return false;
+    }
     let solvers = state
         .instances
         .values()
@@ -291,6 +281,11 @@ fn check_skinned_mesh(app: &App, mesh: &Handle<Mesh>) {
 }
 
 fn render_app() -> (App, PathBuf) {
+    render_app_with(default())
+}
+
+/// A headless renderer on a device created from `settings`.
+pub(super) fn render_app_with(settings: bevy::render::settings::WgpuSettings) -> (App, PathBuf) {
     let root_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let packs = std::env::var_os("HUMAN_TEST_PACKAGE_ROOT")
         .map(PathBuf::from)
@@ -303,6 +298,10 @@ fn render_app() -> (App, PathBuf) {
             .set(WindowPlugin {
                 primary_window: None,
                 exit_condition: ExitCondition::DontExit,
+                ..default()
+            })
+            .set(bevy::render::RenderPlugin {
+                render_creation: settings.into(),
                 ..default()
             })
             .disable::<bevy::log::LogPlugin>()
