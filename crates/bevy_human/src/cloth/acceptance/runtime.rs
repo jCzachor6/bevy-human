@@ -1,9 +1,10 @@
 //! Runtime gates R3 and R4 and the end-to-end timing of the network kernels inside bevy-human.
-//! See `docs/tinynedo-integration/VALIDATION_PLAN.md`. Both tests write JSON to
-//! `TINYNEDO_RUN_OUT` (a directory, default the system temporary directory).
+//! See `docs/tinynedo-integration/VALIDATION_PLAN.md`. Both tests write JSON to the directory
+//! `TINYNEDO_RUN_OUT` and do nothing without it.
 //!
 //! ```sh
 //! export HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs"
+//! export TINYNEDO_RUN_OUT="$PWD/target/tinynedo-runs"
 //! TINYNEDO_RUN_FRAMES=1000 cargo test --locked --release -p bevy_human --features tinynedo --lib \
 //!   runtime_validation -- --ignored --test-threads=1 --nocapture
 //! BEVY_HUMAN_TINYNEDO_PROFILE=1 cargo test --locked --release -p bevy_human --features tinynedo --lib \
@@ -158,10 +159,17 @@ fn number(variable: &str, default: usize) -> usize {
         .unwrap_or(default)
 }
 
-fn out_dir() -> PathBuf {
-    std::env::var_os("TINYNEDO_RUN_OUT")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
+/// The output directory. The long runtime tests run only when it is set, so that
+/// `--include-ignored` runs of the whole suite skip them.
+fn out_dir() -> Option<PathBuf> {
+    let dir = std::env::var_os("TINYNEDO_RUN_OUT").map(PathBuf::from);
+    match &dir {
+        Some(dir) => std::fs::create_dir_all(dir).unwrap(),
+        None => {
+            eprintln!("skipped: set TINYNEDO_RUN_OUT to an output directory to run this harness")
+        }
+    }
+    dir
 }
 
 fn settings(v: &Variant) -> WgpuSettings {
@@ -481,6 +489,7 @@ fn run_validation(scene: &Scene, variant: &Variant, frames: usize) -> Run {
 #[test]
 #[ignore = "requires a native GPU and the pinned hm08, wardrobe, hair and UAL1 packs"]
 fn runtime_validation() {
+    let Some(out) = out_dir() else { return };
     assert!(
         std::env::var(backend::BACKEND_VARIABLE).is_err(),
         "unset {}",
@@ -613,7 +622,7 @@ fn runtime_validation() {
             }));
         }
     }
-    let path = out_dir().join(format!("tinynedo-runtime-validation-{frames}.json"));
+    let path = out.join(format!("tinynedo-runtime-validation-{frames}.json"));
     std::fs::write(
         &path,
         serde_json::to_string_pretty(&json!({"runs": report})).unwrap(),
@@ -647,6 +656,7 @@ fn summary(mut values: Vec<f64>) -> Value {
 #[test]
 #[ignore = "requires a native GPU and the packs; GPU times need BEVY_HUMAN_TINYNEDO_PROFILE=1"]
 fn runtime_benchmark() {
+    let Some(out) = out_dir() else { return };
     let profiled = profile::enabled();
     assert!(
         std::env::var(backend::BACKEND_VARIABLE).is_err(),
@@ -844,7 +854,7 @@ fn runtime_benchmark() {
             }
         }
     }
-    let path = out_dir().join(if profiled {
+    let path = out.join(if profiled {
         "tinynedo-runtime-benchmark.json"
     } else {
         "tinynedo-runtime-benchmark-unprofiled.json"
