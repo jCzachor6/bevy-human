@@ -40,6 +40,11 @@ The eyes, the eyelashes, the eyebrows, the teeth, and the tongue are not fitted 
 The `face` section of a recipe builds them on the body; see [face parts](face.md).
 The skin of the body is painted when the human is built; see [painted skin](skin.md).
 
+The [hair selection](../crates/human_assets/import/hair-hm08.json) uses the same archive and core revision.
+It adds `human.hair` revision `system-20240414-hm08-v1`. Its three attachments and three materials are separate from the wardrobe.
+Use `hair/long` for `long01`, `hair/ponytail` for `ponytail01`, and `hair/braid` for `braid01`.
+For motion, see [hair integration](integration.md#optional-hair-simulation).
+
 ## Prepare and import
 
 Run these commands from the workspace root. The source archive and generated packages are ignored by Git.
@@ -51,6 +56,8 @@ shasum -a 256 assets/sources/makehuman_system_assets_cc0.zip
 unzip -q assets/sources/makehuman_system_assets_cc0.zip 'clothes/male_casualsuit04/*' 'clothes/male_casualsuit05/*' 'hair/short01/*' 'hair/afro01/*' 'proxymeshes/male_generic/*' -d assets/sources/system-cc0
 curl -fL --output assets/sources/system-cc0/LICENSE.ASSETS.md https://raw.githubusercontent.com/makehumancommunity/makehuman/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/LICENSE.ASSETS.md
 cargo run --locked -p human_tool -- import-attachments --source assets/sources/system-cc0 --base-package assets/packs/mh2.core/4f00e666-hm08-v2/manifest.human.pack.json --output assets/packs/human.wardrobe/system-20240414-hm08-v3
+unzip -qn assets/sources/makehuman_system_assets_cc0.zip 'hair/long01/*' 'hair/ponytail01/*' 'hair/braid01/*' -d assets/sources/system-cc0
+cargo run --locked -p human_tool -- import-attachments --manifest crates/human_assets/import/hair-hm08.json --source assets/sources/system-cc0 --base-package assets/packs/mh2.core/4f00e666-hm08-v2/manifest.human.pack.json --output assets/packs/human.hair/system-20240414-hm08-v1
 ```
 
 Check the archive hash before extraction. Import checks every selected input against the manifest.
@@ -83,7 +90,7 @@ Affine weights are not bone skin weights. S6 transfers body influences through t
 
 Evaluate normals with complete surface connectivity before visibility masking.
 Share area-weighted normals across logical UV copies in the selected smooth profile.
-Generate MikkTSpace tangents again after fitting when a material uses a normal map.
+Generate MikkTSpace tangents again after fitting if a material uses a normal map or anisotropy.
 The OBJ adapter changes UV V once. The native normal-map flag changes its Y interpretation once.
 
 ## Layers and proxy
@@ -125,7 +132,26 @@ Map native data to Bevy `StandardMaterial`:
 Explicit roughness overrides the shininess approximation. Absent factors use roughness `0.65` and metallic `0`.
 Legacy shaders, subsurface scattering, displacement, and unsupported intensities produce diagnostics.
 They are not represented as an equivalent source shader.
-The selected short hair uses a mask and two-sided rendering.
+The five selected hair materials use the factors in the table below.
+The renderer keeps the color and alpha textures from the package.
+It builds mip levels in linear light and weights the colors by the alpha channel.
+The four straight styles keep the alpha mask. For the afro, Bevy uses alpha-to-coverage.
+Use MSAA to smooth the edges of overlapping cards. Exports keep the original alpha settings.
+The higher roughness spreads the highlight. The lower reflectance reduces its intensity.
+The hair profile applies with or without simulation. It applies only to the material IDs and package revisions specified above.
+
+| Hair | Roughness | Reflectance | Anisotropy strength | Direction in UV space |
+| --- | ---: | ---: | ---: | --- |
+| Long and ponytail | 0.62 | 0.20 | 0.58 | U |
+| Braid | 0.60 | 0.22 | 0.52 | V |
+| Short | 0.66 | 0.20 | 0.32 | U |
+| Afro | 0.82 | 0.14 | 0 | None |
+
+Bevy uses the UV tangents to orient each highlight across the strands.
+For the afro, the normals point out of the volume on both sides of each hair card.
+The hair has zero metallic content. Exports include the roughness and metallic factors.
+Reflectance and anisotropy apply only in Bevy. No package update is necessary for existing hair materials.
+
 The face parts have materials of their own, which no package holds; see [face parts](face.md#geometry).
 
 The body gets the painted skin `human.skin/materials/body` when the recipe has no `surface.material`:

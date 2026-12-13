@@ -39,6 +39,8 @@ ips = ["human_assets/ips", "human_face/ips"]
 render = [
     "bevy/png",
     "bevy/bevy_pbr",
+    # Bevy 0.20 also gates the tangent frame for untextured anisotropy here.
+    "bevy/pbr_anisotropy_texture",
     "bevy/bevy_render",
     "bevy/bevy_core_pipeline",
     "bevy/bevy_mesh",

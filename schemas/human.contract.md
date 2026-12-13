@@ -214,10 +214,16 @@ All fields in this object are optional. Reject unknown keys in each object.
 | `physics.breasts.stiffness` | Number, 0.5 to 2 inclusive | `1.0` | Multiply the fitted elastic modulus. |
 | `physics.breasts.damping` | Number, 0.5 to 2 inclusive | `1.0` | Multiply the damping rate relative to the chest. |
 | `physics.cloth.enabled` | Boolean | `false` | Request simulation of the shirt. |
+| `physics.hair.enabled` | Boolean | `false` | Request simulation of the fitted hair. |
+| `physics.hair.stiffness` | Number, 0.5 to 2 inclusive | `1.0` | Multiply the stiffness for the selected hairstyle. |
+| `physics.hair.damping` | Number, 0.5 to 2 inclusive | `1.0` | Multiply the damping rate relative to the moving anchors. |
 
-If either switch is on, require a `rig`. Check the numeric ranges even if the switches are off.
-Both switches together request two-way contact. The renderer checks the body, rig, clothing, and device
-at run time. The host can override the requests. A missing capability leaves the skinned mesh in use.
+If a switch is on, require a `rig`. If hair simulation is on, also require an enabled attachment in the `hair` slot.
+Check the numeric ranges even if the switches are off.
+The breast and cloth switches together request two-way contact between the chest and the shirt.
+Hair reads the body and shirt positions. It does not apply forces to them.
+The renderer checks the body, rig, attachment revisions, and device at run time.
+The host can override the requests. A missing capability leaves the applicable skinned mesh in use.
 Physics does not change the rest geometry, package selection, or exported mesh.
 
 ## Validation and canonical encoding

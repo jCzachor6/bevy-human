@@ -290,7 +290,17 @@ impl HumanRecipe {
         let jelly = self.physics.breasts;
         range("/physics/breasts/stiffness", jelly.stiffness, 0.5, 2.)?;
         range("/physics/breasts/damping", jelly.damping, 0.5, 2.)?;
-        if (jelly.enabled || self.physics.cloth.enabled) && self.rig.is_none() {
+        let hair = self.physics.hair;
+        range("/physics/hair/stiffness", hair.stiffness, 0.5, 2.)?;
+        range("/physics/hair/damping", hair.damping, 0.5, 2.)?;
+        if hair.enabled && !slots.contains(&AttachmentSlot::Hair) {
+            return Err(error(
+                Code::HumanStructure,
+                "/physics/hair/enabled",
+                "hair simulation requires an enabled hair attachment",
+            ));
+        }
+        if (jelly.enabled || hair.enabled || self.physics.cloth.enabled) && self.rig.is_none() {
             return Err(error(
                 Code::HumanRigRequired,
                 "/physics",

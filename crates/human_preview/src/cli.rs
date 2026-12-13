@@ -49,6 +49,14 @@ pub(crate) struct Cli {
     #[cfg(feature = "tinynedo")]
     #[arg(long)]
     pub jelly_tinynedo: bool,
+    /// Simulate the fitted hair with tinyNeDO.
+    #[cfg(feature = "tinynedo")]
+    #[arg(long)]
+    pub hair_tinynedo: bool,
+    /// World air velocity for simulated hair in m/s, given as x,y,z.
+    #[cfg(feature = "tinynedo")]
+    #[arg(long, value_parser = point, allow_hyphen_values = true)]
+    pub hair_wind: Option<[f32; 3]>,
     /// Start paused. Space resumes.
     #[arg(long)]
     pub paused: bool,

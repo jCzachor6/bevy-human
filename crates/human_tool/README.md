@@ -17,7 +17,7 @@ human_tool --help
 | `skin-guide` | Write the guide images of the regions of the painted skin, for the authors of skin programs. |
 
 The script [`scripts/setup-packs.sh`](https://github.com/jCzachor6/bevy-human/blob/main/scripts/setup-packs.sh)
-of the repository downloads the sources and runs the three import commands.
+of the repository imports the body, wardrobe, and hair packages. Use `--ual` to import the animation package.
 
 See the [repository](https://github.com/jCzachor6/bevy-human) for the full documentation.
 

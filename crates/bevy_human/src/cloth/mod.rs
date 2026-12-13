@@ -1,5 +1,8 @@
-//! World-space tinyNeDO v3 simulation for hm08 Jelly and the casual-suit shirt.
+//! World-space tinyNeDO v3 simulation for hair, hm08 Jelly, and the casual-suit shirt.
 mod gpu;
+mod hair;
+pub(crate) use hair::Kind as HairKind;
+pub use hair::{HumanHair, HumanHairPlugin, HumanHairStatus, HumanHairWind};
 mod jelly;
 pub(crate) use jelly::Profile;
 mod topology;
@@ -94,6 +97,7 @@ impl Plugin for HumanSoftBodyPlugin {
 struct FromRecipe {
     cloth: bool,
     jelly: Option<HumanSoftBody>,
+    hair: Option<HumanHair>,
 }
 
 // Only update components previously installed by the recipe. A host may
@@ -128,6 +132,17 @@ pub(crate) fn install(
         root.insert(marker);
         next.jelly = Some(marker);
     }
+    if old.hair.is_some() && root.get::<HumanHair>() == old.hair.as_ref() {
+        root.remove::<HumanHair>();
+    }
+    if physics.hair.enabled && !root.contains::<HumanHair>() {
+        let marker = HumanHair {
+            stiffness: physics.hair.stiffness as f32,
+            damping: physics.hair.damping as f32,
+        };
+        root.insert(marker);
+        next.hair = Some(marker);
+    }
     root.insert((profile, next));
 }
 
@@ -144,6 +159,7 @@ struct Feedback(Arc<Mutex<HashMap<Key, Report>>>);
 struct Frames {
     number: u64,
     inputs: Vec<Input>,
+    hair: Vec<hair::Input>,
 }
 
 #[derive(Clone)]
@@ -171,7 +187,10 @@ fn install_runtime(app: &mut App) {
         return;
     }
     let feedback = Feedback::default();
-    app.insert_resource(feedback.clone())
+    let hair_reports = hair::Feedback::default();
+    app.insert_resource(hair_reports.clone());
+    app.init_resource::<HumanHairWind>()
+        .insert_resource(feedback.clone())
         .init_resource::<Frames>();
     // The allocator reads its settings in Plugin::finish. A host may install
     // the render sub-app without the mesh plugin, or omit the renderer entirely.
@@ -187,7 +206,8 @@ fn install_runtime(app: &mut App) {
     };
     app.insert_resource(RenderAvailable(available)).add_systems(
         PostUpdate,
-        (remove_inactive_status, collect)
+        (remove_inactive_status, collect, hair::collect)
+            .chain()
             .after(crate::skin::update_cpu_skins)
             .before(bevy::asset::AssetEventSystems),
     );
@@ -195,6 +215,7 @@ fn install_runtime(app: &mut App) {
         app.add_plugins(ExtractResourcePlugin::<Frames>::default());
         app.sub_app_mut(RenderApp)
             .insert_resource(feedback)
+            .insert_resource(hair_reports)
             .init_resource::<RenderState>()
             .add_systems(RenderGraph, render.before(camera_driver));
     }
@@ -212,18 +233,33 @@ pub(super) fn live_renderer(world: &World) -> bool {
 
 // Removing a marker in Bevy normally leaves its required components on the entity.
 // Check the final state so a remove and insert in the same frame keeps the new status.
-type Inactive = (
-    With<ClothEpoch>,
-    Without<HumanCloth>,
-    Without<HumanSoftBody>,
-);
 pub(crate) type PhysicsRoot = Or<(With<HumanCloth>, With<HumanSoftBody>)>;
 
-fn remove_inactive_status(mut commands: Commands, disabled: Query<Entity, Inactive>) {
-    for entity in &disabled {
-        commands
-            .entity(entity)
-            .remove::<(HumanClothStatus, ClothEpoch)>();
+type Inactive<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Has<HumanCloth>,
+        Has<HumanSoftBody>,
+        Has<HumanHair>,
+        Has<HumanClothStatus>,
+        Has<HumanHairStatus>,
+    ),
+    With<ClothEpoch>,
+>;
+
+fn remove_inactive_status(mut commands: Commands, roots: Inactive) {
+    for (entity, cloth, soft, hair, cloth_status, hair_status) in &roots {
+        if !cloth && !soft && cloth_status {
+            commands.entity(entity).remove::<HumanClothStatus>();
+        }
+        if !hair && hair_status {
+            commands.entity(entity).remove::<HumanHairStatus>();
+        }
+        if !cloth && !soft && !hair {
+            commands.entity(entity).remove::<ClothEpoch>();
+        }
     }
 }
 
@@ -473,6 +509,7 @@ fn collect(
 struct RenderState {
     programs: Option<Result<gpu::Programs, String>>,
     instances: HashMap<Key, Instance>,
+    hair: hair::State,
 }
 struct Instance {
     solver: gpu::Solver,
@@ -492,14 +529,17 @@ fn render(
     meshes: Res<RenderAssets<RenderMesh>>,
     allocator: Res<MeshAllocator>,
     feedback: Res<Feedback>,
+    hair_feedback: Res<hair::Feedback>,
     mut state: ResMut<RenderState>,
 ) {
     let RenderState {
         programs,
         instances,
+        hair,
     } = &mut *state;
     instances.retain(|key, _| frames.inputs.iter().any(|f| f.key == *key));
-    if frames.inputs.is_empty() {
+    hair.retain(&frames.hair);
+    if frames.inputs.is_empty() && frames.hair.is_empty() {
         return;
     }
     let programs = programs.get_or_insert_with(|| {
@@ -510,57 +550,56 @@ fn render(
         }
         gpu::Programs::new(device.wgpu_device())
     });
+    let slice_for =
+        |handle: &Handle<Mesh>, vertices: usize| -> Result<Option<gpu::MeshSlice>, String> {
+            let id = handle.id();
+            let (Some(m), Some(slice)) = (meshes.get(id), allocator.mesh_vertex_slice(&id)) else {
+                return Ok(None);
+            };
+            let mut attributes = vec![
+                Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
+                Mesh::ATTRIBUTE_NORMAL.at_shader_location(1),
+            ];
+            if m.layout.0.contains(Mesh::ATTRIBUTE_TANGENT) {
+                attributes.push(Mesh::ATTRIBUTE_TANGENT.at_shader_location(2));
+            }
+            let layout = m
+                .layout
+                .0
+                .get_layout(&attributes)
+                .map_err(|_| "missing positions or normals")?;
+            let attrs = &layout.attributes;
+            let stride = layout.array_stride;
+            if attrs[0].format != wgpu::VertexFormat::Float32x3
+                || attrs[1].format != wgpu::VertexFormat::Float32x3
+                || attrs
+                    .get(2)
+                    .is_some_and(|a| a.format != wgpu::VertexFormat::Float32x4)
+                || stride % 4 != 0
+                || vertices > slice.range.len()
+                || !slice
+                    .buffer
+                    .usage()
+                    .contains(wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST)
+            {
+                return Err("unsupported tinyNeDO mesh allocation".into());
+            }
+            Ok(Some(gpu::MeshSlice {
+                buffer: wgpu::Buffer::clone(slice.buffer),
+                start: slice.range.start as u64 * stride,
+                bytes: vertices as u64 * stride,
+                layout: [
+                    (stride / 4) as u32,
+                    (attrs[0].offset / 4) as u32,
+                    (attrs[1].offset / 4) as u32,
+                    attrs.get(2).map_or(u32::MAX, |a| (a.offset / 4) as u32),
+                ],
+            }))
+        };
+    let mut trace_errors = HashMap::new();
     for f in &frames.inputs {
         let report = (|| -> Result<HumanClothStatus, String> {
             let p = programs.as_ref().map_err(Clone::clone)?;
-            let slice_for = |handle: &Handle<Mesh>,
-                             vertices: usize|
-             -> Result<Option<gpu::MeshSlice>, String> {
-                let id = handle.id();
-                let (Some(m), Some(slice)) = (meshes.get(id), allocator.mesh_vertex_slice(&id))
-                else {
-                    return Ok(None);
-                };
-                let mut attributes = vec![
-                    Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
-                    Mesh::ATTRIBUTE_NORMAL.at_shader_location(1),
-                ];
-                if m.layout.0.contains(Mesh::ATTRIBUTE_TANGENT) {
-                    attributes.push(Mesh::ATTRIBUTE_TANGENT.at_shader_location(2));
-                }
-                let layout = m
-                    .layout
-                    .0
-                    .get_layout(&attributes)
-                    .map_err(|_| "missing positions or normals")?;
-                let attrs = &layout.attributes;
-                let stride = layout.array_stride;
-                if attrs[0].format != wgpu::VertexFormat::Float32x3
-                    || attrs[1].format != wgpu::VertexFormat::Float32x3
-                    || attrs
-                        .get(2)
-                        .is_some_and(|a| a.format != wgpu::VertexFormat::Float32x4)
-                    || stride % 4 != 0
-                    || vertices > slice.range.len()
-                    || !slice
-                        .buffer
-                        .usage()
-                        .contains(wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST)
-                {
-                    return Err("unsupported tinyNeDO mesh allocation".into());
-                }
-                Ok(Some(gpu::MeshSlice {
-                    buffer: wgpu::Buffer::clone(slice.buffer),
-                    start: slice.range.start as u64 * stride,
-                    bytes: vertices as u64 * stride,
-                    layout: [
-                        (stride / 4) as u32,
-                        (attrs[0].offset / 4) as u32,
-                        (attrs[1].offset / 4) as u32,
-                        attrs.get(2).map_or(u32::MAX, |a| (a.offset / 4) as u32),
-                    ],
-                }))
-            };
             let shirt = if f.topology.shirt > 0 {
                 let Some(slice) = slice_for(&f.mesh, f.topology.render_map.len())? else {
                     return Ok(HumanClothStatus::Waiting);
@@ -602,6 +641,13 @@ fn render(
                 || instance.discontinuity != f.discontinuity
                 || instance.policy != f.policy
                 || !same_clip;
+            let needs_trace = frames.hair.iter().any(|h| h.tracks(f.key));
+            if let Err(e) = instance
+                .solver
+                .record_surface(device.wgpu_device(), needs_trace)
+            {
+                trace_errors.insert(f.key, e);
+            }
             let encoder = context.command_encoder();
             instance
                 .solver
@@ -631,6 +677,17 @@ fn render(
             },
         );
     }
+    hair.render(
+        &frames,
+        programs,
+        device.wgpu_device(),
+        &queue,
+        context.command_encoder(),
+        instances,
+        &trace_errors,
+        slice_for,
+        &hair_feedback,
+    );
 }
 
 #[cfg(test)]

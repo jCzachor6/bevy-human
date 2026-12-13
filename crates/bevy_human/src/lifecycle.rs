@@ -519,7 +519,7 @@ fn install_body(
             .images
             .map(|image| image.map(|image| world.resource_mut::<Assets<Image>>().add(image)));
         let data = surface.material;
-        let material = StandardMaterial {
+        let mut material = StandardMaterial {
             base_color: Color::srgba(
                 data.color_srgba[0],
                 data.color_srgba[1],
@@ -547,16 +547,29 @@ fn install_body(
             },
             ..default()
         };
+        if let Some(finish) = surface.hair {
+            // The afro consists of intersecting cards in one draw. Depth
+            // coverage keeps the silhouette independent of triangle order.
+            if finish.volume {
+                material.alpha_mode = AlphaMode::AlphaToCoverage;
+                // Keep both faces visible without reversing the outward normal.
+                material.double_sided = false;
+                material.cull_mode = None;
+            }
+            material.reflectance = finish.reflectance;
+            material.anisotropy_strength = finish.anisotropy;
+            material.anisotropy_rotation = finish.rotation;
+        }
         let material = world
             .resource_mut::<Assets<StandardMaterial>>()
             .add(material);
         // Preserve the fitted MikkTSpace tangent, including the sign at each UV seam.
+        let keep_tangents = surface.hair.is_some() && skinning == Some(Skinning::CpuFull);
         #[cfg(feature = "tinynedo")]
-        let body_tangents = match surface.mesh.attribute(Mesh::ATTRIBUTE_TANGENT) {
-            Some(bevy::mesh::VertexAttributeValues::Float32x4(rest))
-                if index == 0 && pose_tangents =>
-            {
-                Some(crate::skin::BodyTangents(rest.clone()))
+        let keep_tangents = keep_tangents || (index == 0 && pose_tangents);
+        let fitted = match surface.mesh.attribute(Mesh::ATTRIBUTE_TANGENT) {
+            Some(bevy::mesh::VertexAttributeValues::Float32x4(rest)) if keep_tangents => {
+                Some(crate::skin::FittedTangents(rest.clone()))
             }
             _ => None,
         };
@@ -580,9 +593,15 @@ fn install_body(
                 Visibility::Visible,
             ))
             .id();
-        #[cfg(feature = "tinynedo")]
-        if let Some(tangents) = body_tangents {
+        if let Some(tangents) = fitted {
             world.entity_mut(mesh_entity).insert(tangents);
+        }
+        #[cfg(feature = "tinynedo")]
+        if let Some(kind) = body.hair_profile
+            && index > 0
+            && generated.attachments[index - 1].asset.as_str() == kind.asset()
+        {
+            world.entity_mut(mesh_entity).insert(kind);
         }
         #[cfg(feature = "tinynedo")]
         if body.cloth_profile
@@ -617,15 +636,12 @@ fn install_body(
                     } else {
                         &generated.attachments[index - 1].geometry
                     };
-                    world
-                        .entity_mut(mesh_entity)
-                        .insert(crate::HumanCpuSkin::from_rig(
-                            entity,
-                            rig,
-                            &joint_entities,
-                            weights,
-                            rest,
-                        ));
+                    let mut skin =
+                        crate::HumanCpuSkin::from_rig(entity, rig, &joint_entities, weights, rest);
+                    if let Some(normals) = surface.volume_normals {
+                        std::sync::Arc::make_mut(&mut skin.rest_geometry).normals = normals;
+                    }
+                    world.entity_mut(mesh_entity).insert(skin);
                 }
                 None => {}
             }

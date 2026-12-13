@@ -17,7 +17,7 @@ and the skin of the body from a seed.
 
 ### 1. Make the asset packages
 
-The crates do not include the body, wardrobe, or animation packages. Make these three packages once from their sources.
+Make the body, wardrobe, hair, and animation packages once from their sources. The crates do not include these packages.
 You need `git`, `curl`, and `unzip`. The build also needs a C++ compiler for the default feature `ips`.
 
 ```sh
@@ -30,7 +30,7 @@ The script downloads the MakeHuman II `hm08` data and the MakeHuman CC0 system a
 and writes the packages into `assets/packs`. Use `--packs <folder>` for a different folder.
 The Universal Animation Library is from [Quaternius](https://quaternius.com). The script does not download it.
 The import accepts the files `Unreal-Godot/UAL1.glb` and `Unreal-Godot/UAL1_RM.glb` of the Pro edition.
-Without `--ual`, you get the body and the wardrobe only. Recipes with a rig or an animation then fail.
+Without `--ual`, you get the body, wardrobe, and hair packages only. Recipes with a rig or an animation then fail.
 
 ### 2. See a human
 
@@ -40,7 +40,7 @@ cargo run --release -p bevy_human --example view_human -- assets/humans/dressed-
 
 ### 3. Use the plugin in your game
 
-The example uses the published crate. For Jelly, use the local `0.5.0` source with the `tinynedo` feature.
+The example uses the published crate. For Jelly and hair, use the local `0.5.0` source with the `tinynedo` feature.
 
 ```toml
 [dependencies]
@@ -83,7 +83,7 @@ See [integration](https://github.com/jCzachor6/bevy-human/blob/main/docs/integra
 | `render` | yes | Meshes, materials, textures, and skins. Without it the plugin makes only the data and the joints. |
 | `ips` | yes | Paints the face parts and the skin with the Infinite Props runtime (C++, MPL-2.0; Cargo compiles it with the C++ compiler of your system). Without it, give a painter to `bevy_human::human_face::set_painter`. |
 | `animation` | no | Enables `bevy/bevy_animation` for hosts that need it. Clip playback of the plugin does not need it. |
-| `tinynedo` | no | Adds `HumanSoftBodyPlugin` for hm08 Jelly and `HumanClothPlugin` for the casual-suit shirt. Use both root components for two-way contact. Enables `render`. |
+| `tinynedo` | no | Adds `HumanSoftBodyPlugin` for hm08 Jelly, `HumanClothPlugin` for the casual-suit shirt, and `HumanHairPlugin` for hair. Enables `render`. |
 | `debug` | no | Enables `bevy/bevy_gizmos`. |
 
 ### Jelly in the 0.5.0 source tree
@@ -92,6 +92,15 @@ Add `HumanSoftBodyPlugin` after `DefaultPlugins` and `HumanPlugin`. Set `physics
 in the recipe or put `HumanSoftBody::default()` on the root. Use an adult hm08 body, the UAL1 rig,
 `cpu_full` skinning, and unit scale. For two-way contact, add the v3 casual-suit and set
 `physics.cloth.enabled`. Read `HumanSoftBodyStatus` for the state of the shared solver.
+
+### Hair in the 0.5.0 source tree
+
+Add `HumanHairPlugin` after `HumanPlugin`. Use hm08 with the UAL1 rig, `cpu_full` skinning, and unit scale.
+Select one of the five `assets/humans/hair-*.human.json` recipes. Set `physics.hair.enabled` to `true`
+or put `HumanHair::default()` on the root. Read `HumanHairStatus` to check the simulation.
+Set `HumanHairWind` to the air velocity in world metres per second.
+Long hair follows the current body and shirt surfaces. Hair does not move the body or shirt.
+The renderer applies the hair material also when simulation is off.
 
 ## More
 
@@ -109,4 +118,4 @@ in the recipe or put `HumanSoftBody::default()` on the root. Use an adult hm08 b
 
 The Bevy plugin code has the MIT license. The tinyNeDO shaders and pretrained weights use the Apache License, Version 2.0. See the [cloth source and notices](https://github.com/jCzachor6/bevy-human/blob/v0.4.0/crates/bevy_human/src/cloth/upstream/README.md).
 The default feature `ips` links the Infinite Props runtime, which has the MPL-2.0 license.
-The three packages of the quick start declare CC0 1.0 for their data.
+The packages of the quick start declare CC0 1.0 for their data.

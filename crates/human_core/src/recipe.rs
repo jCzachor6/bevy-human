@@ -352,6 +352,7 @@ pub struct Animation {
 #[serde(default, deny_unknown_fields)]
 pub struct Physics {
     pub breasts: BreastPhysics,
+    pub hair: HairPhysics,
     pub cloth: ClothPhysics,
 }
 
@@ -373,6 +374,27 @@ pub struct BreastPhysics {
 }
 
 impl Default for BreastPhysics {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            stiffness: 1.0,
+            damping: 1.0,
+        }
+    }
+}
+
+/// Multipliers for the automatic material of the fitted hairstyle.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct HairPhysics {
+    pub enabled: bool,
+    #[schemars(range(min = 0.5, max = 2.0))]
+    pub stiffness: f64,
+    #[schemars(range(min = 0.5, max = 2.0))]
+    pub damping: f64,
+}
+
+impl Default for HairPhysics {
     fn default() -> Self {
         Self {
             enabled: false,

@@ -66,6 +66,50 @@ pub struct ResolvedMaterial {
     pub occlusion: Option<MaterialTexture>,
 }
 
+/// Shading of the selected MakeHuman hair cards. Reuse the textures and
+/// alpha profile from the package. Old Phong gloss was meant for a custom
+/// lighting shader and produces narrow white highlights with a generic BRDF.
+#[derive(Debug, Clone, Copy)]
+pub struct HairMaterial {
+    pub roughness: f32,
+    pub reflectance: f32,
+    pub anisotropy: f32,
+    pub rotation: f32,
+    /// Intersecting cards share the normals of an outer volume.
+    pub volume: bool,
+}
+
+impl HairMaterial {
+    fn selected(id: &str, revision: &str) -> Option<Self> {
+        use std::f32::consts::FRAC_PI_2;
+        // The long and ponytail textures run along V. The plait has a
+        // rotated UV layout. Broaden the specular lobe across the fibres.
+        let (roughness, reflectance, anisotropy, rotation) = match (id, revision) {
+            (
+                "human.hair/materials/long" | "human.hair/materials/ponytail",
+                "system-20240414-hm08-v1",
+            ) => (0.62, 0.20, 0.58, 0.),
+            ("human.hair/materials/braid", "system-20240414-hm08-v1") => {
+                (0.60, 0.22, 0.52, FRAC_PI_2)
+            }
+            ("human.wardrobe/materials/hair-short", "system-20240414-hm08-v3") => {
+                (0.66, 0.20, 0.32, 0.)
+            }
+            ("human.wardrobe/materials/hair-afro", "system-20240414-hm08-v3") => {
+                (0.82, 0.14, 0., 0.)
+            }
+            _ => return None,
+        };
+        Some(Self {
+            roughness,
+            reflectance,
+            anisotropy,
+            rotation,
+            volume: id == "human.wardrobe/materials/hair-afro",
+        })
+    }
+}
+
 /// The material of the body: the material that the recipe names, or the painted skin.
 /// A model that has another texture layout than the painted skin gets its default
 /// material.
@@ -97,6 +141,18 @@ pub struct Materials<'a> {
 }
 
 impl<'a> Materials<'a> {
+    /// Select the shading profile only for known material and package pairs.
+    pub fn hair_material(&self, id: &AssetId) -> Option<HairMaterial> {
+        let pin = self
+            .human
+            .recipe
+            .recipe()
+            .packages
+            .iter()
+            .find(|p| p.id.as_str() == id.package())?;
+        HairMaterial::selected(id.as_str(), &pin.revision)
+    }
+
     /// Materials without kept skins, with as many threads as the painted skin uses.
     pub fn new(packages: &'a [ValidatedPackage], human: &'a ResolvedHuman) -> Self {
         Self {
@@ -275,6 +331,11 @@ pub fn resolve_material(
     let mut material = owner.load_material(id)?;
     if let Some(surface) = surface {
         apply_surface(&mut material, surface);
+    } else if let Some(finish) = materials.hair_material(id) {
+        // Keep the installed package immutable. This conversion is shared by
+        // the live renderer and exports, including previously imported packs.
+        material.roughness = finish.roughness;
+        material.metallic = 0.;
     }
     let texture = |path: &Option<String>| -> AssetResult<Option<MaterialTexture>> {
         path.as_ref()
@@ -370,6 +431,28 @@ pub fn write_new_file(path: &Path, bytes: &[u8]) -> AssetResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hair_finish_only_applies_to_the_selected_material_revisions() {
+        let v1 = "system-20240414-hm08-v1";
+        let v3 = "system-20240414-hm08-v3";
+        for (id, revision) in [
+            ("human.hair/materials/long", v1),
+            ("human.hair/materials/ponytail", v1),
+            ("human.hair/materials/braid", v1),
+            ("human.wardrobe/materials/hair-short", v3),
+            ("human.wardrobe/materials/hair-afro", v3),
+        ] {
+            let profile = HairMaterial::selected(id, revision).unwrap();
+            assert!((0.55..1.).contains(&profile.roughness));
+            assert!((0.1..0.3).contains(&profile.reflectance));
+            assert_eq!(profile.volume, id.ends_with("afro"));
+            assert_eq!(profile.anisotropy > 0., !profile.volume);
+            assert!(HairMaterial::selected(id, "other-revision").is_none());
+        }
+        assert!(HairMaterial::selected("human.wardrobe/materials/casual-suit", v3).is_none());
+        assert!(HairMaterial::selected("custom.hair/materials/long", v1).is_none());
+    }
 
     #[test]
     fn tint_multiplies_in_linear_light_and_preserves_opaque_defaults() {

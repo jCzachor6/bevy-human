@@ -207,6 +207,8 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
                     .format
                     .is_srgb()
             );
+        }
+        if material.normal_map_texture.is_some() || material.anisotropy_strength > 0. {
             let mesh = app
                 .world()
                 .resource::<Assets<Mesh>>()
@@ -233,6 +235,23 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
             if id.as_str().ends_with("hair/short") {
                 assert_eq!(material.alpha_mode, AlphaMode::Mask(0.5));
                 assert!(material.double_sided && material.cull_mode.is_none());
+                assert_eq!(material.metallic, 0.);
+                assert_eq!(material.perceptual_roughness, 0.66);
+                assert_eq!(material.reflectance, 0.20);
+                assert_eq!(material.anisotropy_strength, 0.32);
+                let texture = material.base_color_texture.as_ref().unwrap();
+                let image = app
+                    .world()
+                    .resource::<Assets<Image>>()
+                    .get(texture)
+                    .unwrap();
+                assert!(image.texture_descriptor.mip_level_count > 1);
+            } else {
+                assert_eq!(material.anisotropy_strength, 0.);
+                assert_eq!(
+                    material.reflectance,
+                    StandardMaterial::default().reflectance
+                );
             }
             // The face parts are built and painted by the plugin; no package holds them.
             if id.as_str() == "human.face/parts/lashes" {

@@ -21,6 +21,12 @@ Both binary checkpoints contain the same 13,384 trained parameters. The Rust loa
 
 With Jelly, a second graph contains the tetrahedral edges. Each graph has a separate scale controller. They share contact forces at each iteration. The contact pass uses the chest surface before the clothing mask. The solid nodes do not collide with their own skin. The GPU tests check a uniaxial strain, contact with three fitted shapes, and the rendered motion of both presets.
 
+[rod_grad.wgsl](../shaders/rod_grad.wgsl) uses the stretch, bend, drag, and fixed-point scatter code from the pinned `shaders/rod_grad.wgsl`.
+The bend term subtracts the fitted curvature in the moving reference pose.
+[hair.wgsl](../shaders/hair.wgsl) and [hair_contact.wgsl](../shaders/hair_contact.wgsl) drive the original hair mesh.
+The afro uses the same tetrahedral gradient as Jelly. The hair solver has a separate graph and scale controller.
+It reads the completed shirt and skin positions after each substep.
+
 ## Conformance data
 
 The input file `cloth-hang-input.bin` starts with two little-endian u32 counts for vertices and neighbors. The CSR offsets and neighbors follow. For each of the two cases in `kernelInputs`, it then contains the FP32 gradient, previous gradient, previous displacement and three initial log scales.

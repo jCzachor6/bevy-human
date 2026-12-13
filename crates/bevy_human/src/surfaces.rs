@@ -24,8 +24,9 @@ use std::sync::Arc;
 /// of four pixels. A renderer that draws the image small reads a small level, so fine
 /// detail does not flicker.
 ///
-/// The mean of an sRGB image is taken on linear values. The mean of a normal image is
-/// taken on its bytes: a renderer makes the direction a unit vector after it reads it.
+/// Use linear light for sRGB. Weight each color by coverage to keep the
+/// transparent background out of the edges of a strand. A normal map uses
+/// the mean of the bytes. The renderer normalizes the sampled direction.
 fn add_mip_levels(image: &mut Image, srgb: bool) {
     let (mut width, mut height) = (image.width() as usize, image.height() as usize);
     let Some(mut data) = image.data.take() else {
@@ -49,6 +50,8 @@ fn add_mip_levels(image: &mut Image, srgb: bool) {
                 let at = |row: usize, column: usize, channel: usize| {
                     source[(rows[row] * width + columns[column]) * 4 + channel]
                 };
+                let alpha = [at(0, 0, 3), at(0, 1, 3), at(1, 0, 3), at(1, 1, 3)];
+                let coverage = alpha.map(f32::from).iter().sum::<f32>();
                 let out = &mut target[(y * next_width + x) * 4..][..4];
                 for (channel, out) in out.iter_mut().enumerate() {
                     let values = [
@@ -58,11 +61,17 @@ fn add_mip_levels(image: &mut Image, srgb: bool) {
                         at(1, 1, channel),
                     ];
                     *out = if srgb && channel < 3 {
-                        let mean = values
-                            .iter()
-                            .map(|value| to_linear[*value as usize])
-                            .sum::<f32>()
-                            * 0.25;
+                        let linear = values.map(|value| to_linear[value as usize]);
+                        let mean = if coverage > 0. && coverage < 1020. {
+                            linear
+                                .into_iter()
+                                .zip(alpha)
+                                .map(|(value, a)| value * f32::from(a))
+                                .sum::<f32>()
+                                / coverage
+                        } else {
+                            linear.iter().sum::<f32>() * 0.25
+                        };
                         to_srgb[(mean * 4095.0 + 0.5) as usize]
                     } else {
                         ((values.iter().map(|value| u32::from(*value)).sum::<u32>() + 2) / 4) as u8
@@ -109,6 +118,8 @@ fn srgb_tables() -> &'static ([f32; 256], Vec<u8>) {
 pub(crate) struct PreparedSurface {
     pub mesh: Mesh,
     pub material: NativeMaterial,
+    pub hair: Option<human_assets::export::HairMaterial>,
+    pub volume_normals: Option<Vec<Vec3>>,
     pub images: [Option<Image>; 3],
 }
 
@@ -169,6 +180,11 @@ fn surface(
     let resolved = human_assets::export::resolve_material(materials, id, overrides)
         .map_err(|e| error(e.to_string()).with_asset(id))?;
     let material = resolved.material;
+    let hair = if overrides.is_none() {
+        materials.hair_material(id)
+    } else {
+        None
+    };
     let mut images = [None, None, None];
     for (index, texture) in [resolved.color, resolved.normal, resolved.occlusion]
         .into_iter()
@@ -205,7 +221,7 @@ fn surface(
                     .and_then(|n| n.checked_mul(pixel_bytes))
                     .ok_or_else(|| error("texture allocation overflow"))?;
                 *budget = budget.checked_sub(estimate).ok_or_else(over_budget)?;
-                Image::from_buffer(
+                let mut image = Image::from_buffer(
                     &bytes,
                     ImageType::Extension("png"),
                     CompressedImageFormats::NONE,
@@ -213,7 +229,19 @@ fn surface(
                     ImageSampler::linear(),
                     usages,
                 )
-                .map_err(|e| error(format!("cannot decode {}: {e}", texture.path)))?
+                .map_err(|e| error(format!("cannot decode {}: {e}", texture.path)))?;
+                if hair.is_some()
+                    && srgb
+                    && image.texture_descriptor.format == TextureFormat::Rgba8UnormSrgb
+                {
+                    // After decoding, the reserved second copy covers the mip chain.
+                    add_mip_levels(&mut image, true);
+                    image
+                        .sampler
+                        .get_or_init_descriptor()
+                        .set_anisotropic_filter(4);
+                }
+                image
             }
             // A painted image has its pixels. It needs no decoder.
             TextureImage::Rgba8 {
@@ -270,10 +298,26 @@ fn surface(
             .map(|p| p.to_array())
             .collect::<Vec<_>>(),
     );
+    // Match the volume shader even when simulation is off. Both sides
+    // of an afro card face away from the center of the fitted hair.
+    let volume_normals = hair.filter(|h| h.volume).map(|_| {
+        let (lo, hi) = geometry.positions.iter().fold(
+            (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
+            |(lo, hi), &p| (lo.min(p), hi.max(p)),
+        );
+        let center = (lo + hi) * 0.5;
+        geometry
+            .positions
+            .iter()
+            .zip(&geometry.normals)
+            .map(|(&p, &n)| ((p - center).normalize_or_zero() + 0.12 * n).normalize_or(n))
+            .collect::<Vec<_>>()
+    });
     mesh.insert_attribute(
         Mesh::ATTRIBUTE_NORMAL,
-        geometry
-            .normals
+        volume_normals
+            .as_ref()
+            .unwrap_or(&geometry.normals)
             .iter()
             .map(|p| p.to_array())
             .collect::<Vec<_>>(),
@@ -303,19 +347,23 @@ fn surface(
         mesh.generate_skinned_mesh_bounds()
             .map_err(|e| error(format!("cannot generate skinned bounds for {id}: {e}")))?;
     }
-    if material.normal_texture.is_some() && !geometry.indices.is_empty() {
+    if (material.normal_texture.is_some() || hair.is_some_and(|h| h.anisotropy > 0.))
+        && !geometry.indices.is_empty()
+    {
         mesh.generate_tangents()
             .map_err(|e| error(format!("cannot generate UV tangents for {id}: {e}")))?;
         if let Some(bevy::mesh::VertexAttributeValues::Float32x4(values)) =
             mesh.attribute(Mesh::ATTRIBUTE_TANGENT)
             && values.iter().flatten().any(|v| !v.is_finite())
         {
-            return Err(error("normal map has invalid UV tangents").with_asset(id));
+            return Err(error("material has invalid UV tangents").with_asset(id));
         }
     }
     Ok(PreparedSurface {
         mesh,
         material,
+        hair,
+        volume_normals,
         images,
     })
 }
@@ -340,6 +388,18 @@ mod tests {
             },
             RenderAssetUsages::RENDER_WORLD,
         )
+    }
+
+    #[test]
+    fn fine_hair_keeps_its_color_at_partial_coverage() {
+        let mut hair = image(
+            2,
+            2,
+            vec![255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            true,
+        );
+        add_mip_levels(&mut hair, true);
+        assert_eq!(&hair.data.as_ref().unwrap()[16..], [255, 0, 0, 64]);
     }
 
     #[test]

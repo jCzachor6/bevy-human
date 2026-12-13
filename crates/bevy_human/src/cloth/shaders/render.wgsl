@@ -55,6 +55,12 @@ fn scatter(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     n = normalize(n);
+    if v.write_vertex==2u {
+        // Treat the intersecting cards as one rounded hair volume.
+        let radius=local[v.logical].xyz-local[arrayLength(&local)-1u].xyz;
+        let radial=normalize(radius);
+        n=normalize(radial+0.12*n);
+    }
     write3(base + layout_info.z, n);
     if layout_info.w == 0xffffffffu { return; }
     var t = vec3<f32>(0.);

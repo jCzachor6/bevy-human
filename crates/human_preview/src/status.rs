@@ -12,16 +12,25 @@ use bevy_human::{
 #[derive(Component)]
 pub(crate) struct StatusText;
 
+#[cfg(feature = "tinynedo")]
+type PhysicsQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Option<&'static bevy_human::HumanClothStatus>,
+        Has<bevy_human::HumanCloth>,
+        Has<bevy_human::HumanSoftBody>,
+        Option<&'static bevy_human::HumanHairStatus>,
+    ),
+    With<bevy_human::HumanRequest>,
+>;
+
 pub(crate) fn status(
     cfg: Res<PreviewConfig>,
     session: Res<Session>,
     inspection: Res<InspectionSettings>,
     human: PreviewHumanQuery,
-    #[cfg(feature = "tinynedo")] cloth: Query<(
-        &bevy_human::HumanClothStatus,
-        Has<bevy_human::HumanCloth>,
-        Has<bevy_human::HumanSoftBody>,
-    )>,
+    #[cfg(feature = "tinynedo")] physics: PhysicsQuery,
     mut failures: MessageReader<HumanFailed>,
     mut text: Query<&mut Text, With<StatusText>>,
 ) {
@@ -98,11 +107,13 @@ pub(crate) fn status(
         inspection.selected.as_deref().unwrap_or("all surfaces")
     );
     #[cfg(feature = "tinynedo")]
-    let label = match cloth.iter().next() {
-        Some((bevy_human::HumanClothStatus::Waiting, ..)) => {
+    let (cloth, shirt, jelly, hair) = physics.iter().next().unwrap_or_default();
+    #[cfg(feature = "tinynedo")]
+    let label = match cloth {
+        Some(bevy_human::HumanClothStatus::Waiting) => {
             format!("{label}\ntinyNeDO v3: waiting for the renderer")
         }
-        Some((bevy_human::HumanClothStatus::Simulating { steps, resets }, shirt, jelly)) => {
+        Some(bevy_human::HumanClothStatus::Simulating { steps, resets }) => {
             let mode = match (shirt, jelly) {
                 (true, true) => "Jelly + shirt",
                 (false, true) => "Jelly",
@@ -110,8 +121,21 @@ pub(crate) fn status(
             };
             format!("{label}\ntinyNeDO v3: {mode} active  {steps} steps  {resets} resets")
         }
-        Some((bevy_human::HumanClothStatus::Skinned(reason), ..)) => {
+        Some(bevy_human::HumanClothStatus::Skinned(reason)) => {
             format!("{label}\ntinyNeDO v3: skinning ({reason})")
+        }
+        None => label,
+    };
+    #[cfg(feature = "tinynedo")]
+    let label = match hair {
+        Some(bevy_human::HumanHairStatus::Waiting) => {
+            format!("{label}\nhair: waiting for the renderer")
+        }
+        Some(bevy_human::HumanHairStatus::Simulating { steps, resets }) => {
+            format!("{label}\ntinyNeDO v3: hair active  {steps} steps  {resets} resets")
+        }
+        Some(bevy_human::HumanHairStatus::Skinned(reason)) => {
+            format!("{label}\nhair: skinning ({reason})")
         }
         None => label,
     };

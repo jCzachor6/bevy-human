@@ -15,7 +15,7 @@ their images and the skin from a seed.
 The preview reloads one JSON recipe onto one human, supplies surface inspection modes,
 and provides play/pause, seek, speed, and root-motion controls.
 With the optional [`tinynedo` feature](docs/integration.md#optional-shirt-simulation),
-the GPU simulates the lower part of the casual-suit shirt during animation.
+the GPU can simulate the casual-suit shirt, the fitted chest, and [five hairstyles](#hair-simulation) during animation.
 Offline import supports the selected MakeHuman II hm08 data and both supplied UAL1 GLBs.
 The tool also writes a native baked file and GLB, and converts MakeHuman II model files to recipes.
 
@@ -23,7 +23,7 @@ The tool also writes a native baked file and GLB, and converts MakeHuman II mode
 
 ### 1. Make the asset packages
 
-The crates do not include the body, wardrobe, or animation packages. Make these three packages once from their sources.
+Make the body, wardrobe, hair, and animation packages once from their sources. The crates do not include these packages.
 You need `git`, `curl`, and `unzip`. The build also needs a C++ compiler for the default feature `ips`;
 see [face parts](docs/face.md#build-conditions).
 
@@ -37,7 +37,7 @@ The script downloads the MakeHuman II `hm08` data and the MakeHuman CC0 system a
 and writes the packages into `assets/packs`. Use `--packs <folder>` for a different folder.
 The Universal Animation Library is from [Quaternius](https://quaternius.com). The script does not download it.
 The import accepts the files `Unreal-Godot/UAL1.glb` and `Unreal-Godot/UAL1_RM.glb` of the Pro edition.
-Without `--ual`, you get the body and the wardrobe only. Recipes with a rig or an animation then fail.
+Without `--ual`, you get the body, wardrobe, and hair packages only. Recipes with a rig or an animation then fail.
 
 ### 2. See a human
 
@@ -47,7 +47,7 @@ cargo run --release -p bevy_human --example view_human -- assets/humans/dressed-
 
 ### 3. Use the plugin in your game
 
-The example uses the published crate. For Jelly, use the local `0.5.0` source with the `tinynedo` feature.
+The example uses the published crate. For Jelly and hair, use the local `0.5.0` source with the `tinynedo` feature.
 
 ```toml
 [dependencies]
@@ -241,6 +241,26 @@ Use `--jelly-tinynedo` to force Jelly with default multipliers. Use `--cloth-tin
 Omit the switches to use the recipe values. Check the status text for the active mode and reset count.
 See [Jelly integration](docs/integration.md#optional-jelly-simulation).
 
+### Hair simulation
+
+Run `scripts/setup-packs.sh` again if your installation has no `human.hair` package.
+The script keeps the current wardrobe. Use the UAL1 package for the walking examples.
+
+```sh
+cargo run --locked --release -p human_preview --features tinynedo -- \
+  --human assets/humans/hair-long.human.json --package-root assets/packs \
+  --yaw 155 --light-yaw 145 --focus 0,1.30,0 --distance 1.4 --watch
+```
+
+Select [loose hair](assets/humans/hair-long.human.json), [short hair](assets/humans/hair-short.human.json),
+[a ponytail](assets/humans/hair-ponytail.human.json), [a braid](assets/humans/hair-braid.human.json),
+or [an afro](assets/humans/hair-afro.human.json).
+Each example enables `physics.hair`, the shirt, and Jelly.
+Use `--hair-tinynedo` to enable hair with the default settings on another supported recipe.
+Use `--hair-wind 3,0,0` for a 3 m/s side wind.
+The status text shows the step count or the reason for using the skinned mesh.
+See [hair integration](docs/integration.md#optional-hair-simulation) for the controls and contact limits.
+
 ### Import native packages
 
 ```sh
@@ -254,7 +274,7 @@ The [binary format](docs/package-format.md) specifies all native section layouts
 Import the selected CC0 wardrobe and preview a dressed human:
 
 ```sh
-cargo run --locked -p human_tool -- import-attachments --source assets/sources/system-cc0 --base-package assets/packs/mh2.core/4f00e666-hm08-v2/manifest.human.pack.json --output assets/packs/human.wardrobe/system-20240414-hm08-v2
+cargo run --locked -p human_tool -- import-attachments --source assets/sources/system-cc0 --base-package assets/packs/mh2.core/4f00e666-hm08-v2/manifest.human.pack.json --output assets/packs/human.wardrobe/system-20240414-hm08-v3
 cargo run --locked -p human_preview -- --human assets/humans/dressed.human.json --package-root assets/packs
 ```
 
@@ -356,8 +376,7 @@ That runtime is a separate work with the MPL-2.0 license. Disable the feature if
 see [face parts](docs/face.md#build-conditions).
 
 The license of the code does not apply to asset data. Each native package keeps the notices of its sources.
-The three packages that this README imports declare CC0 1.0 for their data:
-the MakeHuman II `hm08` assets, the system wardrobe, and the Universal Animation Library.
+The MakeHuman II `hm08`, system wardrobe, system hair, and Universal Animation Library packages declare CC0 1.0 for their data.
 The repository does not contain these packages.
 
 A baked file or GLB that is built only from CC0 packages is CC0 1.0. You can share it and use it without conditions.

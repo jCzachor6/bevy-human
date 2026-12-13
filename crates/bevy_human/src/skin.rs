@@ -3,14 +3,12 @@ use crate::HumanCpuSkin;
 use bevy::{mesh::VertexAttributeValues, prelude::*};
 use human_core::rig::{joint_matrices, skin_render_geometry_with_matrices};
 
-/// Store one fitted tangent for each render vertex of a normal-mapped body.
-/// The generated clothing keeps its separate tangent reconstruction.
-#[cfg(feature = "tinynedo")]
+/// Preserve the UV direction and handedness on anisotropic hair and
+/// normal-mapped bodies. Garments use their own tangent reconstruction.
 #[derive(Component)]
-pub(crate) struct BodyTangents(pub Vec<[f32; 4]>);
+pub(crate) struct FittedTangents(pub Vec<[f32; 4]>);
 
-#[cfg(feature = "tinynedo")]
-impl BodyTangents {
+impl FittedTangents {
     fn pose(
         &self,
         skin: &HumanCpuSkin,
@@ -51,11 +49,11 @@ impl BodyTangents {
 pub(crate) fn update_cpu_skins(
     mut meshes: ResMut<Assets<Mesh>>,
     skins: Query<(Entity, Ref<HumanCpuSkin>, &Mesh3d, Ref<GlobalTransform>)>,
-    #[cfg(feature = "tinynedo")] body_tangents: Query<&BodyTangents>,
+    fitted: Query<(&FittedTangents, &crate::HumanPart)>,
     #[cfg(feature = "tinynedo")] cloth_roots: Query<(), crate::cloth::PhysicsRoot>,
     joints: Query<Ref<GlobalTransform>>,
 ) {
-    for (_entity, skin, mesh_handle, mesh_transform) in &skins {
+    for (entity, skin, mesh_handle, mesh_transform) in &skins {
         // A pose that did not change gives the same vertices. Do not write the mesh again,
         // because each write is also a new upload.
         let moved = skin.is_changed()
@@ -116,9 +114,12 @@ pub(crate) fn update_cpu_skins(
                     .collect(),
             ),
         );
+        let tangents = fitted.get(entity).ok();
         #[cfg(feature = "tinynedo")]
-        if let Ok(rest) = body_tangents.get(_entity)
-            && cloth_roots.contains(skin.skeleton)
+        let tangents = tangents.filter(|(_, part)| {
+            **part != crate::HumanPart::Body || cloth_roots.contains(skin.skeleton)
+        });
+        if let Some((rest, _)) = tangents
             && rest.pose(&skin, &matrices, &posed.normals, &mut mesh)
         {
             continue;

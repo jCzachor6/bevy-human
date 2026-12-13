@@ -64,6 +64,11 @@ fn all_author_examples_validate_against_the_generated_schema() {
         UAL,
         include_str!("../../../assets/humans/jelly-mannequin.human.json"),
         include_str!("../../../assets/humans/jelly-casual-suit.human.json"),
+        include_str!("../../../assets/humans/hair-long.human.json"),
+        include_str!("../../../assets/humans/hair-short.human.json"),
+        include_str!("../../../assets/humans/hair-ponytail.human.json"),
+        include_str!("../../../assets/humans/hair-braid.human.json"),
+        include_str!("../../../assets/humans/hair-afro.human.json"),
         include_str!("../../../assets/humans/dressed.human.json"),
         include_str!("../../../assets/humans/dressed-short.human.json"),
         include_str!("../../../assets/humans/dressed-tall.human.json"),
@@ -620,4 +625,54 @@ fn physics_is_optional_bounded_and_excluded_from_rest_geometry() {
     }
     assert!(altered(|v| v["physics"]["cloth"]["enabled"] = json!(true)).is_err());
     assert!(altered(|v| v["physics"]["breasts"]["mass"] = json!(2)).is_err());
+}
+
+#[test]
+fn hair_requires_a_rig_and_active_asset_and_preserves_geometry() {
+    let source = include_str!("../../../assets/humans/hair-long.human.json");
+    let simulated = HumanRecipe::from_json(source).unwrap();
+    let mut recipe = simulated.clone().into_recipe();
+    recipe.physics.hair = Default::default();
+    let skinned = recipe.clone().validate().unwrap();
+    assert_eq!(
+        simulated.geometry_digest().unwrap(),
+        skinned.geometry_digest().unwrap()
+    );
+    assert_ne!(
+        simulated.canonical_json().unwrap(),
+        skinned.canonical_json().unwrap()
+    );
+    recipe.physics.hair.enabled = true;
+    for value in [0.5, 2.] {
+        recipe.physics.hair.stiffness = value;
+        recipe.physics.hair.damping = value;
+        recipe.clone().validate().unwrap();
+    }
+    for value in [0.499, 2.01, f64::INFINITY, f64::NAN] {
+        let mut a = recipe.clone();
+        a.physics.hair.damping = value;
+        assert_eq!(a.validate().unwrap_err().pointer, "/physics/hair/damping");
+        let mut b = recipe.clone();
+        b.physics.hair.stiffness = value;
+        assert_eq!(b.validate().unwrap_err().pointer, "/physics/hair/stiffness");
+    }
+    recipe.physics.cloth.enabled = false;
+    recipe.physics.breasts.enabled = false;
+    let mut no_rig = recipe.clone();
+    no_rig.rig = None;
+    no_rig.pose = Default::default();
+    assert_eq!(no_rig.validate().unwrap_err().pointer, "/physics");
+    recipe
+        .attachments
+        .iter_mut()
+        .find(|a| a.slot == AttachmentSlot::Hair)
+        .unwrap()
+        .enabled = false;
+    assert_eq!(
+        recipe.validate().unwrap_err().pointer,
+        "/physics/hair/enabled"
+    );
+    let mut value: Value = serde_json::from_str(source).unwrap();
+    value["physics"]["hair"]["mass"] = json!(0.1);
+    assert!(HumanRecipe::from_json(&value.to_string()).is_err());
 }

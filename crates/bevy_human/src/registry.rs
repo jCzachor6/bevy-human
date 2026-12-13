@@ -333,6 +333,8 @@ impl HumanPackageRegistry {
             #[cfg(feature = "tinynedo")]
             physics: config.physics,
             #[cfg(feature = "tinynedo")]
+            hair_profile: crate::cloth::HairKind::resolve(config),
+            #[cfg(feature = "tinynedo")]
             profile: crate::cloth::Profile {
                 firmness: config.body.breast_firmness as f32,
                 eligible: config.model.as_str() == "mh2.core/models/hm08"
@@ -455,6 +457,8 @@ pub(crate) struct BuiltBody {
     pub profile: crate::cloth::Profile,
     #[cfg(feature = "tinynedo")]
     pub physics: human_core::recipe::Physics,
+    #[cfg(feature = "tinynedo")]
+    pub hair_profile: Option<crate::cloth::HairKind>,
     pub generated: GeneratedHuman,
     pub visible_min_y: f32,
     pub skinning: Option<Skinning>,

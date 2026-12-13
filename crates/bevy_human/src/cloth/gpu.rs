@@ -20,7 +20,8 @@ const CAP: u32 = 65_536;
 const SAFE_RADIUS: f32 = 0.012;
 pub(super) const DT: f64 = 1.0 / 300.0;
 const ITERATIONS: usize = 5;
-const MAX_STEPS: usize = 8;
+const MAX_CLOTH_STEPS: usize = 8;
+const MAX_STEPS: usize = 16;
 
 fn buffer<T: Pod>(d: &w::Device, label: &str, data: &[T], usage: Usage) -> Buffer {
     let bytes = cast_slice(data);
@@ -59,12 +60,42 @@ fn check_allocation(scopes: [w::ErrorScopeGuard; 3]) -> Result<(), String> {
     result
 }
 
+mod hair;
 mod network;
+pub(super) use hair::HairSolver;
 use network::Network;
 
 pub(super) struct Programs {
     kernels: BTreeMap<&'static str, w::ComputePipeline>,
     weights: Buffer,
+}
+
+fn compiler<'a>(
+    d: &'a w::Device,
+    kernels: &'a mut BTreeMap<&'static str, w::ComputePipeline>,
+) -> impl FnMut(&'static str, &str, &[&'static str]) -> Result<(), String> + 'a {
+    move |label: &'static str, source: &str, entries: &[&'static str]| -> Result<(), String> {
+        let scopes = allocation_scopes(d);
+        let module = d.create_shader_module(w::ShaderModuleDescriptor {
+            label: Some(label),
+            source: w::ShaderSource::Wgsl(source.into()),
+        });
+        check_allocation(scopes)?;
+        for &entry in entries {
+            let scopes = allocation_scopes(d);
+            let pipeline = d.create_compute_pipeline(&w::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: None,
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: default(),
+                cache: None,
+            });
+            check_allocation(scopes)?;
+            kernels.insert(entry, pipeline);
+        }
+        Ok(())
+    }
 }
 
 impl Programs {
@@ -82,29 +113,7 @@ impl Programs {
         let half = d.features().contains(w::Features::SHADER_F16);
         let packed = weights::model(half)?;
         let mut kernels = BTreeMap::new();
-        let mut compile =
-            |label: &'static str, source: &str, entries: &[&'static str]| -> Result<(), String> {
-                let scopes = allocation_scopes(d);
-                let module = d.create_shader_module(w::ShaderModuleDescriptor {
-                    label: Some(label),
-                    source: w::ShaderSource::Wgsl(source.into()),
-                });
-                check_allocation(scopes)?;
-                for &entry in entries {
-                    let scopes = allocation_scopes(d);
-                    let pipeline = d.create_compute_pipeline(&w::ComputePipelineDescriptor {
-                        label: Some(entry),
-                        layout: None,
-                        module: &module,
-                        entry_point: Some(entry),
-                        compilation_options: default(),
-                        cache: None,
-                    });
-                    check_allocation(scopes)?;
-                    kernels.insert(entry, pipeline);
-                }
-                Ok(())
-            };
+        let mut compile = compiler(d, &mut kernels);
         compile(
             "pose interpolation",
             include_str!("shaders/motion.wgsl"),
@@ -176,6 +185,7 @@ impl Programs {
             include_str!("shaders/render.wgsl"),
             &["local_positions", "scatter"],
         )?;
+        drop(compile);
         let scopes = allocation_scopes(d);
         let weights = buffer(d, "tinyNeDO v3 checkpoint", packed, STORAGE);
         check_allocation(scopes)?;
@@ -307,6 +317,14 @@ fn dat_settings(n: usize, faces: u32) -> [u32; 36] {
     words
 }
 
+/// One-way contact input. Keep one GPU snapshot per completed substep, so
+/// that hair reads the corresponding shirt even when a frame spans many steps.
+pub(super) struct Trace {
+    buffer: Buffer,
+    times: Vec<f32>,
+    reset: bool,
+}
+
 pub(super) struct Solver {
     #[cfg(test)]
     reference: tests::ReferenceBuffers,
@@ -320,6 +338,7 @@ pub(super) struct Solver {
     shirt_export: Option<Export>,
     body_export: Option<Export>,
     iterations: usize,
+    pub trace: Option<Trace>,
     position: Buffer,
     candidate: Buffer,
     velocity: Buffer,
@@ -404,7 +423,11 @@ impl Solver {
             4,
             Usage::COPY_DST | Usage::MAP_READ,
         );
-        let max_steps = if t.jelly.is_some() { 16 } else { MAX_STEPS };
+        let max_steps = if t.jelly.is_some() {
+            MAX_STEPS
+        } else {
+            MAX_CLOTH_STEPS
+        };
         let interpolate = (0..max_steps as u32)
             .map(|step| {
                 let slot = buffer(d, "substep index", &[step, 0, 0, 0], UNIFORM);
@@ -674,26 +697,7 @@ impl Solver {
             groups,
         );
         let export = |vertices: &[[u32; 8]], corners: &[[u32; 4]], size: usize| {
-            let scratch = alloc(d, "render scratch", size, STORAGE);
-            let layout = alloc(d, "allocator attribute offsets", 16, UNIFORM);
-            let scatter = p.bind(
-                d,
-                "scatter",
-                &[
-                    (3, &local),
-                    (4, &buffer(d, "UV vertex map", vertices, STORAGE)),
-                    (5, &buffer(d, "shading neighborhoods", corners, STORAGE)),
-                    (6, &scratch),
-                    (7, &layout),
-                    (8, &fault),
-                ],
-                (vertices.len() as u32).div_ceil(64),
-            );
-            Export {
-                scratch,
-                layout,
-                scatter,
-            }
+            Export::new(d, p, &local, &fault, vertices, corners, size)
         };
         let shirt_export = (s > 0).then(|| {
             let (vertices, corners) = render_tables(t);
@@ -815,6 +819,7 @@ impl Solver {
             shirt_export,
             body_export,
             iterations: if t.jelly.is_some() { 8 } else { ITERATIONS },
+            trace: None,
             position: positions,
             candidate,
             velocity,
@@ -850,6 +855,27 @@ impl Solver {
         self.previous = pose.clone();
         self.remainder = 0.;
         self.resets += 1;
+    }
+
+    pub fn record_surface(&mut self, d: &w::Device, enabled: bool) -> Result<(), String> {
+        if !enabled {
+            self.trace = None;
+        } else if self.trace.is_none() {
+            let scopes = allocation_scopes(d);
+            let buffer = alloc(
+                d,
+                "hair contact snapshots",
+                self.position.size() as usize * self.interpolate.len(),
+                STORAGE,
+            );
+            check_allocation(scopes)?;
+            self.trace = Some(Trace {
+                buffer,
+                times: Vec::with_capacity(self.interpolate.len()),
+                reset: true,
+            });
+        }
+        Ok(())
     }
 
     pub fn advance(
@@ -891,6 +917,23 @@ impl Solver {
             .collect();
         q.write_buffer(&self.poses, 0, cast_slice(&pairs));
         self.previous = pose.clone();
+        if let Some(trace) = &mut self.trace {
+            trace.times.clear();
+            trace.reset = must_reset;
+            if must_reset || steps == 0 {
+                encoder.copy_buffer_to_buffer(
+                    &self.position,
+                    0,
+                    &trace.buffer,
+                    0,
+                    self.position.size(),
+                );
+            } else {
+                trace.times.extend(
+                    (1..=steps).map(|k| ((k as f64 * DT - self.remainder) / elapsed) as f32),
+                );
+            }
+        }
         if must_reset {
             return;
         }
@@ -909,12 +952,29 @@ impl Solver {
             ]),
         );
         self.remainder = (self.remainder + elapsed - DT * steps as f64).max(0.0);
-        let mut pass = encoder.begin_compute_pass(&w::ComputePassDescriptor {
+        let descriptor = w::ComputePassDescriptor {
             label: Some("tinyNeDO fixed substeps"),
             ..default()
-        });
-        for step in &self.interpolate[..steps] {
-            self.substep(&mut pass, step, self.iterations);
+        };
+        if let Some(trace) = &self.trace {
+            let bytes = self.position.size();
+            for (i, step) in self.interpolate[..steps].iter().enumerate() {
+                let mut pass = encoder.begin_compute_pass(&descriptor);
+                self.substep(&mut pass, step, self.iterations);
+                drop(pass);
+                encoder.copy_buffer_to_buffer(
+                    &self.position,
+                    0,
+                    &trace.buffer,
+                    bytes * i as u64,
+                    bytes,
+                );
+            }
+        } else {
+            let mut pass = encoder.begin_compute_pass(&descriptor);
+            for step in &self.interpolate[..steps] {
+                self.substep(&mut pass, step, self.iterations);
+            }
         }
         self.steps += steps as u64;
     }
@@ -958,70 +1018,109 @@ impl Solver {
         }
         for (export, slice) in [(&self.shirt_export, shirt), (&self.body_export, body)] {
             if let (Some(e), Some(slice)) = (export, slice) {
-                if e.scratch.size() != slice.bytes {
-                    return Err("mesh layout changed after initialization".into());
-                }
-                q.write_buffer(&e.layout, 0, cast_slice(&slice.layout));
-                encoder.copy_buffer_to_buffer(
-                    &slice.buffer,
-                    slice.start,
-                    &e.scratch,
-                    0,
-                    slice.bytes,
-                );
-                {
-                    let mut pass = encoder.begin_compute_pass(&w::ComputePassDescriptor {
-                        label: Some("tinyNeDO shading"),
-                        ..default()
-                    });
-                    e.scatter.run(&mut pass);
-                }
-                encoder.copy_buffer_to_buffer(
-                    &e.scratch,
-                    0,
-                    &slice.buffer,
-                    slice.start,
-                    slice.bytes,
-                );
+                e.write(q, encoder, slice)?;
             }
         }
         Ok(())
     }
 
     pub fn check_health(&self, encoder: &mut w::CommandEncoder) -> Result<(), String> {
-        match self.health.load(Ordering::Acquire) {
-            0 => {}
-            1 => return Ok(()),
-            2 => return Err("non-finite solver output".into()),
-            3 => return Err("contact pair capacity exceeded".into()),
-            _ => return Err("GPU readback failed".into()),
-        }
-        self.health.store(1, Ordering::Release);
-        encoder.copy_buffer_to_buffer(&self.fault, 0, &self.readback, 0, 4);
-        let result = self.health.clone();
-        let buffer = self.readback.clone();
-        encoder.map_buffer_on_submit(&self.readback, w::MapMode::Read, 0..4, move |status| {
-            let state = if status.is_err() {
+        check_fault(encoder, &self.health, &self.fault, &self.readback)
+    }
+}
+
+fn check_fault(
+    encoder: &mut w::CommandEncoder,
+    health: &Arc<AtomicU8>,
+    fault: &Buffer,
+    readback: &Buffer,
+) -> Result<(), String> {
+    match health.load(Ordering::Acquire) {
+        0 => {}
+        1 => return Ok(()),
+        2 => return Err("non-finite solver output".into()),
+        3 => return Err("contact pair capacity exceeded".into()),
+        _ => return Err("GPU readback failed".into()),
+    }
+    health.store(1, Ordering::Release);
+    encoder.copy_buffer_to_buffer(fault, 0, readback, 0, 4);
+    let result = health.clone();
+    let buffer = readback.clone();
+    encoder.map_buffer_on_submit(readback, w::MapMode::Read, 0..4, move |status| {
+        let state = if status.is_err() {
+            4
+        } else {
+            let bits = buffer
+                .slice(..4)
+                .get_mapped_range()
+                .map(|view| u32::from_le_bytes(view[..4].try_into().unwrap()))
+                .unwrap_or(4);
+            buffer.unmap();
+            if bits & 2 != 0 {
+                3
+            } else if bits & 1 != 0 {
+                2
+            } else if bits != 0 {
                 4
             } else {
-                let bits = buffer
-                    .slice(..4)
-                    .get_mapped_range()
-                    .map(|view| u32::from_le_bytes(view[..4].try_into().unwrap()))
-                    .unwrap_or(4);
-                buffer.unmap();
-                if bits & 2 != 0 {
-                    3
-                } else if bits & 1 != 0 {
-                    2
-                } else if bits != 0 {
-                    4
-                } else {
-                    0
-                }
-            };
-            result.store(state, Ordering::Release);
-        });
+                0
+            }
+        };
+        result.store(state, Ordering::Release);
+    });
+    Ok(())
+}
+
+impl Export {
+    fn new(
+        d: &w::Device,
+        p: &Programs,
+        local: &Buffer,
+        fault: &Buffer,
+        vertices: &[[u32; 8]],
+        corners: &[[u32; 4]],
+        size: usize,
+    ) -> Self {
+        let scratch = alloc(d, "render scratch", size, STORAGE);
+        let layout = alloc(d, "allocator attribute offsets", 16, UNIFORM);
+        let scatter = p.bind(
+            d,
+            "scatter",
+            &[
+                (3, local),
+                (4, &buffer(d, "UV vertex map", vertices, STORAGE)),
+                (5, &buffer(d, "shading neighborhoods", corners, STORAGE)),
+                (6, &scratch),
+                (7, &layout),
+                (8, fault),
+            ],
+            (vertices.len() as u32).div_ceil(64),
+        );
+        Export {
+            scratch,
+            layout,
+            scatter,
+        }
+    }
+    fn write(
+        &self,
+        q: &w::Queue,
+        encoder: &mut w::CommandEncoder,
+        slice: MeshSlice,
+    ) -> Result<(), String> {
+        if self.scratch.size() != slice.bytes {
+            return Err("mesh layout changed after initialization".into());
+        }
+        q.write_buffer(&self.layout, 0, cast_slice(&slice.layout));
+        encoder.copy_buffer_to_buffer(&slice.buffer, slice.start, &self.scratch, 0, slice.bytes);
+        {
+            let mut pass = encoder.begin_compute_pass(&w::ComputePassDescriptor {
+                label: Some("tinyNeDO shading"),
+                ..default()
+            });
+            self.scatter.run(&mut pass);
+        }
+        encoder.copy_buffer_to_buffer(&self.scratch, 0, &slice.buffer, slice.start, slice.bytes);
         Ok(())
     }
 }
@@ -1040,19 +1139,37 @@ pub(super) struct MeshSlice {
 }
 
 fn render_tables(t: &Topology) -> (Vec<[u32; 8]>, Vec<[u32; 4]>) {
+    shading_tables(
+        &t.render_map,
+        &t.faces,
+        &t.face_rows,
+        &t.render_faces,
+        &t.render_rows,
+        |r| t.uv[r],
+    )
+}
+
+pub(super) fn shading_tables(
+    map: &[u32],
+    faces: &[[u32; 3]],
+    face_rows: &Rows,
+    render_faces: &[[u32; 3]],
+    render_rows: &Rows,
+    uv: impl Fn(usize) -> [f32; 2],
+) -> (Vec<[u32; 8]>, Vec<[u32; 4]>) {
     let mut vertices = Vec::new();
     let mut corners = Vec::new();
-    for (r, &l) in t.render_map.iter().enumerate() {
+    for (r, &l) in map.iter().enumerate() {
         let normals = corners.len() as u32;
         let incident =
             |rows: &Rows, i: usize| rows.offsets[i] as usize..rows.offsets[i + 1] as usize;
-        for &c in &t.face_rows.indices[incident(&t.face_rows, l as usize)] {
-            let [a, b, c] = t.faces[c as usize / 3];
+        for &c in &face_rows.indices[incident(face_rows, l as usize)] {
+            let [a, b, c] = faces[c as usize / 3];
             corners.push([a, b, c, 0]);
         }
         let tangents = corners.len() as u32;
-        for &c in &t.render_rows.indices[incident(&t.render_rows, r)] {
-            let [a, b, c] = t.render_faces[c as usize / 3];
+        for &c in &render_rows.indices[incident(render_rows, r)] {
+            let [a, b, c] = render_faces[c as usize / 3];
             corners.push([a, b, c, 0]);
         }
         vertices.push([
@@ -1060,8 +1177,8 @@ fn render_tables(t: &Topology) -> (Vec<[u32; 8]>, Vec<[u32; 4]>) {
             normals,
             tangents,
             corners.len() as u32,
-            t.uv[r][0].to_bits(),
-            t.uv[r][1].to_bits(),
+            uv(r)[0].to_bits(),
+            uv(r)[1].to_bits(),
             r as u32,
             1,
         ]);

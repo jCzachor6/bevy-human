@@ -111,6 +111,11 @@
         },
         "cloth": {
           "enabled": false
+        },
+        "hair": {
+          "damping": 1.0,
+          "enabled": false,
+          "stiffness": 1.0
         }
       }
     },
@@ -486,6 +491,31 @@
       },
       "additionalProperties": false
     },
+    "HairPhysics": {
+      "description": "Multipliers for the automatic material of the fitted hairstyle.",
+      "type": "object",
+      "properties": {
+        "damping": {
+          "type": "number",
+          "format": "double",
+          "default": 1.0,
+          "maximum": 2.0,
+          "minimum": 0.5
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "stiffness": {
+          "type": "number",
+          "format": "double",
+          "default": 1.0,
+          "maximum": 2.0,
+          "minimum": 0.5
+        }
+      },
+      "additionalProperties": false
+    },
     "Origin": {
       "type": "string",
       "enum": [
@@ -561,6 +591,14 @@
           "$ref": "#/$defs/ClothPhysics",
           "default": {
             "enabled": false
+          }
+        },
+        "hair": {
+          "$ref": "#/$defs/HairPhysics",
+          "default": {
+            "damping": 1.0,
+            "enabled": false,
+            "stiffness": 1.0
           }
         }
       },

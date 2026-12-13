@@ -51,7 +51,10 @@ pub(super) fn import_attachment(
             mode = "delete";
             continue;
         }
-        match mode {
+        // Some MakeHuman hair files place the material immediately after
+        // "verts 0". Only accept it before the first vertex record.
+        let late_material = mode == "verts" && references.is_empty() && values[0] == "material";
+        match if late_material { "header" } else { mode } {
             "header" => {
                 let (key, value) = line.split_once(char::is_whitespace).ok_or_else(fail)?;
                 if header.insert(key.into(), value.trim().into()).is_some() && key != "tag" {

@@ -1,4 +1,5 @@
 use super::*;
+mod hair_motion;
 use crate::{
     HumanAnimation, HumanBuildState, HumanPackageRegistry, HumanPlugin, HumanRecipe, HumanRequest,
 };
@@ -181,15 +182,14 @@ fn check_body_tangents(app: &mut App, root: Entity) {
         &HumanOwned,
         &crate::HumanPart,
         &Mesh3d,
-        &crate::skin::BodyTangents,
+        &crate::skin::FittedTangents,
     )>();
     let mut count = 0;
     for (owner, part, handle, fitted) in bodies.iter(app.world()) {
-        if owner.root != root {
+        if owner.root != root || *part != crate::HumanPart::Body {
             continue;
         }
         count += 1;
-        assert_eq!(*part, crate::HumanPart::Body);
         let mesh = app
             .world()
             .resource::<Assets<Mesh>>()
@@ -251,7 +251,12 @@ fn render_app() -> (App, PathBuf) {
             .disable::<WinitPlugin>()
             .disable::<PipelinedRenderingPlugin>(),
     )
-    .add_plugins((HumanPlugin, HumanClothPlugin, HumanSoftBodyPlugin))
+    .add_plugins((
+        HumanPlugin,
+        HumanClothPlugin,
+        HumanSoftBodyPlugin,
+        HumanHairPlugin,
+    ))
     .insert_resource(registry)
     .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME));
     while app.plugins_state() != PluginsState::Ready {
@@ -711,10 +716,14 @@ fn recipe_reload_preserves_host_settings_and_removes_recipe_markers() {
     };
     let mut physics = human_core::recipe::Physics::default();
     physics.breasts.enabled = true;
+    physics.hair.enabled = true;
+    physics.hair.stiffness = 1.3;
     physics.cloth.enabled = true;
     physics.breasts.damping = 1.5;
     install(&mut world, root, profile, physics);
     assert_eq!(world.get::<HumanSoftBody>(root).unwrap().damping, 1.5);
+    assert_eq!(world.get::<HumanHair>(root).unwrap().stiffness, 1.3);
+    physics.hair.stiffness = 1.1;
     assert!(world.get::<HumanCloth>(root).is_some());
     physics.breasts.damping = 0.5;
     install(&mut world, root, profile, physics);
@@ -723,9 +732,12 @@ fn recipe_reload_preserves_host_settings_and_removes_recipe_markers() {
         stiffness: 1.25,
         damping: 1.0,
     };
+    assert_eq!(world.get::<HumanHair>(root).unwrap().stiffness, 1.1);
     world.entity_mut(root).insert(custom);
     install(&mut world, root, profile, default());
     assert_eq!(world.get::<HumanSoftBody>(root), Some(&custom));
+    assert!(world.get::<HumanHair>(root).is_none());
+    world.entity_mut(root).insert(HumanHair::default());
     assert!(world.get::<HumanCloth>(root).is_none());
     world
         .entity_mut(root)
@@ -734,5 +746,6 @@ fn recipe_reload_preserves_host_settings_and_removes_recipe_markers() {
     install(&mut world, root, profile, physics);
     install(&mut world, root, profile, default());
     assert!(world.get::<HumanSoftBody>(root).is_none());
+    assert_eq!(world.get::<HumanHair>(root), Some(&HumanHair::default()));
     assert!(world.get::<HumanCloth>(root).is_some());
 }

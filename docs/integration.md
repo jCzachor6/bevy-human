@@ -4,7 +4,7 @@ This page shows how to add generated humans to a game that uses Bevy 0.20.
 
 ## 1. Dependency
 
-The following example uses the published crate. For Jelly and the `physics` section,
+The following example uses the published crate. For Jelly, hair, and the `physics` section,
 use the [local source dependency](#optional-jelly-simulation).
 
 ```toml
@@ -20,7 +20,7 @@ It needs Rust 1.97.1 or later and builds on stable and nightly toolchains. The c
 | `render` | yes | Meshes, materials, textures, and skins. A server can disable it and keep the joints. |
 | `ips` | yes | Paints the face parts and the skin with the Infinite Props runtime. The runtime is C++ with the MPL-2.0 license, and Cargo compiles it with the C++ compiler of your system. Without this feature, your game supplies the painter. See [face parts](face.md#build-conditions). |
 | `animation` | no | Enables `bevy/bevy_animation`. Clip playback of the plugin does not need it. |
-| `tinynedo` | no | Enables GPU simulation of hm08 Jelly and the casual-suit shirt. Includes `render`. |
+| `tinynedo` | no | Enables GPU simulation of hm08 Jelly, the casual-suit shirt, and hair. Includes `render`. |
 | `debug` | no | Enables `bevy/bevy_gizmos`. |
 
 The plugin adds the Bevy features that it needs. Your game selects the window and renderer features.
@@ -34,10 +34,11 @@ and copy or link the result into your game:
 ```text
 <game>/assets/packs/mh2.core/4f00e666-hm08-v2/manifest.human.pack.json
 <game>/assets/packs/human.wardrobe/system-20240414-hm08-v3/manifest.human.pack.json
+<game>/assets/packs/human.hair/system-20240414-hm08-v1/manifest.human.pack.json
 <game>/assets/packs/ual.core/desktop-ual1-v2/manifest.human.pack.json
 ```
 
-The three packages use 126 MB. Ship them with the game. Their data is CC0 1.0; each package has a `notices` folder.
+Ship the packages that your recipes use with the game. Each package has CC0 1.0 data and a `notices` folder.
 
 ```rust,ignore
 app.add_plugins(HumanPlugin)
@@ -255,6 +256,65 @@ On failure, `Skinned` gives the reason. Without the feature or a physics plugin,
 
 See the [mannequin](../assets/humans/jelly-mannequin.human.json) and
 [casual-suit](../assets/humans/jelly-casual-suit.human.json) examples.
+
+### Optional hair simulation
+
+Use the local dependency from [Jelly simulation](#optional-jelly-simulation).
+Use the hm08 model, the UAL1 rig, `cpu_full` skinning, and a world scale of 1.
+Keep `geometry.proxy` set to `null`.
+Install `HumanHairPlugin` after `HumanPlugin`. The cloth, Jelly, and hair plugins share the runtime systems.
+
+```rust,ignore
+use bevy_human::prelude::*;
+use bevy::prelude::*;
+
+app.add_plugins((HumanPlugin, HumanClothPlugin, HumanSoftBodyPlugin, HumanHairPlugin));
+app.insert_resource(HumanHairWind(Vec3::new(3.0, 0.0, 0.0)));
+commands.spawn(HumanRequest::from_recipe(recipe));
+```
+
+Select one enabled attachment in the `hair` slot. Pin the applicable package in `packages`.
+The plugin selects the guides from the asset ID and revision. It fits the guides to the current body.
+
+| Example | Asset | Revision | Motion |
+| --- | --- | --- | --- |
+| [Loose](../assets/humans/hair-long.human.json) | `human.hair/hair/long` | `system-20240414-hm08-v1` | Thirteen flexible guides follow the back. |
+| [Short](../assets/humans/hair-short.human.json) | `human.wardrobe/hair/short` | `system-20240414-hm08-v3` | The tips of the tufts move. The cap follows the head. |
+| [Ponytail](../assets/humans/hair-ponytail.human.json) | `human.hair/hair/ponytail` | `system-20240414-hm08-v1` | Five connected guides start at the tie. |
+| [Braid](../assets/humans/hair-braid.human.json) | `human.hair/hair/braid` | `system-20240414-hm08-v1` | A stiff central guide carries the weave. |
+| [Afro](../assets/humans/hair-afro.human.json) | `human.wardrobe/hair/afro` | `system-20240414-hm08-v3` | A fitted Jelly volume has a fixed inner core. |
+
+Add this section to the recipe. Keep the existing `cloth` and `breasts` settings if you use them.
+
+```json
+{
+  "physics": {
+    "hair": { "enabled": true, "stiffness": 1.0, "damping": 1.0 }
+  }
+}
+```
+
+- Both multipliers accept finite values from 0.5 to 2. Increase stiffness to resist deformation.
+  Increase damping to reduce oscillation. The default for each multiplier is 1.
+- To control hair from a game, insert `HumanHair::default()` on the human root.
+  Remove `HumanHair` to restore the skinned mesh. The host can override the recipe settings.
+  `HumanHairWind` sets the air velocity in world metres per second for all simulated hair.
+  The default is zero. The solver limits the speed to 30 m/s.
+- Read `HumanHairStatus` on the root. `Waiting` indicates a pending build or mesh.
+  `Simulating` gives the step and reset counts. `Skinned` gives the reason for a fallback.
+  Each root has an independent hair solver. A hair error leaves the shirt and chest active.
+- The solver uses 1/300 s steps. Pause stops the solver. A seek, a change of clip or root motion,
+  a successful reload, a teleport, or a long frame resets it to the current pose.
+  When the hair reads a live shirt or chest, it uses the same substeps as that solver.
+- The long styles use the current body surface and the v3 casual-suit shirt. With cloth enabled,
+  the solver reads the shirt positions after each substep. With cloth disabled, it reads the skinned shirt.
+  Hair cannot move the body or shirt. Short hair and the afro stay near the head.
+- The contacts use capsules and a depth map of the torso. Check the collar and arms during large turns.
+  Narrow folds and fast motion can cause local intersections. The solver has no contact between individual hairs.
+  Other outfits have no dedicated contact surface.
+- The renderer keeps the fitted mesh, texture, and UV seams. It updates positions, normals, and available tangents.
+  The [hair material](fitting-and-materials.md#material-profile) also applies when simulation is off.
+  The CPU mesh and exported files keep the skinned shape.
 
 ## 6. Use an exported file as an alternative
 

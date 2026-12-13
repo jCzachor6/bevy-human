@@ -3,7 +3,7 @@ use human_core::{geometry::RenderGeometry, rig::FittedRig};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Logical vertex ranges of male_casualsuit04 in system-20240414-hm08-v3.
-const SHIRT: usize = 810;
+pub(super) const SHIRT: usize = 810;
 const TROUSERS: usize = 886;
 
 #[derive(Default)]
