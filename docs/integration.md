@@ -307,6 +307,54 @@ Add this section to the recipe. Keep the existing `cloth` and `breasts` settings
   The [hair material](fitting-and-materials.md#material-profile) also applies when simulation is off.
   The CPU mesh and exported files keep the skinned shape.
 
+### tinyNeDO network kernels
+
+The shirt, Jelly, and hair solvers run the same trained tinyNeDO v3 network. The `tinynedo` feature contains two
+implementations of it:
+
+| Kernels | Weights | Dispatches per graph | Storage buffers per shader stage | Status |
+| --- | --- | ---: | ---: | --- |
+| Existing (`tiny_nedo.wgsl`, `tiny_graph.wgsl`) | FP16 with `SHADER_F16`, otherwise FP32 | 12 | 8 | Default |
+| Generated specialized (C-SPECIALIZED Strict V3) | FP32 literals | 10 | 10 | Opt-in |
+| Generated fallback8 (same module, split schedule) | FP32 literals | 12 | 8 | Opt-in |
+| Generated dense strict | FP32 buffer | 10 | 10 | Diagnostics |
+
+All of them use FP32 arithmetic. The default is `HumanTinyNedoBackend::Auto`, which keeps the existing kernels on
+every device. To try the generated kernels, insert the resource. No recipe changes.
+
+```rust,ignore
+use bevy_human::prelude::*;
+
+app.insert_resource(HumanTinyNedoBackend::Specialized);
+```
+
+`Specialized` uses the fused schedule when the render device allows 10 storage buffers per shader stage and the
+fallback8 schedule when it allows 8 or 9. `Fallback8` and `StrictDense` select one schedule. `Existing` restores the
+original kernels. For a test without code changes, set `BEVY_HUMAN_TINYNEDO_BACKEND` to `auto`, `existing`,
+`specialized`, `fallback8`, or `dense`. The variable takes precedence over the resource.
+
+- The plugin reads the limits of the created render device. It does not raise the limits that Bevy requests.
+- It creates the generated pipelines on the render thread, the module in one frame and one pipeline in each following
+  frame. On Apple M5 the module took about 14 to 19 ms and each pipeline less than 3 ms. Then it checks one forward
+  pass of the upstream cloth_hang input against the upstream FP32 result on that device. Until this check passes,
+  every solver uses the existing kernels.
+- After the check, each solver changes kernels between two frames. History and step scale carry over.
+  No reset occurs. A change of the resource back to `Existing` also applies between two frames.
+- A solver whose second graph starts at a byte offset that the device cannot bind keeps the existing kernels.
+  This concerns the Jelly graph of a human with Jelly and shirt when `min_storage_buffer_offset_alignment` does not
+  divide 12,960 bytes. Apple M5 reports 32, so all modes bind there.
+- If pipeline creation or the check fails, the log names the reason and the solvers keep the existing kernels.
+- The log names the kernels in use, the reason, the device limit, and the checkpoint once per change.
+- `BEVY_HUMAN_TINYNEDO_PROFILE=1` writes GPU timestamps at the boundaries of the solver passes and logs the median and
+  95th percentile per solver every 600 frames. It needs `TIMESTAMP_QUERY`. Do not use it to compare frame rates,
+  because the readback adds work.
+
+The generated kernels contain the weights of the shipped checkpoint as literals. They support only that checkpoint.
+Results are equal within the upstream conformance limits, not bit for bit. Trajectories can diverge in contact-rich
+motion, as they also do between the FP16 and FP32 existing paths. The
+[integration report](tinynedo-integration/INTEGRATION_REPORT.md) lists the tested devices, modes, and measurements.
+To roll back, remove the resource or set it to `Existing`.
+
 ## 6. Use an exported file as an alternative
 
 If your game needs fixed characters only, export them one time and load them as ordinary glTF files.

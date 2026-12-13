@@ -50,9 +50,12 @@ group layouts for each pipeline, with empty groups included. Auto layouts would 
 
 A sub-range binding needs `start * 16` to be a multiple of the device's
 `min_storage_buffer_offset_alignment`. Only the Jelly graph of the coupled shirt-and-Jelly solver has
-`start != 0` (810 * 16 = 12960 bytes, not a multiple of 256). Such a solver keeps the incumbent backend
-and logs the reason. Copy passes and renumbering were rejected: they add traffic or change the topology
-contract of the DAT, contact and embedding shaders.
+`start != 0` (810 * 16 = 12960 bytes). That is a multiple of 32, the value of the Bevy render device on
+Apple M5 / Metal, so the generated kernels bind there. It is not a multiple of 256, the value of
+`wgpu::Limits::default()` and of many discrete GPUs. On such a device that one solver keeps the incumbent
+backend and logs the reason once; the other solvers of the same app still switch. The N5 test
+`n5_two_graphs_share_the_solver_buffers` covers both outcomes. Copy passes and renumbering were rejected:
+they add traffic or change the topology contract of the DAT, contact and embedding shaders.
 
 ## Semantics compared line by line
 
@@ -94,7 +97,7 @@ keeps the persistent state. Only the scratch buffers differ, and every forward r
 - [x] Same checkpoint and model function in every mode (verified by kernel comparison above).
 - [x] Hierarchy: keep `Level::build`; pass ids, counts and CSR through an explicit hierarchy struct.
 - [x] History and scale contract: unchanged buffers and commit points.
-- [ ] Bind groups from the manifest with explicit layouts; separate pipeline map per backend.
-- [ ] `start != 0` graphs: offset binding when aligned, else keep the incumbent for that solver.
-- [ ] Capability: read limits of the created render device; fused needs 10, fallback8 needs 8.
-- [ ] Numeric gates N1-N8, runtime gates R1-R4, performance protocol (see `VALIDATION_PLAN.md`).
+- [x] Bind groups from the manifest with explicit layouts; separate pipeline map per backend.
+- [x] `start != 0` graphs: offset binding when aligned, else keep the incumbent for that solver.
+- [x] Capability: read limits of the created render device; fused needs 10, fallback8 needs 8.
+- [x] Numeric gates N1-N8, runtime gates R1-R4, performance protocol (see `VALIDATION_PLAN.md`; results and failures in `INTEGRATION_REPORT.md`).

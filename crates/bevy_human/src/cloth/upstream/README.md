@@ -27,6 +27,12 @@ The bend term subtracts the fitted curvature in the moving reference pose.
 The afro uses the same tetrahedral gradient as Jelly. The hair solver has a separate graph and scale controller.
 It reads the completed shirt and skin positions after each substep.
 
+## Generated kernels
+
+[generated/](../generated/README.md) contains a second implementation of the same network, made by a compiler from
+the same FP32 checkpoint. `HumanTinyNedoBackend` selects it. It reads and writes the same solver history and scale
+buffers as the kernels above.
+
 ## Conformance data
 
 The input file `cloth-hang-input.bin` starts with two little-endian u32 counts for vertices and neighbors. The CSR offsets and neighbors follow. For each of the two cases in `kernelInputs`, it then contains the FP32 gradient, previous gradient, previous displacement and three initial log scales.

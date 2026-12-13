@@ -117,6 +117,9 @@ enum Stage {
 pub(super) struct Generated {
     stage: Option<Stage>,
     target: Option<Kind>,
+    /// Make the self-test fail, to test the failure path.
+    #[cfg(test)]
+    pub reject_self_test: bool,
     failed: Vec<(Kind, String)>,
     logged: Option<(HumanTinyNedoBackend, Option<Kind>, bool)>,
 }
@@ -172,7 +175,7 @@ impl Generated {
                 let result = readback.lock().unwrap().take();
                 match result {
                     None => self.stage = Some(Stage::Checking(c, readback, buffer)),
-                    Some(Ok(values)) => match judge(&values) {
+                    Some(Ok(values)) => match self.judge(values) {
                         Ok(summary) => {
                             info!("tinyNeDO {} self-test passed: {summary}", kind.name());
                             self.stage = Some(Stage::Ready(c.clone()));
@@ -186,6 +189,16 @@ impl Generated {
             _ => self.stage = Some(Stage::Compiling(Builder::new(kind))),
         }
         None
+    }
+
+    fn judge(&self, values: Vec<f32>) -> Result<String, String> {
+        #[cfg(test)]
+        if self.reject_self_test {
+            let mut values = values;
+            values[0] += 1.0;
+            return judge(&values);
+        }
+        judge(&values)
     }
 
     fn compiled(
@@ -222,9 +235,15 @@ impl Generated {
     }
 
     #[cfg(test)]
+    pub fn failures(&self) -> Vec<(Kind, String)> {
+        self.failed.clone()
+    }
+
+    #[cfg(test)]
+    /// The generated kernels that the solvers receive: compiled, checked and still requested.
     pub fn ready(&self) -> Option<Kind> {
         match &self.stage {
-            Some(Stage::Ready(c)) => Some(c.kind),
+            Some(Stage::Ready(c)) if self.target == Some(c.kind) => Some(c.kind),
             _ => None,
         }
     }

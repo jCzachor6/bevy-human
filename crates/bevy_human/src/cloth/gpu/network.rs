@@ -357,11 +357,22 @@ impl Network {
         Ok(out)
     }
 
+    /// Start, vertices, clusters, supers, and the three CSR sizes of each graph.
     #[cfg(test)]
-    pub fn graphs(&self) -> Vec<(usize, usize)> {
+    pub fn graphs(&self) -> Vec<[usize; 7]> {
         self.plans
             .iter()
-            .map(|(start, h)| (*start, h.cluster_id.len()))
+            .map(|(start, h)| {
+                [
+                    *start,
+                    h.cluster_id.len(),
+                    h.cluster_inv.len(),
+                    h.super_inv.len(),
+                    h.fine.indices.len(),
+                    h.coarse.indices.len(),
+                    h.supers.indices.len(),
+                ]
+            })
             .collect()
     }
 

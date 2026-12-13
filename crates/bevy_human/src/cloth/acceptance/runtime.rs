@@ -816,3 +816,96 @@ fn runtime_benchmark() {
     .unwrap();
     eprintln!("wrote {}", path.display());
 }
+
+/// A backend change at run time applies between two frames without a reset, in both directions.
+/// A forced backend that the device cannot run, or a failed self-test, leaves the existing kernels.
+#[test]
+#[ignore = "requires a native GPU and the pinned hm08, wardrobe and UAL1 packs"]
+fn backend_switches_and_failures_keep_the_simulation_running() {
+    assert!(
+        std::env::var(backend::BACKEND_VARIABLE).is_err(),
+        "unset {}",
+        backend::BACKEND_VARIABLE
+    );
+    let scene = SCENES[3]; // Jelly with shirt: two graphs in one solver.
+    let (mut app, _) = render_app_with(settings(&VARIANTS[0]));
+    app.insert_resource(HumanTinyNedoBackend::Existing);
+    let roots = spawn(&mut app, &scene, 2);
+    prepare(&mut app, &scene, &roots);
+    // The clip change in `prepare` resets the solvers on the next frame.
+    for _ in 0..5 {
+        app.update();
+    }
+    let mut env = Envelope::new();
+    let mut previous = None;
+    let (_, resets, _) = counts(&app, roots[0]);
+    for (step, backend, expected) in [
+        (0, HumanTinyNedoBackend::Specialized, "specialized"),
+        (1, HumanTinyNedoBackend::Existing, "existing"),
+        (2, HumanTinyNedoBackend::Fallback8, "fallback8"),
+        (3, HumanTinyNedoBackend::Specialized, "specialized"),
+    ] {
+        app.insert_resource(backend);
+        let start = Instant::now();
+        // Compilation and the self-test take a few frames; the solvers keep running meanwhile.
+        loop {
+            app.update();
+            previous = Some(observe(&app, roots[0], previous.as_ref(), &mut env));
+            if networks_settled(&app)
+                && network_summary(&app)
+                    .split(", ")
+                    .all(|k| k.ends_with(expected))
+            {
+                break;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(60),
+                "switch {step} to {expected}"
+            );
+        }
+        for _ in 0..30 {
+            app.update();
+            previous = Some(observe(&app, roots[0], previous.as_ref(), &mut env));
+        }
+        let (steps, now, _) = counts(&app, roots[0]);
+        eprintln!(
+            "switch {step}: {} after {steps} steps, resets {now}",
+            network_summary(&app)
+        );
+        assert_eq!(now, resets, "a backend change must not reset the solver");
+        assert!(env.finite);
+    }
+    // A forced dense module on a device with 8 storage buffers per stage stays on the existing kernels.
+    let (mut app, _) = render_app_with(settings(&VARIANTS[3]));
+    app.insert_resource(HumanTinyNedoBackend::StrictDense);
+    let roots = spawn(&mut app, &SCENES[0], 1);
+    prepare(&mut app, &SCENES[0], &roots);
+    assert_eq!(network_summary(&app), "body existing");
+    // A failed self-test records the reason and keeps the existing kernels.
+    let (mut app, _) = render_app_with(settings(&VARIANTS[0]));
+    app.insert_resource(HumanTinyNedoBackend::Fallback8);
+    app.sub_app_mut(RenderApp)
+        .world_mut()
+        .resource_mut::<RenderState>()
+        .generated
+        .reject_self_test = true;
+    let roots = spawn(&mut app, &SCENES[0], 1);
+    prepare(&mut app, &SCENES[0], &roots);
+    for _ in 0..30 {
+        app.update();
+    }
+    let failures = app
+        .sub_app(RenderApp)
+        .world()
+        .resource::<RenderState>()
+        .generated
+        .failures();
+    eprintln!("forced self-test failure: {failures:?}");
+    assert_eq!(failures.len(), 1);
+    assert!(failures[0].1.contains("self-test case 0"), "{failures:?}");
+    assert_eq!(network_summary(&app), "body existing");
+    assert!(matches!(
+        app.world().get(roots[0]),
+        Some(HumanClothStatus::Simulating { .. })
+    ));
+}

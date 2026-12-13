@@ -258,6 +258,8 @@ Select [loose hair](assets/humans/hair-long.human.json), [short hair](assets/hum
 or [an afro](assets/humans/hair-afro.human.json).
 Each example enables `physics.hair`, the shirt, and Jelly.
 Use `--hair-tinynedo` to enable hair with the default settings on another supported recipe.
+To run the generated tinyNeDO kernels instead of the default kernels, add `BEVY_HUMAN_TINYNEDO_BACKEND=specialized`
+before the command. See [network kernels](docs/integration.md#tinynedo-network-kernels).
 Use `--hair-wind 3,0,0` for a 3 m/s side wind.
 The status text shows the step count or the reason for using the skinned mesh.
 See [hair integration](docs/integration.md#optional-hair-simulation) for the controls and contact limits.
