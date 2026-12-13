@@ -6,7 +6,7 @@ pub mod components;
 #[cfg(feature = "tinynedo")]
 pub use cloth::{
     HumanCloth, HumanClothPlugin, HumanClothStatus, HumanHair, HumanHairPlugin, HumanHairStatus,
-    HumanHairWind, HumanSoftBody, HumanSoftBodyPlugin, HumanSoftBodyStatus,
+    HumanHairWind, HumanSoftBody, HumanSoftBodyPlugin, HumanSoftBodyStatus, HumanTinyNedoBackend,
 };
 mod lifecycle;
 mod playback;
@@ -107,6 +107,7 @@ pub mod prelude {
     pub use crate::{
         HumanCloth, HumanClothPlugin, HumanClothStatus, HumanHair, HumanHairPlugin,
         HumanHairStatus, HumanHairWind, HumanSoftBody, HumanSoftBodyPlugin, HumanSoftBodyStatus,
+        HumanTinyNedoBackend,
     };
     pub use human_core::{HumanError, HumanRecipe, recipe::ValidatedRecipe};
 }

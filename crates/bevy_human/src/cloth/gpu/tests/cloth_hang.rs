@@ -164,3 +164,68 @@ fn gradient_and_complete_frame_match_upstream() {
         assert!(worst <= 0.5);
     }
 }
+
+/// Gate N6: the complete first frame with each generated backend. Fallback8 also runs on the
+/// limit-8 test device, the others need ten storage buffers per stage.
+#[test]
+#[ignore = "requires a native compute device"]
+fn generated_backends_match_the_upstream_first_frame() {
+    let fixture: Vec<_> = include_bytes!("../../upstream/cloth-hang-physics.bin")
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .copied()
+        .map(f32::from_le_bytes)
+        .collect();
+    let expected = &fixture[8 * N..11 * N];
+    let t = hanging_grid();
+    let mut points: Vec<_> = t.rest.iter().map(|p| p.extend(0.).to_array()).collect();
+    points.extend([[0.; 4]; 4]);
+    let pose = Arc::new(points);
+    let fused = super::generated::device_with(10).unwrap();
+    let eight = make_device(false).unwrap();
+    for (kind, (d, q)) in [
+        (Kind::Specialized, &fused),
+        (Kind::Dense, &fused),
+        (Kind::Fallback8, &fused),
+        (Kind::Fallback8, &eight),
+    ] {
+        let programs = Programs::new(d).unwrap();
+        let compiled = Compiled::new(d, kind).unwrap();
+        let mut s = Solver::new(d, &programs, &t, 48).unwrap();
+        assert_eq!(
+            s.select_network(d, Some(&compiled)).unwrap(),
+            Active::Generated(kind)
+        );
+        reference_parameters(&s, q, &t);
+        s.reset(q, &t, &pose);
+        let pairs: Vec<_> = pose.iter().map(|p| [*p, *p]).collect();
+        q.write_buffer(&s.poses, 0, cast_slice(&pairs));
+        let mut enc = d.create_command_encoder(&default());
+        {
+            let mut pass = enc.begin_compute_pass(&default());
+            for i in 0..2 {
+                s.substep(&mut pass, &s.interpolate[i], 8);
+            }
+        }
+        q.submit([enc.finish()]);
+        let actual = read(d, q, &s.position, 0, 4 * N);
+        let mut worst = 0f32;
+        for (p, reference) in actual
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(expected.as_chunks::<3>().0)
+        {
+            let delta = Vec3::from_slice(p).distance(Vec3::from_slice(reference));
+            assert!(delta.is_finite());
+            worst = worst.max(delta * 1000.);
+        }
+        eprintln!(
+            "N6 cloth_hang first frame {} at storage limit {}: maximum error {worst:.6} mm",
+            kind.name(),
+            d.limits().max_storage_buffers_per_shader_stage
+        );
+        assert!(worst <= 0.5);
+    }
+}

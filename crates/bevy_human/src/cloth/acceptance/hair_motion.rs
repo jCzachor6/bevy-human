@@ -17,7 +17,10 @@ fn wait_hair(app: &mut App, root: Entity) {
         }
         match app.world().get::<HumanHairStatus>(root) {
             Some(HumanHairStatus::Skinned(s)) => panic!("hair fell back: {s}"),
-            Some(HumanHairStatus::Simulating { .. }) => return,
+            Some(HumanHairStatus::Simulating { .. }) if networks_settled(app) => {
+                eprintln!("network kernels: {}", network_summary(app));
+                return;
+            }
             _ => assert!(
                 start.elapsed() < Duration::from_secs(60),
                 "timed out waiting for hair"

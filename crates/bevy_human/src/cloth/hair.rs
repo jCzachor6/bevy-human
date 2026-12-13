@@ -376,6 +376,7 @@ pub(super) struct State {
 }
 struct Instance {
     solver: gpu::HairSolver,
+    rejected: Option<gpu::Kind>,
     number: u64,
     discontinuity: (u64, u64),
     clip: Option<Arc<human_core::animation::AdaptedClip>>,
@@ -391,6 +392,15 @@ impl State {
             .map(|(_, i)| &i.solver)
     }
 
+    /// Active network kernels and the kernel set each solver could not bind.
+    #[cfg(test)]
+    pub(super) fn networks(&self) -> Vec<(gpu::Active, Option<gpu::Kind>)> {
+        self.instances
+            .values()
+            .map(|i| (i.solver.network(), i.rejected))
+            .collect()
+    }
+
     pub(super) fn retain(&mut self, inputs: &[Input]) {
         self.instances
             .retain(|key, _| inputs.iter().any(|i| i.key == *key));
@@ -401,6 +411,7 @@ impl State {
         &mut self,
         frames: &Frames,
         base: &Result<gpu::Programs, String>,
+        kernels: Option<&gpu::Compiled>,
         d: &wgpu::Device,
         q: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
@@ -446,12 +457,24 @@ impl State {
                     std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
                     std::collections::hash_map::Entry::Vacant(e) => e.insert(Instance {
                         solver: gpu::HairSolver::new(d, p, &f.fit, trace, slice.layout[0] * 4)?,
+                        rejected: None,
                         number: 0,
                         discontinuity: f.discontinuity,
                         clip: f.clip.clone(),
                         policy: f.policy,
                     }),
                 };
+                if let Some(reason) = super::backend::apply(
+                    kernels,
+                    instance.solver.network(),
+                    &mut instance.rejected,
+                    |k| instance.solver.select_network(d, k),
+                ) {
+                    info!(
+                        "tinyNeDO hair {:?} keeps the existing network kernels: {reason}",
+                        f.key.0
+                    );
+                }
                 let same_clip = match (&instance.clip, &f.clip) {
                     (Some(a), Some(b)) => Arc::ptr_eq(a, b),
                     (None, None) => true,

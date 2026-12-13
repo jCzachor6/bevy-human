@@ -63,12 +63,68 @@ fn check_allocation(scopes: [w::ErrorScopeGuard; 3]) -> Result<(), String> {
 mod compiled;
 mod hair;
 mod network;
-pub(super) use compiled::{Compiled, Kind};
+pub(super) use compiled::{Builder, Compiled, Kind};
 pub(super) use hair::HairSolver;
 pub(super) use network::Active;
-#[cfg(test)]
-use network::Level;
-use network::Network;
+use network::{Level, Network};
+
+/// The generated-module tables that a solver builds for a fine graph.
+pub(super) fn hierarchy(fine: &Rows) -> compiled::Hierarchy {
+    Level::tables(fine)
+}
+
+/// One forward of `compiled` on new buffers, recorded into `encoder`. `case` holds the gradient,
+/// last gradient and last update (4 * n values each) and three log scales. Returns the update and
+/// the [current, next] scale buffers.
+pub(super) fn forward_once(
+    d: &w::Device,
+    encoder: &mut w::CommandEncoder,
+    compiled: &Compiled,
+    h: &compiled::Hierarchy,
+    case: &[f32],
+    n: usize,
+) -> Result<(Buffer, Buffer), String> {
+    let field = |i: usize| &case[4 * n * i..4 * n * (i + 1)];
+    let ls = &case[12 * n..12 * n + 3];
+    let scopes = allocation_scopes(d);
+    let state = [
+        buffer(d, "self-test gradient", field(0), STORAGE),
+        alloc(d, "self-test raw gradient", n * 16, STORAGE),
+        buffer(d, "self-test last gradient", field(1), STORAGE),
+        buffer(d, "self-test last update", field(2), STORAGE),
+        alloc(d, "self-test update", n * 16, STORAGE),
+        buffer(
+            d,
+            "self-test log scale",
+            &[ls[0], ls[1], ls[2], 0., ls[0], ls[1], ls[2], 0.],
+            STORAGE,
+        ),
+    ];
+    check_allocation(scopes)?;
+    let stages = compiled.stages(
+        d,
+        h,
+        &compiled::GraphState {
+            start: 0,
+            gradient: &state[0],
+            raw: &state[1],
+            last_grad: &state[2],
+            last_update: &state[3],
+            update: &state[4],
+            controller: &state[5],
+        },
+    )?;
+    let mut pass = encoder.begin_compute_pass(&w::ComputePassDescriptor {
+        label: Some("tinyNeDO self-test"),
+        ..default()
+    });
+    for stage in &stages {
+        stage.run(&mut pass);
+    }
+    drop(pass);
+    let [_, _, _, _, update, scale] = state;
+    Ok((update, scale))
+}
 
 pub(super) struct Programs {
     kernels: BTreeMap<&'static str, w::ComputePipeline>,

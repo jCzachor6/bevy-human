@@ -117,6 +117,7 @@ fn binding_type(group: u32, binding: u32) -> w::BindingType {
 }
 
 impl Kind {
+    #[cfg(test)]
     pub const ALL: [Kind; 3] = [Kind::Specialized, Kind::Fallback8, Kind::Dense];
 
     pub fn name(self) -> &'static str {
@@ -212,72 +213,119 @@ pub(in crate::cloth) struct Compiled {
     pub build_seconds: f64,
 }
 
-impl Compiled {
-    pub fn new(d: &w::Device, kind: Kind) -> Result<Self, String> {
-        let limit = d.limits().max_storage_buffers_per_shader_stage;
-        if limit < kind.storage_buffers() {
-            return Err(format!(
-                "the {} tinyNeDO schedule needs {} storage buffers per shader stage, the device allows {limit}",
-                kind.name(),
-                kind.storage_buffers()
-            ));
+/// Creates the module and then one pipeline per `step`, on the calling thread. The render thread
+/// calls it once per frame, so no frame waits for the whole module. wgpu error scopes are global
+/// unless its `std` feature is on, so pipeline creation stays on one thread.
+pub(in crate::cloth) struct Builder {
+    kind: Kind,
+    module: Option<w::ShaderModule>,
+    kernels: BTreeMap<&'static str, Kernel>,
+    seconds: f64,
+}
+
+impl Builder {
+    pub fn new(kind: Kind) -> Self {
+        Self {
+            kind,
+            module: None,
+            kernels: BTreeMap::new(),
+            seconds: 0.0,
         }
-        let source = kind.source();
-        if ContentDigest::of(source.as_bytes()).to_string() != kind.sha256() {
-            return Err(format!("{} tinyNeDO module checksum mismatch", kind.name()));
-        }
-        let packed = weights::compact()?;
+    }
+
+    pub fn kind(&self) -> Kind {
+        self.kind
+    }
+
+    /// Create the module or the next pipeline. Return the complete set after the last one.
+    pub fn step(&mut self, d: &w::Device) -> Result<Option<Compiled>, String> {
+        let kind = self.kind;
         let started = Instant::now();
-        let scopes = allocation_scopes(d);
-        let module = d.create_shader_module(w::ShaderModuleDescriptor {
-            label: Some(kind.name()),
-            source: w::ShaderSource::Wgsl(source),
-        });
-        check_allocation(scopes)?;
-        let mut kernels = BTreeMap::new();
-        for &(entry, _) in kind.schedule() {
-            let groups = bindings(entry);
+        let Some(module) = &self.module else {
+            let limit = d.limits().max_storage_buffers_per_shader_stage;
+            if limit < kind.storage_buffers() {
+                return Err(format!(
+                    "the {} tinyNeDO schedule needs {} storage buffers per shader stage, the device allows {limit}",
+                    kind.name(),
+                    kind.storage_buffers()
+                ));
+            }
+            let source = kind.source();
+            if ContentDigest::of(source.as_bytes()).to_string() != kind.sha256() {
+                return Err(format!("{} tinyNeDO module checksum mismatch", kind.name()));
+            }
             let scopes = allocation_scopes(d);
-            let layouts: [w::BindGroupLayout; 4] = std::array::from_fn(|group| {
-                let entries: Vec<_> = groups[group]
-                    .iter()
-                    .map(|&binding| w::BindGroupLayoutEntry {
-                        binding,
-                        visibility: w::ShaderStages::COMPUTE,
-                        ty: binding_type(group as u32, binding),
-                        count: None,
-                    })
-                    .collect();
-                d.create_bind_group_layout(&w::BindGroupLayoutDescriptor {
-                    label: Some(entry),
-                    entries: &entries,
-                })
-            });
-            let layout = d.create_pipeline_layout(&w::PipelineLayoutDescriptor {
-                label: Some(entry),
-                bind_group_layouts: &layouts.each_ref().map(Some),
-                immediate_size: 0,
-            });
-            let pipeline = d.create_compute_pipeline(&w::ComputePipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&layout),
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: default(),
-                cache: None,
+            let module = d.create_shader_module(w::ShaderModuleDescriptor {
+                label: Some(kind.name()),
+                source: w::ShaderSource::Wgsl(source),
             });
             check_allocation(scopes)?;
-            kernels.insert(entry, Kernel { pipeline, layouts });
+            self.module = Some(module);
+            self.seconds += started.elapsed().as_secs_f64();
+            return Ok(None);
+        };
+        let schedule = kind.schedule();
+        let entry = schedule[self.kernels.len()].0;
+        let groups = bindings(entry);
+        let scopes = allocation_scopes(d);
+        let layouts: [w::BindGroupLayout; 4] = std::array::from_fn(|group| {
+            let entries: Vec<_> = groups[group]
+                .iter()
+                .map(|&binding| w::BindGroupLayoutEntry {
+                    binding,
+                    visibility: w::ShaderStages::COMPUTE,
+                    ty: binding_type(group as u32, binding),
+                    count: None,
+                })
+                .collect();
+            d.create_bind_group_layout(&w::BindGroupLayoutDescriptor {
+                label: Some(entry),
+                entries: &entries,
+            })
+        });
+        let layout = d.create_pipeline_layout(&w::PipelineLayoutDescriptor {
+            label: Some(entry),
+            bind_group_layouts: &layouts.each_ref().map(Some),
+            immediate_size: 0,
+        });
+        let pipeline = d.create_compute_pipeline(&w::ComputePipelineDescriptor {
+            label: Some(entry),
+            layout: Some(&layout),
+            module,
+            entry_point: Some(entry),
+            compilation_options: default(),
+            cache: None,
+        });
+        check_allocation(scopes)?;
+        self.kernels.insert(entry, Kernel { pipeline, layouts });
+        if self.kernels.len() < schedule.len() {
+            self.seconds += started.elapsed().as_secs_f64();
+            return Ok(None);
         }
+        let packed = weights::compact()?;
         let scopes = allocation_scopes(d);
         let weights = buffer(d, "tinyNeDO v3 compact FP32 pack", &packed, STORAGE);
         check_allocation(scopes)?;
-        Ok(Self {
+        self.seconds += started.elapsed().as_secs_f64();
+        Ok(Some(Compiled {
             kind,
-            kernels,
+            kernels: std::mem::take(&mut self.kernels),
             weights,
-            build_seconds: started.elapsed().as_secs_f64(),
-        })
+            build_seconds: self.seconds,
+        }))
+    }
+}
+
+impl Compiled {
+    /// All steps of a `Builder` at once.
+    #[cfg(test)]
+    pub fn new(d: &w::Device, kind: Kind) -> Result<Self, String> {
+        let mut builder = Builder::new(kind);
+        loop {
+            if let Some(compiled) = builder.step(d)? {
+                return Ok(compiled);
+            }
+        }
     }
 
     /// Bind one graph. The per-vertex state stays in the solver buffers; only scratch is new.

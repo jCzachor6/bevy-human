@@ -65,7 +65,6 @@ impl Level {
         }
     }
     /// The tables that `Network::new` passes to the generated modules for a fine graph.
-    #[cfg(test)]
     pub(in crate::cloth) fn tables(fine: &Rows) -> Hierarchy {
         let coarse = Level::build(fine);
         let sup = Level::build(&coarse.graph);

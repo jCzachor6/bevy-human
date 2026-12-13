@@ -42,6 +42,62 @@ fn removing_the_marker_clears_the_status_on_a_headless_host() {
     assert_eq!(app.world().get(root), Some(&HumanClothStatus::Waiting));
 }
 
+/// With `BEVY_HUMAN_TINYNEDO_BACKEND` set to generated kernels, every solver uses them or has
+/// recorded why it cannot. Without the variable, every solver keeps the existing kernels.
+pub(super) fn networks_settled(app: &App) -> bool {
+    let state = app.sub_app(RenderApp).world().resource::<RenderState>();
+    if !state.generated.settled() {
+        return false;
+    }
+    let ready = state.generated.ready();
+    let wanted = std::env::var(backend::BACKEND_VARIABLE)
+        .ok()
+        .and_then(|v| HumanTinyNedoBackend::parse(&v))
+        .is_some_and(|b| {
+            !matches!(
+                b,
+                HumanTinyNedoBackend::Auto | HumanTinyNedoBackend::Existing
+            )
+        });
+    assert_eq!(
+        ready.is_some(),
+        wanted,
+        "generated kernels requested but not ready"
+    );
+    let solvers = state
+        .instances
+        .values()
+        .map(|i| (i.solver.network(), i.rejected))
+        .chain(state.hair.networks());
+    solvers.into_iter().all(|(active, rejected)| match ready {
+        None => active == gpu::Active::Existing,
+        Some(kind) => active == gpu::Active::Generated(kind) || rejected == Some(kind),
+    })
+}
+
+/// The network kernels of every live solver, for the test log.
+pub(super) fn network_summary(app: &App) -> String {
+    let state = app.sub_app(RenderApp).world().resource::<RenderState>();
+    let describe = |active: gpu::Active, rejected: Option<gpu::Kind>| match (active, rejected) {
+        (gpu::Active::Generated(kind), _) => kind.name().to_string(),
+        (gpu::Active::Existing, Some(kind)) => format!("existing ({} rejected)", kind.name()),
+        (gpu::Active::Existing, None) => "existing".into(),
+    };
+    let body: Vec<_> = state
+        .instances
+        .values()
+        .map(|i| format!("body {}", describe(i.solver.network(), i.rejected)))
+        .chain(
+            state
+                .hair
+                .networks()
+                .into_iter()
+                .map(|(a, r)| format!("hair {}", describe(a, r))),
+        )
+        .collect();
+    body.join(", ")
+}
+
 fn wait_generation(app: &mut App, root: Entity, generation: u64) {
     let start = Instant::now();
     loop {
@@ -57,7 +113,9 @@ fn wait_generation(app: &mut App, root: Entity, generation: u64) {
             .instances
             .keys()
             .any(|k| k.0 == root && k.1 == generation)
+            && networks_settled(app)
         {
+            eprintln!("network kernels: {}", network_summary(app));
             return;
         }
         assert!(

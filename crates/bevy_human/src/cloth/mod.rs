@@ -1,4 +1,6 @@
 //! World-space tinyNeDO v3 simulation for hair, hm08 Jelly, and the casual-suit shirt.
+mod backend;
+pub use backend::HumanTinyNedoBackend;
 mod gpu;
 mod hair;
 pub(crate) use hair::Kind as HairKind;
@@ -160,6 +162,7 @@ struct Frames {
     number: u64,
     inputs: Vec<Input>,
     hair: Vec<hair::Input>,
+    backend: HumanTinyNedoBackend,
 }
 
 #[derive(Clone)]
@@ -304,9 +307,11 @@ fn collect(
     joints: Query<&GlobalTransform>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut cache: Local<HashMap<Key, Result<Arc<Topology>, String>>>,
+    backend: Option<Res<HumanTinyNedoBackend>>,
 ) {
     let previous = std::mem::take(&mut frames.inputs);
     frames.number = frames.number.wrapping_add(1);
+    frames.backend = backend.map_or_else(default, |b| *b);
     let mut live = HashSet::new();
     let mut reports = feedback.0.lock().unwrap();
     for (entity, active, human, epoch, anim, skeleton, mut status, cloth, soft, profile) in
@@ -508,11 +513,13 @@ fn collect(
 #[derive(Resource, Default)]
 struct RenderState {
     programs: Option<Result<gpu::Programs, String>>,
+    generated: backend::Generated,
     instances: HashMap<Key, Instance>,
     hair: hair::State,
 }
 struct Instance {
     solver: gpu::Solver,
+    rejected: Option<gpu::Kind>,
     number: u64,
     discontinuity: (u64, u64),
     clip: Option<Arc<human_core::animation::AdaptedClip>>,
@@ -534,6 +541,7 @@ fn render(
 ) {
     let RenderState {
         programs,
+        generated,
         instances,
         hair,
     } = &mut *state;
@@ -550,6 +558,14 @@ fn render(
         }
         gpu::Programs::new(device.wgpu_device())
     });
+    let kernels = match programs {
+        Ok(_) => generated.update(
+            frames.backend,
+            device.wgpu_device(),
+            context.command_encoder(),
+        ),
+        Err(_) => None,
+    };
     let slice_for =
         |handle: &Handle<Mesh>, vertices: usize| -> Result<Option<gpu::MeshSlice>, String> {
             let id = handle.id();
@@ -626,12 +642,25 @@ fn render(
                         shirt.as_ref().map_or(0, |s| s.layout[0] * 4),
                         body.as_ref().map_or(0, |s| s.layout[0] * 4),
                     )?,
+                    rejected: None,
                     number: 0,
                     discontinuity: f.discontinuity,
                     clip: f.clip.clone(),
                     policy: f.policy,
                 }),
             };
+            // Between two frames, so a switch never splits a forward or a history update.
+            if let Some(reason) = backend::apply(
+                kernels.as_deref(),
+                instance.solver.network(),
+                &mut instance.rejected,
+                |k| instance.solver.select_network(device.wgpu_device(), k),
+            ) {
+                info!(
+                    "tinyNeDO {:?} generation {} keeps the existing network kernels: {reason}",
+                    f.key.0, f.key.1
+                );
+            }
             let same_clip = match (&instance.clip, &f.clip) {
                 (Some(a), Some(b)) => Arc::ptr_eq(a, b),
                 (None, None) => true,
@@ -680,6 +709,7 @@ fn render(
     hair.render(
         &frames,
         programs,
+        kernels.as_deref(),
         device.wgpu_device(),
         &queue,
         context.command_encoder(),

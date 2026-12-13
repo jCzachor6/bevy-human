@@ -639,14 +639,12 @@ fn n7_limit_eight_device_runs_fallback8_only() {
             })
         })
         .collect();
-    d.create_pipeline_layout(&w::PipelineLayoutDescriptor {
+    let _layout = d.create_pipeline_layout(&w::PipelineLayoutDescriptor {
         label: None,
         bind_group_layouts: &layouts.iter().map(Some).collect::<Vec<_>>(),
         immediate_size: 0,
     });
-    let error = check_allocation(scopes)
-        .err()
-        .expect("the fused layout must fail at limit 8");
+    let error = check_allocation(scopes).expect_err("the fused layout must fail at limit 8");
     eprintln!(
         "N7 fused layout at limit 8: {}",
         error.lines().next().unwrap_or_default()
@@ -671,6 +669,363 @@ fn n7_limit_eight_device_runs_fallback8_only() {
                 finite && w_exact && rel <= limit && ls <= 1e-4,
                 "{scene} {key}"
             );
+        }
+    }
+}
+
+/// Deterministic values in [-1, 1).
+struct Lcg(u64);
+impl Lcg {
+    fn next(&mut self) -> f32 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((self.0 >> 40) as f32 / (1u64 << 24) as f32) * 2.0 - 1.0
+    }
+}
+
+/// A triangulated strip of `n` vertices in rows of `width`, plus optional isolated vertices.
+fn strip(n: usize, width: usize, isolated: usize) -> Rows {
+    let mut edges = Vec::new();
+    for i in 0..n {
+        let (row, col) = (i / width, i % width);
+        if col + 1 < width && i + 1 < n {
+            edges.push([i as u32, i as u32 + 1]);
+        }
+        if i + width < n {
+            edges.push([i as u32, (i + width) as u32]);
+            if col + 1 < width && i + width + 1 < n {
+                edges.push([i as u32, (i + width + 1) as u32]);
+            }
+        }
+        let _ = row;
+    }
+    crate::cloth::topology::graph(n + isolated, &edges)
+}
+
+fn random_inputs(n: usize, seed: u64, magnitude: f32, pinned: f32, log_scale: f32) -> Inputs {
+    let mut r = Lcg(seed);
+    let mut grad = Vec::with_capacity(4 * n);
+    let mut last_grad = Vec::with_capacity(4 * n);
+    let mut last_update = Vec::with_capacity(4 * n);
+    for _ in 0..n {
+        let pin = if (r.next() * 0.5 + 0.5) < pinned {
+            1.0
+        } else {
+            0.0
+        };
+        grad.extend([
+            r.next() * magnitude,
+            r.next() * magnitude,
+            r.next() * magnitude,
+            pin,
+        ]);
+        last_grad.extend([
+            r.next() * magnitude,
+            r.next() * magnitude,
+            r.next() * magnitude,
+            0.,
+        ]);
+        last_update.extend([r.next() * 1e-4, r.next() * 1e-4, r.next() * 1e-4, 0.]);
+    }
+    let l = log_scale;
+    Inputs {
+        grad,
+        last_grad,
+        last_update,
+        log_scale: [l, l, l, 0., l, l, l, 0.],
+    }
+}
+
+/// Saturated output scales use the forward limit, others the small-input limit of upstream.
+fn limit_for(reference: &Output) -> f32 {
+    if reference.log_scale.iter().all(|&v| v <= -11.5 || v >= 0.5) {
+        3e-5
+    } else {
+        1.5e-4
+    }
+}
+
+/// Gate N5: generated kernels against the incumbent FP32 kernels on identical inputs.
+#[test]
+#[ignore = "requires a native compute device"]
+fn n5_edge_cases_match_the_incumbent_fp32_network() {
+    let (d, q) = fused_device();
+    assert!(!d.features().contains(w::Features::SHADER_F16));
+    let p = Programs::new(&d).unwrap();
+    let compiled: Vec<_> = Kind::ALL
+        .iter()
+        .map(|&k| Compiled::new(&d, k).unwrap())
+        .collect();
+    let cases: Vec<(&str, Rows, Inputs)> = vec![
+        (
+            "one vertex",
+            strip(1, 1, 0),
+            random_inputs(1, 1, 1.0, 0.0, -9.0),
+        ),
+        (
+            "isolated vertex",
+            strip(17, 17, 1),
+            random_inputs(18, 2, 1.0, 0.0, -9.0),
+        ),
+        (
+            "all pinned",
+            strip(40, 8, 0),
+            random_inputs(40, 3, 1.0, 1.1, -9.0),
+        ),
+        (
+            "N=63",
+            strip(63, 9, 0),
+            random_inputs(63, 4, 1.0, 0.1, -9.0),
+        ),
+        (
+            "N=64",
+            strip(64, 8, 0),
+            random_inputs(64, 5, 1.0, 0.1, -9.0),
+        ),
+        (
+            "N=65",
+            strip(65, 13, 0),
+            random_inputs(65, 6, 1.0, 0.1, -9.0),
+        ),
+        (
+            "N=640",
+            strip(640, 32, 0),
+            random_inputs(640, 7, 1.0, 0.1, -9.0),
+        ),
+        (
+            "N=1000 with isolated",
+            strip(997, 31, 3),
+            random_inputs(1000, 8, 1.0, 0.2, -9.0),
+        ),
+        (
+            "near-zero gradient",
+            strip(100, 10, 0),
+            random_inputs(100, 9, 1e-30, 0.1, -9.0),
+        ),
+        (
+            "zero gradient",
+            strip(100, 10, 0),
+            random_inputs(100, 10, 0.0, 0.1, -9.0),
+        ),
+        (
+            "scale at lower clamp",
+            strip(100, 10, 0),
+            random_inputs(100, 11, 1.0, 0.1, -11.5),
+        ),
+        (
+            "scale at upper clamp",
+            strip(100, 10, 0),
+            random_inputs(100, 12, 1.0, 0.1, 0.5),
+        ),
+        (
+            "large gradient",
+            strip(100, 10, 0),
+            random_inputs(100, 13, 1e6, 0.1, -3.0),
+        ),
+    ];
+    let mut failures = Vec::new();
+    for (name, graph, case) in &cases {
+        let reference = network_forward(&d, &q, &p, None, graph, case);
+        let limit = limit_for(&reference);
+        if *name == "all pinned" {
+            assert!(reference.update.iter().all(|&v| v == 0.0));
+        }
+        for c in &compiled {
+            let got = network_forward(&d, &q, &p, Some(c), graph, case);
+            let (rel, ls, w_exact, finite) = score(&got, &reference.update, &reference.log_scale);
+            let pass = finite && w_exact && rel <= limit && ls <= 1e-4;
+            eprintln!(
+                "N5 {name} {} relLinf {rel:e} (limit {limit:e}) log_scale {ls:e} w_exact {w_exact} {}",
+                c.kind.name(),
+                if pass { "PASS" } else { "FAIL" }
+            );
+            if !pass {
+                failures.push(format!("{name} {}", c.kind.name()));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
+/// Gate N5: ten dependent forwards. Accepted history and the committed scale feed the next input.
+#[test]
+#[ignore = "requires a native compute device"]
+fn n5_accepted_history_evolves_like_the_incumbent() {
+    let (d, q) = fused_device();
+    let p = Programs::new(&d).unwrap();
+    let compiled: Vec<_> = Kind::ALL
+        .iter()
+        .map(|&k| Compiled::new(&d, k).unwrap())
+        .collect();
+    let graph = strip(278, 17, 0);
+    let n = 278;
+    let run = |generated: Option<&Compiled>| -> Vec<Output> {
+        let first = random_inputs(n, 21, 1.0, 0.15, 1e-4f32.ln());
+        let grad = buffer(&d, "gradient", &first.grad, STORAGE);
+        let mut net = Network::new(&d, &p, &[(0, &graph)], n, &grad);
+        net.select(&d, generated).unwrap();
+        // A reset writes zero history and ln(1e-4) to both slots.
+        net.reset(&q, n);
+        let commit = p.grouped(
+            &d,
+            "dat_commit_scale",
+            &[&[], &[(7, &net.controllers[0])]],
+            1,
+        );
+        let mut outputs = Vec::new();
+        for step in 0..10u64 {
+            let mut g = random_inputs(n, 100 + step, 0.6f32.powi(step as i32), 0.0, 0.0).grad;
+            for (i, v) in g.iter_mut().enumerate() {
+                if i % 4 == 3 {
+                    *v = first.grad[i];
+                }
+            }
+            q.write_buffer(&grad, 0, cast_slice(&g));
+            let mut encoder = d.create_command_encoder(&default());
+            {
+                let mut pass = encoder.begin_compute_pass(&default());
+                for stage in net.stages() {
+                    stage.run(&mut pass);
+                }
+            }
+            // Accept the full proposal, as dat_apply_and_accept does without a contact.
+            encoder.copy_buffer_to_buffer(&net.raw, 0, &net.last_grad, 0, (n * 16) as u64);
+            encoder.copy_buffer_to_buffer(&net.update, 0, &net.last_update, 0, (n * 16) as u64);
+            commit.run(&mut encoder.begin_compute_pass(&default()));
+            q.submit([encoder.finish()]);
+            let scale = read(&d, &q, &net.controllers[0], 0, 3);
+            outputs.push(Output {
+                update: read(&d, &q, &net.update, 0, 4 * n),
+                log_scale: [scale[0], scale[1], scale[2]],
+            });
+        }
+        outputs
+    };
+    let reference = run(None);
+    let mut failures = Vec::new();
+    for c in &compiled {
+        for (step, (got, want)) in run(Some(c)).iter().zip(&reference).enumerate() {
+            let limit = limit_for(want);
+            let (rel, ls, w_exact, finite) = score(got, &want.update, &want.log_scale);
+            let pass = finite && w_exact && rel <= limit && ls <= 1e-4;
+            eprintln!(
+                "N5 history step {step} {} relLinf {rel:e} log_scale {ls:e} committed {:?} {}",
+                c.kind.name(),
+                got.log_scale,
+                if pass { "PASS" } else { "FAIL" }
+            );
+            if !pass {
+                failures.push(format!("step {step} {}", c.kind.name()));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
+/// Gate N5: two graphs in one solver, and the alignment rule for a graph that starts later.
+#[test]
+#[ignore = "requires a native compute device"]
+fn n5_two_graphs_share_the_solver_buffers() {
+    let (d, q) = fused_device();
+    let p = Programs::new(&d).unwrap();
+    let c = Compiled::new(&d, Kind::Specialized).unwrap();
+    let alignment = d.limits().min_storage_buffer_offset_alignment as usize / 16;
+    let (a, b) = (strip(alignment * 3, 16, 0), strip(150, 10, 0));
+    let total = alignment * 3 + 150;
+    let case = random_inputs(total, 31, 1.0, 0.1, -9.0);
+    let run = |generated: Option<&Compiled>| {
+        let grad = buffer(&d, "gradient", &case.grad, STORAGE);
+        let mut net = Network::new(&d, &p, &[(0, &a), (alignment * 3, &b)], total, &grad);
+        net.select(&d, generated).unwrap();
+        q.write_buffer(&net.last_grad, 0, cast_slice(&case.last_grad));
+        q.write_buffer(&net.last_update, 0, cast_slice(&case.last_update));
+        for controller in &net.controllers {
+            q.write_buffer(controller, 0, cast_slice(&case.log_scale));
+        }
+        submit(&d, &q, net.stages());
+        let scales: Vec<_> = net
+            .controllers
+            .iter()
+            .map(|c| read(&d, &q, c, 16, 3))
+            .collect();
+        (read(&d, &q, &net.update, 0, 4 * total), scales)
+    };
+    let (want, want_scales) = run(None);
+    let (got, got_scales) = run(Some(&c));
+    for (g, (want, got)) in [
+        (0, (&want_scales[0], &got_scales[0])),
+        (1, (&want_scales[1], &got_scales[1])),
+    ] {
+        let (rel, ls, w_exact, finite) = score(
+            &Output {
+                update: got.iter().chain([&0.0]).copied().take(3).collect(),
+                log_scale: [got[0], got[1], got[2]],
+            },
+            &want[..3],
+            want,
+        );
+        let _ = (rel, w_exact, finite);
+        eprintln!("N5 two graphs controller {g} log_scale error {ls:e}");
+        assert!(ls <= 1e-4);
+    }
+    let reference = Output {
+        update: want.clone(),
+        log_scale: [want_scales[0][0], want_scales[0][1], want_scales[0][2]],
+    };
+    let (rel, _, w_exact, finite) = score(
+        &Output {
+            update: got,
+            log_scale: reference.log_scale,
+        },
+        &want,
+        &reference.log_scale,
+    );
+    eprintln!("N5 two graphs relLinf {rel:e} w_exact {w_exact}");
+    assert!(finite && w_exact && rel <= 1.5e-4);
+    // A graph that starts at an unaligned offset stays on the incumbent kernels.
+    if alignment > 1 {
+        let grad = buffer(&d, "gradient", &case.grad, STORAGE);
+        let mut net = Network::new(&d, &p, &[(0, &strip(10, 5, 0)), (10, &b)], 160, &grad);
+        let error = net.select(&d, Some(&c)).err().unwrap();
+        eprintln!("N5 unaligned graph: {error}");
+        assert_eq!(net.active(), crate::cloth::gpu::Active::Existing);
+    }
+}
+
+/// Pipeline creation cost per step. The first kind in a process pays the cold Naga and driver cost.
+#[test]
+#[ignore = "requires a native compute device"]
+fn pipeline_creation_times() {
+    let (d, _q) = fused_device();
+    let started = std::time::Instant::now();
+    let p = Programs::new(&d).unwrap();
+    eprintln!(
+        "TIMING existing programs (all incumbent modules) {:.3} s",
+        started.elapsed().as_secs_f64()
+    );
+    drop(p);
+    for round in 0..2 {
+        for kind in Kind::ALL {
+            let mut builder = super::super::compiled::Builder::new(kind);
+            let mut steps = Vec::new();
+            loop {
+                let t = std::time::Instant::now();
+                let done = builder.step(&d).unwrap();
+                steps.push(t.elapsed().as_secs_f64() * 1000.0);
+                if let Some(c) = done {
+                    let total: f64 = steps.iter().sum();
+                    let max = steps.iter().copied().fold(0.0, f64::max);
+                    eprintln!(
+                        "TIMING round {round} {} steps {} total {total:.1} ms max step {max:.1} ms ({:?})",
+                        c.kind.name(),
+                        steps.len(),
+                        steps.iter().map(|v| format!("{v:.1}")).collect::<Vec<_>>()
+                    );
+                    break;
+                }
+            }
         }
     }
 }
