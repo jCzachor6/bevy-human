@@ -4,12 +4,9 @@ This page shows how to add generated humans to a game that uses Bevy 0.20.
 
 ## 1. Dependency
 
-The following example uses the published crate. For Jelly, hair, and the `physics` section,
-use the [local source dependency](#optional-jelly-simulation).
-
 ```toml
 [dependencies]
-bevy_human = "0.4.0"
+bevy_human = "0.5.0"
 ```
 
 `bevy_human` uses the `bevy` and `glam` versions of your game: Bevy `0.20.1` or later in the `0.20` series, glam `0.33`.
@@ -172,7 +169,7 @@ Enable the `tinynedo` feature in the dependency from section 1. The crate includ
 
 ```toml
 [dependencies]
-bevy_human = { version = "0.4.0", features = ["tinynedo"] }
+bevy_human = { version = "0.5.0", features = ["tinynedo"] }
 ```
 
 Add the cloth plugin after `DefaultPlugins` and `HumanPlugin`. Add the marker to each human that needs cloth.
@@ -207,13 +204,7 @@ For a marked human in the supported outfit, the CPU transforms the fitted body t
 
 ### Optional Jelly simulation
 
-Use the `0.5.0` workspace with the `tinynedo` feature. For local development, set the path to your copy.
-
-```toml
-[dependencies]
-bevy_human = { path = "../bevy-human/crates/bevy_human", features = ["tinynedo"] }
-```
-
+Use the `tinynedo` dependency from [shirt simulation](#optional-shirt-simulation).
 Add the plugins after `DefaultPlugins`. They share one set of systems. Each human has its own solver.
 
 ```rust,ignore
@@ -259,7 +250,7 @@ See the [mannequin](../assets/humans/jelly-mannequin.human.json) and
 
 ### Optional hair simulation
 
-Use the local dependency from [Jelly simulation](#optional-jelly-simulation).
+Use the `tinynedo` dependency from [shirt simulation](#optional-shirt-simulation).
 Use the hm08 model, the UAL1 rig, `cpu_full` skinning, and a world scale of 1.
 Keep `geometry.proxy` set to `null`.
 Install `HumanHairPlugin` after `HumanPlugin`. The cloth, Jelly, and hair plugins share the runtime systems.

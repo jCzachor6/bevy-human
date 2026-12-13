@@ -8,6 +8,7 @@ and the skin of the body from a seed.
 
 | `bevy_human` | Bevy |
 | --- | --- |
+| 0.5 | 0.20 |
 | 0.4 | 0.20 |
 | 0.3 | 0.20 |
 | 0.2 | 0.20 |
@@ -40,12 +41,12 @@ cargo run --release -p bevy_human --example view_human -- assets/humans/dressed-
 
 ### 3. Use the plugin in your game
 
-The example uses the published crate. For Jelly and hair, use the local `0.5.0` source with the `tinynedo` feature.
+For the shirt, Jelly, and hair simulation, enable the `tinynedo` feature. See [features](#features).
 
 ```toml
 [dependencies]
 bevy = "0.20.1"
-bevy_human = "0.4.0"
+bevy_human = "0.5.0"
 ```
 
 ```rust,no_run
@@ -86,14 +87,14 @@ See [integration](https://github.com/jCzachor6/bevy-human/blob/main/docs/integra
 | `tinynedo` | no | Adds `HumanSoftBodyPlugin` for hm08 Jelly, `HumanClothPlugin` for the casual-suit shirt, and `HumanHairPlugin` for hair. Enables `render`. |
 | `debug` | no | Enables `bevy/bevy_gizmos`. |
 
-### Jelly in the 0.5.0 source tree
+### Jelly
 
 Add `HumanSoftBodyPlugin` after `DefaultPlugins` and `HumanPlugin`. Set `physics.breasts.enabled`
 in the recipe or put `HumanSoftBody::default()` on the root. Use an adult hm08 body, the UAL1 rig,
 `cpu_full` skinning, and unit scale. For two-way contact, add the v3 casual-suit and set
 `physics.cloth.enabled`. Read `HumanSoftBodyStatus` for the state of the shared solver.
 
-### Hair in the 0.5.0 source tree
+### Hair
 
 Add `HumanHairPlugin` after `HumanPlugin`. Use hm08 with the UAL1 rig, `cpu_full` skinning, and unit scale.
 Select one of the five `assets/humans/hair-*.human.json` recipes. Set `physics.hair.enabled` to `true`
@@ -105,7 +106,9 @@ The renderer applies the hair material also when simulation is off.
 ## More
 
 - [Repository and full documentation](https://github.com/jCzachor6/bevy-human)
-- [Shirt simulation with tinyNeDO](https://github.com/jCzachor6/bevy-human/blob/v0.4.0/docs/integration.md#optional-shirt-simulation)
+- [Shirt simulation with tinyNeDO](https://github.com/jCzachor6/bevy-human/blob/v0.5.0/docs/integration.md#optional-shirt-simulation)
+- [Jelly simulation](https://github.com/jCzachor6/bevy-human/blob/v0.5.0/docs/integration.md#optional-jelly-simulation)
+  and [hair simulation](https://github.com/jCzachor6/bevy-human/blob/v0.5.0/docs/integration.md#optional-hair-simulation)
 - [Face parts](https://github.com/jCzachor6/bevy-human/blob/main/docs/face.md): the `face` section of a recipe, its seeds and inputs
 - [Painted skin](https://github.com/jCzachor6/bevy-human/blob/main/docs/skin.md): the `skin` section of a recipe, its layers, seeds and inputs
 - [Recipe schema](https://github.com/jCzachor6/bevy-human/blob/main/schemas/human.schema.json) and
@@ -116,6 +119,6 @@ The renderer applies the hair material also when simulation is off.
 
 ## License
 
-The Bevy plugin code has the MIT license. The tinyNeDO shaders and pretrained weights use the Apache License, Version 2.0. See the [cloth source and notices](https://github.com/jCzachor6/bevy-human/blob/v0.4.0/crates/bevy_human/src/cloth/upstream/README.md).
+The Bevy plugin code has the MIT license. The tinyNeDO shaders and pretrained weights use the Apache License, Version 2.0. See the [cloth source and notices](https://github.com/jCzachor6/bevy-human/blob/v0.5.0/crates/bevy_human/src/cloth/upstream/README.md).
 The default feature `ips` links the Infinite Props runtime, which has the MPL-2.0 license.
 The packages of the quick start declare CC0 1.0 for their data.

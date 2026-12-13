@@ -19,7 +19,7 @@ The preview needs the native asset packages. See the
 To use the installed command, enable the `tinynedo` feature during installation.
 
 ```sh
-cargo install human_preview --version 0.4.0 --locked --features tinynedo
+cargo install human_preview --version 0.5.0 --locked --features tinynedo
 human_preview --human assets/humans/dressed-walk.human.json --package-root assets/packs --cloth-tinynedo
 ```
 
@@ -31,7 +31,7 @@ cargo run --locked --release -p human_preview --features tinynedo -- \
 ```
 
 The status text shows when the GPU simulates the shirt. If the solver cannot run, the preview shows the skinned outfit and gives the reason. The playback keys also control the simulated shirt.
-See the [shirt simulation guide](https://github.com/jCzachor6/bevy-human/blob/v0.4.0/docs/integration.md#optional-shirt-simulation) for the supported rig, wardrobe, and movement limits.
+See the [shirt simulation guide](https://github.com/jCzachor6/bevy-human/blob/v0.5.0/docs/integration.md#optional-shirt-simulation) for the supported rig, wardrobe, and movement limits.
 
 ### Jelly in the preview
 

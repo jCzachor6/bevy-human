@@ -47,12 +47,12 @@ cargo run --release -p bevy_human --example view_human -- assets/humans/dressed-
 
 ### 3. Use the plugin in your game
 
-The example uses the published crate. For Jelly and hair, use the local `0.5.0` source with the `tinynedo` feature.
+For the shirt, Jelly, and hair simulation, enable the [`tinynedo` feature](docs/integration.md#optional-shirt-simulation).
 
 ```toml
 [dependencies]
 bevy = "0.20.1"
-bevy_human = "0.4.0"
+bevy_human = "0.5.0"
 ```
 
 ```rust,no_run
@@ -111,8 +111,9 @@ Release `0.2.0` changes the schema: it adds the `face` section and removes the a
 `eyes`, `eyebrows`, and `eyelashes`. Release `0.3.0` changes the schema: it adds the `skin` section
 and the face parts `teeth` and `tongue`, and removes the attachment slots `teeth` and `tongue`.
 Release `0.4.0` adds tinyNeDO v3. It uses the same Human JSON schema and asset packages as `0.3.0`.
-The `0.5.0` source tree adds optional [runtime physics](schemas/human.contract.md#runtime-physics).
-Existing `0.3.x` and `0.4.x` recipes keep their defaults.
+Release `0.5.0` changes the schema: it adds the optional [`physics` section](schemas/human.contract.md#runtime-physics)
+for Jelly on the hm08 chest, two-way contact with the casual-suit shirt, and five simulated hairstyles.
+It adds the `human.hair` package. Recipes from `0.3.x` and `0.4.x` need no conversion and keep their defaults.
 
 ## Run
 
