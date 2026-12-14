@@ -1,4 +1,4 @@
-//! World-space tinyNeDO v3 simulation for hair, hm08 Jelly, and the casual-suit shirt.
+//! tinyNeDO v3 simulation for hair, hm08 Jelly, and the casual-suit shirt.
 mod gpu;
 mod hair;
 pub(crate) use hair::Kind as HairKind;
@@ -39,6 +39,79 @@ pub(crate) const WARDROBE_REVISION: &str = "system-20240414-hm08-v3";
 #[derive(Component)]
 pub(crate) struct CasualSuit;
 
+/// Optional settings for all three solvers on one human root.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HumanSimulationSettings {
+    /// When false, release the solvers and use ordinary skinning. The
+    /// simulation markers and their individual settings stay on the root.
+    pub enabled: bool,
+    /// Simulate in the upright character's frame, centred on the chest.
+    /// The chest translation and root yaw carry the whole simulation.
+    pub local_space: bool,
+    /// Limit solver iterations per fixed step. The minimum is two. This
+    /// changes convergence, not the time step or the number of steps.
+    pub max_iterations: usize,
+}
+
+impl Default for HumanSimulationSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            local_space: false,
+            max_iterations: usize::MAX,
+        }
+    }
+}
+
+// All generated meshes share the root transform. Convert the colliders,
+// bone anchors, and wind to the same frame as the simulated vertices.
+struct Space {
+    from_mesh: Mat4,
+    from_world: Mat4,
+}
+
+impl Space {
+    fn new(
+        transform: &GlobalTransform,
+        local: bool,
+        skeleton: &HumanSkeleton,
+        joints: &Query<&GlobalTransform>,
+    ) -> Result<Self, String> {
+        let world = transform.to_matrix();
+        let linear = Mat3::from_mat4(world);
+        if !world.is_finite()
+            || !(linear.transpose() * linear).abs_diff_eq(Mat3::IDENTITY, 1e-4)
+            || linear.determinant() < 0.
+        {
+            return Err("requires a world scale of 1".into());
+        }
+        if !local {
+            return Ok(Self {
+                from_mesh: world,
+                from_world: Mat4::IDENTITY,
+            });
+        }
+        // The chest also moves quickly relative to the root when crouching
+        // or landing. Keep the character axes so bone rotations still drive
+        // the simulation and gravity stays vertical.
+        let chest = skeleton
+            .names
+            .iter()
+            .position(|name| name == "spine_03")
+            .and_then(|i| skeleton.joints.get(i))
+            .and_then(|id| joints.get(*id).ok())
+            .ok_or("missing chest transform")?
+            .translation();
+        let from_world = Mat4::from_mat3(linear.transpose()) * Mat4::from_translation(-chest);
+        Ok(Self {
+            from_mesh: Mat4::from_translation(
+                linear.transpose() * (transform.translation() - chest),
+            ),
+            from_world,
+        })
+    }
+}
+
 /// Add to a human root to simulate its shirt after the current build becomes ready.
 /// Remove the marker to restore the skinned mesh and release the solver.
 #[derive(Component, Default)]
@@ -51,7 +124,7 @@ pub(crate) struct ClothEpoch(pub u64);
 /// Render feedback for the active human generation.
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub enum HumanClothStatus {
-    /// The human or its GPU mesh is not ready yet.
+    /// The host suspended simulation or the human or GPU mesh is not ready.
     #[default]
     Waiting,
     /// Cumulative counts for this instance. A reset starts from the current pose.
@@ -171,7 +244,8 @@ struct Input {
     pose: Arc<Vec<[f32; 4]>>,
     inverse: Mat4,
     elapsed: f64,
-    discontinuity: (u64, u64),
+    discontinuity: (u64, u64, bool),
+    settings: HumanSimulationSettings,
     clip: Option<Arc<human_core::animation::AdaptedClip>>,
     policy: Option<RootMotion>,
 }
@@ -277,6 +351,7 @@ type MarkedRoot<'w, 's> = Query<
         Has<HumanCloth>,
         Option<&'static HumanSoftBody>,
         &'static Profile,
+        Option<&'static HumanSimulationSettings>,
     ),
     PhysicsRoot,
 >;
@@ -309,9 +384,25 @@ fn collect(
     frames.number = frames.number.wrapping_add(1);
     let mut live = HashSet::new();
     let mut reports = feedback.0.lock().unwrap();
-    for (entity, active, human, epoch, anim, skeleton, mut status, cloth, soft, profile) in
-        &mut roots
+    for (
+        entity,
+        active,
+        human,
+        epoch,
+        anim,
+        skeleton,
+        mut status,
+        cloth,
+        soft,
+        profile,
+        settings,
+    ) in &mut roots
     {
+        let settings = settings.copied().unwrap_or_default();
+        if !settings.enabled {
+            status.set_if_neq(HumanClothStatus::Waiting);
+            continue;
+        }
         let key = (
             entity,
             active.generation,
@@ -354,14 +445,7 @@ fn collect(
                 .as_ref()
                 .filter(|r| r.id.as_str() == "ual.core/rigs/ual1")
                 .ok_or("requires ual.core/rigs/ual1")?;
-            let world = transform.to_matrix();
-            let linear = Mat3::from_mat4(world);
-            if !world.is_finite()
-                || !(linear.transpose() * linear).abs_diff_eq(Mat3::IDENTITY, 1e-4)
-                || linear.determinant() < 0.0
-            {
-                return Err("requires a world scale of 1".into());
-            }
+            let space = Space::new(transform, settings.local_space, skeleton, &joints)?;
             let topology = cache
                 .entry(key)
                 .or_insert_with(|| {
@@ -391,14 +475,16 @@ fn collect(
                 _ => Err("missing skinned positions"),
             };
             let mut pose = Vec::with_capacity(topology.rest.len() + 4);
-            let surface_point = |p: &[f32; 3]| world.transform_point3(Vec3::from_array(*p));
+            let surface_point =
+                |p: &[f32; 3]| space.from_mesh.transform_point3(Vec3::from_array(*p));
             let jacket = garment.map(|(mesh, _)| positions(mesh)).transpose()?;
             let chest = if let Some(j) = &topology.jelly {
                 let id = skeleton.joints.get(j.chest).ok_or("missing chest joint")?;
-                joints
-                    .get(*id)
-                    .map_err(|_| "missing chest transform")?
-                    .to_matrix()
+                space.from_world
+                    * joints
+                        .get(*id)
+                        .map_err(|_| "missing chest transform")?
+                        .to_matrix()
                     * rig.inverse_binds[j.chest]
             } else {
                 Mat4::IDENTITY
@@ -441,8 +527,9 @@ fn collect(
                     .get(c.joint)
                     .ok_or("missing capsule joint")?;
                 let joint = joints.get(*id).map_err(|_| "missing capsule joint")?;
+                let joint = space.from_world * joint.to_matrix();
                 for endpoint in [c.a, c.b] {
-                    pose.push(joint.transform_point(endpoint).extend(c.radius).to_array());
+                    pose.push(joint.transform_point3(endpoint).extend(c.radius).to_array());
                 }
             }
             if pose.iter().flatten().any(|v| !v.is_finite()) {
@@ -454,13 +541,18 @@ fn collect(
                 body_mesh: soft.map(|_| body_mesh.0.clone()),
                 topology,
                 pose: Arc::new(pose),
-                inverse: world.inverse(),
+                inverse: space.from_mesh.inverse(),
                 elapsed: if anim.is_some_and(|a| a.playback.paused) {
                     0.0
                 } else {
                     time.delta_secs_f64()
                 },
-                discontinuity: (epoch.0, anim.map_or(0, |a| a.playback.discontinuity())),
+                discontinuity: (
+                    epoch.0,
+                    anim.map_or(0, |a| a.playback.discontinuity()),
+                    settings.local_space,
+                ),
+                settings,
                 clip: anim.map(|a| a.clip.clone()),
                 policy: anim.map(|a| a.playback.root_motion),
             })
@@ -514,7 +606,7 @@ struct RenderState {
 struct Instance {
     solver: gpu::Solver,
     number: u64,
-    discontinuity: (u64, u64),
+    discontinuity: (u64, u64, bool),
     clip: Option<Arc<human_core::animation::AdaptedClip>>,
     policy: Option<RootMotion>,
 }
@@ -649,6 +741,7 @@ fn render(
                 trace_errors.insert(f.key, e);
             }
             let encoder = context.command_encoder();
+            instance.solver.settings = f.settings;
             instance
                 .solver
                 .advance(&queue, encoder, &f.topology, &f.pose, f.elapsed, reset);

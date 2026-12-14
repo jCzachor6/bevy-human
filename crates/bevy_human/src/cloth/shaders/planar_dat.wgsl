@@ -48,6 +48,8 @@ struct CapsuleSet {
 @group(0) @binding(5) var<storage, read> ee_pairs: array<vec2<u32>>;
 @group(0) @binding(6) var<uniform> cap_set: CapsuleSet;
 
+@group(0) @binding(7) var<uniform> clock: vec4<f32>;
+
 @group(1) @binding(0) var<storage, read_write> pos_curr: array<vec4<f32>>;
 @group(1) @binding(1) var<storage, read_write> vel_curr: array<vec4<f32>>;
 @group(1) @binding(2) var<storage, read_write> candidate: array<vec4<f32>>;
@@ -57,6 +59,7 @@ struct CapsuleSet {
 @group(1) @binding(6) var<storage, read_write> last_update: array<vec4<f32>>;
 @group(1) @binding(7) var<storage, read_write> log_scale: array<vec4<f32>>;
 @group(1) @binding(8) var<storage, read_write> frac_u32: array<atomic<u32>>;
+@group(1) @binding(9) var<storage, read> fitted: array<vec4<f32>>;
 
 const SEP_EPS: f32 = 1.0e-6;
 
@@ -341,7 +344,17 @@ fn finish_step(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = gid.x;
     if (i >= dat.num_verts) { return; }
     let prev = pos_curr[i];
-    let next = candidate[i];
+    var next = candidate[i];
+    if i < u32(clock.z) && next.w < 0.5 {
+        let target_pose = fitted[i];
+        // Limit excursions on a fitted garment. Keep the correction inside
+        // the same swept bound used by the contact pass.
+        let offset = next.xyz - target_pose.xyz;
+        let goal = target_pose.xyz + offset * min(1., clock.w / max(length(offset), 1.e-8));
+        let displacement = goal - prev.xyz;
+        next = vec4<f32>(prev.xyz + displacement * min(1., dat.safe_radius / max(length(displacement), 1.e-8)), next.w);
+        candidate[i] = next;
+    }
     let v_new = (next.xyz - prev.xyz) / dat.dt;
     pos_curr[i] = vec4<f32>(next.xyz, prev.w);
     vel_curr[i] = vec4<f32>(v_new, vel_curr[i].w);

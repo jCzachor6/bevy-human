@@ -347,6 +347,13 @@ impl Jelly {
                     continue;
                 }
                 let [a, b, c] = ids.map(|i| rest[i]);
+                // Project only onto the front of the shirt. At the side seam
+                // the same ray can hit several folds. Pushing those almost
+                // edge-on triangles forward stretches the seam on each pass.
+                let normal = (b - a).cross(c - a);
+                if normal.z < 0.5 * normal.length() {
+                    continue;
+                }
                 let m = Mat2::from_cols((b - a).truncate(), (c - a).truncate());
                 if m.determinant().abs() < 1e-8 {
                     continue;

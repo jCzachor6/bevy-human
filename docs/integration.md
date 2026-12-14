@@ -189,7 +189,7 @@ Each human has an independent tinyNeDO v3 solver. The contact calculation uses a
 
 The device uses FP16 weights when available and FP32 weights otherwise. The solver runs five iterations per 1/300 s step in world space. A pause freezes the cloth. A seek, clip change, root-motion policy change, or successful reload starts it from the current pose. A frame that needs more than eight steps also starts it from the current pose.
 
-Read `HumanClothStatus` on the root. `Waiting` means that the human or the GPU mesh is not ready. `Simulating` gives the step and reset counts. `Skinned` gives the reason the renderer uses the skinned outfit. A host without a renderer can keep the plugin installed. To retry after a GPU error, submit the request again.
+Read `HumanClothStatus` on the root. `Waiting` means that the host suspended simulation or that the human or GPU mesh is not ready. `Simulating` gives the step and reset counts. `Skinned` gives the reason the renderer uses the skinned outfit. A host without a renderer can keep the plugin installed. To retry after a GPU error, submit the request again.
 
 The game selects which shirts to simulate. For a distant human, remove the marker. Add the marker again when the human approaches the camera. The solver starts from the current pose. Use different distances for these two changes to prevent frequent switches.
 
@@ -201,6 +201,24 @@ commands.entity(root).insert(HumanCloth);
 ```
 
 For a marked human in the supported outfit, the CPU transforms the fitted body tangents with the joints. It makes them perpendicular to the posed normals and keeps the original sign at UV seams. This saves the cost of a new MikkTSpace calculation for the body at each pose. Clothing keeps its own tangent calculation. When you remove the marker, the plugin clears the status and releases the solver. Unmarked humans use the standard skinning path.
+
+### Simulation on a moving character
+
+The development version includes `HumanSimulationSettings`. Add it to the human root with the simulation markers or a recipe that enables physics.
+The settings apply to the shirt, Jelly and hair together.
+
+```rust,ignore
+commands.entity(root).insert(HumanSimulationSettings {
+    local_space: true,
+    max_iterations: 2,
+    ..Default::default()
+});
+```
+
+- Use `local_space` for an upright character that moves or turns quickly. The reference frame follows the chest position and the root orientation. This prevents a sprint or a change of stance from pulling the anchors away from the simulated mesh. Bone rotations and relative motion still drive the simulation. Set wind in world coordinates.
+- In this mode, the solver pulls a free shirt vertex back when it moves more than 22 mm from the fitted pose. The correction moves the vertex by at most 12 mm per step, the limit of the contact pass, and does not test contact. A change of reference frame resets the solver.
+- The default settings use world space and the full iteration count. A lower `max_iterations` reduces GPU work and can reduce accuracy. The minimum is two. The time step stays at 1/300 s.
+- Set `enabled` to `false` to release the solvers and keep the skinned meshes. Both status components show `Waiting`. Set it to `true` to resume from the current pose. The markers and the recipe stay on the root.
 
 ### Optional Jelly simulation
 
@@ -291,7 +309,7 @@ Add this section to the recipe. Keep the existing `cloth` and `breasts` settings
   Remove `HumanHair` to restore the skinned mesh. The host can override the recipe settings.
   `HumanHairWind` sets the air velocity in world metres per second for all simulated hair.
   The default is zero. The solver limits the speed to 30 m/s.
-- Read `HumanHairStatus` on the root. `Waiting` indicates a pending build or mesh.
+- Read `HumanHairStatus` on the root. `Waiting` indicates a pending build or mesh, or that the host suspended simulation.
   `Simulating` gives the step and reset counts. `Skinned` gives the reason for a fallback.
   Each root has an independent hair solver. A hair error leaves the shirt and chest active.
 - The solver uses 1/300 s steps. Pause stops the solver. A seek, a change of clip or root motion,

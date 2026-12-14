@@ -30,6 +30,7 @@ pub struct HumanHairWind(pub Vec3);
 /// The independent hair solver can fall back without disabling cloth or Jelly.
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub enum HumanHairStatus {
+    /// The host suspended simulation or the human or GPU mesh is not ready.
     #[default]
     Waiting,
     Simulating {
@@ -128,7 +129,8 @@ pub(super) struct Input {
     pub inverse: Mat4,
     pub wind: Vec3,
     pub elapsed: f64,
-    discontinuity: (u64, u64),
+    discontinuity: (u64, u64, bool),
+    pub max_iterations: usize,
     clip: Option<Arc<human_core::animation::AdaptedClip>>,
     policy: Option<RootMotion>,
 }
@@ -154,6 +156,7 @@ type Roots<'w, 's> = Query<
         Option<&'static HumanSkeleton>,
         &'static HumanHair,
         &'static mut HumanHairStatus,
+        Option<&'static HumanSimulationSettings>,
     ),
 >;
 
@@ -186,7 +189,14 @@ pub(super) fn collect(
     let previous = std::mem::take(&mut frames.hair);
     let mut live = HashSet::new();
     let mut reports = feedback.0.lock().unwrap();
-    for (entity, active, human, epoch, anim, skeleton, settings, mut status) in &mut roots {
+    for (entity, active, human, epoch, anim, skeleton, settings, mut status, simulation) in
+        &mut roots
+    {
+        let simulation = simulation.copied().unwrap_or_default();
+        if !simulation.enabled {
+            status.set_if_neq(HumanHairStatus::Waiting);
+            continue;
+        }
         let owned = |o: &HumanOwned| o.root == entity && o.generation == active.generation;
         let attachment = hair.iter().find(|(o, ..)| owned(o));
         let coupled = frames.inputs.iter().find(|f| {
@@ -222,14 +232,7 @@ pub(super) fn collect(
                 .as_ref()
                 .filter(|r| r.id.as_str() == "ual.core/rigs/ual1")
                 .ok_or("requires ual.core/rigs/ual1")?;
-            let world = transform.to_matrix();
-            let linear = Mat3::from_mat4(world);
-            if !world.is_finite()
-                || !(linear.transpose() * linear).abs_diff_eq(Mat3::IDENTITY, 1e-4)
-                || linear.determinant() < 0.
-            {
-                return Err("requires a world scale of 1".into());
-            }
+            let space = Space::new(transform, simulation.local_space, skeleton, &joints)?;
             if !wind.0.is_finite() {
                 return Err("non-finite hair wind".into());
             }
@@ -258,10 +261,11 @@ pub(super) fn collect(
             let mut transforms = [Mat4::IDENTITY; 9];
             for (mat, &j) in transforms.iter_mut().zip(&fit.joints) {
                 let id = skeleton.joints.get(j).ok_or("missing hair anchor")?;
-                *mat = joints
-                    .get(*id)
-                    .map_err(|_| "missing hair anchor transform")?
-                    .to_matrix();
+                *mat = space.from_world
+                    * joints
+                        .get(*id)
+                        .map_err(|_| "missing hair anchor transform")?
+                        .to_matrix();
                 if !mat.is_finite() {
                     return Err("non-finite hair anchor".into());
                 }
@@ -306,7 +310,7 @@ pub(super) fn collect(
                 } else {
                     skin
                 };
-                let p = world.transform_point3(Vec3::from_array(
+                let p = space.from_mesh.transform_point3(Vec3::from_array(
                     *ps.get(i).ok_or("collider topology changed")?,
                 ));
                 if !p.is_finite() {
@@ -324,14 +328,22 @@ pub(super) fn collect(
                     capsules,
                 },
                 samples: Arc::new(samples),
-                inverse: world.inverse(),
-                wind: wind.0.clamp_length_max(30.),
+                inverse: space.from_mesh.inverse(),
+                wind: space
+                    .from_world
+                    .transform_vector3(wind.0)
+                    .clamp_length_max(30.),
                 elapsed: if anim.is_some_and(|a| a.playback.paused) {
                     0.
                 } else {
                     time.delta_secs_f64()
                 },
-                discontinuity: (epoch.0, anim.map_or(0, |a| a.playback.discontinuity())),
+                discontinuity: (
+                    epoch.0,
+                    anim.map_or(0, |a| a.playback.discontinuity()),
+                    simulation.local_space,
+                ),
+                max_iterations: simulation.max_iterations,
                 clip: anim.map(|a| a.clip.clone()),
                 policy: anim.map(|a| a.playback.root_motion),
             })
@@ -377,7 +389,7 @@ pub(super) struct State {
 struct Instance {
     solver: gpu::HairSolver,
     number: u64,
-    discontinuity: (u64, u64),
+    discontinuity: (u64, u64, bool),
     clip: Option<Arc<human_core::animation::AdaptedClip>>,
     policy: Option<RootMotion>,
 }

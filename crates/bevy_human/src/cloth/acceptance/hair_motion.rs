@@ -171,6 +171,132 @@ fn drawn(app: &App) -> Vec<Vec3> {
 
 #[test]
 #[ignore = "needs Metal or Vulkan, the hm08, wardrobe, hair and UAL1 packs"]
+fn local_simulation_follows_sprinting_and_strafing() {
+    let (mut app, _) = render_app();
+    let root = app
+        .world_mut()
+        .spawn((
+            HumanRequest::from_recipe(recipe("long")),
+            HumanSimulationSettings {
+                local_space: true,
+                max_iterations: 2,
+                ..default()
+            },
+        ))
+        .id();
+    wait_hair(&mut app, root);
+    for (name, velocity) in [
+        ("Sprint_Loop", Vec3::Z * 7.5),
+        ("Jog_Left_Loop", Vec3::X * 3.6),
+        ("Jog_Right_Loop", Vec3::NEG_X * 3.6),
+        ("Crouch_Left_Loop", Vec3::X * 1.8),
+        ("Crouch_Right_Loop", Vec3::NEG_X * 1.8),
+    ] {
+        switch(&mut app, root, name);
+        app.update();
+        let start = sample(&app, root);
+        // The fit must not push the side folds forward on each fitting pass.
+        assert!(
+            start.free_delta < 0.02,
+            "initial fit moved by {} m",
+            start.free_delta
+        );
+        let mut peak = 0.0f32;
+        let mut shirt = 0.0f32;
+        let mut soft = 0.0f32;
+        let mut worst = 1.0f32;
+        let mut volume = 0.0f32;
+        let mut min_gap = f32::INFINITY;
+        for i in 1..=60 {
+            {
+                let mut transform = app.world_mut().get_mut::<Transform>(root).unwrap();
+                transform.rotate_y(0.04);
+                let delta = transform.rotation * velocity / 60.;
+                transform.translation += delta;
+            }
+            app.update();
+            if i % 5 == 0 {
+                min_gap = min_gap.min(rear_clearance(&app, root).1);
+                peak = peak.max(measure(&app, root).0);
+                let frame = &app.world().resource::<Frames>().inputs[0];
+                let garment = sample(&app, root);
+                let fitted = garment
+                    .shirt
+                    .iter()
+                    .zip(&frame.topology.render_map)
+                    .map(|(p, &i)| {
+                        p.distance(
+                            frame
+                                .inverse
+                                .transform_point3(Vec3::from_slice(&frame.pose[i as usize])),
+                        )
+                    })
+                    .fold(0., f32::max);
+                shirt = shirt.max(fitted);
+                let (d, j, v) = sample_jelly(&app, root);
+                soft = soft.max(d);
+                worst = worst.min(j);
+                volume = volume.max((v - 1.).abs());
+            }
+        }
+        let end = sample(&app, root);
+        eprintln!(
+            "{name} steps={} resets={} hair={peak:.5} shirt={shirt:.5} soft={soft:.5} min J={worst:.3} volume={volume:.3} gap={min_gap:.5}",
+            end.steps - start.steps,
+            end.resets - start.resets
+        );
+        assert_eq!(end.resets, start.resets, "{name}");
+        assert_eq!(end.steps - start.steps, 300);
+        assert_eq!(solver(&app, root).steps, end.steps);
+        assert!((0.0001..0.25).contains(&peak));
+        assert!((0.0001..0.0221).contains(&shirt));
+        assert!(soft < 0.05 && worst > 0.3 && volume < 0.10);
+        assert!(min_gap >= -0.002, "hair inside shirt by {} m", -min_gap);
+    }
+
+    // A coordinate change invalidates both histories, even while paused.
+    let before = sample(&app, root).resets;
+    let hair_before = solver(&app, root).resets;
+    app.world_mut()
+        .get_mut::<HumanAnimation>(root)
+        .unwrap()
+        .set_paused(true);
+    app.world_mut()
+        .get_mut::<HumanSimulationSettings>(root)
+        .unwrap()
+        .local_space = false;
+    app.update();
+    assert_eq!(sample(&app, root).resets, before + 1);
+    assert_eq!(solver(&app, root).resets, hair_before + 1);
+
+    let frames = app.world().resource::<Frames>();
+    let shirt = frames.inputs[0].mesh.clone();
+    let hair = frames.hair[0].mesh.clone();
+    app.world_mut()
+        .get_mut::<HumanSimulationSettings>(root)
+        .unwrap()
+        .enabled = false;
+    app.update();
+    check_skinned_mesh(&app, &shirt);
+    check_skinned_mesh(&app, &hair);
+    assert_eq!(app.world().get(root), Some(&HumanClothStatus::Waiting));
+    assert_eq!(app.world().get(root), Some(&HumanHairStatus::Waiting));
+    assert!(app.world().get::<HumanSoftBody>(root).is_some());
+    app.world_mut()
+        .entity_mut(root)
+        .remove::<HumanSimulationSettings>();
+    wait_hair(&mut app, root);
+    app.world_mut()
+        .get_mut::<HumanAnimation>(root)
+        .unwrap()
+        .set_paused(false);
+    app.update();
+    assert!(sample(&app, root).steps > 0);
+    assert!(solver(&app, root).steps > 0);
+}
+
+#[test]
+#[ignore = "needs Metal or Vulkan, the hm08, wardrobe, hair and UAL1 packs"]
 fn fitted_hairstyles_follow_head_and_keep_shape() {
     let (mut app, _) = render_app();
     for (style, limit) in [

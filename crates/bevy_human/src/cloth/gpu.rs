@@ -338,6 +338,7 @@ pub(super) struct Solver {
     shirt_export: Option<Export>,
     body_export: Option<Export>,
     iterations: usize,
+    pub(super) settings: super::HumanSimulationSettings,
     pub trace: Option<Trace>,
     position: Buffer,
     candidate: Buffer,
@@ -627,8 +628,8 @@ impl Solver {
             d,
             "finish_step",
             &[
-                &[(0, &dat)],
-                &[(0, &positions), (1, &velocity), (2, &candidate)],
+                &[(0, &dat), (7, &clock)],
+                &[(0, &positions), (1, &velocity), (2, &candidate), (9, &pins)],
             ],
             groups,
         );
@@ -819,6 +820,7 @@ impl Solver {
             shirt_export,
             body_export,
             iterations: if t.jelly.is_some() { 8 } else { ITERATIONS },
+            settings: default(),
             trace: None,
             position: positions,
             candidate,
@@ -947,8 +949,12 @@ impl Solver {
             cast_slice(&[
                 ((DT - self.remainder) / elapsed) as f32,
                 (DT / elapsed) as f32,
-                0.,
-                0.,
+                if self.settings.local_space {
+                    t.shirt as f32
+                } else {
+                    0.
+                },
+                0.022, // maximum shirt displacement from the animated fit, in metres
             ]),
         );
         self.remainder = (self.remainder + elapsed - DT * steps as f64).max(0.0);
@@ -984,7 +990,7 @@ impl Solver {
         for k in &self.initialize {
             k.run(pass);
         }
-        for _ in 0..iterations {
+        for _ in 0..self.settings.max_iterations.clamp(2, iterations) {
             for k in &self.gradients {
                 k.run(pass);
             }

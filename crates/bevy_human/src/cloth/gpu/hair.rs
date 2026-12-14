@@ -464,7 +464,7 @@ impl HairSolver {
                 continue;
             }
             self.predict.run(&mut pass);
-            for _ in 0..profile.iterations {
+            for _ in 0..f.max_iterations.clamp(2, profile.iterations) {
                 for kernel in &self.gradients {
                     kernel.run(&mut pass);
                 }
