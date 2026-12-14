@@ -26,7 +26,8 @@ The plugin adds the Bevy features that it needs. Your game selects the window an
 
 The plugin reads native packages from a folder on disk. The folder is not a Bevy asset source.
 The repository holds the packages in `assets/packs` (see the [README](../README.md#quick-start)).
-Copy or link that folder into your game:
+Each release also has them in `bevy-human-packs-<version>.zip`; use the ZIP of the version of the crate.
+Copy or link the folder into your game, or extract the ZIP into the `assets` folder of your game:
 
 ```text
 <game>/assets/packs/human.core/hm08-v1/manifest.human.pack.json

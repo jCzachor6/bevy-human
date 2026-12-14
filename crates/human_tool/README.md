@@ -17,7 +17,8 @@ human_tool --help
 | `skin-guide` | Write the guide images of the regions of the painted skin, for the authors of skin programs. |
 
 The asset packages are in the [`assets/packs`](https://github.com/jCzachor6/bevy-human/tree/main/assets/packs)
-folder of the repository.
+folder of the repository, and in `bevy-human-packs-<version>.zip` of each
+[release](https://github.com/jCzachor6/bevy-human/releases).
 
 See the [repository](https://github.com/jCzachor6/bevy-human) for the full documentation.
 

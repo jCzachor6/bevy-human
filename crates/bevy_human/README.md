@@ -28,6 +28,9 @@ cd bevy-human
 
 The packages are CC0 1.0; see [asset licenses](https://github.com/jCzachor6/bevy-human/blob/main/assets/LICENSE-ASSETS.md).
 The animation package is made from the Universal Animation Library of [Quaternius](https://quaternius.com).
+A crate from crates.io has no packages. Download `bevy-human-packs-<version>.zip` of the same version from the
+[releases](https://github.com/jCzachor6/bevy-human/releases) and extract it into the `assets` folder of your game:
+the packages are then in `assets/packs`. The `.sha256` file next to the ZIP gives its SHA-256 digest.
 
 ### 2. See a human
 

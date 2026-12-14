@@ -14,6 +14,22 @@ and `import-report.json` records the counts and the conversion decisions.
 
 An existing package directory is immutable. Changed content needs a new revision, and each pin moves to it.
 
+## Release archive
+
+The crates do not include the packages. Each GitHub release has `bevy-human-packs-<version>.zip` with
+`LICENSE-ASSETS.md` and the folder `packs`, and its SHA-256 digest in `bevy-human-packs-<version>.zip.sha256`.
+Use the ZIP of the version of the crate: a release can move the package revisions.
+Extract it into the `assets` folder of a game: the packages are then in `assets/packs`.
+
+```sh
+scripts/zip-packs.sh 0.6.0 dist
+```
+
+The script writes the ZIP and the `.sha256` file into the output folder; an existing ZIP is an error.
+The file list is sorted and the file times are fixed: the same packages and the same `zip` program give the same ZIP.
+The workflow `release-packs` runs the script when a release is published, and adds both files to the release.
+For an existing tag, start it by hand: `gh workflow run release-packs -f tag=v0.6.0`.
+
 ## Rewrite in the current format
 
 `repack` writes a checked package again in the package format of this release, under a new revision.
