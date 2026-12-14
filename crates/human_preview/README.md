@@ -51,7 +51,7 @@ Omit the switches to use the recipe values. Check the status text for the active
 
 ### Hair in the preview
 
-Run `scripts/setup-packs.sh` again to add the hair package. The samples also require UAL1.
+The samples use the hair package and the UAL1 package of `assets/packs`.
 Use the workspace build with `tinynedo`.
 
 ```sh

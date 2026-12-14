@@ -4,11 +4,11 @@ The runtime reads native packages. It does not run MakeHuman, Python, NumPy, Qt,
 
 ## Packages of this repository
 
-The repository holds the body, wardrobe, and hair packages of the example recipes in `assets/packs`.
+The repository holds the body, wardrobe, hair, and animation packages of the example recipes in `assets/packs`.
 See [asset licenses](../assets/LICENSE-ASSETS.md) for their terms and origin.
-The importers of the MakeHuman formats made these packages once, offline, from the MakeHuman II `hm08` data
-and the MakeHuman CC0 system assets. Release 0.6 removed these importers and the conversion of MakeHuman model
-files (`.mhm`): the tools need no MakeHuman source files. Each package records its selection:
+The importers of the MakeHuman formats made the body, wardrobe, and hair packages once, offline, from the
+MakeHuman II `hm08` data and the MakeHuman CC0 system assets. Release 0.6 removed these importers and the
+conversion of MakeHuman model files (`.mhm`): the tools need no MakeHuman source files. Each package records its selection:
 `provenance.json` lists every input file with its SHA-256 digest and license evidence,
 and `import-report.json` records the counts and the conversion decisions.
 
@@ -36,6 +36,8 @@ A rewrite of a package of this format gives the same payload bytes: only the rev
 cargo run --locked -p human_tool -- import-ual --source 'path/to/Universal Animation Library[Pro]' --output assets/packs/ual.core/desktop-ual1-v3
 ```
 
+The repository holds `ual.core`. The command makes it again from the files of the Pro edition,
+for example for a new release of the library; use a new revision.
 The command uses the tracked [UAL selection](../crates/human_assets/import/ual1.json).
 Use `--manifest <file>` for an explicit alternative selection.
 The UAL selection pins both GLB hashes, joint names, parent names, skin order, and all 120 clip names.

@@ -1,0 +1,1256 @@
+{
+  "packages": {},
+  "models": {},
+  "materials": [],
+  "attachments": {},
+  "proxies": {},
+  "rigs": {
+    "ual.core/rigs/ual1": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "joint_count": 65,
+      "body_units": {},
+      "face_units": {}
+    }
+  },
+  "pose_sets": {},
+  "expressions": {},
+  "animations": {
+    "ual.core/animations/in_place/A_TPose": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/BackFlip": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Celebration": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/ClimbLedge": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Climb_Down_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Climb_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Climb_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Climb_Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Climb_Left_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Climb_Right_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Climb_Up_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Counter_Angry": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Counter_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Counter_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Counter_Give": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Counter_Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Counter_Show": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Crawl_Bwd_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Crawl_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Crawl_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Crawl_Fwd_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Crawl_Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Crawl_Left_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Crawl_Right_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Crouch_Bwd_L_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Crouch_Bwd_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Crouch_Bwd_R_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Crouch_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Crouch_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Crouch_Fwd_L_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Crouch_Fwd_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Crouch_Fwd_R_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Crouch_Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Crouch_Left_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Crouch_Right_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Crying": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Dance_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Death01": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Death02": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Dodge_Left": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Dodge_Right": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Drink": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Driving_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Fixing_Kneeling": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/GroundSit_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/GroundSit_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/GroundSit_Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Hit_Chest": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Hit_Head": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Hit_Shoulder_L": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Hit_Shoulder_R": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Hit_Stomach": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Idle_LookAround_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Idle_Paper": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Idle_Rock": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Idle_Scissors": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Idle_Talking_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Idle_Tired_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Idle_Torch_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Interact": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Jog_Bwd_L_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Jog_Bwd_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Jog_Bwd_R_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Jog_Fwd_L_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Jog_Fwd_LeanL_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Jog_Fwd_LeanR_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Jog_Fwd_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Jog_Fwd_R_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Jog_Left_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Jog_Right_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Jump_Land": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Jump_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Jump_Start": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Kick": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/PickUp_Kneeling": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/PickUp_Table": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Pistol_Aim_Down": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Pistol_Aim_Neutral": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Pistol_Aim_Up": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Pistol_Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Pistol_Reload": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Pistol_Shoot": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/PunchKick_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/PunchKick_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Punch_Cross": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Punch_Jab": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Push_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Push_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Push_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Roll": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Sitting_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Sitting_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Sitting_Idle02_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Sitting_Idle03_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Sitting_Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Sitting_Nodding_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Sitting_Talking_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Spell_Double_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Spell_Double_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Spell_Double_Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Spell_Double_Shoot_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Spell_Simple_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Spell_Simple_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Spell_Simple_Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Spell_Simple_Shoot": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Sprint_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Sprint_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Sprint_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Swim_Fwd_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Swim_Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Sword_Attack": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Sword_Attack_Standing": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Sword_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Sword_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Sword_Idle": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Turn90_L": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Turn90_R": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Walk_Formal_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/in_place/Walk_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/A_TPose": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/BackFlip": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Celebration": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/ClimbLedge": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Climb_Down_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Climb_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Climb_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Climb_Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Climb_Left_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Climb_Right_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Climb_Up_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Counter_Angry": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Counter_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Counter_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Counter_Give": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Counter_Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Counter_Show": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Crawl_Bwd_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Crawl_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Crawl_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Crawl_Fwd_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Crawl_Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Crawl_Left_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Crawl_Right_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Crouch_Bwd_L_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Crouch_Bwd_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Crouch_Bwd_R_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Crouch_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Crouch_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Crouch_Fwd_L_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Crouch_Fwd_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Crouch_Fwd_R_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Crouch_Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Crouch_Left_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Crouch_Right_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Crying": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Dance_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Death01": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Death02": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Dodge_Left": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Dodge_Right": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Drink": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Driving_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Fixing_Kneeling": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/GroundSit_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/GroundSit_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/GroundSit_Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Hit_Chest": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Hit_Head": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Hit_Shoulder_L": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Hit_Shoulder_R": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Hit_Stomach": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Idle_LookAround_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Idle_Paper": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Idle_Rock": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Idle_Scissors": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Idle_Talking_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Idle_Tired_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Idle_Torch_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Interact": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Jog_Bwd_L_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Jog_Bwd_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Jog_Bwd_R_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Jog_Fwd_L_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Jog_Fwd_LeanL_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Jog_Fwd_LeanR_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Jog_Fwd_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Jog_Fwd_R_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Jog_Left_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Jog_Right_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Jump_Land": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Jump_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Jump_Start": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Kick": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/PickUp_Kneeling": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/PickUp_Table": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Pistol_Aim_Down": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Pistol_Aim_Neutral": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Pistol_Aim_Up": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Pistol_Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Pistol_Reload": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Pistol_Shoot": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/PunchKick_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/PunchKick_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Punch_Cross": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Punch_Jab": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Push_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Push_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Push_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Roll": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Sitting_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Sitting_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Sitting_Idle02_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Sitting_Idle03_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Sitting_Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Sitting_Nodding_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Sitting_Talking_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Spell_Double_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Spell_Double_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Spell_Double_Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Spell_Double_Shoot_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Spell_Simple_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Spell_Simple_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Spell_Simple_Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Spell_Simple_Shoot": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Sprint_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Sprint_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Sprint_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Swim_Fwd_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Swim_Idle_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Sword_Attack": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Sword_Attack_Standing": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Sword_Enter": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Sword_Exit": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Sword_Idle": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Turn90_L": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Turn90_R": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Walk_Formal_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "ual.core/animations/root_motion/Walk_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    }
+  }
+}

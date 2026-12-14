@@ -21,23 +21,19 @@ writes a native baked file and GLB, and converts recipes of earlier releases.
 
 ## Quick start
 
-### 1. Make the asset packages
+### 1. Get the asset packages
 
-Make the body, wardrobe, hair, and animation packages once from their sources. The crates do not include these packages.
-You need `git`, `curl`, and `unzip`. The build also needs a C++ compiler for the default feature `ips`;
+The repository holds the body, wardrobe, hair, and animation packages in `assets/packs`.
+The crates do not include these packages. The build needs a C++ compiler for the default feature `ips`;
 see [face parts](docs/face.md#build-conditions).
 
 ```sh
 git clone https://github.com/jCzachor6/bevy-human
 cd bevy-human
-scripts/setup-packs.sh --ual 'path/to/Universal Animation Library[Pro]'
 ```
 
-The script downloads the MakeHuman II `hm08` data and the MakeHuman CC0 system assets (268 MB),
-and writes the packages into `assets/packs`. Use `--packs <folder>` for a different folder.
-The Universal Animation Library is from [Quaternius](https://quaternius.com). The script does not download it.
-The import accepts the files `Unreal-Godot/UAL1.glb` and `Unreal-Godot/UAL1_RM.glb` of the Pro edition.
-Without `--ual`, you get the body, wardrobe, and hair packages only. Recipes with a rig or an animation then fail.
+The packages are CC0 1.0; see [asset licenses](assets/LICENSE-ASSETS.md).
+The animation package is made from the Universal Animation Library of [Quaternius](https://quaternius.com).
 
 ### 2. See a human
 
@@ -244,8 +240,7 @@ See [Jelly integration](docs/integration.md#optional-jelly-simulation).
 
 ### Hair simulation
 
-Run `scripts/setup-packs.sh` again if your installation has no `human.hair` package.
-The script keeps the current wardrobe. Use the UAL1 package for the walking examples.
+The examples use the hair package and the UAL1 package of `assets/packs`.
 
 ```sh
 cargo run --locked --release -p human_preview --features tinynedo -- \
@@ -346,7 +341,7 @@ The CI workflow applies it against the latest release tag (`v<version>`). Start 
 
 The initial mesh and target source is MakeHuman II `hm08`.
 The Rust implementation defines its own behavior and does not translate the Python application.
-The S2 importer converted approved data offline. The body, wardrobe, and hair packages are in `assets/packs`.
+The S2 importer converted approved data offline. The body, wardrobe, hair, and animation packages are in `assets/packs`.
 
 The eyes, the eyelashes, the eyebrows, the teeth, the tongue, and the painted skin are not MakeHuman assets.
 The packages contain no such assets. The generator builds the face parts on the `hm08` body, and the programs in
@@ -377,7 +372,7 @@ see [face parts](docs/face.md#build-conditions).
 
 The license of the code does not apply to asset data. Each native package keeps the notices of its sources.
 The MakeHuman II `hm08`, system wardrobe, system hair, and Universal Animation Library packages declare CC0 1.0 for their data.
-The repository contains the body, wardrobe, and hair packages in `assets/packs`. See [asset licenses](assets/LICENSE-ASSETS.md)
+The repository contains these four packages in `assets/packs`. See [asset licenses](assets/LICENSE-ASSETS.md)
 for their terms and origin.
 
 A baked file or GLB that is built only from CC0 packages is CC0 1.0. You can share it and use it without conditions.

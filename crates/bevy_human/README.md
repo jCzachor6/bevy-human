@@ -16,22 +16,18 @@ and the skin of the body from a seed.
 
 ## Quick start
 
-### 1. Make the asset packages
+### 1. Get the asset packages
 
-Make the body, wardrobe, hair, and animation packages once from their sources. The crates do not include these packages.
-You need `git`, `curl`, and `unzip`. The build also needs a C++ compiler for the default feature `ips`.
+The repository holds the body, wardrobe, hair, and animation packages in `assets/packs`.
+The crates do not include these packages. The build needs a C++ compiler for the default feature `ips`.
 
 ```sh
 git clone https://github.com/jCzachor6/bevy-human
 cd bevy-human
-scripts/setup-packs.sh --ual 'path/to/Universal Animation Library[Pro]'
 ```
 
-The script downloads the MakeHuman II `hm08` data and the MakeHuman CC0 system assets (268 MB),
-and writes the packages into `assets/packs`. Use `--packs <folder>` for a different folder.
-The Universal Animation Library is from [Quaternius](https://quaternius.com). The script does not download it.
-The import accepts the files `Unreal-Godot/UAL1.glb` and `Unreal-Godot/UAL1_RM.glb` of the Pro edition.
-Without `--ual`, you get the body, wardrobe, and hair packages only. Recipes with a rig or an animation then fail.
+The packages are CC0 1.0; see [asset licenses](https://github.com/jCzachor6/bevy-human/blob/main/assets/LICENSE-ASSETS.md).
+The animation package is made from the Universal Animation Library of [Quaternius](https://quaternius.com).
 
 ### 2. See a human
 

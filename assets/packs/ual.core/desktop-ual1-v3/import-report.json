@@ -1,0 +1,17 @@
+{
+  "complete": true,
+  "counts": {
+    "canonical_joints": 65,
+    "clips": 240,
+    "sample_keys": 2434770,
+    "trs_channels": 46800,
+    "variants": 2
+  },
+  "imported": [
+    "Both supplied GLBs: complete scene hierarchy, canonical skin order, rest TRS, inverse binds, clip names, timestamps, LINEAR interpolation, and every TRS sample."
+  ],
+  "unsupported": [
+    "FBX, scene mannequin materials/meshes, and non-TRS animation are outside this source-data package. Fitted human retargeting and playback are implemented in S6/S7."
+  ],
+  "diagnostics": []
+}

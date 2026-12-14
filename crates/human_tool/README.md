@@ -16,8 +16,8 @@ human_tool --help
 | `convert-recipe` | Convert a recipe of an earlier release to a recipe of this release. |
 | `skin-guide` | Write the guide images of the regions of the painted skin, for the authors of skin programs. |
 
-The script [`scripts/setup-packs.sh`](https://github.com/jCzachor6/bevy-human/blob/main/scripts/setup-packs.sh)
-of the repository imports the body, wardrobe, and hair packages. Use `--ual` to import the animation package.
+The asset packages are in the [`assets/packs`](https://github.com/jCzachor6/bevy-human/tree/main/assets/packs)
+folder of the repository.
 
 See the [repository](https://github.com/jCzachor6/bevy-human) for the full documentation.
 

@@ -25,8 +25,8 @@ The plugin adds the Bevy features that it needs. Your game selects the window an
 ## 2. Asset packages
 
 The plugin reads native packages from a folder on disk. The folder is not a Bevy asset source.
-Make the packages one time with `scripts/setup-packs.sh` (see the [README](../README.md#quick-start)),
-and copy or link the result into your game:
+The repository holds the packages in `assets/packs` (see the [README](../README.md#quick-start)).
+Copy or link that folder into your game:
 
 ```text
 <game>/assets/packs/human.core/hm08-v1/manifest.human.pack.json

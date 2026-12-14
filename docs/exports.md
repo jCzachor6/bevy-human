@@ -190,7 +190,7 @@ The material of a removed eye attachment has no equivalent. Set `face.eyes.input
 and `skin.inputs.tone` for a skin tone.
 The result is checked as a recipe of this release. If it is not valid, the command writes no file.
 
-The new package revisions have no eye, eyebrow, eyelash, teeth, tongue, or skin assets. Make them with `scripts/setup-packs.sh`.
+The new package revisions have no eye, eyebrow, eyelash, teeth, tongue, or skin assets. They are in `assets/packs`.
 For a different source release, the command stops and writes nothing.
 
 ## Verification
