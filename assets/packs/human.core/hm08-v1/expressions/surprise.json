@@ -1,0 +1,12 @@
+{
+  "id": "human.core/expressions/surprise",
+  "name": "Surprise",
+  "description": "Native raised brows and open jaw.",
+  "units": {
+    "JawDrop": 0.35,
+    "LeftInnerBrowUp": 0.3,
+    "LeftOuterBrowUp": 0.5,
+    "RightInnerBrowUp": 0.3,
+    "RightOuterBrowUp": 0.5
+  }
+}

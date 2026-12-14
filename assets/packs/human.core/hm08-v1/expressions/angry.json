@@ -1,0 +1,11 @@
+{
+  "id": "human.core/expressions/angry",
+  "name": "Angry",
+  "description": "Native lowered brows and nose wrinkle.",
+  "units": {
+    "ChinDown": 0.2,
+    "LeftBrowDown": 0.55,
+    "NoseWrinkler": 0.4,
+    "RightBrowDown": 0.55
+  }
+}

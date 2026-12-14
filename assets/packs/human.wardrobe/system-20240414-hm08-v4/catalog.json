@@ -1,0 +1,236 @@
+{
+  "packages": {},
+  "models": {},
+  "materials": [
+    "human.wardrobe/materials/casual-suit",
+    "human.wardrobe/materials/hair-afro",
+    "human.wardrobe/materials/hair-short",
+    "human.wardrobe/materials/outer-coat"
+  ],
+  "attachments": {
+    "human.wardrobe/clothes/casual-suit": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/casual-suit",
+      "z_depth": 50
+    },
+    "human.wardrobe/clothes/outer-coat": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/outer-coat",
+      "z_depth": 50
+    },
+    "human.wardrobe/hair/afro": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "hair"
+      ],
+      "default_material": "human.wardrobe/materials/hair-afro",
+      "z_depth": 50
+    },
+    "human.wardrobe/hair/short": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "hair"
+      ],
+      "default_material": "human.wardrobe/materials/hair-short",
+      "z_depth": 50
+    }
+  },
+  "proxies": {
+    "human.wardrobe/proxies/male-generic": {
+      "models": [
+        [
+          101,
+          63,
+          126,
+          240,
+          151,
+          37,
+          239,
+          36,
+          69,
+          253,
+          92,
+          47,
+          177,
+          26,
+          167,
+          183,
+          141,
+          132,
+          100,
+          21,
+          165,
+          254,
+          129,
+          88,
+          12,
+          0,
+          2,
+          19,
+          43,
+          148,
+          161,
+          94
+        ]
+      ]
+    }
+  },
+  "rigs": {},
+  "pose_sets": {},
+  "expressions": {},
+  "animations": {}
+}

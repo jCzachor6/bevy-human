@@ -1,0 +1,11 @@
+{
+  "id": "human.core/expressions/smile",
+  "name": "Smile",
+  "description": "Native subtle smile.",
+  "units": {
+    "LeftCheekUp": 0.35,
+    "MouthLeftPullSide": 0.45,
+    "MouthRightPullSide": 0.45,
+    "RightCheekUp": 0.35
+  }
+}

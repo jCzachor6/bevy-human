@@ -35,7 +35,8 @@ Import writes to an owned temporary directory next to the destination.
 The runtime decoder reopens and validates it before the directory is renamed.
 An existing destination is an error. Choose a new immutable package revision for changed content.
 The output must be outside all source roots. Source files are read only.
-Generated packages stay under the ignored `assets/packs/` directory.
+The repository holds the body, wardrobe, and hair packages of the example recipes in `assets/packs`.
+See [asset licenses](../assets/LICENSE-ASSETS.md) for their terms and origin.
 
 ## Contents
 

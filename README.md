@@ -347,7 +347,7 @@ The CI workflow applies it against the latest release tag (`v<version>`). Start 
 
 The initial mesh and target source is MakeHuman II `hm08`.
 The Rust implementation defines its own behavior and does not translate the Python application.
-The S2 importer converts approved data offline. Generated local packages stay outside source control.
+The S2 importer converted approved data offline. The body, wardrobe, and hair packages are in `assets/packs`.
 
 The eyes, the eyelashes, the eyebrows, the teeth, the tongue, and the painted skin are not MakeHuman assets.
 The packages contain no such assets. The generator builds the face parts on the `hm08` body, and the programs in
@@ -378,7 +378,8 @@ see [face parts](docs/face.md#build-conditions).
 
 The license of the code does not apply to asset data. Each native package keeps the notices of its sources.
 The MakeHuman II `hm08`, system wardrobe, system hair, and Universal Animation Library packages declare CC0 1.0 for their data.
-The repository does not contain these packages.
+The repository contains the body, wardrobe, and hair packages in `assets/packs`. See [asset licenses](assets/LICENSE-ASSETS.md)
+for their terms and origin.
 
 A baked file or GLB that is built only from CC0 packages is CC0 1.0. You can share it and use it without conditions.
 The tool adds no terms of its own to an exported file. This includes the face images that the tool paints.

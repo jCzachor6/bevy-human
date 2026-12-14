@@ -1,0 +1,39 @@
+{
+  "complete": true,
+  "counts": {
+    "attachments": 0,
+    "detail_controls": 290,
+    "explicit_null_links": 8,
+    "joint_definitions": 326,
+    "logical_vertices": 18958,
+    "macro_aliases": 427,
+    "maximum_raw_influences": 12,
+    "paired_controls": 261,
+    "removed_source_vertices": 200,
+    "render_vertices": 21591,
+    "single_controls": 29,
+    "source_bones": 163,
+    "source_files": 867,
+    "source_modelling_entries": 299,
+    "source_polygons": 18304,
+    "target_deltas": 2692304,
+    "target_files": 856,
+    "triangles": 36608,
+    "unreferenced_targets": 2,
+    "uv_coordinates": 21092,
+    "visible_triangles": 26756
+  },
+  "imported": [
+    "hm08 logical geometry, UV seams, groups, helpers, deterministic triangles, adjacency and normals",
+    "all selected sparse targets and native detail/macro associations, including aliases and null links",
+    "source joint/plane definitions and complete raw skin influences (no source runtime rig reproduction)",
+    "selected eye fitting data, plain skin, and converted eye material/texture"
+  ],
+  "unsupported": [
+    "Modelling UI fields, icons, formulas, randomizer expressions, symmetry UI, and source application defaults are not executable native data.",
+    "Qt GUI, OpenGL shaders, application scripts, downloads, and implicit user preferences are excluded.",
+    "BVH/pose import is implemented in S7. MHM conversion is implemented in S8. Source .npz/.mhbin caches are not required.",
+    "Clothing, hair, teeth, tongue and proxy examples require separate selected assets before S5."
+  ],
+  "diagnostics": []
+}
