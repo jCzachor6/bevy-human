@@ -10,8 +10,7 @@ use human_tool::{
     },
     application,
     requests::{
-        BuildRequest, ClipSelection, ConvertRequest, ExportRequest, ImportRequest, MhmRequest,
-        ValidateRequest,
+        BuildRequest, ClipSelection, ConvertRequest, ExportRequest, ImportRequest, ValidateRequest,
     },
 };
 use std::io::Write;
@@ -22,23 +21,6 @@ pub(super) fn run() -> ToolResult<()> {
     let recipes = LocalRecipeReader;
     let out = &mut std::io::stdout().lock();
     match cli.command {
-        Command::Import {
-            source,
-            base,
-            output,
-            manifest,
-        } => text::write_import(
-            &application::import(
-                &ImportRequest::MakeHuman {
-                    source,
-                    base,
-                    output,
-                    manifest,
-                },
-                &packages,
-            )?,
-            out,
-        )?,
         Command::ImportUal {
             source,
             output,
@@ -52,23 +34,28 @@ pub(super) fn run() -> ToolResult<()> {
                 },
                 &packages,
             )?,
+            "Imported",
             out,
         )?,
-        Command::ImportAttachments {
-            source,
+        Command::Repack {
+            package,
+            revision,
+            locks,
             output,
-            manifest,
-            base_package,
         } => text::write_import(
             &application::import(
-                &ImportRequest::Attachments {
-                    source,
+                &ImportRequest::Repack {
+                    package,
                     output,
-                    manifest,
-                    base_package,
+                    revision,
+                    locks: locks
+                        .iter()
+                        .map(|pin| package_pin(pin))
+                        .collect::<ToolResult<_>>()?,
                 },
                 &packages,
             )?,
+            "Rewrote",
             out,
         )?,
         Command::ValidatePackage { manifest } => {
@@ -275,66 +262,6 @@ pub(super) fn run() -> ToolResult<()> {
             write_artifact(&artifact.bytes, &output)?;
             text::write_glb(&artifact.report, &output, out)?;
         }
-        Command::ImportMhm {
-            input,
-            package_root,
-            packages: pins,
-            model,
-            import_manifest,
-            normalize,
-            output,
-            report,
-        } => {
-            let report_path = report.unwrap_or_else(|| {
-                let mut name = output.clone().into_os_string();
-                name.push(".report.json");
-                name.into()
-            });
-            ensure_new_output(&output)?;
-            ensure_new_output(&report_path)?;
-            if report_path == output {
-                return Err(ToolError::ReportIsOutput(output));
-            }
-            let pins = pins
-                .iter()
-                .map(|pin| {
-                    let (id, revision) = pin
-                        .split_once('@')
-                        .filter(|(_, revision)| !revision.is_empty())
-                        .ok_or_else(|| ToolError::InvalidPackagePin(pin.clone()))?;
-                    Ok((
-                        id.parse()
-                            .map_err(|_| ToolError::InvalidPackagePin(pin.clone()))?,
-                        revision.to_owned(),
-                    ))
-                })
-                .collect::<ToolResult<Vec<_>>>()?;
-            let converted = application::import_mhm(
-                &MhmRequest {
-                    input,
-                    package_root,
-                    packages: pins,
-                    model: model.map(|id| human_core::AssetId::new(&id)).transpose()?,
-                    import_manifests: import_manifest,
-                    normalize,
-                },
-                &packages,
-            )?;
-            // The report is first. A recipe never exists without its report.
-            write_artifact(
-                format!("{}\n", serde_json::to_string_pretty(&converted.report)?).as_bytes(),
-                &report_path,
-            )?;
-            write_artifact(format!("{}\n", converted.recipe).as_bytes(), &output)?;
-            text::write_mhm(&converted, &output, &report_path, out)?;
-            // The files exist for inspection. The exit code still states the incomplete result.
-            if !converted.report.complete {
-                return Err(ToolError::IncompleteConversion {
-                    unresolved: converted.report.unresolved.len(),
-                    report: report_path,
-                });
-            }
-        }
         Command::ConvertRecipe {
             recipe,
             from,
@@ -348,4 +275,17 @@ pub(super) fn run() -> ToolResult<()> {
         }
     }
     Ok(())
+}
+
+/// A package and its revision, as `ID@REVISION`.
+fn package_pin(pin: &str) -> ToolResult<(human_core::PackageId, String)> {
+    let (id, revision) = pin
+        .split_once('@')
+        .filter(|(_, revision)| !revision.is_empty())
+        .ok_or_else(|| ToolError::InvalidPackagePin(pin.to_owned()))?;
+    Ok((
+        id.parse()
+            .map_err(|_| ToolError::InvalidPackagePin(pin.to_owned()))?,
+        revision.to_owned(),
+    ))
 }

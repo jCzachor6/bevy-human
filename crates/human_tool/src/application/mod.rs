@@ -8,7 +8,7 @@ mod recipes;
 mod skin;
 
 pub use animation::animation_suite;
-pub use conversion::{check_schema_release, convert_recipe, import_mhm};
+pub use conversion::{check_schema_release, convert_recipe};
 pub use export::{bake, export_glb};
 pub use generation::generate;
 pub use measure::measure;

@@ -9,11 +9,11 @@ human_tool --help
 
 | Command | Function |
 | --- | --- |
-| `import`, `import-attachments`, `import-ual` | Make the native asset packages from their sources. |
+| `import-ual`, `repack` | Make the animation package from the Universal Animation Library, or write a package again in the current package format. |
 | `validate`, `canonical`, `schema` | Check a recipe, write canonical JSON, write the JSON Schema. |
 | `generate`, `animation-suite`, `measure` | Build a human without a window and report the result. |
 | `bake`, `export-glb` | Write a native baked file or a GLB with skin and clips. |
-| `import-mhm`, `convert-recipe` | Convert a MakeHuman II model file, or a recipe of an earlier release, to a recipe of this release. |
+| `convert-recipe` | Convert a recipe of an earlier release to a recipe of this release. |
 | `skin-guide` | Write the guide images of the regions of the painted skin, for the authors of skin programs. |
 
 The script [`scripts/setup-packs.sh`](https://github.com/jCzachor6/bevy-human/blob/main/scripts/setup-packs.sh)

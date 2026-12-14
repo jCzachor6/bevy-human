@@ -2,9 +2,9 @@
 use crate::{
     ToolResult,
     reports::{ImportReport, PackageReport},
-    requests::{ImportRequest, MhmRequest},
+    requests::ImportRequest,
 };
-use human_assets::{export::ResolvedMaterial, source::mhm::MhmConversion};
+use human_assets::export::ResolvedMaterial;
 use human_core::{
     AssetId, ValidatedRecipe,
     animation::{ClipVariant, SourceClip},
@@ -92,8 +92,4 @@ pub trait ModelSource {
 
 pub trait PackageImporter {
     fn import(&self, request: &ImportRequest) -> ToolResult<ImportReport>;
-}
-
-pub trait ModelFileConverter {
-    fn convert(&self, request: &MhmRequest) -> ToolResult<MhmConversion>;
 }

@@ -13,17 +13,6 @@ pub(super) struct Cli {
 
 #[derive(Subcommand)]
 pub(super) enum Command {
-    /// Import the explicitly selected MakeHuman II asset data. Does not execute its application.
-    Import {
-        #[arg(long)]
-        source: PathBuf,
-        #[arg(long, default_value = "hm08")]
-        base: String,
-        #[arg(long)]
-        output: PathBuf,
-        #[arg(long)]
-        manifest: Option<PathBuf>,
-    },
     /// Import both supplied UAL1 GLBs into separate animation namespaces.
     ImportUal {
         #[arg(long)]
@@ -33,17 +22,20 @@ pub(super) enum Command {
         #[arg(long)]
         manifest: Option<PathBuf>,
     },
-    /// Import explicitly selected fitting assets for a pinned native base package.
-    ImportAttachments {
+    /// Write a checked package again in the package format of this release, under a new
+    /// revision. A change of the format uses it: it needs no source files.
+    Repack {
+        /// The manifest of the package.
+        package: PathBuf,
+        /// The new revision. It must differ from the revision of the package.
         #[arg(long)]
-        source: PathBuf,
+        revision: String,
+        /// A new revision of a package that the package locks, as `ID@REVISION`. Repeat for more.
+        #[arg(long = "lock", value_name = "ID@REVISION")]
+        locks: Vec<String>,
+        /// New package folder. An existing folder is an error.
         #[arg(long)]
         output: PathBuf,
-        /// Selection file. Default: the system wardrobe selection for hm08.
-        #[arg(long)]
-        manifest: Option<PathBuf>,
-        #[arg(long)]
-        base_package: PathBuf,
     },
     /// Validate every required package payload, checksum, index and dependency declaration.
     ValidatePackage { manifest: PathBuf },
@@ -164,32 +156,6 @@ pub(super) enum Command {
         /// for other clips `in_place`, or `preserve` for root-motion source clips.
         #[arg(long, value_enum)]
         root_motion: Option<RootPolicy>,
-    },
-    /// Convert a MakeHuman II model file (.mhm) to a native recipe with a mapping report.
-    /// The result does not reproduce the MakeHuman appearance or geometry.
-    ImportMhm {
-        input: PathBuf,
-        #[arg(long)]
-        package_root: PathBuf,
-        /// Package that the recipe can use, as `id@revision`. Repeat for more packages.
-        #[arg(long = "package", required = true, value_name = "ID@REVISION")]
-        packages: Vec<String>,
-        /// Model asset ID. Necessary only when the packages have more than one model.
-        #[arg(long)]
-        model: Option<String>,
-        /// Import manifest of a selected package. It identifies materials by source path.
-        /// Default: the hm08 and system wardrobe selections that the tool contains.
-        #[arg(long)]
-        import_manifest: Vec<PathBuf>,
-        /// Limit out-of-range values to their range and report each change.
-        #[arg(long)]
-        normalize: bool,
-        /// New recipe file. An existing file is not replaced.
-        #[arg(long)]
-        output: PathBuf,
-        /// New JSON report file. Default: the output path with `.report.json` added.
-        #[arg(long)]
-        report: Option<PathBuf>,
     },
     /// Convert a recipe of an earlier release (0.1.x to 0.5.x). The source release is never detected.
     ConvertRecipe {

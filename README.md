@@ -16,8 +16,8 @@ The preview reloads one JSON recipe onto one human, supplies surface inspection 
 and provides play/pause, seek, speed, and root-motion controls.
 With the optional [`tinynedo` feature](docs/integration.md#optional-shirt-simulation),
 the GPU can simulate the casual-suit shirt, the fitted chest, and [five hairstyles](#hair-simulation) during animation.
-Offline import supports the selected MakeHuman II hm08 data and both supplied UAL1 GLBs.
-The tool also writes a native baked file and GLB, and converts MakeHuman II model files to recipes.
+The tool imports both supplied UAL1 GLBs, writes a package again in the current package format,
+writes a native baked file and GLB, and converts recipes of earlier releases.
 
 ## Quick start
 
@@ -91,9 +91,9 @@ and [painted skin](docs/skin.md) for the skin of the body.
 | --- | --- |
 | `human_core` | Recipe schema, validation, body generation, affine fitting, layer masks, proxy geometry, the meshes of the face parts, fitted UAL1 rig, inverse binds, weight transfer, CPU/GPU skinning math, native pose layers, UAL clip adaptation, and root-motion playback. No Bevy or I/O runtime. |
 | `human_face` | The images of the face parts and the painted skin of the body. It runs the compiled Infinite Props programs of `human_core` with a seed and the recipe inputs, and puts the images of the skin regions into one skin image. No Bevy or I/O runtime. |
-| `human_assets` | Explicit binary codecs, checked package loading, catalog composition, landmark/pose/UAL rig resolution, animation clip loading, the baked human codec, material resolution for build outputs, a feature-gated GLB writer, and feature-gated offline source adapters. |
+| `human_assets` | Explicit binary codecs, checked package loading, catalog composition, landmark/pose/UAL rig resolution, animation clip loading, the baked human codec, material resolution for build outputs, a feature-gated GLB writer, and the feature-gated package writer, package rewrite, and UAL import. |
 | `bevy_human` | `HumanPlugin` installs a complete generated human with instance-owned meshes and materials, joint entities, `SkinnedMesh` GPU4 surfaces, or CPU-full updating surfaces, plus independent per-instance clip and facial-layer playback. Failed reloads retain the last valid generation. |
-| `human_tool` | Asset/UAL import, package validation, catalog output, recipe validation, headless body generation, native pose and all-240-clip reports, schemas, canonical JSON, baked and GLB output, and model file conversion. |
+| `human_tool` | UAL import, package rewrite, package validation, catalog output, recipe validation, headless body generation, native pose and all-240-clip reports, schemas, canonical JSON, baked and GLB output, and recipe conversion. |
 | `human_preview` | One generated human, orbit camera, JSON reload, animation playback controls, screenshots with reports, and surface/mask/reference inspection. |
 
 `human_tool` separates CLI parsing, application services, data interfaces, and local
@@ -262,33 +262,32 @@ Use `--hair-wind 3,0,0` for a 3 m/s side wind.
 The status text shows the step count or the reason for using the skinned mesh.
 See [hair integration](docs/integration.md#optional-hair-simulation) for the controls and contact limits.
 
-### Import native packages
+### Rewrite and import packages
 
 ```sh
-cargo run --locked -p human_tool -- import --source ../makehuman2 --base hm08 --output assets/packs/human.core/hm08-v1
+cargo run --locked -p human_tool -- repack assets/packs/human.core/hm08-v1/manifest.human.pack.json --revision hm08-v2 --output assets/packs/human.core/hm08-v2
 cargo run --locked -p human_tool -- import-ual --source 'path/to/Universal Animation Library[Pro]' --output assets/packs/ual.core/desktop-ual1-v3
 ```
 
-See [asset package instructions](docs/asset-packages.md) for selections, validation, screenshots, and limits.
+`repack` writes a package again in the current package format, under a new revision. A change of the format uses it.
+See [asset package instructions](docs/asset-packages.md) for the packages, validation, screenshots, and limits.
 The [binary format](docs/package-format.md) specifies all native section layouts.
 
-Import the selected CC0 wardrobe and preview a dressed human:
+Preview a dressed human:
 
 ```sh
-cargo run --locked -p human_tool -- import-attachments --source assets/sources/system-cc0 --base-package assets/packs/human.core/hm08-v1/manifest.human.pack.json --output assets/packs/human.wardrobe/system-20240414-hm08-v4
 cargo run --locked -p human_preview -- --human assets/humans/dressed.human.json --package-root assets/packs
 ```
 
-See [fitting and materials](docs/fitting-and-materials.md) for the source download, declared body examples,
+See [fitting and materials](docs/fitting-and-materials.md) for the wardrobe, declared body examples,
 material conversion, layer rules, proxy use, and inspection commands.
 
-Write build outputs and convert a MakeHuman II model file:
+Write build outputs and convert a recipe of an earlier release:
 
 ```sh
 cargo run --locked -p human_tool -- bake assets/humans/dressed-walk.human.json --package-root assets/packs --output dressed-walk.human.baked
 cargo run --locked -p human_tool -- export-glb assets/humans/dressed-walk.human.json --package-root assets/packs --output dressed-walk.glb
 cargo run --locked -p bevy_human --example load_export -- dressed-walk.glb assets/humans/dressed-walk.human.json assets/packs --baked dressed-walk.human.baked
-cargo run --locked -p human_tool -- import-mhm ../makehuman2/data/base/hm08/base.mhm --package-root assets/packs --package human.core@hm08-v1 --output base.human.json
 cargo run --locked -p human_tool -- convert-recipe old.human.json --from 0.1.1 --output new.human.json
 ```
 
@@ -361,7 +360,7 @@ supplementary face/deformation bones, rest transforms, inverse binds, and normal
 S7 adds native body/face pose evaluation, masked expression layers, adaptation of all 240
 clip/variant cases, independent per-instance playback, and all three root-motion policies.
 S8 adds the native baked output, static and skinned GLB output with adapted clips,
-model file conversion, and a reload check in a separate Bevy application.
+recipe conversion, and a reload check in a separate Bevy application.
 
 The detailed architecture plan remains local in the ignored `plan/` directory.
 

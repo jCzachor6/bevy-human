@@ -409,6 +409,11 @@ impl ValidatedPackage {
         Ok(package)
     }
 
+    /// The folder of the package: the folder of its manifest.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     pub fn read_payload(&self, path: &str) -> AssetResult<Vec<u8>> {
         let entry = self
             .manifest

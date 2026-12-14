@@ -9,8 +9,8 @@ use human_tool::{
     ToolError, ToolResult,
     adapters::{LocalClips, LocalPackages, LocalRecipeReader},
     application,
-    ports::{ClipSource, HumanResolver, MaterialSource, ModelFileConverter, PreparedHuman},
-    requests::{BuildRequest, ClipSelection, ExportRequest, MhmRequest},
+    ports::{ClipSource, HumanResolver, MaterialSource, PreparedHuman},
+    requests::{BuildRequest, ClipSelection, ExportRequest, ImportRequest},
 };
 use std::{
     cell::Cell,
@@ -275,153 +275,78 @@ fn all_clips_export_names_240_animations_once() {
     );
 }
 
-fn mhm(text: &str, wardrobe: bool, normalize: bool) -> human_assets::source::mhm::MhmConversion {
-    let directory = std::env::temp_dir().join(format!(
-        "bevy-human-mhm-{}-{}",
-        std::process::id(),
-        human_core::ContentDigest::of(text.as_bytes())
-    ));
-    std::fs::create_dir_all(&directory).unwrap();
-    let input = directory.join("model.mhm");
-    std::fs::write(&input, text).unwrap();
-    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut packages = vec![("human.core".parse().unwrap(), "hm08-v1".to_owned())];
-    let mut manifests = vec![repository.join("crates/human_assets/import/makehuman-hm08.json")];
-    if wardrobe {
-        packages.push((
-            "human.wardrobe".parse().unwrap(),
-            "system-20240414-hm08-v4".to_owned(),
-        ));
-        manifests.push(repository.join("crates/human_assets/import/wardrobe-hm08.json"));
-    }
-    let result = LocalPackages::default().convert(&MhmRequest {
-        input,
-        package_root: request("default").package_root,
-        packages,
-        model: None,
-        import_manifests: manifests,
-        normalize,
-    });
-    std::fs::remove_dir_all(&directory).unwrap();
-    result.unwrap()
-}
-
+/// A rewrite with the encoders of this release gives the same payload bytes, so a package
+/// of package format 2 comes back unchanged except for its revision and its report.
 #[test]
 #[ignore = "requires imported native packages; set HUMAN_TEST_PACKAGE_ROOT"]
-fn a_model_file_maps_by_exact_identity_and_reports_the_rest() {
-    let text = "version v2.0.1\nname Test Person\nuuid 1234\ntags a;b\n\
-        modifier macrodetails/Age 0.75\nmodifier macrodetails/African 0.5\n\
-        modifier macrodetails/Asian 0.25\nmodifier macrodetails/Caucasian 0.25\n\
-        modifier head/head-oval 0.4\nmodifier head/head-scale-horiz-decr|incr -0.3\n\
-        modifier custom/my-target 1.0\nmodifier head/no-such-control 0.1\n\
-        skinMaterial skins/young_caucasian_male/young_caucasian_male.mhmat\n\
-        skeleton default.mhskel\n\
-        eyes HighPolyEyes 2C12F43B-1303-432c-b7ce-d78346baf2e6\n\
-        material HighPolyEyes 2c12f43b-1303-432c-b7ce-d78346baf2e6 eyes/materials/brown.mhmat\n\
-        teeth Teeth_Base 3a5c6fd0-1f55-4bd7-a3dc-8b9c5ae29d6e\n\
-        tongue Tongue01 5d7f7ab0-6c5e-4b5b-9a58-0c5a3a0c2a11\n\
-        hair SomeHair 00000000-0000-0000-0000-000000000000\n\
-        material SomeHair 00000000-0000-0000-0000-000000000000 hair/x.mhmat\n\
-        subdivide 1\n";
-    let converted = mhm(text, true, false);
-    let recipe = converted.recipe.recipe();
-    assert_eq!(recipe.id, "Test Person");
-    assert_eq!(recipe.body.age, 0.75);
-    assert_eq!(
-        (recipe.body.phenotype.african, recipe.body.phenotype.asian),
-        (0.5, 0.25)
-    );
-    assert_eq!(recipe.modifiers["head/head-oval"], 0.4);
-    assert_eq!(recipe.modifiers["head/head-scale-horiz-decr|incr"], -0.3);
-    assert_eq!(recipe.modifiers.len(), 2);
-    // The recipe paints its own skin: the skin line gives no material.
-    assert_eq!(recipe.surface.material, None);
-    // The recipe builds its own eyes, teeth and tongue: their lines and the eye
-    // material give no attachment.
-    assert!(recipe.attachments.is_empty());
-    assert!(recipe.face.eyes.enabled && recipe.face.teeth.enabled && recipe.face.tongue.enabled);
-    assert_eq!(
-        recipe.metadata["mhm"]["tags"],
-        serde_json::json!(["a", "b"])
-    );
-    let report = &converted.report;
-    assert!(!report.complete);
-    let unresolved = report.unresolved.join("\n");
-    for expected in [
-        "custom/my-target",
-        "head/no-such-control",
-        "hair SomeHair",
-        "material SomeHair",
+fn a_rewrite_in_the_current_format_keeps_every_payload() {
+    let root = request("default").package_root;
+    let output = std::env::temp_dir().join(format!("bevy-human-repack-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&output);
+    let packages = LocalPackages::default();
+    for (package, revision, locks) in [
+        ("human.core/hm08-v1", "hm08-v1-rewrite", Vec::new()),
+        (
+            "human.hair/system-20240414-hm08-v2",
+            "system-20240414-hm08-v2-rewrite",
+            vec![("human.core".parse().unwrap(), "hm08-v1".to_owned())],
+        ),
     ] {
-        assert!(unresolved.contains(expected), "{expected}: {unresolved}");
-    }
-    assert_eq!(report.unresolved.len(), 4);
-    // The skeleton, the unknown keyword, the skin line, the eye line, the eye material,
-    // the teeth line and the tongue line.
-    assert_eq!(report.unsupported.len(), 7, "{:?}", report.unsupported);
-    let count = |text: &str| {
-        report
-            .unsupported
+        let manifest = root.join(package).join("manifest.human.pack.json");
+        let destination = output
+            .join(package.split('/').next().unwrap())
+            .join(revision);
+        let report = application::import(
+            &ImportRequest::Repack {
+                package: manifest.clone(),
+                output: destination.clone(),
+                revision: revision.into(),
+                locks,
+            },
+            &packages,
+        )
+        .unwrap();
+        assert_eq!(report.package.revision, revision);
+        let open = |path: &Path| {
+            human_assets::ValidatedPackage::open(path, &PackageLimits::default()).unwrap()
+        };
+        let (before, after) = (
+            open(&manifest),
+            open(&destination.join("manifest.human.pack.json")),
+        );
+        assert_eq!(before.manifest.assets.len(), after.manifest.assets.len());
+        assert_eq!(before.manifest.dependencies, after.manifest.dependencies);
+        assert_eq!(
+            before.manifest.payloads.len(),
+            after.manifest.payloads.len()
+        );
+        for (old, new) in before
+            .manifest
+            .payloads
             .iter()
-            .filter(|line| line.contains(text))
-            .count()
-    };
-    assert_eq!((count("`face` section"), count("`skin` section")), (4, 1));
-    // The sparse document is the same recipe.
-    assert_eq!(
-        human_core::HumanRecipe::from_json(&converted.document.to_string())
-            .unwrap()
-            .recipe(),
-        recipe
-    );
-}
-
-#[test]
-#[ignore = "requires imported native packages; set HUMAN_TEST_PACKAGE_ROOT"]
-fn out_of_range_values_stay_unresolved_unless_normalization_is_requested() {
-    let text = "version v2.0.1\nmodifier macrodetails/Age 1.5\n\
-        modifier head/head-oval -0.2\nmodifier macrodetails/African 0.9\n";
-    let strict = mhm(text, false, false);
-    assert!(!strict.report.complete);
-    assert_eq!(
-        strict.report.unresolved.len(),
-        3,
-        "{:?}",
-        strict.report.unresolved
-    );
-    assert_eq!(strict.recipe.recipe().body.age, 0.5);
-    assert!(strict.recipe.recipe().modifiers.is_empty());
-
-    let normalized = mhm(text, false, true);
-    assert!(
-        normalized.report.complete,
-        "{:?}",
-        normalized.report.unresolved
-    );
-    assert_eq!(normalized.report.normalized.len(), 3);
-    let recipe = normalized.recipe.recipe();
-    assert_eq!(recipe.body.age, 1.0);
-    assert_eq!(recipe.modifiers["head/head-oval"], 0.0);
-    let phenotype = &recipe.body.phenotype;
-    assert!((phenotype.african + phenotype.asian + phenotype.caucasian - 1.0).abs() < 1e-9);
-    assert!(phenotype.african > 0.5);
-}
-
-#[test]
-#[ignore = "requires imported native packages; set HUMAN_TEST_PACKAGE_ROOT"]
-fn a_makehuman_1_model_file_is_refused() {
-    let directory = std::env::temp_dir().join(format!("bevy-human-mhm1-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
-    let input = directory.join("old.mhm");
-    std::fs::write(&input, "version v1.2.0\nmodifier head/head-oval 0.4\n").unwrap();
-    let result = LocalPackages::default().convert(&MhmRequest {
-        input,
-        package_root: request("default").package_root,
-        packages: vec![("human.core".parse().unwrap(), "hm08-v1".to_owned())],
-        model: None,
-        import_manifests: Vec::new(),
-        normalize: false,
-    });
-    std::fs::remove_dir_all(&directory).unwrap();
-    assert!(result.is_err_and(|error| error.to_string().contains("MakeHuman II")));
+            .zip(&after.manifest.payloads)
+        {
+            assert_eq!(old.path, new.path);
+            if old.path != "import-report.json" {
+                assert_eq!(old.digest, new.digest, "{package}: {}", old.path);
+            }
+        }
+        // The same revision and an existing folder are refused.
+        for (revision, destination) in [
+            (before.manifest.revision.clone(), output.join("other")),
+            ("another".to_owned(), destination),
+        ] {
+            let refused = application::import(
+                &ImportRequest::Repack {
+                    package: manifest.clone(),
+                    output: destination,
+                    revision,
+                    locks: Vec::new(),
+                },
+                &packages,
+            );
+            assert!(refused.is_err());
+        }
+    }
+    std::fs::remove_dir_all(&output).unwrap();
 }

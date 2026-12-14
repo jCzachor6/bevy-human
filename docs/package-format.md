@@ -89,14 +89,13 @@ When a file has these sections, all of them must be present, and each must be th
 | `ADJI` | 2 | Flattened render adjacency indices |
 | `NORM` | 5 | Rest normals per render vertex |
 
-The model digest identifies the selected source OBJ bytes. When the import removes helper groups,
+The model digest identifies the selected source OBJ bytes. When the import removed helper groups,
 the geometry metadata has `removed_source_vertices`: inclusive source vertex ranges, sorted and apart.
 A source vertex after a range has an ID that is lower by the length of the range.
 The model digest is then the SHA-256 of the compact JSON pair of the OBJ digest and the ranges.
 Package content identity also covers
 the unit, UV, triangulation, and normal policies applied to those bytes.
-Logical order and source face order are retained. The importer accepts triangles and supported quads.
-It supports negative OBJ indices relative to the data defined before that face.
+Logical order and source face order are retained. A model has triangles and supported quads.
 
 Convex planar quads use `(0,1,2)` and `(0,2,3)`.
 A simple concave planar quad uses the valid interior diagonal.
@@ -108,7 +107,7 @@ This rule is checked with independent analytic geometry cases.
 Metadata retains OBJ smoothing and material groups.
 The selected hm08 profile uses `smooth_logical`: area-weighted normals shared by a logical vertex,
 including its UV seam copies. Raw OBJ `s off` is retained as provenance metadata and does not force a faceted body.
-The generic OBJ adapter can use `obj_groups` to honor explicit flat and smooth groups.
+The `obj_groups` policy honors explicit flat and smooth groups.
 The decoder reconstructs the topology. It checks the stored redundant mappings and normals of a format 1 file.
 The hm08 unit factor is `0.1`. OBJ UV `v` becomes `1-v` once. Runtime decoding applies neither operation again.
 
@@ -132,7 +131,7 @@ A component is `(count as f32 / divisor as f32) * scale`, with two `f32` operati
 The quotient is the correctly rounded value of a decimal source number, so the component has the same bits as
 an import that parses the source number to `f32` and multiplies it by the unit scale.
 The writer uses the grid only when every component comes back with the same bits.
-Otherwise it writes `DELT`. The hm08 import uses the divisor `1000` (three decimals) and the scale `0.1`.
+Otherwise it writes `DELT`. The hm08 targets use the divisor `1000` (three decimals) and the scale `0.1`.
 
 Detail IDs map to separate positive and optional negative target IDs.
 Macro entries retain component indices, aliases to shared target data, and explicit null targets.
@@ -160,7 +159,7 @@ Each scale reference has two body vertex IDs and a positive source distance in m
 All three fitting arrays must match the attachment vertex count.
 Negative affine weights are valid; they use a separate rule from skin weights.
 The fitting profile permits a sum error of `2e-5` from decimal input rounding.
-The source `basemesh` name plus explicit import selection supplies a recorded compatibility decision;
+The source `basemesh` name plus the explicit import selection supplied a recorded compatibility decision;
 it is not a fabricated source asset digest. S5 qualifies the selected assets on the documented rest-fit corpus.
 
 A proxy uses the same attachment container and has manifest asset kind `proxy`.
@@ -204,7 +203,7 @@ The native decoder validates every clip. S7 adapts it in the fitted-rig adapter.
 
 Pose-set JSON contains the compatible rig ID, model ID, the rotation basis, and ordered
 body/face unit arrays. The basis must be `model_delta`. A payload with a different or absent
-basis is rejected; import the package again.
+basis is rejected; write the package again with the current tools.
 Each unit has an ID, group, normalized min/max, positive and reverse channel arrays,
 and an optional root translation vector at value one.
 Channels name a fitted target bone and store a unit quaternion in XYZW order. The quaternion

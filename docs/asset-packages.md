@@ -1,42 +1,50 @@
 # Native asset packages
 
-S2 imports selected asset data offline. The runtime reads native packages.
-It does not run MakeHuman, Python, NumPy, Qt, or Blender.
+The runtime reads native packages. It does not run MakeHuman, Python, NumPy, Qt, or Blender.
 
-## Import
+## Packages of this repository
 
-Use the confirmed MakeHuman II checkout and the supplied UAL directory:
+The repository holds the body, wardrobe, and hair packages of the example recipes in `assets/packs`.
+See [asset licenses](../assets/LICENSE-ASSETS.md) for their terms and origin.
+The importers of the MakeHuman formats made these packages once, offline, from the MakeHuman II `hm08` data
+and the MakeHuman CC0 system assets. Release 0.6 removed these importers and the conversion of MakeHuman model
+files (`.mhm`): the tools need no MakeHuman source files. Each package records its selection:
+`provenance.json` lists every input file with its SHA-256 digest and license evidence,
+and `import-report.json` records the counts and the conversion decisions.
+
+An existing package directory is immutable. Changed content needs a new revision, and each pin moves to it.
+
+## Rewrite in the current format
+
+`repack` writes a checked package again in the package format of this release, under a new revision.
+It decodes each binary payload and encodes it again. The other payloads keep their bytes.
+A later change of the package format uses this command, because it needs no source files.
 
 ```sh
-cargo run --locked -p human_tool -- import --source ../makehuman2 --base hm08 --output assets/packs/human.core/hm08-v1
+cargo run --locked -p human_tool -- repack assets/packs/human.hair/system-20240414-hm08-v2/manifest.human.pack.json \
+  --revision system-20240414-hm08-v3 --output assets/packs/human.hair/system-20240414-hm08-v3
+```
+
+Give `--lock <ID@REVISION>` to move a dependency lock, for example after a rewrite of the core package.
+The command refuses the revision of the package and an existing output folder.
+The import report of the new package gets a line that names the earlier revision.
+A rewrite of a package of this format gives the same payload bytes: only the revision and the report change.
+
+## Import of the animation library
+
+```sh
 cargo run --locked -p human_tool -- import-ual --source 'path/to/Universal Animation Library[Pro]' --output assets/packs/ual.core/desktop-ual1-v3
 ```
 
-The commands use the tracked [hm08 selection](../crates/human_assets/import/makehuman-hm08.json) and
-[UAL selection](../crates/human_assets/import/ual1.json). Use `--manifest <file>` for an explicit alternative selection.
-Source paths in the hm08 selection are relative to named roots. Relative root paths use `--source` as their parent.
-An absolute root path must be set explicitly in the selection file.
-The importer does not read MakeHuman preferences or discover user asset directories.
-
-The hm08 selection pins critical input hashes and names the skin material.
-It selects no fitted parts: the `face` section of a recipe builds the eyes, the eyelashes, the eyebrows, the teeth,
-and the tongue, and the `skin` section paints the skin.
-It also selects `body-poses.json`, `face-poses.json`, and the three native expression definitions.
-Target roots use manifest order. A later root replaces a target with the same virtual ID,
-merges modelling entries, and can replace the complete macro table.
-The report records every override. Each root must supply license evidence.
-The default selection uses only the confirmed repository data.
-
+The command uses the tracked [UAL selection](../crates/human_assets/import/ual1.json).
+Use `--manifest <file>` for an explicit alternative selection.
 The UAL selection pins both GLB hashes, joint names, parent names, skin order, and all 120 clip names.
 The importer accepts only embedded GLB buffers and LINEAR TRS tracks for this profile.
 It never opens glTF URLs or reads the FBX variants.
 
-Import writes to an owned temporary directory next to the destination.
+A rewrite and an import write to an owned temporary directory next to the destination.
 The runtime decoder reopens and validates it before the directory is renamed.
-An existing destination is an error. Choose a new immutable package revision for changed content.
-The output must be outside all source roots. Source files are read only.
-The repository holds the body, wardrobe, and hair packages of the example recipes in `assets/packs`.
-See [asset licenses](../assets/LICENSE-ASSETS.md) for their terms and origin.
+An existing destination is an error. The output must be outside all source roots. Source files are read only.
 
 ## Contents
 
@@ -51,11 +59,12 @@ The plain skin material is included: it is the default material of the model, fo
 [painted skin](skin.md). The package contains no eye, eyebrow, eyelash, teeth, or tongue assets;
 see [face parts](face.md). The helper groups of the eyes, the eyelashes, the teeth, and the tongue stay in the base,
 because the face parts use them as anchors. The tights, skirt, and hair helpers also stay: fitted clothes and hair use them.
-The hm08 selection removes the `helper-genital` group (`remove_groups`), because no asset uses it.
-The import removes its 200 vertices, its polygons and UV coordinates, and their target deltas and weights.
-The source vertices after the group get IDs that are lower by 200.
+The import of hm08 removed the `helper-genital` group, because no asset uses it:
+its 200 vertices, its polygons and UV coordinates, and their target deltas and weights.
+The source vertices after the group have IDs that are lower by 200.
 The model metadata records the removed source range in `removed_source_vertices`.
-An import of fitting assets uses it to change the source vertex IDs of `.mhclo` files to package IDs. The texture coordinates of the body give the layout of the painted skin.
+The import of the wardrobe and the hair used it to change the source vertex IDs of their `.mhclo` files.
+The texture coordinates of the body give the layout of the painted skin.
 Legacy shader fields produce diagnostics. They are not executed or treated as identical PBR shading.
 
 Native generation rules are independent of MakeHuman results.

@@ -1,13 +1,12 @@
 # Build outputs and conversion
 
-`human_tool` writes two build outputs from a recipe and converts two kinds of input.
-All four commands are headless. They need no window, GPU, Python, or Blender.
+`human_tool` writes two build outputs from a recipe and converts a recipe of an earlier release.
+All three commands are headless. They need no window, GPU, Python, or Blender.
 
 | Command | Result |
 | --- | --- |
 | `bake` | One native file with the complete build result. |
 | `export-glb` | One GLB with a static mesh, or a skinned mesh with adapted clips. |
-| `import-mhm` | A native recipe from a MakeHuman II model file, with a report. |
 | `convert-recipe` | A recipe of an earlier release in the current schema. |
 
 No command changes the human JSON schema. Output settings are command arguments.
@@ -159,66 +158,6 @@ cargo run --locked -p bevy_human --example load_export -- dressed-walk.glb \
 The limit is `1e-4` m. The exit code is 1 when a comparison fails.
 If the GLB was written with `--root-motion`, give the same argument to `load_export`.
 
-## MakeHuman II model file
-
-```sh
-cargo run --locked -p human_tool -- import-mhm model.mhm --package-root assets/packs \
-  --package human.core@hm08-v1 --package human.wardrobe@system-20240414-hm08-v4 \
-  --output model.human.json
-```
-
-The result uses native generation rules. It does not reproduce the MakeHuman appearance or geometry.
-A model file does not name its base mesh. Select packages of the correct base.
-Only MakeHuman II files (version 2) are accepted.
-
-The conversion uses exact identities only. It does not match by display name.
-
-| Model file line | Recipe field | Rule |
-| --- | --- | --- |
-| `name` | `id` | At most 128 characters. |
-| `uuid`, `author`, `tags`, `version` | `metadata.mhm` | Copied as application data. |
-| `modifier macrodetails/Gender` | `body.gender` | Range 0 to 1. |
-| `modifier macrodetails/Age` | `body.age` | |
-| `modifier macrodetails-universal/Muscle` | `body.muscle` | |
-| `modifier macrodetails-universal/Weight` | `body.weight` | |
-| `modifier macrodetails-height/Height` | `body.height` | |
-| `modifier macrodetails-proportions/BodyProportions` | `body.proportions` | |
-| `modifier breast/BreastSize` | `body.breast_size` | |
-| `modifier breast/BreastFirmness` | `body.breast_firmness` | |
-| `modifier macrodetails/African`, `Asian`, `Caucasian` | `body.phenotype` | An absent channel has the value one third. The three values must sum to 1. |
-| other `modifier` | `modifiers` | The name must be a control ID of the model catalog. The range comes from the catalog. |
-| `skinMaterial` | `surface.material` | The source path must be in an import manifest. Without such a path the line is reported as unsupported: the recipe paints the skin itself (the `skin` section). |
-| `hair`, `clothes` | `attachments` | The UUID must be the source UUID of an attachment in a selected package. |
-| `eyes`, `eyebrows`, `eyelashes`, `teeth`, `tongue` | none | Reported as unsupported. The `face` section of the recipe builds these parts with its default values. The source mesh and its `material` line are not used. |
-| `proxy` | `geometry.proxy` | The UUID must be the source UUID of a proxy. |
-| `material` | attachment `material` | The UUID selects the attachment. The source path must be in an import manifest. |
-| `skeleton` | none | Reported as unsupported. Add `ual.core/rigs/ual1` to the recipe. |
-
-An import manifest is the file that made a package. It is the only record of the source path of a material.
-Without `--import-manifest`, the command uses the hm08 selection and the system wardrobe selection that the tool contains.
-Give `--import-manifest <file>` for each package that a different selection made.
-For a material that no manifest names, the line stays unresolved and the default material is used.
-The manifests record a source path only for materials that are separate import entries.
-The material that an attachment brings with it has no recorded source path. Its `material` line
-stays unresolved, the attachment keeps its default material, and the result is not complete.
-
-An asset name can contain spaces. The UUID is the last word of an equipment line.
-In a slot other than `clothes`, a later line replaces an earlier line, and the report has a note.
-
-The command writes the JSON report and then the recipe. The default report path is the output path
-with `.report.json` added. The report has these lists:
-
-| List | Content |
-| --- | --- |
-| `mapped` | Lines that the recipe contains. |
-| `normalized` | Values that `--normalize` changed. |
-| `unresolved` | Lines of a supported kind without an exact match: an unknown control, a user target, an unknown UUID, a material path that no manifest names, or a value outside its range. |
-| `unsupported` | Lines without a native equivalent: `skeleton`, unknown keywords, the eye, eyebrow, eyelash, teeth, and tongue lines with their `material` lines, and a skin material that no manifest names. |
-
-When `unresolved` is not empty, `complete` is `false` and the exit code is 1. The two files are still
-written for inspection. A value outside its range is not changed silently. With `--normalize`, the
-value is limited to its range and the change is reported.
-
 ## Recipe conversion between releases
 
 ```sh
@@ -265,4 +204,4 @@ HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p human_tool --
 The export tests read each GLB with the `gltf` crate, which is independent of the writer.
 They check the skin, the weights, the embedded images, and the clip values.
 The real-package tests check the baked round trip, the rest-pose identity of the stored weights,
-all 240 clip names, and the model file mapping.
+all 240 clip names, and the rewrite of a package in the current format.

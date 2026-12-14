@@ -3,7 +3,7 @@ name = "human_assets"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "Native asset packages for generated humans: codecs, checked loading, catalogs, a GLB writer, and offline importers."
+description = "Native asset packages for generated humans: codecs, checked loading, catalogs, a GLB writer, a package rewrite, and the UAL importer."
 readme = "README.md"
 keywords.workspace = true
 categories = ["game-development", "encoding"]
@@ -15,7 +15,8 @@ license.workspace = true
 default = []
 # Paint the face parts with the embedded Infinite Props programs (C++ runtime, MPL-2.0).
 ips = ["human_face/ips"]
-# Importers and the package writer. The writer compresses binary payloads with libzstd (C).
+# The package writer, the rewrite of a package in the current format, and the import of the
+# Universal Animation Library. The writer compresses binary payloads with libzstd (C).
 source-import = ["dep:gltf", "dep:zstd"]
 # Portable build output. PNG support is necessary only to convert normal maps.
 export = ["dep:png"]

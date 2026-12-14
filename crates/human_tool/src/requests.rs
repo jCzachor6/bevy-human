@@ -38,48 +38,28 @@ pub struct ValidateRequest {
 
 #[derive(Clone, Debug)]
 pub enum ImportRequest {
-    MakeHuman {
-        source: PathBuf,
-        base: String,
-        output: PathBuf,
-        manifest: Option<PathBuf>,
-    },
     Ual {
         source: PathBuf,
         output: PathBuf,
         manifest: Option<PathBuf>,
     },
-    Attachments {
-        source: PathBuf,
+    /// Write a checked package again in the package format of this release, under a new
+    /// revision. A later change of the format uses it: it needs no source files.
+    Repack {
+        package: PathBuf,
         output: PathBuf,
-        /// Selection file. `None` selects the system wardrobe selection of `human_assets`.
-        manifest: Option<PathBuf>,
-        base_package: PathBuf,
+        revision: String,
+        /// New revisions of packages that the package locks.
+        locks: Vec<(PackageId, String)>,
     },
 }
 
 impl ImportRequest {
     pub fn output(&self) -> &Path {
         match self {
-            Self::MakeHuman { output, .. }
-            | Self::Ual { output, .. }
-            | Self::Attachments { output, .. } => output,
+            Self::Ual { output, .. } | Self::Repack { output, .. } => output,
         }
     }
-}
-
-/// Convert one MakeHuman II model file against exact package revisions.
-#[derive(Clone, Debug)]
-pub struct MhmRequest {
-    pub input: PathBuf,
-    pub package_root: PathBuf,
-    /// Package ID and revision of each package that the recipe can use.
-    pub packages: Vec<(PackageId, String)>,
-    pub model: Option<AssetId>,
-    /// Import manifests that made the packages. They identify materials by source path.
-    pub import_manifests: Vec<PathBuf>,
-    /// Limit out-of-range values to their range and report each change.
-    pub normalize: bool,
 }
 
 /// Convert a recipe that an earlier release wrote. The source release is never detected.

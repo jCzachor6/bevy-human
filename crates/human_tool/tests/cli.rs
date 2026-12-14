@@ -20,9 +20,8 @@ fn run(args: &[&str]) -> Output {
 #[test]
 fn every_command_keeps_its_help_and_global_limits_option() {
     for command in [
-        "import",
         "import-ual",
-        "import-attachments",
+        "repack",
         "validate-package",
         "catalog",
         "schema",
@@ -32,7 +31,6 @@ fn every_command_keeps_its_help_and_global_limits_option() {
         "animation-suite",
         "bake",
         "export-glb",
-        "import-mhm",
         "convert-recipe",
         "measure",
         "check-schema-release",
@@ -222,16 +220,6 @@ fn build_outputs_refuse_an_existing_file_before_any_work() {
             path,
         ],
         vec![
-            "import-mhm",
-            "missing.mhm",
-            "--package-root",
-            "missing",
-            "--package",
-            "human.core@r",
-            "--output",
-            path,
-        ],
-        vec![
             "convert-recipe",
             "assets/humans/default.human.json",
             "--from",
@@ -285,12 +273,13 @@ fn export_and_conversion_arguments_are_checked() {
         arguments.extend(extra);
         assert_eq!(run(&arguments).status.code(), Some(2), "{arguments:?}");
     }
+    // A lock of a rewrite needs a revision. The command checks it before it opens the package.
     let result = run(&[
-        "import-mhm",
-        "missing.mhm",
-        "--package-root",
-        "missing",
-        "--package",
+        "repack",
+        "missing/manifest.human.pack.json",
+        "--revision",
+        "r2",
+        "--lock",
         "human.core",
         "--output",
         output,
@@ -302,10 +291,8 @@ fn export_and_conversion_arguments_are_checked() {
     );
     assert_eq!(
         run(&[
-            "import-mhm",
-            "missing.mhm",
-            "--package-root",
-            "missing",
+            "repack",
+            "missing/manifest.human.pack.json",
             "--output",
             output
         ])
@@ -313,8 +300,8 @@ fn export_and_conversion_arguments_are_checked() {
         .code(),
         Some(2)
     );
-    // Only the releases 0.1.x have a conversion. For a different release, the command
-    // states that and writes nothing.
+    // Only the releases 0.1.x to 0.5.x have a conversion. For a different release, the
+    // command states that and writes nothing.
     let result = run(&[
         "convert-recipe",
         recipe,
@@ -357,23 +344,6 @@ fn export_and_conversion_arguments_are_checked() {
         !message.starts_with("output already exists")
             && !message.starts_with("no recipe conversion"),
         "{message}"
-    );
-    let result = run(&[
-        "import-mhm",
-        "missing.mhm",
-        "--package-root",
-        "missing",
-        "--package",
-        "human.core@r",
-        "--output",
-        output,
-        "--report",
-        output,
-    ]);
-    assert!(
-        String::from_utf8(result.stderr)
-            .unwrap()
-            .starts_with("the report path is the same")
     );
     assert!(!Path::new(output).exists());
 }

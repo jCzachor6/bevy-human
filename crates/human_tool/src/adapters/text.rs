@@ -8,11 +8,12 @@ pub fn write_json(value: &impl serde::Serialize, out: &mut impl Write) -> ToolRe
     Ok(())
 }
 
-pub fn write_import(report: &ImportReport, out: &mut impl Write) -> io::Result<()> {
+/// `verb` names the operation that wrote the package: `Imported` or `Rewrote`.
+pub fn write_import(report: &ImportReport, verb: &str, out: &mut impl Write) -> io::Result<()> {
     let package = &report.package;
     writeln!(
         out,
-        "Imported {}@{}: {} assets, {} checked payloads",
+        "{verb} {}@{}: {} assets, {} checked payloads",
         package.id, package.revision, package.assets, package.payloads
     )?;
     writeln!(
@@ -260,39 +261,6 @@ fn root_motion(policy: RootMotion) -> &'static str {
         RootMotion::Extract => "extract",
         RootMotion::InPlace => "in_place",
     }
-}
-
-pub fn write_mhm(
-    output: &MhmOutput,
-    recipe: &std::path::Path,
-    report: &std::path::Path,
-    out: &mut impl Write,
-) -> io::Result<()> {
-    let data = &output.report;
-    writeln!(
-        out,
-        "mapped: {} normalized: {} unresolved: {} unsupported: {}",
-        data.mapped.len(),
-        data.normalized.len(),
-        data.unresolved.len(),
-        data.unsupported.len()
-    )?;
-    for line in &data.normalized {
-        writeln!(out, "normalized: {line}")?;
-    }
-    for line in &data.unresolved {
-        writeln!(out, "unresolved: {line}")?;
-    }
-    for line in &data.unsupported {
-        writeln!(out, "unsupported: {line}")?;
-    }
-    writeln!(out, "complete: {}", data.complete)?;
-    writeln!(
-        out,
-        "The recipe uses native generation rules. It does not reproduce the MakeHuman appearance."
-    )?;
-    writeln!(out, "recipe: {}", recipe.display())?;
-    writeln!(out, "report: {}", report.display())
 }
 
 pub fn write_conversion(

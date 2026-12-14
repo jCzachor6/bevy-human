@@ -1,5 +1,5 @@
 //! Structured operation results. Text layout belongs to the output adapter.
-use human_assets::{export::glb::GlbSummary, source::mhm::MhmReport};
+use human_assets::export::glb::GlbSummary;
 use human_core::export::SourceLock;
 use human_core::{
     AssetId, ContentDigest, HumanError, PackageId,
@@ -167,13 +167,6 @@ pub struct GlbReport {
     /// Policy of each written clip, in file order.
     pub root_motion: Vec<RootMotion>,
     pub adapter_version: u32,
-}
-
-#[derive(Clone, Debug)]
-pub struct MhmOutput {
-    /// Recipe JSON with only the fields that the model file sets.
-    pub recipe: String,
-    pub report: MhmReport,
 }
 
 /// Result of a recipe conversion between releases.

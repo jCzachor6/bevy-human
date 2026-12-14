@@ -30,16 +30,6 @@ pub enum ToolError {
     MissingClip(AssetId),
     #[error("animation clips need a rig in the recipe")]
     ClipsNeedRig,
-    #[error(
-        "{unresolved} model file entries are not resolved; the recipe is incomplete. See {}",
-        report.display()
-    )]
-    IncompleteConversion {
-        unresolved: usize,
-        report: std::path::PathBuf,
-    },
-    #[error("the report path is the same as the output path: {0}")]
-    ReportIsOutput(std::path::PathBuf),
     #[error("{0} is not a package selection; expected ID@REVISION")]
     InvalidPackagePin(String),
     #[error("release {version} is not later than the previous release {previous}")]

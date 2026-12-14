@@ -1,9 +1,9 @@
-//! Conversion of external and older inputs into current native recipes.
+//! Conversion of recipes of earlier releases into current native recipes.
 use crate::{
     ToolError, ToolResult,
-    ports::{ModelFileConverter, RecipeReader},
-    reports::{ConvertReport, MhmOutput, SchemaReleaseReport},
-    requests::{ConvertRequest, MhmRequest, SchemaReleaseRequest},
+    ports::RecipeReader,
+    reports::{ConvertReport, SchemaReleaseReport},
+    requests::{ConvertRequest, SchemaReleaseRequest},
 };
 
 /// One earlier schema line that has a converter here: the releases `0.1.x` to `0.5.x`.
@@ -77,19 +77,6 @@ const FROM_0_3: Line = Line {
 
 /// The skin image of the earlier wardrobe packages. The `skin` section replaces it.
 const SKIN_IMAGE: &str = "human.wardrobe/materials/skin-light";
-
-/// Convert a MakeHuman II model file. An incomplete result is returned with its report;
-/// the caller decides how to signal it.
-pub fn import_mhm(
-    request: &MhmRequest,
-    converter: &impl ModelFileConverter,
-) -> ToolResult<MhmOutput> {
-    let conversion = converter.convert(request)?;
-    Ok(MhmOutput {
-        recipe: serde_json::to_string_pretty(&conversion.document)?,
-        report: conversion.report,
-    })
-}
 
 /// Convert a recipe from an earlier release. The source release is an explicit input,
 /// because a recipe has no version marker.
