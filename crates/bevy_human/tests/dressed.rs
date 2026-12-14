@@ -110,14 +110,14 @@ fn cloth_without_a_renderer_keeps_the_skinned_suit() {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core and human.wardrobe"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and human.wardrobe"]
 fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate() {
     let root = PathBuf::from(
         std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"),
     );
     let registry = HumanPackageRegistry::from_manifests([
-        root.join("mh2.core/4f00e666-hm08-v2/manifest.human.pack.json"),
-        root.join("human.wardrobe/system-20240414-hm08-v3/manifest.human.pack.json"),
+        root.join("human.core/hm08-v1/manifest.human.pack.json"),
+        root.join("human.wardrobe/system-20240414-hm08-v4/manifest.human.pack.json"),
     ])
     .unwrap();
     let mut app = App::new();
@@ -295,7 +295,7 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
     for (cycle, roughness) in [0.3, 0.5, 0.8].into_iter().enumerate() {
         recipe.surface.roughness = Some(roughness);
         // A material override changes only the chosen attachment surface.
-        recipe.attachments[0].material = Some("mh2.core/materials/skin-default".parse().unwrap());
+        recipe.attachments[0].material = Some("human.core/materials/skin-default".parse().unwrap());
         app.world_mut()
             .entity_mut(a)
             .insert(HumanRequest::from_recipe(recipe.clone()));
@@ -355,7 +355,7 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
             .generated
             .logical_positions
             .len(),
-        19158
+        18958
     );
     app.world_mut().despawn(a);
     for _ in 0..8 {

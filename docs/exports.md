@@ -138,7 +138,7 @@ or `preserve` when they come from the `root_motion` variant.
 The tool adds no terms to a baked file or a GLB. The terms of an exported file come from its inputs.
 
 - A file that is built only from CC0 1.0 packages is CC0 1.0. You can share, change, and sell it without conditions.
-- `mh2.core`, `human.wardrobe`, and `ual.core`, as the README imports them, declare CC0 1.0 in their notices.
+- `human.core`, `human.wardrobe`, and `ual.core`, as the README imports them, declare CC0 1.0 in their notices.
 - A package with other terms, for example an asset with an attribution condition, gives those terms to each file that is built with it.
 - The images of the face parts and the painted skin are output of the tool. The tool adds no terms to them.
 - Each exported file contains the source lock and the full notice texts of the selected packages. Keep them in the file.
@@ -163,7 +163,7 @@ If the GLB was written with `--root-motion`, give the same argument to `load_exp
 
 ```sh
 cargo run --locked -p human_tool -- import-mhm model.mhm --package-root assets/packs \
-  --package mh2.core@4f00e666-hm08-v2 --package human.wardrobe@system-20240414-hm08-v3 \
+  --package human.core@hm08-v1 --package human.wardrobe@system-20240414-hm08-v4 \
   --output model.human.json
 ```
 
@@ -228,19 +228,25 @@ cargo run --locked -p human_tool -- convert-recipe old.human.json --from 0.1.1 -
 A recipe has no version field, so the source release is a necessary argument. It is never detected.
 The command writes a new file and does not change the input. It prints one line for each change.
 
-The command converts a recipe of the releases `0.1.x` and `0.2.x`:
+The command converts a recipe of the releases `0.1.x` to `0.5.x`:
 
 | Recipe | Result |
 | --- | --- |
 | Release 0.1: an attachment with the slot `eyes`, `eyebrows`, or `eyelashes` | Removed. The `face` section builds the part with its default values: seed `0` and no inputs. |
 | Release 0.1 or 0.2: an attachment with the slot `teeth` or `tongue` | Removed. The `face` section builds the part. |
 | Release 0.1 or 0.2: `surface.material` is `human.wardrobe/materials/skin-light` | Removed. The `skin` section paints the skin. |
-| Release 0.1: the package pin `mh2.core` at `4f00e666-hm08-v1` | Revision `4f00e666-hm08-v2` |
-| Release 0.1: the package pin `human.wardrobe` at `system-20240414-hm08-v1` | Revision `system-20240414-hm08-v3` |
-| Release 0.2: the package pin `human.wardrobe` at `system-20240414-hm08-v2` | Revision `system-20240414-hm08-v3` |
-| Release 0.1: the package pin `ual.core` at `desktop-ual1-v1` | Revision `desktop-ual1-v2` |
+| Release 0.1: the package pin `mh2.core` at `4f00e666-hm08-v1` | Package `human.core` at `hm08-v1` |
+| Release 0.2 to 0.5: the package pin `mh2.core` at `4f00e666-hm08-v2` | Package `human.core` at `hm08-v1` |
+| An asset ID of a moved `mh2.core` pin, for example `mh2.core/models/hm08` | The same ID in `human.core`: `human.core/models/hm08` |
+| Release 0.1: the package pin `human.wardrobe` at `system-20240414-hm08-v1` | Revision `system-20240414-hm08-v4` |
+| Release 0.2: the package pin `human.wardrobe` at `system-20240414-hm08-v2` | Revision `system-20240414-hm08-v4` |
+| Release 0.3 to 0.5: the package pin `human.wardrobe` at `system-20240414-hm08-v3` | Revision `system-20240414-hm08-v4` |
+| Release 0.5: the package pin `human.hair` at `system-20240414-hm08-v1` | Revision `system-20240414-hm08-v2` |
+| Release 0.1: the package pin `ual.core` at `desktop-ual1-v1` | Revision `desktop-ual1-v3` |
+| Release 0.2 to 0.5: the package pin `ual.core` at `desktop-ual1-v2` | Revision `desktop-ual1-v3` |
 
 Other fields keep their values. A pin of a different package or of a different revision stays as it is.
+The core package has its own name, `human.core`, since release 0.6. The command prints one line for each changed asset ID.
 The material of a removed eye attachment has no equivalent. Set `face.eyes.inputs.iris` for an eye color,
 and `skin.inputs.tone` for a skin tone.
 The result is checked as a recipe of this release. If it is not valid, the command writes no file.

@@ -38,7 +38,7 @@ impl RecipeReader for MemoryRecipes<'_> {
 
 fn catalog() -> HumanCatalog {
     let recipe = HumanRecipe::from_json(RECIPE).unwrap().into_recipe();
-    let material = AssetId::new("mh2.core/materials/skin-default").unwrap();
+    let material = AssetId::new("human.core/materials/skin-default").unwrap();
     let pin = &recipe.packages[0];
     HumanCatalog {
         packages: BTreeMap::from([(
@@ -129,7 +129,7 @@ impl MaterialSource for NoClips {
 
     fn notices(&self) -> ToolResult<Vec<human_core::export::ExportNotice>> {
         Ok(vec![human_core::export::ExportNotice {
-            package: "mh2.core".parse().unwrap(),
+            package: "human.core".parse().unwrap(),
             path: "notices/license.txt".into(),
             text: "CC0".into(),
         }])
@@ -292,11 +292,11 @@ fn resolved_contract_validation_checks_package_identity_even_in_contract_only_mo
 #[test]
 fn contract_only_does_not_apply_the_runtime_gpu_joint_limit() {
     let mut value: serde_json::Value = serde_json::from_str(RECIPE).unwrap();
-    value["rig"] = serde_json::json!({"asset":"mh2.core/rigs/test", "skinning":"gpu4"});
+    value["rig"] = serde_json::json!({"asset":"human.core/rigs/test", "skinning":"gpu4"});
     let text = value.to_string();
     let mut catalog = catalog();
     catalog.rigs.insert(
-        AssetId::new("mh2.core/rigs/test").unwrap(),
+        AssetId::new("human.core/rigs/test").unwrap(),
         RigEntry {
             compatibility: CompatibleAsset {
                 models: BTreeSet::from([ContentDigest::of(b"triangle")]),
@@ -397,8 +397,8 @@ fn recipe_conversion_needs_a_released_source_schema() {
         )
         .unwrap_err()
     };
-    // The optional physics section needs no conversion from 0.3.x or 0.4.x.
-    for other in ["1.0.0", "0.3.0", "0.4.0", "0.0.9"] {
+    // A recipe of this schema line needs no conversion.
+    for other in ["1.0.0", "0.6.0", "0.0.9"] {
         assert!(matches!(convert(other), ToolError::NoConversion(release) if release == other));
     }
     for malformed in ["1.0", "one", "1.0.0.0", "", "v1.0.0"] {
@@ -445,8 +445,10 @@ fn a_release_0_recipe_loses_its_face_slots_and_gets_the_new_package_revisions() 
             "/attachments/2: removed; `face.lashes` builds this part",
             "/attachments/3: removed; `face.teeth` builds this part",
             "/surface/material: removed; the `skin` section paints the skin",
-            "/packages/0/revision: 4f00e666-hm08-v1 -> 4f00e666-hm08-v2",
-            "/packages/1/revision: system-20240414-hm08-v1 -> system-20240414-hm08-v3",
+            "/packages/0/id: mh2.core -> human.core",
+            "/packages/0/revision: 4f00e666-hm08-v1 -> hm08-v1",
+            "/packages/1/revision: system-20240414-hm08-v1 -> system-20240414-hm08-v4",
+            "/model: mh2.core/models/hm08 -> human.core/models/hm08",
         ]
     );
     let recipe = HumanRecipe::from_json(&report.recipe)
@@ -514,7 +516,10 @@ fn a_release_0_2_recipe_loses_its_teeth_tongue_and_skin_image() {
             "/attachments/1: removed; `face.teeth` builds this part",
             "/attachments/2: removed; `face.tongue` builds this part",
             "/surface/material: removed; the `skin` section paints the skin",
-            "/packages/1/revision: system-20240414-hm08-v2 -> system-20240414-hm08-v3",
+            "/packages/0/id: mh2.core -> human.core",
+            "/packages/0/revision: 4f00e666-hm08-v2 -> hm08-v1",
+            "/packages/1/revision: system-20240414-hm08-v2 -> system-20240414-hm08-v4",
+            "/model: mh2.core/models/hm08 -> human.core/models/hm08",
         ]
     );
     let recipe = HumanRecipe::from_json(&report.recipe)
@@ -532,20 +537,36 @@ fn a_release_0_2_recipe_loses_its_teeth_tongue_and_skin_image() {
             "human.wardrobe/hair/short"
         ]
     );
-    assert_eq!(recipe.packages[0].revision, "4f00e666-hm08-v2");
+    assert_eq!(recipe.packages[0].id.as_str(), "human.core");
+    assert_eq!(recipe.packages[0].revision, "hm08-v1");
+    assert_eq!(recipe.model.as_str(), "human.core/models/hm08");
     assert_eq!(recipe.face.seed, 5);
     assert_eq!(recipe.face.eyes.inputs.len(), 1);
     assert_eq!(recipe.surface.material, None);
     // The surface section had only the material: it goes, and its defaults stay.
     let written: serde_json::Value = serde_json::from_str(&report.recipe).unwrap();
     assert!(written.get("surface").is_none(), "{written}");
-    // A material of another package stays: that human gets no painted skin.
+    // A material of another package stays: that human gets no painted skin. The material
+    // ID changes with the name of its package.
     const OTHER: &str = r#"{"format":"bevy-human","id":"old","packages":[
         {"id":"mh2.core","revision":"4f00e666-hm08-v2"}],
         "model":"mh2.core/models/hm08",
         "surface":{"material":"mh2.core/materials/skin-default"}}"#;
-    let same = convert("0.2.0", OTHER);
-    assert!(same.changes.is_empty(), "{:?}", same.changes);
+    let other = convert("0.2.0", OTHER);
+    assert_eq!(
+        other.changes,
+        [
+            "/packages/0/id: mh2.core -> human.core",
+            "/packages/0/revision: 4f00e666-hm08-v2 -> hm08-v1",
+            "/model: mh2.core/models/hm08 -> human.core/models/hm08",
+            "/surface/material: mh2.core/materials/skin-default -> human.core/materials/skin-default",
+        ]
+    );
+    let recipe = HumanRecipe::from_json(&other.recipe).unwrap().into_recipe();
+    assert_eq!(
+        recipe.surface.material.unwrap().as_str(),
+        "human.core/materials/skin-default"
+    );
     // The package revisions of release 0.1 are not the revisions of release 0.2: the
     // step from 0.2 does not move them.
     const MIXED: &str = r#"{"format":"bevy-human","id":"old","packages":[
@@ -553,6 +574,49 @@ fn a_release_0_2_recipe_loses_its_teeth_tongue_and_skin_image() {
         {"id":"human.wardrobe","revision":"system-20240414-hm08-v1"}],
         "model":"mh2.core/models/hm08"}"#;
     assert!(convert("0.2.0", MIXED).changes.is_empty());
+}
+
+#[test]
+fn a_release_0_5_recipe_gets_the_own_core_package_and_the_new_revisions() {
+    const OLD: &str = r#"{"format":"bevy-human","id":"old","packages":[
+        {"id":"mh2.core","revision":"4f00e666-hm08-v2"},
+        {"id":"human.wardrobe","revision":"system-20240414-hm08-v3"},
+        {"id":"human.hair","revision":"system-20240414-hm08-v1"},
+        {"id":"ual.core","revision":"desktop-ual1-v2"}],
+        "model":"mh2.core/models/hm08",
+        "attachments":[{"slot":"hair","asset":"human.hair/hair/long"}],
+        "rig":{"asset":"ual.core/rigs/ual1"},
+        "pose":{"expression":{"asset":"mh2.core/expressions/smile","weight":0.8}}}"#;
+    // Release 0.5 has the slots of this release, so the recipe is valid; its pins are old.
+    HumanRecipe::from_json(OLD).unwrap();
+    for from in ["0.3.0", "0.4.1", "0.5.0"] {
+        let report = application::convert_recipe(
+            &ConvertRequest {
+                recipe: "memory/human.json".into(),
+                from: from.into(),
+            },
+            &MemoryRecipes(OLD),
+        )
+        .unwrap();
+        assert_eq!(
+            report.changes,
+            [
+                "/packages/0/id: mh2.core -> human.core",
+                "/packages/0/revision: 4f00e666-hm08-v2 -> hm08-v1",
+                "/packages/1/revision: system-20240414-hm08-v3 -> system-20240414-hm08-v4",
+                "/packages/2/revision: system-20240414-hm08-v1 -> system-20240414-hm08-v2",
+                "/packages/3/revision: desktop-ual1-v2 -> desktop-ual1-v3",
+                "/model: mh2.core/models/hm08 -> human.core/models/hm08",
+                "/pose/expression/asset: mh2.core/expressions/smile -> human.core/expressions/smile",
+            ],
+            "{from}"
+        );
+        let recipe = HumanRecipe::from_json(&report.recipe)
+            .unwrap()
+            .into_recipe();
+        assert_eq!(recipe.attachments[0].asset.as_str(), "human.hair/hair/long");
+        assert_eq!(recipe.rig.unwrap().asset.as_str(), "ual.core/rigs/ual1");
+    }
 }
 
 #[test]

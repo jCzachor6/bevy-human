@@ -32,7 +32,7 @@ The command needs no window and no GPU. It does not measure the Bevy systems, me
 ## Results
 
 Machine: Apple M5, 10 logical cores, macOS 26.6.2, `aarch64`. Build: release profile, rustc 1.100.1, release 0.3.0.
-Data: `mh2.core@4f00e666-hm08-v2`, `human.wardrobe@system-20240414-hm08-v3`, `ual.core@desktop-ual1-v2`.
+Data: `mh2.core@4f00e666-hm08-v2`, `human.wardrobe@system-20240414-hm08-v3`, `ual.core@desktop-ual1-v2` (package format 1).
 Date: 2026-12-10. Each value is the 95th percentile in milliseconds, from 30 runs
 (10 runs for `resolve`, `materials`, and `glb_write`; 3 runs for `body_material`).
 

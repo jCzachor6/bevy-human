@@ -15,7 +15,7 @@ fn altered(change: impl FnOnce(&mut Value)) -> HumanResult<ValidatedRecipe> {
 fn catalog() -> HumanCatalog {
     let recipe = HumanRecipe::from_json(MINIMAL).unwrap().into_recipe();
     let pin = &recipe.packages[0];
-    let material = AssetId::new("mh2.core/materials/skin-default").unwrap();
+    let material = AssetId::new("human.core/materials/skin-default").unwrap();
     HumanCatalog {
         packages: BTreeMap::from([(
             pin.id.clone(),
@@ -216,10 +216,10 @@ fn untrusted_recipes_are_bounded_and_paths_cannot_be_asset_ids() {
     );
     for id in [
         "../models/hm08",
-        "mh2.core/../hm08",
+        "human.core/../hm08",
         "/tmp/model",
         "https://example/model",
-        "mh2.core/models\\hm08",
+        "human.core/models\\hm08",
     ] {
         assert!(AssetId::new(id).is_err());
     }
@@ -463,7 +463,7 @@ fn canonical_hash_uses_shape_and_preserves_meaningful_array_order() {
         zero.canonical_json().unwrap(),
         minus_zero.canonical_json().unwrap()
     );
-    let reversed = r#"{"model":"mh2.core/models/hm08","packages":[{"revision":"4f00e666-hm08-v2","id":"mh2.core"}],"format":"bevy-human"}"#;
+    let reversed = r#"{"model":"human.core/models/hm08","packages":[{"revision":"hm08-v1","id":"human.core"}],"format":"bevy-human"}"#;
     assert_eq!(
         base.canonical_json().unwrap(),
         HumanRecipe::from_json(reversed)
@@ -480,13 +480,13 @@ fn canonical_hash_uses_shape_and_preserves_meaningful_array_order() {
     layered.attachments = vec![
         Attachment {
             slot: AttachmentSlot::Clothes,
-            asset: AssetId::new("mh2.core/clothes/outer").unwrap(),
+            asset: AssetId::new("human.core/clothes/outer").unwrap(),
             material: None,
             enabled: true,
         },
         Attachment {
             slot: AttachmentSlot::Clothes,
-            asset: AssetId::new("mh2.core/clothes/inner").unwrap(),
+            asset: AssetId::new("human.core/clothes/inner").unwrap(),
             material: None,
             enabled: true,
         },

@@ -14,8 +14,8 @@ fn packages() -> Vec<ValidatedPackage> {
         std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"),
     );
     [
-        "mh2.core/4f00e666-hm08-v2",
-        "human.wardrobe/system-20240414-hm08-v3",
+        "human.core/hm08-v1",
+        "human.wardrobe/system-20240414-hm08-v4",
     ]
     .into_iter()
     .map(|package| {
@@ -29,10 +29,10 @@ fn packages() -> Vec<ValidatedPackage> {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core"]
 fn the_layout_owns_each_pixel_of_the_real_body_and_both_sides_agree() {
     let packages = packages();
-    let id: AssetId = "mh2.core/models/hm08".parse().unwrap();
+    let id: AssetId = "human.core/models/hm08".parse().unwrap();
     let base = packages[0].load_model(&id).unwrap().base;
     let found = layout(&base);
     let layout: &Layout = found
@@ -190,11 +190,11 @@ fn the_layout_owns_each_pixel_of_the_real_body_and_both_sides_agree() {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core and human.wardrobe"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and human.wardrobe"]
 fn the_proxy_body_has_its_texture_coordinates_on_the_islands() {
     let packages = packages();
     let catalog = Arc::new(merge_catalogs(&packages).unwrap());
-    let id: AssetId = "mh2.core/models/hm08".parse().unwrap();
+    let id: AssetId = "human.core/models/hm08".parse().unwrap();
     let imported = packages[0].load_model(&id).unwrap();
     let assets = body_assets(&imported, &packages[0].load_targets(&id).unwrap()).unwrap();
     let found = layout(&imported.base);
@@ -250,11 +250,11 @@ fn the_proxy_body_has_its_texture_coordinates_on_the_islands() {
 /// points are in other islands or in the two halves of one island, and each seam that
 /// joins two regions of the canvas is there.
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core"]
 fn the_seams_of_the_real_body_join_the_regions() {
     use human_core::skin::STITCH;
     let packages = packages();
-    let id: AssetId = "mh2.core/models/hm08".parse().unwrap();
+    let id: AssetId = "human.core/models/hm08".parse().unwrap();
     let base = packages[0].load_model(&id).unwrap().base;
     let found = layout(&base);
     let layout: &Layout = found.as_ref().as_ref().expect("layout");
@@ -309,12 +309,12 @@ fn the_seams_of_the_real_body_join_the_regions() {
 /// the nails lighter, on both sides.
 #[cfg(feature = "ips")]
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core"]
 fn the_painted_skin_of_the_real_body_is_whole_and_the_same_with_each_number_of_threads() {
     use human_core::recipe::Skin;
     use human_face::skin::{SkinRequest, paint};
     let packages = packages();
-    let id: AssetId = "mh2.core/models/hm08".parse().unwrap();
+    let id: AssetId = "human.core/models/hm08".parse().unwrap();
     let base = packages[0].load_model(&id).unwrap().base;
     let found = layout(&base);
     let layout: &Layout = found.as_ref().as_ref().expect("layout");

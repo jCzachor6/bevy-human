@@ -6,17 +6,24 @@ use crate::{
     requests::{ConvertRequest, MhmRequest, SchemaReleaseRequest},
 };
 
-/// One earlier schema line that has a converter here. The lines are the releases
-/// `0.1.x` and `0.2.x`; release `0.1.0` is the first schema baseline. A line has the
-/// slots that the `face` section replaces since then, each with the name of its face
-/// part, and the package revisions that its importers made, each with the revision
-/// that replaces it. The new revisions hold no asset of a replaced part.
+/// One earlier schema line that has a converter here: the releases `0.1.x` to `0.5.x`.
+/// Release `0.1.0` is the first schema baseline. A line has the slots that the `face`
+/// section replaces since then, each with the name of its face part, and the package pins
+/// that its releases made, each with the pin that replaces it. The new revisions hold no
+/// asset of a replaced part.
 struct Line {
     slots: &'static [(&'static str, &'static str)],
-    revisions: &'static [(&'static str, &'static str, &'static str)],
+    pins: &'static [Pin],
 }
 
-const WARDROBE: &str = "system-20240414-hm08-v3";
+/// An earlier package ID and revision, and the ID and revision that replace them.
+type Pin = (&'static str, &'static str, &'static str, &'static str);
+
+/// The core package has its own name since release 0.6. Its asset IDs change with it.
+const CORE: (&str, &str) = ("human.core", "hm08-v1");
+const WARDROBE: &str = "system-20240414-hm08-v4";
+const HAIR: &str = "system-20240414-hm08-v2";
+const UAL: &str = "desktop-ual1-v3";
 
 const FROM_0_1: Line = Line {
     slots: &[
@@ -26,16 +33,46 @@ const FROM_0_1: Line = Line {
         ("teeth", "teeth"),
         ("tongue", "tongue"),
     ],
-    revisions: &[
-        ("mh2.core", "4f00e666-hm08-v1", "4f00e666-hm08-v2"),
-        ("human.wardrobe", "system-20240414-hm08-v1", WARDROBE),
-        ("ual.core", "desktop-ual1-v1", "desktop-ual1-v2"),
+    pins: &[
+        ("mh2.core", "4f00e666-hm08-v1", CORE.0, CORE.1),
+        (
+            "human.wardrobe",
+            "system-20240414-hm08-v1",
+            "human.wardrobe",
+            WARDROBE,
+        ),
+        ("ual.core", "desktop-ual1-v1", "ual.core", UAL),
     ],
 };
 
 const FROM_0_2: Line = Line {
     slots: &[("teeth", "teeth"), ("tongue", "tongue")],
-    revisions: &[("human.wardrobe", "system-20240414-hm08-v2", WARDROBE)],
+    pins: &[
+        ("mh2.core", "4f00e666-hm08-v2", CORE.0, CORE.1),
+        (
+            "human.wardrobe",
+            "system-20240414-hm08-v2",
+            "human.wardrobe",
+            WARDROBE,
+        ),
+        ("ual.core", "desktop-ual1-v2", "ual.core", UAL),
+    ],
+};
+
+/// The releases 0.3 to 0.5 have the slots of this release. Only their pins change.
+const FROM_0_3: Line = Line {
+    slots: &[],
+    pins: &[
+        ("mh2.core", "4f00e666-hm08-v2", CORE.0, CORE.1),
+        (
+            "human.wardrobe",
+            "system-20240414-hm08-v3",
+            "human.wardrobe",
+            WARDROBE,
+        ),
+        ("human.hair", "system-20240414-hm08-v1", "human.hair", HAIR),
+        ("ual.core", "desktop-ual1-v2", "ual.core", UAL),
+    ],
 };
 
 /// The skin image of the earlier wardrobe packages. The `skin` section replaces it.
@@ -63,6 +100,7 @@ pub fn convert_recipe(
     let line = match schema_line(release(&request.from)?) {
         (0, 1) => &FROM_0_1,
         (0, 2) => &FROM_0_2,
+        (0, 3..=5) => &FROM_0_3,
         _ => return Err(ToolError::NoConversion(request.from.clone())),
     };
     let (recipe, changes) = convert(&recipes.read_text(&request.recipe)?, line)?;
@@ -114,6 +152,7 @@ fn convert(text: &str, line: &Line) -> ToolResult<(String, Vec<String>)> {
             object.remove("surface");
         }
     }
+    let mut renamed = Vec::new();
     if let Some(packages) = document
         .get_mut("packages")
         .and_then(serde_json::Value::as_array_mut)
@@ -121,23 +160,61 @@ fn convert(text: &str, line: &Line) -> ToolResult<(String, Vec<String>)> {
         for (index, package) in packages.iter_mut().enumerate() {
             let id = package.get("id").and_then(serde_json::Value::as_str);
             let revision = package.get("revision").and_then(serde_json::Value::as_str);
-            if let Some((_, _, new)) = line
-                .revisions
+            if let Some(&(old_id, old, new_id, new)) = line
+                .pins
                 .iter()
-                .find(|(known, old, _)| Some(*known) == id && Some(*old) == revision)
+                .find(|(known, old, _, _)| Some(*known) == id && Some(*old) == revision)
             {
-                changes.push(format!(
-                    "/packages/{index}/revision: {} -> {new}",
-                    revision.unwrap_or_default()
-                ));
-                package["revision"] = serde_json::Value::from(*new);
+                if old_id != new_id {
+                    changes.push(format!("/packages/{index}/id: {old_id} -> {new_id}"));
+                    package["id"] = serde_json::Value::from(new_id);
+                    renamed.push((format!("{old_id}/"), format!("{new_id}/")));
+                }
+                changes.push(format!("/packages/{index}/revision: {old} -> {new}"));
+                package["revision"] = serde_json::Value::from(new);
             }
         }
+    }
+    for (old, new) in &renamed {
+        rename_assets(&mut document, String::new(), old, new, &mut changes);
     }
     let recipe = serde_json::to_string_pretty(&document)?;
     // The result must be a valid recipe of this release.
     human_core::HumanRecipe::from_json(&recipe)?;
     Ok((recipe, changes))
+}
+
+/// Gives every asset ID of a renamed package the new package ID: a string value that
+/// starts with `old` (the old ID and a slash) starts with `new` after the change.
+fn rename_assets(
+    value: &mut serde_json::Value,
+    pointer: String,
+    old: &str,
+    new: &str,
+    changes: &mut Vec<String>,
+) {
+    match value {
+        serde_json::Value::String(text) => {
+            if let Some(rest) = text.strip_prefix(old) {
+                let renamed = format!("{new}{rest}");
+                changes.push(format!("{pointer}: {text} -> {renamed}"));
+                *text = renamed;
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for (index, item) in items.iter_mut().enumerate() {
+                rename_assets(item, format!("{pointer}/{index}"), old, new, changes);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            for (key, item) in map.iter_mut() {
+                // A JSON pointer escapes `~` as `~0` and `/` as `~1`.
+                let key = key.replace('~', "~0").replace('/', "~1");
+                rename_assets(item, format!("{pointer}/{key}"), old, new, changes);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn release(text: &str) -> ToolResult<(u64, u64, u64)> {

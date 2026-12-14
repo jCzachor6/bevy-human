@@ -285,12 +285,12 @@ fn mhm(text: &str, wardrobe: bool, normalize: bool) -> human_assets::source::mhm
     let input = directory.join("model.mhm");
     std::fs::write(&input, text).unwrap();
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut packages = vec![("mh2.core".parse().unwrap(), "4f00e666-hm08-v2".to_owned())];
+    let mut packages = vec![("human.core".parse().unwrap(), "hm08-v1".to_owned())];
     let mut manifests = vec![repository.join("crates/human_assets/import/makehuman-hm08.json")];
     if wardrobe {
         packages.push((
             "human.wardrobe".parse().unwrap(),
-            "system-20240414-hm08-v3".to_owned(),
+            "system-20240414-hm08-v4".to_owned(),
         ));
         manifests.push(repository.join("crates/human_assets/import/wardrobe-hm08.json"));
     }
@@ -417,7 +417,7 @@ fn a_makehuman_1_model_file_is_refused() {
     let result = LocalPackages::default().convert(&MhmRequest {
         input,
         package_root: request("default").package_root,
-        packages: vec![("mh2.core".parse().unwrap(), "4f00e666-hm08-v2".to_owned())],
+        packages: vec![("human.core".parse().unwrap(), "hm08-v1".to_owned())],
         model: None,
         import_manifests: Vec::new(),
         normalize: false,

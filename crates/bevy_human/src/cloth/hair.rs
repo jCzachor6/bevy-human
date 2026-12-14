@@ -77,9 +77,9 @@ impl Kind {
                 .iter()
                 .any(|p| p.id.as_str() == id && p.revision == rev)
         };
-        if recipe.model.as_str() != "mh2.core/models/hm08"
+        if recipe.model.as_str() != "human.core/models/hm08"
             || recipe.geometry.proxy.is_some()
-            || !pinned("mh2.core", "4f00e666-hm08-v2")
+            || !pinned("human.core", "hm08-v1")
         {
             return None;
         }
@@ -98,7 +98,7 @@ impl Kind {
         .find(|k| {
             k.asset() == attachment.asset.as_str()
                 && if k.flowing() {
-                    pinned("human.hair", "system-20240414-hm08-v1")
+                    pinned("human.hair", "system-20240414-hm08-v2")
                 } else {
                     pinned("human.wardrobe", WARDROBE_REVISION)
                 }

@@ -41,8 +41,8 @@ fn test_app() -> App {
         std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"),
     );
     let registry = HumanPackageRegistry::from_manifests([
-        root.join("mh2.core/4f00e666-hm08-v2/manifest.human.pack.json"),
-        root.join("ual.core/desktop-ual1-v2/manifest.human.pack.json"),
+        root.join("human.core/hm08-v1/manifest.human.pack.json"),
+        root.join("ual.core/desktop-ual1-v3/manifest.human.pack.json"),
     ])
     .unwrap();
     let mut app = App::new();
@@ -97,7 +97,7 @@ fn body_child(app: &mut App, root: Entity) -> Entity {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core and ual.core"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and ual.core"]
 fn gpu4_mesh_contains_four_influences_and_skinned_joint_handles() {
     let mut app = test_app();
     let root = spawn_recipe(
@@ -149,7 +149,7 @@ fn gpu4_mesh_contains_four_influences_and_skinned_joint_handles() {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core and ual.core"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and ual.core"]
 fn cpu_full_updates_its_owned_mesh_when_a_joint_transform_changes() {
     let mut app = test_app();
     let root = spawn_recipe(

@@ -3,15 +3,15 @@
   "id": "posed-human",
   "packages": [
     {
-      "id": "mh2.core",
-      "revision": "4f00e666-hm08-v2"
+      "id": "human.core",
+      "revision": "hm08-v1"
     },
     {
       "id": "ual.core",
-      "revision": "desktop-ual1-v2"
+      "revision": "desktop-ual1-v3"
     }
   ],
-  "model": "mh2.core/models/hm08",
+  "model": "human.core/models/hm08",
   "rig": {
     "asset": "ual.core/rigs/ual1",
     "skinning": "cpu_full"
@@ -30,7 +30,7 @@
       "RightOuterBrowUp": 0.2
     },
     "expression": {
-      "asset": "mh2.core/expressions/smile",
+      "asset": "human.core/expressions/smile",
       "weight": 0.8
     },
     "animation": null

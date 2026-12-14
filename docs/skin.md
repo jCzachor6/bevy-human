@@ -81,7 +81,7 @@ the right side and as its mirror image for the left side.
 canvas, and the shape of the body (the direction of the surface as a color, with a line at each 10 mm).
 
 ```sh
-cargo run --locked -p human_tool -- skin-guide --package assets/packs/mh2.core/4f00e666-hm08-v2/manifest.human.pack.json --output guide --scale 2
+cargo run --locked -p human_tool -- skin-guide --package assets/packs/human.core/hm08-v1/manifest.human.pack.json --output guide --scale 2
 ```
 
 `human_core::skin::Layout` finds the texture islands of the body in the texture coordinates of the model

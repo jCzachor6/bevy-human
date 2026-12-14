@@ -91,7 +91,7 @@ fn pose_with_joint_rotation(
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported mh2.core and ual.core packages"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported human.core and ual.core packages"]
 fn fitted_ual_rig_has_canonical_slots_normalized_weights_and_rest_identity() {
     let generated = build(default_recipe());
     let rig = generated.rig.as_ref().expect("selected rig was fitted");
@@ -142,7 +142,7 @@ fn fitted_ual_rig_has_canonical_slots_normalized_weights_and_rest_identity() {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core, ual.core, and human.wardrobe"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core, ual.core, and human.wardrobe"]
 fn dressed_attachments_transfer_normalized_weights_and_keep_bind_pose() {
     let generated = build(include_str!(
         "../../../assets/humans/dressed-rigged.human.json"
@@ -203,7 +203,7 @@ fn dressed_attachments_transfer_normalized_weights_and_keep_bind_pose() {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported mh2.core and ual.core packages"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported human.core and ual.core packages"]
 fn shoulders_elbows_wrists_hips_knees_fingers_and_toes_deform() {
     let generated = build(default_recipe());
     let rig = generated.rig.as_ref().expect("selected rig was fitted");
@@ -275,7 +275,7 @@ fn shoulders_elbows_wrists_hips_knees_fingers_and_toes_deform() {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported mh2.core and ual.core packages"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported human.core and ual.core packages"]
 fn fitted_rig_and_bind_stay_stable_across_declared_body_proportions() {
     let base = HumanRecipe::from_json(default_recipe())
         .unwrap()
@@ -301,7 +301,7 @@ fn fitted_rig_and_bind_stay_stable_across_declared_body_proportions() {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core, ual.core, and human.wardrobe"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core, ual.core, and human.wardrobe"]
 fn a_proxy_body_gets_weights_through_its_own_fitting_references() {
     let mut recipe: serde_json::Value = serde_json::from_str(include_str!(
         "../../../assets/humans/dressed-rigged.human.json"

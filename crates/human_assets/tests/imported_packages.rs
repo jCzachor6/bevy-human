@@ -3,26 +3,27 @@ use human_assets::{PackageLimits, ValidatedPackage, package::merge_catalogs};
 use human_core::HumanRecipe;
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported mh2.core and ual.core packages"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported human.core and ual.core packages"]
 fn real_packages_resolve_the_native_body_and_all_240_ual_clips() {
     let root = std::path::PathBuf::from(
         std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"),
     );
     let mh = ValidatedPackage::open(
-        &root.join("mh2.core/4f00e666-hm08-v2/manifest.human.pack.json"),
+        &root.join("human.core/hm08-v1/manifest.human.pack.json"),
         &PackageLimits::default(),
     )
     .unwrap();
     let ual = ValidatedPackage::open(
-        &root.join("ual.core/desktop-ual1-v2/manifest.human.pack.json"),
+        &root.join("ual.core/desktop-ual1-v3/manifest.human.pack.json"),
         &PackageLimits::default(),
     )
     .unwrap();
     let model = mh
-        .load_model(&"mh2.core/models/hm08".parse().unwrap())
+        .load_model(&"human.core/models/hm08".parse().unwrap())
         .unwrap();
-    assert_eq!(model.base.logical_positions.len(), 19158);
-    assert_eq!(model.base.polygons.len(), 18486);
+    // The hm08 base without the genital helper: 200 vertices and 182 polygons less.
+    assert_eq!(model.base.logical_positions.len(), 18958);
+    assert_eq!(model.base.polygons.len(), 18304);
     assert_eq!(
         mh.load_targets(&model.base.id)
             .unwrap()
@@ -31,14 +32,14 @@ fn real_packages_resolve_the_native_body_and_all_240_ual_clips() {
             .len(),
         856
     );
-    let pose_id = "mh2.core/poses/hm08".parse().unwrap();
+    let pose_id = "human.core/poses/hm08".parse().unwrap();
     assert!(mh.catalog.pose_sets.contains_key(&pose_id));
     let pose = mh.load_pose_set(&pose_id).unwrap();
     assert_eq!(pose.body.len(), 57);
     assert_eq!(pose.face.len(), 43);
     assert!(mh.catalog.expressions.len() >= 3);
     let expression = mh
-        .load_expression(&"mh2.core/expressions/smile".parse().unwrap())
+        .load_expression(&"human.core/expressions/smile".parse().unwrap())
         .unwrap();
     assert!(!expression.units.is_empty());
     let catalog = merge_catalogs(&[mh, ual.clone()]).unwrap();

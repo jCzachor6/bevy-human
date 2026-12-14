@@ -80,7 +80,7 @@ fn tailored(base: &str, variant: &str, pose: Option<Value>) -> String {
         value["packages"]
             .as_array_mut()
             .unwrap()
-            .push(json!({"id": "ual.core", "revision": "desktop-ual1-v2"}));
+            .push(json!({"id": "ual.core", "revision": "desktop-ual1-v3"}));
     }
     value["rig"] = json!({"asset": "ual.core/rigs/ual1", "skinning": "cpu_full"});
     if let Some(pose) = pose {
@@ -203,7 +203,7 @@ fn assert_limb_directions(
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported mh2.core and ual.core packages"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported human.core and ual.core packages"]
 fn all_240_supplied_clip_variants_adapt_and_sample_with_fitted_lengths() {
     let built = build_text(include_str!("../../../assets/humans/rigged.human.json"));
     let fitted = built.generated.rig.as_ref().unwrap();
@@ -295,7 +295,7 @@ fn all_240_supplied_clip_variants_adapt_and_sample_with_fitted_lengths() {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core, human.wardrobe, and ual.core"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core, human.wardrobe, and ual.core"]
 fn native_body_face_and_expression_layers_work_across_supported_shapes() {
     let base = include_str!("../../../assets/humans/dressed-rigged.human.json");
     let variants = [
@@ -328,7 +328,7 @@ fn native_body_face_and_expression_layers_work_across_supported_shapes() {
             "LowerBodyBendDepth": 0.15
         },
         "face_units": {"JawDrop": 0.25},
-        "expression": {"asset": "mh2.core/expressions/smile", "weight": 0.8},
+        "expression": {"asset": "human.core/expressions/smile", "weight": 0.8},
         "animation": null
     });
     let mut heights = Vec::new();
@@ -427,7 +427,7 @@ fn sample_matrices(
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core, human.wardrobe, and ual.core"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core, human.wardrobe, and ual.core"]
 fn focused_clips_play_on_all_supported_proportions_with_attachments() {
     let base = include_str!("../../../assets/humans/dressed-rigged.human.json");
     let variants = [
@@ -450,7 +450,7 @@ fn focused_clips_play_on_all_supported_proportions_with_attachments() {
         "Turn90_L",
     ];
     let ual = ValidatedPackage::open(
-        &package_root().join("ual.core/desktop-ual1-v2/manifest.human.pack.json"),
+        &package_root().join("ual.core/desktop-ual1-v3/manifest.human.pack.json"),
         &PackageLimits::default(),
     )
     .unwrap();
@@ -521,7 +521,7 @@ fn focused_clips_play_on_all_supported_proportions_with_attachments() {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported mh2.core and ual.core packages"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported human.core and ual.core packages"]
 fn root_motion_policies_preserve_or_extract_without_double_application() {
     let built = build_text(include_str!("../../../assets/humans/ual-walk.human.json"));
     let fitted = built.generated.rig.as_ref().unwrap();
@@ -604,7 +604,7 @@ fn model_turn(rotations: &[Quat], rest: &[Quat], index: usize) -> (Vec3, f32) {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core and ual.core"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and ual.core"]
 fn body_pose_units_turn_fitted_joints_as_the_source_pose_does_in_model_space() {
     let (upper, lower, hand) = (joint("upperarm_l"), joint("lowerarm_l"), joint("hand_l"));
 
@@ -668,12 +668,12 @@ fn body_pose_units_turn_fitted_joints_as_the_source_pose_does_in_model_space() {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core and ual.core"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and ual.core"]
 fn pose_set_is_catalogued_and_expressions_are_selected_by_id() {
     let mut recipe: Value =
         serde_json::from_str(include_str!("../../../assets/humans/adult.human.json")).unwrap();
     recipe["pose"]["expression"] = json!({
-        "asset": "mh2.core/expressions/smile",
+        "asset": "human.core/expressions/smile",
         "weight": 0.75
     });
     let built = build_text(&serde_json::to_string(&recipe).unwrap());
@@ -693,6 +693,6 @@ fn pose_set_is_catalogued_and_expressions_are_selected_by_id() {
             .any(|unit| unit.id == "JawDrop" && !unit.positive.is_empty())
     );
     let expression = built.resolved.expression.as_ref().unwrap();
-    assert_eq!(expression.id.as_str(), "mh2.core/expressions/smile");
+    assert_eq!(expression.id.as_str(), "human.core/expressions/smile");
     assert!(built.generated.pose.is_some());
 }

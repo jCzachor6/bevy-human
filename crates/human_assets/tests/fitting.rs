@@ -42,25 +42,25 @@ fn assert_surface(surface: &RenderGeometry) {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core and human.wardrobe"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and human.wardrobe"]
 fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
     let root = PathBuf::from(
         std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"),
     );
     let packages = vec![
         ValidatedPackage::open(
-            &root.join("mh2.core/4f00e666-hm08-v2/manifest.human.pack.json"),
+            &root.join("human.core/hm08-v1/manifest.human.pack.json"),
             &PackageLimits::default(),
         )
         .unwrap(),
         ValidatedPackage::open(
-            &root.join("human.wardrobe/system-20240414-hm08-v3/manifest.human.pack.json"),
+            &root.join("human.wardrobe/system-20240414-hm08-v4/manifest.human.pack.json"),
             &PackageLimits::default(),
         )
         .unwrap(),
     ];
     let catalog = Arc::new(merge_catalogs(&packages).unwrap());
-    let id: AssetId = "mh2.core/models/hm08".parse().unwrap();
+    let id: AssetId = "human.core/models/hm08".parse().unwrap();
     let imported = packages[0].load_model(&id).unwrap();
     let base_before = imported.base.logical_positions.clone();
     let assets = body_assets(&imported, &packages[0].load_targets(&id).unwrap()).unwrap();
@@ -82,7 +82,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         .unwrap()
         .into_recipe();
     let dressed = run(default.clone());
-    assert_eq!(dressed.logical_positions.len(), 19158);
+    assert_eq!(dressed.logical_positions.len(), 18958);
     // Two fitted parts (clothes, hair) and the five face parts.
     assert_eq!(dressed.attachments.len(), 7);
     assert!(!dressed.masked_body_indices.is_empty());

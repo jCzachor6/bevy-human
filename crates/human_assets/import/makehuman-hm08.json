@@ -1,6 +1,6 @@
 {
-  "package_id": "mh2.core",
-  "package_revision": "4f00e666-hm08-v2",
+  "package_id": "human.core",
+  "package_revision": "hm08-v1",
   "source_revision": "4f00e666181d086b9e5717eb222e6388a7631920",
   "base": "hm08",
   "roots": [
@@ -55,7 +55,7 @@
     "system/data/base/hm08/face-poses.json": "c900d052315538a1ccec2be1fe4b4981bf86b3994ca2450e599c211734796437"
   },
   "pose_set": {
-    "asset_id": "mh2.core/poses/hm08",
+    "asset_id": "human.core/poses/hm08",
     "rig": "ual.core/rigs/ual1",
     "body": {
       "root": "system",
@@ -68,7 +68,7 @@
   },
   "native_expressions": [
     {
-      "asset_id": "mh2.core/expressions/smile",
+      "asset_id": "human.core/expressions/smile",
       "name": "Smile",
       "description": "Native subtle smile.",
       "units": {
@@ -79,7 +79,7 @@
       }
     },
     {
-      "asset_id": "mh2.core/expressions/surprise",
+      "asset_id": "human.core/expressions/surprise",
       "name": "Surprise",
       "description": "Native raised brows and open jaw.",
       "units": {
@@ -91,7 +91,7 @@
       }
     },
     {
-      "asset_id": "mh2.core/expressions/angry",
+      "asset_id": "human.core/expressions/angry",
       "name": "Angry",
       "description": "Native lowered brows and nose wrinkle.",
       "units": {

@@ -3,15 +3,15 @@
   "id": "dressed-short",
   "packages": [
     {
-      "id": "mh2.core",
-      "revision": "4f00e666-hm08-v2"
+      "id": "human.core",
+      "revision": "hm08-v1"
     },
     {
       "id": "human.wardrobe",
-      "revision": "system-20240414-hm08-v3"
+      "revision": "system-20240414-hm08-v4"
     }
   ],
-  "model": "mh2.core/models/hm08",
+  "model": "human.core/models/hm08",
   "face": {
     "seed": 6
   },

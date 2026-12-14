@@ -29,10 +29,10 @@ Make the packages one time with `scripts/setup-packs.sh` (see the [README](../RE
 and copy or link the result into your game:
 
 ```text
-<game>/assets/packs/mh2.core/4f00e666-hm08-v2/manifest.human.pack.json
-<game>/assets/packs/human.wardrobe/system-20240414-hm08-v3/manifest.human.pack.json
-<game>/assets/packs/human.hair/system-20240414-hm08-v1/manifest.human.pack.json
-<game>/assets/packs/ual.core/desktop-ual1-v2/manifest.human.pack.json
+<game>/assets/packs/human.core/hm08-v1/manifest.human.pack.json
+<game>/assets/packs/human.wardrobe/system-20240414-hm08-v4/manifest.human.pack.json
+<game>/assets/packs/human.hair/system-20240414-hm08-v2/manifest.human.pack.json
+<game>/assets/packs/ual.core/desktop-ual1-v3/manifest.human.pack.json
 ```
 
 Ship the packages that your recipes use with the game. Each package has CC0 1.0 data and a `notices` folder.
@@ -181,7 +181,7 @@ app.add_plugins((HumanPlugin, HumanClothPlugin));
 commands.spawn((HumanRequest::from_recipe(recipe), HumanCloth));
 ```
 
-Use the `casual-suit` from wardrobe revision `system-20240414-hm08-v3`, the UAL1 rig, `cpu_full` skinning, and a world scale of 1. The bottom 45% of the fitted shirt can move. The upper shirt and sleeves follow the skeleton. The trousers and two capsules on the pelvis and lower torso provide moving contact surfaces. See the [walking recipe](../assets/humans/dressed-walk.human.json).
+Use the `casual-suit` from wardrobe revision `system-20240414-hm08-v4`, the UAL1 rig, `cpu_full` skinning, and a world scale of 1. The bottom 45% of the fitted shirt can move. The upper shirt and sleeves follow the skeleton. The trousers and two capsules on the pelvis and lower torso provide moving contact surfaces. See the [walking recipe](../assets/humans/dressed-walk.human.json).
 
 Check the hem during fast movements. A raised thigh can pass through the shirt during a sprint.
 
@@ -244,7 +244,7 @@ Both switches default to `false`.
 }
 ```
 
-- Use the adult hm08 body (`mh2.core` revision `4f00e666-hm08-v2`, `age` at least `0.5`) without a proxy.
+- Use the adult hm08 body (`human.core` revision `hm08-v1`, `age` at least `0.5`) without a proxy.
   Use UAL1, `cpu_full` skinning, and a world scale of 1.
 - The solver fits two tetrahedral volumes to the body. The shape sets the mass distribution.
   The firmness sets the elastic modulus. Use `stiffness` to change resistance to deformation.
@@ -287,11 +287,11 @@ The plugin selects the guides from the asset ID and revision. It fits the guides
 
 | Example | Asset | Revision | Motion |
 | --- | --- | --- | --- |
-| [Loose](../assets/humans/hair-long.human.json) | `human.hair/hair/long` | `system-20240414-hm08-v1` | Thirteen flexible guides follow the back. |
-| [Short](../assets/humans/hair-short.human.json) | `human.wardrobe/hair/short` | `system-20240414-hm08-v3` | The tips of the tufts move. The cap follows the head. |
-| [Ponytail](../assets/humans/hair-ponytail.human.json) | `human.hair/hair/ponytail` | `system-20240414-hm08-v1` | Five connected guides start at the tie. |
-| [Braid](../assets/humans/hair-braid.human.json) | `human.hair/hair/braid` | `system-20240414-hm08-v1` | A stiff central guide carries the weave. |
-| [Afro](../assets/humans/hair-afro.human.json) | `human.wardrobe/hair/afro` | `system-20240414-hm08-v3` | A fitted Jelly volume has a fixed inner core. |
+| [Loose](../assets/humans/hair-long.human.json) | `human.hair/hair/long` | `system-20240414-hm08-v2` | Thirteen flexible guides follow the back. |
+| [Short](../assets/humans/hair-short.human.json) | `human.wardrobe/hair/short` | `system-20240414-hm08-v4` | The tips of the tufts move. The cap follows the head. |
+| [Ponytail](../assets/humans/hair-ponytail.human.json) | `human.hair/hair/ponytail` | `system-20240414-hm08-v2` | Five connected guides start at the tie. |
+| [Braid](../assets/humans/hair-braid.human.json) | `human.hair/hair/braid` | `system-20240414-hm08-v2` | A stiff central guide carries the weave. |
+| [Afro](../assets/humans/hair-afro.human.json) | `human.wardrobe/hair/afro` | `system-20240414-hm08-v4` | A fitted Jelly volume has a fixed inner core. |
 
 Add this section to the recipe. Keep the existing `cloth` and `breasts` settings if you use them.
 

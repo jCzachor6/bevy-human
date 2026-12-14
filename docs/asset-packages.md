@@ -8,8 +8,8 @@ It does not run MakeHuman, Python, NumPy, Qt, or Blender.
 Use the confirmed MakeHuman II checkout and the supplied UAL directory:
 
 ```sh
-cargo run --locked -p human_tool -- import --source ../makehuman2 --base hm08 --output assets/packs/mh2.core/4f00e666-hm08-v2
-cargo run --locked -p human_tool -- import-ual --source 'path/to/Universal Animation Library[Pro]' --output assets/packs/ual.core/desktop-ual1-v2
+cargo run --locked -p human_tool -- import --source ../makehuman2 --base hm08 --output assets/packs/human.core/hm08-v1
+cargo run --locked -p human_tool -- import-ual --source 'path/to/Universal Animation Library[Pro]' --output assets/packs/ual.core/desktop-ual1-v3
 ```
 
 The commands use the tracked [hm08 selection](../crates/human_assets/import/makehuman-hm08.json) and
@@ -39,7 +39,10 @@ Generated packages stay under the ignored `assets/packs/` directory.
 
 ## Contents
 
-`mh2.core` contains the complete logical base, separate UV/corner identities,
+The core package has its own name, `human.core`, since release 0.6. The releases before 0.6 used `mh2.core`
+at `4f00e666-hm08-v2`. Use [`convert-recipe`](exports.md#recipe-conversion-between-releases) for an earlier recipe.
+
+`human.core` contains the complete logical base, separate UV/corner identities,
 source polygon groups, helper ranges, joint ranges, sparse targets, native control associations,
 raw joint/plane data, and all original bone influences.
 It also contains the native hm08 body/face pose set and three expression payloads.
@@ -79,16 +82,16 @@ Notice files remain in the package.
 ## Validate and inspect
 
 ```sh
-cargo run --locked -p human_tool -- validate-package assets/packs/mh2.core/4f00e666-hm08-v2/manifest.human.pack.json
-cargo run --locked -p human_tool -- validate-package assets/packs/ual.core/desktop-ual1-v2/manifest.human.pack.json
-cargo run --locked -p human_tool -- catalog --package assets/packs/mh2.core/4f00e666-hm08-v2/manifest.human.pack.json
+cargo run --locked -p human_tool -- validate-package assets/packs/human.core/hm08-v1/manifest.human.pack.json
+cargo run --locked -p human_tool -- validate-package assets/packs/ual.core/desktop-ual1-v3/manifest.human.pack.json
+cargo run --locked -p human_tool -- catalog --package assets/packs/human.core/hm08-v1/manifest.human.pack.json
 cargo run --locked -p human_tool -- validate assets/humans/default.human.json --package-root assets/packs
 cargo run --locked -p human_tool -- validate assets/humans/ual-walk.human.json --package-root assets/packs --contract-only
 ```
 
 Normal validation rejects capabilities unavailable in the current build.
 `--contract-only` validates authoring data and catalog references. It does not qualify runtime features or GPU hardware.
-Pose units and expressions are resolved from `mh2.core/poses/hm08` and the compatible `ual.core/rigs/ual1`.
+Pose units and expressions are resolved from `human.core/poses/hm08` and the compatible `ual.core/rigs/ual1`.
 The complete `adult.human.json` example now resolves its pose unit references.
 Fitted rigs use `ual.core/rigs/ual1`. See [rig and skinning](rig-and-skinning.md)
 and [native poses and UAL playback](poses-and-animation.md).

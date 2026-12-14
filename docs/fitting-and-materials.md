@@ -9,7 +9,7 @@ See [rig and skinning](rig-and-skinning.md) and [native poses and UAL playback](
 
 ## Selected data
 
-The complete logical base remains MakeHuman II `hm08`, from the pinned `mh2.core` package.
+The complete logical base remains MakeHuman II `hm08`, from the pinned `human.core` package.
 The extension uses selected external CC0 fitting assets. It does not replace that base with MakeHuman 1 data.
 The [selection manifest](../crates/human_assets/import/wardrobe-hm08.json) pins the base digest, source file hashes,
 license evidence, public IDs, and the explicit compatibility decision.
@@ -34,14 +34,14 @@ Only asset data is read. No source application code is executed.
 | `proxies/male-generic` | `male_generic`, 13,652 logical vertices |
 
 The extension has 4 attachments, 1 proxy, and 4 materials. It depends on the exact core revision.
-Its revision is `system-20240414-hm08-v3`: the revision `-v2` also had teeth, a tongue, and a textured skin.
+Its revision is `system-20240414-hm08-v4`. The revision `-v2` also had teeth, a tongue, and a textured skin. The revision `-v3` was made for the `mh2.core` base of the releases before 0.6.
 
 The eyes, the eyelashes, the eyebrows, the teeth, and the tongue are not fitted assets. No package contains them.
 The `face` section of a recipe builds them on the body; see [face parts](face.md).
 The skin of the body is painted when the human is built; see [painted skin](skin.md).
 
 The [hair selection](../crates/human_assets/import/hair-hm08.json) uses the same archive and core revision.
-It adds `human.hair` revision `system-20240414-hm08-v1`. Its three attachments and three materials are separate from the wardrobe.
+It adds `human.hair` revision `system-20240414-hm08-v2`. Its three attachments and three materials are separate from the wardrobe.
 Use `hair/long` for `long01`, `hair/ponytail` for `ponytail01`, and `hair/braid` for `braid01`.
 For motion, see [hair integration](integration.md#optional-hair-simulation).
 
@@ -55,15 +55,15 @@ curl -fL --output assets/sources/makehuman_system_assets_cc0.zip https://files.m
 shasum -a 256 assets/sources/makehuman_system_assets_cc0.zip
 unzip -q assets/sources/makehuman_system_assets_cc0.zip 'clothes/male_casualsuit04/*' 'clothes/male_casualsuit05/*' 'hair/short01/*' 'hair/afro01/*' 'proxymeshes/male_generic/*' -d assets/sources/system-cc0
 curl -fL --output assets/sources/system-cc0/LICENSE.ASSETS.md https://raw.githubusercontent.com/makehumancommunity/makehuman/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/LICENSE.ASSETS.md
-cargo run --locked -p human_tool -- import-attachments --source assets/sources/system-cc0 --base-package assets/packs/mh2.core/4f00e666-hm08-v2/manifest.human.pack.json --output assets/packs/human.wardrobe/system-20240414-hm08-v3
+cargo run --locked -p human_tool -- import-attachments --source assets/sources/system-cc0 --base-package assets/packs/human.core/hm08-v1/manifest.human.pack.json --output assets/packs/human.wardrobe/system-20240414-hm08-v4
 unzip -qn assets/sources/makehuman_system_assets_cc0.zip 'hair/long01/*' 'hair/ponytail01/*' 'hair/braid01/*' -d assets/sources/system-cc0
-cargo run --locked -p human_tool -- import-attachments --manifest crates/human_assets/import/hair-hm08.json --source assets/sources/system-cc0 --base-package assets/packs/mh2.core/4f00e666-hm08-v2/manifest.human.pack.json --output assets/packs/human.hair/system-20240414-hm08-v1
+cargo run --locked -p human_tool -- import-attachments --manifest crates/human_assets/import/hair-hm08.json --source assets/sources/system-cc0 --base-package assets/packs/human.core/hm08-v1/manifest.human.pack.json --output assets/packs/human.hair/system-20240414-hm08-v2
 ```
 
 Check the archive hash before extraction. Import checks every selected input against the manifest.
 Missing meshes, materials, textures, references, or required license evidence stop import.
 An existing package directory is immutable. Use a new revision for changed data or conversion rules.
-The base importer keeps its S2 material conversion for the skin material: `mh2.core/materials/skin-default`
+The base importer keeps its S2 material conversion for the skin material: `human.core/materials/skin-default`
 is the default material of the model. A body gets it only when it cannot get the painted skin.
 
 An extension records the foreign model ID, digest, and logical vertex count in `compatibility.json`.

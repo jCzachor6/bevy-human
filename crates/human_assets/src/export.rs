@@ -87,15 +87,15 @@ impl HairMaterial {
         let (roughness, reflectance, anisotropy, rotation) = match (id, revision) {
             (
                 "human.hair/materials/long" | "human.hair/materials/ponytail",
-                "system-20240414-hm08-v1",
+                "system-20240414-hm08-v2",
             ) => (0.62, 0.20, 0.58, 0.),
-            ("human.hair/materials/braid", "system-20240414-hm08-v1") => {
+            ("human.hair/materials/braid", "system-20240414-hm08-v2") => {
                 (0.60, 0.22, 0.52, FRAC_PI_2)
             }
-            ("human.wardrobe/materials/hair-short", "system-20240414-hm08-v3") => {
+            ("human.wardrobe/materials/hair-short", "system-20240414-hm08-v4") => {
                 (0.66, 0.20, 0.32, 0.)
             }
-            ("human.wardrobe/materials/hair-afro", "system-20240414-hm08-v3") => {
+            ("human.wardrobe/materials/hair-afro", "system-20240414-hm08-v4") => {
                 (0.82, 0.14, 0., 0.)
             }
             _ => return None,
@@ -434,14 +434,14 @@ mod tests {
 
     #[test]
     fn hair_finish_only_applies_to_the_selected_material_revisions() {
-        let v1 = "system-20240414-hm08-v1";
-        let v3 = "system-20240414-hm08-v3";
+        let hair = "system-20240414-hm08-v2";
+        let wardrobe = "system-20240414-hm08-v4";
         for (id, revision) in [
-            ("human.hair/materials/long", v1),
-            ("human.hair/materials/ponytail", v1),
-            ("human.hair/materials/braid", v1),
-            ("human.wardrobe/materials/hair-short", v3),
-            ("human.wardrobe/materials/hair-afro", v3),
+            ("human.hair/materials/long", hair),
+            ("human.hair/materials/ponytail", hair),
+            ("human.hair/materials/braid", hair),
+            ("human.wardrobe/materials/hair-short", wardrobe),
+            ("human.wardrobe/materials/hair-afro", wardrobe),
         ] {
             let profile = HairMaterial::selected(id, revision).unwrap();
             assert!((0.55..1.).contains(&profile.roughness));
@@ -450,8 +450,8 @@ mod tests {
             assert_eq!(profile.anisotropy > 0., !profile.volume);
             assert!(HairMaterial::selected(id, "other-revision").is_none());
         }
-        assert!(HairMaterial::selected("human.wardrobe/materials/casual-suit", v3).is_none());
-        assert!(HairMaterial::selected("custom.hair/materials/long", v1).is_none());
+        assert!(HairMaterial::selected("human.wardrobe/materials/casual-suit", wardrobe).is_none());
+        assert!(HairMaterial::selected("custom.hair/materials/long", hair).is_none());
     }
 
     #[test]

@@ -5,7 +5,7 @@ No package supplies these parts. `human_core` builds their meshes on the fitted 
 Five [Infinite Props](https://infiniteprops.dev) programs paint their images when the human is built.
 The skin of the body has programs of its own: see [painted skin](skin.md).
 
-The body stays the MakeHuman II `hm08` body of `mh2.core`. The face parts use it only for anchors.
+The body stays the MakeHuman II `hm08` body of `human.core`. The face parts use it only for anchors.
 
 ## One image for the two sides
 

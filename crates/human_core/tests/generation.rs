@@ -12,8 +12,8 @@ use std::{
     sync::Arc,
 };
 
-const PACKAGE: &str = "mh2.core";
-const REVISION: &str = "4f00e666-hm08-v2";
+const PACKAGE: &str = "human.core";
+const REVISION: &str = "hm08-v1";
 
 fn model_id() -> AssetId {
     AssetId::new(format!("{PACKAGE}/models/hm08")).unwrap()
@@ -784,20 +784,20 @@ fn body_and_details_generate_while_later_stages_stay_unsupported() {
     for (extra, pointer) in [
         (r#","surface":{"roughness":0.2}"#, "/surface"),
         (
-            r#","attachments":[{"slot":"hair","asset":"mh2.core/hair/example"}]"#,
+            r#","attachments":[{"slot":"hair","asset":"human.core/hair/example"}]"#,
             "/attachments",
         ),
         (
-            r#","geometry":{"proxy":"mh2.core/proxies/example"}"#,
+            r#","geometry":{"proxy":"human.core/proxies/example"}"#,
             "/geometry/proxy",
         ),
-        (r#","rig":{"asset":"mh2.core/rigs/example"}"#, "/rig"),
+        (r#","rig":{"asset":"human.core/rigs/example"}"#, "/rig"),
         (
-            r#","rig":{"asset":"mh2.core/rigs/example"},"pose":{"body_units":{"Head":0.1}}"#,
+            r#","rig":{"asset":"human.core/rigs/example"},"pose":{"body_units":{"Head":0.1}}"#,
             "/rig",
         ),
         (
-            r#","rig":{"asset":"mh2.core/rigs/example"},"pose":{"animation":{"asset":"mh2.core/animations/walk"}}"#,
+            r#","rig":{"asset":"human.core/rigs/example"},"pose":{"animation":{"asset":"human.core/animations/walk"}}"#,
             "/rig",
         ),
     ] {
@@ -812,7 +812,7 @@ fn body_and_details_generate_while_later_stages_stay_unsupported() {
         ..Capabilities::body_generation()
     };
     assert_eq!(
-        recipe(r#","rig":{"asset":"mh2.core/rigs/example"},"pose":{"body_units":{"Head":0.1}}"#)
+        recipe(r#","rig":{"asset":"human.core/rigs/example"},"pose":{"body_units":{"Head":0.1}}"#)
             .check_capabilities(&posed)
             .unwrap_err()
             .pointer,
@@ -824,7 +824,7 @@ fn body_and_details_generate_while_later_stages_stay_unsupported() {
         ..Capabilities::body_generation()
     };
     assert_eq!(
-        recipe(r#","rig":{"asset":"mh2.core/rigs/example"},"pose":{"animation":{"asset":"mh2.core/animations/walk"}}"#)
+        recipe(r#","rig":{"asset":"human.core/rigs/example"},"pose":{"animation":{"asset":"human.core/animations/walk"}}"#)
             .check_capabilities(&animated)
             .unwrap_err()
             .pointer,
@@ -844,7 +844,7 @@ fn body_and_details_generate_while_later_stages_stay_unsupported() {
         },
     );
     let resolved = ResolvedHuman::with_body(
-        recipe(r#","rig":{"asset":"mh2.core/rigs/example"}"#),
+        recipe(r#","rig":{"asset":"human.core/rigs/example"}"#),
         Arc::new(rich),
         Arc::new(triangle()),
         BodyAssets {

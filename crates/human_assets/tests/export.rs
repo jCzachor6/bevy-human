@@ -499,7 +499,7 @@ fn build(text: &str) -> Built {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core, ual.core, and human.wardrobe"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core, ual.core, and human.wardrobe"]
 fn a_real_baked_human_keeps_complete_weights_rig_and_provenance() {
     let built = build(include_str!(
         "../../../assets/humans/dressed-walk.human.json"
@@ -544,7 +544,7 @@ fn a_real_baked_human_keeps_complete_weights_rig_and_provenance() {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core, ual.core, and human.wardrobe"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core, ual.core, and human.wardrobe"]
 fn a_real_glb_has_the_fitted_skin_textures_and_the_adapted_clip() {
     let built = build(include_str!(
         "../../../assets/humans/dressed-walk.human.json"

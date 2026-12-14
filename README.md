@@ -265,8 +265,8 @@ See [hair integration](docs/integration.md#optional-hair-simulation) for the con
 ### Import native packages
 
 ```sh
-cargo run --locked -p human_tool -- import --source ../makehuman2 --base hm08 --output assets/packs/mh2.core/4f00e666-hm08-v2
-cargo run --locked -p human_tool -- import-ual --source 'path/to/Universal Animation Library[Pro]' --output assets/packs/ual.core/desktop-ual1-v2
+cargo run --locked -p human_tool -- import --source ../makehuman2 --base hm08 --output assets/packs/human.core/hm08-v1
+cargo run --locked -p human_tool -- import-ual --source 'path/to/Universal Animation Library[Pro]' --output assets/packs/ual.core/desktop-ual1-v3
 ```
 
 See [asset package instructions](docs/asset-packages.md) for selections, validation, screenshots, and limits.
@@ -275,7 +275,7 @@ The [binary format](docs/package-format.md) specifies all native section layouts
 Import the selected CC0 wardrobe and preview a dressed human:
 
 ```sh
-cargo run --locked -p human_tool -- import-attachments --source assets/sources/system-cc0 --base-package assets/packs/mh2.core/4f00e666-hm08-v2/manifest.human.pack.json --output assets/packs/human.wardrobe/system-20240414-hm08-v3
+cargo run --locked -p human_tool -- import-attachments --source assets/sources/system-cc0 --base-package assets/packs/human.core/hm08-v1/manifest.human.pack.json --output assets/packs/human.wardrobe/system-20240414-hm08-v4
 cargo run --locked -p human_preview -- --human assets/humans/dressed.human.json --package-root assets/packs
 ```
 
@@ -288,13 +288,13 @@ Write build outputs and convert a MakeHuman II model file:
 cargo run --locked -p human_tool -- bake assets/humans/dressed-walk.human.json --package-root assets/packs --output dressed-walk.human.baked
 cargo run --locked -p human_tool -- export-glb assets/humans/dressed-walk.human.json --package-root assets/packs --output dressed-walk.glb
 cargo run --locked -p bevy_human --example load_export -- dressed-walk.glb assets/humans/dressed-walk.human.json assets/packs --baked dressed-walk.human.baked
-cargo run --locked -p human_tool -- import-mhm ../makehuman2/data/base/hm08/base.mhm --package-root assets/packs --package mh2.core@4f00e666-hm08-v2 --output base.human.json
+cargo run --locked -p human_tool -- import-mhm ../makehuman2/data/base/hm08/base.mhm --package-root assets/packs --package human.core@hm08-v1 --output base.human.json
 cargo run --locked -p human_tool -- convert-recipe old.human.json --from 0.1.1 --output new.human.json
 ```
 
 The baked file keeps the complete weights and the fitted rig. The GLB uses four weights for each vertex.
-The last command converts a recipe of the releases `0.1.x`: it removes the eye, eyebrow, and eyelash attachments
-and sets the new package revisions.
+The last command converts a recipe of the releases `0.1.x` to `0.5.x`: it removes the attachments of the parts that
+the `face` section builds, and it sets the new package revisions. The core package `mh2.core` becomes `human.core`.
 See [build outputs and conversion](docs/exports.md) for the formats, clip selection, limits, and the mapping report.
 
 Measure the headless build stages and check the schema release rule:

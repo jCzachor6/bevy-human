@@ -15,15 +15,15 @@ fn package_root() -> std::path::PathBuf {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported mh2.core package"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported human.core package"]
 fn real_package_binds_every_control_and_deforms_from_the_base() {
     let root = package_root();
     let package = ValidatedPackage::open(
-        &root.join("mh2.core/4f00e666-hm08-v2/manifest.human.pack.json"),
+        &root.join("human.core/hm08-v1/manifest.human.pack.json"),
         &PackageLimits::default(),
     )
     .unwrap();
-    let model_id = "mh2.core/models/hm08".parse().unwrap();
+    let model_id = "human.core/models/hm08".parse().unwrap();
     let imported = package.load_model(&model_id).unwrap();
     let targets = package.load_targets(&model_id).unwrap();
     let base_positions = imported.base.logical_positions.clone();
@@ -56,7 +56,7 @@ fn real_package_binds_every_control_and_deforms_from_the_base() {
     let generated = generate(&resolved).unwrap();
     let again = generate(&resolved).unwrap();
     assert_eq!(base_positions, imported.base.logical_positions);
-    assert_eq!(generated.logical_positions.len(), 19158);
+    assert_eq!(generated.logical_positions.len(), 18958);
     assert_eq!(
         logical_position_digest(&generated.logical_positions),
         logical_position_digest(&again.logical_positions)
@@ -177,7 +177,7 @@ fn real_package_binds_every_control_and_deforms_from_the_base() {
         logical_position_digest(&single_result.logical_positions),
         logical_position_digest(&generated.logical_positions)
     );
-    assert_eq!(single_result.logical_positions.len(), 19158);
+    assert_eq!(single_result.logical_positions.len(), 18958);
     assert!(
         single_result
             .logical_positions

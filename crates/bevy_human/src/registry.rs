@@ -337,13 +337,13 @@ impl HumanPackageRegistry {
             #[cfg(feature = "tinynedo")]
             profile: crate::cloth::Profile {
                 firmness: config.body.breast_firmness as f32,
-                eligible: config.model.as_str() == "mh2.core/models/hm08"
+                eligible: config.model.as_str() == "human.core/models/hm08"
                     && config.geometry.proxy.is_none()
                     && config.body.age >= 0.5
                     && config
                         .packages
                         .iter()
-                        .any(|p| p.id.as_str() == "mh2.core" && p.revision == "4f00e666-hm08-v2"),
+                        .any(|p| p.id.as_str() == "human.core" && p.revision == "hm08-v1"),
             },
             #[cfg(feature = "tinynedo")]
             cloth_profile: resolved.recipe.recipe().packages.iter().any(|p| {

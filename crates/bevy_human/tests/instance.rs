@@ -40,7 +40,7 @@ fn package_app() -> App {
     let manifest = PathBuf::from(
         std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"),
     )
-    .join("mh2.core/4f00e666-hm08-v2/manifest.human.pack.json");
+    .join("human.core/hm08-v1/manifest.human.pack.json");
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
@@ -154,7 +154,7 @@ fn assert_ready_body(app: &mut App, entity: Entity, transform: Transform) {
         .get::<HumanActive>(entity)
         .expect("active")
         .clone();
-    assert_eq!(active.logical_vertices, 19158);
+    assert_eq!(active.logical_vertices, 18958);
     assert!(active.render_vertices > active.logical_vertices);
     assert!(active.triangles > 0);
     assert!(active.rest_bounds.min.is_finite() && active.rest_bounds.max.is_finite());
@@ -279,7 +279,7 @@ fn missing_registry_and_unselected_package_install_nothing() {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported mh2.core package"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported human.core package"]
 fn real_package_installs_reloads_and_isolates_humans() {
     let mut app = package_app();
     let placed = Transform::from_xyz(1.0, 2.0, 3.0);
@@ -355,12 +355,12 @@ fn real_package_installs_reloads_and_isolates_humans() {
     let kept = inline_active.position_digest;
     let kept_generation = inline_active.generation;
     for text in [
-        r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v2"}],"model":"mh2.core/models/hm08","surface":{"material":"mh2.core/materials/absent"}}"#,
-        r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v2"}],"model":"mh2.core/models/hm08","attachments":[{"slot":"hair","asset":"mh2.core/hair/example"}]}"#,
-        r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v2"}],"model":"mh2.core/models/hm08","geometry":{"proxy":"mh2.core/proxies/example"}}"#,
-        r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v2"}],"model":"mh2.core/models/hm08","rig":{"asset":"mh2.core/rigs/example"}}"#,
-        r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v2"}],"model":"mh2.core/models/hm08","rig":{"asset":"mh2.core/rigs/example"},"pose":{"body_units":{"Head":0.1}}}"#,
-        r#"{"format":"bevy-human","packages":[{"id":"mh2.core","revision":"4f00e666-hm08-v2"}],"model":"mh2.core/models/hm08","rig":{"asset":"mh2.core/rigs/example"},"pose":{"animation":{"asset":"mh2.core/animations/walk"}}}"#,
+        r#"{"format":"bevy-human","packages":[{"id":"human.core","revision":"hm08-v1"}],"model":"human.core/models/hm08","surface":{"material":"human.core/materials/absent"}}"#,
+        r#"{"format":"bevy-human","packages":[{"id":"human.core","revision":"hm08-v1"}],"model":"human.core/models/hm08","attachments":[{"slot":"hair","asset":"human.core/hair/example"}]}"#,
+        r#"{"format":"bevy-human","packages":[{"id":"human.core","revision":"hm08-v1"}],"model":"human.core/models/hm08","geometry":{"proxy":"human.core/proxies/example"}}"#,
+        r#"{"format":"bevy-human","packages":[{"id":"human.core","revision":"hm08-v1"}],"model":"human.core/models/hm08","rig":{"asset":"human.core/rigs/example"}}"#,
+        r#"{"format":"bevy-human","packages":[{"id":"human.core","revision":"hm08-v1"}],"model":"human.core/models/hm08","rig":{"asset":"human.core/rigs/example"},"pose":{"body_units":{"Head":0.1}}}"#,
+        r#"{"format":"bevy-human","packages":[{"id":"human.core","revision":"hm08-v1"}],"model":"human.core/models/hm08","rig":{"asset":"human.core/rigs/example"},"pose":{"animation":{"asset":"human.core/animations/walk"}}}"#,
         include_str!("../../../assets/humans/adult.human.json"),
     ] {
         let validated = HumanRecipe::from_json(text).unwrap();

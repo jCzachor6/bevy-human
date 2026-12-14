@@ -191,7 +191,7 @@ pub(super) enum Command {
         #[arg(long)]
         report: Option<PathBuf>,
     },
-    /// Convert a recipe of an earlier release (0.1.x or 0.2.x). The source release is never detected.
+    /// Convert a recipe of an earlier release (0.1.x to 0.5.x). The source release is never detected.
     ConvertRecipe {
         recipe: PathBuf,
         /// Release that wrote the recipe, as MAJOR.MINOR.PATCH.

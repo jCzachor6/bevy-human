@@ -3,15 +3,15 @@
   "id": "jelly-mannequin",
   "packages": [
     {
-      "id": "mh2.core",
-      "revision": "4f00e666-hm08-v2"
+      "id": "human.core",
+      "revision": "hm08-v1"
     },
     {
       "id": "ual.core",
-      "revision": "desktop-ual1-v2"
+      "revision": "desktop-ual1-v3"
     }
   ],
-  "model": "mh2.core/models/hm08",
+  "model": "human.core/models/hm08",
   "profile": "human-default",
   "body": {
     "gender": 0.0,
@@ -33,7 +33,7 @@
     "head/head-oval": 0.08
   },
   "surface": {
-    "material": "mh2.core/materials/skin-default",
+    "material": "human.core/materials/skin-default",
     "tint_srgba": [
       0.49,
       0.78,

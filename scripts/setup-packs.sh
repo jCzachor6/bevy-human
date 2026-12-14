@@ -36,15 +36,15 @@ fi
 
 mh_commit="4f00e666181d086b9e5717eb222e6388a7631920"
 zip_sha="b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107"
-core="$packs/mh2.core/4f00e666-hm08-v2"
-wardrobe="$packs/human.wardrobe/system-20240414-hm08-v3"
-hair="$packs/human.hair/system-20240414-hm08-v1"
-ual_pack="$packs/ual.core/desktop-ual1-v2"
+core="$packs/human.core/hm08-v1"
+wardrobe="$packs/human.wardrobe/system-20240414-hm08-v4"
+hair="$packs/human.hair/system-20240414-hm08-v2"
+ual_pack="$packs/ual.core/desktop-ual1-v3"
 
 mkdir -p "$sources" "$packs"
 
 if [ -d "$core" ]; then
-    echo "mh2.core: present"
+    echo "human.core: present"
 else
     if [ ! -d "$sources/makehuman2/.git" ]; then
         git init -q "$sources/makehuman2"

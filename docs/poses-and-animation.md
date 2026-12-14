@@ -11,7 +11,7 @@ fitted joint entities. Skinning then uses the same `cpu_full` or `gpu4` path as 
 
 ## Native pose units
 
-`mh2.core` imports `body-poses.json` and `face-poses.json` into `mh2.core/poses/hm08`.
+`human.core` imports `body-poses.json` and `face-poses.json` into `human.core/poses/hm08`.
 The catalog records normalized `[-1, 1]` ranges and rig compatibility.
 The payload stores model-space rotations for the bones of the fitted rig, not source
 runtime matrices. The payload field `basis` has the value `model_delta`.
@@ -60,8 +60,8 @@ The body layer runs first. The face layer then starts from that base and rewrite
 declared supplementary mask, so removing an expression restores the current body/animation pose
 without touching unrelated joints.
 
-`mh2.core` also imports three original native expressions:
-`mh2.core/expressions/smile`, `surprise`, and `angry`.
+`human.core` also imports three original native expressions:
+`human.core/expressions/smile`, `surprise`, and `angry`.
 An expression is a weighted map of face units and layers on top of explicit `face_units`.
 
 Examples:

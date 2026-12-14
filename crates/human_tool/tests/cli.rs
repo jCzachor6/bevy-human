@@ -227,7 +227,7 @@ fn build_outputs_refuse_an_existing_file_before_any_work() {
             "--package-root",
             "missing",
             "--package",
-            "mh2.core@r",
+            "human.core@r",
             "--output",
             path,
         ],
@@ -291,14 +291,14 @@ fn export_and_conversion_arguments_are_checked() {
         "--package-root",
         "missing",
         "--package",
-        "mh2.core",
+        "human.core",
         "--output",
         output,
     ]);
     assert_eq!(result.status.code(), Some(1));
     assert_eq!(
         String::from_utf8(result.stderr).unwrap().trim(),
-        "mh2.core is not a package selection; expected ID@REVISION"
+        "human.core is not a package selection; expected ID@REVISION"
     );
     assert_eq!(
         run(&[
@@ -364,7 +364,7 @@ fn export_and_conversion_arguments_are_checked() {
         "--package-root",
         "missing",
         "--package",
-        "mh2.core@r",
+        "human.core@r",
         "--output",
         output,
         "--report",

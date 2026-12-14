@@ -48,9 +48,9 @@ fn test_app() -> App {
         std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"),
     );
     let registry = HumanPackageRegistry::from_manifests([
-        root.join("mh2.core/4f00e666-hm08-v2/manifest.human.pack.json"),
-        root.join("human.wardrobe/system-20240414-hm08-v3/manifest.human.pack.json"),
-        root.join("ual.core/desktop-ual1-v2/manifest.human.pack.json"),
+        root.join("human.core/hm08-v1/manifest.human.pack.json"),
+        root.join("human.wardrobe/system-20240414-hm08-v4/manifest.human.pack.json"),
+        root.join("ual.core/desktop-ual1-v3/manifest.human.pack.json"),
     ])
     .unwrap();
     let mut app = App::new();
@@ -125,7 +125,7 @@ fn rotation_changed(a: Quat, b: Quat) -> bool {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core and ual.core"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and ual.core"]
 fn playback_advances_seeks_and_applies_all_root_motion_policies() {
     let mut app = test_app();
     let base = include_str!("../../../assets/humans/ual-walk.human.json");
@@ -208,7 +208,7 @@ fn playback_advances_seeks_and_applies_all_root_motion_policies() {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core and ual.core"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and ual.core"]
 fn a_start_time_or_seek_after_the_clip_end_stays_in_the_clip_without_a_root_jump() {
     let mut app = test_app();
     let base = include_str!("../../../assets/humans/ual-walk.human.json");
@@ -260,7 +260,7 @@ fn a_start_time_or_seek_after_the_clip_end_stays_in_the_clip_without_a_root_jump
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core and ual.core"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and ual.core"]
 fn two_humans_keep_independent_clips_times_and_proportions() {
     let mut app = test_app();
     let base = include_str!("../../../assets/humans/ual-walk.human.json");
@@ -333,7 +333,7 @@ fn two_humans_keep_independent_clips_times_and_proportions() {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core and ual.core"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and ual.core"]
 fn facial_layer_changes_only_supplementary_bones_during_animation() {
     let mut app = test_app();
     let base = include_str!("../../../assets/humans/ual-walk.human.json");
@@ -398,7 +398,7 @@ fn facial_layer_changes_only_supplementary_bones_during_animation() {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core, human.wardrobe, and ual.core"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core, human.wardrobe, and ual.core"]
 fn cpu_full_mesh_deforms_during_animation_and_returns_on_seek() {
     let mut app = test_app();
     let base = include_str!("../../../assets/humans/dressed-rigged.human.json");
@@ -461,7 +461,7 @@ fn cpu_full_mesh_deforms_during_animation_and_returns_on_seek() {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core, human.wardrobe, and ual.core"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core, human.wardrobe, and ual.core"]
 fn rebuild_removes_playback_and_face_layers_from_the_previous_skeleton() {
     let mut app = test_app();
     let root = spawn_recipe(
@@ -525,7 +525,7 @@ fn rebuild_removes_playback_and_face_layers_from_the_previous_skeleton() {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with mh2.core and ual.core"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and ual.core"]
 fn a_host_changes_and_adds_clips_through_the_registry() {
     let mut app = test_app();
     let walking = spawn_recipe(
