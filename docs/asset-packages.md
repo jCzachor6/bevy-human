@@ -46,7 +46,12 @@ It also contains the native hm08 body/face pose set and three expression payload
 The plain skin material is included: it is the default material of the model, for a body that cannot get the
 [painted skin](skin.md). The package contains no eye, eyebrow, eyelash, teeth, or tongue assets;
 see [face parts](face.md). The helper groups of the eyes, the eyelashes, the teeth, and the tongue stay in the base,
-because the face parts use them as anchors. The texture coordinates of the body give the layout of the painted skin.
+because the face parts use them as anchors. The tights, skirt, and hair helpers also stay: fitted clothes and hair use them.
+The hm08 selection removes the `helper-genital` group (`remove_groups`), because no asset uses it.
+The import removes its 200 vertices, its polygons and UV coordinates, and their target deltas and weights.
+The source vertices after the group get IDs that are lower by 200.
+The model metadata records the removed source range in `removed_source_vertices`.
+An import of fitting assets uses it to change the source vertex IDs of `.mhclo` files to package IDs. The texture coordinates of the body give the layout of the painted skin.
 Legacy shader fields produce diagnostics. They are not executed or treated as identical PBR shading.
 
 Native generation rules are independent of MakeHuman results.

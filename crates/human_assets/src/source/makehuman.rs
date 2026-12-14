@@ -1,7 +1,9 @@
 use super::{
     attachment,
     context::{ImportManifest, SourceContext},
-    obj, rig, targets,
+    obj,
+    remove::{self, VertexMap},
+    rig, targets,
 };
 use crate::{
     AssetError, AssetResult, PackageLimits, ValidatedPackage, codec,
@@ -35,8 +37,6 @@ pub fn import_makehuman(
     let mut context = SourceContext::new(source, manifest, limits)?;
     let id = AssetId::new(format!("{}/models/{base}", manifest.package_id))?;
     let mut model = obj::parse_obj(&context.read(&manifest.base_obj)?, id.clone(), 0.1, limits)?;
-    model.metadata.normal_policy = NormalPolicy::SmoothLogical;
-    model.render = crate::geometry::build_topology(&model)?;
     let base_metadata: Value = context.json(&manifest.base_metadata)?;
     let geometry: Value = context.json(&manifest.geometry_metadata)?;
     if base_metadata["numverts"].as_u64() != Some(model.base.logical_positions.len() as u64) {
@@ -45,9 +45,31 @@ pub fn import_makehuman(
             "logical vertex identity mismatch",
         ));
     }
+    // The selection can leave out whole helper groups. The later source vertices move down.
+    let map = remove::remove_groups(&mut model, &manifest.remove_groups)?;
+    model.metadata.normal_policy = NormalPolicy::SmoothLogical;
+    model.render = crate::geometry::build_topology(&model)?;
     model.metadata.visible_groups =
         serde_json::from_value(base_metadata["visible groups"].clone())?;
-    model.metadata.geometry_ranges = serde_json::from_value(geometry["geometry-ranges"].clone())?;
+    if model
+        .metadata
+        .visible_groups
+        .iter()
+        .any(|group| manifest.remove_groups.contains(group))
+    {
+        return Err(AssetError::data(
+            "remove_groups",
+            "a visible group cannot be removed",
+        ));
+    }
+    let ranges: BTreeMap<String, [u32; 2]> =
+        serde_json::from_value(geometry["geometry-ranges"].clone())?;
+    for (name, [start, end]) in ranges {
+        if !manifest.remove_groups.contains(&name) {
+            let range = map_range(&map, &name, start, end)?;
+            model.metadata.geometry_ranges.insert(name, range);
+        }
+    }
     for (name, value) in geometry["joint-ranges"]
         .as_object()
         .ok_or_else(|| AssetError::data("geometry.json", "missing joint ranges"))?
@@ -61,11 +83,12 @@ pub fn import_makehuman(
                 .and_then(|n| u32::try_from(n).ok())
                 .ok_or_else(|| AssetError::data(name, "invalid joint index"))
         };
+        let [start, end] = map_range(&map, name, index(&values[0])?, index(&values[1])?)?;
         model.metadata.joint_ranges.insert(
             name.clone(),
             JointRange {
-                start: index(&values[0])?,
-                end: index(&values[1])?,
+                start,
+                end,
                 display_radius_meters: values[2]
                     .as_f64()
                     .ok_or_else(|| AssetError::data(name, "invalid radius"))?
@@ -88,19 +111,9 @@ pub fn import_makehuman(
         complete: true,
         ..ImportReport::default()
     };
-    let (target_data, controls, body_controls) = targets::import_targets(
-        &mut context,
-        manifest,
-        model.base.digest,
-        model.base.logical_positions.len(),
-        &mut report,
-    )?;
-    let landmark_data = rig::import_landmarks(
-        &mut context,
-        manifest,
-        model.base.digest,
-        model.base.logical_positions.len(),
-    )?;
+    let (target_data, controls, body_controls) =
+        targets::import_targets(&mut context, manifest, model.base.digest, &map, &mut report)?;
+    let landmark_data = rig::import_landmarks(&mut context, manifest, model.base.digest, &map)?;
     let pose_set = match &manifest.pose_set {
         Some(selection) => Some(import_pose_set(
             &mut context,
@@ -287,6 +300,10 @@ pub fn import_makehuman(
         (
             "logical_vertices".into(),
             model.base.logical_positions.len(),
+        ),
+        (
+            "removed_source_vertices".into(),
+            map.source_vertices() - map.vertices(),
         ),
         ("source_polygons".into(), model.base.polygons.len()),
         ("uv_coordinates".into(), model.base.uvs.len()),
@@ -488,6 +505,21 @@ fn row_major_rotation(values: &[f32]) -> Option<Quat> {
     }
     let rotation = Quat::from_mat4(&matrix).normalize();
     rotation.is_finite().then_some(rotation)
+}
+
+/// A source vertex range in package IDs. The range must not hold a removed vertex.
+fn map_range(map: &VertexMap, name: &str, start: u32, end: u32) -> AssetResult<[u32; 2]> {
+    if end < start {
+        return Err(AssetError::data(name, "invalid vertex range"));
+    }
+    let (first, last) = (map.kept(start, name)?, map.kept(end, name)?);
+    if last - first != end - start {
+        return Err(AssetError::data(
+            name,
+            "the range holds a vertex of a removed group",
+        ));
+    }
+    Ok([first, last])
 }
 
 #[cfg(test)]

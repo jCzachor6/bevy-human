@@ -5,6 +5,7 @@ pub mod extension;
 mod makehuman;
 pub mod mhm;
 pub mod obj;
+pub mod remove;
 pub mod rig;
 pub mod targets;
 pub mod ual;

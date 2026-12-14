@@ -174,6 +174,7 @@ pub fn parse_obj(
             joint_ranges: BTreeMap::new(),
             smoothing: smoothings,
             materials,
+            removed_source_vertices: Vec::new(),
         },
         render: RenderTopology::default(),
     };

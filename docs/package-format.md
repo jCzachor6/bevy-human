@@ -89,7 +89,11 @@ When a file has these sections, all of them must be present, and each must be th
 | `ADJI` | 2 | Flattened render adjacency indices |
 | `NORM` | 5 | Rest normals per render vertex |
 
-The model digest identifies the selected source OBJ bytes. Package content identity also covers
+The model digest identifies the selected source OBJ bytes. When the import removes helper groups,
+the geometry metadata has `removed_source_vertices`: inclusive source vertex ranges, sorted and apart.
+A source vertex after a range has an ID that is lower by the length of the range.
+The model digest is then the SHA-256 of the compact JSON pair of the OBJ digest and the ranges.
+Package content identity also covers
 the unit, UV, triangulation, and normal policies applied to those bytes.
 Logical order and source face order are retained. The importer accepts triangles and supported quads.
 It supports negative OBJ indices relative to the data defined before that face.

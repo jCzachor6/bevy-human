@@ -3,7 +3,11 @@ use human_assets::{
     PackageLimits, codec,
     data::*,
     geometry::triangulate,
-    source::{obj::parse_obj, targets::parse_target},
+    source::{
+        obj::parse_obj,
+        remove::{VertexMap, remove_groups},
+        targets::parse_target,
+    },
 };
 use human_core::{AssetId, ContentDigest, Vec3, geometry::TargetSet};
 use std::collections::BTreeMap;
@@ -304,4 +308,54 @@ fn zstd_frames_hold_one_container_inside_the_file_limit() {
         ..PackageLimits::default()
     };
     assert!(codec::unpack(&packed, &exact).is_ok());
+}
+
+#[test]
+fn removed_helper_groups_take_their_polygons_uvs_and_vertices() {
+    let obj = b"v 0 0 0\nv 10 0 0\nv 10 10 0\nv 50 50 50\nv 60 50 50\nv 60 60 50\nv 0 10 0\n\
+vt 0 0\nvt 1 0\nvt 1 1\nvt .5 .5\nvt .9 .9\n\
+g body\nf 1/1 2/2 3/3\nf 1/1 3/3 7/4\ng helper-x\nf 4/5 5/2 6/3\n";
+    let limits = PackageLimits::default();
+    let id = AssetId::new("test.core/models/removed").unwrap();
+    let full = parse_obj(obj, id.clone(), 0.1, &limits).unwrap();
+    let mut model = full.clone();
+    let map = remove_groups(&mut model, &["helper-x".to_string()]).unwrap();
+    assert_eq!(map.removed(), [[3, 5]]);
+    assert_eq!((map.source_vertices(), map.vertices()), (7, 4));
+    assert_eq!(
+        model.base.logical_positions,
+        [0, 1, 2, 6].map(|i| full.base.logical_positions[i])
+    );
+    assert_eq!(model.base.polygons.len(), 2);
+    let corners: Vec<_> = model.base.polygons[1]
+        .corners
+        .iter()
+        .map(|c| c.logical_vertex)
+        .collect();
+    assert_eq!(corners, [0, 2, 3]);
+    // The fifth UV coordinate belonged to the removed polygon only.
+    assert_eq!(model.base.uvs, full.base.uvs[..4]);
+    assert_eq!(model.base.groups.keys().collect::<Vec<_>>(), ["body"]);
+    assert_eq!(model.base.groups["body"], [0, 1, 2, 3]);
+    assert_eq!(model.metadata.smoothing.len(), 2);
+    assert_eq!(model.metadata.removed_source_vertices, [[3, 5]]);
+    assert_ne!(model.base.digest, full.base.digest);
+    assert_eq!(model.render.indices.len(), 6);
+    assert_eq!(VertexMap::of_model(&model).unwrap(), map);
+    let bytes = codec::model::encode_model(&model).unwrap();
+    let decoded = codec::model::decode_model(&bytes, &limits).unwrap();
+    assert_eq!(decoded.metadata.removed_source_vertices, [[3, 5]]);
+
+    // A kept polygon must not use a removed vertex, and a removed group must exist.
+    let shared = b"v 0 0 0\nv 1 0 0\nv 1 1 0\nv 2 2 2\nvt 0 0\n\
+g body\nf 1/1 2/1 4/1\ng helper-x\nf 2/1 3/1 4/1\n";
+    let mut model = parse_obj(shared, id, 0.1, &limits).unwrap();
+    assert!(remove_groups(&mut model, &["helper-x".to_string()]).is_err());
+    let mut model = full.clone();
+    assert!(remove_groups(&mut model, &["helper-y".to_string()]).is_err());
+    // Without a group to remove, the map keeps every vertex and the model stays.
+    let mut model = full.clone();
+    let map = remove_groups(&mut model, &[]).unwrap();
+    assert_eq!(map.vertices(), 7);
+    assert_eq!(model.base.digest, full.base.digest);
 }

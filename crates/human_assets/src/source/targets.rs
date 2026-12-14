@@ -1,4 +1,7 @@
-use super::context::{ImportManifest, InputPath, SourceContext};
+use super::{
+    context::{ImportManifest, InputPath, SourceContext},
+    remove::VertexMap,
+};
 use crate::{AssetError, AssetResult, PackageLimits, data::*};
 use human_core::{
     ContentDigest, Vec3,
@@ -75,7 +78,7 @@ pub(super) fn import_targets(
     context: &mut SourceContext,
     manifest: &ImportManifest,
     digest: ContentDigest,
-    vertices: usize,
+    map: &VertexMap,
     report: &mut ImportReport,
 ) -> AssetResult<(
     ImportedTargets,
@@ -97,12 +100,19 @@ pub(super) fn import_targets(
                 })?
                 .to_string();
             crate::path::relative_path(&id)?;
-            let data = parse_target(
+            let source = parse_target(
                 &context.read(&input)?,
-                vertices,
+                map.source_vertices(),
                 SOURCE_SCALE,
                 &context.limits,
             )?;
+            // The deltas of a removed helper group go with the group.
+            let mut data = Vec::with_capacity(source.len());
+            for delta in source {
+                if let Some(vertex) = map.get(delta.vertex)? {
+                    data.push(SparseDelta { vertex, ..delta });
+                }
+            }
             total = total
                 .checked_add(data.len())
                 .ok_or_else(|| AssetError::limit("target deltas"))?;

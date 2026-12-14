@@ -1,6 +1,7 @@
 use super::{
     context::{AttachmentSelection, InputPath, SourceContext},
     obj::parse_obj,
+    remove::VertexMap,
 };
 use crate::{
     AssetError, AssetResult,
@@ -16,7 +17,7 @@ pub(super) fn import_attachment(
     selection: &AttachmentSelection,
     manifest: &super::context::ImportManifest,
     digest: ContentDigest,
-    vertices: usize,
+    map: &VertexMap,
     report: &mut ImportReport,
 ) -> AssetResult<(ImportedAttachment, Option<InputPath>)> {
     let input = &selection.input;
@@ -63,7 +64,7 @@ pub(super) fn import_attachment(
             }
             "verts" => {
                 if values.len() == 1 {
-                    let vertex = values[0].parse().map_err(|_| fail())?;
+                    let vertex = map.kept(values[0].parse().map_err(|_| fail())?, &input.path)?;
                     references.push(FitReference {
                         vertices: [vertex; 3],
                         weights: [1.0, 0.0, 0.0],
@@ -74,7 +75,8 @@ pub(super) fn import_attachment(
                     let mut weights = [0.0; 3];
                     let mut offset = [0.0; 3];
                     for i in 0..3 {
-                        indices[i] = values[i].parse().map_err(|_| fail())?;
+                        indices[i] =
+                            map.kept(values[i].parse().map_err(|_| fail())?, &input.path)?;
                         weights[i] = values[i + 3].parse().map_err(|_| fail())?;
                         offset[i] = values[i + 6].parse::<f32>().map_err(|_| fail())? * 0.1;
                     }
@@ -100,16 +102,19 @@ pub(super) fn import_attachment(
                             .ok_or_else(fail)?
                             .parse::<u32>()
                             .map_err(|_| fail())?;
-                        if end < start || end as usize >= vertices {
+                        if end < start || end as usize >= map.source_vertices() {
                             return Err(fail());
                         }
-                        delete_vertices.extend(start..=end);
+                        // A removed helper vertex needs no mask.
+                        for source in start..=end {
+                            delete_vertices.extend(map.get(source)?);
+                        }
                         i += 3;
                     } else {
-                        delete_vertices.push(start);
+                        delete_vertices.extend(map.get(start).map_err(|_| fail())?);
                         i += 1;
                     }
-                    if delete_vertices.len() > vertices {
+                    if delete_vertices.len() > map.source_vertices() {
                         return Err(AssetError::limit("delete mask"));
                     }
                 }
@@ -157,12 +162,18 @@ pub(super) fn import_attachment(
             }
             scale[axis] = Some(ScaleReference {
                 vertices: [
-                    parts[0]
-                        .parse()
-                        .map_err(|_| AssetError::data(name, "invalid index"))?,
-                    parts[1]
-                        .parse()
-                        .map_err(|_| AssetError::data(name, "invalid index"))?,
+                    map.kept(
+                        parts[0]
+                            .parse()
+                            .map_err(|_| AssetError::data(name, "invalid index"))?,
+                        name,
+                    )?,
+                    map.kept(
+                        parts[1]
+                            .parse()
+                            .map_err(|_| AssetError::data(name, "invalid index"))?,
+                        name,
+                    )?,
                 ],
                 source_distance_meters: parts[2]
                     .parse::<f32>()
@@ -193,7 +204,7 @@ pub(super) fn import_attachment(
         material: selection.material_id.clone(),
         affine_sum_tolerance: 2e-5,
     };
-    crate::codec::attachment::validate_attachment(&result, vertices)?;
+    crate::codec::attachment::validate_attachment(&result, map.vertices())?;
     report.diagnostics.push(format!("{} uses the explicit {} asset-selection compatibility decision for base digest {}; visual fitting is qualified in S5.",result.id,base_name,digest));
     Ok((result, material_input))
 }

@@ -67,6 +67,9 @@ pub struct ImportManifest {
     pub skeleton: InputPath,
     pub weights: InputPath,
     pub skin_material: InputPath,
+    /// Helper groups that the import leaves out, with their polygons and vertices.
+    #[serde(default)]
+    pub remove_groups: Vec<String>,
     pub attachments: Vec<AttachmentSelection>,
     #[serde(default)]
     pub pose_set: Option<PoseSetSelection>,

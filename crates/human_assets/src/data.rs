@@ -24,6 +24,10 @@ pub struct GeometryMetadata {
     pub joint_ranges: BTreeMap<String, JointRange>,
     pub smoothing: Vec<String>,
     pub materials: Vec<String>,
+    /// Source vertex ranges, inclusive, that the import removed with their helper groups.
+    /// The source vertices after a range have package IDs lower by its length.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed_source_vertices: Vec<[u32; 2]>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct JointRange {

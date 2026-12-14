@@ -41,6 +41,9 @@
     "root": "system",
     "path": "data/skins/hm08/default.mhmat"
   },
+  "remove_groups": [
+    "helper-genital"
+  ],
   "attachments": [],
   "expected_hashes": {
     "system/data/base/hm08/base.obj": "9e8e529a386823fa0af5aa0cf4f082076f24f0f1a1a904003b2ab2b57b911342",

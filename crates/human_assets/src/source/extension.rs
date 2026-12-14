@@ -86,6 +86,8 @@ pub fn import_extension(
         payloads: Vec::new(),
     };
     let mut writer = PackageWriter::new(output, header, limits, &roots)?;
+    // Fitting files use source vertex IDs. The base records the helper groups it left out.
+    let map = super::remove::VertexMap::of_model(&base)?;
     let mut catalog = HumanCatalog::default();
     let mut report = ImportReport {
         complete: true,
@@ -110,7 +112,7 @@ pub fn import_extension(
             selected,
             &manifest,
             base.base.digest,
-            base.base.logical_positions.len(),
+            &map,
             &mut report,
         )?;
         let path = format!("attachments/{index}.hbin");
