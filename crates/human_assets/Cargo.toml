@@ -15,7 +15,8 @@ license.workspace = true
 default = []
 # Paint the face parts with the embedded Infinite Props programs (C++ runtime, MPL-2.0).
 ips = ["human_face/ips"]
-source-import = ["dep:gltf"]
+# Importers and the package writer. The writer compresses binary payloads with libzstd (C).
+source-import = ["dep:gltf", "dep:zstd"]
 # Portable build output. PNG support is necessary only to convert normal maps.
 export = ["dep:png"]
 
@@ -25,6 +26,9 @@ human_face.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+# Reads the Zstandard frames of binary payloads. Pure Rust.
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
+zstd = { version = "0.14.5", default-features = false, optional = true }
 gltf = { version = "1.4.1", default-features = false, features = ["utils", "names"], optional = true }
 png = { version = "0.18.1", optional = true }
 

@@ -1,13 +1,23 @@
-# Package wire format 1.0
+# Package wire format 2
 
 This format is independent of the versionless human recipe schema.
 All integer and floating-point records use little-endian bytes.
 Do not serialize Rust struct memory or cast byte slices into math structures.
-There is no compression in this format.
+The tools write package format 2 and read formats 1 and 2.
+
+## Payload files
+
+A binary payload file (`.hbin`) holds one container, or one Zstandard frame that holds one container.
+The first four bytes of a frame are `28 B5 2F FD`.
+The package writer of format 2 puts every binary payload in a frame of level 19.
+The frame records the content size. Data after the frame is an error.
+The decoded container must not be larger than the file limit of the package.
+Format 1 payloads have no frame. The package digest covers the bytes on disk, with the frame.
+The runtime decoder is pure Rust (`ruzstd`). Only the package writer needs libzstd (`zstd`).
 
 ## Container
 
-Every `.hbin` starts with this 32-byte header:
+Every container starts with this 32-byte header:
 
 | Byte offset | Type | Meaning |
 | --- | --- | --- |
@@ -46,6 +56,7 @@ The fixed format does not require SIMD alignment because each scalar is read fro
 | 7 | 16 | `u32` logical vertex plus three `f32` deltas |
 | 8 | 8 | Reserved pair of `u32` values |
 | 9 | 1 | Opaque byte, used for a nested geometry container |
+| 10 | 2 | `i16` |
 
 Required metadata uses typed JSON with bounded length and standard JSON recursion limits.
 IDs, names, ranges, and record offsets use JSON. Large numeric buffers use the binary sections below.
@@ -62,6 +73,14 @@ Terminal summaries print hexadecimal digests.
 | `FACE` | 2 | Polygon corner offsets, starting at zero; `polygon_count + 1` entries |
 | `CORN` | 2 | Alternating logical vertex and UV index for every source polygon corner |
 | `VIDX` | 2 | Visible rest-body logical vertex IDs |
+
+The decoder makes the render topology from these sections: render vertices, triangles,
+the adjacency of logical and render vertices, and the rest normals.
+Format 1 files also hold the render topology in the sections below. Format 2 files do not.
+When a file has these sections, all of them must be present, and each must be the same as the made topology.
+
+| Tag | Format | Meaning |
+| --- | --- | --- |
 | `RMAP` | 2 | Render vertex to logical vertex |
 | `RUVS` | 2 | Render vertex to UV index |
 | `TRIS` | 2 | Triangle render indices |
@@ -86,15 +105,30 @@ Metadata retains OBJ smoothing and material groups.
 The selected hm08 profile uses `smooth_logical`: area-weighted normals shared by a logical vertex,
 including its UV seam copies. Raw OBJ `s off` is retained as provenance metadata and does not force a faceted body.
 The generic OBJ adapter can use `obj_groups` to honor explicit flat and smooth groups.
-The decoder reconstructs topology and checks all stored redundant mappings and normals.
+The decoder reconstructs the topology. It checks the stored redundant mappings and normals of a format 1 file.
 The hm08 unit factor is `0.1`. OBJ UV `v` becomes `1-v` once. Runtime decoding applies neither operation again.
 
 ## Targets and controls
 
-`META` records the base digest, ordered target ranges, detail associations, and native macro components/groups.
-`DELT` uses format 7. A range names a start record and record count.
-Ranges must cover the buffer exactly, without gaps or overlap.
+`META` records the base digest, ordered target ranges, detail associations, native macro components/groups,
+and an optional delta grid. A range names a start record and record count.
+Ranges must cover the records exactly, without gaps or overlap.
 Sparse vertex IDs must be unique within each target and inside the logical base.
+
+Without a grid, `DELT` holds the records in format 7.
+With a grid, two sections hold the records:
+
+| Tag | Format | Meaning |
+| --- | --- | --- |
+| `VSTP` | 2 | Vertex step of each record. The first record of a target holds its vertex ID. Each other record holds its vertex ID minus the previous vertex ID of the target, modulo 2^32. |
+| `QDLT` | 10 | Three counts for each record: all x counts, then all y counts, then all z counts. |
+
+The grid has a `divisor` (an integer from 1 to 2^24) and a positive `scale`.
+A component is `(count as f32 / divisor as f32) * scale`, with two `f32` operations.
+The quotient is the correctly rounded value of a decimal source number, so the component has the same bits as
+an import that parses the source number to `f32` and multiplies it by the unit scale.
+The writer uses the grid only when every component comes back with the same bits.
+Otherwise it writes `DELT`. The hm08 import uses the divisor `1000` (three decimals) and the scale `0.1`.
 
 Detail IDs map to separate positive and optional negative target IDs.
 Macro entries retain component indices, aliases to shared target data, and explicit null targets.
@@ -182,7 +216,7 @@ Both payloads are bounded JSON and are validated during package loading.
 
 ## Manifest and identity
 
-`manifest.human.pack.json` records format major, package ID/revision, generation profile,
+`manifest.human.pack.json` records format major (`2`, or `1` for an earlier package), package ID/revision, generation profile,
 dependency locks, model digests, public asset mappings, payload kinds, lengths, and hashes.
 Every native asset payload must be assigned once and have the correct required payload kind.
 Catalog, provenance, report, and notice payloads are required.

@@ -8,6 +8,9 @@ use human_core::{
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Metres in one source unit (decimetre).
+const SOURCE_SCALE: f32 = 0.1;
+
 pub fn parse_target(
     bytes: &[u8],
     vertices: usize,
@@ -94,7 +97,12 @@ pub(super) fn import_targets(
                 })?
                 .to_string();
             crate::path::relative_path(&id)?;
-            let data = parse_target(&context.read(&input)?, vertices, 0.1, &context.limits)?;
+            let data = parse_target(
+                &context.read(&input)?,
+                vertices,
+                SOURCE_SCALE,
+                &context.limits,
+            )?;
             total = total
                 .checked_add(data.len())
                 .ok_or_else(|| AssetError::limit("target deltas"))?;
@@ -361,6 +369,11 @@ pub(super) fn import_targets(
             base_digest: digest,
             targets: TargetSet { targets },
             controls: controls_native,
+            // Source values have at most three decimals.
+            grid: Some(TargetGrid {
+                divisor: 1000,
+                scale: SOURCE_SCALE,
+            }),
         },
         controls,
         body_controls,

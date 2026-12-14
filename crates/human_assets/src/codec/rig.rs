@@ -44,7 +44,8 @@ pub fn decode_landmarks(
     vertices: usize,
     limits: &PackageLimits,
 ) -> AssetResult<LandmarksAndWeights> {
-    let c = Container::decode(bytes, &[*b"META", *b"WOFF", *b"WIDX", *b"WGHT"], limits)?;
+    let bytes = unpack(bytes, limits)?;
+    let c = Container::decode(&bytes, &[*b"META", *b"WOFF", *b"WIDX", *b"WGHT"], limits)?;
     let m: LandmarkMetadata = json_from(&c, *b"META", limits)?;
     let offsets = read_u32(c.get(*b"WOFF", U32)?, limits.vertices + 1)?;
     let indices = read_u32(c.get(*b"WIDX", U32)?, limits.influences)?;
@@ -192,8 +193,9 @@ pub fn encode_ual_rig(rig: &UalRig) -> AssetResult<Vec<u8>> {
     ])
 }
 pub fn decode_ual_rig(bytes: &[u8], limits: &PackageLimits) -> AssetResult<UalRig> {
+    let bytes = unpack(bytes, limits)?;
     let c = Container::decode(
-        bytes,
+        &bytes,
         &[*b"META", *b"REST", *b"JONT", *b"ROOT", *b"IBND"],
         limits,
     )?;

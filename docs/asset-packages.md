@@ -110,6 +110,7 @@ and [native poses and UAL playback](poses-and-animation.md) for clip and control
 Use a global `--limits <json>` argument to override `PackageLimits` fields.
 The defaults cap individual payloads at 128 MiB, JSON at 16 MiB, package bytes at 512 MiB,
 and the conservative decoded working-set budget at 1 GiB.
+A Zstandard frame of a binary payload must decode to a container inside the payload limit.
 The decoder checks the declared record counts, file bounds, arithmetic overflow,
 directory overlap, cross-section indices, finite values, and required sections before use.
 It also checks topology adjacency, all target references, hierarchy cycles,

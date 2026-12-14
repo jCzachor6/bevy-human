@@ -19,6 +19,8 @@ struct Metadata {
     groups: BTreeMap<String, Vec<u32>>,
 }
 
+/// Writes the base model. The render topology, the adjacency, and the normals come from
+/// the model, so the decoder makes them again and the file does not hold them.
 pub fn encode_model(model: &ImportedModel) -> AssetResult<Vec<u8>> {
     let mut offsets = vec![0];
     let mut corners = Vec::new();
@@ -28,12 +30,6 @@ pub fn encode_model(model: &ImportedModel) -> AssetResult<Vec<u8>> {
             corners.push(corner.uv);
         }
         offsets.push((corners.len() / 2) as u32);
-    }
-    let mut adjacency_offsets = vec![0];
-    let mut adjacency = Vec::new();
-    for indices in &model.render.logical_to_render {
-        adjacency.extend(indices);
-        adjacency_offsets.push(adjacency.len() as u32);
     }
     encode(vec![
         json_section(
@@ -68,23 +64,13 @@ pub fn encode_model(model: &ImportedModel) -> AssetResult<Vec<u8>> {
         u32_section(*b"FACE", &offsets),
         u32_section(*b"CORN", &corners),
         u32_section(*b"VIDX", &model.base.visible_body_vertices),
-        u32_section(*b"RMAP", &model.render.render_to_logical),
-        u32_section(*b"RUVS", &model.render.render_uvs),
-        u32_section(*b"TRIS", &model.render.indices),
-        u32_section(*b"TPOL", &model.render.triangle_polygons),
-        u32_section(*b"ADJO", &adjacency_offsets),
-        u32_section(*b"ADJI", &adjacency),
-        floats_section(
-            *b"NORM",
-            VEC3,
-            model.render.normals.iter().flat_map(|p| p.to_array()),
-        ),
     ])
 }
 
 pub fn decode_model(bytes: &[u8], limits: &PackageLimits) -> AssetResult<ImportedModel> {
+    let bytes = unpack(bytes, limits)?;
     let container = Container::decode(
-        bytes,
+        &bytes,
         &[
             *b"META", *b"POSI", *b"TEXC", *b"FACE", *b"CORN", *b"VIDX", *b"RMAP", *b"RUVS",
             *b"TRIS", *b"TPOL", *b"ADJO", *b"ADJI", *b"NORM",
@@ -146,18 +132,6 @@ pub fn decode_model(bytes: &[u8], limits: &PackageLimits) -> AssetResult<Importe
         metadata: meta.metadata,
         render: RenderTopology::default(),
     };
-    let render_to_logical = read_u32(container.get(*b"RMAP", U32)?, limits.polygons * 4)?;
-    let render_uvs = read_u32(container.get(*b"RUVS", U32)?, limits.polygons * 4)?;
-    let indices = read_u32(container.get(*b"TRIS", U32)?, limits.polygons * 6)?;
-    let triangle_polygons = read_u32(container.get(*b"TPOL", U32)?, limits.polygons * 2)?;
-    let normals = read_f32(container.get(*b"NORM", VEC3)?, limits.polygons * 12)?
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .map(|v| Vec3::from_array(*v))
-        .collect::<Vec<_>>();
-    let adjacency_offsets = read_u32(container.get(*b"ADJO", U32)?, limits.vertices + 1)?;
-    let adjacency = read_u32(container.get(*b"ADJI", U32)?, limits.polygons * 4)?;
     model.base.validate()?;
     if model.metadata.source_units_to_meters <= 0.0
         || !model.metadata.source_units_to_meters.is_finite()
@@ -185,29 +159,52 @@ pub fn decode_model(bytes: &[u8], limits: &PackageLimits) -> AssetResult<Importe
             ));
         }
     }
-    // Reconstruct from trusted topology rules to check all redundant mappings and index arrays.
+    // The render topology comes from trusted rules. Files of package format 1 also hold
+    // it: then every redundant mapping and index array must be the same.
     let expected = crate::geometry::build_topology(&model)?;
-    let mut expected_offsets = vec![0];
-    let mut expected_adjacency: Vec<u32> = Vec::new();
-    for entries in &expected.logical_to_render {
-        expected_adjacency.extend(entries);
-        expected_offsets.push(expected_adjacency.len() as u32);
-    }
-    if render_to_logical != expected.render_to_logical
-        || render_uvs != expected.render_uvs
-        || indices != expected.indices
-        || triangle_polygons != expected.triangle_polygons
-        || adjacency_offsets != expected_offsets
-        || adjacency != expected_adjacency
-        || normals.len() != expected.normals.len()
-        || normals
+    if let Some(rmap) = container.optional(*b"RMAP", U32)? {
+        let render_to_logical = read_u32(rmap, limits.polygons * 4)?;
+        let render_uvs = read_u32(container.get(*b"RUVS", U32)?, limits.polygons * 4)?;
+        let indices = read_u32(container.get(*b"TRIS", U32)?, limits.polygons * 6)?;
+        let triangle_polygons = read_u32(container.get(*b"TPOL", U32)?, limits.polygons * 2)?;
+        let normals = read_f32(container.get(*b"NORM", VEC3)?, limits.polygons * 12)?
+            .as_chunks::<3>()
+            .0
             .iter()
-            .zip(&expected.normals)
-            .any(|(a, b)| a.distance(*b) > 1e-5)
+            .map(|v| Vec3::from_array(*v))
+            .collect::<Vec<_>>();
+        let adjacency_offsets = read_u32(container.get(*b"ADJO", U32)?, limits.vertices + 1)?;
+        let adjacency = read_u32(container.get(*b"ADJI", U32)?, limits.polygons * 4)?;
+        let mut expected_offsets = vec![0];
+        let mut expected_adjacency: Vec<u32> = Vec::new();
+        for entries in &expected.logical_to_render {
+            expected_adjacency.extend(entries);
+            expected_offsets.push(expected_adjacency.len() as u32);
+        }
+        if render_to_logical != expected.render_to_logical
+            || render_uvs != expected.render_uvs
+            || indices != expected.indices
+            || triangle_polygons != expected.triangle_polygons
+            || adjacency_offsets != expected_offsets
+            || adjacency != expected_adjacency
+            || normals.len() != expected.normals.len()
+            || normals
+                .iter()
+                .zip(&expected.normals)
+                .any(|(a, b)| a.distance(*b) > 1e-5)
+        {
+            return Err(AssetError::data(
+                "render topology",
+                "inconsistent render mapping, adjacency, triangles, or normals",
+            ));
+        }
+    } else if [*b"RUVS", *b"TRIS", *b"TPOL", *b"NORM", *b"ADJO", *b"ADJI"]
+        .into_iter()
+        .any(|tag| container.contains(tag))
     {
         return Err(AssetError::data(
             "render topology",
-            "inconsistent render mapping, adjacency, triangles, or normals",
+            "render topology sections without RMAP",
         ));
     }
     model.render = expected;

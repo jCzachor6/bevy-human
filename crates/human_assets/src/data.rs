@@ -81,6 +81,37 @@ pub struct ImportedTargets {
     pub base_digest: ContentDigest,
     pub targets: TargetSet,
     pub controls: NativeControls,
+    /// The grid of the source values. With a grid, the codec writes each delta component
+    /// as a 16-bit count when the count gives the same `f32` again.
+    pub grid: Option<TargetGrid>,
+}
+
+/// A target delta component is `(count as f32 / divisor as f32) * scale` in `f32`
+/// arithmetic, with a 16-bit `count`. The quotient is the correctly rounded source
+/// value with a fixed number of decimals, and `scale` converts the source unit.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TargetGrid {
+    pub divisor: u32,
+    pub scale: f32,
+}
+impl TargetGrid {
+    /// The divisor must be exact in `f32`, so that the quotient has one rounding only.
+    pub fn is_valid(self) -> bool {
+        (1..=1 << 24).contains(&self.divisor) && self.scale.is_finite() && self.scale > 0.0
+    }
+    pub fn value(self, count: i16) -> f32 {
+        f32::from(count) / self.divisor as f32 * self.scale
+    }
+    /// The count that gives `value` with the same bits, if the grid has one.
+    pub fn count(self, value: f32) -> Option<i16> {
+        let n = (f64::from(value) / f64::from(self.scale) * f64::from(self.divisor)).round();
+        if !(f64::from(i16::MIN)..=f64::from(i16::MAX)).contains(&n) {
+            return None;
+        }
+        let count = n as i16;
+        (self.value(count).to_bits() == value.to_bits()).then_some(count)
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SourceBone {

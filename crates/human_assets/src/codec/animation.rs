@@ -57,7 +57,8 @@ pub fn decode_clip(
     rig: &UalRig,
     limits: &PackageLimits,
 ) -> AssetResult<ImportedClip> {
-    let c = Container::decode(bytes, &[*b"META", *b"TIME", *b"VALU"], limits)?;
+    let bytes = unpack(bytes, limits)?;
+    let c = Container::decode(&bytes, &[*b"META", *b"TIME", *b"VALU"], limits)?;
     let m: Metadata = json_from(&c, *b"META", limits)?;
     if m.tracks.len() > limits.channels {
         return Err(AssetError::limit("animation channels"));

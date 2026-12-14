@@ -74,7 +74,7 @@ pub fn import_extension(
     let header = PackageManifest {
         id: selection.package_id.clone(),
         revision: selection.package_revision.clone(),
-        format_major: 1,
+        format_major: crate::package::FORMAT_MAJOR,
         generation_profile: "human-default".into(),
         content_digest: ContentDigest([0; 32]),
         dependencies: BTreeMap::from([(

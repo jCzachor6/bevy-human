@@ -35,6 +35,20 @@ fn obj_keeps_logical_ids_separate_from_uv_seams_and_converts_units_once() {
     let decoded = codec::model::decode_model(&bytes, &PackageLimits::default()).unwrap();
     assert_eq!(decoded.base.logical_positions, model.base.logical_positions);
     assert_eq!(decoded.render.indices, model.render.indices);
+    assert_eq!(decoded.render.normals, model.render.normals);
+    assert_eq!(
+        decoded.render.logical_to_render,
+        model.render.logical_to_render
+    );
+    // Format 2 leaves out the render topology. Format 1 files hold it, and it must agree.
+    let tags = [
+        *b"META", *b"POSI", *b"TEXC", *b"FACE", *b"CORN", *b"VIDX", *b"TRIS",
+    ];
+    let plain = codec::Container::decode(&bytes, &tags, &PackageLimits::default()).unwrap();
+    assert!(!plain.contains(*b"TRIS"));
+    let bytes = format_1_model(&bytes, &model);
+    let decoded = codec::model::decode_model(&bytes, &PackageLimits::default()).unwrap();
+    assert_eq!(decoded.render.indices, model.render.indices);
     let mut bad = bytes.clone();
     let section_count = u32::from_le_bytes(bad[16..20].try_into().unwrap()) as usize;
     for i in 0..section_count {
@@ -57,6 +71,46 @@ fn obj_keeps_logical_ids_separate_from_uv_seams_and_converts_units_once() {
         )
         .is_err()
     );
+}
+
+/// A model file of package format 1: the format 2 sections and the render topology.
+fn format_1_model(bytes: &[u8], model: &ImportedModel) -> Vec<u8> {
+    use codec::*;
+    let limits = PackageLimits::default();
+    let tags = [*b"META", *b"POSI", *b"TEXC", *b"FACE", *b"CORN", *b"VIDX"];
+    let container = Container::decode(bytes, &tags, &limits).unwrap();
+    let mut sections = Vec::new();
+    for (tag, format) in tags.into_iter().zip([UTF8, VEC3, VEC2, U32, U32, U32]) {
+        let section = container.get(tag, format).unwrap();
+        sections.push(Section {
+            tag,
+            format,
+            count: section.count as u64,
+            bytes: section.bytes.to_vec(),
+            required: true,
+        });
+    }
+    let render = &model.render;
+    let mut offsets = vec![0];
+    let mut adjacency = Vec::new();
+    for entries in &render.logical_to_render {
+        adjacency.extend(entries);
+        offsets.push(adjacency.len() as u32);
+    }
+    sections.extend([
+        u32_section(*b"RMAP", &render.render_to_logical),
+        u32_section(*b"RUVS", &render.render_uvs),
+        u32_section(*b"TRIS", &render.indices),
+        u32_section(*b"TPOL", &render.triangle_polygons),
+        u32_section(*b"ADJO", &offsets),
+        u32_section(*b"ADJI", &adjacency),
+        floats_section(
+            *b"NORM",
+            VEC3,
+            render.normals.iter().flat_map(|n| n.to_array()),
+        ),
+    ]);
+    encode(sections).unwrap()
 }
 
 #[test]
@@ -119,6 +173,7 @@ fn sparse_data_and_macro_links_validate_without_a_source_runtime() {
                 implicit_zero_combinations: 0,
             }],
         },
+        grid: None,
     };
     let bytes = codec::targets::encode_targets(&data).unwrap();
     let decoded = codec::targets::decode_targets(&bytes, data.base_digest, 4, &limits).unwrap();
@@ -141,4 +196,112 @@ fn sparse_data_and_macro_links_validate_without_a_source_runtime() {
     let refused = codec::targets::encode_targets(&repeated)
         .and_then(|bytes| codec::targets::decode_targets(&bytes, data.base_digest, 4, &limits));
     assert!(refused.is_err());
+}
+
+#[test]
+fn grid_targets_come_back_bit_for_bit_or_stay_f32() {
+    let limits = PackageLimits::default();
+    let source = b"0 2 0 -3\n2 0.001 -10.67 1.5\n3 -0.004 0.333 32.767\n";
+    let values = parse_target(source, 4, 0.1, &limits).unwrap();
+    let grid = TargetGrid {
+        divisor: 1000,
+        scale: 0.1,
+    };
+    let mut data = ImportedTargets {
+        base_digest: ContentDigest::of(b"base"),
+        targets: TargetSet {
+            targets: BTreeMap::from([
+                ("a".into(), values.clone()),
+                ("b".into(), values[1..].iter().rev().copied().collect()),
+            ]),
+        },
+        controls: NativeControls {
+            details: BTreeMap::new(),
+            components: BTreeMap::new(),
+            groups: Vec::new(),
+        },
+        grid: Some(grid),
+    };
+    let sections = |bytes: &[u8]| {
+        let container =
+            codec::Container::decode(bytes, &[*b"META", *b"DELT", *b"VSTP", *b"QDLT"], &limits)
+                .unwrap();
+        [*b"DELT", *b"VSTP", *b"QDLT"].map(|tag| container.contains(tag))
+    };
+    let same = |a: &ImportedTargets, b: &ImportedTargets| {
+        assert_eq!(a.targets.targets.len(), b.targets.targets.len());
+        for (id, values) in &a.targets.targets {
+            let other = &b.targets.targets[id];
+            assert_eq!(values.len(), other.len());
+            for (x, y) in values.iter().zip(other) {
+                assert_eq!(x.vertex, y.vertex);
+                assert_eq!(
+                    x.delta.to_array().map(f32::to_bits),
+                    y.delta.to_array().map(f32::to_bits)
+                );
+            }
+        }
+    };
+    let bytes = codec::targets::encode_targets(&data).unwrap();
+    assert_eq!(sections(&bytes), [false, true, true]);
+    let decoded = codec::targets::decode_targets(&bytes, data.base_digest, 4, &limits).unwrap();
+    assert_eq!(decoded.grid, Some(grid));
+    same(&data, &decoded);
+
+    // A value off the grid, a count out of the 16-bit range, and -0 keep the f32 records.
+    for extra in ["1 0.0001 0 0\n", "1 32.768 0 0\n", "1 -0 0 0\n"] {
+        let mut off = data.clone();
+        off.targets.targets.insert(
+            "c".into(),
+            parse_target(extra.as_bytes(), 4, 0.1, &limits).unwrap(),
+        );
+        let bytes = codec::targets::encode_targets(&off).unwrap();
+        assert_eq!(sections(&bytes), [true, false, false], "{extra}");
+        let decoded = codec::targets::decode_targets(&bytes, data.base_digest, 4, &limits).unwrap();
+        assert_eq!(decoded.grid, None);
+        same(&off, &decoded);
+    }
+
+    // A vertex step past the model is refused.
+    data.targets.targets.get_mut("a").unwrap()[1].vertex = 4;
+    let bytes = codec::targets::encode_targets(&data).unwrap();
+    assert!(codec::targets::decode_targets(&bytes, data.base_digest, 4, &limits).is_err());
+}
+
+#[test]
+fn zstd_frames_hold_one_container_inside_the_file_limit() {
+    let limits = PackageLimits::default();
+    let model = parse_obj(
+        OBJ,
+        AssetId::new("test.core/models/quad").unwrap(),
+        0.1,
+        &limits,
+    )
+    .unwrap();
+    let plain = codec::model::encode_model(&model).unwrap();
+    let packed = codec::pack(&plain).unwrap();
+    assert_eq!(packed[..4], codec::ZSTD_MAGIC);
+    assert_eq!(
+        codec::unpack(&packed, &limits).unwrap().as_ref(),
+        plain.as_slice()
+    );
+    let decoded = codec::model::decode_model(&packed, &limits).unwrap();
+    assert_eq!(decoded.base.logical_positions, model.base.logical_positions);
+
+    let mut trailing = packed.clone();
+    trailing.push(0);
+    assert!(codec::unpack(&trailing, &limits).is_err());
+    assert!(codec::unpack(&packed[..packed.len() - 1], &limits).is_err());
+    let small = PackageLimits {
+        file_bytes: plain.len() as u64 - 1,
+        json_bytes: 1,
+        ..PackageLimits::default()
+    };
+    assert!(codec::unpack(&packed, &small).is_err());
+    let exact = PackageLimits {
+        file_bytes: plain.len() as u64,
+        json_bytes: 1,
+        ..PackageLimits::default()
+    };
+    assert!(codec::unpack(&packed, &exact).is_ok());
 }

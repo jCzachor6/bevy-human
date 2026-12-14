@@ -91,6 +91,11 @@ impl PackageLimits {
     }
 }
 
+/// The package format that this release writes. It reads formats 1 and 2.
+/// Format 2 puts each binary payload in a Zstandard frame, can keep target deltas as
+/// 16-bit counts, and leaves out the render topology of a model.
+pub const FORMAT_MAJOR: u16 = 2;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PayloadKind {
@@ -109,6 +114,21 @@ pub enum PayloadKind {
     Report,
     Notice,
     Compatibility,
+}
+impl PayloadKind {
+    /// A payload in the binary container: a model, targets, landmarks and weights, an
+    /// attachment, a rig, or a clip.
+    pub fn is_binary(self) -> bool {
+        matches!(
+            self,
+            Self::Geometry
+                | Self::Targets
+                | Self::Landmarks
+                | Self::Attachment
+                | Self::UalRig
+                | Self::Animation
+        )
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -183,7 +203,7 @@ impl ValidatedPackage {
             .ok_or_else(|| AssetError::data("manifest", "missing package root"))?
             .to_path_buf();
         let manifest: PackageManifest = read_json(&manifest_path, limits.json_bytes)?;
-        if manifest.format_major != 1
+        if !(1..=FORMAT_MAJOR).contains(&manifest.format_major)
             || manifest.generation_profile != "human-default"
             || manifest.revision.is_empty()
             || manifest.revision.len() > 128
@@ -1195,6 +1215,7 @@ impl PackageWriter {
             .as_nanos();
         let root = parent.join(format!(".human-import-{}-{nonce}", std::process::id()));
         fs::create_dir(&root)?;
+        manifest.format_major = FORMAT_MAJOR;
         manifest.payloads.clear();
         Ok(Self {
             manifest,
@@ -1204,7 +1225,15 @@ impl PackageWriter {
             done: false,
         })
     }
+    /// Writes a payload. A binary payload goes in a Zstandard frame.
     pub fn write(&mut self, path: &str, kind: PayloadKind, bytes: &[u8]) -> AssetResult<()> {
+        let packed;
+        let bytes = if kind.is_binary() {
+            packed = codec::pack(bytes)?;
+            packed.as_slice()
+        } else {
+            bytes
+        };
         let relative = relative_path(path)?;
         if bytes.len() as u64 > self.limits.file_bytes
             || self.manifest.payloads.len() >= self.limits.files

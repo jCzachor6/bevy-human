@@ -63,8 +63,9 @@ pub fn decode_attachment(
     body_vertices: usize,
     limits: &PackageLimits,
 ) -> AssetResult<ImportedAttachment> {
+    let bytes = unpack(bytes, limits)?;
     let c = Container::decode(
-        bytes,
+        &bytes,
         &[*b"META", *b"GEOM", *b"VREF", *b"WGHT", *b"OFFS", *b"DELV"],
         limits,
     )?;

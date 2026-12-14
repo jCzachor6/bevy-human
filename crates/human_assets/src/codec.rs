@@ -1,6 +1,10 @@
 //! Explicit little-endian wire format. No casts of byte slices to Rust structs.
 use crate::{AssetError, AssetResult, PackageLimits};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+    io::Read,
+};
 
 pub mod animation;
 pub mod attachment;
@@ -19,7 +23,10 @@ pub const MAT4: u16 = 6;
 pub const DELTA: u16 = 7;
 pub const PAIR: u16 = 8;
 pub const BYTES: u16 = 9;
+pub const I16: u16 = 10;
 pub const REQUIRED: u16 = 1;
+/// The first four bytes of a Zstandard frame.
+pub const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
 
 pub struct Section {
     pub tag: [u8; 4],
@@ -43,6 +50,7 @@ pub struct Container<'a> {
 fn width(format: u16) -> Option<usize> {
     match format {
         UTF8 | BYTES => Some(1),
+        I16 => Some(2),
         U32 | F32 => Some(4),
         VEC2 | PAIR => Some(8),
         VEC3 => Some(12),
@@ -110,6 +118,31 @@ pub fn encode(sections: Vec<Section>) -> AssetResult<Vec<u8>> {
     let length = bytes.len() as u64;
     bytes[24..32].copy_from_slice(&length.to_le_bytes());
     Ok(bytes)
+}
+
+/// Returns the container of a payload file. A payload file holds a container, or one
+/// Zstandard frame that holds a container. The container must obey the file limit.
+pub fn unpack<'a>(bytes: &'a [u8], limits: &PackageLimits) -> AssetResult<Cow<'a, [u8]>> {
+    if !bytes.starts_with(&ZSTD_MAGIC) {
+        return Ok(Cow::Borrowed(bytes));
+    }
+    let fail = |message: String| AssetError::new("HUMAN_PACKAGE_BINARY", "zstd frame", message);
+    let mut source = bytes;
+    let mut decoder = ruzstd::decoding::StreamingDecoder::new(&mut source)
+        .map_err(|error| fail(error.to_string()))?;
+    let mut container = Vec::new();
+    (&mut decoder)
+        .take(limits.file_bytes.saturating_add(1))
+        .read_to_end(&mut container)
+        .map_err(|error| fail(error.to_string()))?;
+    drop(decoder);
+    if container.len() as u64 > limits.file_bytes {
+        return Err(AssetError::limit("decompressed payload"));
+    }
+    if !source.is_empty() {
+        return Err(fail("data after the frame".into()));
+    }
+    Ok(Cow::Owned(container))
 }
 
 impl<'a> Container<'a> {
@@ -213,6 +246,18 @@ impl<'a> Container<'a> {
                 )
             })
     }
+
+    pub fn contains(&self, tag: [u8; 4]) -> bool {
+        self.sections.contains_key(&tag)
+    }
+
+    /// A section that a file can omit. A section with a different record format is an error.
+    pub fn optional(&self, tag: [u8; 4], format: u16) -> AssetResult<Option<SectionRef<'a>>> {
+        match self.sections.get(&tag) {
+            None => Ok(None),
+            Some(_) => self.get(tag, format).map(Some),
+        }
+    }
 }
 
 pub fn json_section(tag: [u8; 4], value: &impl serde::Serialize) -> AssetResult<Section> {
@@ -255,6 +300,27 @@ pub fn floats_section(tag: [u8; 4], format: u16, values: impl IntoIterator<Item 
         required: true,
     }
 }
+pub fn i16_section(tag: [u8; 4], values: &[i16]) -> Section {
+    Section {
+        tag,
+        format: I16,
+        count: values.len() as u64,
+        bytes: values.iter().flat_map(|v| v.to_le_bytes()).collect(),
+        required: true,
+    }
+}
+pub fn read_i16(section: SectionRef<'_>, limit: usize) -> AssetResult<Vec<i16>> {
+    if section.count > limit {
+        return Err(AssetError::limit("i16 array"));
+    }
+    Ok(section
+        .bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|v| i16::from_le_bytes(*v))
+        .collect())
+}
 pub fn read_u32(section: SectionRef<'_>, limit: usize) -> AssetResult<Vec<u32>> {
     if section.count > limit {
         return Err(AssetError::limit("u32 array"));
@@ -282,4 +348,14 @@ pub fn read_f32(section: SectionRef<'_>, limit: usize) -> AssetResult<Vec<f32>> 
         return Err(AssetError::data("float array", "non-finite value"));
     }
     Ok(values)
+}
+
+/// The level of the Zstandard frames that the package writer makes.
+#[cfg(feature = "source-import")]
+pub const ZSTD_LEVEL: i32 = 19;
+
+/// Puts a container in one Zstandard frame. The frame records the content size.
+#[cfg(feature = "source-import")]
+pub fn pack(container: &[u8]) -> AssetResult<Vec<u8>> {
+    Ok(zstd::bulk::compress(container, ZSTD_LEVEL)?)
 }
