@@ -1,0 +1,265 @@
+// The eyelids and the skin around the right eye, three times as large as on the head.
+// bevy-human gives the triangles of the mesh around the eye as two regions. Each
+// regional draw paints one lid as a flat strip of 256 by 160 pixels: from the outer
+// corner of the eye at the left edge to the inner corner at the right edge, and 16 rows
+// for each ring of the mesh. The upper lid has the eye opening at its bottom edge, the
+// lower lid at its top edge. The ring 0 is the edge of the lid at the eye, the ring 1
+// the line where the lashes grow, and the fold of the upper lid is near the ring 7.
+// Both lids end at the same two corners: what one lid paints there, the other lid paints
+// the same, and the rest fades out toward the corners.
+//
+// Features: the wet edge of the lids, the line of the lashes, darker and redder upper
+// lids to their fold, the fold, darker and cooler skin under the eye, a darker outer
+// corner and a pink inner corner.
+// Inputs: `lid_shade` from 0 to 1 (how dark the upper lids are, -1 rolls it),
+// `under_eye` from 0 to 1 (how dark the skin under the eyes is, -1 rolls it).
+// Maps: a wet coat on the edge of the lids and in the inner corner, smoother skin on the
+// lids, and shade in the fold and in the outer corner.
+// Variety: medium
+enable mesh_regions
+import skin from "skin.ips"
+
+asset SkinLids {
+  size 279x201
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input color lips = #00000000
+  input f32 lid_shade = -1.0
+  input f32 under_eye = -1.0
+  input mesh {
+    region upper_lid
+    region lower_lid
+  }
+  output normal relief
+  output roughness finish
+  output specular shine
+  output clearcoat wet
+  output clearcoat_roughness wet_finish
+  output ao occluded
+
+  const distribution typical = gaussian(mean = 0.5, sigma = 0.18)
+  // How the strength of a band changes along a lid: see `weight`.
+  const i32 MIDDLE = 0
+  const i32 FOLD = 1
+  const i32 UPPER_LASHES = 2
+  const i32 LOWER_LASHES = 3
+  const i32 UNDER = 4
+
+  // The skin around the eye, on the canvas of the island: what the head paints at the
+  // edge of the island, so the two islands meet.
+  draw {
+    m = skin.Skin(base = skin_tone(tone))
+    rect(0, 0, 279, 201, m.base)
+    // The same patches as on the head, three times as large.
+    warm = noise.mask({0, 0}, {279, 201}, noise.mode_fbm, {0.0036667, 0.0036667}, 0.12, seed.initial().fork("warm"), octaves = 3, softness = 0.5, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(warm, color.set_a(m.warm, 34), blend = surface.source_over)
+    dark = noise.mask({0, 0}, {279, 201}, noise.mode_fbm, {0.0053333, 0.0053333}, 0.18, seed.initial().fork("dark"), octaves = 3, softness = 0.5, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(dark, color.set_a(m.shadow, 22), blend = surface.source_over)
+    // The edge of the redder cheek of the head.
+    glow(64.0, 271.0, 138.0, 108.0, m.warm, 70)
+
+    // Relief: pores as small pits.
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 279, 201, #808080)
+      pores = noise.mask({0, 0}, {279, 201}, noise.mode_value, {0.23333, 0.23333}, 0.6, seed.initial().fork("pores"), octaves = 1, softness = 0.2, comparison = noise.above, warp_amount = 0.0)
+      surface.paint(pores, #747474)
+    }
+    layer directions(encoding = surface.normal) {
+      surface.paint(height.normal(2.0, 1.0))
+    }
+    relief = directions
+
+    layer rough(alpha = surface.source_over) {
+      rect(0, 0, 279, 201, m.rough)
+    }
+    finish = rough
+    layer reflection(alpha = surface.source_over) {
+      rect(0, 0, 279, 201, m.shine)
+    }
+    shine = reflection
+  }
+
+  draw(upper_lid, width = 256, height = 160) {
+    m = skin.Skin(base = skin_tone(tone))
+    mo = skin.Mouth(base = m.lip)
+    shade = level(lid_shade, seed.initial().fork("lid shade"))
+    lash = color.mix(m.shadow, #1c120e, 0.55)
+    // A darker lid is browner, toward the colour of a fold.
+    lid = color.mix(m.lid, m.shadow, 0.25 + 0.55 * shade)
+
+    layer tint(alpha = surface.source_over) {
+      margin(1.0, color.mix(mo.mucosa, m.lid, 0.35))
+      // The lid is darker and redder up to its fold.
+      band(1.0, 1.0, 6.4, 1.8, lid, 80.0 + 150.0 * shade, MIDDLE)
+      // The fold of the lid.
+      band(1.0, 7.2, 7.8, 1.0, m.shadow, 50.0 + 90.0 * shade, FOLD)
+      // The line where the lashes grow.
+      band(1.0, 0.95, 1.3, 0.35, lash, 230.0, UPPER_LASHES)
+      corners(1.0, m.shadow, mo.mucosa)
+    }
+    surface.paint(tint, blend = surface.source_over)
+    maps(1.0, m.rough_wet, m.rough_lip, m.shine_wet, m.coat_wet, m.coat_rough_wet, m.shade_fold)
+  }
+
+  draw(lower_lid, width = 256, height = 160) {
+    m = skin.Skin(base = skin_tone(tone))
+    mo = skin.Mouth(base = m.lip)
+    dark = level(under_eye, seed.initial().fork("under eye"))
+    lash = color.mix(m.shadow, #1c120e, 0.55)
+    // Darker skin under the eye: darker brown, and cooler and a little purple on light
+    // skin, where thin skin shows the blood under it.
+    under = color.mix(color.scale(m.under, 0.9 - 0.06 * dark), #4a2a3a, (0.05 + 0.25 * dark) * m.light)
+
+    layer tint(alpha = surface.source_over) {
+      margin(0.0, color.mix(mo.mucosa, m.lid, 0.35))
+      // The skin under the eye is darker and cooler, the most under its inner half.
+      band(0.0, 1.6, 6.0, 2.6, under, 40.0 + 160.0 * dark, UNDER)
+      // The line where the lashes grow.
+      band(0.0, 0.95, 1.3, 0.35, lash, 230.0, LOWER_LASHES)
+      corners(0.0, m.shadow, mo.mucosa)
+    }
+    surface.paint(tint, blend = surface.source_over)
+    maps(0.0, m.rough_wet, m.rough_lip, m.shine_wet, m.coat_wet, m.coat_rough_wet, m.shade_fold)
+  }
+
+  skin_tone(tone: color) -> color {
+    if (tone.a != 0) {
+      return color.set_a(tone, 255)
+    }
+    return #c58c6a
+  }
+
+  // An input from 0 to 1, or a roll from the stream `rolls` when it is below 0.
+  level(chosen: f32, rolls: seed) -> f32 {
+    stream.push(rolls)
+    rolled = 0.0 to 1.0 with typical
+    stream.pop()
+    if (chosen >= 0.0) {
+      return clamp(chosen, 0.0, 1.0)
+    }
+    return clamp(rolled, 0.0, 1.0)
+  }
+
+  // The canvas row of a ring of the mesh.
+  row(ring: f32, upper: f32) -> f32 {
+    if (upper > 0.5) {
+      return 160.0 - ring * 16.0
+    }
+    return ring * 16.0
+  }
+
+  // The weight of a feature along a lid, from 0 at the outer corner of the eye to 1 at
+  // the inner corner. At the two corners the other lid starts: only the lashes have a
+  // weight there, the same on both lids.
+  weight(kind: i32, u: f32) -> f32 {
+    // A feature of one lid fades out toward both corners.
+    middle = smoothstep(0.0, 0.22, u) * (1.0 - smoothstep(0.78, 1.0, u))
+    if (kind == FOLD) {
+      // The fold of the upper lid is deepest in its middle.
+      return smoothstep(0.04, 0.36, u) * (1.0 - smoothstep(0.66, 0.97, u))
+    }
+    if (kind == UPPER_LASHES) {
+      return lerp(0.45, 1.0, smoothstep(0.0, 0.25, u)) * (1.0 - smoothstep(0.8, 0.96, u))
+    }
+    if (kind == LOWER_LASHES) {
+      // The lower lid has fewer lashes, and none at the inner corner.
+      return 0.45 * (1.0 - smoothstep(0.6, 0.9, u))
+    }
+    if (kind == UNDER) {
+      // The skin under the eye is darkest under its inner half.
+      return middle * lerp(0.55, 1.0, u)
+    }
+    return middle
+  }
+
+  // The rings from `low` to `high` of one lid, fading to nothing over `soft` more rings
+  // at each side, with `alpha` in the middle of the lid and the weight `kind` along it.
+  band(upper: f32, low: f32, high: f32, soft: f32, tint: color, alpha: f32, kind: i32) {
+    layer across(alpha = surface.source_over) {
+      for y in 0..160 {
+        ring = (float(y) + 0.5) / 16.0
+        if (upper > 0.5) {
+          ring = (159.5 - float(y)) / 16.0
+        }
+        part = smoothstep(low - soft, low, ring) * (1.0 - smoothstep(high, high + soft, ring))
+        if (low <= 0.0) {
+          part = 1.0 - smoothstep(high, high + soft, ring)
+        }
+        rect(0, y, 256, 1, color.set_a(tint, int(255.0 * part)))
+      }
+    }
+    layer along(alpha = surface.source_over) {
+      for column in 0..256 {
+        u = (float(column) + 0.5) / 256.0
+        rect(column, 0, 1, 160, color.set_a(#ffffff, int(clamp(alpha * weight(kind, u), 0.0, 255.0))))
+      }
+    }
+    clip(mask.from(along)) {
+      surface.paint(across, blend = surface.source_over)
+    }
+  }
+
+  // The wet edge of a lid: the colour of the inside of the lids at the ring 0, fading to
+  // the skin by the ring 1.
+  margin(upper: f32, inside: color) {
+    for step in 0..18 {
+      ring = (float(step) + 0.5) / 16.0
+      alpha = int(255.0 * (1.0 - smoothstep(0.55, 1.1, ring)))
+      y = step
+      if (upper > 0.5) {
+        y = 159 - step
+      }
+      rect(0, y, 256, 1, color.set_a(inside, alpha))
+    }
+  }
+
+  // The two corners of the eye: the outer corner is a little darker, the inner corner
+  // pink. Each spot is the same on both lids.
+  corners(upper: f32, shadow: color, pink: color) {
+    glow(0.0, row(0.0, upper), 30.0, 40.0, shadow, 110)
+    glow(256.0, row(0.0, upper), 30.0, 34.0, pink, 190)
+  }
+
+  // The material maps of one lid.
+  maps(upper: f32, rough_wet: color, rough_smooth: color, shine_wet: color, coat_wet: color, coat_rough_wet: color, shade_fold: color) {
+    layer rough(alpha = surface.source_over) {
+      // The thin skin of the lids is a little smoother.
+      band(upper, 1.0, 2.5, 2.0, rough_smooth, 48.0, MIDDLE)
+      margin(upper, rough_wet)
+      glow(256.0, row(0.0, upper), 24.0, 22.0, rough_wet, 255)
+    }
+    finish = rough
+    layer reflection(alpha = surface.source_over) {
+      margin(upper, shine_wet)
+      glow(256.0, row(0.0, upper), 24.0, 22.0, shine_wet, 255)
+    }
+    shine = reflection
+    layer film(alpha = surface.source_over) {
+      margin(upper, coat_wet)
+      glow(256.0, row(0.0, upper), 24.0, 22.0, coat_wet, 220)
+    }
+    wet = film
+    layer film_finish(alpha = surface.source_over) {
+      margin(upper, coat_rough_wet)
+      glow(256.0, row(0.0, upper), 24.0, 22.0, coat_rough_wet, 220)
+    }
+    wet_finish = film_finish
+    layer occlusion(alpha = surface.source_over) {
+      if (upper > 0.5) {
+        band(upper, 7.0, 7.9, 1.0, shade_fold, 255.0, FOLD)
+      }
+      glow(0.0, row(0.0, upper), 30.0, 40.0, shade_fold, 255)
+    }
+    occluded = occlusion
+  }
+
+  // A soft spot: the full alpha in the middle, nothing at the edge. Eight ovals, each
+  // with an eighth of the alpha.
+  glow(x: f32, y: f32, rx: f32, ry: f32, tint: color, alpha: i32) {
+    for i in 0..8 {
+      k = 1.0 - float(i) / 8.0
+      oval(x, y, rx * k, ry * k, color.set_a(tint, alpha / 8))
+    }
+  }
+}

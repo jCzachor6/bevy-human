@@ -33,6 +33,8 @@ and all layers on.
 | `skin.inputs.lips` | Rolled | The color of the lips. Without it the lips have a color of the tone, with a small change from the seed. The inside of the mouth follows the lips. |
 | `skin.inputs.lip_fullness` | Rolled | How far the red of the lips goes, from `0` to `1`. With `0.5` it ends where the lip of the body turns. |
 | `skin.inputs.lip_gloss` | Rolled | How wet the lips are, from `0` (dry) to `1` (a full wet coat). |
+| `skin.inputs.lid_shade` | Rolled | How dark and brown the upper eyelids are up to their fold, from `0` to `1`. |
+| `skin.inputs.under_eye` | Rolled | How dark and cool the skin under the eyes is, from `0` to `1`. |
 | `skin.layers.<layer>.enabled` | `true` | `false` removes the layer. |
 | `skin.layers.<layer>.seed` | `skin.seed` | The seed of this layer only. |
 | `skin.layers.<layer>.inputs` | Empty | Values that replace what the seed selects. |
@@ -81,6 +83,7 @@ the right side and as its mirror image for the left side.
 | Mouth | 175 by 264 | `mouth` | The inside of the mouth: the lips at the bottom and at the left edge, the back of the mouth at the top. |
 | Socket | 142 by 184 | `socket` | The inside of the eyelids: the edge of the lids at the edge of the oval. |
 | Lips | 225 by 347 | `lips` | The lips and the skin around them, four times as large as on the head: the center line at the right edge, the upper lip at the top. See [the lips](#the-lips). |
+| Lids | 279 by 201 | `lids` | The eyelids of the right eye and the skin around them, three times as large as on the head: the outer corner of the eye at the left, the brow at the top. See [the eyelids](#the-eyelids). |
 
 `human_tool skin-guide` writes two guide images for each region: the polygon edges of the region on its
 canvas, and the shape of the body (the direction of the surface as a color, with a line at each 10 mm).
@@ -117,9 +120,30 @@ A regional draw cannot paint a normal map, so the fine lines of the lips are in 
 and the ambient occlusion. The layers `blush`, `age`, `freckles`, and `moles` have no program for the lips:
 on the island a layer shows what its program of the head paints at the same place, 4 times as large.
 
-A body with `surface.material` has no painted skin, but its lips are on the island too. The material
-`human.core/materials/skin-default` has one color and no image, so nothing changes for it. A host material
-with an image for the texture layout of `hm08` shows a wrong part of its image on the lips.
+A body with `surface.material` has no painted skin, but its lips and eyelids are on their islands too. The
+material `human.core/materials/skin-default` has one color and no image, so nothing changes for it. A host
+material with an image for the texture layout of `hm08` shows a wrong part of its image on the lips and the
+eyelids.
+
+## The eyelids
+
+On the head island each eye opening of `hm08` is about 28 pixels wide. The polygons around each eye
+opening are a grid too: rings of 28 polygons. `human_core::skin::remap` moves the first 10 rings of each eye
+to free places at the top of the skin image and makes them 3 times as large: the right eye at the left,
+the left eye left of the lips. The island of the left eye is the mirror image of the island of the right eye.
+The head island keeps its pixels of the eyes, and `head.ips` paints the eyelids there for a proxy body.
+
+`lids.ips` has the mesh regions `upper_lid` and `lower_lid`. Each corner of a triangle has a place on the
+canvas of its lid: across the canvas from the outer corner of the eye to the inner corner, by the length
+along the lid of the body at rest, and down the canvas by the ring. The program paints each lid as a strip
+of 256 by 160 pixels, 16 rows for each ring. Ring 0 is the edge of the lid at the eye, ring 1 the line
+where the lashes grow, and the fold of the upper lid is near ring 7. Both lids end at the two corners of
+the eye: there both strips paint the same, and what only one lid has fades out toward the corners.
+`draw { }` of the program paints the skin around the eye on the canvas of the island.
+
+The fold and the line of the lashes are in the color, the roughness, and the ambient occlusion, as a
+regional draw cannot paint a normal map. As on the lips, each layer without a program for the eyelids
+shows what its program of the head paints at the same place, 3 times as large.
 
 ## Seams
 
@@ -138,7 +162,7 @@ and where light goes through the skin.
 | --- | --- |
 | Roughness | Oily skin on the forehead and the nose is smoother. The palms, the soles, the elbows, and the knees are drier. The lips, the nails, the raised moles, and the wet skin of the mouth and the eyelids are smooth. A blush makes the warm skin a little smoother. |
 | Specular reflection | Oily skin reflects more. The nails and the wet skin reflect the most. A freckle reflects a little less, as in the reflection maps of scanned skin. |
-| Ambient occlusion | Shade in the nostrils, the hollows of the ears, the corners of the mouth, the folds of the eyelids, the navel, the armpits, the folds of the nails, the back of the mouth and of the eyelids, and the wrinkles of the layer `age`. |
+| Ambient occlusion | Shade in the nostrils, the hollows of the ears, the corners of the mouth, the folds of the eyelids, the outer corners of the eyes, the navel, the armpits, the folds of the nails, the back of the mouth and of the eyelids, and the wrinkles of the layer `age`. |
 | Clear coat and its roughness | A wet film on the lips, wettest in their middle, and on the skin of the mouth and the eyelids. |
 | Subsurface scattering and thickness | Light through the ears, the nose, and the fingers. |
 

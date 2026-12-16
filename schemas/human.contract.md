@@ -168,6 +168,8 @@ with `HUMAN_UNKNOWN_CONTROL`. Inputs follow the rules of the face parts.
 | `skin` | `lips` | Color of the lips |
 | `skin` | `lip_fullness` | `[0,1]`: how far the red of the lips goes |
 | `skin` | `lip_gloss` | `[0,1]`: how wet the lips are |
+| `skin` | `lid_shade` | `[0,1]`: how dark the upper eyelids are |
+| `skin` | `under_eye` | `[0,1]`: how dark the skin under the eyes is |
 | `blush` | `strength` | `[0,1]` |
 | `blush` | `tint` | Color of the blush |
 | `age` | `strength` | `[0,1]`; without it, the strength follows `body.age` |

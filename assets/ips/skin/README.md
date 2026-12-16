@@ -24,6 +24,7 @@ left side, or runs the program a second time for the left side (`side` = 1).
 | `foot.ips` | 352 x 336 | low | Large patches, the sole, five nails with a light free edge. Relief: pores, the nails. |
 | `mouth.ips` | 175 x 264 | low | Wet pink skin, dark at the back of the mouth, with small patches. Relief: small bumps. |
 | `socket.ips` | 142 x 184 | low | Wet pink skin at the edge of the eyelids, dark behind the eye, with small patches. Relief: flat. |
+| `lids.ips` | 279 x 201 | medium | The eyelids through the mesh regions `upper_lid` and `lower_lid`: the wet edge of the lids, the line of the lashes, darker and redder upper lids to their fold, the fold, darker and cooler skin under the eye, a darker outer corner and a pink inner corner. The skin around the eye. Relief: pores of the skin. |
 | `lips.ips` | 225 x 347 | medium | The lips through the mesh regions `upper_lip` and `lower_lip`: the red with a soft edge on one ring of the mesh, darker where the lips meet and at the corner of the mouth, lighter on the round middle of each lip, fine lines across the lips. The skin around the lips. Relief: pores of the skin. |
 | `blush_head.ips`, `blush_body.ips`, `blush_hand.ips` | head, body, hand | medium | Soft redness: cheeks, nose, ears, chin, forehead; shoulder, upper chest, elbow, knee, buttock; the joints of the fingers. |
 | `age_head.ips`, `age_hand.ips` | head, hand | medium | Brown age spots and darker skin under the eye. Relief: wrinkles on the forehead, between the brows, at the corner of and under the eye, from the nose to the mouth, from the mouth down, over the upper lip, on the neck; fine crossed lines and wrinkles over the joints of the hand. |
@@ -48,6 +49,7 @@ and `shade` (ambient occlusion), each with variants for the parts of the body, a
 | `hand.ips` | `finish`, `shine`, `occluded`, `flesh`, `depth` | A drier palm, smooth shiny nails with shade at their folds, and light through the fingers. |
 | `foot.ips` | `finish`, `shine`, `occluded` | A drier sole, and smooth shiny nails with shade at their folds. |
 | `mouth.ips`, `socket.ips` | `finish`, `shine`, `wet`, `wet_finish`, `occluded` | Wet skin with a smooth coat, and less ambient light toward the back. |
+| `lids.ips` | `finish`, `shine`, `wet`, `wet_finish`, `occluded` | A wet coat on the edge of the lids and in the inner corner, smoother skin on the lids, and shade in the fold and in the outer corner. The plain skin around the eye. |
 | `lips.ips` | `finish`, `shine`, `wet`, `wet_finish`, `occluded` | Smooth lips with a wet coat that is the most where the lips meet and on the round middle of each lip, rougher in the fine lines, and shade where the lips meet and at the corner of the mouth. The plain skin around the lips. |
 | `age_head.ips`, `age_hand.ips` | `occluded` | Shade in the wrinkles, and in the grooves over the joints of the hand. |
 | `moles_head.ips`, `moles_body.ips` | `finish` | Smoother raised moles. |
@@ -71,6 +73,8 @@ fork on `side`, so both sides and all regions of one human agree.
 | `tone.ips` | `tone` | The place in the range of tones, and the undertone. |
 | `head.ips`, `mouth.ips` | `lips` | The shade and the redness of the lip color. |
 | `head.ips` | `lip lines` | The places of the lines on the lips. |
+| `lips.ips` | `lips`, `lip shape`, `lip gloss`, `upper lip lines`, `lower lip lines` | The lip color as `head.ips` rolls it, how far the red goes and how wet the lips are when the recipe does not set them, and the lines on each lip. |
+| `lids.ips` | `lid shade`, `under eye` | How dark the upper lids and the skin under the eyes are when the recipe does not set them. |
 | `torso.ips` | `areola`, `bumps` | The size and the shade of the areola; its bumps. |
 | `torso.ips`, `legs.ips` | `warm`, `dark`, `pores` | Noise in the coordinates of the full body canvas: the same in the rows that both programs paint. |
 | `blush_*.ips` | `blush`, `blush tint` | The strength (0.1 to 1, mostly light) and the color. |
@@ -91,6 +95,7 @@ Each program has the inputs `tone` (a transparent color paints with the default 
 | `tone.ips` | `tone` | A transparent color rolls. A different color is the tone. |
 | base | `lips` | A transparent color rolls. A different color is the lip color. `socket.ips` does not use it. |
 | `lips.ips` | `lip_fullness`, `lip_gloss` | `-1` rolls. bevy-human accepts `0` to `1`. |
+| `lids.ips` | `lid_shade`, `under_eye` | `-1` rolls. bevy-human accepts `0` to `1`. |
 | `blush_*.ips` | `strength` | `-1` rolls. bevy-human accepts `0` to `1`. |
 | `blush_*.ips` | `tint` | A transparent color rolls. |
 | `age_*.ips` | `strength` | `-1`: the strength follows `age` (nothing before `0.55`, the full strength at `1`). bevy-human accepts `0` to `1`. |

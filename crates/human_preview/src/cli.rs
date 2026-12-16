@@ -128,6 +128,17 @@ pub(crate) enum View {
     Mouth,
     /// The lips from the front, near enough to fill the window.
     Lips,
+    /// Both eyes from the front, near enough to fill the window.
+    Eyes,
+    /// The right eye from the front, nearer.
+    Eye,
+}
+
+impl View {
+    /// A view near enough to the face for a long lens and its own lights.
+    pub(crate) fn is_close(self) -> bool {
+        matches!(self, Self::Lips | Self::Eyes | Self::Eye)
+    }
 }
 
 pub(crate) fn discover_manifests(root: &Path) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {

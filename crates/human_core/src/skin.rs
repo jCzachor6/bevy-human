@@ -6,6 +6,7 @@
 //! here says which region and which side owns each pixel of the skin image, and where
 //! that pixel is on the canvas of the region. The left side shows the mirror image.
 
+pub mod eyes;
 pub mod lips;
 pub mod mesh;
 
@@ -68,10 +69,12 @@ pub enum Region {
     Socket,
     /// The right half of the lips and of the skin around them, larger than on the head.
     Lips,
+    /// The eyelids of the right eye and the skin around them, larger than on the head.
+    Lids,
 }
 
 impl Region {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Head,
         Self::Body,
         Self::Hand,
@@ -79,6 +82,7 @@ impl Region {
         Self::Mouth,
         Self::Socket,
         Self::Lips,
+        Self::Lids,
     ];
 
     pub fn name(self) -> &'static str {
@@ -90,6 +94,18 @@ impl Region {
             Self::Mouth => "mouth",
             Self::Socket => "socket",
             Self::Lips => "lips",
+            Self::Lids => "lids",
+        }
+    }
+
+    /// The inputs of the base layer that only the programs of this region have: for the
+    /// lips how far their red goes and how wet they are, for the eyelids how dark the
+    /// lids are and how dark the skin under the eyes is.
+    pub fn inputs(self) -> &'static [&'static str] {
+        match self {
+            Self::Lips => &["lip_fullness", "lip_gloss"],
+            Self::Lids => &["lid_shade", "under_eye"],
+            _ => &[],
         }
     }
 
@@ -97,7 +113,7 @@ impl Region {
     /// without a program for this region shows there what it paints on that region.
     pub fn parent(self) -> Option<Self> {
         match self {
-            Self::Lips => Some(Self::Head),
+            Self::Lips | Self::Lids => Some(Self::Head),
             _ => None,
         }
     }
@@ -113,6 +129,7 @@ impl Region {
             Self::Mouth => (175, 264),
             Self::Socket => (142, 184),
             Self::Lips => lips::CANVAS,
+            Self::Lids => eyes::CANVAS,
         }
     }
 }
@@ -162,11 +179,9 @@ pub const INPUTS: &[(&str, InputKind)] = &[
     ("lips", InputKind::Color),
     ("lip_fullness", PART),
     ("lip_gloss", PART),
+    ("lid_shade", PART),
+    ("under_eye", PART),
 ];
-
-/// The inputs of the skin that only the programs of the region of the lips have: how far
-/// the red of the lips goes, and how wet the lips are.
-pub const LIPS_INPUTS: &[&str] = &["lip_fullness", "lip_gloss"];
 
 macro_rules! program {
     ($name:literal, $region:ident, $top:literal) => {
@@ -208,6 +223,7 @@ pub const LAYERS: &[Layer] = &[
             program!("mouth", Mouth, 0),
             program!("socket", Socket, 0),
             program!(mesh "lips", Lips, 0),
+            program!(mesh "lids", Lids, 0),
         ],
     },
     // Redder cheeks, nose, ears, knuckles, elbows and knees: the same on both sides.
@@ -320,7 +336,7 @@ const fn place(region: Region, left: bool, swap: bool, x: (i32, i32), y: (i32, i
 }
 
 /// The placements of the base model `hm08`. `Layout::owners` has indices into this table.
-pub const PLACEMENTS: [Placement; 14] = [
+pub const PLACEMENTS: [Placement; 16] = [
     place(Region::Body, false, false, (-14, 1), (-49, 1)),
     place(Region::Body, true, false, (1544, -1), (-49, 1)),
     // The head island lies on its side: the top of the head is at its left end, and the
@@ -348,6 +364,20 @@ pub const PLACEMENTS: [Placement; 14] = [
         false,
         ((lips::CENTRE + lips::CANVAS.0) as i32 - 1, -1),
         (-(lips::ORIGIN.1 as i32), 1),
+    ),
+    place(
+        Region::Lids,
+        false,
+        false,
+        (-(eyes::RIGHT.0 as i32), 1),
+        (-(eyes::RIGHT.1 as i32), 1),
+    ),
+    place(
+        Region::Lids,
+        true,
+        false,
+        ((eyes::LEFT.0 + eyes::CANVAS.0) as i32 - 1, -1),
+        (-(eyes::LEFT.1 as i32), 1),
     ),
 ];
 
@@ -392,6 +422,23 @@ impl Placement {
         Vec2::new(axis(self.x, along), axis(self.y, across))
     }
 
+    /// The point of the skin image at a canvas position: the inverse of `canvas_point`.
+    pub fn image_point(&self, canvas: Vec2) -> Vec2 {
+        let axis = |(offset, sign): (i32, i32), value: f32| {
+            if sign > 0 {
+                value - offset as f32
+            } else {
+                (offset + 1) as f32 - value
+            }
+        };
+        let (along, across) = (axis(self.x, canvas.x), axis(self.y, canvas.y));
+        if self.swap {
+            Vec2::new(across, along)
+        } else {
+            Vec2::new(along, across)
+        }
+    }
+
     /// Turn the direction of a normal image of the canvas to the skin image. The two
     /// values are the red byte (x to the right) and the green byte (y up). `255 - b` is
     /// the exact negation of a byte of a normal image.
@@ -427,7 +474,7 @@ enum Division {
 
 /// One island of the base model `hm08`: its box in the skin image (smallest x and y,
 /// largest x and y, in pixels) and its placements.
-const ISLANDS: [([f32; 4], Division); 10] = [
+const ISLANDS: [([f32; 4], Division); 12] = [
     (
         [18.86, 53.54, 1539.79, 1764.60],
         Division::Columns {
@@ -467,6 +514,10 @@ const ISLANDS: [([f32; 4], Division); 10] = [
             from: 13,
         },
     ),
+    // The eyelids of the right eye and of the left eye, which `eyes::remap` moves out of
+    // the head island.
+    ([42.42, 5.10, 311.11, 197.43], Division::One(14)),
+    ([1239.89, 4.10, 1508.58, 196.43], Division::One(15)),
 ];
 
 /// An island of a model matches an island of the table when each side of its box is
@@ -498,7 +549,7 @@ impl Division {
 /// The box of each texture island that the body of a model must have for the painted
 /// skin, in pixels of the skin image: left, top, right, bottom. These are the islands
 /// of the base model `hm08`.
-pub fn island_boxes() -> [[f32; 4]; 10] {
+pub fn island_boxes() -> [[f32; 4]; 12] {
     ISLANDS.map(|(bounds, _)| bounds)
 }
 
@@ -785,6 +836,9 @@ impl Layout {
         if let Ok(mesh) = lips::mesh(model, &found, island(lips::ISLAND)) {
             meshes.insert(Region::Lips, mesh);
         }
+        if let Ok(mesh) = eyes::mesh(model, &found, island(eyes::RIGHT_ISLAND)) {
+            meshes.insert(Region::Lids, mesh);
+        }
         Ok(Self {
             owners,
             edge,
@@ -831,8 +885,8 @@ impl Layout {
 }
 
 /// The island of the table that each placement is a part of.
-fn placement_islands() -> [usize; 14] {
-    let mut result = [usize::MAX; 14];
+fn placement_islands() -> [usize; 16] {
+    let mut result = [usize::MAX; 16];
     for (index, (_, division)) in ISLANDS.iter().enumerate() {
         match *division {
             Division::One(placement) => result[placement as usize] = index,
@@ -970,15 +1024,19 @@ const HEAD_ISLAND: usize = 1;
 pub fn on_head(placement: &Placement, point: Vec2) -> Option<Vec2> {
     match placement.region {
         Region::Lips => Some(lips::on_head(point)),
+        Region::Lids => Some(eyes::on_head(placement, point)),
         _ => None,
     }
 }
 
-/// Move the parts of the head that get an island of their own (see `lips`) in a model
-/// with the texture layout of `hm08`. Returns false, and changes nothing, for each
-/// other model: also for a model that has the islands.
+/// Move the parts of the head that get an island of their own (see `lips` and `eyes`)
+/// in a model with the texture layout of `hm08`. Returns false, and changes nothing,
+/// for each other model: also for a model that has the islands.
 pub fn remap(model: &mut BaseModel) -> bool {
-    lips::remap(model)
+    // The eyes move after the lips: `eyes::remap` finds the islands with the lips.
+    let lips = lips::remap(model);
+    let eyes = eyes::remap(model);
+    lips || eyes
 }
 
 /// The layout of a base model, or the reason that the model has no painted skin. A
@@ -1246,6 +1304,34 @@ mod tests {
             let [red, green] = placement.turn([128, 128]);
             assert!((127..=128).contains(&red) && (127..=128).contains(&green));
         }
+        // `image_point` undoes `canvas_point`, on swapped and on mirrored placements.
+        for placement in PLACEMENTS {
+            let point = Vec2::new(1234.25, 567.75);
+            let back = placement.image_point(placement.canvas_point(point));
+            assert!((back - point).length() < 1e-3, "{placement:?}");
+        }
+    }
+
+    /// The island of the left eye is the mirror image of the island of the right eye, and
+    /// a point of each is at its place on its own half of the head.
+    #[test]
+    fn a_point_of_the_left_eyelids_is_on_the_left_half_of_the_head() {
+        let (right, left) = (PLACEMENTS[14], PLACEMENTS[15]);
+        let point = Vec2::new(197.0, 53.0);
+        let twin = Vec2::new(
+            (eyes::LEFT.0 + eyes::CANVAS.0 + eyes::RIGHT.0) as f32 - point.x,
+            point.y - eyes::RIGHT.1 as f32 + eyes::LEFT.1 as f32,
+        );
+        assert!((right.canvas_point(point) - left.canvas_point(twin)).length() < 1e-3);
+        let (a, b) = (
+            on_head(&right, point).unwrap(),
+            on_head(&left, twin).unwrap(),
+        );
+        // The canvas place 160, 52 of the eyelids is three times as far from the left top
+        // corner of the eye, after the margin of 4 pixels, as the head place 624, 397.
+        let head = PLACEMENTS[2].canvas_point(a);
+        assert!((head - Vec2::new(624.0, 397.0)).length() < 1e-3, "{head}");
+        assert!((PLACEMENTS[3].canvas_point(b) - head).length() < 1e-3);
     }
 
     #[test]
@@ -1312,7 +1398,7 @@ mod tests {
         let mut fewer = boxes(None);
         fewer.polygons.remove(8);
         let error = Layout::of(&fewer).unwrap_err();
-        assert!(error.contains("9 texture islands"), "{error}");
+        assert!(error.contains("11 texture islands"), "{error}");
         assert!(layout(&fewer).is_err());
         assert!(guide(&fewer, Region::Head).is_err());
     }

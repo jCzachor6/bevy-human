@@ -46,8 +46,9 @@ pub(crate) fn setup(
         },
         Transform::from_translation(
             Quat::from_rotation_y(cfg.light_yaw.to_radians())
-                * if matches!(cfg.view, View::Lips) {
-                    // A lower light for the close view: the upper lip is not in shade.
+                * if cfg.view.is_close() {
+                    // A lower light for the close views: the upper lip and the upper
+                    // eyelid are not in shade.
                     Vec3::new(1.1, 2.2, 3.0)
                 } else {
                     Vec3::new(2.2, 4.5, 3.0)
@@ -55,7 +56,7 @@ pub(crate) fn setup(
         )
         .looking_at(Vec3::new(0.0, 0.9, 0.0), Vec3::Y),
     ));
-    if matches!(cfg.view, View::Lips) {
+    if cfg.view.is_close() {
         // A weak second light from the other side and from below.
         commands.spawn((
             DirectionalLight {
@@ -101,6 +102,7 @@ pub(crate) fn setup(
             frame_head: Some(HeadFrame {
                 below_eyes: 0.053,
                 behind_eyes: 0.092,
+                to_right_eye: 0.0,
                 distance: 0.53,
             }),
             yaw: 0.0,
@@ -113,6 +115,7 @@ pub(crate) fn setup(
             frame_head: Some(HeadFrame {
                 below_eyes: 0.103,
                 behind_eyes: 0.082,
+                to_right_eye: 0.0,
                 distance: 0.25,
             }),
             yaw: 0.0,
@@ -125,12 +128,39 @@ pub(crate) fn setup(
             frame_head: Some(HeadFrame {
                 below_eyes: 0.068,
                 behind_eyes: -0.02,
+                to_right_eye: 0.0,
                 distance: 0.33,
             }),
             yaw: 0.0,
             pitch: 0.0,
             distance: 0.33,
             focus: Vec3::new(0.0, 1.47, 0.1),
+        },
+        View::Eyes => Orbit {
+            frame_initial: false,
+            frame_head: Some(HeadFrame {
+                below_eyes: 0.0,
+                behind_eyes: -0.01,
+                to_right_eye: 0.0,
+                distance: 0.42,
+            }),
+            yaw: 0.0,
+            pitch: 0.0,
+            distance: 0.42,
+            focus: Vec3::new(0.0, 1.54, 0.1),
+        },
+        View::Eye => Orbit {
+            frame_initial: false,
+            frame_head: Some(HeadFrame {
+                below_eyes: 0.0,
+                behind_eyes: -0.012,
+                to_right_eye: 1.0,
+                distance: 0.2,
+            }),
+            yaw: 0.0,
+            pitch: 0.0,
+            distance: 0.2,
+            focus: Vec3::new(-0.032, 1.54, 0.1),
         },
     };
     if cfg.focus.is_some() || cfg.distance.is_some() {
@@ -156,8 +186,8 @@ pub(crate) fn setup(
     } else {
         bevy::camera::RenderTarget::default()
     };
-    // The close view of the lips has a long lens: no distortion at a short distance.
-    let (lens, near) = if matches!(cfg.view, View::Lips) {
+    // The close views have a long lens: no distortion at a short distance.
+    let (lens, near) = if cfg.view.is_close() {
         (12.0_f32, 0.02)
     } else {
         (45.0, 0.1)
@@ -172,11 +202,7 @@ pub(crate) fn setup(
         render_target,
         bevy::core_pipeline::tonemapping::Tonemapping::Reinhard,
         AmbientLight {
-            brightness: if matches!(cfg.view, View::Lips) {
-                150.0
-            } else {
-                80.0
-            },
+            brightness: if cfg.view.is_close() { 150.0 } else { 80.0 },
             ..default()
         },
         orbit_transform(&orbit),

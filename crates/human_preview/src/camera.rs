@@ -23,6 +23,9 @@ pub(crate) struct HeadFrame {
     pub below_eyes: f32,
     /// Distance of the focus behind the eyes, in meters.
     pub behind_eyes: f32,
+    /// The focus is this part of the way from the middle between the eyes to the
+    /// right eye.
+    pub to_right_eye: f32,
     pub distance: f32,
 }
 
@@ -34,6 +37,7 @@ const DEFAULT_EYE_DISTANCE: f32 = 0.0577;
 const FACE_CLOSE: HeadFrame = HeadFrame {
     below_eyes: 0.04,
     behind_eyes: 0.092,
+    to_right_eye: 0.0,
     distance: 0.34,
 };
 
@@ -61,7 +65,7 @@ pub(crate) fn frame_head(orbit: &mut Orbit, frame: HeadFrame, human: &HumanInspe
     let center = |eye: &[Vec3]| eye.iter().sum::<Vec3>() / eye.len() as f32;
     let (right, left) = (center(right), center(left));
     let scale = (right.distance(left) / DEFAULT_EYE_DISTANCE).clamp(0.4, 2.5);
-    let middle = (right + left) * 0.5;
+    let middle = ((right + left) * 0.5).lerp(right, frame.to_right_eye);
     orbit.focus = Vec3::new(
         middle.x,
         middle.y - frame.below_eyes * scale,

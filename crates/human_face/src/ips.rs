@@ -142,7 +142,7 @@ mod tests {
     #[test]
     fn the_skin_programs_agree_with_the_table() {
         use human_core::skin::{
-            BAND_OVERLAP, COMMON_INPUTS, LAYERS, LIPS_INPUTS, Region, TONE, mesh::RegionMesh,
+            BAND_OVERLAP, COMMON_INPUTS, LAYERS, Region, TONE, mesh::RegionMesh,
         };
         // A mesh for a program with mesh regions: one small triangle for each region.
         let tiny_mesh = |names: &[String]| {
@@ -206,10 +206,15 @@ mod tests {
             for (place, program) in layer.programs.iter().enumerate() {
                 let mut job = job(program.name, program.bytes);
                 let mut expected = expected.clone();
-                if program.region == Region::Lips {
-                    // The programs of the lips have their own inputs.
-                    expected.extend(LIPS_INPUTS.iter().map(|name| ((*name).to_string(), false)));
-                }
+                // The programs of some regions have inputs of their own.
+                let own = program.region.inputs();
+                expected.retain(|name, _| {
+                    own.contains(&name.as_str())
+                        || !Region::ALL
+                            .iter()
+                            .any(|region| region.inputs().contains(&name.as_str()))
+                });
+                expected.extend(own.iter().map(|name| ((*name).to_string(), false)));
                 // A program with mesh regions has the flag in the table, and paints
                 // through a mesh with a triangle for each of its regions.
                 let regions: Option<Vec<String>> =
@@ -300,7 +305,7 @@ mod tests {
             "torso" | "foot" => vec![Roughness, Ao, Specular],
             "legs" => vec![Roughness, Specular],
             "hand" => vec![Roughness, Ao, Subsurface, Thickness, Specular],
-            "mouth" | "socket" | "lips" => {
+            "mouth" | "socket" | "lips" | "lids" => {
                 vec![Roughness, Ao, Clearcoat, ClearcoatRoughness, Specular]
             }
             "moles_head" | "moles_body" => vec![Roughness],

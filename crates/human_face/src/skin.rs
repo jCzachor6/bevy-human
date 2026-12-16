@@ -13,8 +13,8 @@ use human_core::{
     ContentDigest, ErrorCode, HumanError, HumanResult,
     recipe::{FaceInput, Skin},
     skin::{
-        BAND_OVERLAP, FADE, INPUTS, LAYERS, LIPS_INPUTS, Layer, Layout, NO_OWNER, PLACEMENTS,
-        Program, Region, SIZE, STITCH, SeamPixel, TONE, image_key, on_head, seed,
+        BAND_OVERLAP, FADE, INPUTS, LAYERS, Layer, Layout, NO_OWNER, PLACEMENTS, Program, Region,
+        SIZE, STITCH, SeamPixel, TONE, image_key, on_head, seed,
     },
 };
 use std::{
@@ -215,9 +215,12 @@ fn paint_with(
                 }
                 let mut inputs = common.to_vec();
                 inputs.push(("side", PaintInput::Number(f32::from(u8::from(left)))));
-                // Only the programs of the lips have the inputs of the lips.
+                // An input of a region goes only to the programs of that region.
                 inputs.extend(layer_inputs.iter().copied().filter(|(name, _)| {
-                    program.region == Region::Lips || !LIPS_INPUTS.contains(name)
+                    program.region.inputs().contains(name)
+                        || !Region::ALL
+                            .iter()
+                            .any(|region| region.inputs().contains(name))
                 }));
                 tasks.push(Task {
                     layer: index,

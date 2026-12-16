@@ -41,6 +41,25 @@ fn the_layout_owns_each_pixel_of_the_real_body_and_both_sides_agree() {
     let owned =
         layout.owners().iter().filter(|o| **o != NO_OWNER).count() as f32 / (SIZE * SIZE) as f32;
     assert!((0.66..0.73).contains(&owned), "{owned}");
+    // The programs with mesh regions get the mesh of their region: two lips and two
+    // eyelids, each a strip of quads along the rings around its opening.
+    let parts = |region| {
+        layout.mesh(region).map(|mesh| {
+            mesh.regions
+                .iter()
+                .map(|part| (part.name, part.triangles.len()))
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(
+        parts(Region::Lids),
+        Some(vec![("upper_lid", 320), ("lower_lid", 240)])
+    );
+    assert!(parts(Region::Lips).is_some_and(|lips| {
+        lips.iter()
+            .map(|(name, _)| *name)
+            .eq(["upper_lip", "lower_lip"])
+    }));
     let mut by_placement = [0usize; PLACEMENTS.len()];
     for owner in layout.owners().iter().filter(|o| **o != NO_OWNER) {
         by_placement[*owner as usize] += 1;
@@ -235,11 +254,12 @@ fn the_proxy_body_has_its_texture_coordinates_on_the_islands() {
             regions.insert(a);
         }
         // The proxy has each region too: its mouth cavity and eye sockets are there. Its
-        // lips are on the head: only the base body has the island of the lips.
+        // lips and eyelids are on the head: only the base body has their islands.
         assert_eq!(regions.contains(&Region::Lips), !proxy);
+        assert_eq!(regions.contains(&Region::Lids), !proxy);
         assert_eq!(
             regions.len(),
-            Region::ALL.len() - usize::from(proxy),
+            Region::ALL.len() - 2 * usize::from(proxy),
             "proxy {proxy}: {regions:?}"
         );
     }
@@ -286,10 +306,12 @@ fn the_seams_of_the_real_body_join_the_regions() {
         ("body", "head"),
         ("body", "hand"),
         ("body", "foot"),
-        // The lips are an island of their own, between the head and the mouth cavity.
+        // The lips are an island of their own, between the head and the mouth cavity, and
+        // the eyelids between the head and the eye sockets.
         ("head", "lips"),
         ("lips", "mouth"),
-        ("head", "socket"),
+        ("head", "lids"),
+        ("lids", "socket"),
         ("body", "body"),
         ("hand", "hand"),
         ("foot", "foot"),
@@ -306,8 +328,8 @@ fn the_seams_of_the_real_body_join_the_regions() {
 }
 
 /// The painted skin of the real body with each layer: the same bytes with one thread and
-/// with four, the two sides of each seam meet, the lips are redder than the tone and
-/// the nails lighter, on both sides.
+/// with four, the two sides of each seam meet, the lips are redder than the tone, the
+/// line of the upper lashes darker and the nails lighter, on both sides.
 #[cfg(feature = "ips")]
 #[test]
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core"]
@@ -355,6 +377,14 @@ fn the_painted_skin_of_the_real_body_is_whole_and_the_same_with_each_number_of_t
         assert!(
             lip[0] * 100 / lip[1] > tone[0] * 100 / tone[1] + 20,
             "{lip:?}"
+        );
+    }
+    // The same place of the line of the upper lashes on the island of each eye.
+    for [x, y] in [[176, 76], [1374, 75]] {
+        let lash = pixel(x, y);
+        assert!(
+            lash.iter().sum::<i32>() < tone.iter().sum::<i32>() - 90,
+            "{lash:?}"
         );
     }
     for [x, y] in [[1023, 2005], [1279, 2006]] {
