@@ -6,6 +6,7 @@
 //! here says which region and which side owns each pixel of the skin image, and where
 //! that pixel is on the canvas of the region. The left side shows the mirror image.
 
+mod details;
 pub mod eyes;
 pub mod lips;
 pub mod mesh;
@@ -213,13 +214,13 @@ pub const LAYERS: &[Layer] = &[
         each_side: false,
         inputs: &[("lips", InputKind::Color)],
         programs: &[
-            program!("head", Head, 0),
+            program!(mesh "head", Head, 0),
             // The body is two bands, so that the two runs are at the same time. The cut is
             // between navel and crotch.
             program!("torso", Body, 0),
             program!("legs", Body, 1047),
-            program!("hand", Hand, 0),
-            program!("foot", Foot, 0),
+            program!(mesh "hand", Hand, 0),
+            program!(mesh "foot", Foot, 0),
             program!("mouth", Mouth, 0),
             program!("socket", Socket, 0),
             program!(mesh "lips", Lips, 0),
@@ -839,6 +840,20 @@ impl Layout {
         if let Ok(mesh) = eyes::mesh(model, &found, island(eyes::RIGHT_ISLAND)) {
             meshes.insert(Region::Lids, mesh);
         }
+        for (region, spots) in [
+            (Region::Head, &details::NOSTRIL[..]),
+            (Region::Hand, &details::NAILS[..]),
+            (Region::Foot, &details::TOE_NAILS[..]),
+        ] {
+            let at = island(match region {
+                Region::Head => HEAD_ISLAND,
+                Region::Hand => HAND_ISLAND,
+                _ => FOOT_ISLAND,
+            });
+            if let Ok(mesh) = details::mesh(model, &found, at, region, spots) {
+                meshes.insert(region, mesh);
+            }
+        }
         Ok(Self {
             owners,
             edge,
@@ -1016,8 +1031,11 @@ fn seams(
         .collect()
 }
 
-/// The index of the head island in the table.
+/// The indices in the table of the head island, the island of the right hand, and the
+/// island of the right foot.
 const HEAD_ISLAND: usize = 1;
+const HAND_ISLAND: usize = 2;
+const FOOT_ISLAND: usize = 4;
 
 /// The place in the head island of a point of an island that has a part of the head at
 /// a larger size, in pixels of the skin image; `None` for a point of another island.

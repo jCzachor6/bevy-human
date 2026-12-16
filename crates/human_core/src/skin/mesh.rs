@@ -291,3 +291,118 @@ impl Strip {
         }
     }
 }
+
+/// The polygons around one vertex of an island, in rings: the first ring is the polygons
+/// that have the vertex, and each next ring has the polygons that have a vertex of the
+/// ring before.
+pub(super) struct Patch {
+    /// The middle of the patch on the image of the program, in pixels.
+    pub(super) centre: Vec2,
+    /// The number of rings.
+    pub(super) count: usize,
+    /// The ring of each texture coordinate of the patch: 0 for the centre, 1 for the
+    /// corners of the first polygons, and so on.
+    pub(super) ring: BTreeMap<u32, usize>,
+    /// The polygons of the patch, by index.
+    pub(super) polygons: Vec<usize>,
+}
+
+impl Patch {
+    /// The `count` rings of polygons around the texture coordinate `centre` of the island
+    /// with the index `island` among the islands of the model. `place` gives the place of
+    /// a texture coordinate on the image of the program, in pixels.
+    pub(super) fn of(
+        model: &BaseModel,
+        found: &Islands,
+        island: usize,
+        centre: u32,
+        count: usize,
+        place: impl Fn(u32) -> Vec2,
+    ) -> Self {
+        let mut ring = BTreeMap::from([(centre, 0)]);
+        let mut polygons = Vec::new();
+        let mut left: Vec<usize> = (0..model.polygons.len())
+            .filter(|index| found.of_polygon[*index] == island)
+            .collect();
+        for step in 1..=count {
+            // The polygons of a ring are decided before the vertices that they add: a
+            // vertex has the first ring that reaches it.
+            let (reached, rest): (Vec<usize>, Vec<usize>) = left.into_iter().partition(|index| {
+                model.polygons[*index]
+                    .corners
+                    .iter()
+                    .any(|corner| ring.get(&corner.uv) == Some(&(step - 1)))
+            });
+            left = rest;
+            for index in reached {
+                for corner in &model.polygons[index].corners {
+                    ring.entry(corner.uv).or_insert(step);
+                }
+                polygons.push(index);
+            }
+        }
+        Self {
+            centre: place(centre),
+            count,
+            ring,
+            polygons,
+        }
+    }
+
+    /// Add the triangles of the patch to a mesh, as a region whose canvas is a disc: the
+    /// centre is in the middle of the canvas, the last ring is at its edge, and a corner is
+    /// at the direction of its vertex from the centre, turned so that `tip` points to the
+    /// right edge of the canvas. `place` gives the place of a texture coordinate on the image
+    /// of the program, in pixels, and `size` is the size of that image.
+    pub(super) fn add(
+        &self,
+        mesh: &mut RegionMesh,
+        name: &'static str,
+        model: &BaseModel,
+        tip: Vec2,
+        place: impl Fn(u32) -> Vec2,
+        size: Vec2,
+    ) {
+        let turn = Vec2::from_angle(-tip.to_angle());
+        let local = |uv: u32| {
+            let away = turn.rotate(place(uv) - self.centre);
+            let ring = self.ring[&uv] as f32 / self.count as f32;
+            let at = if ring == 0.0 || away == Vec2::ZERO {
+                Vec2::ZERO
+            } else {
+                away.normalize() * ring * 0.5
+            };
+            [0.5 + at.x, 0.5 + at.y]
+        };
+        for index in &self.polygons {
+            let corners = &model.polygons[*index].corners;
+            for corner in 1..corners.len() - 1 {
+                let triangle = [corners[0].uv, corners[corner].uv, corners[corner + 1].uv];
+                mesh.push(
+                    name,
+                    triangle.map(|uv| (place(uv) / size).to_array()),
+                    triangle.map(local),
+                );
+            }
+        }
+    }
+}
+
+/// The texture coordinate of the island that is the nearest to a point on the image of
+/// the program, in pixels.
+pub(super) fn nearest(
+    model: &BaseModel,
+    found: &Islands,
+    island: usize,
+    at: Vec2,
+    place: impl Fn(u32) -> Vec2,
+) -> Option<u32> {
+    model
+        .polygons
+        .iter()
+        .zip(&found.of_polygon)
+        .filter(|(_, of)| **of == island)
+        .flat_map(|(polygon, _)| &polygon.corners)
+        .map(|corner| corner.uv)
+        .min_by(|a, b| place(*a).distance(at).total_cmp(&place(*b).distance(at)))
+}

@@ -302,10 +302,18 @@ mod tests {
                 ClearcoatRoughness,
                 Specular,
             ],
-            "torso" | "foot" => vec![Roughness, Ao, Specular],
+            "torso" => vec![Roughness, Ao, Specular],
             "legs" => vec![Roughness, Specular],
-            "hand" => vec![Roughness, Ao, Subsurface, Thickness, Specular],
-            "mouth" | "socket" | "lips" | "lids" => {
+            "hand" => vec![
+                Roughness,
+                Ao,
+                Subsurface,
+                Thickness,
+                Clearcoat,
+                ClearcoatRoughness,
+                Specular,
+            ],
+            "foot" | "mouth" | "socket" | "lips" | "lids" => {
                 vec![Roughness, Ao, Clearcoat, ClearcoatRoughness, Specular]
             }
             "moles_head" | "moles_body" => vec![Roughness],

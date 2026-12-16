@@ -3,11 +3,19 @@
 // right, its fingers point down, the thumb to the right. About 1 pixel for each
 // millimetre.
 //
-// Features: the tone with large patches, a lighter palm, nails with a light free edge,
-// redder knuckles, and pores, the nails and the wrinkles of the knuckles as relief.
-// Maps: a drier palm, smooth shiny nails with shade at their folds, and light through
-// the fingers.
+// The nails are mesh regions: bevy-human gives the polygons around each nail as a region
+// whose canvas is a disc of 200 by 200 pixels. The middle of the nail is in the middle of
+// the canvas, each ring of polygons of the body is 20 pixels from the one before it, and
+// the tip of the nail is at the right edge. A circle of the canvas is thus a ring of the
+// mesh, and the paint of a nail follows the rings of the body.
+//
+// Features: the tone with large patches, a lighter palm, nails with a pale half-moon, a
+// light free edge and a cuticle, redder knuckles, and pores and the wrinkles of the
+// knuckles as relief.
+// Maps: a drier palm, smooth shiny nails with a clear coat and shade at their folds, and
+// light through the fingers.
 // Variety: low
+enable mesh_regions
 import skin from "skin.ips"
 
 asset SkinHand {
@@ -20,25 +28,29 @@ asset SkinHand {
   output roughness finish
   output specular shine
   output ao occluded
+  output clearcoat wet
+  output clearcoat_roughness wet_finish
   output subsurface flesh
   output thickness depth
+  input mesh {
+    region little_nail
+    region ring_nail
+    region middle_nail
+    region index_nail
+    region thumb_nail
+  }
 
   // The palm and the palm side of the fingers, and the palm side of the thumb: where the
   // hanging hand faces the body. Traced from the directions of the surface of hm08.
   const list<vec2> palm = [{124.0, 6.0}, {134.0, 11.0}, {151.0, 34.0}, {168.0, 69.0}, {193.0, 105.0}, {196.0, 116.0}, {194.0, 151.0}, {179.0, 170.0}, {152.0, 182.0}, {139.0, 203.0}, {96.0, 231.0}, {90.0, 229.0}, {89.0, 221.0}, {111.0, 198.0}, {121.0, 184.0}, {121.0, 178.0}, {109.0, 177.0}, {87.0, 193.0}, {42.0, 214.0}, {33.0, 211.0}, {33.0, 204.0}, {65.0, 179.0}, {97.0, 155.0}, {96.0, 146.0}, {85.0, 145.0}, {63.0, 152.0}, {29.0, 156.0}, {13.0, 156.0}, {7.0, 147.0}, {23.0, 137.0}, {39.0, 135.0}, {60.0, 126.0}, {77.0, 125.0}, {90.0, 114.0}, {90.0, 110.0}, {82.0, 103.0}, {23.0, 86.0}, {16.0, 81.0}, {16.0, 76.0}, {29.0, 72.0}, {74.0, 76.0}, {99.0, 83.0}, {110.0, 83.0}, {128.0, 75.0}, {143.0, 79.0}, {152.0, 77.0}, {158.0, 70.0}, {157.0, 62.0}, {138.0, 26.0}, {122.0, 9.0}]
   const list<vec2> thumb_palm = [{354.0, 133.0}, {369.0, 137.0}, {376.0, 148.0}, {397.0, 156.0}, {396.0, 161.0}, {367.0, 173.0}, {357.0, 191.0}, {354.0, 245.0}, {374.0, 283.0}, {371.0, 295.0}, {366.0, 298.0}, {357.0, 291.0}, {351.0, 270.0}, {327.0, 240.0}, {322.0, 221.0}, {310.0, 205.0}, {303.0, 182.0}, {307.0, 173.0}, {315.0, 170.0}]
-  // For each nail: the middle of its ring of polygons, the direction to the tip of the
-  // finger, and its length and width. From the little finger to the thumb.
+  // For each finger: the middle of the ring of polygons of its nail, and the direction to
+  // its tip. From the little finger to the thumb.
   const list<vec2> nail_at = [{100.0, 238.0}, {112.0, 312.0}, {177.0, 368.0}, {287.0, 365.0}, {362.0, 287.0}]
   const list<vec2> nail_tip = [{-1.0, 0.09}, {-0.98, 0.22}, {-0.7, 0.72}, {0.05, 1.0}, {0.2, 0.98}]
-  const list<vec2> nail_size = [{9.0, 8.0}, {10.0, 9.0}, {11.0, 9.5}, {10.5, 9.5}, {12.0, 11.5}]
 
   draw {
-    base = #c58c6a
-    if (tone.a != 0) {
-      base = color.set_a(tone, 255)
-    }
-    m = skin.Skin(base = base)
+    m = skin.Skin(base = skin_tone(tone))
 
     rect(0, 0, 403, 389, m.base)
     warm = noise.mask({0, 0}, {403, 389}, noise.mode_fbm, {0.022, 0.022}, 0.1, seed.initial().fork("warm"), octaves = 3, softness = 0.5, comparison = noise.above, warp_amount = 0.0)
@@ -67,25 +79,12 @@ asset SkinHand {
     }
     surface.paint(spots, blend = surface.source_over)
 
-    layer nails(alpha = surface.source_over) {
-      for i in 0..5 {
-        size = nail_size[i]
-        nail(nail_at[i], vec2.normalize(nail_tip[i]), size.x, size.y, m.nail, m.edge)
-      }
-    }
-    surface.paint(nails, blend = surface.source_over)
-
     layer height(alpha = surface.source_over) {
       rect(0, 0, 403, 389, #808080)
       pores = noise.mask({0, 0}, {403, 389}, noise.mode_value, {0.7, 0.7}, 0.6, seed.initial().fork("pores"), octaves = 1, softness = 0.2, comparison = noise.above, warp_amount = 0.0)
       surface.paint(pores, #767676)
       for i in 0..5 {
-        size = nail_size[i]
-        tip = vec2.normalize(nail_tip[i])
-        c = nail_at[i]
-        // The nail is smooth and a little higher; a groove at its root.
-        nail(c, tip, size.x, size.y, #989898, #9c9c9c)
-        wrinkles(c - tip * 38.0, tip)
+        wrinkles(nail_at[i] - vec2.normalize(nail_tip[i]) * 38.0, vec2.normalize(nail_tip[i]))
       }
     }
     layer directions(encoding = surface.normal) {
@@ -97,23 +96,12 @@ asset SkinHand {
     layer rough(alpha = surface.source_over) {
       rect(0, 0, 403, 389, m.rough)
       surface.paint(mask.from(palm_shape).blur(3.0), m.rough_palm, blend = surface.source_over)
-      nails_of(m.rough_nail)
     }
     finish = rough
     layer gloss(alpha = surface.source_over) {
       rect(0, 0, 403, 389, m.shine)
-      nails_of(m.shine_wet)
     }
     shine = gloss
-    layer occlusion(alpha = surface.source_over) {
-      for i in 0..5 {
-        size = nail_size[i]
-        tip = vec2.normalize(nail_tip[i])
-        root = nail_at[i] + tip * (2.0 - size.x * 0.5)
-        spot(root.x, root.y, 3.0, 3.0, m.shade_nail)
-      }
-    }
-    occluded = occlusion
     layer scatter(alpha = surface.source_over) {
       fingers(palm_shape, m.scatter_finger)
     }
@@ -124,12 +112,116 @@ asset SkinHand {
     depth = volume
   }
 
-  // The nail plates, in one grey.
-  nails_of(grey: color) {
-    for i in 0..5 {
-      size = nail_size[i]
-      nail(nail_at[i], vec2.normalize(nail_tip[i]), size.x, size.y, grey, grey)
+  // The nails, one region each. The numbers are the half length (along the tip) and the
+  // half width of the plate in rings: 1 for the four polygons around the middle of a nail.
+  draw(little_nail, width = 200, height = 200) {
+    m = skin.Skin(base = skin_tone(tone))
+    surface.paint(nail_colour(m, 2.0, 1.6, -0.3), blend = surface.source_over)
+    finish = nail_grey(m.rough_nail, 2.0, 1.6, -0.3)
+    shine = nail_grey(m.shine_wet, 2.0, 1.6, -0.3)
+    wet = nail_grey(m.coat_lip, 2.0, 1.6, -0.3)
+    wet_finish = nail_grey(m.coat_rough_wet, 2.0, 1.6, -0.3)
+    occluded = nail_shade(m, 2.0, 1.6, -0.3)
+  }
+
+  draw(ring_nail, width = 200, height = 200) {
+    m = skin.Skin(base = skin_tone(tone))
+    surface.paint(nail_colour(m, 1.0, 1.0, 0.0), blend = surface.source_over)
+    finish = nail_grey(m.rough_nail, 1.0, 1.0, 0.0)
+    shine = nail_grey(m.shine_wet, 1.0, 1.0, 0.0)
+    wet = nail_grey(m.coat_lip, 1.0, 1.0, 0.0)
+    wet_finish = nail_grey(m.coat_rough_wet, 1.0, 1.0, 0.0)
+    occluded = nail_shade(m, 1.0, 1.0, 0.0)
+  }
+
+  draw(middle_nail, width = 200, height = 200) {
+    m = skin.Skin(base = skin_tone(tone))
+    surface.paint(nail_colour(m, 1.0, 1.0, 0.0), blend = surface.source_over)
+    finish = nail_grey(m.rough_nail, 1.0, 1.0, 0.0)
+    shine = nail_grey(m.shine_wet, 1.0, 1.0, 0.0)
+    wet = nail_grey(m.coat_lip, 1.0, 1.0, 0.0)
+    wet_finish = nail_grey(m.coat_rough_wet, 1.0, 1.0, 0.0)
+    occluded = nail_shade(m, 1.0, 1.0, 0.0)
+  }
+
+  draw(index_nail, width = 200, height = 200) {
+    m = skin.Skin(base = skin_tone(tone))
+    surface.paint(nail_colour(m, 1.0, 1.0, 0.0), blend = surface.source_over)
+    finish = nail_grey(m.rough_nail, 1.0, 1.0, 0.0)
+    shine = nail_grey(m.shine_wet, 1.0, 1.0, 0.0)
+    wet = nail_grey(m.coat_lip, 1.0, 1.0, 0.0)
+    wet_finish = nail_grey(m.coat_rough_wet, 1.0, 1.0, 0.0)
+    occluded = nail_shade(m, 1.0, 1.0, 0.0)
+  }
+
+  draw(thumb_nail, width = 200, height = 200) {
+    m = skin.Skin(base = skin_tone(tone))
+    surface.paint(nail_colour(m, 1.0, 1.0, 0.0), blend = surface.source_over)
+    finish = nail_grey(m.rough_nail, 1.0, 1.0, 0.0)
+    shine = nail_grey(m.shine_wet, 1.0, 1.0, 0.0)
+    wet = nail_grey(m.coat_lip, 1.0, 1.0, 0.0)
+    wet_finish = nail_grey(m.coat_rough_wet, 1.0, 1.0, 0.0)
+    occluded = nail_shade(m, 1.0, 1.0, 0.0)
+  }
+
+  skin_tone(tone: color) -> color {
+    if (tone.a != 0) {
+      return color.set_a(tone, 255)
     }
+    return #c58c6a
+  }
+
+  // The plate of a nail on its canvas: an oval `ax` rings long along the tip (to the right)
+  // and `ay` rings wide on each side, `sx` rings to the right of the middle, with a soft edge.
+  plate(ax: f32, ay: f32, sx: f32, soft: f32) -> mask {
+    layer shape(alpha = surface.source_over) {
+      oval(100.0 + sx * 20.0, 100.0, ax * 20.0, ay * 20.0, #ffffff)
+    }
+    return mask.from(shape).blur(soft)
+  }
+
+  // The colours of a nail: the nail bed, a pale half-moon at the base, a light free edge
+  // at the tip, a cuticle line along the base, and a darker skin around the plate.
+  nail_colour(m: skin.Skin, ax: f32, ay: f32, sx: f32) -> layer {
+    layer look(alpha = surface.source_over) {
+      surface.paint(plate(ax + 0.8, ay + 0.8, sx, 5.0), color.set_a(m.shadow, 54), blend = surface.source_over)
+      // The cuticle: a thin line of darker, redder skin around the base of the plate.
+      layer base_half(alpha = surface.source_over) {
+        rect(0, 0, 100.0 + sx * 20.0, 200, #ffffff)
+      }
+      clip(mask.from(base_half)) {
+        surface.paint(plate(ax + 0.2, ay + 0.2, sx, 1.6), color.set_a(color.mix(m.shadow, m.warm, 0.5), 150), blend = surface.source_over)
+      }
+      surface.paint(plate(ax, ay, sx, 1.6), m.nail, blend = surface.source_over)
+      clip(plate(ax, ay, sx, 1.6)) {
+        // The half-moon.
+        glow(100.0 + (sx - ax * 0.7) * 20.0, 100.0, ax * 10.0, ay * 13.0, color.mix(m.nail, #fff4ee, 0.5), 150)
+        // The free edge, from the middle of the plate to the tip.
+        for column in 0..200 {
+          t = smoothstep(100.0 + (sx + ax * 0.3) * 20.0, 100.0 + (sx + ax * 0.85) * 20.0, float(column) + 0.5)
+          rect(column, 0, 1, 200, color.set_a(m.edge, int(230.0 * t)))
+        }
+      }
+    }
+    return look
+  }
+
+  // A map that has `grey` on the plate of a nail.
+  nail_grey(grey: color, ax: f32, ay: f32, sx: f32) -> layer {
+    layer map(alpha = surface.source_over) {
+      surface.paint(plate(ax, ay, sx, 1.6), grey, blend = surface.source_over)
+    }
+    return map
+  }
+
+  // Ambient occlusion: shade in the folds around the plate, most at its base.
+  nail_shade(m: skin.Skin, ax: f32, ay: f32, sx: f32) -> layer {
+    layer map(alpha = surface.source_over) {
+      surface.paint(plate(ax + 0.9, ay + 0.9, sx, 5.0), m.shade_nail, blend = surface.source_over)
+      glow(100.0 + (sx - ax) * 20.0, 100.0, 12.0, ay * 16.0, m.shade_fold, 200)
+      surface.paint(plate(ax, ay, sx, 1.6), #ffffff, blend = surface.source_over)
+    }
+    return map
   }
 
   // The last two joints of each finger: on the back, from the nail toward the hand; on
@@ -145,46 +237,12 @@ asset SkinHand {
     }
   }
 
-  // One nail: a plate with round corners along `tip`, the direction to the tip of the
-  // finger, `len` long and `wid` wide. The middle of the plate is two pixels from the
-  // middle of the ring to the tip; its free edge, at the tip, has the colour `free`.
-  nail(ring: vec2, tip: vec2, len: f32, wid: f32, plate: color, free: color) {
-    c = ring + tip * 2.0
-    across_dir = {0.0 - tip.y, tip.x}
-    reach = max(len, wid) * 0.5 + 2.0
-    for row in int(c.y - reach)..int(c.y + reach) + 1 {
-      for column in int(c.x - reach)..int(c.x + reach) + 1 {
-        d = {float(column) + 0.5 - c.x, float(row) + 0.5 - c.y}
-        along = vec2.dot(d, tip)
-        across = vec2.dot(d, across_dir)
-        e = dist.roundrect({along, across}, {0.0, 0.0}, {len * 0.5, wid * 0.5}, wid * 0.4)
-        cover = dist.fill(e, 1.0)
-        if (cover > 0.0) {
-          tint = plate
-          if (along > len * 0.5 - 2.2) {
-            tint = free
-          }
-          pixel(column, row, color.set_a(tint, int(255.0 * cover)))
-        }
-      }
-    }
-  }
-
   // Three short grooves across a finger, over its middle joint.
   wrinkles(c: vec2, tip: vec2) {
     across_dir = {0.0 - tip.y, tip.x}
     for k in 0..3 {
       middle = c + tip * (float(k) * 3.0 - 3.0)
       line(middle - across_dir * 5.0, middle + across_dir * 5.0, 1, #606060a0)
-    }
-  }
-
-  // A soft spot of a map: about nine tenths of the grey in the middle, nothing at the
-  // edge. Eight ovals, each with a quarter of the alpha.
-  spot(x: f32, y: f32, rx: f32, ry: f32, grey: color) {
-    for i in 0..8 {
-      k = 1.0 - float(i) / 8.0
-      oval(x, y, rx * k, ry * k, color.set_a(grey, 64))
     }
   }
 

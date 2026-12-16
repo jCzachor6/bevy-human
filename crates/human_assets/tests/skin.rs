@@ -437,3 +437,84 @@ fn the_painted_skin_of_the_real_body_is_whole_and_the_same_with_each_number_of_t
         "mean {mean}, 99th percentile {high}"
     );
 }
+
+/// The meshes of the nostril, the fingernails, the toenails, and the lips: a region for each
+/// feature, with triangles on the canvas of the right side that cover each pixel once. The
+/// disc that a region paints on has no triangle turned over that is more than a sliver.
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core"]
+fn the_features_of_the_real_body_have_meshes_with_their_regions() {
+    let packages = packages();
+    let id: AssetId = "human.core/models/hm08".parse().unwrap();
+    let base = packages[0].load_model(&id).unwrap().base;
+    let found = layout(&base);
+    let layout: &Layout = found.as_ref().as_ref().expect("layout");
+    let features: [(Region, &[&str]); 5] = [
+        (Region::Head, &["nostril"]),
+        (
+            Region::Hand,
+            &[
+                "little_nail",
+                "ring_nail",
+                "middle_nail",
+                "index_nail",
+                "thumb_nail",
+            ],
+        ),
+        (
+            Region::Foot,
+            &[
+                "little_toe_nail",
+                "fourth_toe_nail",
+                "middle_toe_nail",
+                "second_toe_nail",
+                "big_toe_nail",
+            ],
+        ),
+        (Region::Lips, &["upper_lip", "lower_lip"]),
+        (Region::Lids, &["upper_lid", "lower_lid"]),
+    ];
+    for (region, names) in features {
+        let mesh = layout.mesh(region).expect("the region has a mesh");
+        let found: Vec<&str> = mesh.regions.iter().map(|known| known.name).collect();
+        assert_eq!(found, names, "{region:?}");
+        let (width, height) = region.size();
+        let size = Vec2::new(width as f32, height as f32);
+        let corner = |index: usize| Vec2::from(mesh.corners[index]) * size;
+        // The pixels that the triangles cover, by their middle: a pixel has one triangle.
+        let mut covered: BTreeMap<(i32, i32), u32> = BTreeMap::new();
+        for known in &mesh.regions {
+            assert!(known.triangles.len() > 20, "{}", known.name);
+            for (index, local) in &known.triangles {
+                let [a, b, c] = [0, 1, 2].map(|at| corner(*index as usize * 3 + at));
+                let area = (b - a).perp_dot(c - a);
+                assert!(area != 0.0, "{}", known.name);
+                let [la, lb, lc] = local.map(Vec2::from);
+                // The canvas of a region has no triangle turned over.
+                let turned = (lb - la).perp_dot(lc - la);
+                assert!(
+                    turned * area > 0.0 || turned.abs() < 0.005,
+                    "{}: a triangle is turned over",
+                    known.name
+                );
+                for point in [la, lb, lc] {
+                    assert!((0.0..=1.0).contains(&point.x) && (0.0..=1.0).contains(&point.y));
+                }
+                let low = a.min(b).min(c).floor();
+                let high = a.max(b).max(c).ceil();
+                for y in low.y as i32..high.y as i32 {
+                    for x in low.x as i32..high.x as i32 {
+                        let at = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                        let inside = [(a, b), (b, c), (c, a)]
+                            .into_iter()
+                            .all(|(from, to)| (to - from).perp_dot(at - from) * area > 0.0);
+                        if inside {
+                            *covered.entry((x, y)).or_default() += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(covered.values().all(|count| *count == 1), "{region:?}");
+    }
+}

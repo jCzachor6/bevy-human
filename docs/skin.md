@@ -145,6 +145,25 @@ The fold and the line of the lashes are in the color, the roughness, and the amb
 regional draw cannot paint a normal map. As on the lips, each layer without a program for the eyelids
 shows what its program of the head paints at the same place, 3 times as large.
 
+## The nostril and the nails
+
+The nostril, the fingernails, and the toenails are mesh regions too: `head.ips` has `nostril`, `hand.ips` has
+`little_nail`, `ring_nail`, `middle_nail`, `index_nail`, and `thumb_nail`, and `foot.ips` has `little_toe_nail`,
+`fourth_toe_nail`, `middle_toe_nail`, `second_toe_nail`, and `big_toe_nail`. The polygons around each of them are
+rings around one vertex. bevy-human gives the program the polygons within 5 rings of that vertex, on the right side;
+the left side shows the mirror image. The canvas of each region is a disc of 200 by 200 pixels: the vertex is in the
+middle, each ring of polygons is 20 pixels from the ring before it, and a corner is in the direction of its vertex
+from the middle, turned so that the tip of the nail (for the nostril, the center line of the face) is at the right
+edge. A circle of the canvas is thus one ring of the body. The four polygons around the vertex of a nail are the
+plate of the nail for the index finger, the middle finger, the ring finger, the thumb, the second toe, and the big toe:
+the edge of the plate is ring 1. The other nails have a plate of more polygons, so their programs give the plate an oval
+of its own size in rings.
+
+The nostril is dark inside, with shade where the wing of the nose meets the cheek. A nail is a pink plate with a pale
+half-moon at its base, a light free edge, a thin cuticle line, and a darker fold of skin around it. Its plate is smooth
+and glossy (a low roughness, a clear coat, and full reflection), and ambient occlusion shades the folds around it.
+A regional draw cannot paint a normal map, so the nails have no relief, and the pores continue under them.
+
 ## Seams
 
 A seam is an edge of the body that has a place in the image at each side: the neck between the head and the body,
@@ -163,7 +182,7 @@ and where light goes through the skin.
 | Roughness | Oily skin on the forehead and the nose is smoother. The palms, the soles, the elbows, and the knees are drier. The lips, the nails, the raised moles, and the wet skin of the mouth and the eyelids are smooth. A blush makes the warm skin a little smoother. |
 | Specular reflection | Oily skin reflects more. The nails and the wet skin reflect the most. A freckle reflects a little less, as in the reflection maps of scanned skin. |
 | Ambient occlusion | Shade in the nostrils, the hollows of the ears, the corners of the mouth, the folds of the eyelids, the outer corners of the eyes, the navel, the armpits, the folds of the nails, the back of the mouth and of the eyelids, and the wrinkles of the layer `age`. |
-| Clear coat and its roughness | A wet film on the lips, wettest in their middle, and on the skin of the mouth and the eyelids. |
+| Clear coat and its roughness | A wet film on the lips, wettest in their middle, and on the skin of the mouth and the eyelids. A clear coat on the nails. |
 | Subsurface scattering and thickness | Light through the ears, the nose, and the fingers. |
 
 `tone.ips` gives the roughness and the specular reflection of plain skin. A pixel that no region owns

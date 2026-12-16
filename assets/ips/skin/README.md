@@ -17,11 +17,11 @@ left side, or runs the program a second time for the left side (`side` = 1).
 | --- | --- | --- | --- |
 | `skin.ips` | (library) | | The material `Skin`: the tones that each program derives from the skin tone (shadow, warm, under the eye, eyelid, palm, nail, nail edge, areola, lips), and the material `Mouth`: the wet skin inside the mouth and the eyelids. |
 | `tone.ips` | 1 x 1 | medium | The skin tone: from very light to very dark, the same probability for each part of the range, and a small shift of the undertone to yellow or to pink. |
-| `head.ips` | 690 x 730 | low | Large patches, lips with a pinker middle of the lower lip, the upper eyelid and its fold, the skin under the eye, the edge of the lid, the inner corner of the eye, redder cheek, nose, and ear, the dark nostril and the shadow of the ear. Relief: pores (deeper on the nose and the cheek), lines across the lips. |
+| `head.ips` | 690 x 730 | low | Large patches, lips with a pinker middle of the lower lip, the upper eyelid and its fold, the skin under the eye, the edge of the lid, the inner corner of the eye, redder cheek, nose, and ear, the shadow of the ear, and the dark nostril through the mesh region `nostril`. Relief: pores (deeper on the nose and the cheek), lines across the lips. |
 | `torso.ips` | 766 x 1051 | low | Large patches, the areola and the nipple, the navel, the elbow, the armpit. Relief: pores, the nipple, small bumps on the areola, wrinkles at the elbow. |
 | `legs.ips` | 766 x 673 | low | Large patches, the knee, the inner ankle, the skin over the pubic bone. Relief: pores, wrinkles over the knee. |
-| `hand.ips` | 403 x 389 | low | Large patches, the palm, five nails with a light free edge, redder joints of the fingers. Relief: pores, the nails, wrinkles over the middle joints. |
-| `foot.ips` | 352 x 336 | low | Large patches, the sole, five nails with a light free edge. Relief: pores, the nails. |
+| `hand.ips` | 403 x 389 | low | Large patches, the palm, redder joints of the fingers, and five nails through the mesh regions `little_nail` to `thumb_nail`: a pink plate with a pale half-moon, a light free edge, a cuticle line, and a darker fold. Relief: pores, wrinkles over the middle joints. |
+| `foot.ips` | 352 x 336 | low | Large patches, the sole, and five toenails through the mesh regions `little_toe_nail` to `big_toe_nail`, painted as the nails of the hand. Relief: pores. |
 | `mouth.ips` | 175 x 264 | low | Wet pink skin, dark at the back of the mouth, with small patches. Relief: small bumps. |
 | `socket.ips` | 142 x 184 | low | Wet pink skin at the edge of the eyelids, dark behind the eye, with small patches. Relief: flat. |
 | `lids.ips` | 279 x 201 | medium | The eyelids through the mesh regions `upper_lid` and `lower_lid`: the wet edge of the lids, the line of the lashes, darker and redder upper lids to their fold, the fold, darker and cooler skin under the eye, a darker outer corner and a pink inner corner. The skin around the eye. Relief: pores of the skin. |
@@ -43,11 +43,11 @@ and `shade` (ambient occlusion), each with variants for the parts of the body, a
 | Program | Outputs | Maps |
 | --- | --- | --- |
 | `tone.ips` | `finish` (roughness), `shine` (specular) | The plain skin, 1 x 1. bevy-human gives these values to each pixel that no region owns. |
-| `head.ips` | `finish`, `shine`, `wet` (clear coat), `wet_finish` (clear coat roughness), `occluded` (ambient occlusion), `flesh` (subsurface), `depth` (thickness) | An oily forehead and nose, smoother lips with a wet coat that is wettest in their middle, light through the ear and the nose, and shade in the nostril, the hollow of the ear, the corner of the mouth, and the fold of the eyelid. |
+| `head.ips` | `finish`, `shine`, `wet` (clear coat), `wet_finish` (clear coat roughness), `occluded` (ambient occlusion), `flesh` (subsurface), `depth` (thickness) | An oily forehead and nose, smoother lips with a wet coat that is wettest in their middle, light through the ear and the nose, and shade in the hollow of the ear, the corner of the mouth, and the fold of the eyelid. The region `nostril` paints a smooth wet inside and shade in the nostril and where the wing of the nose meets the cheek. |
 | `torso.ips` | `finish`, `shine`, `occluded` | The plain skin, a drier elbow, and shade in the navel and the armpit. |
 | `legs.ips` | `finish`, `shine` | The plain skin and a drier knee. |
-| `hand.ips` | `finish`, `shine`, `occluded`, `flesh`, `depth` | A drier palm, smooth shiny nails with shade at their folds, and light through the fingers. |
-| `foot.ips` | `finish`, `shine`, `occluded` | A drier sole, and smooth shiny nails with shade at their folds. |
+| `hand.ips` | `finish`, `shine`, `wet`, `wet_finish`, `occluded`, `flesh`, `depth` | A drier palm, and light through the fingers. The regions of the nails paint smooth, shiny plates with a clear coat, and shade at their folds. |
+| `foot.ips` | `finish`, `shine`, `wet`, `wet_finish`, `occluded` | A drier sole. The regions of the toenails paint the plates and the folds as the nails of the hand. |
 | `mouth.ips`, `socket.ips` | `finish`, `shine`, `wet`, `wet_finish`, `occluded` | Wet skin with a smooth coat, and less ambient light toward the back. |
 | `lids.ips` | `finish`, `shine`, `wet`, `wet_finish`, `occluded` | A wet coat on the edge of the lids and in the inner corner, smoother skin on the lids, and shade in the fold and in the outer corner. The plain skin around the eye. |
 | `lips.ips` | `finish`, `shine`, `wet`, `wet_finish`, `occluded` | Smooth lips with a wet coat that is the most where the lips meet and on the round middle of each lip, rougher in the fine lines, and shade where the lips meet and at the corner of the mouth. The plain skin around the lips. |
