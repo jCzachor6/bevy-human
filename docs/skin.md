@@ -100,7 +100,7 @@ and the build result has a diagnostic at `/skin`.
 On the head island the mouth of `hm08` is about 66 pixels wide. That is too few pixels for a close view,
 so the lips have an island of their own. The polygons around the mouth opening are a grid: rings of
 38 polygons around the opening. When a model with the texture layout of `hm08` is loaded,
-`human_core::skin::lips::remap` moves the first 9 rings to a free place at the top right of the skin image
+`human_core::skin::remap` moves the first 9 rings to a free place at the top right of the skin image
 and makes them 4 times as large. The mouth is then about 264 pixels wide. The package file does not change.
 The head island keeps its pixels of the lips, and `head.ips` paints lips there:
 a proxy body has its own texture coordinates and shows those.

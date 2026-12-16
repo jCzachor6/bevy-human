@@ -14,7 +14,7 @@ use human_core::{
     recipe::{FaceInput, Skin},
     skin::{
         BAND_OVERLAP, FADE, INPUTS, LAYERS, LIPS_INPUTS, Layer, Layout, NO_OWNER, PLACEMENTS,
-        Program, Region, SIZE, STITCH, SeamPixel, TONE, image_key, seed,
+        Program, Region, SIZE, STITCH, SeamPixel, TONE, image_key, on_head, seed,
     },
 };
 use std::{
@@ -364,7 +364,11 @@ fn run_all(
                 digest: ContentDigest::of(task.program.bytes),
                 seed: task.seed,
                 inputs: &task.inputs,
-                mesh: layout.mesh(task.program.region),
+                mesh: task
+                    .program
+                    .mesh
+                    .then(|| layout.mesh(task.program.region))
+                    .flatten(),
             });
             results
                 .lock()
@@ -408,9 +412,9 @@ fn compose(
     let mut direction = [FLAT[0], FLAT[1], FLAT[2], 255].repeat(pixels);
     // For each placement: the canvas of the base, and the canvas of each other layer in
     // paint order. A layer that is painted one time has its canvas at the right side.
-    // A layer that has no program for the lips shows there what it paints on the head: the
-    // island of the lips is a larger copy of a part of the head island. Such a canvas has
-    // `true`.
+    // A layer that has no program for a region with a parent region (`Region::parent`)
+    // shows there what it paints on the parent: the island of the region is a larger
+    // copy of a part of the island of the parent. Such a canvas has `true`.
     type Over<'a> = Vec<(&'a Canvas, bool)>;
     let sources: Vec<(Option<&Canvas>, Over<'_>)> = PLACEMENTS
         .iter()
@@ -422,9 +426,10 @@ fn compose(
             let over = |layer: usize| {
                 let own = canvas(layer, placement.region).map(|canvas| (canvas, false));
                 own.or_else(|| {
-                    (placement.region == Region::Lips)
-                        .then(|| canvas(layer, Region::Head))
-                        .flatten()
+                    placement
+                        .region
+                        .parent()
+                        .and_then(|parent| canvas(layer, parent))
                         .map(|canvas| (canvas, true))
                 })
             };
@@ -553,28 +558,37 @@ fn compose(
         let over = &sources[*owner as usize].1;
         if !over.is_empty() {
             let own_place = place(index, *owner);
-            // The same place of the lips on the head island: its pixel and its owner.
-            let on_head = over.iter().any(|(_, borrowed)| *borrowed).then(|| {
-                let (x, y) = (index as u32 % SIZE, index as u32 / SIZE);
-                let point = human_core::skin::lips::on_head(human_core::Vec2::new(
-                    x as f32 + 0.5,
-                    y as f32 + 0.5,
-                ));
-                let (x, y) = (
-                    (point.x as u32).min(SIZE - 1),
-                    (point.y as u32).min(SIZE - 1),
-                );
-                let pixel = (y * SIZE + x) as usize;
-                (x, y, layout.owners()[pixel], layout.edge()[pixel])
-            });
+            // The same place on the island of the parent region: its pixel and its owner.
+            let placement = &PLACEMENTS[*owner as usize];
+            let on_parent = over
+                .iter()
+                .any(|(_, borrowed)| *borrowed)
+                .then(|| {
+                    let (x, y) = (index as u32 % SIZE, index as u32 / SIZE);
+                    on_head(
+                        placement,
+                        human_core::Vec2::new(x as f32 + 0.5, y as f32 + 0.5),
+                    )
+                })
+                .flatten()
+                .map(|point| {
+                    let (x, y) = (
+                        (point.x.max(0.0) as u32).min(SIZE - 1),
+                        (point.y.max(0.0) as u32).min(SIZE - 1),
+                    );
+                    let pixel = (y * SIZE + x) as usize;
+                    (x, y, layout.owners()[pixel], layout.edge()[pixel])
+                });
             for ((layer, borrowed), maps) in over.iter().zip(&map_sources[*owner as usize].1) {
-                let ((column, row), near) = match (borrowed, on_head) {
+                let ((column, row), near) = match (borrowed, on_parent) {
                     (false, _) => (own_place, own_near),
-                    (true, Some((x, y, head, edge)))
-                        if head != NO_OWNER && PLACEMENTS[head as usize].region == Region::Head =>
+                    (true, Some((x, y, parent, edge)))
+                        if parent != NO_OWNER
+                            && Some(PLACEMENTS[parent as usize].region)
+                                == placement.region.parent() =>
                     {
                         (
-                            PLACEMENTS[head as usize].canvas_clamped(x, y),
+                            PLACEMENTS[parent as usize].canvas_clamped(x, y),
                             u32::from(edge).min(fade),
                         )
                     }

@@ -142,29 +142,22 @@ mod tests {
     #[test]
     fn the_skin_programs_agree_with_the_table() {
         use human_core::skin::{
-            BAND_OVERLAP, COMMON_INPUTS, LAYERS, LIPS_INPUTS, Region, TONE,
-            lips::{MeshRegion, RegionMesh},
+            BAND_OVERLAP, COMMON_INPUTS, LAYERS, LIPS_INPUTS, Region, TONE, mesh::RegionMesh,
         };
-        let place = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]];
-        let lips = RegionMesh {
-            corners: vec![
-                [0.1, 0.1],
-                [0.9, 0.1],
-                [0.1, 0.4],
-                [0.1, 0.6],
-                [0.9, 0.6],
-                [0.1, 0.9],
-            ],
-            regions: vec![
-                MeshRegion {
-                    name: "upper_lip",
-                    triangles: vec![(0, place)],
-                },
-                MeshRegion {
-                    name: "lower_lip",
-                    triangles: vec![(1, place)],
-                },
-            ],
+        // A mesh for a program with mesh regions: one small triangle for each region.
+        let tiny_mesh = |names: &[String]| {
+            let mut mesh = RegionMesh::default();
+            let count = names.len() as f32;
+            for (index, name) in names.iter().enumerate() {
+                let top = (index as f32 + 0.1) / count;
+                let bottom = (index as f32 + 0.9) / count;
+                mesh.push(
+                    Box::leak(name.clone().into_boxed_str()),
+                    [[0.1, top], [0.9, top], [0.1, bottom]],
+                    [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+                );
+            }
+            mesh
         };
         let job = |name: &'static str, bytes: &'static [u8]| PaintJob {
             name,
@@ -214,11 +207,26 @@ mod tests {
                 let mut job = job(program.name, program.bytes);
                 let mut expected = expected.clone();
                 if program.region == Region::Lips {
-                    // The programs of the lips have their own inputs, and paint through
-                    // the mesh of the lips: here one triangle for each lip.
+                    // The programs of the lips have their own inputs.
                     expected.extend(LIPS_INPUTS.iter().map(|name| ((*name).to_string(), false)));
-                    job.mesh = Some(&lips);
                 }
+                // A program with mesh regions has the flag in the table, and paints
+                // through a mesh with a triangle for each of its regions.
+                let regions: Option<Vec<String>> =
+                    loaded(&job).expect("program").mesh().map(|mesh| {
+                        mesh.regions
+                            .iter()
+                            .map(|region| region.name.clone())
+                            .collect()
+                    });
+                assert_eq!(
+                    regions.is_some(),
+                    program.mesh,
+                    "{}: the mesh flag",
+                    program.name
+                );
+                let tiny = regions.as_deref().map(tiny_mesh);
+                job.mesh = tiny.as_ref();
                 assert_eq!(declared(&job), expected, "{}", program.name);
                 let image = run(&job).expect(program.name);
                 let (width, height) = program.region.size();

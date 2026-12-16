@@ -80,6 +80,7 @@ const fn program(name: &'static str, region: Region, top: u32) -> Program {
         name,
         region,
         top,
+        mesh: false,
         bytes: name.as_bytes(),
     }
 }

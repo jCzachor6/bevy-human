@@ -440,8 +440,8 @@ impl ValidatedPackage {
             .ok_or_else(|| AssetError::data(id, "unknown model"))?;
         let mut model =
             codec::model::decode_model(&self.read_payload(&location.payloads[0])?, &self.limits)?;
-        // The lips of `hm08` get a texture island of their own.
-        if human_core::skin::lips::remap(&mut model.base) {
+        // Parts of the head of `hm08` get texture islands of their own.
+        if human_core::skin::remap(&mut model.base) {
             model.render = crate::geometry::build_topology(&model)?;
         }
         Ok(model)

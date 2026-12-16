@@ -28,7 +28,7 @@ pub struct PaintJob<'a> {
     pub inputs: &'a [(&'a str, PaintInput)],
     /// The mesh of a program that paints mesh regions: its triangles on the image, and
     /// the place of each on the canvas of its region.
-    pub mesh: Option<&'a human_core::skin::lips::RegionMesh>,
+    pub mesh: Option<&'a human_core::skin::mesh::RegionMesh>,
 }
 
 /// The value of one program input.

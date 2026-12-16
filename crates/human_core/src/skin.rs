@@ -7,6 +7,7 @@
 //! that pixel is on the canvas of the region. The left side shows the mirror image.
 
 pub mod lips;
+pub mod mesh;
 
 use crate::{
     AssetId, ContentDigest, Vec2, Vec3, face::InputKind, geometry::BaseModel, recipe::Skin,
@@ -92,6 +93,15 @@ impl Region {
         }
     }
 
+    /// The region whose island has the same part of the body at a smaller size. A layer
+    /// without a program for this region shows there what it paints on that region.
+    pub fn parent(self) -> Option<Self> {
+        match self {
+            Self::Lips => Some(Self::Head),
+            _ => None,
+        }
+    }
+
     /// Width and height of the canvas, in pixels. A canvas has the pixels of its island
     /// in the skin image and a margin of 4 pixels.
     pub fn size(self) -> (u32, u32) {
@@ -118,6 +128,8 @@ pub struct Program {
     /// canvas. Two programs of a layer can share a region: each paints a band of rows,
     /// and two bands that follow have some rows in common.
     pub top: u32,
+    /// The program paints mesh regions: it gets the mesh of its region (`Layout::mesh`).
+    pub mesh: bool,
     pub bytes: &'static [u8],
 }
 
@@ -158,10 +170,17 @@ pub const LIPS_INPUTS: &[&str] = &["lip_fullness", "lip_gloss"];
 
 macro_rules! program {
     ($name:literal, $region:ident, $top:literal) => {
+        program!(@ $name, $region, $top, false)
+    };
+    (mesh $name:literal, $region:ident, $top:literal) => {
+        program!(@ $name, $region, $top, true)
+    };
+    (@ $name:literal, $region:ident, $top:literal, $mesh:literal) => {
         Program {
             name: $name,
             region: Region::$region,
             top: $top,
+            mesh: $mesh,
             bytes: include_bytes!(concat!("../programs/skin/", $name, ".iprop")),
         }
     };
@@ -188,7 +207,7 @@ pub const LAYERS: &[Layer] = &[
             program!("foot", Foot, 0),
             program!("mouth", Mouth, 0),
             program!("socket", Socket, 0),
-            program!("lips", Lips, 0),
+            program!(mesh "lips", Lips, 0),
         ],
     },
     // Redder cheeks, nose, ears, knuckles, elbows and knees: the same on both sides.
@@ -489,7 +508,7 @@ pub struct Layout {
     owners: Vec<u8>,
     edge: Vec<u8>,
     seams: Vec<SeamPixel>,
-    lips: Option<lips::RegionMesh>,
+    meshes: BTreeMap<Region, mesh::RegionMesh>,
     key: ContentDigest,
 }
 
@@ -611,7 +630,7 @@ impl Layout {
             .polygons
             .iter()
             .zip(&found.of_polygon)
-            .filter(|(_, island)| **island != usize::MAX && table[**island] == lips::HEAD_ISLAND)
+            .filter(|(_, island)| **island != usize::MAX && table[**island] == HEAD_ISLAND)
             .flat_map(|(polygon, _)| &polygon.corners)
             .map(|corner| {
                 (
@@ -633,10 +652,15 @@ impl Layout {
                 .map(|corner| model.uvs[corner.uv as usize] * SIZE as f32)
                 .collect();
             let mut places = vec![(points.clone(), division)];
-            if table[*island] == lips::ISLAND {
-                // The head island keeps the pixels that the lips had: a proxy body has
-                // its lips there. A corner at the border of the island of the lips is at
-                // its vertex of the head island, so no pixel between them is left out.
+            // The side of a polygon is the side of its middle.
+            let middle = (points.iter().sum::<Vec2>() / points.len() as f32).max(Vec2::ZERO);
+            let placement =
+                &PLACEMENTS[division.placement(middle.x as u32, middle.y as u32) as usize];
+            if placement.region.parent() == Some(Region::Head) {
+                // The head island keeps the pixels of a part of the head that has an
+                // island of its own: a proxy body has that part there. A corner at the
+                // border of the island is at its vertex of the head island, so no pixel
+                // between them is left out.
                 let on_head = polygon
                     .corners
                     .iter()
@@ -645,10 +669,11 @@ impl Layout {
                         head_points
                             .get(&corner.logical_vertex)
                             .copied()
-                            .unwrap_or_else(|| lips::on_head(*point))
+                            .or_else(|| on_head(placement, *point))
+                            .expect("a point of a part of the head")
                     })
                     .collect();
-                places.push((on_head, ISLANDS[lips::HEAD_ISLAND].1));
+                places.push((on_head, ISLANDS[HEAD_ISLAND].1));
             }
             for (points, division) in places {
                 for corner in 1..points.len() - 1 {
@@ -748,25 +773,30 @@ impl Layout {
             border = next;
         }
         let seams = seams(model, &found, &table, &owners, &edge, &outside);
-        let island = table
-            .iter()
-            .position(|index| *index == lips::ISLAND)
-            .expect("each island of the table");
-        // A model whose island of the lips is not the grid of `hm08` has no mesh: the
-        // program of the lips then fails, because it needs its regions.
-        let lips = lips::mesh(model, &found, island).ok();
+        // A model whose islands are not the grids of `hm08` has no mesh for them: a program
+        // with mesh regions then fails, because it needs its regions.
+        let mut meshes = BTreeMap::new();
+        let island = |index: usize| {
+            table
+                .iter()
+                .position(|known| *known == index)
+                .expect("each island of the table")
+        };
+        if let Ok(mesh) = lips::mesh(model, &found, island(lips::ISLAND)) {
+            meshes.insert(Region::Lips, mesh);
+        }
         Ok(Self {
             owners,
             edge,
             seams,
-            lips,
+            meshes,
             key: layout_key(model),
         })
     }
 
-    /// The mesh that the programs of a region paint through: only the lips have one.
-    pub fn mesh(&self, region: Region) -> Option<&lips::RegionMesh> {
-        self.lips.as_ref().filter(|_| region == Region::Lips)
+    /// The mesh that the programs of a region with mesh regions paint through.
+    pub fn mesh(&self, region: Region) -> Option<&mesh::RegionMesh> {
+        self.meshes.get(&region)
     }
 
     /// The pixels near the seams of the body, in the order of their index.
@@ -930,6 +960,25 @@ fn seams(
         })
         .filter(|seam| seam.weight > 0)
         .collect()
+}
+
+/// The index of the head island in the table.
+const HEAD_ISLAND: usize = 1;
+
+/// The place in the head island of a point of an island that has a part of the head at
+/// a larger size, in pixels of the skin image; `None` for a point of another island.
+pub fn on_head(placement: &Placement, point: Vec2) -> Option<Vec2> {
+    match placement.region {
+        Region::Lips => Some(lips::on_head(point)),
+        _ => None,
+    }
+}
+
+/// Move the parts of the head that get an island of their own (see `lips`) in a model
+/// with the texture layout of `hm08`. Returns false, and changes nothing, for each
+/// other model: also for a model that has the islands.
+pub fn remap(model: &mut BaseModel) -> bool {
+    lips::remap(model)
 }
 
 /// The layout of a base model, or the reason that the model has no painted skin. A
