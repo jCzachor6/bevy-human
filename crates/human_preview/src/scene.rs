@@ -45,10 +45,30 @@ pub(crate) fn setup(
             ..default()
         },
         Transform::from_translation(
-            Quat::from_rotation_y(cfg.light_yaw.to_radians()) * Vec3::new(2.2, 4.5, 3.0),
+            Quat::from_rotation_y(cfg.light_yaw.to_radians())
+                * if matches!(cfg.view, View::Lips) {
+                    // A lower light for the close view: the upper lip is not in shade.
+                    Vec3::new(1.1, 2.2, 3.0)
+                } else {
+                    Vec3::new(2.2, 4.5, 3.0)
+                },
         )
         .looking_at(Vec3::new(0.0, 0.9, 0.0), Vec3::Y),
     ));
+    if matches!(cfg.view, View::Lips) {
+        // A weak second light from the other side and from below.
+        commands.spawn((
+            DirectionalLight {
+                illuminance: 1_600.0,
+                shadow_maps_enabled: false,
+                ..default()
+            },
+            Transform::from_translation(
+                Quat::from_rotation_y(cfg.light_yaw.to_radians()) * Vec3::new(-2.4, 0.5, 2.2),
+            )
+            .looking_at(Vec3::new(0.0, 0.9, 0.0), Vec3::Y),
+        ));
+    }
     let mut orbit = match cfg.view {
         View::Front => Orbit {
             frame_initial: true,
@@ -100,6 +120,18 @@ pub(crate) fn setup(
             distance: 0.25,
             focus: Vec3::new(0.0, 1.45, 0.04),
         },
+        View::Lips => Orbit {
+            frame_initial: false,
+            frame_head: Some(HeadFrame {
+                below_eyes: 0.068,
+                behind_eyes: -0.02,
+                distance: 0.33,
+            }),
+            yaw: 0.0,
+            pitch: 0.0,
+            distance: 0.33,
+            focus: Vec3::new(0.0, 1.47, 0.1),
+        },
     };
     if cfg.focus.is_some() || cfg.distance.is_some() {
         // The command line gives the place of the camera: no automatic framing.
@@ -124,12 +156,27 @@ pub(crate) fn setup(
     } else {
         bevy::camera::RenderTarget::default()
     };
+    // The close view of the lips has a long lens: no distortion at a short distance.
+    let (lens, near) = if matches!(cfg.view, View::Lips) {
+        (12.0_f32, 0.02)
+    } else {
+        (45.0, 0.1)
+    };
     commands.spawn((
         Camera3d::default(),
+        Projection::Perspective(PerspectiveProjection {
+            fov: lens.to_radians(),
+            near,
+            ..default()
+        }),
         render_target,
         bevy::core_pipeline::tonemapping::Tonemapping::Reinhard,
         AmbientLight {
-            brightness: 80.0,
+            brightness: if matches!(cfg.view, View::Lips) {
+                150.0
+            } else {
+                80.0
+            },
             ..default()
         },
         orbit_transform(&orbit),

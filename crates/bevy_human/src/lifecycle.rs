@@ -515,7 +515,15 @@ fn install_body(
                 .iter()
                 .map(|message| format!("{}: {message}", surface.material.id)),
         );
-        let [color, normal, occlusion] = surface
+        let [
+            color,
+            normal,
+            occlusion,
+            surface_map,
+            coat,
+            thickness,
+            anisotropy,
+        ] = surface
             .images
             .map(|image| image.map(|image| world.resource_mut::<Assets<Image>>().add(image)));
         let data = surface.material;
@@ -560,6 +568,19 @@ fn install_body(
             material.anisotropy_strength = finish.anisotropy;
             material.anisotropy_rotation = finish.rotation;
         }
+        crate::surfaces::apply_maps(
+            &mut material,
+            &surface.kinds,
+            &crate::surfaces::MapImages {
+                surface: surface_map,
+                coat,
+                thickness,
+                anisotropy,
+            },
+        );
+        // Light that passes through a thin part comes only from where the light reaches
+        // its other side.
+        let transmits = material.diffuse_transmission > 0.0;
         let material = world
             .resource_mut::<Assets<StandardMaterial>>()
             .add(material);
@@ -593,6 +614,11 @@ fn install_body(
                 Visibility::Visible,
             ))
             .id();
+        if transmits {
+            world
+                .entity_mut(mesh_entity)
+                .insert(bevy::light::TransmittedShadowReceiver);
+        }
         if let Some(tangents) = fitted {
             world.entity_mut(mesh_entity).insert(tangents);
         }

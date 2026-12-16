@@ -1,7 +1,7 @@
 // Age marks of the head, for one side: wrinkles as relief (forehead, between the
 // brows, at the outer corner and under the eye, from the nose to the mouth, from the
 // mouth down, over the upper lip, on the neck), darker skin under the eye, and brown
-// age spots. Nothing for a young body.
+// age spots. Nothing for a young body. Maps: shade in the grooves of the wrinkles.
 //
 // The wrinkles are at the same places on both sides; the age spots depend on the side.
 //
@@ -17,6 +17,7 @@ asset AgeHead {
   input f32 age = 0.0
   input f32 strength = -1.0
   output normal relief
+  output ao occluded
 
   draw {
     base = #c58c6a
@@ -47,6 +48,12 @@ asset AgeHead {
         surface.paint(height.normal(1.0 + 1.5 * level))
       }
       relief = directions
+      // Less ambient light reaches the bottom of a wrinkle.
+      layer occlusion(alpha = surface.source_over) {
+        wrinkles(color.set_a(m.shade_fold, int(40.0 + 90.0 * level)), level, 3.0)
+        wrinkles(color.set_a(m.shade_hole, int(40.0 + 110.0 * level)), level, 1.0)
+      }
+      occluded = occlusion
     }
   }
 

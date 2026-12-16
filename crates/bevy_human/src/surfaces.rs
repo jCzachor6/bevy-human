@@ -17,7 +17,8 @@ use human_core::{
     recipe::{Skinning, Surface},
     rig::{Influence, gpu4_weights},
 };
-use std::sync::Arc;
+use human_face::MapKind;
+use std::{collections::BTreeSet, sync::Arc};
 
 /// Add each smaller level of an RGBA8 image after its pixels: a level has half the
 /// width and half the height of the level before it, and each of its pixels is the mean
@@ -120,7 +121,69 @@ pub(crate) struct PreparedSurface {
     pub material: NativeMaterial,
     pub hair: Option<human_assets::export::HairMaterial>,
     pub volume_normals: Option<Vec<Vec3>>,
-    pub images: [Option<Image>; 3],
+    /// The colour, the normal and the occlusion images, then the packed maps: the surface,
+    /// the coat, the thickness and the anisotropy (see `human_face::MaterialMaps`).
+    pub images: [Option<Image>; 7],
+    /// The kinds of the painted maps that apply.
+    pub kinds: BTreeSet<MapKind>,
+}
+
+/// The images of the packed maps of a material.
+pub(crate) struct MapImages {
+    pub surface: Option<Handle<Image>>,
+    pub coat: Option<Handle<Image>>,
+    pub thickness: Option<Handle<Image>>,
+    pub anisotropy: Option<Handle<Image>>,
+}
+
+/// Bind the painted maps to a material. Bevy multiplies each map by the factor of the
+/// material, so a map that holds the values gets the factor 1, and a kind without a map
+/// keeps the value of the material. Without the feature `material-maps` only the
+/// roughness and the occlusion apply.
+pub(crate) fn apply_maps(
+    material: &mut StandardMaterial,
+    kinds: &BTreeSet<MapKind>,
+    maps: &MapImages,
+) {
+    let has = |kind: MapKind| kinds.contains(&kind);
+    if has(MapKind::Roughness) {
+        // Blue holds 255: the metal is the value of the material.
+        material.metallic_roughness_texture = maps.surface.clone();
+        material.perceptual_roughness = 1.0;
+    }
+    if has(MapKind::Ao) && material.occlusion_texture.is_none() {
+        material.occlusion_texture = maps.surface.clone();
+    }
+    #[cfg(feature = "material-maps")]
+    {
+        use human_assets::export::{COAT_ROUGHNESS, SUBSURFACE_SCALE, THICKNESS_SCALE};
+        if has(MapKind::Specular) {
+            // An alpha of 255 is a reflectance of 0.5, the usual reflection.
+            material.specular_texture = maps.surface.clone();
+            material.reflectance = 1.0;
+        }
+        if has(MapKind::Clearcoat) {
+            material.clearcoat = 1.0;
+            material.clearcoat_texture = maps.coat.clone();
+            material.clearcoat_perceptual_roughness = COAT_ROUGHNESS;
+            if has(MapKind::ClearcoatRoughness) {
+                material.clearcoat_perceptual_roughness = 1.0;
+                material.clearcoat_roughness_texture = maps.coat.clone();
+            }
+        }
+        if has(MapKind::Subsurface) {
+            material.diffuse_transmission = SUBSURFACE_SCALE;
+            material.diffuse_transmission_texture = maps.coat.clone();
+            if has(MapKind::Thickness) {
+                material.thickness = THICKNESS_SCALE;
+                material.thickness_texture = maps.thickness.clone();
+            }
+        }
+        if has(MapKind::Anisotropy) {
+            material.anisotropy_strength = 1.0;
+            material.anisotropy_texture = maps.anisotropy.clone();
+        }
+    }
 }
 
 fn error(message: impl Into<String>) -> HumanError {
@@ -132,7 +195,10 @@ pub(crate) fn prepare(
     generated: &GeneratedHuman,
     skinning: Option<Skinning>,
 ) -> HumanResult<Vec<PreparedSurface>> {
-    let mut budget = 512usize * 1024 * 1024;
+    // The painted skin takes 107 MiB of it with its mip levels: the colour, the normal
+    // directions and three images of material maps. The rest is for the textures of the
+    // packages and the face parts.
+    let mut budget = 576usize * 1024 * 1024;
     let mut result = Vec::with_capacity(generated.attachments.len() + 1);
     let body_weights = if skinning == Some(Skinning::Gpu4) {
         if generated.rig.is_none() {
@@ -185,10 +251,19 @@ fn surface(
     } else {
         None
     };
-    let mut images = [None, None, None];
-    for (index, texture) in [resolved.color, resolved.normal, resolved.occlusion]
-        .into_iter()
-        .enumerate()
+    let kinds = resolved.maps.kinds;
+    let mut images = [None, None, None, None, None, None, None];
+    for (index, texture) in [
+        resolved.color,
+        resolved.normal,
+        resolved.occlusion,
+        resolved.maps.surface,
+        resolved.maps.coat,
+        resolved.maps.thickness,
+        resolved.maps.anisotropy,
+    ]
+    .into_iter()
+    .enumerate()
     {
         let Some(texture) = texture else {
             continue;
@@ -197,7 +272,7 @@ fn surface(
             HumanError::new(
                 ErrorCode::HumanResourceLimit,
                 "/surface",
-                "selected decoded textures exceed the 512 MiB build budget",
+                "selected decoded textures exceed the 576 MiB build budget",
             )
         };
         let usages = RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD;
@@ -347,7 +422,10 @@ fn surface(
         mesh.generate_skinned_mesh_bounds()
             .map_err(|e| error(format!("cannot generate skinned bounds for {id}: {e}")))?;
     }
-    if (material.normal_texture.is_some() || hair.is_some_and(|h| h.anisotropy > 0.))
+    // A normal map and an anisotropy map need the directions of the UV axes.
+    if (material.normal_texture.is_some()
+        || hair.is_some_and(|h| h.anisotropy > 0.)
+        || kinds.contains(&MapKind::Anisotropy))
         && !geometry.indices.is_empty()
     {
         mesh.generate_tangents()
@@ -365,12 +443,70 @@ fn surface(
         hair,
         volume_normals,
         images,
+        kinds,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A painted map replaces the factor that it holds: the factor becomes 1. A kind
+    /// without a map keeps the value of the material.
+    #[test]
+    fn a_painted_map_takes_the_place_of_its_factor() {
+        let mut images = Assets::<Image>::default();
+        let maps = MapImages {
+            surface: Some(images.add(Image::default())),
+            coat: Some(images.add(Image::default())),
+            thickness: Some(images.add(Image::default())),
+            anisotropy: None,
+        };
+        let plain = StandardMaterial {
+            perceptual_roughness: 0.55,
+            ..default()
+        };
+        let mut material = plain.clone();
+        apply_maps(&mut material, &BTreeSet::new(), &maps);
+        assert_eq!(material.perceptual_roughness, 0.55);
+        assert!(material.metallic_roughness_texture.is_none());
+        let kinds = BTreeSet::from([
+            MapKind::Roughness,
+            MapKind::Ao,
+            MapKind::Specular,
+            MapKind::Clearcoat,
+            MapKind::Subsurface,
+            MapKind::Thickness,
+        ]);
+        let mut material = plain.clone();
+        apply_maps(&mut material, &kinds, &maps);
+        assert_eq!(material.perceptual_roughness, 1.0);
+        assert_eq!(material.metallic, 0.0);
+        assert_eq!(material.metallic_roughness_texture, maps.surface);
+        assert_eq!(material.occlusion_texture, maps.surface);
+        #[cfg(feature = "material-maps")]
+        {
+            use human_assets::export::{COAT_ROUGHNESS, SUBSURFACE_SCALE, THICKNESS_SCALE};
+            assert_eq!(material.specular_texture, maps.surface);
+            assert_eq!(material.reflectance, 1.0);
+            assert_eq!(material.clearcoat, 1.0);
+            assert_eq!(material.clearcoat_texture, maps.coat);
+            // Without a map of its roughness, the coat has the roughness of a wet film.
+            assert_eq!(material.clearcoat_perceptual_roughness, COAT_ROUGHNESS);
+            assert!(material.clearcoat_roughness_texture.is_none());
+            assert_eq!(material.diffuse_transmission, SUBSURFACE_SCALE);
+            assert_eq!(material.diffuse_transmission_texture, maps.coat);
+            assert_eq!(material.thickness, THICKNESS_SCALE);
+            assert_eq!(material.thickness_texture, maps.thickness);
+        }
+        #[cfg(not(feature = "material-maps"))]
+        {
+            // Without the feature the other maps do not apply.
+            assert_eq!(material.clearcoat, 0.0);
+            assert_eq!(material.diffuse_transmission, 0.0);
+            assert_eq!(material.reflectance, plain.reflectance);
+        }
+    }
 
     fn image(width: u32, height: u32, pixels: Vec<u8>, srgb: bool) -> Image {
         Image::new(

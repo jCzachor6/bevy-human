@@ -3,6 +3,7 @@
 // one time; the left side shows the mirror image. The same rolls as blush_head.ips.
 //
 // Inputs: `strength` from 0 to 1 (-1 rolls it), `tint` (transparent rolls it).
+// Maps: the blush makes the skin a little smoother where it is.
 // Variety: medium
 import skin from "skin.ips"
 
@@ -13,6 +14,7 @@ asset BlushBody {
   input f32 age = 0.0
   input f32 strength = -1.0
   input color tint = #00000000
+  output roughness finish
 
   draw {
     base = #c58c6a
@@ -23,15 +25,25 @@ asset BlushBody {
     level = blush_level(strength)
     flush = blush_tint(m.base, tint)
     layer marks(alpha = surface.source_over) {
-      // The shoulder and the upper chest.
-      glow(472.0, 202.0, 44.0, 40.0, flush, int(level * 80.0))
-      glow(690.0, 330.0, 80.0, 70.0, flush, int(level * 60.0))
-      // The elbow, the knee and the buttock.
-      glow(240.0, 211.0, 24.0, 19.0, flush, int(level * 110.0))
-      glow(506.0, 1372.0, 30.0, 26.0, flush, int(level * 120.0))
-      glow(341.0, 975.0, 60.0, 50.0, flush, int(level * 60.0))
+      spots(flush, level)
     }
     surface.paint(marks, blend = surface.source_over)
+    // Warm, flushed skin is a little smoother.
+    layer sheen(alpha = surface.source_over) {
+      spots(m.rough_flush, level)
+    }
+    finish = sheen
+  }
+
+  // The places of the blush, in `tint_color` with the alpha of `level`.
+  spots(tint_color: color, level: f32) {
+    // The shoulder and the upper chest.
+    glow(472.0, 202.0, 44.0, 40.0, tint_color, int(level * 80.0))
+    glow(690.0, 330.0, 80.0, 70.0, tint_color, int(level * 60.0))
+    // The elbow, the knee and the buttock.
+    glow(240.0, 211.0, 24.0, 19.0, tint_color, int(level * 110.0))
+    glow(506.0, 1372.0, 30.0, 26.0, tint_color, int(level * 120.0))
+    glow(341.0, 975.0, 60.0, 50.0, tint_color, int(level * 60.0))
   }
 
   // The same rolls as blush_head.ips.

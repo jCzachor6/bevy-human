@@ -9,7 +9,10 @@ use std::{collections::BTreeMap, sync::OnceLock};
 
 #[cfg(feature = "ips")]
 mod ips;
+mod maps;
 pub mod skin;
+
+pub use maps::{MapKind, MaterialMaps, Packed};
 
 /// One run of a compiled Infinite Props program.
 #[derive(Clone, Copy, Debug)]
@@ -23,8 +26,9 @@ pub struct PaintJob<'a> {
     pub seed: u32,
     /// The inputs that are set, by name. Each other input keeps the default of the program.
     pub inputs: &'a [(&'a str, PaintInput)],
-    /// The limit of the native work steps of this run. `None` is the default of the runtime.
-    pub work_limit: Option<u64>,
+    /// The mesh of a program that paints mesh regions: its triangles on the image, and
+    /// the place of each on the canvas of its region.
+    pub mesh: Option<&'a human_core::skin::lips::RegionMesh>,
 }
 
 /// The value of one program input.
@@ -45,6 +49,9 @@ pub struct Painted {
     /// The normal image of a program that has one, of the same size: red is x to the
     /// right, green is y up, blue is z to the viewer, and `(128, 128, 255)` is flat.
     pub normal: Option<Vec<u8>>,
+    /// The material maps of a program that has them, at most one of each kind, each of
+    /// the same size. See `MapKind` for the values.
+    pub maps: Vec<(MapKind, Vec<u8>)>,
 }
 
 /// Runs compiled Infinite Props programs. Several threads call `run` at the same time.
@@ -105,9 +112,19 @@ fn run(job: &PaintJob<'_>) -> Result<Painted, Failure> {
         .and_then(|pixels| pixels.checked_mul(4))
         .filter(|bytes| *bytes > 0);
     let sized = |image: &Vec<u8>| Some(image.len()) == bytes;
-    if !sized(&painted.rgba) || !painted.normal.as_ref().is_none_or(sized) {
+    if !sized(&painted.rgba)
+        || !painted.normal.as_ref().is_none_or(sized)
+        || !painted.maps.iter().all(|(_, map)| sized(map))
+    {
         return Err(Failure::Run(
             "the painter returned an image of a wrong size".into(),
+        ));
+    }
+    let mut kinds: Vec<MapKind> = painted.maps.iter().map(|(kind, _)| *kind).collect();
+    kinds.sort();
+    if kinds.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err(Failure::Run(
+            "the painter returned two maps of one kind".into(),
         ));
     }
     Ok(painted)
@@ -165,12 +182,14 @@ fn typed_inputs<'a>(
         .collect()
 }
 
-/// One painted image: tight RGBA8 rows from the top, sRGB with straight alpha.
+/// One painted image: tight RGBA8 rows from the top, sRGB with straight alpha, and the
+/// material maps of the part.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FaceImage {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+    pub maps: MaterialMaps,
 }
 
 impl FaceImage {
@@ -216,12 +235,14 @@ pub fn paint(kind: FaceKind, face: &Face) -> HumanResult<FaceImage> {
         digest: program_digest(kind),
         seed: kind.seed(face),
         inputs: &inputs,
-        work_limit: None,
+        mesh: None,
     };
     let painted = run(&job).map_err(|failure| failure.at(&pointer, kind.name()))?;
+    let pixels = painted.rgba.len() / 4;
     Ok(FaceImage {
         width: painted.width,
         height: painted.height,
         rgba: painted.rgba,
+        maps: MaterialMaps::pack(pixels, &painted.maps),
     })
 }

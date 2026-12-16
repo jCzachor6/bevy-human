@@ -18,6 +18,7 @@ It needs Rust 1.97.1 or later and builds on stable and nightly toolchains. The c
 | `ips` | yes | Paints the face parts and the skin with the Infinite Props runtime. The runtime is C++ with the MPL-2.0 license, and Cargo compiles it with the C++ compiler of your system. Without this feature, your game supplies the painter. See [face parts](face.md#build-conditions). |
 | `animation` | no | Enables `bevy/bevy_animation`. Clip playback of the plugin does not need it. |
 | `tinynedo` | no | Enables GPU simulation of hm08 Jelly, the tunic, and hair. Includes `render`. |
+| `material-maps` | no | Shows the specular reflection, the clear coat, the light through thin parts, and the direction of the hair highlights from the painted material maps. It enables the Bevy features `pbr_specular_textures`, `pbr_multi_layer_material_textures`, `pbr_transmission_textures`, and `pbr_anisotropy_texture`. These add textures to each `StandardMaterial` of the app, and an older GPU can go over its limit of textures. Without this feature the plugin shows only the roughness and the ambient occlusion of the maps. Includes `render`. |
 | `debug` | no | Enables `bevy/bevy_gizmos`. |
 
 The plugin adds the Bevy features that it needs. Your game selects the window and renderer features.
@@ -93,7 +94,7 @@ To change the body or the clothes, insert a new `HumanRequest` on the same root.
 The previous human stays visible until the new one is ready. If the build fails, the previous human stays.
 
 A new skin takes about a second of CPU time to paint (see [performance](performance.md)). The registry keeps the
-skins of the most recent humans (128 MiB, four skins), so a new request with the same skin values does not paint again:
+skins of the most recent humans (320 MiB, four skins), so a new request with the same skin values does not paint again:
 for example new clothes or a new clip. To keep more skins, or none:
 
 ```rust,ignore

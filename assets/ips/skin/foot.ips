@@ -4,6 +4,7 @@
 //
 // Features: the tone with large patches, a lighter sole, nails with a light free edge,
 // and pores and the nails as relief.
+// Maps: a drier sole, and smooth shiny nails with shade at their folds.
 // Variety: low
 import skin from "skin.ips"
 
@@ -14,6 +15,9 @@ asset SkinFoot {
   input f32 age = 0.0
   input color lips = #00000000
   output normal relief
+  output roughness finish
+  output specular shine
+  output ao occluded
 
   // The sole and the pads of the toes: where the foot faces down. Traced from the
   // directions of the surface of hm08.
@@ -61,6 +65,45 @@ asset SkinFoot {
       surface.paint(height.normal(1.0))
     }
     relief = directions
+
+    // Material maps, with the greys of skin.ips.
+    layer rough(alpha = surface.source_over) {
+      rect(0, 0, 352, 336, m.rough)
+      surface.paint(mask.from(sole_shape).blur(3.0), m.rough_palm, blend = surface.source_over)
+      nails_of(m.rough_nail)
+    }
+    finish = rough
+    layer gloss(alpha = surface.source_over) {
+      rect(0, 0, 352, 336, m.shine)
+      nails_of(m.shine_wet)
+    }
+    shine = gloss
+    layer occlusion(alpha = surface.source_over) {
+      for i in 0..5 {
+        size = nail_size[i]
+        tip = vec2.normalize(nail_tip[i])
+        root = nail_at[i] + tip * (1.0 - size.x * 0.5)
+        spot(root.x, root.y, 2.5, 2.5, m.shade_nail)
+      }
+    }
+    occluded = occlusion
+  }
+
+  // The nail plates, in one grey.
+  nails_of(grey: color) {
+    for i in 0..5 {
+      size = nail_size[i]
+      nail(nail_at[i], vec2.normalize(nail_tip[i]), size.x, size.y, grey, grey)
+    }
+  }
+
+  // A soft spot of a map: about nine tenths of the grey in the middle, nothing at the
+  // edge. Eight ovals, each with a quarter of the alpha.
+  spot(x: f32, y: f32, rx: f32, ry: f32, grey: color) {
+    for i in 0..8 {
+      k = 1.0 - float(i) / 8.0
+      oval(x, y, rx * k, ry * k, color.set_a(grey, 64))
+    }
   }
 
   // One nail: a plate with round corners along `tip`, the direction to the tip of the

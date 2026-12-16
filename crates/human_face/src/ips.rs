@@ -1,8 +1,8 @@
 //! The embedded Infinite Props runtime.
 
-use crate::{PaintInput, PaintJob, Painted};
+use crate::{MapKind, PaintInput, PaintJob, Painted};
 use human_core::ContentDigest;
-use infinite_props::{InputValue, Program, Request};
+use infinite_props::{HostMesh, HostMeshTriangle, ImageKind, InputValue, Program, Request};
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
@@ -40,18 +40,55 @@ pub(crate) fn run(job: &PaintJob<'_>) -> Result<Painted, String> {
         };
         request = request.input(*name, value);
     }
-    if let Some(steps) = job.work_limit {
-        request = request.work_limit(steps);
+    if let Some(mesh) = job.mesh {
+        // Each triangle has its own three corners.
+        let mut host = HostMesh::new(
+            (0..mesh.corners.len() as u32).collect(),
+            mesh.corners.clone(),
+        );
+        for region in &mesh.regions {
+            let triangles = region
+                .triangles
+                .iter()
+                .map(|(index, uvs)| HostMeshTriangle {
+                    index: *index,
+                    uvs: *uvs,
+                })
+                .collect();
+            host = host.region(region.name, triangles);
+        }
+        request = request.mesh(host);
     }
     let generated = program
         .generate(&request)
         .map_err(|error| error.to_string())?;
-    let normal = generated.normal().map(|image| image.rgba.clone());
+    let mut normal = None;
+    let mut maps = Vec::new();
+    for image in generated.images {
+        let kind = match image.kind {
+            ImageKind::Normal => {
+                normal = Some(image.rgba);
+                continue;
+            }
+            ImageKind::Ao => MapKind::Ao,
+            ImageKind::Roughness => MapKind::Roughness,
+            ImageKind::Specular => MapKind::Specular,
+            ImageKind::Clearcoat => MapKind::Clearcoat,
+            ImageKind::ClearcoatRoughness => MapKind::ClearcoatRoughness,
+            ImageKind::Subsurface => MapKind::Subsurface,
+            ImageKind::Thickness => MapKind::Thickness,
+            ImageKind::Anisotropy => MapKind::Anisotropy,
+            // bevy-human paints no metal, glow or clear glass.
+            _ => continue,
+        };
+        maps.push((kind, image.rgba));
+    }
     Ok(Painted {
         width: generated.width,
         height: generated.height,
         rgba: generated.rgba,
         normal,
+        maps,
     })
 }
 
@@ -71,7 +108,7 @@ mod tests {
                 digest: program_digest(kind),
                 seed: 0,
                 inputs: &[],
-                work_limit: None,
+                mesh: None,
             };
             let program = loaded(&job).expect("program");
             let declared: Vec<(&str, bool)> = program
@@ -104,14 +141,38 @@ mod tests {
     /// programs must declare these inputs and paint these rows.
     #[test]
     fn the_skin_programs_agree_with_the_table() {
-        use human_core::skin::{BAND_OVERLAP, COMMON_INPUTS, LAYERS, TONE};
+        use human_core::skin::{
+            BAND_OVERLAP, COMMON_INPUTS, LAYERS, LIPS_INPUTS, Region, TONE,
+            lips::{MeshRegion, RegionMesh},
+        };
+        let place = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]];
+        let lips = RegionMesh {
+            corners: vec![
+                [0.1, 0.1],
+                [0.9, 0.1],
+                [0.1, 0.4],
+                [0.1, 0.6],
+                [0.9, 0.6],
+                [0.1, 0.9],
+            ],
+            regions: vec![
+                MeshRegion {
+                    name: "upper_lip",
+                    triangles: vec![(0, place)],
+                },
+                MeshRegion {
+                    name: "lower_lip",
+                    triangles: vec![(1, place)],
+                },
+            ],
+        };
         let job = |name: &'static str, bytes: &'static [u8]| PaintJob {
             name,
             program: bytes,
             digest: ContentDigest::of(bytes),
             seed: 1,
             inputs: &[],
-            work_limit: Some(1_000_000_000),
+            mesh: None,
         };
         // For each input: its name, and whether it is a colour.
         let declared = |job: &PaintJob<'_>| -> BTreeMap<String, bool> {
@@ -137,6 +198,8 @@ mod tests {
         assert_eq!(declared(&tone), BTreeMap::from([("tone".into(), true)]));
         let image = run(&tone).expect("tone");
         assert_eq!((image.width, image.height, image.rgba[3]), (1, 1, 255));
+        let kinds: Vec<MapKind> = image.maps.iter().map(|(kind, _)| *kind).collect();
+        assert_eq!(kinds, [MapKind::Roughness, MapKind::Specular]);
         assert_eq!(COMMON_INPUTS, ["tone", "side", "age"]);
         for (index, layer) in LAYERS.iter().enumerate() {
             let mut expected = BTreeMap::from([
@@ -148,7 +211,14 @@ mod tests {
                 expected.insert((*name).into(), *kind == InputKind::Color);
             }
             for (place, program) in layer.programs.iter().enumerate() {
-                let job = job(program.name, program.bytes);
+                let mut job = job(program.name, program.bytes);
+                let mut expected = expected.clone();
+                if program.region == Region::Lips {
+                    // The programs of the lips have their own inputs, and paint through
+                    // the mesh of the lips: here one triangle for each lip.
+                    expected.extend(LIPS_INPUTS.iter().map(|name| ((*name).to_string(), false)));
+                    job.mesh = Some(&lips);
+                }
                 assert_eq!(declared(&job), expected, "{}", program.name);
                 let image = run(&job).expect(program.name);
                 let (width, height) = program.region.size();
@@ -171,6 +241,11 @@ mod tests {
                     assert_eq!(normal.len(), image.rgba.len(), "{}", program.name);
                     assert!(normal.chunks(4).all(|pixel| pixel[3] == 255));
                 }
+                let kinds: Vec<MapKind> = image.maps.iter().map(|(kind, _)| *kind).collect();
+                assert_eq!(kinds, skin_maps(program.name), "{}", program.name);
+                for (_, map) in &image.maps {
+                    assert_eq!(map.len(), image.rgba.len(), "{}", program.name);
+                }
                 // The base has no gap.
                 if index == 0 {
                     assert!(
@@ -180,6 +255,49 @@ mod tests {
                     );
                 }
             }
+        }
+        // With an age and with freckles, those layers paint their maps.
+        for (name, input, kind) in [
+            ("age", "age", MapKind::Ao),
+            ("freckles", "amount", MapKind::Specular),
+        ] {
+            let layer = LAYERS.iter().find(|layer| layer.name == name).expect(name);
+            let inputs = [(input, PaintInput::Number(1.0))];
+            for program in layer.programs {
+                let job = PaintJob {
+                    inputs: &inputs,
+                    ..job(program.name, program.bytes)
+                };
+                let image = run(&job).expect(program.name);
+                let kinds: Vec<MapKind> = image.maps.iter().map(|(kind, _)| *kind).collect();
+                assert_eq!(kinds, [kind], "{}", program.name);
+            }
+        }
+    }
+
+    /// The material maps of each skin program, in the order of the runtime. The kinds of
+    /// an age layer need an age to show, and those of the freckles need freckles.
+    fn skin_maps(name: &str) -> Vec<MapKind> {
+        use MapKind::*;
+        match name {
+            "head" => vec![
+                Roughness,
+                Ao,
+                Subsurface,
+                Thickness,
+                Clearcoat,
+                ClearcoatRoughness,
+                Specular,
+            ],
+            "torso" | "foot" => vec![Roughness, Ao, Specular],
+            "legs" => vec![Roughness, Specular],
+            "hand" => vec![Roughness, Ao, Subsurface, Thickness, Specular],
+            "mouth" | "socket" | "lips" => {
+                vec![Roughness, Ao, Clearcoat, ClearcoatRoughness, Specular]
+            }
+            "moles_head" | "moles_body" => vec![Roughness],
+            "blush_head" | "blush_body" | "blush_hand" => vec![Roughness],
+            _ => Vec::new(),
         }
     }
 
@@ -194,7 +312,7 @@ mod tests {
             digest: program_digest(kind),
             seed: 3,
             inputs,
-            work_limit: None,
+            mesh: None,
         };
         assert!(Arc::ptr_eq(
             &loaded(&job(&[])).unwrap(),
@@ -208,9 +326,5 @@ mod tests {
         assert!(unknown.contains("no input `colour`"), "{unknown}");
         let kind_error = run(&job(&[("pupil", PaintInput::Color([0, 0, 0, 255]))])).unwrap_err();
         assert!(kind_error.contains("another kind"), "{kind_error}");
-        // A work limit that is too small stops the run.
-        let mut small = job(&[]);
-        small.work_limit = Some(10);
-        assert!(run(&small).is_err());
     }
 }

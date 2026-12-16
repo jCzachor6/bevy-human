@@ -438,7 +438,13 @@ impl ValidatedPackage {
             .get(id)
             .filter(|a| a.kind == AssetKind::Model)
             .ok_or_else(|| AssetError::data(id, "unknown model"))?;
-        codec::model::decode_model(&self.read_payload(&location.payloads[0])?, &self.limits)
+        let mut model =
+            codec::model::decode_model(&self.read_payload(&location.payloads[0])?, &self.limits)?;
+        // The lips of `hm08` get a texture island of their own.
+        if human_core::skin::lips::remap(&mut model.base) {
+            model.render = crate::geometry::build_topology(&model)?;
+        }
+        Ok(model)
     }
     pub fn load_targets(&self, id: &AssetId) -> AssetResult<ImportedTargets> {
         let model = self.load_model(id)?;

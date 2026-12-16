@@ -94,13 +94,19 @@ and the tongue follows the tongue joints. Poses, expressions, and clips thus mov
 
 The parts are surfaces of the human, after the fitted attachments, in this order:
 
-| Part ID | Material ID | Material |
-| --- | --- | --- |
-| `human.face/parts/eyes` | `human.face/materials/eyes` | Opaque, roughness `0.22` |
-| `human.face/parts/lashes` | `human.face/materials/lashes` | Alpha blending, two-sided, roughness `0.7` |
-| `human.face/parts/eyebrows` | `human.face/materials/eyebrows` | Alpha blending, roughness `0.7` |
-| `human.face/parts/teeth` | `human.face/materials/teeth` | Alpha cut-out at `0.5`, two-sided, roughness `0.3` |
-| `human.face/parts/tongue` | `human.face/materials/tongue` | Opaque, roughness `0.5` |
+| Part ID | Material ID | Material | Material maps |
+| --- | --- | --- | --- |
+| `human.face/parts/eyes` | `human.face/materials/eyes` | Opaque | Roughness, ambient occlusion, clear coat and its roughness |
+| `human.face/parts/lashes` | `human.face/materials/lashes` | Alpha blending, two-sided, roughness `0.7` | The direction of the highlights |
+| `human.face/parts/eyebrows` | `human.face/materials/eyebrows` | Alpha blending, roughness `0.7` | The direction of the highlights |
+| `human.face/parts/teeth` | `human.face/materials/teeth` | Alpha cut-out at `0.5`, two-sided | Roughness, ambient occlusion, clear coat, subsurface scattering, thickness |
+| `human.face/parts/tongue` | `human.face/materials/tongue` | Opaque | Roughness, ambient occlusion, clear coat |
+
+A roughness map replaces the roughness of the material. A painter that gives no roughness map gives roughness
+`0.22` to the eyes, `0.3` to the teeth, and `0.5` to the tongue. The direction of the highlights makes the highlights
+of the hairs long, along each hair. The plugin shows the maps as it shows the maps of the
+[painted skin](skin.md#material-maps): the clear coat, the subsurface scattering, the thickness,
+and the direction of the highlights need the feature `material-maps`.
 
 No package holds these IDs. The package ID `human.face` is reserved, and a recipe cannot select it.
 `human_assets::export::resolve_material` paints the image of a face material from the `face` section.
@@ -131,11 +137,11 @@ shows after a moment. `--part` with `--isolate` shows one face part alone. `Tab`
 | `assets/ips/tongue.ips` | 128 by 256: the right half of the tongue, seen from above | `crates/human_core/programs/tongue.iprop` |
 
 The crate `human_core` contains the compiled programs, and the crate `human_face` runs them. A build of this workspace does not compile `.ips` files.
-The file `assets/ips/README.md` describes what each seed rolls, the seeds of the review sheet, and the fuel of each program.
+The file `assets/ips/README.md` describes what each seed rolls and the seeds of the review sheet.
 To change a program:
 
 1. Change the `.ips` file. The [iprop-asset skill](https://github.com/jCzachor6/iprop-asset-skill) shows how to check each seed.
-2. Compile the programs with the compiler `ipc` of the Infinite Props SDK 1.1.0:
+2. Compile the programs with the compiler `ipc` of the Infinite Props SDK 2.1.0:
 
    ```sh
    scripts/build-ips.sh path/to/sdk/bin/ipc
@@ -179,9 +185,9 @@ struct GamePainter;
 impl Painter for GamePainter {
     fn run(&self, job: &PaintJob<'_>) -> Result<Painted, String> {
         // Load `job.program` (keep it by `job.digest`), and generate one image with
-        // `job.seed`, the inputs in `job.inputs` (`PaintInput::Color` or
-        // `PaintInput::Number`), and the work limit `job.work_limit`. Return the
-        // RGBA pixels, and the normal pixels of a program that has a normal output.
+        // `job.seed` and the inputs in `job.inputs` (`PaintInput::Color` or
+        // `PaintInput::Number`). Return the RGBA pixels, the normal pixels of a
+        // program that has a normal output, and its material maps (`MapKind`).
         todo!()
     }
 }
@@ -190,6 +196,7 @@ set_painter(Box::new(GamePainter));
 ```
 
 A painter runs any compiled program: the face parts and the [painted skin](skin.md) use the same interface.
+The programs are compiled by `ipc` 2.1.0, so a painter needs an Infinite Props runtime 2.1 (the program of the lips has mesh regions).
 Several threads call `run` at the same time. Call `set_painter` one time, before the first human is built.
 A second call has no effect and returns `false`.
 Without the feature and without a painter, a build with an enabled face part or with the painted skin fails,

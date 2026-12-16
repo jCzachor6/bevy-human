@@ -6,6 +6,8 @@
 //! here says which region and which side owns each pixel of the skin image, and where
 //! that pixel is on the canvas of the region. The left side shows the mirror image.
 
+pub mod lips;
+
 use crate::{
     AssetId, ContentDigest, Vec2, Vec3, face::InputKind, geometry::BaseModel, recipe::Skin,
 };
@@ -63,16 +65,19 @@ pub enum Region {
     Mouth,
     /// The eye socket behind the right eye.
     Socket,
+    /// The right half of the lips and of the skin around them, larger than on the head.
+    Lips,
 }
 
 impl Region {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Head,
         Self::Body,
         Self::Hand,
         Self::Foot,
         Self::Mouth,
         Self::Socket,
+        Self::Lips,
     ];
 
     pub fn name(self) -> &'static str {
@@ -83,6 +88,7 @@ impl Region {
             Self::Foot => "foot",
             Self::Mouth => "mouth",
             Self::Socket => "socket",
+            Self::Lips => "lips",
         }
     }
 
@@ -96,6 +102,7 @@ impl Region {
             Self::Foot => (352, 336),
             Self::Mouth => (175, 264),
             Self::Socket => (142, 184),
+            Self::Lips => lips::CANVAS,
         }
     }
 }
@@ -138,7 +145,16 @@ pub const TONE: &[u8] = include_bytes!("../programs/skin/tone.iprop");
 
 /// The inputs that a recipe can set in `skin.inputs`: the tone, and the inputs of the
 /// base layer.
-pub const INPUTS: &[(&str, InputKind)] = &[("tone", InputKind::Color), ("lips", InputKind::Color)];
+pub const INPUTS: &[(&str, InputKind)] = &[
+    ("tone", InputKind::Color),
+    ("lips", InputKind::Color),
+    ("lip_fullness", PART),
+    ("lip_gloss", PART),
+];
+
+/// The inputs of the skin that only the programs of the region of the lips have: how far
+/// the red of the lips goes, and how wet the lips are.
+pub const LIPS_INPUTS: &[&str] = &["lip_fullness", "lip_gloss"];
 
 macro_rules! program {
     ($name:literal, $region:ident, $top:literal) => {
@@ -164,14 +180,15 @@ pub const LAYERS: &[Layer] = &[
         inputs: &[("lips", InputKind::Color)],
         programs: &[
             program!("head", Head, 0),
-            // The body is two bands, so that each run is in the fuel budget of a program
-            // and the two runs are at the same time. The cut is between navel and crotch.
+            // The body is two bands, so that the two runs are at the same time. The cut is
+            // between navel and crotch.
             program!("torso", Body, 0),
             program!("legs", Body, 1047),
             program!("hand", Hand, 0),
             program!("foot", Foot, 0),
             program!("mouth", Mouth, 0),
             program!("socket", Socket, 0),
+            program!("lips", Lips, 0),
         ],
     },
     // Redder cheeks, nose, ears, knuckles, elbows and knees: the same on both sides.
@@ -284,7 +301,7 @@ const fn place(region: Region, left: bool, swap: bool, x: (i32, i32), y: (i32, i
 }
 
 /// The placements of the base model `hm08`. `Layout::owners` has indices into this table.
-pub const PLACEMENTS: [Placement; 12] = [
+pub const PLACEMENTS: [Placement; 14] = [
     place(Region::Body, false, false, (-14, 1), (-49, 1)),
     place(Region::Body, true, false, (1544, -1), (-49, 1)),
     // The head island lies on its side: the top of the head is at its left end, and the
@@ -299,6 +316,20 @@ pub const PLACEMENTS: [Placement; 12] = [
     place(Region::Mouth, true, false, (1895, -1), (-1764, 1)),
     place(Region::Socket, false, false, (-20, 1), (-747, 1)),
     place(Region::Socket, true, false, (313, -1), (-747, 1)),
+    place(
+        Region::Lips,
+        false,
+        false,
+        (-(lips::ORIGIN.0 as i32), 1),
+        (-(lips::ORIGIN.1 as i32), 1),
+    ),
+    place(
+        Region::Lips,
+        true,
+        false,
+        ((lips::CENTRE + lips::CANVAS.0) as i32 - 1, -1),
+        (-(lips::ORIGIN.1 as i32), 1),
+    ),
 ];
 
 impl Placement {
@@ -377,7 +408,7 @@ enum Division {
 
 /// One island of the base model `hm08`: its box in the skin image (smallest x and y,
 /// largest x and y, in pixels) and its placements.
-const ISLANDS: [([f32; 4], Division); 9] = [
+const ISLANDS: [([f32; 4], Division); 10] = [
     (
         [18.86, 53.54, 1539.79, 1764.60],
         Division::Columns {
@@ -408,6 +439,15 @@ const ISLANDS: [([f32; 4], Division); 9] = [
     ),
     ([24.18, 751.91, 157.33, 926.94], Division::One(10)),
     ([176.42, 751.91, 309.57, 926.94], Division::One(11)),
+    // The lips, which `lips::remap` moves out of the head island.
+    (
+        [1567.36, 10.20, 2008.64, 347.24],
+        Division::Columns {
+            line: lips::CENTRE,
+            before: 12,
+            from: 13,
+        },
+    ),
 ];
 
 /// An island of a model matches an island of the table when each side of its box is
@@ -439,7 +479,7 @@ impl Division {
 /// The box of each texture island that the body of a model must have for the painted
 /// skin, in pixels of the skin image: left, top, right, bottom. These are the islands
 /// of the base model `hm08`.
-pub fn island_boxes() -> [[f32; 4]; 9] {
+pub fn island_boxes() -> [[f32; 4]; 10] {
     ISLANDS.map(|(bounds, _)| bounds)
 }
 
@@ -449,6 +489,7 @@ pub struct Layout {
     owners: Vec<u8>,
     edge: Vec<u8>,
     seams: Vec<SeamPixel>,
+    lips: Option<lips::RegionMesh>,
     key: ContentDigest,
 }
 
@@ -524,12 +565,12 @@ fn islands(model: &BaseModel) -> Islands {
 
 /// The island of the table for each island of the model, or the reason that the model
 /// does not have the layout of the table.
-fn matched(found: &Islands) -> Result<Vec<usize>, String> {
-    if found.boxes.len() != ISLANDS.len() {
+fn matched(found: &Islands, table: &[([f32; 4], Division)]) -> Result<Vec<usize>, String> {
+    if found.boxes.len() != table.len() {
         return Err(format!(
             "the body has {} texture islands; the skin layout has {}",
             found.boxes.len(),
-            ISLANDS.len()
+            table.len()
         ));
     }
     let mut used = [false; ISLANDS.len()];
@@ -537,7 +578,7 @@ fn matched(found: &Islands) -> Result<Vec<usize>, String> {
         .boxes
         .iter()
         .map(|bounds| {
-            let index = ISLANDS
+            let index = table
                 .iter()
                 .position(|(expected, _)| {
                     bounds
@@ -562,9 +603,23 @@ impl Layout {
     /// islands of the base model `hm08`.
     pub fn of(model: &BaseModel) -> Result<Self, String> {
         let found = islands(model);
-        let table = matched(&found)?;
+        let table = matched(&found, &ISLANDS)?;
         let size = SIZE as usize;
         let mut owners = vec![NO_OWNER; size * size];
+        // The place of each vertex of the head island in the image.
+        let head_points: BTreeMap<u32, Vec2> = model
+            .polygons
+            .iter()
+            .zip(&found.of_polygon)
+            .filter(|(_, island)| **island != usize::MAX && table[**island] == lips::HEAD_ISLAND)
+            .flat_map(|(polygon, _)| &polygon.corners)
+            .map(|corner| {
+                (
+                    corner.logical_vertex,
+                    model.uvs[corner.uv as usize] * SIZE as f32,
+                )
+            })
+            .collect();
         // Give each pixel that has its centre in a triangle of the body to the island
         // of that triangle.
         for (polygon, island) in model.polygons.iter().zip(&found.of_polygon) {
@@ -577,24 +632,44 @@ impl Layout {
                 .iter()
                 .map(|corner| model.uvs[corner.uv as usize] * SIZE as f32)
                 .collect();
-            for corner in 1..points.len() - 1 {
-                let [a, b, c] = [points[0], points[corner], points[corner + 1]];
-                let area = (b - a).perp_dot(c - a);
-                if area == 0.0 {
-                    continue;
-                }
-                let low = a.min(b).min(c).floor().max(Vec2::ZERO);
-                let high = a.max(b).max(c).ceil().min(Vec2::splat(SIZE as f32));
-                for y in low.y as usize..high.y as usize {
-                    for x in low.x as usize..high.x as usize {
-                        let point = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
-                        // A point on an edge is in the triangle: two triangles that
-                        // share the edge leave no pixel out.
-                        let inside = [(a, b), (b, c), (c, a)]
-                            .into_iter()
-                            .all(|(from, to)| (to - from).perp_dot(point - from) * area >= 0.0);
-                        if inside {
-                            owners[y * size + x] = division.placement(x as u32, y as u32);
+            let mut places = vec![(points.clone(), division)];
+            if table[*island] == lips::ISLAND {
+                // The head island keeps the pixels that the lips had: a proxy body has
+                // its lips there. A corner at the border of the island of the lips is at
+                // its vertex of the head island, so no pixel between them is left out.
+                let on_head = polygon
+                    .corners
+                    .iter()
+                    .zip(&points)
+                    .map(|(corner, point)| {
+                        head_points
+                            .get(&corner.logical_vertex)
+                            .copied()
+                            .unwrap_or_else(|| lips::on_head(*point))
+                    })
+                    .collect();
+                places.push((on_head, ISLANDS[lips::HEAD_ISLAND].1));
+            }
+            for (points, division) in places {
+                for corner in 1..points.len() - 1 {
+                    let [a, b, c] = [points[0], points[corner], points[corner + 1]];
+                    let area = (b - a).perp_dot(c - a);
+                    if area == 0.0 {
+                        continue;
+                    }
+                    let low = a.min(b).min(c).floor().max(Vec2::ZERO);
+                    let high = a.max(b).max(c).ceil().min(Vec2::splat(SIZE as f32));
+                    for y in low.y as usize..high.y as usize {
+                        for x in low.x as usize..high.x as usize {
+                            let point = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                            // A point on an edge is in the triangle: two triangles that
+                            // share the edge leave no pixel out.
+                            let inside = [(a, b), (b, c), (c, a)]
+                                .into_iter()
+                                .all(|(from, to)| (to - from).perp_dot(point - from) * area >= 0.0);
+                            if inside {
+                                owners[y * size + x] = division.placement(x as u32, y as u32);
+                            }
                         }
                     }
                 }
@@ -673,12 +748,25 @@ impl Layout {
             border = next;
         }
         let seams = seams(model, &found, &table, &owners, &edge, &outside);
+        let island = table
+            .iter()
+            .position(|index| *index == lips::ISLAND)
+            .expect("each island of the table");
+        // A model whose island of the lips is not the grid of `hm08` has no mesh: the
+        // program of the lips then fails, because it needs its regions.
+        let lips = lips::mesh(model, &found, island).ok();
         Ok(Self {
             owners,
             edge,
             seams,
+            lips,
             key: layout_key(model),
         })
+    }
+
+    /// The mesh that the programs of a region paint through: only the lips have one.
+    pub fn mesh(&self, region: Region) -> Option<&lips::RegionMesh> {
+        self.lips.as_ref().filter(|_| region == Region::Lips)
     }
 
     /// The pixels near the seams of the body, in the order of their index.
@@ -713,8 +801,8 @@ impl Layout {
 }
 
 /// The island of the table that each placement is a part of.
-fn placement_islands() -> [usize; 12] {
-    let mut result = [usize::MAX; 12];
+fn placement_islands() -> [usize; 14] {
+    let mut result = [usize::MAX; 14];
     for (index, (_, division)) in ISLANDS.iter().enumerate() {
         match *division {
             Division::One(placement) => result[placement as usize] = index,
@@ -875,7 +963,7 @@ pub struct GuideEdge {
 /// the right side. Each edge is there one time.
 pub fn guide(model: &BaseModel, region: Region) -> Result<Vec<GuideEdge>, String> {
     let found = islands(model);
-    let table = matched(&found)?;
+    let table = matched(&found, &ISLANDS)?;
     let mut edges: BTreeMap<(u32, u32), (GuideEdge, usize)> = BTreeMap::new();
     for (polygon, island) in model.polygons.iter().zip(&found.of_polygon) {
         if *island == usize::MAX {
@@ -930,7 +1018,7 @@ pub struct GuideTriangle {
 /// of the body: the polygons of the right side.
 pub fn guide_triangles(model: &BaseModel, region: Region) -> Result<Vec<GuideTriangle>, String> {
     let found = islands(model);
-    let table = matched(&found)?;
+    let table = matched(&found, &ISLANDS)?;
     // The direction at a vertex is the sum of the directions of its polygons, each
     // with the weight of its area.
     let mut normals = vec![Vec3::ZERO; model.logical_positions.len()];
@@ -1175,7 +1263,7 @@ mod tests {
         let mut fewer = boxes(None);
         fewer.polygons.remove(8);
         let error = Layout::of(&fewer).unwrap_err();
-        assert!(error.contains("8 texture islands"), "{error}");
+        assert!(error.contains("9 texture islands"), "{error}");
         assert!(layout(&fewer).is_err());
         assert!(guide(&fewer, Region::Head).is_err());
     }

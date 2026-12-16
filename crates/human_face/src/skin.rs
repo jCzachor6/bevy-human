@@ -4,33 +4,32 @@
 //! for the right side of the human, and the images are put into the skin image through
 //! the layout of the base model: a pixel copy for the right side, the mirror image for
 //! the left side. A layer that is painted for each side has a second run for the left
-//! side. The result has two images: the colour and the normal directions.
+//! side. The result has the colour, the normal directions and the material maps.
 
-use crate::{Failure, PaintInput, PaintJob, Painted, run, typed_inputs};
+use crate::{
+    Failure, MapKind, MaterialMaps, Packed, PaintInput, PaintJob, Painted, run, typed_inputs,
+};
 use human_core::{
     ContentDigest, ErrorCode, HumanError, HumanResult,
     recipe::{FaceInput, Skin},
     skin::{
-        BAND_OVERLAP, FADE, INPUTS, LAYERS, Layer, Layout, NO_OWNER, PLACEMENTS, Program, Region,
-        SIZE, STITCH, SeamPixel, TONE, image_key, seed,
+        BAND_OVERLAP, FADE, INPUTS, LAYERS, LIPS_INPUTS, Layer, Layout, NO_OWNER, PLACEMENTS,
+        Program, Region, SIZE, STITCH, SeamPixel, TONE, image_key, seed,
     },
 };
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
 };
 
-/// The limit of native work steps for one skin program. The largest program uses less
-/// than a tenth of it.
-const WORK_LIMIT: u64 = 1_000_000_000;
 /// A flat direction of a normal image.
 const FLAT: [u8; 3] = [128, 128, 255];
 
-/// The two images of a painted skin. Each has `human_core::skin::SIZE` pixels at each
-/// side, as tight RGBA8 rows from the top.
+/// The images of a painted skin. Each has `human_core::skin::SIZE` pixels at each side,
+/// as tight RGBA8 rows from the top.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SkinImage {
     /// The colour: sRGB, opaque.
@@ -38,12 +37,14 @@ pub struct SkinImage {
     /// The normal directions: red is x to the right, green is y up, blue is z to the
     /// viewer, and `(128, 128, 255)` is flat. The values are linear data.
     pub normal: Arc<Vec<u8>>,
+    /// The material maps that the programs paint. The skin has no anisotropy.
+    pub maps: MaterialMaps,
 }
 
 impl SkinImage {
-    /// The memory of the two images, in bytes.
+    /// The memory of the images, in bytes.
     pub fn bytes(&self) -> usize {
-        self.color.len() + self.normal.len()
+        self.color.len() + self.normal.len() + self.maps.bytes()
     }
 }
 
@@ -94,6 +95,26 @@ struct Canvas {
     width: usize,
     color: Vec<u8>,
     normal: Option<Vec<u8>>,
+    /// The material maps, each of the size of the canvas.
+    maps: Vec<(MapKind, Vec<u8>)>,
+}
+
+/// The plain skin: the colour and the material maps of the tone program. A pixel that no
+/// region owns has it, and so has a row of the base that no band paints.
+struct Plain {
+    color: [u8; 3],
+    maps: Vec<(MapKind, u8)>,
+}
+
+impl Plain {
+    /// The value of a map of the plain skin: the value of the tone program, or the
+    /// neutral value of the kind.
+    fn value(&self, kind: MapKind) -> u8 {
+        self.maps
+            .iter()
+            .find(|(known, _)| *known == kind)
+            .map_or(kind.neutral()[0], |(_, value)| *value)
+    }
 }
 
 fn failed(pointer: &str, message: impl Into<String>) -> HumanError {
@@ -136,16 +157,26 @@ fn paint_with(
         .copied()
         .filter(|(name, _)| *name == "tone")
         .collect();
-    let tone = runner(&PaintJob {
+    let painted_tone = runner(&PaintJob {
         name: "skin/tone",
         program: table.tone,
         digest: ContentDigest::of(table.tone),
         seed: skin_seed,
         inputs: &tone_inputs,
-        work_limit: None,
+        mesh: None,
     })
     .map_err(|failure| failure.at("/skin", "skin tone"))?;
-    let tone: [u8; 3] = tone.rgba[..3].try_into().expect("an image has a pixel");
+    let plain = Plain {
+        color: painted_tone.rgba[..3]
+            .try_into()
+            .expect("an image has a pixel"),
+        maps: painted_tone
+            .maps
+            .iter()
+            .map(|(kind, rgba)| (*kind, rgba[0]))
+            .collect(),
+    };
+    let tone = plain.color;
 
     let common = [
         ("tone", PaintInput::Color([tone[0], tone[1], tone[2], 255])),
@@ -184,7 +215,10 @@ fn paint_with(
                 }
                 let mut inputs = common.to_vec();
                 inputs.push(("side", PaintInput::Number(f32::from(u8::from(left)))));
-                inputs.extend(layer_inputs.iter().copied());
+                // Only the programs of the lips have the inputs of the lips.
+                inputs.extend(layer_inputs.iter().copied().filter(|(name, _)| {
+                    program.region == Region::Lips || !LIPS_INPUTS.contains(name)
+                }));
                 tasks.push(Task {
                     layer: index,
                     program,
@@ -195,7 +229,7 @@ fn paint_with(
             }
         }
     }
-    let painted = run_all(&tasks, request.threads, runner);
+    let painted = run_all(&tasks, request.layout, request.threads, runner);
     // The canvases of each layer: `[layer][side][region]`.
     let mut canvases: Vec<[BTreeMap<Region, Canvas>; 2]> =
         layers.iter().map(|_| Default::default()).collect();
@@ -207,23 +241,24 @@ fn paint_with(
             &layers[task.layer],
             task.program,
             painted,
-            // Only the base has no gap: it starts as the plain tone.
-            (task.layer == 0).then_some(tone),
+            // Only the base has no gap: it starts as the plain skin.
+            (task.layer == 0).then_some(&plain),
         )
         .map_err(|message| failed(&place, message))?;
     }
-    Ok(compose(request.layout, layers, tone, &canvases))
+    Ok(compose(request.layout, layers, &plain, &canvases))
 }
 
 /// Put the image of one program on the canvas of its region. A program that paints its
-/// full canvas gives its image to the canvas. A band of rows is copied onto a canvas
-/// that is the plain tone for the base and transparent for each other layer.
+/// full canvas gives its images to the canvas. A band of rows is copied onto a canvas
+/// that is the plain skin for the base, and transparent with neutral maps for each other
+/// layer.
 fn put(
     canvases: &mut BTreeMap<Region, Canvas>,
     layer: &Layer,
     program: &Program,
     painted: Painted,
-    tone: Option<[u8; 3]>,
+    plain: Option<&Plain>,
 ) -> Result<(), String> {
     let (width, height) = program.region.size();
     if painted.width != width || program.top + painted.height > height {
@@ -239,6 +274,7 @@ fn put(
                 width: width as usize,
                 color: painted.rgba,
                 normal: painted.normal,
+                maps: painted.maps,
             },
         );
         return Ok(());
@@ -269,11 +305,12 @@ fn put(
     let pixels = (width * height) as usize;
     let canvas = canvases.entry(program.region).or_insert_with(|| Canvas {
         width: width as usize,
-        color: match tone {
-            Some(tone) => [tone[0], tone[1], tone[2], 255].repeat(pixels),
+        color: match plain {
+            Some(plain) => [plain.color[0], plain.color[1], plain.color[2], 255].repeat(pixels),
             None => vec![0; pixels * 4],
         },
         normal: None,
+        maps: Vec::new(),
     });
     let row = width as usize * 4;
     let rows = |first: u32, last: u32| first as usize * row..last as usize * row;
@@ -283,7 +320,22 @@ fn put(
         let target = canvas
             .normal
             .get_or_insert_with(|| [FLAT[0], FLAT[1], FLAT[2], 255].repeat(pixels));
-        target[rows(first, last)].copy_from_slice(&normal[local]);
+        target[rows(first, last)].copy_from_slice(&normal[local.clone()]);
+    }
+    for (kind, map) in painted.maps {
+        let at = match canvas.maps.iter().position(|(known, _)| *known == kind) {
+            Some(at) => at,
+            None => {
+                let value = plain.map_or(kind.neutral()[0], |plain| plain.value(kind));
+                let empty = match kind {
+                    MapKind::Anisotropy => kind.neutral(),
+                    _ => [value, value, value, 255],
+                };
+                canvas.maps.push((kind, empty.repeat(pixels)));
+                canvas.maps.len() - 1
+            }
+        };
+        canvas.maps[at].1[rows(first, last)].copy_from_slice(&map[local.clone()]);
     }
     Ok(())
 }
@@ -292,6 +344,7 @@ fn put(
 /// the order of the tasks.
 fn run_all(
     tasks: &[Task<'_>],
+    layout: &Layout,
     threads: usize,
     runner: Runner<'_>,
 ) -> Vec<Result<Painted, Failure>> {
@@ -311,7 +364,7 @@ fn run_all(
                 digest: ContentDigest::of(task.program.bytes),
                 seed: task.seed,
                 inputs: &task.inputs,
-                work_limit: Some(WORK_LIMIT),
+                mesh: layout.mesh(task.program.region),
             });
             results
                 .lock()
@@ -333,32 +386,110 @@ fn run_all(
         .collect()
 }
 
-/// Put the canvases into the skin image. A pixel without an owner has the plain tone
-/// and a flat direction.
+/// Put the canvases into the skin image. A pixel without an owner has the plain skin and
+/// a flat direction.
 ///
 /// First the base: a pixel copy of the canvas of its placement. At a seam of the body
-/// the colours of both sides go to their mean, and the relief goes to flat. Then each
-/// other layer over it, which fades to nothing at the border of its island.
+/// the colours and the maps of both sides go to their mean, and the relief goes to flat.
+/// Then each other layer over it, which fades to nothing at the border of its island. A
+/// layer moves a map toward its own value: it multiplies a map whose neutral value is
+/// 255, and keeps the larger value of a map whose neutral value is 0. Where it paints
+/// nothing, its map holds the neutral value and changes nothing.
 fn compose(
     layout: &Layout,
     layers: &[Layer],
-    tone: [u8; 3],
+    plain: &Plain,
     canvases: &[[BTreeMap<Region, Canvas>; 2]],
 ) -> SkinImage {
+    let tone = plain.color;
     let pixels = (SIZE * SIZE) as usize;
     let mut color = [tone[0], tone[1], tone[2], 255].repeat(pixels);
     // The directions before the turn of the placement.
     let mut direction = [FLAT[0], FLAT[1], FLAT[2], 255].repeat(pixels);
     // For each placement: the canvas of the base, and the canvas of each other layer in
     // paint order. A layer that is painted one time has its canvas at the right side.
-    let sources: Vec<(Option<&Canvas>, Vec<&Canvas>)> = PLACEMENTS
+    // A layer that has no program for the lips shows there what it paints on the head: the
+    // island of the lips is a larger copy of a part of the head island. Such a canvas has
+    // `true`.
+    type Over<'a> = Vec<(&'a Canvas, bool)>;
+    let sources: Vec<(Option<&Canvas>, Over<'_>)> = PLACEMENTS
         .iter()
         .map(|placement| {
-            let canvas = |layer: usize| {
+            let canvas = |layer: usize, region: Region| {
                 let side = usize::from(placement.left && layers[layer].each_side);
-                canvases[layer][side].get(&placement.region)
+                canvases[layer][side].get(&region)
             };
-            (canvas(0), (1..layers.len()).filter_map(canvas).collect())
+            let over = |layer: usize| {
+                let own = canvas(layer, placement.region).map(|canvas| (canvas, false));
+                own.or_else(|| {
+                    (placement.region == Region::Lips)
+                        .then(|| canvas(layer, Region::Head))
+                        .flatten()
+                        .map(|canvas| (canvas, true))
+                })
+            };
+            (
+                canvas(0, placement.region),
+                (1..layers.len()).filter_map(over).collect(),
+            )
+        })
+        .collect();
+    // The kinds of the maps: each kind of the tone or of a program. The skin takes no
+    // anisotropy: its directions would have to turn with their placement.
+    let mut kinds: BTreeSet<MapKind> = plain.maps.iter().map(|(kind, _)| *kind).collect();
+    for canvas in canvases.iter().flatten().flat_map(|side| side.values()) {
+        kinds.extend(canvas.maps.iter().map(|(kind, _)| *kind));
+    }
+    kinds.remove(&MapKind::Anisotropy);
+    // The packed images, and for each kind its image, its channel and its value on the
+    // plain skin.
+    let mut packed: Vec<(Packed, Vec<u8>)> = Vec::new();
+    let mut places: Vec<(MapKind, usize, usize)> = Vec::new();
+    let mut plain_values: Vec<u8> = Vec::new();
+    for kind in &kinds {
+        let (image, channel) = kind.packed();
+        let index = match packed.iter().position(|(place, _)| *place == image) {
+            Some(index) => index,
+            None => {
+                packed.push((image, image.empty().repeat(pixels)));
+                packed.len() - 1
+            }
+        };
+        places.push((*kind, index, channel));
+        plain_values.push(plain.value(*kind));
+    }
+    // The map of each kind on a canvas, in the order of `places`.
+    type BaseMaps<'a> = Vec<Option<&'a [u8]>>;
+    fn maps_of<'a>(canvas: &'a Canvas, places: &[(MapKind, usize, usize)]) -> BaseMaps<'a> {
+        places
+            .iter()
+            .map(|(kind, _, _)| {
+                canvas
+                    .maps
+                    .iter()
+                    .find(|(known, _)| known == kind)
+                    .map(|(_, map)| map.as_slice())
+            })
+            .collect()
+    }
+    // For each placement: the map of each kind of the base, and the maps of each other
+    // layer with their place in `places` (most layers have none).
+    type LayerMaps<'a> = Vec<(usize, &'a [u8])>;
+    let map_sources: Vec<(BaseMaps<'_>, Vec<LayerMaps<'_>>)> = sources
+        .iter()
+        .map(|(base, over)| {
+            (
+                base.map_or_else(|| vec![None; places.len()], |base| maps_of(base, &places)),
+                over.iter()
+                    .map(|(layer, _)| {
+                        maps_of(layer, &places)
+                            .into_iter()
+                            .enumerate()
+                            .filter_map(|(place, map)| map.map(|map| (place, map)))
+                            .collect()
+                    })
+                    .collect(),
+            )
         })
         .collect();
     // The place of a pixel on the canvases of its placement.
@@ -368,16 +499,30 @@ fn compose(
     };
     let stitch = u32::from(STITCH);
     for (index, (owner, edge)) in layout.owners().iter().zip(layout.edge()).enumerate() {
-        if *owner == NO_OWNER {
-            continue;
-        }
-        let Some(base) = sources[*owner as usize].0 else {
+        let target = index * 4;
+        let base = (*owner != NO_OWNER)
+            .then(|| sources[*owner as usize].0)
+            .flatten();
+        let Some(base) = base else {
+            // The plain skin.
+            for ((_, image, channel), plain) in places.iter().zip(&plain_values) {
+                packed[*image].1[target + channel] = *plain;
+            }
             continue;
         };
         let (column, row) = place(index, *owner);
         let at = (row as usize * base.width + column as usize) * 4;
-        let target = index * 4;
         color[target..target + 3].copy_from_slice(&base.color[at..at + 3]);
+        for (((_, image, channel), map), plain) in places
+            .iter()
+            .zip(&map_sources[*owner as usize].0)
+            .zip(&plain_values)
+        {
+            packed[*image].1[target + channel] = match map {
+                Some(map) => map[at],
+                None => *plain,
+            };
+        }
         if let Some(normal) = &base.normal {
             // The relief of the base goes to flat at the border of its island.
             let near = u32::from(*edge).min(stitch);
@@ -388,7 +533,10 @@ fn compose(
             }
         }
     }
-    stitch_seams(&mut color, layout.seams());
+    stitch_seams(&mut color, layout.seams(), 3);
+    for (_, image) in &mut packed {
+        stitch_seams(image, layout.seams(), 4);
+    }
     let fade = u32::from(FADE);
     for (index, (owner, edge)) in layout.owners().iter().zip(layout.edge()).enumerate() {
         if *owner == NO_OWNER {
@@ -401,11 +549,40 @@ fn compose(
             .expect("three bytes");
         // A layer over the base fades to nothing at the border of its island, where
         // the other side of a seam has another image.
-        let near = u32::from(*edge).min(fade);
+        let own_near = u32::from(*edge).min(fade);
         let over = &sources[*owner as usize].1;
-        if near > 0 && !over.is_empty() {
-            let (column, row) = place(index, *owner);
-            for layer in over {
+        if !over.is_empty() {
+            let own_place = place(index, *owner);
+            // The same place of the lips on the head island: its pixel and its owner.
+            let on_head = over.iter().any(|(_, borrowed)| *borrowed).then(|| {
+                let (x, y) = (index as u32 % SIZE, index as u32 / SIZE);
+                let point = human_core::skin::lips::on_head(human_core::Vec2::new(
+                    x as f32 + 0.5,
+                    y as f32 + 0.5,
+                ));
+                let (x, y) = (
+                    (point.x as u32).min(SIZE - 1),
+                    (point.y as u32).min(SIZE - 1),
+                );
+                let pixel = (y * SIZE + x) as usize;
+                (x, y, layout.owners()[pixel], layout.edge()[pixel])
+            });
+            for ((layer, borrowed), maps) in over.iter().zip(&map_sources[*owner as usize].1) {
+                let ((column, row), near) = match (borrowed, on_head) {
+                    (false, _) => (own_place, own_near),
+                    (true, Some((x, y, head, edge)))
+                        if head != NO_OWNER && PLACEMENTS[head as usize].region == Region::Head =>
+                    {
+                        (
+                            PLACEMENTS[head as usize].canvas_clamped(x, y),
+                            u32::from(edge).min(fade),
+                        )
+                    }
+                    _ => continue,
+                };
+                if near == 0 {
+                    continue;
+                }
                 let at = (row as usize * layer.width + column as usize) * 4;
                 let source = &layer.color[at..at + 4];
                 let alpha = (u32::from(source[3]) * near + fade / 2) / fade;
@@ -427,29 +604,50 @@ fn compose(
                         turned = add_relief(turned, faded);
                     }
                 }
+                for (place, map) in maps {
+                    let (kind, image, channel) = &places[*place];
+                    let neutral = u32::from(kind.neutral()[0]);
+                    let value =
+                        (u32::from(map[at]) * near + neutral * (fade - near) + fade / 2) / fade;
+                    let out = &mut packed[*image].1[target + channel];
+                    *out = if neutral == 255 {
+                        ((u32::from(*out) * value + 127) / 255) as u8
+                    } else {
+                        (*out).max(value as u8)
+                    };
+                }
             }
         }
         let [red, green] = PLACEMENTS[*owner as usize].turn([turned[0], turned[1]]);
         color[target..target + 3].copy_from_slice(&out);
         direction[target..target + 3].copy_from_slice(&[red, green, turned[2]]);
     }
+    let mut maps = MaterialMaps {
+        kinds,
+        ..MaterialMaps::default()
+    };
+    for (image, pixels) in packed {
+        maps.set(image, pixels);
+    }
     SkinImage {
         color: Arc::new(color),
         normal: Arc::new(direction),
+        maps,
     }
 }
 
-/// Move the colour of each pixel near a seam to the mean of the colours of both sides
-/// of the seam. Both sides read the image before the change, so they get the same mean
-/// at the seam. The operations are the basic operations of binary32.
-fn stitch_seams(color: &mut [u8], seams: &[SeamPixel]) {
+/// Move the first `channels` channels of each pixel near a seam to the mean of both
+/// sides of the seam: the colour, or each packed map. Both sides read the image before
+/// the change, so they get the same mean at the seam. The operations are the basic
+/// operations of binary32.
+fn stitch_seams(color: &mut [u8], seams: &[SeamPixel], channels: usize) {
     if seams.is_empty() {
         return;
     }
     let before = color.to_vec();
     let size = SIZE as i64;
-    // The colour at a point of the image, between the four nearest pixel centres.
-    let sample = |point: human_core::Vec2| -> [f32; 3] {
+    // The pixel at a point of the image, between the four nearest pixel centres.
+    let sample = |point: human_core::Vec2| -> [f32; 4] {
         let (x, y) = (point.x - 0.5, point.y - 0.5);
         let (left, top) = (x.floor(), y.floor());
         let (fx, fy) = (x - left, y - top);
@@ -477,7 +675,7 @@ fn stitch_seams(color: &mut [u8], seams: &[SeamPixel]) {
         let (own, twin) = (sample(seam.own), sample(seam.twin));
         let weight = f32::from(seam.weight) / 255.0;
         let at = seam.pixel as usize * 4;
-        for channel in 0..3 {
+        for channel in 0..channels {
             let mean = (own[channel] + twin[channel]) * 0.5;
             let value = f32::from(before[at + channel]) + (mean - own[channel]) * weight;
             color[at + channel] = value.round().clamp(0.0, 255.0) as u8;

@@ -179,15 +179,47 @@ fn assert_ready_body(app: &mut App, entity: Entity, transform: Transform) {
         .resource::<Assets<StandardMaterial>>()
         .get(&material_handle)
         .expect("material asset");
-    // The body has the painted skin: a colour image and a normal image of 2048 x 2048.
+    // The body has the painted skin: a colour image, a normal image and material maps of
+    // 2048 x 2048. The roughness map gives the roughness, and the occlusion is in the same
+    // image.
     assert_eq!(material.base_color, Color::srgba(1.0, 1.0, 1.0, 1.0));
-    assert_eq!(material.perceptual_roughness, 0.55);
+    assert_eq!(material.perceptual_roughness, 1.0);
+    assert_eq!(
+        material.occlusion_texture,
+        material.metallic_roughness_texture
+    );
     assert!(!material.flip_normal_map_y);
-    let images = app.world().resource::<Assets<Image>>();
-    for (texture, format) in [
+    let mut textures = vec![
         (&material.base_color_texture, TextureFormat::Rgba8UnormSrgb),
         (&material.normal_map_texture, TextureFormat::Rgba8Unorm),
-    ] {
+        (
+            &material.metallic_roughness_texture,
+            TextureFormat::Rgba8Unorm,
+        ),
+    ];
+    // The wet lips, and the light through the ears, the nose and the fingers.
+    #[cfg(feature = "material-maps")]
+    {
+        assert_eq!(
+            material.specular_texture,
+            material.metallic_roughness_texture
+        );
+        assert_eq!(material.clearcoat, 1.0);
+        assert!(material.diffuse_transmission > 0.0);
+        assert_eq!(
+            material.diffuse_transmission_texture,
+            material.clearcoat_texture
+        );
+        assert!(
+            app.world()
+                .get::<bevy::light::TransmittedShadowReceiver>(child)
+                .is_some()
+        );
+        textures.push((&material.clearcoat_texture, TextureFormat::Rgba8Unorm));
+        textures.push((&material.thickness_texture, TextureFormat::Rgba8Unorm));
+    }
+    let images = app.world().resource::<Assets<Image>>();
+    for (texture, format) in textures {
         let image = images
             .get(texture.as_ref().expect("skin image"))
             .expect("image asset");

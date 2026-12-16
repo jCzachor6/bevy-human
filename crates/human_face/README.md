@@ -33,8 +33,8 @@ let png = image.png()?;
 
 ## Skin
 
-`skin::paint` paints the skin of the body: a colour image and a normal image of 2048 x 2048
-pixels in the texture layout of the base model. One program rolls the skin tone. Then a program
+`skin::paint` paints the skin of the body: a colour image, a normal image and material maps
+(`MaterialMaps`) of 2048 x 2048 pixels in the texture layout of the base model. One program rolls the skin tone. Then a program
 for each region of the body (head, torso, legs, hand, foot, mouth, eye socket) paints the base,
 and the layers blush, age, freckles and moles paint over it. The images of the regions go into
 the skin image through `human_core::skin::Layout`; at each seam of the body the colours of both
@@ -57,8 +57,9 @@ and Cargo compiles it, so a C++ compiler is necessary. Its license is MPL-2.0.
 A binary can contain only one copy of the Infinite Props library. If your binary links
 a different copy, disable the feature and give your runtime to `set_painter`: a type that
 implements `Painter` runs one compiled program (`PaintJob`: the bytes, their digest, the seed,
-the inputs, the work limit) and returns its images (`Painted`: RGBA pixels, and the normal
-pixels of a program that has a normal output). Several threads call it at the same time.
+the inputs) and returns its images (`Painted`: RGBA pixels, the normal pixels of a program
+that has a normal output, and its material maps). Several threads call it at the same time. The programs are compiled
+by `ipc` 2.1.0, so a painter needs an Infinite Props runtime 2.1 (the program of the lips has mesh regions).
 
 ## License
 

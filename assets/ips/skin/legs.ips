@@ -5,6 +5,7 @@
 //
 // Features: the tone with large patches, a redder knee and inner ankle, a darker skin
 // over the pubic bone, and pores and the wrinkles over the knee as relief.
+// Maps: the plain skin and a drier knee.
 // Variety: low
 import skin from "skin.ips"
 
@@ -15,6 +16,8 @@ asset SkinLegs {
   input f32 age = 0.0
   input color lips = #00000000
   output normal relief
+  output roughness finish
+  output specular shine
 
   // The first row of this program on the canvas of the body.
   const f32 top = 1047.0
@@ -58,6 +61,26 @@ asset SkinLegs {
       surface.paint(height.normal(1.0))
     }
     relief = directions
+
+    // Material maps, with the greys of skin.ips.
+    layer rough(alpha = surface.source_over) {
+      rect(0, 0, 766, 673, m.rough)
+      spot(506.0, 1372.0 - top, 28.0, 24.0, m.rough_palm)
+    }
+    finish = rough
+    layer gloss(alpha = surface.source_over) {
+      rect(0, 0, 766, 673, m.shine)
+    }
+    shine = gloss
+  }
+
+  // A soft spot of a map: about nine tenths of the grey in the middle, nothing at the
+  // edge. Eight ovals, each with a quarter of the alpha.
+  spot(x: f32, y: f32, rx: f32, ry: f32, grey: color) {
+    for i in 0..8 {
+      k = 1.0 - float(i) / 8.0
+      oval(x, y, rx * k, ry * k, color.set_a(grey, 64))
+    }
   }
 
   // A soft spot: the full alpha in the middle, nothing at the edge. Eight ovals, each

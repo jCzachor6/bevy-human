@@ -4,6 +4,9 @@
 //
 // Features: the tone with large patches, lips, eyelids and the skin under the eye,
 // redder nose, ear and cheek, dark nostril, and pores and lip lines as relief.
+// Maps: an oily forehead and nose, smoother lips with a wet coat that is wettest in
+// their middle, light through the ear and the nose, and shade in the nostril, the hollow
+// of the ear, the corner of the mouth and the fold of the eyelid.
 // bevy-human gives `tone` (from tone.ips) and `lips` (a colour of the recipe, or
 // transparent: the seed rolls a small change of the lip colour of the tone).
 // Variety: low
@@ -16,6 +19,13 @@ asset SkinHead {
   input f32 age = 0.0
   input color lips = #00000000
   output normal relief
+  output roughness finish
+  output specular shine
+  output clearcoat wet
+  output clearcoat_roughness wet_finish
+  output ao occluded
+  output subsurface flesh
+  output thickness depth
 
   const distribution typical = gaussian(mean = 0.5, sigma = 0.18)
   // The edges of the lips on the canvas: the top of the upper lip and the bottom of
@@ -92,6 +102,70 @@ asset SkinHead {
       surface.paint(height.normal(1.0))
     }
     relief = directions
+
+    // Material maps, with the greys of skin.ips.
+    layer rough(alpha = surface.source_over) {
+      rect(0, 0, 690, 730, m.rough)
+      oily(m.rough_oily)
+      lips_shape(m.rough_lip, m.rough_lip)
+    }
+    finish = rough
+    layer gloss(alpha = surface.source_over) {
+      rect(0, 0, 690, 730, m.shine)
+      oily(m.shine_oily)
+      lips_shape(m.shine_wet, m.shine_wet)
+    }
+    shine = gloss
+    layer film(alpha = surface.source_over) {
+      lips_shape(m.coat_lip_edge, m.coat_lip_edge)
+      wet_middle(m.coat_lip)
+    }
+    wet = film
+    layer film_finish(alpha = surface.source_over) {
+      lips_shape(m.coat_rough_edge, m.coat_rough_edge)
+      wet_middle(m.coat_rough_lip)
+    }
+    wet_finish = film_finish
+    layer occlusion(alpha = surface.source_over) {
+      spot(673.0, 490.0, 7.0, 3.5, m.shade_hole)
+      spot(406.0, 432.0, 9.0, 14.0, m.shade_ear)
+      spot(645.0, 552.0, 4.0, 3.0, m.shade_fold)
+      spot(622.0, 390.0, 28.0, 7.0, m.shade_fold)
+    }
+    occluded = occlusion
+    layer scatter(alpha = surface.source_over) {
+      thin_parts(m.scatter_ear, m.scatter_nose)
+    }
+    flesh = scatter
+    layer volume(alpha = surface.source_over) {
+      thin_parts(m.thin_ear, m.thin_nose)
+    }
+    depth = volume
+  }
+
+  // The parts that light passes through: the ear, and the wings and the tip of the nose.
+  thin_parts(ear: color, nose: color) {
+    spot(398.0, 425.0, 26.0, 44.0, ear)
+    spot(676.0, 480.0, 14.0, 16.0, nose)
+  }
+
+  // The oily middle of the face: the forehead and the nose.
+  oily(grey: color) {
+    glow(650.0, 300.0, 44.0, 52.0, grey, 255)
+    glow(680.0, 470.0, 14.0, 34.0, grey, 255)
+  }
+
+  // The wettest middle of the lips, where they meet, inside their outline.
+  wet_middle(grey: color) {
+    layer middle(alpha = surface.source_over) {
+      glow(680.0, 553.0, 18.0, 14.0, grey, 255)
+    }
+    layer outline(alpha = surface.source_over) {
+      lips_shape(#ffffff, #ffffff)
+    }
+    clip(mask.from(outline)) {
+      surface.paint(middle, blend = surface.source_over)
+    }
   }
 
   // The colour of the lips: the colour of the recipe, or the lip tone of the skin with a
@@ -169,6 +243,15 @@ asset SkinHead {
       x = x + 1.9 + (0.0 to 0.8)
     }
     stream.pop()
+  }
+
+  // A soft spot of a map: about nine tenths of the grey in the middle, nothing at the
+  // edge. Eight ovals, each with a quarter of the alpha.
+  spot(x: f32, y: f32, rx: f32, ry: f32, grey: color) {
+    for i in 0..8 {
+      k = 1.0 - float(i) / 8.0
+      oval(x, y, rx * k, ry * k, color.set_a(grey, 64))
+    }
   }
 
   // A soft spot: the full alpha in the middle, nothing at the edge. Eight ovals, each

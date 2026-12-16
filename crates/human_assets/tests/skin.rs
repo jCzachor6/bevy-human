@@ -37,10 +37,10 @@ fn the_layout_owns_each_pixel_of_the_real_body_and_both_sides_agree() {
         .as_ref()
         .expect("the body has the skin layout");
 
-    // The islands cover 62% of the image; the bleed adds a border of 8 pixels.
+    // The islands cover 65% of the image; the bleed adds a border of 8 pixels.
     let owned =
         layout.owners().iter().filter(|o| **o != NO_OWNER).count() as f32 / (SIZE * SIZE) as f32;
-    assert!((0.63..0.70).contains(&owned), "{owned}");
+    assert!((0.66..0.73).contains(&owned), "{owned}");
     let mut by_placement = [0usize; PLACEMENTS.len()];
     for owner in layout.owners().iter().filter(|o| **o != NO_OWNER) {
         by_placement[*owner as usize] += 1;
@@ -234,10 +234,12 @@ fn the_proxy_body_has_its_texture_coordinates_on_the_islands() {
             assert!(a == b && b == c, "proxy {proxy}: {a:?} {b:?} {c:?}");
             regions.insert(a);
         }
-        // The proxy has each region too: its mouth cavity and eye sockets are there.
+        // The proxy has each region too: its mouth cavity and eye sockets are there. Its
+        // lips are on the head: only the base body has the island of the lips.
+        assert_eq!(regions.contains(&Region::Lips), !proxy);
         assert_eq!(
             regions.len(),
-            Region::ALL.len(),
+            Region::ALL.len() - usize::from(proxy),
             "proxy {proxy}: {regions:?}"
         );
     }
@@ -284,7 +286,9 @@ fn the_seams_of_the_real_body_join_the_regions() {
         ("body", "head"),
         ("body", "hand"),
         ("body", "foot"),
-        ("head", "mouth"),
+        // The lips are an island of their own, between the head and the mouth cavity.
+        ("head", "lips"),
+        ("lips", "mouth"),
         ("head", "socket"),
         ("body", "body"),
         ("hand", "hand"),

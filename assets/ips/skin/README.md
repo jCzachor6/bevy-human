@@ -2,9 +2,10 @@
 
 The [Infinite Props](https://infiniteprops.dev) programs that paint the skin of a generated human:
 one program for the tone, seven for the base, and eleven for the layers blush, age, freckles, and
-moles. Realistic style. Each program has one output besides its image, the normal map `relief`,
-when it paints relief. See [painted skin](../../../docs/skin.md) for the recipe, the regions, the
-seams, and the rules that each program follows.
+moles. Realistic style. Besides its image, a program has the normal map `relief` when it paints
+relief, and the material maps of its skin (see [material maps](#material-maps)). See
+[painted skin](../../../docs/skin.md) for the recipe, the regions, the seams, and the rules that each
+program follows.
 
 Each program paints one region for the right side of the human. bevy-human puts the image into the
 skin image of 2048 by 2048 pixels as a pixel copy for the right side and as a mirror image for the
@@ -23,12 +24,41 @@ left side, or runs the program a second time for the left side (`side` = 1).
 | `foot.ips` | 352 x 336 | low | Large patches, the sole, five nails with a light free edge. Relief: pores, the nails. |
 | `mouth.ips` | 175 x 264 | low | Wet pink skin, dark at the back of the mouth, with small patches. Relief: small bumps. |
 | `socket.ips` | 142 x 184 | low | Wet pink skin at the edge of the eyelids, dark behind the eye, with small patches. Relief: flat. |
+| `lips.ips` | 225 x 347 | medium | The lips through the mesh regions `upper_lip` and `lower_lip`: the red with a soft edge on one ring of the mesh, darker where the lips meet and at the corner of the mouth, lighter on the round middle of each lip, fine lines across the lips. The skin around the lips. Relief: pores of the skin. |
 | `blush_head.ips`, `blush_body.ips`, `blush_hand.ips` | head, body, hand | medium | Soft redness: cheeks, nose, ears, chin, forehead; shoulder, upper chest, elbow, knee, buttock; the joints of the fingers. |
 | `age_head.ips`, `age_hand.ips` | head, hand | medium | Brown age spots and darker skin under the eye. Relief: wrinkles on the forehead, between the brows, at the corner of and under the eye, from the nose to the mouth, from the mouth down, over the upper lip, on the neck; fine crossed lines and wrinkles over the joints of the hand. |
 | `freckles_head.ips`, `freckles_body.ips`, `freckles_hand.ips` | head, body, hand | high | Freckles of two sizes in clusters, part of them faded: most on the nose and the cheeks, the arm, the shoulder, the upper back and chest, and the back of the hand. |
 | `moles_head.ips`, `moles_body.ips` | head, body | high | Small dark moles, most of them a little raised; rarely a light brown or a red birthmark on the body. Relief: the raised moles. |
 
 The base is low variety on purpose: the tone and the layers give the variety of the skin.
+
+## Material maps
+
+The material `Skin` of `skin.ips` has the greys of the maps: `rough` (roughness), `shine` (specular
+reflection), `coat` (clear coat and its roughness), `scatter` (subsurface scattering), `thin` (thickness),
+and `shade` (ambient occlusion), each with variants for the parts of the body, and `rough_flush` and
+`shine_freckle` for the layers.
+
+| Program | Outputs | Maps |
+| --- | --- | --- |
+| `tone.ips` | `finish` (roughness), `shine` (specular) | The plain skin, 1 x 1. bevy-human gives these values to each pixel that no region owns. |
+| `head.ips` | `finish`, `shine`, `wet` (clear coat), `wet_finish` (clear coat roughness), `occluded` (ambient occlusion), `flesh` (subsurface), `depth` (thickness) | An oily forehead and nose, smoother lips with a wet coat that is wettest in their middle, light through the ear and the nose, and shade in the nostril, the hollow of the ear, the corner of the mouth, and the fold of the eyelid. |
+| `torso.ips` | `finish`, `shine`, `occluded` | The plain skin, a drier elbow, and shade in the navel and the armpit. |
+| `legs.ips` | `finish`, `shine` | The plain skin and a drier knee. |
+| `hand.ips` | `finish`, `shine`, `occluded`, `flesh`, `depth` | A drier palm, smooth shiny nails with shade at their folds, and light through the fingers. |
+| `foot.ips` | `finish`, `shine`, `occluded` | A drier sole, and smooth shiny nails with shade at their folds. |
+| `mouth.ips`, `socket.ips` | `finish`, `shine`, `wet`, `wet_finish`, `occluded` | Wet skin with a smooth coat, and less ambient light toward the back. |
+| `lips.ips` | `finish`, `shine`, `wet`, `wet_finish`, `occluded` | Smooth lips with a wet coat that is the most where the lips meet and on the round middle of each lip, rougher in the fine lines, and shade where the lips meet and at the corner of the mouth. The plain skin around the lips. |
+| `age_head.ips`, `age_hand.ips` | `occluded` | Shade in the wrinkles, and in the grooves over the joints of the hand. |
+| `moles_head.ips`, `moles_body.ips` | `finish` | Smoother raised moles. |
+| `blush_*.ips` | `finish` | The warm skin of the blush is a little smoother. |
+| `freckles_*.ips` | `shine` | Each freckle reflects a little less light. |
+
+`blush_*.ips` paint the color and the roughness with the same function `spots`, and `freckles_*.ips` paint the
+color and the reflection with the same mask, so each map is where its marks are.
+`age_head.ips` calls `wrinkles` for the relief and again for the shade. The function starts its stream from
+the seed at each call, so both calls give the same wrinkles. `age_hand.ips` uses the same lines and grooves for
+the relief and the shade.
 
 ## Streams
 
@@ -60,6 +90,7 @@ Each program has the inputs `tone` (a transparent color paints with the default 
 | --- | --- | --- |
 | `tone.ips` | `tone` | A transparent color rolls. A different color is the tone. |
 | base | `lips` | A transparent color rolls. A different color is the lip color. `socket.ips` does not use it. |
+| `lips.ips` | `lip_fullness`, `lip_gloss` | `-1` rolls. bevy-human accepts `0` to `1`. |
 | `blush_*.ips` | `strength` | `-1` rolls. bevy-human accepts `0` to `1`. |
 | `blush_*.ips` | `tint` | A transparent color rolls. |
 | `age_*.ips` | `strength` | `-1`: the strength follows `age` (nothing before `0.55`, the full strength at `1`). bevy-human accepts `0` to `1`. |
@@ -86,28 +117,7 @@ layer of a full canvas), `level` of `tone.ips` (one pixel), `light` (the relief 
 prop lit from the upper left), and `input lips` of `socket.ips`. Without `amount`, about half of the seeds of the
 freckle programs paint nothing, as the family of the freckles asks: the `empty` check of those runs is not a fault.
 
-| Program | Largest fuel of the seeds 1 to 200 |
-| --- | ---: |
-| `tone.ips` | 246 |
-| `head.ips` | 10 182 679 (41% of the budget) |
-| `torso.ips` | 13 637 931 (55%) |
-| `legs.ips` | 8 742 948 (35%) |
-| `hand.ips` | 6 424 631 (26%) |
-| `foot.ips` | 4 674 634 (19%) |
-| `mouth.ips` | 580 861 |
-| `socket.ips` | 400 915 |
-| `blush_head.ips` | 716 093 |
-| `blush_body.ips` | 1 829 394 |
-| `blush_hand.ips` | 223 418 |
-| `age_head.ips` with `age=0.9` | 3 714 160 (15%) |
-| `age_hand.ips` with `age=0.9` | 1 893 125 |
-| `freckles_head.ips` with `amount=0.8` | 3 768 510 (15%) |
-| `freckles_body.ips` with `amount=0.8` | 12 753 193 (51%) |
-| `freckles_hand.ips` with `amount=0.8` | 6 441 689 (26%) |
-| `moles_head.ips` | 3 682 687 (15%) |
-| `moles_body.ips` | 12 467 078 (50%) |
-
-Compile the programs with `ipc` of the Infinite Props SDK 1.1.0, then run the tests:
+Compile the programs with `ipc` of the Infinite Props SDK 2.1.0, then run the tests:
 
 ```sh
 scripts/build-ips.sh path/to/sdk/bin/ipc

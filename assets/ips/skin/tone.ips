@@ -4,10 +4,17 @@
 // A recipe sets the tone with the input `tone`. Without it the seed rolls a tone from
 // very light to very dark skin, all with the same probability, and a small shift of
 // the undertone to yellow or to pink.
+//
+// Maps: the roughness and the reflections of the plain skin. bevy-human gives them to
+// each pixel that no region owns, as it gives the tone.
 // Variety: medium
+import skin from "skin.ips"
+
 asset SkinTone {
   size 1x1
   input color tone = #00000000
+  output roughness finish
+  output specular shine
 
   // From very light to very dark skin.
   palette depth = [#f3dbcb, #e9c3a7, #dcaa88, #c99271, #b17a57, #94613f, #764b30, #583725, #3e271c]
@@ -29,5 +36,15 @@ asset SkinTone {
       base = tone
     }
     pixel(0, 0, color.set_a(base, 255))
+
+    plain = skin.Skin(base = color.set_a(base, 255))
+    layer rough(alpha = surface.source_over) {
+      pixel(0, 0, plain.rough)
+    }
+    finish = rough
+    layer gloss(alpha = surface.source_over) {
+      pixel(0, 0, plain.shine)
+    }
+    shine = gloss
   }
 }

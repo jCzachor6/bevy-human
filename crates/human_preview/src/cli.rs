@@ -126,6 +126,8 @@ pub(crate) enum View {
     Rear,
     Face,
     Mouth,
+    /// The lips from the front, near enough to fill the window.
+    Lips,
 }
 
 pub(crate) fn discover_manifests(root: &Path) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {

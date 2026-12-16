@@ -3,6 +3,7 @@
 //
 // Features: wet pink skin at the edge of the eyelids that goes dark at the back, with
 // small redder patches.
+// Maps: wet skin with a smooth coat, and less ambient light toward the back.
 // Variety: low
 import skin from "skin.ips"
 
@@ -13,6 +14,11 @@ asset SkinSocket {
   input f32 age = 0.0
   input color lips = #00000000
   output normal relief
+  output roughness finish
+  output specular shine
+  output clearcoat wet
+  output clearcoat_roughness wet_finish
+  output ao occluded
 
   draw {
     base = #c58c6a
@@ -40,5 +46,33 @@ asset SkinSocket {
       surface.paint(height.normal(0.5))
     }
     relief = directions
+
+    // Material maps, with the greys of skin.ips.
+    layer rough(alpha = surface.source_over) {
+      rect(0, 0, 142, 184, m.rough_wet)
+    }
+    finish = rough
+    layer gloss(alpha = surface.source_over) {
+      rect(0, 0, 142, 184, m.shine_wet)
+    }
+    shine = gloss
+    layer film(alpha = surface.source_over) {
+      rect(0, 0, 142, 184, m.coat_wet)
+    }
+    wet = film
+    layer film_finish(alpha = surface.source_over) {
+      rect(0, 0, 142, 184, m.coat_rough_wet)
+    }
+    wet_finish = film_finish
+    // Rings from the edge to the back, as the colour: dark behind the eye.
+    layer occlusion(alpha = surface.source_over) {
+      rect(0, 0, 142, 184, #ffffff)
+      for i in 0..24 {
+        k = 1.0 - float(i) / 24.0
+        t = smoothstep(0.25, 0.9, k)
+        oval(66.0, 92.0, 64.0 * k, 88.0 * k, color.mix(m.shade_hole, #ffffff, t))
+      }
+    }
+    occluded = occlusion
   }
 }

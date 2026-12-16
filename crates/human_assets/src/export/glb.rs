@@ -1,13 +1,17 @@
 //! Binary glTF 2.0 output: static meshes, or meshes with a four-influence skin and adapted clips.
-use super::{MaterialTexture, ResolvedMaterial, srgb_to_linear};
+use super::{
+    COAT_ROUGHNESS, MaterialTexture, ResolvedMaterial, SUBSURFACE_SCALE, THICKNESS_SCALE,
+    srgb_to_linear,
+};
 use crate::{AssetError, AssetResult};
 use human_core::{
     ContentDigest, Vec3,
     export::{BakedClip, ExportHuman, ExportMesh, ExportRig},
     rig::{LocalTransform, gpu4_weights, validate_gpu_capacity},
 };
+use human_face::MapKind;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const FLOAT: u32 = 5126;
 const UNSIGNED_SHORT: u32 = 5123;
@@ -153,6 +157,8 @@ struct Textures {
     by_digest: BTreeMap<ContentDigest, usize>,
     images: Vec<Value>,
     textures: Vec<Value>,
+    /// The material extensions that the file uses.
+    extensions: BTreeSet<&'static str>,
 }
 
 impl Textures {
@@ -210,6 +216,81 @@ fn material_json(
     }
     if let Some(texture) = &resolved.occlusion {
         material["occlusionTexture"] = json!({ "index": textures.add(builder, texture, false)? });
+    }
+    // The painted maps: the textures of glTF and of its material extensions read the
+    // channels of the packed images.
+    let maps = &resolved.maps;
+    let mut extensions: Vec<(&'static str, Value)> = Vec::new();
+    if let Some(surface) = &maps.surface {
+        let index = textures.add(builder, surface, false)?;
+        if maps.has(MapKind::Roughness) {
+            material["pbrMetallicRoughness"]["metallicRoughnessTexture"] =
+                json!({ "index": index });
+            material["pbrMetallicRoughness"]["roughnessFactor"] = json!(1.0);
+        }
+        if maps.has(MapKind::Ao) && resolved.occlusion.is_none() {
+            material["occlusionTexture"] = json!({ "index": index });
+        }
+        if maps.has(MapKind::Specular) {
+            extensions.push((
+                "KHR_materials_specular",
+                json!({ "specularTexture": { "index": index } }),
+            ));
+        }
+    }
+    if let Some(coat) = &maps.coat {
+        let index = textures.add(builder, coat, false)?;
+        if maps.has(MapKind::Clearcoat) {
+            let mut clearcoat = json!({
+                "clearcoatFactor": 1.0,
+                "clearcoatTexture": { "index": index },
+                "clearcoatRoughnessFactor": COAT_ROUGHNESS,
+            });
+            if maps.has(MapKind::ClearcoatRoughness) {
+                clearcoat["clearcoatRoughnessFactor"] = json!(1.0);
+                clearcoat["clearcoatRoughnessTexture"] = json!({ "index": index });
+            }
+            extensions.push(("KHR_materials_clearcoat", clearcoat));
+        }
+        if maps.has(MapKind::Subsurface) {
+            extensions.push((
+                "KHR_materials_diffuse_transmission",
+                json!({
+                    "diffuseTransmissionFactor": SUBSURFACE_SCALE,
+                    "diffuseTransmissionTexture": { "index": index },
+                }),
+            ));
+        }
+    }
+    if let Some(thickness) = &maps.thickness
+        && maps.has(MapKind::Thickness)
+    {
+        extensions.push((
+            "KHR_materials_volume",
+            json!({
+                "thicknessFactor": THICKNESS_SCALE,
+                "thicknessTexture": { "index": textures.add(builder, thickness, false)? },
+            }),
+        ));
+    }
+    if let Some(anisotropy) = &maps.anisotropy
+        && maps.has(MapKind::Anisotropy)
+    {
+        extensions.push((
+            "KHR_materials_anisotropy",
+            json!({
+                "anisotropyStrength": 1.0,
+                "anisotropyTexture": { "index": textures.add(builder, anisotropy, false)? },
+            }),
+        ));
+    }
+    if !extensions.is_empty() {
+        let mut object = serde_json::Map::new();
+        for (name, value) in extensions {
+            textures.extensions.insert(name);
+            object.insert(name.into(), value);
+        }
+        material["extensions"] = Value::Object(object);
     }
     if let Some(cutoff) = data.alpha_cutoff {
         material["alphaMode"] = json!("MASK");
@@ -560,6 +641,9 @@ pub fn write_glb(
             json!([{ "magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497 }]);
         root["images"] = json!(textures.images);
         root["textures"] = json!(textures.textures);
+        if !textures.extensions.is_empty() {
+            root["extensionsUsed"] = json!(textures.extensions);
+        }
     }
     if !skins.is_empty() {
         root["skins"] = json!(skins);
