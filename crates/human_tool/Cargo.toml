@@ -14,6 +14,7 @@ license.workspace = true
 [dependencies]
 human_core.workspace = true
 human_assets = { workspace = true, features = ["source-import", "export", "ips"] }
+human_clothes = { workspace = true, features = ["glb-input"] }
 serde_json.workspace = true
 serde.workspace = true
 schemars.workspace = true

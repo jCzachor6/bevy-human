@@ -1,0 +1,25 @@
+[package]
+name = "human_clothes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "MakeClothes fitting and clothing generators for generated humans: pins clothing to the hm08 reference body and writes pack-ready bindings. No Bevy."
+readme = "README.md"
+keywords.workspace = true
+categories = ["game-development", "graphics"]
+include = ["src/**", "programs/**", "README.md", "LICENSE-MIT"]
+repository.workspace = true
+license.workspace = true
+
+[features]
+default = []
+glb-input = ["dep:gltf"]
+
+[dependencies]
+human_core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+gltf = { version = "1.4.1", default-features = false, features = ["utils", "names"], optional = true }
+
+[lints]
+workspace = true

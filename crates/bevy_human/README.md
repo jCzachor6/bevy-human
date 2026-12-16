@@ -83,14 +83,14 @@ See [integration](https://github.com/jCzachor6/bevy-human/blob/main/docs/integra
 | `render` | yes | Meshes, materials, textures, and skins. Without it the plugin makes only the data and the joints. |
 | `ips` | yes | Paints the face parts and the skin with the Infinite Props runtime (C++, MPL-2.0; Cargo compiles it with the C++ compiler of your system). Without it, give a painter to `bevy_human::human_face::set_painter`. |
 | `animation` | no | Enables `bevy/bevy_animation` for hosts that need it. Clip playback of the plugin does not need it. |
-| `tinynedo` | no | Adds `HumanSoftBodyPlugin` for hm08 Jelly, `HumanClothPlugin` for the casual-suit shirt, and `HumanHairPlugin` for hair. Enables `render`. |
+| `tinynedo` | no | Adds `HumanSoftBodyPlugin` for hm08 Jelly, `HumanClothPlugin` for the tunic, and `HumanHairPlugin` for hair. Enables `render`. |
 | `debug` | no | Enables `bevy/bevy_gizmos`. |
 
 ### Jelly
 
 Add `HumanSoftBodyPlugin` after `DefaultPlugins` and `HumanPlugin`. Set `physics.breasts.enabled`
 in the recipe or put `HumanSoftBody::default()` on the root. Use an adult hm08 body, the UAL1 rig,
-`cpu_full` skinning, and unit scale. For two-way contact, add the v3 casual-suit and set
+`cpu_full` skinning, and unit scale. For two-way contact, add the tunic and set
 `physics.cloth.enabled`. Read `HumanSoftBodyStatus` for the state of the shared solver.
 
 ### Hair

@@ -36,6 +36,46 @@ impl PackageImporter for LocalPackages {
                     limits,
                 )?
             }
+            ImportRequest::FitClothes {
+                package,
+                base_package,
+                source,
+                output,
+                revision,
+                locks,
+            } => {
+                let package = ValidatedPackage::open(package, limits)?;
+                let base_package = ValidatedPackage::open(base_package, limits)?;
+                let glb = human_assets::path::read_bounded(source, limits.file_bytes)?;
+                human_assets::source::clothing::fit_clothes_package(
+                    &package,
+                    &base_package,
+                    &glb,
+                    output,
+                    revision,
+                    &locks.iter().cloned().collect(),
+                    limits,
+                )?
+            }
+            ImportRequest::BuildWardrobe {
+                package,
+                source_wardrobe,
+                output,
+                revision,
+            } => {
+                let core = ValidatedPackage::open(package, limits)?;
+                let wardrobe = source_wardrobe
+                    .as_ref()
+                    .map(|source| ValidatedPackage::open(source, limits))
+                    .transpose()?;
+                human_assets::source::clothing::build_generated_wardrobe(
+                    &core,
+                    wardrobe.as_ref(),
+                    output,
+                    revision,
+                    limits,
+                )?
+            }
         };
         Ok(ImportReport {
             package: package_report(&package),

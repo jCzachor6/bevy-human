@@ -288,7 +288,7 @@ fn smooth(t: f32) -> f32 {
 }
 
 // The high bit denotes a skinned sample. Other indices refer directly to the
-// post-solve positions of the current tinyNeDO shirt and embedded Jelly skin.
+// post-solve positions of the current tinyNeDO tunic and embedded Jelly skin.
 #[derive(Default)]
 pub(in crate::cloth) struct Surface {
     pub faces: Vec<[u32; 4]>,
@@ -299,7 +299,7 @@ pub(in crate::cloth) struct Surface {
 impl Surface {
     fn build(
         human: &human_core::build::GeneratedHuman,
-        suit: Option<&RenderGeometry>,
+        tunic: Option<&RenderGeometry>,
         live: Option<&Topology>,
         chest: Vec3,
         scale: f32,
@@ -316,7 +316,7 @@ impl Surface {
                 }
             }
         }
-        let mut add = |shirt: bool, g: &RenderGeometry, f: [u32; 3]| {
+        let mut add = |tunic: bool, g: &RenderGeometry, f: [u32; 3]| {
             let points = f.map(|i| (g.positions[i as usize] - chest) / scale);
             // The head and arms have separate colliders. Exclude the sleeves
             // and the lower body from the front/back torso depth field.
@@ -326,8 +326,8 @@ impl Surface {
             }
             let [a, b, c] = f.map(|i| {
                 let v = g.render_to_logical[i as usize];
-                *ids.entry((shirt, v)).or_insert_with(|| {
-                    out.samples.push((shirt, i as usize));
+                *ids.entry((tunic, v)).or_insert_with(|| {
+                    out.samples.push((tunic, i as usize));
                     (out.samples.len() - 1) as u32 | 0x80000000
                 })
             });
@@ -342,16 +342,12 @@ impl Surface {
         {
             add(false, body, face);
         }
-        if let Some(t) = live.filter(|t| t.shirt > 0) {
+        if let Some(t) = live.filter(|t| t.simulated > 0) {
             out.faces
                 .extend(t.faces.iter().map(|&[a, b, c]| [a, b, c, 0]));
-        } else if let Some(g) = suit {
+        } else if let Some(g) = tunic {
             for &f in g.indices.as_chunks::<3>().0 {
-                if f.iter().all(|&r| {
-                    g.render_to_logical[r as usize] < super::super::topology::SHIRT as u32
-                }) {
-                    add(true, g, f);
-                }
+                add(true, g, f);
             }
         }
         out
@@ -394,7 +390,7 @@ impl Fit {
         g: &RenderGeometry,
         human: &human_core::build::GeneratedHuman,
         rig: &FittedRig,
-        suit: Option<&RenderGeometry>,
+        tunic: Option<&RenderGeometry>,
         live: Option<&Topology>,
     ) -> Result<Self, String> {
         if ![settings.stiffness, settings.damping]
@@ -503,7 +499,7 @@ impl Fit {
         }
         guides.build_graph();
         let surface = if kind.flowing() {
-            Surface::build(human, suit, live, chest, scale)
+            Surface::build(human, tunic, live, chest, scale)
         } else {
             Surface::default()
         };

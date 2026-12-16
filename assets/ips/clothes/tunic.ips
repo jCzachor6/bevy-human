@@ -1,0 +1,95 @@
+// Undyed natural cloth tunic: a 1024x1024 texture that fills the canvas. The
+// generator maps its tunic mesh onto the whole image, so the program paints no
+// garment outline.
+//
+// Features: the natural tone with a fine warp and weft weave, worn lighter patches
+// that grow with `wear`, subtle vertical fold shading, and the weave as relief.
+// Variety: low
+//
+// Inputs: `tint` forces the cloth colour (transparent rolls one in the `tint`
+// stream), `wear` from 0 to 1 (default 0) grows the worn patches. Outputs:
+// `relief`, a normal map of the weave and folds. The folds roll in the `folds`
+// stream; the height layer replays it, so the relief folds meet the shaded ones.
+// The noise seeds are `worn` and `grain`.
+import clothes from "materials.ips"
+
+asset TunicWeave {
+  size 1024x1024
+  input color tint = #00000000
+  input f32 wear = 0.0
+  output normal relief
+
+  const distribution typical = gaussian(mean = 0.5, sigma = 0.18)
+
+  draw {
+    stream.push(seed.initial().fork("tint"))
+    rolled = #a89a80 to #d0c2a4 with typical
+    stream.pop()
+    base = rolled
+    if (tint.a != 0) {
+      base = color.set_a(tint, 255)
+    }
+    m = clothes.ClothNatural(base = base)
+    wear01 = clamp(wear, 0.0, 1.0)
+
+    rect(0, 0, 1024, 1024, m.base)
+    // The weave: light warp strips over dark weft strips, 8 pixels to a thread.
+    for i in 0..128 {
+      rect(float(i) * 8.0, 0, 4, 1024, color.set_a(m.highlight, 24))
+      rect(0, float(i) * 8.0, 1024, 4, color.set_a(m.shadow, 24))
+    }
+
+    // Worn lighter patches: more of them, and paler, as `wear` grows.
+    worn = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.008, 0.008}, 0.42 - wear01 * 0.38, seed.initial().fork("worn"), octaves = 2, softness = 0.5, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(worn, color.set_a(m.worn, int(wear01 * 115.0)), blend = surface.source_over)
+
+    // Subtle vertical folds.
+    stream.push(seed.initial().fork("folds"))
+    for i in 0..5 {
+      cx = 120.0 + float(i) * 200.0 + lerp(-30.0, 30.0, 0.0 to 1.0 with typical)
+      if (i % 2 == 0) {
+        softfold(cx, m.highlight, 17.0)
+      } else {
+        softfold(cx, m.shadow, 20.0)
+      }
+    }
+    stream.pop()
+
+    // A faint irregular grain over the weave.
+    grain = noise.mask({0, 0}, {1024, 1024}, noise.mode_value, {0.3, 0.3}, 0.5, seed.initial().fork("grain"), octaves = 1, softness = 0.45, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(grain, color.set_a(m.highlight, 14), blend = surface.source_over)
+
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #808080)
+      // The weave as relief: raised warp strips over sunken weft strips.
+      for i in 0..128 {
+        rect(float(i) * 8.0, 0, 4, 1024, #8f8f8f)
+        rect(0, float(i) * 8.0, 1024, 4, #707070)
+      }
+      surface.paint(grain, #8a8a8a)
+      // The folds again, from the same stream: bumps where the cloth catches
+      // the light, grooves where it falls into shadow.
+      stream.push(seed.initial().fork("folds"))
+      for i in 0..5 {
+        cx = 120.0 + float(i) * 200.0 + lerp(-30.0, 30.0, 0.0 to 1.0 with typical)
+        if (i % 2 == 0) {
+          softfold(cx, #909090, 90.0)
+        } else {
+          softfold(cx, #6c6c6c, 110.0)
+        }
+      }
+      stream.pop()
+    }
+    layer directions(encoding = surface.normal) {
+      surface.paint(height.normal(1.6))
+    }
+    relief = directions
+  }
+
+  // A soft fold: three ovals, the widest the faintest.
+  softfold(cx: f32, tone: color, strength: f32) {
+    oval(cx, 512.0, 78.0, 545.0, color.set_a(tone, int(strength * 0.45)))
+    oval(cx, 512.0, 52.0, 545.0, color.set_a(tone, int(strength * 0.7)))
+    oval(cx, 512.0, 32.0, 545.0, color.set_a(tone, int(strength)))
+  }
+}

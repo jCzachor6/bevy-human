@@ -1,5 +1,6 @@
 //! Use cases return data and never read files or write to a terminal directly.
 mod animation;
+mod clothing;
 mod conversion;
 mod export;
 mod generation;
@@ -8,6 +9,7 @@ mod recipes;
 mod skin;
 
 pub use animation::animation_suite;
+pub use clothing::export_reference;
 pub use conversion::{check_schema_release, convert_recipe};
 pub use export::{bake, export_glb};
 pub use generation::generate;

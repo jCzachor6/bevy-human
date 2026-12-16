@@ -13,19 +13,16 @@ fn packages() -> Vec<ValidatedPackage> {
     let root = PathBuf::from(
         std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"),
     );
-    [
-        "human.core/hm08-v1",
-        "human.wardrobe/system-20240414-hm08-v4",
-    ]
-    .into_iter()
-    .map(|package| {
-        ValidatedPackage::open(
-            &root.join(package).join("manifest.human.pack.json"),
-            &PackageLimits::default(),
-        )
-        .unwrap()
-    })
-    .collect()
+    ["human.core/hm08-v1", "human.wardrobe/generated-hm08-v1"]
+        .into_iter()
+        .map(|package| {
+            ValidatedPackage::open(
+                &root.join(package).join("manifest.human.pack.json"),
+                &PackageLimits::default(),
+            )
+            .unwrap()
+        })
+        .collect()
 }
 
 #[test]

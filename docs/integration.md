@@ -17,7 +17,7 @@ It needs Rust 1.97.1 or later and builds on stable and nightly toolchains. The c
 | `render` | yes | Meshes, materials, textures, and skins. A server can disable it and keep the joints. |
 | `ips` | yes | Paints the face parts and the skin with the Infinite Props runtime. The runtime is C++ with the MPL-2.0 license, and Cargo compiles it with the C++ compiler of your system. Without this feature, your game supplies the painter. See [face parts](face.md#build-conditions). |
 | `animation` | no | Enables `bevy/bevy_animation`. Clip playback of the plugin does not need it. |
-| `tinynedo` | no | Enables GPU simulation of hm08 Jelly, the casual-suit shirt, and hair. Includes `render`. |
+| `tinynedo` | no | Enables GPU simulation of hm08 Jelly, the tunic, and hair. Includes `render`. |
 | `debug` | no | Enables `bevy/bevy_gizmos`. |
 
 The plugin adds the Bevy features that it needs. Your game selects the window and renderer features.
@@ -31,7 +31,7 @@ Copy or link the folder into your game, or extract the ZIP into the `assets` fol
 
 ```text
 <game>/assets/packs/human.core/hm08-v1/manifest.human.pack.json
-<game>/assets/packs/human.wardrobe/system-20240414-hm08-v4/manifest.human.pack.json
+<game>/assets/packs/human.wardrobe/generated-hm08-v1/manifest.human.pack.json
 <game>/assets/packs/human.hair/system-20240414-hm08-v2/manifest.human.pack.json
 <game>/assets/packs/ual.core/desktop-ual1-v3/manifest.human.pack.json
 ```
@@ -182,17 +182,17 @@ app.add_plugins((HumanPlugin, HumanClothPlugin));
 commands.spawn((HumanRequest::from_recipe(recipe), HumanCloth));
 ```
 
-Use the `casual-suit` from wardrobe revision `system-20240414-hm08-v4`, the UAL1 rig, `cpu_full` skinning, and a world scale of 1. The bottom 45% of the fitted shirt can move. The upper shirt and sleeves follow the skeleton. The trousers and two capsules on the pelvis and lower torso provide moving contact surfaces. See the [walking recipe](../assets/humans/dressed-walk.human.json).
+Use the `tunic` from wardrobe revision `generated-hm08-v1`, the UAL1 rig, `cpu_full` skinning, and a world scale of 1. The part below the belt can move; the belt and everything above it follow the skeleton. With Jelly, the front panel above the belt can move too. Two capsules on the pelvis and lower torso provide moving contact surfaces. See the [walking recipe](../assets/humans/dressed-walk.human.json).
 
-Check the hem during fast movements. A raised thigh can pass through the shirt during a sprint.
+Check the hem during fast movements. A raised thigh can pass through the tunic during a sprint.
 
-Each human has an independent tinyNeDO v3 solver. The contact calculation uses all 810 logical shirt vertices and all 886 trouser vertices. The network uses the free vertices and one ring of adjacent pinned vertices. In the walking recipe, this gives 238 free vertices and 40 pins. The renderer maps the result back to each copy of a vertex at a UV seam.
+Each human has an independent tinyNeDO v3 solver. The contact calculation uses all 2,105 logical tunic vertices. The network uses the free vertices and one ring of adjacent pinned vertices. In the walking recipe, this gives 685 free vertices and 69 pins. The renderer maps the result back to each copy of a vertex at a UV seam.
 
 The device uses FP16 weights when available and FP32 weights otherwise. The solver runs five iterations per 1/300 s step in world space. A pause freezes the cloth. A seek, clip change, root-motion policy change, or successful reload starts it from the current pose. A frame that needs more than eight steps also starts it from the current pose.
 
 Read `HumanClothStatus` on the root. `Waiting` means that the host suspended simulation or that the human or GPU mesh is not ready. `Simulating` gives the step and reset counts. `Skinned` gives the reason the renderer uses the skinned outfit. A host without a renderer can keep the plugin installed. To retry after a GPU error, submit the request again.
 
-The game selects which shirts to simulate. For a distant human, remove the marker. Add the marker again when the human approaches the camera. The solver starts from the current pose. Use different distances for these two changes to prevent frequent switches.
+The game selects which tunics to simulate. For a distant human, remove the marker. Add the marker again when the human approaches the camera. The solver starts from the current pose. Use different distances for these two changes to prevent frequent switches.
 
 ```rust,ignore
 // When the human leaves the near range
@@ -217,7 +217,7 @@ commands.entity(root).insert(HumanSimulationSettings {
 ```
 
 - Use `local_space` for an upright character that moves or turns quickly. The reference frame follows the chest position and the root orientation. This prevents a sprint or a change of stance from pulling the anchors away from the simulated mesh. Bone rotations and relative motion still drive the simulation. Set wind in world coordinates.
-- In this mode, the solver pulls a free shirt vertex back when it moves more than 22 mm from the fitted pose. The correction moves the vertex by at most 12 mm per step, the limit of the contact pass, and does not test contact. A change of reference frame resets the solver.
+- In this mode, the solver pulls a free tunic vertex back when it moves more than 22 mm from the fitted pose. The correction moves the vertex by at most 12 mm per step, the limit of the contact pass, and does not test contact. A change of reference frame resets the solver.
 - The default settings use world space and the full iteration count. A lower `max_iterations` reduces GPU work and can reduce accuracy. The minimum is two. The time step stays at 1/300 s.
 - Set `enabled` to `false` to release the solvers and keep the skinned meshes. Both status components show `Waiting`. Set it to `true` to resume from the current pose. The markers and the recipe stay on the root.
 
@@ -250,9 +250,9 @@ Both switches default to `false`.
 - The solver fits two tetrahedral volumes to the body. The shape sets the mass distribution.
   The firmness sets the elastic modulus. Use `stiffness` to change resistance to deformation.
   Increase `damping` to reduce oscillation. Both multipliers accept 0.5 to 2.0 and default to 1.0.
-- With both switches on, use the v3 casual-suit from the preceding section. The front panel can move.
-  The fit targets a 3 mm gap. The skin under the shirt participates in contact even where the garment hides it.
-  The shirt can compress the body and the body can push the shirt. Inspect folds during fast movements.
+- With both switches on, use the tunic from the preceding section. The front panel above the belt can move.
+  The fit targets a 3 mm gap. The skin under the tunic participates in contact even where the garment hides it.
+  The tunic can compress the body and the body can push the tunic. Inspect folds during fast movements.
   Contact does not guarantee a gap at all times. Other outfits do not have this coupling.
 - The renderer updates the GPU vertices, normals, and available tangents. CPU meshes and exports keep their skinned shape.
   The solver uses eight iterations per 1/300 s step. It resets after a seek, a change of clip or root motion,
@@ -265,7 +265,7 @@ Read `HumanSoftBodyStatus` on the root. This is the same component as `HumanClot
 On failure, `Skinned` gives the reason. Without the feature or a physics plugin, the mesh uses ordinary skinning.
 
 See the [mannequin](../assets/humans/jelly-mannequin.human.json) and
-[casual-suit](../assets/humans/jelly-casual-suit.human.json) examples.
+[tunic](../assets/humans/jelly-tunic.human.json) examples.
 
 ### Optional hair simulation
 
@@ -289,10 +289,10 @@ The plugin selects the guides from the asset ID and revision. It fits the guides
 | Example | Asset | Revision | Motion |
 | --- | --- | --- | --- |
 | [Loose](../assets/humans/hair-long.human.json) | `human.hair/hair/long` | `system-20240414-hm08-v2` | Thirteen flexible guides follow the back. |
-| [Short](../assets/humans/hair-short.human.json) | `human.wardrobe/hair/short` | `system-20240414-hm08-v4` | The tips of the tufts move. The cap follows the head. |
+| [Short](../assets/humans/hair-short.human.json) | `human.wardrobe/hair/short` | `generated-hm08-v1` | The tips of the tufts move. The cap follows the head. |
 | [Ponytail](../assets/humans/hair-ponytail.human.json) | `human.hair/hair/ponytail` | `system-20240414-hm08-v2` | Five connected guides start at the tie. |
 | [Braid](../assets/humans/hair-braid.human.json) | `human.hair/hair/braid` | `system-20240414-hm08-v2` | A stiff central guide carries the weave. |
-| [Afro](../assets/humans/hair-afro.human.json) | `human.wardrobe/hair/afro` | `system-20240414-hm08-v4` | A fitted Jelly volume has a fixed inner core. |
+| [Afro](../assets/humans/hair-afro.human.json) | `human.wardrobe/hair/afro` | `generated-hm08-v1` | A fitted Jelly volume has a fixed inner core. |
 
 Add this section to the recipe. Keep the existing `cloth` and `breasts` settings if you use them.
 
@@ -312,13 +312,13 @@ Add this section to the recipe. Keep the existing `cloth` and `breasts` settings
   The default is zero. The solver limits the speed to 30 m/s.
 - Read `HumanHairStatus` on the root. `Waiting` indicates a pending build or mesh, or that the host suspended simulation.
   `Simulating` gives the step and reset counts. `Skinned` gives the reason for a fallback.
-  Each root has an independent hair solver. A hair error leaves the shirt and chest active.
+  Each root has an independent hair solver. A hair error leaves the tunic and chest active.
 - The solver uses 1/300 s steps. Pause stops the solver. A seek, a change of clip or root motion,
   a successful reload, a teleport, or a long frame resets it to the current pose.
-  When the hair reads a live shirt or chest, it uses the same substeps as that solver.
-- The long styles use the current body surface and the v3 casual-suit shirt. With cloth enabled,
-  the solver reads the shirt positions after each substep. With cloth disabled, it reads the skinned shirt.
-  Hair cannot move the body or shirt. Short hair and the afro stay near the head.
+  When the hair reads a live tunic or chest, it uses the same substeps as that solver.
+- The long styles use the current body surface and the tunic. With cloth enabled,
+  the solver reads the tunic positions after each substep. With cloth disabled, it reads the skinned tunic.
+  Hair cannot move the body or tunic. Short hair and the afro stay near the head.
 - The contacts use capsules and a depth map of the torso. Check the collar and arms during large turns.
   Narrow folds and fast motion can cause local intersections. The solver has no contact between individual hairs.
   Other outfits have no dedicated contact surface.

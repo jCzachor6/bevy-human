@@ -1,0 +1,15 @@
+{
+  "complete": true,
+  "counts": {
+    "attachments": 7,
+    "materials": 7,
+    "textures": 8
+  },
+  "imported": [
+    "Generated trousers, shoes, tunic, belt and buckle fitted with human_clothes."
+  ],
+  "unsupported": [
+    "Casual-suit and outer-coat are not in this revision."
+  ],
+  "diagnostics": []
+}

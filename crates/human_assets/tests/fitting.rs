@@ -54,7 +54,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         )
         .unwrap(),
         ValidatedPackage::open(
-            &root.join("human.wardrobe/system-20240414-hm08-v4/manifest.human.pack.json"),
+            &root.join("human.wardrobe/generated-hm08-v1/manifest.human.pack.json"),
             &PackageLimits::default(),
         )
         .unwrap(),
@@ -83,8 +83,8 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         .into_recipe();
     let dressed = run(default.clone());
     assert_eq!(dressed.logical_positions.len(), 18958);
-    // Two fitted parts (clothes, hair) and the five face parts.
-    assert_eq!(dressed.attachments.len(), 7);
+    // Five generated garments, the hair part, and the five face parts.
+    assert_eq!(dressed.attachments.len(), 11);
     assert!(!dressed.masked_body_indices.is_empty());
     // The full helper surface remains available, but its extra triangles are absent from production.
     assert!(dressed.base_surface.indices.len() > dressed.body.indices.len());
@@ -113,7 +113,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         include_str!("../../../assets/humans/dressed-long-arms.human.json"),
     ] {
         let human = run(HumanRecipe::from_json(text).unwrap().into_recipe());
-        assert_eq!(human.attachments.len(), 7);
+        assert_eq!(human.attachments.len(), 11);
         assert_surface(&human.body);
         for part in &human.attachments {
             assert_surface(&part.geometry);
@@ -122,7 +122,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
     }
     // The face parts follow the fitted parts: eyes, lashes, eyebrows, teeth, tongue.
     // Each has a right side and a left side that is its mirror.
-    let face: Vec<_> = dressed.attachments[2..]
+    let face: Vec<_> = dressed.attachments[6..]
         .iter()
         .map(|part| part.asset.as_str())
         .collect();
@@ -137,7 +137,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         ]
     );
     let [eyes, lashes, brows, teeth, tongue] =
-        [2, 3, 4, 5, 6].map(|index| &dressed.attachments[index].geometry);
+        [6, 7, 8, 9, 10].map(|index| &dressed.attachments[index].geometry);
     // Eyes: the left ball is the right ball moved across the face, with a mirrored image.
     let half = eyes.positions.len() / 2;
     let centre = |range: std::ops::Range<usize>| {
@@ -335,9 +335,9 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
     plain.face.eyebrows.enabled = false;
     plain.face.tongue.enabled = false;
     let plain = run(plain);
-    assert_eq!(plain.attachments.len(), 4);
+    assert_eq!(plain.attachments.len(), 8);
     assert_eq!(
-        [2, 3].map(|index| plain.attachments[index].asset.as_str()),
+        [6, 7].map(|index| plain.attachments[index].asset.as_str()),
         ["human.face/parts/lashes", "human.face/parts/teeth"]
     );
 
@@ -374,24 +374,31 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
     .unwrap()
     .into_recipe();
     let layers = run(layers_recipe.clone());
-    let inner_id: AssetId = "human.wardrobe/clothes/casual-suit".parse().unwrap();
+    // The generated garments carry distinct depths and reference helper
+    // vertices, while delete masks name body vertices. An outer garment
+    // therefore never masks an inner garment surface: trousers render the
+    // same alone and under the tunic, belt and shoes.
+    let inner_id: AssetId = "human.wardrobe/clothes/trousers".parse().unwrap();
+    let mut trousers_only = layers_recipe.clone();
+    trousers_only
+        .attachments
+        .retain(|attachment| attachment.asset == inner_id);
+    let single = run(trousers_only);
     let inner = layers
         .attachments
         .iter()
         .find(|p| p.asset == inner_id)
         .unwrap();
-    let mut reversed = layers_recipe;
-    reversed.attachments.swap(0, 1);
-    let reverse = run(reversed);
-    let reverse_inner = reverse
+    let reverse_inner = single
         .attachments
         .iter()
         .find(|p| p.asset == inner_id)
         .unwrap();
-    assert!(
-        inner.geometry.indices.len() < reverse_inner.geometry.indices.len(),
-        "later equal-depth layer must mask the inner real garment"
+    assert_eq!(
+        inner.geometry.indices, reverse_inner.geometry.indices,
+        "outer layers must not mask the inner garment surface"
     );
+    assert_eq!(inner.geometry.positions, reverse_inner.geometry.positions);
     assert_eq!(layers.logical_positions, dressed.logical_positions);
     // The upper face band is above the real garments' collar/shoulder masks.
     let head_triangles = dressed
@@ -422,7 +429,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
     let mut disabled = default.clone();
     disabled.attachments[0].enabled = false;
     let undressed = run(disabled);
-    assert_eq!(undressed.attachments.len(), 6);
+    assert_eq!(undressed.attachments.len(), 10);
     assert!(undressed.body.indices.len() > dressed.body.indices.len());
     assert_eq!(
         base_before, imported.base.logical_positions,

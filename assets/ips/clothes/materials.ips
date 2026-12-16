@@ -1,0 +1,44 @@
+// Tones of cloth and leather, for each program of the clothes. Each program makes one
+// material with the base it rolled (or the forced `tint`), so all shades derive from
+// that base. A file without an asset: the programs that import it contain it.
+//
+// Fields: `base` (the rolled tone), `shadow` and `highlight` (the gradient ends),
+// `worn` (rubbed, faded or scuffed cloth), `deep` or `edge` (the darkest tone).
+
+material WoolGrey {
+  base = #596067 to #7e838b with gaussian(mean = 0.5, sigma = 0.18)
+  // Folds and the underside of a drape.
+  shadow = color.mix(base, #30343b, 0.38)
+  // The top of a fold.
+  highlight = color.mix(base, #c4c8cd, 0.38)
+  // Darker and greyer where the cloth rubs.
+  worn = color.mix(base, #41464f, 0.42)
+  deep = color.scale(base, 0.5)
+}
+
+material LeatherBrown {
+  base = #6b4526 to #8f6238 with gaussian(mean = 0.5, sigma = 0.18)
+  shadow = color.mix(base, #2f1c0e, 0.42)
+  highlight = color.mix(base, #cf9f68, 0.38)
+  // Lighter where the finish is worn away.
+  worn = color.mix(base, #a07a4e, 0.35)
+  edge = #38220f
+}
+
+material ClothNatural {
+  base = #ac9d7c to #cfc09e with gaussian(mean = 0.5, sigma = 0.18)
+  shadow = color.mix(base, #77694a, 0.34)
+  highlight = color.mix(base, #efe3c6, 0.42)
+  // Paler where the undyed cloth has worn thin.
+  worn = color.mix(base, #e6d9bc, 0.55)
+  deep = color.mix(base, #6b5f45, 0.4)
+}
+
+material LeatherDark {
+  base = #3e2817 to #5d3d22 with gaussian(mean = 0.5, sigma = 0.18)
+  shadow = color.mix(base, #201106, 0.45)
+  highlight = color.mix(base, #96683d, 0.4)
+  worn = color.mix(base, #7d5a38, 0.4)
+  // The cut edge of the strap.
+  edge = #170c04
+}

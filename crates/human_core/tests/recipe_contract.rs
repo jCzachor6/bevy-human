@@ -63,7 +63,7 @@ fn all_author_examples_validate_against_the_generated_schema() {
         FULL,
         UAL,
         include_str!("../../../assets/humans/jelly-mannequin.human.json"),
-        include_str!("../../../assets/humans/jelly-casual-suit.human.json"),
+        include_str!("../../../assets/humans/jelly-tunic.human.json"),
         include_str!("../../../assets/humans/hair-long.human.json"),
         include_str!("../../../assets/humans/hair-short.human.json"),
         include_str!("../../../assets/humans/hair-ponytail.human.json"),

@@ -202,7 +202,7 @@ fn local_simulation_follows_sprinting_and_strafing() {
             start.free_delta
         );
         let mut peak = 0.0f32;
-        let mut shirt = 0.0f32;
+        let mut garment = 0.0f32;
         let mut soft = 0.0f32;
         let mut worst = 1.0f32;
         let mut volume = 0.0f32;
@@ -219,9 +219,9 @@ fn local_simulation_follows_sprinting_and_strafing() {
                 min_gap = min_gap.min(rear_clearance(&app, root).1);
                 peak = peak.max(measure(&app, root).0);
                 let frame = &app.world().resource::<Frames>().inputs[0];
-                let garment = sample(&app, root);
-                let fitted = garment
-                    .shirt
+                let tunic_sample = sample(&app, root);
+                let fitted = tunic_sample
+                    .simulated
                     .iter()
                     .zip(&frame.topology.render_map)
                     .map(|(p, &i)| {
@@ -232,7 +232,7 @@ fn local_simulation_follows_sprinting_and_strafing() {
                         )
                     })
                     .fold(0., f32::max);
-                shirt = shirt.max(fitted);
+                garment = garment.max(fitted);
                 let (d, j, v) = sample_jelly(&app, root);
                 soft = soft.max(d);
                 worst = worst.min(j);
@@ -241,7 +241,7 @@ fn local_simulation_follows_sprinting_and_strafing() {
         }
         let end = sample(&app, root);
         eprintln!(
-            "{name} steps={} resets={} hair={peak:.5} shirt={shirt:.5} soft={soft:.5} min J={worst:.3} volume={volume:.3} gap={min_gap:.5}",
+            "{name} steps={} resets={} hair={peak:.5} garment={garment:.5} soft={soft:.5} min J={worst:.3} volume={volume:.3} gap={min_gap:.5}",
             end.steps - start.steps,
             end.resets - start.resets
         );
@@ -249,9 +249,9 @@ fn local_simulation_follows_sprinting_and_strafing() {
         assert_eq!(end.steps - start.steps, 300);
         assert_eq!(solver(&app, root).steps, end.steps);
         assert!((0.0001..0.25).contains(&peak));
-        assert!((0.0001..0.0221).contains(&shirt));
+        assert!((0.0001..0.0221).contains(&garment));
         assert!(soft < 0.05 && worst > 0.3 && volume < 0.10);
-        assert!(min_gap >= -0.002, "hair inside shirt by {} m", -min_gap);
+        assert!(min_gap >= -0.002, "hair inside tunic by {} m", -min_gap);
     }
 
     // A coordinate change invalidates both histories, even while paused.
@@ -270,14 +270,14 @@ fn local_simulation_follows_sprinting_and_strafing() {
     assert_eq!(solver(&app, root).resets, hair_before + 1);
 
     let frames = app.world().resource::<Frames>();
-    let shirt = frames.inputs[0].mesh.clone();
+    let garment_mesh = frames.inputs[0].mesh.clone();
     let hair = frames.hair[0].mesh.clone();
     app.world_mut()
         .get_mut::<HumanSimulationSettings>(root)
         .unwrap()
         .enabled = false;
     app.update();
-    check_skinned_mesh(&app, &shirt);
+    check_skinned_mesh(&app, &garment_mesh);
     check_skinned_mesh(&app, &hair);
     assert_eq!(app.world().get(root), Some(&HumanClothStatus::Waiting));
     assert_eq!(app.world().get(root), Some(&HumanHairStatus::Waiting));
@@ -441,7 +441,7 @@ fn contacts_are_one_way_and_hair_can_be_disabled_independently() {
     }
     assert!(measure(&app, a).0 > 0.001);
     assert_eq!(pose_of_body(&app, a), pose_of_body(&app, b));
-    assert_eq!(sample(&app, a).shirt, sample(&app, b).shirt);
+    assert_eq!(sample(&app, a).simulated, sample(&app, b).simulated);
     let hair = app.world().resource::<Frames>().hair[0].mesh.clone();
     let shape = drawn(&app);
     let steps = solver(&app, a).steps;
@@ -543,7 +543,7 @@ fn contacts_are_one_way_and_hair_can_be_disabled_independently() {
     assert_eq!(lighting(app.world()), material);
 }
 
-// Check the actual shirt triangles. This does not use the GPU depth field.
+// Check the actual tunic triangles. This does not use the GPU depth field.
 fn rear_clearance(app: &App, root: Entity) -> (usize, f32) {
     let frames = app.world().resource::<Frames>();
     let h = &frames.hair[0];
@@ -554,12 +554,12 @@ fn rear_clearance(app: &App, root: Entity) -> (usize, f32) {
         .unwrap()
         .topology;
     let chest = h.pose.torso.inverse();
-    let shirt = pose_of_body(app, root);
+    let garment_pose = pose_of_body(app, root);
     let hair = drawn(app);
     let mut bins = vec![Vec::new(); 80];
     let bin = |y: f32| ((y * 100. + 55.) as usize).min(79);
     for &face in &t.faces {
-        let points = face.map(|i| chest.transform_point3(shirt[i as usize]));
+        let points = face.map(|i| chest.transform_point3(garment_pose[i as usize]));
         let [a, b, c] = points;
         let lo = a.min(b).min(c);
         let hi = a.max(b).max(c);
@@ -600,7 +600,7 @@ fn rear_clearance(app: &App, root: Entity) -> (usize, f32) {
 
 #[test]
 #[ignore = "needs a native GPU and the pinned hm08, wardrobe, hair and UAL1 packs"]
-fn projected_hair_follows_the_moving_shirt() {
+fn projected_hair_follows_the_moving_tunic() {
     let (mut app, _) = render_app();
     for style in ["long", "braid", "ponytail"] {
         let root = app
@@ -622,7 +622,7 @@ fn projected_hair_follows_the_moving_shirt() {
                 min_gap = min_gap.min(gap);
             }
             eprintln!("{style} {clip} minimum rear clearance {min_gap:.5} contacts {contacts}");
-            assert!(min_gap >= -0.002, "hair inside shirt by {} m", -min_gap);
+            assert!(min_gap >= -0.002, "hair inside tunic by {} m", -min_gap);
         }
         assert!(contacts > 0);
         app.world_mut().despawn(root);
@@ -634,11 +634,11 @@ fn projected_hair_follows_the_moving_shirt() {
 #[ignore = "needs a native GPU and the pinned hm08, wardrobe, hair and UAL1 packs"]
 fn hair_runs_alone_responds_to_wind_and_settles() {
     let (mut app, _) = render_app();
-    for shirt in [true, false] {
+    for tunic in [true, false] {
         let mut preset = recipe("long");
         preset.physics.cloth.enabled = false;
         preset.physics.breasts.enabled = false;
-        if !shirt {
+        if !tunic {
             preset.attachments.remove(0);
             preset.body.height = 0.8;
             preset.body.weight = 0.7;
@@ -650,7 +650,7 @@ fn hair_runs_alone_responds_to_wind_and_settles() {
         wait_hair(&mut app, root);
         assert!(app.world().resource::<Frames>().inputs.is_empty());
         let surface = &app.world().resource::<Frames>().hair[0].fit.surface;
-        assert_eq!(surface.samples.iter().any(|&(s, _)| s), shirt);
+        assert_eq!(surface.samples.iter().any(|&(s, _)| s), tunic);
         assert!(surface.samples.iter().any(|&(s, _)| !s));
         app.world_mut()
             .get_mut::<HumanAnimation>(root)
@@ -675,7 +675,7 @@ fn hair_runs_alone_responds_to_wind_and_settles() {
         }
         let settled = lateral(&app);
         eprintln!(
-            "skinned shirt={shirt} mean lateral displacement {still:.5} to {deflected:.5} to {settled:.5}"
+            "skinned tunic={tunic} mean lateral displacement {still:.5} to {deflected:.5} to {settled:.5}"
         );
         assert!(deflected > still + 0.005 && settled < 0.5 * deflected);
         let mesh = app.world().resource::<Frames>().hair[0].mesh.clone();
@@ -708,9 +708,14 @@ fn profiles_require_the_exact_model_hair_slot_and_revision() {
     ] {
         let mut r = recipe(name);
         assert_eq!(HairKind::resolve(&r), Some(kind));
-        r.attachments[1].enabled = false;
+        let hair = r
+            .attachments
+            .iter()
+            .position(|a| a.slot == human_core::recipe::AttachmentSlot::Hair)
+            .unwrap();
+        r.attachments[hair].enabled = false;
         assert_eq!(HairKind::resolve(&r), None);
-        r.attachments[1].enabled = true;
+        r.attachments[hair].enabled = true;
         r.packages
             .iter_mut()
             .find(|p| kind.asset().starts_with(p.id.as_str()))

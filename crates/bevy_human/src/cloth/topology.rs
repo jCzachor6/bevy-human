@@ -2,10 +2,6 @@ use bevy::prelude::*;
 use human_core::{geometry::RenderGeometry, rig::FittedRig};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Logical vertex ranges of male_casualsuit04 in system-20240414-hm08-v4.
-pub(super) const SHIRT: usize = 810;
-const TROUSERS: usize = 886;
-
 #[derive(Default)]
 pub(super) struct Rows {
     pub offsets: Vec<u32>,
@@ -89,7 +85,7 @@ impl Capsule {
 /// All topology tables use fitted logical vertices. Only the last scatter uses UV splits.
 pub(super) struct Topology {
     pub jelly: Option<super::jelly::Jelly>,
-    pub shirt: usize,
+    pub simulated: usize,
     pub rest: Vec<Vec3>,
     pub representative: Vec<usize>,
     pub pinned: Vec<bool>,
@@ -132,54 +128,50 @@ impl Topology {
         )
     }
 
-    pub fn suit(
+    pub fn tunic(
         g: &RenderGeometry,
+        belt: &[u32],
         body: &[Vec3],
         rig: &FittedRig,
         jelly: Option<&super::jelly::Jelly>,
     ) -> Result<Self, String> {
-        let count = SHIRT + TROUSERS;
         if g.positions.len() != g.render_to_logical.len()
             || g.positions.len() != g.uvs.len()
             || !g.indices.len().is_multiple_of(3)
         {
-            return Err("invalid casual-suit render geometry".into());
+            return Err("invalid tunic render geometry".into());
         }
+        let count = g
+            .render_to_logical
+            .iter()
+            .max()
+            .map_or(0, |&v| v as usize + 1);
         let mut representative = vec![usize::MAX; count];
         for (i, &v) in g.render_to_logical.iter().enumerate() {
             let slot = representative
                 .get_mut(v as usize)
-                .ok_or("unexpected casual-suit logical index")?;
+                .ok_or("unexpected tunic logical index")?;
             *slot = (*slot).min(i);
         }
         if representative.contains(&usize::MAX) {
-            return Err("incomplete casual-suit logical mesh".into());
+            return Err("incomplete tunic logical mesh".into());
         }
-        let render_count = g
-            .render_to_logical
-            .iter()
-            .take_while(|&&v| v < SHIRT as u32)
-            .count();
-        if render_count == 0
-            || g.render_to_logical[render_count..]
-                .iter()
-                .any(|&v| v < SHIRT as u32)
-        {
-            return Err("unsupported shirt vertex range".into());
+        if belt.is_empty() {
+            return Err("tunic has no belt group".into());
         }
         let mut rest: Vec<_> = representative.iter().map(|&i| g.positions[i]).collect();
-        let lo = rest[..SHIRT]
-            .iter()
-            .map(|p| p.y)
-            .fold(f32::INFINITY, f32::min);
-        let hi = rest[..SHIRT]
-            .iter()
-            .map(|p| p.y)
-            .fold(f32::NEG_INFINITY, f32::max);
+        let mut belt_top_y = f32::NEG_INFINITY;
+        for &id in belt {
+            let p = rest
+                .get(id as usize)
+                .ok_or("tunic belt vertex outside mesh")?;
+            belt_top_y = belt_top_y.max(p.y);
+        }
+        let belt_set: BTreeSet<u32> = belt.iter().copied().collect();
         let mut pinned: Vec<_> = rest
             .iter()
             .enumerate()
-            .map(|(i, p)| i >= SHIRT || p.y >= lo + 0.45 * (hi - lo))
+            .map(|(i, p)| belt_set.contains(&(i as u32)) || p.y >= belt_top_y)
             .collect();
         let mut faces = Vec::new();
         let mut render_faces = Vec::new();
@@ -189,18 +181,12 @@ impl Topology {
                 return Err("invalid garment triangle index".into());
             }
             let t = r.map(|i| g.render_to_logical[i as usize]);
-            let shirt = t[0] < SHIRT as u32;
-            if t.iter().any(|&i| (i < SHIRT as u32) != shirt) {
-                return Err("shirt and trousers share a triangle".into());
-            }
-            if shirt {
-                faces.push(t);
-                render_faces.push(r);
-            }
+            faces.push(t);
+            render_faces.push(r);
             contacts.push([t[0], t[1], t[2], 0]);
         }
         if let Some(jelly) = jelly {
-            jelly.fit_shirt(&mut rest[..SHIRT], &mut pinned[..SHIRT], &faces);
+            jelly.fit_tunic(&mut rest, &mut pinned, &faces, belt_top_y);
         }
         let capsules = [
             Capsule::fit(rig, body, "pelvis", "spine_01").ok_or("cannot fit pelvis capsule")?,
@@ -208,22 +194,22 @@ impl Topology {
                 .ok_or("cannot fit lower torso capsule")?,
         ];
         Self::build(
-            SHIRT,
+            count,
             rest,
             representative,
             pinned,
             faces,
             contacts,
             render_faces,
-            g.render_to_logical[..render_count].to_vec(),
-            g.uvs[..render_count].iter().map(|v| v.to_array()).collect(),
+            g.render_to_logical.clone(),
+            g.uvs.iter().map(|v| v.to_array()).collect(),
             capsules,
         )
     }
 
     #[allow(clippy::too_many_arguments)]
     pub(super) fn build(
-        shirt: usize,
+        simulated: usize,
         rest: Vec<Vec3>,
         representative: Vec<usize>,
         pinned: Vec<bool>,
@@ -236,7 +222,7 @@ impl Topology {
     ) -> Result<Self, String> {
         // The network solves the moving patch with a single ring of Dirichlet
         // boundary vertices. The full fitted mesh remains in the contact and render passes.
-        let mut active = vec![false; shirt];
+        let mut active = vec![false; simulated];
         for face in &faces {
             if face.iter().any(|&v| !pinned[v as usize]) {
                 for &v in face {
@@ -245,11 +231,11 @@ impl Topology {
             }
         }
         let nodes = active.iter().filter(|&&live| live).count();
-        if nodes == 0 && shirt > 0 {
-            return Err("shirt has no free triangles".into());
+        if nodes == 0 && simulated > 0 {
+            return Err("tunic has no free triangles".into());
         }
         let mut order: Vec<_> = (0..rest.len()).collect();
-        order[..shirt].sort_by_key(|&i| !active[i]);
+        order[..simulated].sort_by_key(|&i| !active[i]);
         let mut id = vec![0u32; rest.len()];
         for (i, &v) in order.iter().enumerate() {
             id[v] = i as u32;
@@ -275,7 +261,7 @@ impl Topology {
             let ac = r - p;
             let area2 = ab.cross(ac).length();
             if area2 <= 1e-12 || !area2.is_finite() {
-                return Err("degenerate fitted shirt triangle".into());
+                return Err("degenerate fitted tunic triangle".into());
             }
             let x = ab.length();
             let y = ab.dot(ac) / x;
@@ -291,8 +277,9 @@ impl Topology {
             }
         }
         // Match the upstream mesh builder for small triangles in fitted garments.
-        let min_mass = (mass[..shirt].iter().sum::<f32>() / shirt.max(1) as f32).max(1e-4) * 0.2;
-        for value in &mut mass[..shirt] {
+        let min_mass =
+            (mass[..simulated].iter().sum::<f32>() / simulated.max(1) as f32).max(1e-4) * 0.2;
+        for value in &mut mass[..simulated] {
             *value = value.max(min_mass);
         }
         let mut hinges = Vec::new();
@@ -317,9 +304,9 @@ impl Topology {
             .collect();
         let mut topology = Self {
             jelly: None,
-            shirt,
+            simulated,
             graph: graph(nodes, &edges),
-            face_rows: Rows::corners(&faces, shirt),
+            face_rows: Rows::corners(&faces, simulated),
             render_rows: Rows::corners(&render_faces, render_map.len()),
             rest,
             representative,

@@ -113,6 +113,14 @@ fn run(job: &PaintJob<'_>) -> Result<Painted, Failure> {
     Ok(painted)
 }
 
+/// Run one compiled program outside a recipe, for offline baking of texture images.
+/// The job names the program and gives its digest, seed and set inputs; each other
+/// input keeps the default of the program. The error pointer is `/program/<name>`.
+pub fn paint_program(job: &PaintJob<'_>) -> HumanResult<Painted> {
+    let pointer = format!("/program/{}", job.name);
+    run(job).map_err(|failure| failure.at(&pointer, job.name))
+}
+
 /// Give the inputs of a recipe their kinds from the input table of the program.
 /// `pointer` is the place of the `inputs` object in the recipe. A validated recipe has
 /// only inputs of the table, with values of their kind. The checks here keep a

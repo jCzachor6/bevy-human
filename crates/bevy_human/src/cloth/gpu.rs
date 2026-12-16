@@ -181,7 +181,7 @@ impl Programs {
             ],
         )?;
         compile(
-            "shirt shading",
+            "tunic shading",
             include_str!("shaders/render.wgsl"),
             &["local_positions", "scatter"],
         )?;
@@ -284,16 +284,16 @@ fn sim_settings(t: &Topology) -> [u32; 64] {
         ]
         .map(f32::to_bits),
     );
-    // The embedded surface adds a dense ring of triangles under the shirt.
-    let capacity = if t.jelly.is_some() && t.shirt > 0 {
+    // The embedded surface adds a dense ring of triangles under the tunic.
+    let capacity = if t.jelly.is_some() && t.simulated > 0 {
         4 * CAP
     } else {
         CAP
     };
     words[21] = capacity;
     if t.jelly.is_some() {
-        words[22] = t.shirt as u32;
-        words[23] = (t.shirt + super::jelly::NODES) as u32;
+        words[22] = t.simulated as u32;
+        words[23] = (t.simulated + super::jelly::NODES) as u32;
     }
     words[14] = (t.rest.len() - t.jelly.as_ref().map_or(0, |j| j.surface.len())) as u32;
     words[31] = contact_k.to_bits(); // SDF contact stiffness
@@ -318,7 +318,7 @@ fn dat_settings(n: usize, faces: u32) -> [u32; 36] {
 }
 
 /// One-way contact input. Keep one GPU snapshot per completed substep, so
-/// that hair reads the corresponding shirt even when a frame spans many steps.
+/// that hair reads the corresponding tunic even when a frame spans many steps.
 pub(super) struct Trace {
     buffer: Buffer,
     times: Vec<f32>,
@@ -335,7 +335,7 @@ pub(super) struct Solver {
     interpolate: Vec<Dispatch>,
     network: Network,
     local_positions: Dispatch,
-    shirt_export: Option<Export>,
+    garment_export: Option<Export>,
     body_export: Option<Export>,
     iterations: usize,
     pub(super) settings: super::HumanSimulationSettings,
@@ -370,7 +370,7 @@ impl Solver {
     ) -> Result<Self, String> {
         let scopes = allocation_scopes(d);
         let n = t.rest.len();
-        let s = t.shirt;
+        let s = t.simulated;
         let groups = (n as u32).div_ceil(64);
         let simulation = sim_settings(t);
         let skin = simulation[14] as usize;
@@ -700,7 +700,7 @@ impl Solver {
         let export = |vertices: &[[u32; 8]], corners: &[[u32; 4]], size: usize| {
             Export::new(d, p, &local, &fault, vertices, corners, size)
         };
-        let shirt_export = (s > 0).then(|| {
+        let garment_export = (s > 0).then(|| {
             let (vertices, corners) = render_tables(t);
             export(&vertices, &corners, t.render_map.len() * stride as usize)
         });
@@ -817,7 +817,7 @@ impl Solver {
             interpolate,
             network,
             local_positions,
-            shirt_export,
+            garment_export,
             body_export,
             iterations: if t.jelly.is_some() { 8 } else { ITERATIONS },
             settings: default(),
@@ -899,7 +899,7 @@ impl Solver {
                     .zip(pose.iter())
                     // The rear anchors must not outrun the DAT displacement
                     // limit. A discontinuity would invert the first layer.
-                    .skip(t.shirt)
+                    .skip(t.simulated)
                     .take(super::jelly::NODES)
                     .any(|(a, b)| {
                         let limit = SAFE_RADIUS * (elapsed / DT).max(1.) as f32;
@@ -950,11 +950,11 @@ impl Solver {
                 ((DT - self.remainder) / elapsed) as f32,
                 (DT / elapsed) as f32,
                 if self.settings.local_space {
-                    t.shirt as f32
+                    t.simulated as f32
                 } else {
                     0.
                 },
-                0.022, // maximum shirt displacement from the animated fit, in metres
+                0.022, // maximum tunic displacement from the animated fit, in metres
             ]),
         );
         self.remainder = (self.remainder + elapsed - DT * steps as f64).max(0.0);
@@ -1011,7 +1011,7 @@ impl Solver {
         q: &w::Queue,
         encoder: &mut w::CommandEncoder,
         inverse: Mat4,
-        shirt: Option<MeshSlice>,
+        garment: Option<MeshSlice>,
         body: Option<MeshSlice>,
     ) -> Result<(), String> {
         q.write_buffer(&self.inverse, 0, cast_slice(&inverse.to_cols_array()));
@@ -1022,7 +1022,7 @@ impl Solver {
             });
             self.local_positions.run(&mut pass);
         }
-        for (export, slice) in [(&self.shirt_export, shirt), (&self.body_export, body)] {
+        for (export, slice) in [(&self.garment_export, garment), (&self.body_export, body)] {
             if let (Some(e), Some(slice)) = (export, slice) {
                 e.write(q, encoder, slice)?;
             }

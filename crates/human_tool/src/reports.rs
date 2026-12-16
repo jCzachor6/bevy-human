@@ -136,6 +136,16 @@ pub struct Artifact<R> {
     pub report: R,
 }
 
+/// The facts about one exported reference body.
+#[derive(Clone, Debug)]
+pub struct ReferenceReport {
+    pub model: AssetId,
+    pub digest: ContentDigest,
+    pub vertices: usize,
+    pub groups: usize,
+    pub bytes: usize,
+}
+
 #[derive(Clone, Debug)]
 pub struct BakeReport {
     pub recipe: PathBuf,

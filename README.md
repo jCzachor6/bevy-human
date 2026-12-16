@@ -15,7 +15,7 @@ their images and the skin from a seed.
 The preview reloads one JSON recipe onto one human, supplies surface inspection modes,
 and provides play/pause, seek, speed, and root-motion controls.
 With the optional [`tinynedo` feature](docs/integration.md#optional-shirt-simulation),
-the GPU can simulate the casual-suit shirt, the fitted chest, and [five hairstyles](#hair-simulation) during animation.
+the GPU can simulate the tunic below its belt, the fitted chest, and [five hairstyles](#hair-simulation) during animation.
 The tool imports both supplied UAL1 GLBs, writes a package again in the current package format,
 writes a native baked file and GLB, and converts recipes of earlier releases.
 
@@ -111,7 +111,7 @@ Release `0.2.0` changes the schema: it adds the `face` section and removes the a
 and the face parts `teeth` and `tongue`, and removes the attachment slots `teeth` and `tongue`.
 Release `0.4.0` adds tinyNeDO v3. It uses the same Human JSON schema and asset packages as `0.3.0`.
 Release `0.5.0` changes the schema: it adds the optional [`physics` section](schemas/human.contract.md#runtime-physics)
-for Jelly on the hm08 chest, two-way contact with the casual-suit shirt, and five simulated hairstyles.
+for Jelly on the hm08 chest, two-way contact with the tunic, and five simulated hairstyles.
 It adds the `human.hair` package. Recipes from `0.3.x` and `0.4.x` need no conversion and keep their defaults.
 
 ## Run
@@ -214,7 +214,7 @@ Animation keys: `Space` play/pause, `Left`/`Right` seek, `Home` reset, `O` cycle
 When extraction is selected, the preview applies the emitted root delta to its host entity once;
 the rig root does not also receive it.
 
-To simulate the lower part of the casual-suit shirt during the walk, enable tinyNeDO v3.
+To simulate the tunic below its belt during the walk, enable tinyNeDO v3.
 
 ```sh
 cargo run --locked --release -p human_preview --features tinynedo -- \
@@ -233,7 +233,7 @@ The second example adds two-way contact with the shirt.
 cargo run --locked --release -p human_preview --features tinynedo -- \
   --human assets/humans/jelly-mannequin.human.json --package-root assets/packs --watch
 cargo run --locked --release -p human_preview --features tinynedo -- \
-  --human assets/humans/jelly-casual-suit.human.json --package-root assets/packs --watch
+  --human assets/humans/jelly-tunic.human.json --package-root assets/packs --watch
 ```
 
 To see a run, add `--animation ual.core/animations/in_place/Jog_Fwd_Loop`.

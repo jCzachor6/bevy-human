@@ -184,7 +184,7 @@ fn sheets(kinematic: bool) -> Topology {
         Vec3::new(0.08, 0., -0.05),
         Vec3::new(0., 0., 0.09),
     ];
-    let shirt = if kinematic { 3 } else { 6 };
+    let simulated = if kinematic { 3 } else { 6 };
     let faces = if kinematic {
         vec![[0, 1, 2]]
     } else {
@@ -197,15 +197,15 @@ fn sheets(kinematic: bool) -> Topology {
         radius: 0.1,
     });
     Topology::build(
-        shirt,
+        simulated,
         rest,
         (0..6).collect(),
         vec![false, false, false, true, true, true],
         faces.clone(),
         vec![[0, 1, 2, 0], [3, 4, 5, 0]],
         faces,
-        (0..shirt as u32).collect(),
-        vec![[0., 0.]; shirt],
+        (0..simulated as u32).collect(),
+        vec![[0., 0.]; simulated],
         capsules,
     )
     .unwrap()
@@ -213,8 +213,8 @@ fn sheets(kinematic: bool) -> Topology {
 
 #[derive(Clone, Copy, Debug)]
 enum Surface {
-    Shirt,
-    Trousers,
+    Simulated,
+    Kinematic,
     Capsule(usize),
 }
 
@@ -226,11 +226,11 @@ fn run_sheet(
     gap: f32,
     movement: f32,
 ) -> Vec<f32> {
-    let t = sheets(!matches!(surface, Surface::Shirt));
+    let t = sheets(!matches!(surface, Surface::Simulated));
     let mut pose: Vec<_> = t.rest.iter().map(|pos| pos.extend(0.).to_array()).collect();
     pose.extend([[10., 10., 10., 0.1]; 4]);
     let moving = match surface {
-        Surface::Shirt | Surface::Trousers => {
+        Surface::Simulated | Surface::Kinematic => {
             for vertex in &mut pose[3..6] {
                 vertex[1] += gap;
             }
@@ -262,7 +262,7 @@ fn run_sheet(
 fn contact_changes_motion_and_dat_limits_crossing() {
     let (d, q) = device();
     let p = Programs::new(&d).unwrap();
-    for surface in [Surface::Shirt, Surface::Trousers] {
+    for surface in [Surface::Simulated, Surface::Kinematic] {
         let clear = run_sheet(&d, &q, &p, surface, -0.05, 0.);
         let near = run_sheet(&d, &q, &p, surface, 0., 0.);
         let moved = run_sheet(&d, &q, &p, surface, -0.0004, 0.0009);
@@ -283,7 +283,7 @@ fn contact_changes_motion_and_dat_limits_crossing() {
 
 #[test]
 #[ignore = "requires a native compute device"]
-fn both_moving_capsules_push_the_shirt() {
+fn both_moving_capsules_push_the_tunic() {
     let (device, queue) = device();
     let programs = Programs::new(&device).unwrap();
     for index in 0..2 {
@@ -410,7 +410,7 @@ fn jelly_gradient_matches_uniaxial_neo_hookean_stress() {
 
 #[test]
 #[ignore = "requires a native compute device and hm08, wardrobe and UAL1 packs"]
-fn jelly_and_shirt_exchange_contact_forces() {
+fn jelly_and_tunic_exchange_contact_forces() {
     use crate::cloth::{HumanSoftBody, jelly};
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let packs = std::env::var_os("HUMAN_TEST_PACKAGE_ROOT")
@@ -418,7 +418,7 @@ fn jelly_and_shirt_exchange_contact_forces() {
         .unwrap_or_else(|| root.join("assets/packs"));
     let registry = crate::HumanPackageRegistry::from_package_root(packs).unwrap();
     let recipe = crate::HumanRecipe::from_json(
-        &std::fs::read_to_string(root.join("assets/humans/jelly-casual-suit.human.json")).unwrap(),
+        &std::fs::read_to_string(root.join("assets/humans/jelly-tunic.human.json")).unwrap(),
     )
     .unwrap();
     let (d, q) = device();
@@ -431,18 +431,26 @@ fn jelly_and_shirt_exchange_contact_forces() {
         let rig = h.rig.as_ref().unwrap();
         let j = jelly::Jelly::fit(h, rig, built.profile, HumanSoftBody::default()).unwrap();
         assert_eq!(j.tets.len(), 1000);
-        let shirt = &h
+        let tunic = &h
             .attachments
             .iter()
-            .find(|a| a.asset.as_str() == crate::cloth::SUIT)
+            .find(|a| a.asset.as_str() == crate::cloth::TUNIC)
             .unwrap()
             .geometry;
-        let mut t = Topology::suit(shirt, &h.body.positions, rig, Some(&j)).unwrap();
-        j.attach(&mut t, Some(shirt));
-        let end = t.shirt + jelly::NODES;
+        let belt: Vec<u32> = built
+            .outfit
+            .attachments
+            .values()
+            .find(|d| d.id.as_str() == crate::cloth::TUNIC)
+            .and_then(|d| d.mesh.groups.get("belt"))
+            .expect("tunic belt group")
+            .clone();
+        let mut t = Topology::tunic(tunic, &belt, &h.body.positions, rig, Some(&j)).unwrap();
+        j.attach(&mut t, Some(tunic));
+        let end = t.simulated + jelly::NODES;
         let skin = t.rest.len() - t.jelly.as_ref().unwrap().surface.len();
         assert!(
-            t.mass[t.shirt..end]
+            t.mass[t.simulated..end]
                 .iter()
                 .all(|&m| m > 0. && m.is_finite())
         );
@@ -450,9 +458,9 @@ fn jelly_and_shirt_exchange_contact_forces() {
         pose.extend([[0.; 4]; 4]);
         // Compress the free front panel. Compare the same input with and
         // without the contact skin, leaving all other energy terms intact.
-        for (i, p) in pose[..t.shirt].iter_mut().enumerate() {
+        for (i, p) in pose[..t.simulated].iter_mut().enumerate() {
             if !t.pinned[i] && p[2] > 0.09 {
-                p[2] -= 0.0025;
+                p[2] -= 0.01;
             }
         }
         let pose = Arc::new(pose);
@@ -486,18 +494,18 @@ fn jelly_and_shirt_exchange_contact_forces() {
         let (clear, base) = sample(&t);
         let force = |i: usize| Vec3::from_slice(&base[4 * i..]) - Vec3::from_slice(&grad[4 * i..]);
         // Equal and opposite interface loads, including the reaction at pins.
-        let panel = (0..t.shirt).map(force).sum::<Vec3>();
+        let panel = (0..t.simulated).map(force).sum::<Vec3>();
         let surface = (skin..t.rest.len()).map(force).sum::<Vec3>();
-        assert!(surface.length() > 1e-5 && (panel + surface).length() < 1e-4);
+        assert!(surface.length() > 1e-5 && (panel + surface).length() < 1e-3 * surface.length());
         let mut reaction = vec![Vec3::ZERO; jelly::NODES];
         for (i, b) in t.jelly.as_ref().unwrap().embedding.iter().enumerate() {
             for k in 0..4 {
-                reaction[b[k] as usize - t.shirt] += force(skin + i) * f32::from_bits(b[k + 4]);
+                reaction[b[k] as usize - t.simulated] += force(skin + i) * f32::from_bits(b[k + 4]);
             }
         }
         assert!(reaction.iter().any(|g| g.length() > 1e-5));
         for (i, g) in reaction.iter().enumerate() {
-            assert!(force(t.shirt + i).distance(*g) < 1e-5);
+            assert!(force(t.simulated + i).distance(*g) < 1e-5);
         }
         let delta = |range: std::ops::Range<usize>| {
             range
@@ -509,9 +517,9 @@ fn jelly_and_shirt_exchange_contact_forces() {
                 })
                 .fold(0., f32::max)
         };
-        let shirt_motion = delta(0..t.shirt);
-        let solid_motion = delta(t.shirt..end);
-        eprintln!("size {size}, coupled change shirt={shirt_motion} solid={solid_motion}");
-        assert!(shirt_motion > 1e-6 && solid_motion > 1e-6);
+        let simulated_motion = delta(0..t.simulated);
+        let solid_motion = delta(t.simulated..end);
+        eprintln!("size {size}, coupled change simulated={simulated_motion} solid={solid_motion}");
+        assert!(simulated_motion > 1e-6 && solid_motion > 1e-6);
     }
 }

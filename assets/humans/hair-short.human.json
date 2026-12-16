@@ -8,7 +8,7 @@
     },
     {
       "id": "human.wardrobe",
-      "revision": "system-20240414-hm08-v4"
+      "revision": "generated-hm08-v1"
     },
     {
       "id": "ual.core",
@@ -112,7 +112,23 @@
   "attachments": [
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/casual-suit"
+      "asset": "human.wardrobe/clothes/tunic"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/trousers"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/shoes"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/belt"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/buckle"
     },
     {
       "slot": "hair",

@@ -59,6 +59,52 @@ pub(super) enum Command {
         #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u32).range(1..=8))]
         scale: u32,
     },
+    /// Export the rest-pose reference body of a package as one binary glTF file.
+    ExportReference {
+        /// The manifest of the package that holds the base model.
+        #[arg(long)]
+        package: PathBuf,
+        /// New file. An existing file is not replaced.
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Fit one supplied clothing GLB against the reference body of a package and
+    /// write the fitted clothing as a new package, under a new revision.
+    FitClothes {
+        /// The manifest of the package that holds the base model.
+        package: PathBuf,
+        /// The manifest of the package that holds the base model the clothing fits to.
+        #[arg(long)]
+        base_package: PathBuf,
+        /// The supplied clothing GLB file.
+        #[arg(long)]
+        source: PathBuf,
+        /// The new revision. It must differ from the revision of the package.
+        #[arg(long)]
+        revision: String,
+        /// A new revision of a package that the package locks, as `ID@REVISION`. Repeat for more.
+        #[arg(long = "lock", value_name = "ID@REVISION")]
+        locks: Vec<String>,
+        /// New package folder. An existing folder is an error.
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Build a generated wardrobe package from a core package and, optionally, an
+    /// existing wardrobe package.
+    BuildWardrobe {
+        /// The manifest of the core package.
+        #[arg(long)]
+        package: PathBuf,
+        /// The manifest of the existing wardrobe package. Omit it for a first wardrobe.
+        #[arg(long)]
+        source_wardrobe: Option<PathBuf>,
+        /// The new revision. It must differ from the revision of the package.
+        #[arg(long)]
+        revision: String,
+        /// New package folder. An existing folder is an error.
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// Generate the complete draft 2020-12 recipe schema.
     Schema {
         #[arg(long)]

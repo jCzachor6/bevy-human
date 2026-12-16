@@ -1,4 +1,4 @@
-//! tinyNeDO v3 simulation for hair, hm08 Jelly, and the casual-suit shirt.
+//! tinyNeDO v3 simulation for hair, hm08 Jelly, and the tunic.
 mod gpu;
 mod hair;
 pub(crate) use hair::Kind as HairKind;
@@ -33,11 +33,11 @@ use std::{
 };
 use topology::Topology;
 
-pub(crate) const SUIT: &str = "human.wardrobe/clothes/casual-suit";
-pub(crate) const WARDROBE_REVISION: &str = "system-20240414-hm08-v4";
+pub(crate) const TUNIC: &str = "human.wardrobe/clothes/tunic";
+pub(crate) const WARDROBE_REVISION: &str = "generated-hm08-v1";
 
 #[derive(Component)]
-pub(crate) struct CasualSuit;
+pub(crate) struct Tunic;
 
 /// Optional settings for all three solvers on one human root.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,7 +112,7 @@ impl Space {
     }
 }
 
-/// Add to a human root to simulate its shirt after the current build becomes ready.
+/// Add to a human root to simulate its tunic after the current build becomes ready.
 /// Remove the marker to restore the skinned mesh and release the solver.
 #[derive(Component, Default)]
 #[require(HumanClothStatus, ClothEpoch)]
@@ -364,7 +364,7 @@ type Surfaces<'w, 's> = Query<
         &'static GlobalTransform,
         Option<&'static HumanCpuSkin>,
         &'static crate::HumanPart,
-        Has<CasualSuit>,
+        Has<Tunic>,
     ),
 >;
 
@@ -430,10 +430,8 @@ fn collect(
             let garment = if cloth {
                 let (_, mesh, _, skin, ..) = surfaces
                     .iter()
-                    .find(|(o, _, _, _, _, suit)| owned(o) && *suit)
-                    .ok_or_else(|| {
-                        format!("requires casual-suit from wardrobe {WARDROBE_REVISION}")
-                    })?;
+                    .find(|(o, _, _, _, _, tunic)| owned(o) && *tunic)
+                    .ok_or_else(|| format!("requires tunic from wardrobe {WARDROBE_REVISION}"))?;
                 Some((mesh, skin.ok_or("requires cpu_full skinning")?))
             } else {
                 None
@@ -454,15 +452,30 @@ fn collect(
                             jelly::Jelly::fit(&human.generated, rig, *profile, *settings)
                         })
                         .transpose()?;
-                    let suit = garment.map(|(_, skin)| skin.rest_geometry.as_ref());
-                    let mut topology = match suit {
-                        Some(g) => {
-                            Topology::suit(g, &human.generated.body.positions, rig, jelly.as_ref())?
-                        }
+                    let geometry = garment.map(|(_, skin)| skin.rest_geometry.as_ref());
+                    let belt: Vec<u32> = match geometry {
+                        Some(_) => human
+                            .outfit
+                            .attachments
+                            .values()
+                            .find(|d| d.id.as_str() == TUNIC)
+                            .and_then(|d| d.mesh.groups.get("belt"))
+                            .ok_or("tunic has no belt group")?
+                            .clone(),
+                        None => Vec::new(),
+                    };
+                    let mut topology = match geometry {
+                        Some(g) => Topology::tunic(
+                            g,
+                            &belt,
+                            &human.generated.body.positions,
+                            rig,
+                            jelly.as_ref(),
+                        )?,
                         None => Topology::standalone()?,
                     };
                     if let Some(jelly) = jelly {
-                        jelly.attach(&mut topology, suit);
+                        jelly.attach(&mut topology, geometry);
                     }
                     Ok(Arc::new(topology))
                 })
@@ -477,7 +490,7 @@ fn collect(
             let mut pose = Vec::with_capacity(topology.rest.len() + 4);
             let surface_point =
                 |p: &[f32; 3]| space.from_mesh.transform_point3(Vec3::from_array(*p));
-            let jacket = garment.map(|(mesh, _)| positions(mesh)).transpose()?;
+            let garment_positions = garment.map(|(mesh, _)| positions(mesh)).transpose()?;
             let chest = if let Some(j) = &topology.jelly {
                 let id = skeleton.joints.get(j.chest).ok_or("missing chest joint")?;
                 space.from_world
@@ -491,7 +504,7 @@ fn collect(
             };
             let garment_point = |i: usize| -> Result<[f32; 4], String> {
                 let mut p = surface_point(
-                    jacket
+                    garment_positions
                         .and_then(|ps| ps.get(topology.representative[i]))
                         .ok_or("garment topology changed")?,
                 );
@@ -500,16 +513,14 @@ fn collect(
                 }
                 Ok(p.extend(0.).to_array())
             };
-            for i in 0..topology.shirt {
+            for i in 0..topology.simulated {
                 pose.push(garment_point(i)?);
             }
             if topology.jelly.is_some() {
-                for &point in &topology.rest[topology.shirt..topology.shirt + jelly::NODES] {
+                for &point in &topology.rest[topology.simulated..topology.simulated + jelly::NODES]
+                {
                     pose.push(chest.transform_point3(point).extend(0.).to_array());
                 }
-            }
-            for i in topology.shirt..topology.representative.len() {
-                pose.push(garment_point(i)?);
             }
             if let Some(j) = &topology.jelly {
                 let body = positions(body_mesh)?;
@@ -573,7 +584,7 @@ fn collect(
                     if !matches!(*status, HumanClothStatus::Simulating { .. }) =>
                 {
                     info!(
-                        "tinyNeDO v3 {entity:?} generation {} active, Jelly={}, shirt={cloth}",
+                        "tinyNeDO v3 {entity:?} generation {} active, Jelly={}, tunic={cloth}",
                         key.1,
                         soft.is_some()
                     );
@@ -692,7 +703,7 @@ fn render(
     for f in &frames.inputs {
         let report = (|| -> Result<HumanClothStatus, String> {
             let p = programs.as_ref().map_err(Clone::clone)?;
-            let shirt = if f.topology.shirt > 0 {
+            let simulated = if f.topology.simulated > 0 {
                 let Some(slice) = slice_for(&f.mesh, f.topology.render_map.len())? else {
                     return Ok(HumanClothStatus::Waiting);
                 };
@@ -715,7 +726,7 @@ fn render(
                         device.wgpu_device(),
                         p,
                         &f.topology,
-                        shirt.as_ref().map_or(0, |s| s.layout[0] * 4),
+                        simulated.as_ref().map_or(0, |s| s.layout[0] * 4),
                         body.as_ref().map_or(0, |s| s.layout[0] * 4),
                     )?,
                     number: 0,
@@ -747,7 +758,7 @@ fn render(
                 .advance(&queue, encoder, &f.topology, &f.pose, f.elapsed, reset);
             instance
                 .solver
-                .draw(&queue, encoder, f.inverse, shirt, body)?;
+                .draw(&queue, encoder, f.inverse, simulated, body)?;
             instance.solver.check_health(encoder)?;
             instance.number = frames.number;
             instance.discontinuity = f.discontinuity;

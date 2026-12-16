@@ -17,13 +17,14 @@ default = []
 ips = ["human_face/ips"]
 # The package writer, the rewrite of a package in the current format, and the import of the
 # Universal Animation Library. The writer compresses binary payloads with libzstd (C).
-source-import = ["dep:gltf", "dep:zstd"]
+source-import = ["dep:gltf", "dep:zstd", "dep:human_clothes"]
 # Portable build output. PNG support is necessary only to convert normal maps.
 export = ["dep:png"]
 
 [dependencies]
 human_core.workspace = true
 human_face.workspace = true
+human_clothes = { workspace = true, features = ["glb-input"], optional = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -39,3 +40,7 @@ workspace = true
 [[test]]
 name = "export"
 required-features = ["export", "source-import", "ips"]
+
+[[test]]
+name = "clothing"
+required-features = ["source-import"]

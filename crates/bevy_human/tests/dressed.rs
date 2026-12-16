@@ -76,7 +76,7 @@ fn assert_ready(app: &App, root: Entity) {
 #[test]
 #[cfg(feature = "tinynedo")]
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the walking packages"]
-fn cloth_without_a_renderer_keeps_the_skinned_suit() {
+fn cloth_without_a_renderer_keeps_the_skinned_tunic() {
     use bevy_human::{HumanCloth, HumanClothPlugin, HumanClothStatus, HumanCpuSkin};
     let packs = PathBuf::from(std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").unwrap());
     let registry = HumanPackageRegistry::from_package_root(packs).unwrap();
@@ -103,10 +103,10 @@ fn cloth_without_a_renderer_keeps_the_skinned_suit() {
         app.world().get::<HumanClothStatus>(root),
         Some(HumanClothStatus::Skinned(reason)) if reason.contains("render device")
     ));
-    let (suit, ..) = parts(&mut app, root).into_iter()
-        .find(|(_, part, ..)| matches!(part, HumanPart::Attachment(id) if id.as_str() == "human.wardrobe/clothes/casual-suit"))
-        .expect("the suit is still installed");
-    assert!(app.world().get::<HumanCpuSkin>(suit).is_some());
+    let (tunic, ..) = parts(&mut app, root).into_iter()
+        .find(|(_, part, ..)| matches!(part, HumanPart::Attachment(id) if id.as_str() == "human.wardrobe/clothes/tunic"))
+        .expect("the tunic is still installed");
+    assert!(app.world().get::<HumanCpuSkin>(tunic).is_some());
 }
 
 #[test]
@@ -117,7 +117,7 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
     );
     let registry = HumanPackageRegistry::from_manifests([
         root.join("human.core/hm08-v1/manifest.human.pack.json"),
-        root.join("human.wardrobe/system-20240414-hm08-v4/manifest.human.pack.json"),
+        root.join("human.wardrobe/generated-hm08-v1/manifest.human.pack.json"),
     ])
     .unwrap();
     let mut app = App::new();
@@ -149,8 +149,8 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
     assert_ready(&app, b);
     let a_parts = parts(&mut app, a);
     let b_parts = parts(&mut app, b);
-    assert_eq!(a_parts.len(), 8);
-    assert_eq!(b_parts.len(), 8);
+    assert_eq!(a_parts.len(), 12);
+    assert_eq!(b_parts.len(), 12);
     assert!(
         a_parts
             .iter()
@@ -301,7 +301,7 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
             .insert(HumanRequest::from_recipe(recipe.clone()));
         pump(&mut app, &[a, b]);
         assert_ready(&app, a);
-        assert_eq!(parts(&mut app, a).len(), 8);
+        assert_eq!(parts(&mut app, a).len(), 12);
         assert_eq!(
             app.world().get::<HumanActive>(a).unwrap().build_key,
             before_key
@@ -329,13 +329,13 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
             Vec3::new(3.0, 2.0, 1.0)
         );
         let count = app.world().resource::<Assets<StandardMaterial>>().len();
-        assert_eq!(count, 16, "material assets grew in rebuild cycle {cycle}");
-        assert_eq!(app.world().resource::<Assets<Mesh>>().len(), 16);
+        assert_eq!(count, 24, "material assets grew in rebuild cycle {cycle}");
+        assert_eq!(app.world().resource::<Assets<Mesh>>().len(), 24);
     }
     let generation = app.world().get::<HumanActive>(a).unwrap().generation;
     let kept = parts(&mut app, a);
     let mut missing = recipe;
-    missing.attachments[1].asset = "human.wardrobe/hair/absent".parse().unwrap();
+    missing.attachments.last_mut().unwrap().asset = "human.wardrobe/hair/absent".parse().unwrap();
     app.world_mut()
         .entity_mut(a)
         .insert(HumanRequest::from_recipe(missing));
@@ -366,8 +366,8 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
             .all(|part| app.world().get_entity(part.0).is_err())
     );
     assert_eq!(parts(&mut app, b), b_parts);
-    assert_eq!(app.world().resource::<Assets<Mesh>>().len(), 8);
-    assert_eq!(app.world().resource::<Assets<StandardMaterial>>().len(), 8);
+    assert_eq!(app.world().resource::<Assets<Mesh>>().len(), 12);
+    assert_eq!(app.world().resource::<Assets<StandardMaterial>>().len(), 12);
     assert_eq!(
         app.world_mut().query::<&Camera>().iter(app.world()).count(),
         0

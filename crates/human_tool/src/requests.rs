@@ -52,14 +52,40 @@ pub enum ImportRequest {
         /// New revisions of packages that the package locks.
         locks: Vec<(PackageId, String)>,
     },
+    /// Fit one supplied clothing GLB against the reference body of a package.
+    FitClothes {
+        package: PathBuf,
+        base_package: PathBuf,
+        source: PathBuf,
+        output: PathBuf,
+        revision: String,
+        /// New revisions of packages that the package locks.
+        locks: Vec<(PackageId, String)>,
+    },
+    /// Build a generated wardrobe package from a core package.
+    BuildWardrobe {
+        package: PathBuf,
+        source_wardrobe: Option<PathBuf>,
+        output: PathBuf,
+        revision: String,
+    },
 }
 
 impl ImportRequest {
     pub fn output(&self) -> &Path {
         match self {
-            Self::Ual { output, .. } | Self::Repack { output, .. } => output,
+            Self::Ual { output, .. }
+            | Self::Repack { output, .. }
+            | Self::FitClothes { output, .. }
+            | Self::BuildWardrobe { output, .. } => output,
         }
     }
+}
+
+/// Export the reference body of one package as a binary glTF file.
+#[derive(Clone, Debug)]
+pub struct ExportReferenceRequest {
+    pub package: PathBuf,
 }
 
 /// Convert a recipe that an earlier release wrote. The source release is never detected.

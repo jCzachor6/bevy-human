@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Compiles the face programs in assets/ips and the skin programs in assets/ips/skin
-# into crates/human_core/programs.
+# into crates/human_core/programs, and the clothing programs in assets/ips/clothes
+# into crates/human_clothes/programs.
 #
 #   scripts/build-ips.sh [IPC]
 #
@@ -33,3 +34,11 @@ for source in "$SOURCES"/skin/*.ips; do
     echo "compiled skin/$name.ips"
 done
 cat "$SOURCES"/skin/*.ips | shasum -a 256 | cut -d ' ' -f 1 >"$DEST/skin/sources.sha256"
+
+CLOTHES_DEST="$ROOT/crates/human_clothes/programs"
+mkdir -p "$CLOTHES_DEST"
+for name in trousers shoes tunic belt; do
+    "$IPC" "$SOURCES/clothes/$name.ips" -o "$CLOTHES_DEST/$name.iprop" >/dev/null
+    shasum -a 256 "$SOURCES/clothes/$name.ips" | cut -d ' ' -f 1 >"$CLOTHES_DEST/$name.sha256"
+    echo "compiled clothes/$name.ips"
+done

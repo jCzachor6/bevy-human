@@ -242,7 +242,7 @@ pub(super) fn collect(
                 .ok_or("missing body")?;
             let garment = surfaces
                 .iter()
-                .find(|(o, _, _, _, _, suit)| owned(o) && *suit);
+                .find(|(o, _, _, _, _, tunic)| owned(o) && *tunic);
             let fit = cache
                 .entry(key)
                 .or_insert_with(|| {
@@ -302,11 +302,11 @@ pub(super) fn collect(
                 _ => Err("missing skinned collider positions"),
             };
             let skin = positions(body)?;
-            let jacket = garment.map(|(_, m, ..)| positions(m)).transpose()?;
+            let garment_positions = garment.map(|(_, m, ..)| positions(m)).transpose()?;
             let mut samples = Vec::with_capacity(fit.surface.samples.len());
-            for &(shirt, i) in &fit.surface.samples {
-                let ps = if shirt {
-                    jacket.ok_or("missing shirt")?
+            for &(tunic, i) in &fit.surface.samples {
+                let ps = if tunic {
+                    garment_positions.ok_or("missing tunic")?
                 } else {
                     skin
                 };

@@ -8,7 +8,8 @@ pub fn write_json(value: &impl serde::Serialize, out: &mut impl Write) -> ToolRe
     Ok(())
 }
 
-/// `verb` names the operation that wrote the package: `Imported` or `Rewrote`.
+/// `verb` names the operation that wrote the package: `Imported`, `Rewrote`, `Fitted`,
+/// or `Generated wardrobe`.
 pub fn write_import(report: &ImportReport, verb: &str, out: &mut impl Write) -> io::Result<()> {
     let package = &report.package;
     writeln!(
@@ -252,6 +253,19 @@ pub fn write_glb(
         writeln!(out, "animation_adapter_version: {}", report.adapter_version)?;
     }
     writeln!(out, "recipe: {}", report.recipe.display())?;
+    writeln!(out, "output: {}", output.display())
+}
+
+pub fn write_reference(
+    report: &ReferenceReport,
+    output: &std::path::Path,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    writeln!(out, "model: {}", report.model)?;
+    writeln!(out, "digest: {}", report.digest)?;
+    writeln!(out, "vertices: {}", report.vertices)?;
+    writeln!(out, "groups: {}", report.groups)?;
+    writeln!(out, "bytes: {}", report.bytes)?;
     writeln!(out, "output: {}", output.display())
 }
 

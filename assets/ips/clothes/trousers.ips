@@ -1,0 +1,85 @@
+// Grey wool trousers: a 1024x1024 texture that fills the canvas. The generator maps
+// its trouser mesh onto the whole image, so the program paints no garment outline.
+//
+// Features: the grey tone with fbm mottling, vertical drape shading, darker worn
+// bands at soft random rows, and wrinkle ridges as relief.
+// Variety: low
+//
+// Inputs: `tint` forces the wool colour (transparent rolls one in the `tint` stream),
+// `wear` from 0 to 1 (default 0) deepens the worn bands.
+// Outputs: `relief`, a normal map of the wrinkles. The other rolls are in the
+// streams `drape` (the fold bands), `bands` (the worn bands), `mottle` and
+// `wrinkles` (the noise seeds), and `creases` (the relief creases).
+import clothes from "materials.ips"
+
+asset TrousersWool {
+  size 1024x1024
+  input color tint = #00000000
+  input f32 wear = 0.0
+  output normal relief
+
+  const distribution typical = gaussian(mean = 0.5, sigma = 0.18)
+
+  draw {
+    stream.push(seed.initial().fork("tint"))
+    rolled = #5b6067 to #82868d with typical
+    stream.pop()
+    base = rolled
+    if (tint.a != 0) {
+      base = color.set_a(tint, 255)
+    }
+    m = clothes.WoolGrey(base = base)
+    wear01 = clamp(wear, 0.0, 1.0)
+
+    rect(0, 0, 1024, 1024, m.base)
+    // Soft mottling of the wool dye.
+    mottle = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.006, 0.008}, -0.05, seed.initial().fork("mottle"), octaves = 2, softness = 0.55, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(mottle, color.set_a(m.shadow, 34), blend = surface.source_over)
+
+    // Vertical drape shading: alternating light and shadow folds.
+    stream.push(seed.initial().fork("drape"))
+    for i in 0..6 {
+      cx = 100.0 + float(i) * 165.0 + lerp(-28.0, 28.0, 0.0 to 1.0 with typical)
+      if (i % 2 == 0) {
+        softband(cx, 512.0, 82.0, 545.0, m.highlight, 20.0)
+      } else {
+        softband(cx, 512.0, 82.0, 545.0, m.shadow, 24.0)
+      }
+    }
+    stream.pop()
+
+    // Darker worn bands, soft at rows from their own stream.
+    stream.push(seed.initial().fork("bands"))
+    for k in 0..3 {
+      cy = 190.0 + float(k) * 310.0 + lerp(-65.0, 65.0, 0.0 to 1.0 with typical)
+      ry = 24.0 + (0.0 to 16.0 with typical)
+      strength = (26.0 + wear01 * 62.0) * (0.7 to 1.15)
+      softband(512.0, cy, 640.0, ry, m.worn, strength)
+    }
+    stream.pop()
+
+    // Wrinkle ridges, stretched along the drape, as relief.
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #808080)
+      wrinkles = noise.mask({0, 0}, {1024, 1024}, noise.mode_ridge, {0.02, 0.004}, 0.42, seed.initial().fork("wrinkles"), octaves = 2, softness = 0.38, comparison = noise.above, warp_amount = 0.0)
+      surface.paint(wrinkles, #666666)
+      stream.push(seed.initial().fork("creases"))
+      for i in 0..5 {
+        x = 140.0 + float(i) * 185.0 + (-26.0 to 26.0)
+        curve({x, 60.0}, {x + (-14.0 to 14.0), 512.0}, {x + (-20.0 to 20.0), 964.0}, 2.0, #5c5c5c)
+      }
+      stream.pop()
+    }
+    layer directions(encoding = surface.normal) {
+      surface.paint(height.normal(2.2))
+    }
+    relief = directions
+  }
+
+  // A soft band: three ovals, the widest the faintest.
+  softband(cx: f32, cy: f32, rx: f32, ry: f32, tone: color, strength: f32) {
+    oval(cx, cy, rx, ry, color.set_a(tone, int(strength * 0.45)))
+    oval(cx, cy, rx * 0.68, ry * 0.68, color.set_a(tone, int(strength * 0.7)))
+    oval(cx, cy, rx * 0.42, ry * 0.42, color.set_a(tone, int(strength)))
+  }
+}

@@ -10,7 +10,8 @@ use human_tool::{
     },
     application,
     requests::{
-        BuildRequest, ClipSelection, ConvertRequest, ExportRequest, ImportRequest, ValidateRequest,
+        BuildRequest, ClipSelection, ConvertRequest, ExportReferenceRequest, ExportRequest,
+        ImportRequest, ValidateRequest,
     },
 };
 use std::io::Write;
@@ -85,6 +86,56 @@ pub(super) fn run() -> ToolResult<()> {
                 )?;
             }
         }
+        Command::ExportReference { package, output } => {
+            ensure_new_output(&output)?;
+            let artifact =
+                application::export_reference(&ExportReferenceRequest { package }, &packages)?;
+            write_artifact(&artifact.bytes, &output)?;
+            text::write_reference(&artifact.report, &output, out)?;
+        }
+        Command::FitClothes {
+            package,
+            base_package,
+            source,
+            revision,
+            locks,
+            output,
+        } => text::write_import(
+            &application::import(
+                &ImportRequest::FitClothes {
+                    package,
+                    base_package,
+                    source,
+                    output,
+                    revision,
+                    locks: locks
+                        .iter()
+                        .map(|pin| package_pin(pin))
+                        .collect::<ToolResult<_>>()?,
+                },
+                &packages,
+            )?,
+            "Fitted",
+            out,
+        )?,
+        Command::BuildWardrobe {
+            package,
+            source_wardrobe,
+            revision,
+            output,
+        } => text::write_import(
+            &application::import(
+                &ImportRequest::BuildWardrobe {
+                    package,
+                    source_wardrobe,
+                    output,
+                    revision,
+                },
+                &packages,
+            )?,
+            "Generated wardrobe",
+            out,
+        )?,
         Command::Schema { output } => write_text(
             &serde_json::to_string_pretty(&application::schema())?,
             output.as_deref(),

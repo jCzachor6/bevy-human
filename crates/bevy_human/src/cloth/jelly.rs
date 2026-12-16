@@ -312,10 +312,16 @@ impl Jelly {
         Ok(result)
     }
 
-    // The upper shirt was kinematic in 0.4. Only release the front over the
-    // fitted patch. Resolve the initial overlap along the hm08 forward axis
-    // before recording the membrane rest metric and hinge angles.
-    pub fn fit_shirt(&self, rest: &mut [Vec3], pins: &mut [bool], faces: &[[u32; 3]]) {
+    // Only release the front over the fitted patch at or above the belt
+    // line. Resolve the initial overlap along the hm08 forward axis before
+    // recording the membrane rest metric and hinge angles.
+    pub fn fit_tunic(
+        &self,
+        rest: &mut [Vec3],
+        pins: &mut [bool],
+        faces: &[[u32; 3]],
+        belt_top_y: f32,
+    ) {
         let mut lo = Vec3::splat(f32::INFINITY);
         let mut hi = -lo;
         for (p, w) in self.positions.iter().zip(&self.embedding) {
@@ -327,7 +333,8 @@ impl Jelly {
         let front: Vec<_> = rest
             .iter()
             .map(|p| {
-                p.x >= lo.x
+                p.y >= belt_top_y
+                    && p.x >= lo.x
                     && p.x <= hi.x
                     && p.y >= lo.y
                     && p.y <= hi.y
@@ -347,7 +354,7 @@ impl Jelly {
                     continue;
                 }
                 let [a, b, c] = ids.map(|i| rest[i]);
-                // Project only onto the front of the shirt. At the side seam
+                // Project only onto the front of the tunic. At the side seam
                 // the same ray can hit several folds. Pushing those almost
                 // edge-on triangles forward stretches the seam on each pass.
                 let normal = (b - a).cross(c - a);
@@ -397,13 +404,13 @@ impl Jelly {
     pub fn attach(
         mut self,
         t: &mut Topology,
-        shirt: Option<&human_core::geometry::RenderGeometry>,
+        simulated: Option<&human_core::geometry::RenderGeometry>,
     ) {
-        // Solver order: shirt, two solids, kinematic trousers, embedded skin.
-        let s = t.shirt;
+        // Solver order: tunic, two solids, embedded skin.
+        let s = t.simulated;
         let offset = s as u32;
         let skin = (t.rest.len() + NODES) as u32;
-        if let Some(g) = shirt {
+        if let Some(g) = simulated {
             self.lift = (0..s)
                 .map(|i| t.rest[i].z - g.positions[t.representative[i]].z)
                 .collect();

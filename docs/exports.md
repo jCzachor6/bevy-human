@@ -177,9 +177,9 @@ The command converts a recipe of the releases `0.1.x` to `0.5.x`:
 | Release 0.1: the package pin `mh2.core` at `4f00e666-hm08-v1` | Package `human.core` at `hm08-v1` |
 | Release 0.2 to 0.5: the package pin `mh2.core` at `4f00e666-hm08-v2` | Package `human.core` at `hm08-v1` |
 | An asset ID of a moved `mh2.core` pin, for example `mh2.core/models/hm08` | The same ID in `human.core`: `human.core/models/hm08` |
-| Release 0.1: the package pin `human.wardrobe` at `system-20240414-hm08-v1` | Revision `system-20240414-hm08-v4` |
-| Release 0.2: the package pin `human.wardrobe` at `system-20240414-hm08-v2` | Revision `system-20240414-hm08-v4` |
-| Release 0.3 to 0.5: the package pin `human.wardrobe` at `system-20240414-hm08-v3` | Revision `system-20240414-hm08-v4` |
+| Release 0.1: the package pin `human.wardrobe` at `system-20240414-hm08-v1` | Revision `generated-hm08-v1` |
+| Release 0.2: the package pin `human.wardrobe` at `system-20240414-hm08-v2` | Revision `generated-hm08-v1` |
+| Release 0.3 to 0.5: the package pin `human.wardrobe` at `system-20240414-hm08-v3` | Revision `generated-hm08-v1` |
 | Release 0.5: the package pin `human.hair` at `system-20240414-hm08-v1` | Revision `system-20240414-hm08-v2` |
 | Release 0.1: the package pin `ual.core` at `desktop-ual1-v1` | Revision `desktop-ual1-v3` |
 | Release 0.2 to 0.5: the package pin `ual.core` at `desktop-ual1-v2` | Revision `desktop-ual1-v3` |

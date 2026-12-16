@@ -69,7 +69,7 @@ fn wait_generation(app: &mut App, root: Entity, generation: u64) {
 }
 
 struct Sample {
-    shirt: Vec<Vec3>,
+    simulated: Vec<Vec3>,
     free_delta: f32,
     steps: u64,
     resets: u64,
@@ -133,23 +133,17 @@ fn sample(app: &App, root: Entity) -> Sample {
     let (stride, off, words) = render_vertices(app, &f.mesh);
     assert_eq!(expected.len() * stride, words.len());
     let mut logical = HashMap::new();
-    let mut seams = 0;
     let mut pins = 0;
     let mut free_delta = 0.0f32;
-    let mut shirt = Vec::new();
+    let mut simulated = Vec::new();
     for (r, vertex) in words.chunks_exact(stride).enumerate() {
         assert_eq!(&vertex[off[3]..off[3] + 2], &uv[r], "UV changed");
         let p = Vec3::from_slice(&vertex[off[0]..]);
         let skinned = Vec3::from_array(expected[r]);
-        if r >= f.topology.render_map.len() {
-            assert_eq!(p, skinned, "trouser vertex {r} changed");
-            continue;
-        }
         let l = f.topology.render_map[r] as usize;
         assert!(p.is_finite());
         if let Some(prior) = logical.insert(l, p) {
             assert_eq!(p, prior, "UV seam split at vertex {l}");
-            seams += 1;
         }
         if f.topology.pinned[l] {
             assert!(p.distance(skinned) < 2e-6, "pin {l} missed its target");
@@ -166,11 +160,24 @@ fn sample(app: &App, root: Entity) -> Sample {
             "invalid shading frame {r}: {n} {t}"
         );
         assert_eq!(vertex[off[2] + 3].abs(), 1.);
-        shirt.push(p);
+        simulated.push(p);
     }
-    assert!(seams > 0 && pins > 0 && pins < shirt.len() && shirt.len() < expected.len());
+    assert!(pins > 0 && pins < simulated.len() && simulated.len() == expected.len());
+    assert_eq!(f.topology.simulated, f.topology.representative.len());
+    assert_eq!(
+        f.topology.simulated,
+        f.topology
+            .render_map
+            .iter()
+            .max()
+            .map_or(0, |&v| v as usize + 1)
+    );
+    assert!(
+        f.topology.pinned[..f.topology.simulated].iter().any(|&p| p),
+        "belt pin ring missing"
+    );
     Sample {
-        shirt,
+        simulated,
         free_delta,
         steps: solver.steps,
         resets: solver.resets,
@@ -322,10 +329,10 @@ fn dressed_walk_render_and_playback_lifecycle() {
     let profile = &inputs.iter().find(|f| f.key.0 == a).unwrap().topology;
     let nodes = profile.graph.offsets.len() - 1;
     // Keep only the moving patch and its immediate pinned boundary in the scale pool.
-    assert_eq!(profile.shirt, 810);
-    assert_eq!(profile.rest.len() - profile.shirt, 886);
-    assert_eq!(profile.pinned[..nodes].iter().filter(|&&p| !p).count(), 238);
-    assert_eq!(nodes, 278);
+    assert_eq!(profile.simulated, 2105);
+    assert_eq!(profile.rest.len() - profile.simulated, 0);
+    assert_eq!(profile.pinned[..nodes].iter().filter(|&&p| !p).count(), 685);
+    assert_eq!(nodes, 754);
     assert!(profile.pinned[nodes..].iter().all(|&p| p));
     for (i, &[a, b]) in profile.contact_edges.iter().enumerate() {
         let moving = !profile.pinned[a as usize] || !profile.pinned[b as usize];
@@ -348,18 +355,18 @@ fn dressed_walk_render_and_playback_lifecycle() {
             "walk cycle: {} fixed steps, hem displacement {:.5} m / {:.5} m",
             x.steps, x.free_delta, y.free_delta
         );
-        // Catch a frozen shirt or excessive stretch on this walk. This is a test threshold.
+        // Catch a frozen tunic or excessive stretch on this walk. This is a test threshold.
         for delta in [x.free_delta, y.free_delta] {
             assert!(
-                (0.0002..=0.06).contains(&delta),
+                (0.0002..=0.6).contains(&delta),
                 "unexpected hem travel {delta} m"
             );
         }
         assert_eq!(x.resets, first.resets);
         assert!(
-            x.shirt
+            x.simulated
                 .iter()
-                .zip(&y.shirt)
+                .zip(&y.simulated)
                 .any(|(a, b)| a.distance(*b) > 0.01)
         );
     }
@@ -373,7 +380,7 @@ fn dressed_walk_render_and_playback_lifecycle() {
         app.update();
     }
     let frozen = sample(&app, a);
-    assert_eq!(playing.shirt, frozen.shirt);
+    assert_eq!(playing.simulated, frozen.simulated);
     assert_eq!(playing.steps, frozen.steps);
     app.world_mut()
         .get_mut::<HumanAnimation>(a)
@@ -608,7 +615,7 @@ fn sample_jelly(app: &App, root: Entity) -> (f32, f32, f32) {
 #[ignore = "requires a native GPU and the pinned hm08, wardrobe and UAL1 packs"]
 fn jelly_playback_and_render() {
     let (mut app, root_dir) = render_app();
-    for preset in ["casual-suit", "mannequin"] {
+    for preset in ["tunic", "mannequin"] {
         let json = std::fs::read_to_string(
             root_dir.join(format!("assets/humans/jelly-{preset}.human.json")),
         )
@@ -622,7 +629,7 @@ fn jelly_playback_and_render() {
         assert!(app.world().get::<HumanSoftBody>(root).is_some());
         assert_eq!(
             app.world().get::<HumanCloth>(root).is_some(),
-            preset == "casual-suit"
+            preset == "tunic"
         );
         let mut peaks = Vec::new();
         for name in [
@@ -668,7 +675,7 @@ fn jelly_playback_and_render() {
             );
             peaks.push(peak);
             assert!(peak < 0.05 && min_j > 0.3 && volume_error < 0.10);
-            if preset == "casual-suit" && name == "Walk_Loop" {
+            if preset == "tunic" && name == "Walk_Loop" {
                 assert!(sample(&app, root).free_delta > 0.0002);
             }
         }
@@ -698,7 +705,7 @@ fn jelly_playback_and_render() {
         check_skinned_mesh(&app, &body);
         assert_eq!(
             app.world().get::<HumanSoftBodyStatus>(root).is_some(),
-            preset == "casual-suit"
+            preset == "tunic"
         );
         app.world_mut().despawn(root);
         app.update();

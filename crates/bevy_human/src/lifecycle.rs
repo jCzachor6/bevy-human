@@ -503,7 +503,7 @@ fn install_body(
             && generated
                 .attachments
                 .iter()
-                .any(|a| a.asset.as_str() == crate::cloth::SUIT)))
+                .any(|a| a.asset.as_str() == crate::cloth::TUNIC)))
         && crate::cloth::live_renderer(world)
         && skinning == Some(Skinning::CpuFull);
     // All fallible decoding and tangent work finished in the worker. Install one complete generation.
@@ -606,11 +606,9 @@ fn install_body(
         #[cfg(feature = "tinynedo")]
         if body.cloth_profile
             && index > 0
-            && generated.attachments[index - 1].asset.as_str() == crate::cloth::SUIT
+            && generated.attachments[index - 1].asset.as_str() == crate::cloth::TUNIC
         {
-            world
-                .entity_mut(mesh_entity)
-                .insert(crate::cloth::CasualSuit);
+            world.entity_mut(mesh_entity).insert(crate::cloth::Tunic);
         }
         if let Some(rig) = generated.rig.as_ref() {
             match skinning {
