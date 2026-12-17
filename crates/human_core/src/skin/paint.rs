@@ -107,6 +107,8 @@ pub(super) struct Place {
     pub(super) points: Vec<Vec2>,
     /// The vertex of the body of each corner.
     pub(super) vertices: Vec<u32>,
+    /// The island of the table that has the place.
+    pub(super) island: usize,
     /// The placement that shows there.
     pub(super) placement: &'static Placement,
     /// For the place in the head island of a polygon of a part of the head that has an
@@ -143,10 +145,7 @@ pub(super) fn places(model: &BaseModel, found: &Islands, table: &[usize]) -> Vec
             .map(|corner| model.uvs[corner.uv as usize] * SIZE as f32)
             .collect();
         let vertices: Vec<u32> = polygon.corners.iter().map(|c| c.logical_vertex).collect();
-        // The side of a polygon is the side of its middle.
-        let middle = (points.iter().sum::<Vec2>() / points.len() as f32).max(Vec2::ZERO);
-        let division = super::ISLANDS[table[*island]].1;
-        let placement = &PLACEMENTS[division.placement(middle.x as u32, middle.y as u32) as usize];
+        let placement = super::placement_of(model, polygon, super::ISLANDS[table[*island]].1);
         if placement.region.parent() == Some(Region::Head) {
             // A corner at the border of the island is at its vertex of the head island, so
             // no pixel between them is left out.
@@ -169,6 +168,7 @@ pub(super) fn places(model: &BaseModel, found: &Islands, table: &[usize]) -> Vec
             result.push(Place {
                 points: moved,
                 vertices: vertices.clone(),
+                island: super::HEAD_ISLAND,
                 placement: head,
                 larger: Some((points.clone(), placement)),
             });
@@ -176,6 +176,7 @@ pub(super) fn places(model: &BaseModel, found: &Islands, table: &[usize]) -> Vec
         result.push(Place {
             points,
             vertices,
+            island: table[*island],
             placement,
             larger: None,
         });

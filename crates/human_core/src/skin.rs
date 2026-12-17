@@ -4,7 +4,8 @@
 //! islands: the body, the head, two hands, two feet, the mouth cavity, and two eye
 //! sockets. A program paints one region for the right side of the human. The layout
 //! here says which region and which side owns each pixel of the skin image, and where
-//! that pixel is on the canvas of the region. The left side shows the mirror image.
+//! that pixel is on the canvas of the region. The left side shows the mirror image. A
+//! polygon is on the side of the body that has its middle.
 
 mod atlas;
 mod decal;
@@ -15,7 +16,10 @@ pub mod mesh;
 pub mod paint;
 
 use crate::{
-    AssetId, ContentDigest, Vec2, Vec3, face::InputKind, geometry::BaseModel, recipe::Skin,
+    AssetId, ContentDigest, Vec2, Vec3,
+    face::InputKind,
+    geometry::{BaseModel, Polygon},
+    recipe::Skin,
 };
 use std::{
     collections::BTreeMap,
@@ -461,97 +465,45 @@ impl Placement {
     }
 }
 
-/// How an island of the base model divides into placements.
-#[derive(Clone, Copy)]
-enum Division {
-    One(u8),
-    /// The pixel columns before `line` have the first placement.
-    Columns {
-        line: u32,
-        before: u8,
-        from: u8,
-    },
-    /// The pixel rows before `line` have the first placement.
-    Rows {
-        line: u32,
-        before: u8,
-        from: u8,
-    },
-}
-
 /// One island of the base model `hm08`: its box in the skin image (smallest x and y,
-/// largest x and y, in pixels) and its placements.
-const ISLANDS: [([f32; 4], Division); 12] = [
-    (
-        [18.86, 53.54, 1539.79, 1764.60],
-        Division::Columns {
-            line: 780,
-            before: 0,
-            from: 1,
-        },
-    ),
-    (
-        [1313.28, 373.49, 2034.72, 1743.47],
-        Division::Rows {
-            line: 1058,
-            before: 3,
-            from: 2,
-        },
-    ),
-    ([740.16, 1644.89, 1134.87, 2024.37], Division::One(4)),
-    ([1167.92, 1645.89, 1562.63, 2025.36], Division::One(5)),
-    ([48.08, 1701.30, 391.37, 2028.32], Division::One(6)),
-    ([406.22, 1701.30, 749.51, 2028.32], Division::One(7)),
-    (
-        [1551.63, 1768.57, 1891.82, 2023.70],
-        Division::Columns {
-            line: 1722,
-            before: 8,
-            from: 9,
-        },
-    ),
-    ([24.18, 751.91, 157.33, 926.94], Division::One(10)),
-    ([176.42, 751.91, 309.57, 926.94], Division::One(11)),
+/// largest x and y, in pixels) and its region. An island has the right side, the left
+/// side, or both: the side of a polygon is the side of the body that has its middle.
+const ISLANDS: [([f32; 4], Region); 12] = [
+    ([18.86, 53.54, 1539.79, 1764.60], Region::Body),
+    ([1313.28, 373.49, 2034.72, 1743.47], Region::Head),
+    ([740.16, 1644.89, 1134.87, 2024.37], Region::Hand),
+    ([1167.92, 1645.89, 1562.63, 2025.36], Region::Hand),
+    ([48.08, 1701.30, 391.37, 2028.32], Region::Foot),
+    ([406.22, 1701.30, 749.51, 2028.32], Region::Foot),
+    ([1551.63, 1768.57, 1891.82, 2023.70], Region::Mouth),
+    ([24.18, 751.91, 157.33, 926.94], Region::Socket),
+    ([176.42, 751.91, 309.57, 926.94], Region::Socket),
     // The lips, which `remap` moves out of the head island.
-    (
-        [1567.36, 10.20, 2008.64, 347.24],
-        Division::Columns {
-            line: lips::CENTRE,
-            before: 12,
-            from: 13,
-        },
-    ),
+    ([1567.36, 10.20, 2008.64, 347.24], Region::Lips),
     // The eyelids of the right eye and of the left eye, which `remap` moves out of
     // the head island.
-    ([42.42, 5.10, 311.11, 197.43], Division::One(14)),
-    ([1239.89, 4.10, 1508.58, 196.43], Division::One(15)),
+    ([42.42, 5.10, 311.11, 197.43], Region::Lids),
+    ([1239.89, 4.10, 1508.58, 196.43], Region::Lids),
 ];
+
+/// The placement of a polygon of an island of a region. The side of a polygon is the
+/// side of the body that has its middle: the right side of the body is at negative x.
+fn placement_of(model: &BaseModel, polygon: &Polygon, region: Region) -> &'static Placement {
+    let middle: f32 = polygon
+        .corners
+        .iter()
+        .map(|corner| model.logical_positions[corner.logical_vertex as usize].x)
+        .sum();
+    let left = middle > 0.0;
+    PLACEMENTS
+        .iter()
+        .find(|placement| placement.region == region && placement.left == left)
+        .expect("both sides of each region")
+}
 
 /// An island of a model matches an island of the table when each side of its box is
 /// nearer than this, in pixels.
 const BOX_TOLERANCE: f32 = 0.75;
-
-impl Division {
-    fn placement(self, x: u32, y: u32) -> u8 {
-        match self {
-            Self::One(index) => index,
-            Self::Columns { line, before, from } => {
-                if x < line {
-                    before
-                } else {
-                    from
-                }
-            }
-            Self::Rows { line, before, from } => {
-                if y < line {
-                    before
-                } else {
-                    from
-                }
-            }
-        }
-    }
-}
 
 /// The box of each texture island that the body of a model must have for the painted
 /// skin, in pixels of the skin image: left, top, right, bottom. These are the islands
@@ -644,7 +596,7 @@ fn islands(model: &BaseModel) -> Islands {
 
 /// The island of the table for each island of the model, or the reason that the model
 /// does not have the layout of the table.
-fn matched(found: &Islands, table: &[([f32; 4], Division)]) -> Result<Vec<usize>, String> {
+fn matched(found: &Islands, table: &[([f32; 4], Region)]) -> Result<Vec<usize>, String> {
     if found.boxes.len() != table.len() {
         return Err(format!(
             "the body has {} texture islands; the skin layout has {}",
@@ -685,19 +637,23 @@ impl Layout {
         let table = matched(&found, &ISLANDS)?;
         let size = SIZE as usize;
         let mut owners = vec![NO_OWNER; size * size];
-        // Give each pixel that has its centre in a triangle of the body to the island
-        // of that triangle. A fixed line divides an island into its two sides.
-        let islands_of = placement_islands();
+        // Give each pixel that has its centre in a triangle of the body to the placement
+        // of that triangle.
         let places = paint::places(model, &found, &table);
+        // The island of the table that each placement is a part of.
+        let mut islands_of = [usize::MAX; PLACEMENTS.len()];
         for paint::Place {
-            points, placement, ..
+            points,
+            placement,
+            island,
+            ..
         } in &places
         {
             let index = PLACEMENTS
                 .iter()
                 .position(|other| other == *placement)
                 .expect("a placement of the table");
-            let division = ISLANDS[islands_of[index]].1;
+            islands_of[index] = *island;
             for corner in 1..points.len() - 1 {
                 let [a, b, c] = [points[0], points[corner], points[corner + 1]];
                 let area = (b - a).perp_dot(c - a);
@@ -715,7 +671,7 @@ impl Layout {
                             .into_iter()
                             .all(|(from, to)| (to - from).perp_dot(point - from) * area >= 0.0);
                         if inside {
-                            owners[y * size + x] = division.placement(x as u32, y as u32);
+                            owners[y * size + x] = index as u8;
                         }
                     }
                 }
@@ -793,7 +749,7 @@ impl Layout {
             }
             border = next;
         }
-        let seams = seams(model, &found, &table, &owners, &edge, &outside);
+        let seams = seams(model, &found, &table, &islands_of, &owners, &edge, &outside);
         let paints = paint::paints(model, &found, &table, &places);
         let reduced = paint::reduced(&places);
         let fade = (0..owners.len())
@@ -882,21 +838,6 @@ impl Layout {
     }
 }
 
-/// The island of the table that each placement is a part of.
-fn placement_islands() -> [usize; 16] {
-    let mut result = [usize::MAX; 16];
-    for (index, (_, division)) in ISLANDS.iter().enumerate() {
-        match *division {
-            Division::One(placement) => result[placement as usize] = index,
-            Division::Columns { before, from, .. } | Division::Rows { before, from, .. } => {
-                result[before as usize] = index;
-                result[from as usize] = index;
-            }
-        }
-    }
-    result
-}
-
 /// One place of an edge of the body in the image: the island of the table, and the
 /// points of the lower and the higher vertex of the edge.
 type EdgePlace = (usize, Vec2, Vec2);
@@ -911,6 +852,7 @@ fn seams(
     model: &BaseModel,
     found: &Islands,
     table: &[usize],
+    islands: &[usize],
     owners: &[u8],
     edge: &[u8],
     outside: &[u8],
@@ -943,7 +885,6 @@ fn seams(
                 ));
         }
     }
-    let islands = placement_islands();
     let width = f32::from(STITCH);
     // The nearest seam of each pixel: its distance, and the two points.
     let mut nearest: BTreeMap<u32, (f32, Vec2, Vec2)> = BTreeMap::new();
@@ -1076,18 +1017,15 @@ pub fn guide(model: &BaseModel, region: Region) -> Result<Vec<GuideEdge>, String
         if *island == usize::MAX {
             continue;
         }
+        let placement = placement_of(model, polygon, ISLANDS[table[*island]].1);
+        if placement.region != region || placement.left {
+            continue;
+        }
         let points: Vec<Vec2> = polygon
             .corners
             .iter()
             .map(|corner| model.uvs[corner.uv as usize] * SIZE as f32)
             .collect();
-        // The side of a polygon is the side of its middle.
-        let middle = (points.iter().sum::<Vec2>() / points.len() as f32).max(Vec2::ZERO);
-        let division = ISLANDS[table[*island]].1;
-        let placement = &PLACEMENTS[division.placement(middle.x as u32, middle.y as u32) as usize];
-        if placement.region != region || placement.left {
-            continue;
-        }
         for (index, corner) in polygon.corners.iter().enumerate() {
             let next = (index + 1) % polygon.corners.len();
             let other = polygon.corners[next];
@@ -1149,18 +1087,15 @@ pub fn guide_triangles(model: &BaseModel, region: Region) -> Result<Vec<GuideTri
         if *island == usize::MAX {
             continue;
         }
+        let placement = placement_of(model, polygon, ISLANDS[table[*island]].1);
+        if placement.region != region || placement.left {
+            continue;
+        }
         let points: Vec<Vec2> = polygon
             .corners
             .iter()
             .map(|corner| model.uvs[corner.uv as usize] * SIZE as f32)
             .collect();
-        // The side of a polygon is the side of its middle.
-        let middle = (points.iter().sum::<Vec2>() / points.len() as f32).max(Vec2::ZERO);
-        let division = ISLANDS[table[*island]].1;
-        let placement = &PLACEMENTS[division.placement(middle.x as u32, middle.y as u32) as usize];
-        if placement.region != region || placement.left {
-            continue;
-        }
         for corner in 1..polygon.corners.len() - 1 {
             let corners = [0, corner, corner + 1];
             triangles.push(GuideTriangle {
@@ -1183,33 +1118,113 @@ mod tests {
         geometry::{Corner, Polygon},
     };
 
-    /// A model with one quad for each island of the table, as large as its box.
-    /// `shift` moves the box of one island.
+    /// How the box model divides an island of the table into its sides: at a column with
+    /// the right side before it, at a row with the left side before it (the head island
+    /// lies on its side), or not.
+    #[derive(Clone, Copy)]
+    pub(crate) enum Split {
+        Column(f32),
+        Row(f32),
+        Right,
+        Left,
+    }
+
+    pub(crate) const SPLITS: [Split; 12] = [
+        Split::Column(780.0),
+        Split::Row(1058.0),
+        Split::Right,
+        Split::Left,
+        Split::Right,
+        Split::Left,
+        Split::Column(1722.0),
+        Split::Right,
+        Split::Left,
+        Split::Column(1788.0),
+        Split::Right,
+        Split::Left,
+    ];
+
+    /// A model with one quad for each side of each island of the table, as large as its
+    /// box. The vertex 0 is on the right side of the body, 1 on the left side, and 2 on the
+    /// centre line. `shift` moves the box of one island.
     pub(crate) fn boxes(shift: Option<(usize, f32)>) -> BaseModel {
         let mut uvs = Vec::new();
         let mut polygons = Vec::new();
-        for (index, (bounds, _)) in ISLANDS.iter().enumerate() {
+        for (index, ((bounds, _), split)) in ISLANDS.iter().zip(SPLITS).enumerate() {
             let moved = shift
                 .filter(|(island, _)| *island == index)
                 .map_or(0.0, |(_, by)| by);
-            let first = uvs.len() as u32;
-            for (x, y) in [
-                (bounds[0], bounds[1]),
-                (bounds[2], bounds[1]),
-                (bounds[2], bounds[3]),
-                (bounds[0], bounds[3]),
-            ] {
-                uvs.push(Vec2::new(x + moved, y) / SIZE as f32);
-            }
-            polygons.push(Polygon {
-                corners: (0..4)
-                    .map(|corner| Corner {
-                        logical_vertex: 0,
-                        uv: first + corner,
+            let [x0, y0, x1, y1] = [bounds[0] + moved, bounds[1], bounds[2] + moved, bounds[3]];
+            let (right, left, centre) = (0, 1, 2);
+            // The corners of each quad, with their vertex.
+            let quads = match split {
+                Split::Right | Split::Left => {
+                    let side = if matches!(split, Split::Right) {
+                        right
+                    } else {
+                        left
+                    };
+                    vec![[
+                        (x0, y0, side),
+                        (x1, y0, side),
+                        (x1, y1, side),
+                        (x0, y1, side),
+                    ]]
+                }
+                Split::Column(line) => vec![
+                    [
+                        (x0, y0, right),
+                        (line, y0, centre),
+                        (line, y1, centre),
+                        (x0, y1, right),
+                    ],
+                    [
+                        (line, y0, centre),
+                        (x1, y0, left),
+                        (x1, y1, left),
+                        (line, y1, centre),
+                    ],
+                ],
+                Split::Row(line) => vec![
+                    [
+                        (x0, y0, left),
+                        (x1, y0, left),
+                        (x1, line, centre),
+                        (x0, line, centre),
+                    ],
+                    [
+                        (x0, line, centre),
+                        (x1, line, centre),
+                        (x1, y1, right),
+                        (x0, y1, right),
+                    ],
+                ],
+            };
+            // The quads of an island share their texture coordinates.
+            let first = uvs.len();
+            for quad in quads {
+                let corners = quad
+                    .into_iter()
+                    .map(|(x, y, logical_vertex)| {
+                        let place = Vec2::new(x, y) / SIZE as f32;
+                        let uv = match uvs[first..].iter().position(|known| *known == place) {
+                            Some(at) => first + at,
+                            None => {
+                                uvs.push(place);
+                                uvs.len() - 1
+                            }
+                        };
+                        Corner {
+                            logical_vertex,
+                            uv: uv as u32,
+                        }
                     })
-                    .collect(),
-                group: "body".into(),
-            });
+                    .collect();
+                polygons.push(Polygon {
+                    corners,
+                    group: "body".into(),
+                });
+            }
         }
         // A helper polygon is not a part of the body: its island does not count.
         uvs.extend([Vec2::ZERO, Vec2::new(0.001, 0.0), Vec2::new(0.0, 0.001)]);
@@ -1225,7 +1240,7 @@ mod tests {
         BaseModel {
             id: AssetId::new("test.core/models/boxes").unwrap(),
             digest: ContentDigest([0; 32]),
-            logical_positions: vec![Vec3::ZERO],
+            logical_positions: vec![Vec3::NEG_X, Vec3::X, Vec3::ZERO],
             uvs,
             polygons,
             groups: BTreeMap::new(),
@@ -1237,26 +1252,28 @@ mod tests {
     fn each_canvas_has_the_pixels_of_its_island_and_a_margin() {
         // The box of each island of the table is in the canvas of its right placement,
         // or is the mirror image of it, with a margin of 3 to 5.5 pixels at each side.
-        for (bounds, division) in ISLANDS {
+        for ((bounds, region), split) in ISLANDS.into_iter().zip(SPLITS) {
             let corners = [
                 Vec2::new(bounds[0], bounds[1]),
                 Vec2::new(bounds[2], bounds[3]),
             ];
-            let placements: Vec<u8> = match division {
-                Division::One(index) => vec![index],
-                Division::Columns { before, from, .. } | Division::Rows { before, from, .. } => {
-                    vec![before, from]
-                }
+            let sides: &[bool] = match split {
+                Split::Right => &[false],
+                Split::Left => &[true],
+                Split::Column(_) | Split::Row(_) => &[false, true],
             };
-            for index in placements {
-                let placement = PLACEMENTS[index as usize];
+            for left in sides {
+                let placement = *PLACEMENTS
+                    .iter()
+                    .find(|placement| placement.region == region && placement.left == *left)
+                    .expect("a placement");
                 let (width, height) = placement.region.size();
                 let size = Vec2::new(width as f32, height as f32);
                 let [a, b] = corners.map(|corner| placement.canvas_point(corner));
                 let (low, high) = (a.min(b), a.max(b));
                 // A half of a divided island ends at the mirror line, which is at the
                 // right edge of the canvas: the other half is past that edge.
-                let one = matches!(division, Division::One(_));
+                let one = sides.len() == 1;
                 let far = if one { size - high } else { Vec2::splat(4.0) };
                 for margin in [low.x, low.y, far.x, far.y, size.y - high.y] {
                     assert!((3.0..5.5).contains(&margin), "{placement:?}: {margin}");
@@ -1344,7 +1361,7 @@ mod tests {
                 .placement(x, y)
                 .map(|placement| (placement.region, placement.left))
         };
-        // The body is divided at the column 780 and the head at the row 1058.
+        // The sides of the body meet at the column 780 and the head at the row 1058.
         assert_eq!(name(400, 900), Some((Region::Body, false)));
         assert_eq!(name(779, 900), Some((Region::Body, false)));
         assert_eq!(name(780, 900), Some((Region::Body, true)));
@@ -1395,9 +1412,10 @@ mod tests {
         assert!(moved.contains("is not in the skin layout"), "{moved}");
         // Half a pixel is inside the tolerance.
         assert!(Layout::of(&boxes(Some((4, 0.5)))).is_ok());
-        // One island less.
+        // One island less: the quad of the right eye socket. The body and the head have
+        // two quads each, the mouth has two.
         let mut fewer = boxes(None);
-        fewer.polygons.remove(8);
+        fewer.polygons.remove(10);
         let error = Layout::of(&fewer).unwrap_err();
         assert!(error.contains("11 texture islands"), "{error}");
         assert!(layout(&fewer).is_err());
@@ -1421,7 +1439,8 @@ mod tests {
         assert_eq!(guide(&model, Region::Socket).expect("guide").len(), 4);
         // Two polygons that share an edge: that edge is not a border.
         let mut two = boxes(None);
-        let hand = two.polygons[2].corners.clone();
+        // The quad of the right hand: the body and the head have two quads each.
+        let hand = two.polygons[4].corners.clone();
         let first = two.uvs.len() as u32;
         let (b, c) = (two.uvs[hand[1].uv as usize], two.uvs[hand[2].uv as usize]);
         two.uvs.push((b + c) / 2.0 - Vec2::new(0.001, 0.0));

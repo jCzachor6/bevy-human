@@ -75,9 +75,9 @@ follow the texture islands of the body.
 
 Each program has [mesh regions](https://infiniteprops.dev). Its region `chart` has each triangle
 of the body that shows the program, and `draw(chart, ...)` paints the canvas of the region.
-A corner of a triangle has its place of the right side on the canvas, so Infinite Props puts the canvas on
-the right side as a pixel copy and on the left side as its mirror image, and turns each direction of the
-relief with its triangle. bevy-human gives the program its triangles on a rectangle of the skin image
+A triangle is on the side of the body that has the middle of its polygon. A corner of a triangle has its
+place of the right side on the canvas, so Infinite Props puts the canvas on the right side as a pixel copy
+and on the left side as its mirror image, and turns each direction of the relief with its triangle. bevy-human gives the program its triangles on a rectangle of the skin image
 (`human_core::skin::Layout::paint`), and the image of the program has the size of that rectangle.
 A pixel of an island that has its center in no triangle, and the margin around each island, get the paint
 of the nearest painted pixel.

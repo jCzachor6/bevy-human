@@ -27,13 +27,25 @@ fn boxes(seam: bool) -> Layout {
         (6, false, 1722.0),
         (9, false, 1788.0),
     ];
+    // The islands with one side that are on the left side of the body.
+    const LEFT: [usize; 4] = [3, 5, 8, 11];
     let mut uvs = Vec::new();
     let mut polygons = Vec::new();
+    // The right side of the body is at negative x; the centre line is at 0.
+    let mut positions = vec![Vec3::ZERO; 128];
     for (island, bounds) in island_boxes().into_iter().enumerate() {
         let [x0, y0, x1, y1] = bounds;
-        // Without the seam each corner has the vertex 0, and no edge is a seam.
+        let line = LINES.iter().find(|(index, _, _)| *index == island);
+        // The side of each corner: the head lies on its side, with its left half on top.
+        let sides: [f32; 4] = match line {
+            None if LEFT.contains(&island) => [1.0; 4],
+            None => [-1.0; 4],
+            Some((_, true, _)) => [1.0, 1.0, -1.0, -1.0],
+            Some((_, false, _)) => [-1.0, 1.0, 1.0, -1.0],
+        };
+        // Without the seam the corners of a side share a vertex, and no edge is a seam.
         let vertices = match (seam, island_name(island)) {
-            (false, _) => [0; 4],
+            (false, _) => sides.map(|side| if side < 0.0 { 0 } else { 1 }),
             (true, "mouth") => [1, 2, 3, 4],
             (true, "hand") => [5, 6, 3, 2],
             (true, _) => {
@@ -41,11 +53,14 @@ fn boxes(seam: bool) -> Layout {
                 [first, first + 1, first + 2, first + 3]
             }
         };
-        let middle = if seam { 100 + island as u32 * 2 } else { 0 };
+        for (vertex, side) in vertices.into_iter().zip(sides) {
+            positions[vertex as usize].x = side;
+        }
+        let middle = if seam { 100 + island as u32 * 2 } else { 2 };
         // The corners of each quad: a place and a vertex.
         let [a, b, c, d] = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
         let [va, vb, vc, vd] = vertices;
-        let quads = match LINES.iter().find(|(index, _, _)| *index == island) {
+        let quads = match line {
             None => vec![[(a, va), (b, vb), (c, vc), (d, vd)]],
             Some((_, true, line)) => {
                 let (left, right) = (((x0, *line), middle), ((x1, *line), middle + 1));
@@ -85,10 +100,16 @@ fn boxes(seam: bool) -> Layout {
             });
         }
     }
+    // The right hand shares two vertices of the left half of the mouth, for a seam
+    // between them: its own two vertices are farther to the right.
+    if seam {
+        positions[5].x = -3.0;
+        positions[6].x = -3.0;
+    }
     Layout::of(&BaseModel {
         id: AssetId::new("test.core/models/boxes").unwrap(),
         digest: ContentDigest([0; 32]),
-        logical_positions: vec![Vec3::ZERO; 128],
+        logical_positions: positions,
         uvs,
         polygons,
         groups: BTreeMap::new(),
