@@ -141,6 +141,13 @@ pub fn paint_program(job: &PaintJob<'_>) -> HumanResult<Painted> {
     run(job).map_err(|failure| failure.at(&pointer, job.name))
 }
 
+/// The mesh regions of a compiled program, by name, with the size of the canvas that it
+/// paints each one on, in pixels. The error pointer is `/program/<name>`.
+#[cfg(feature = "ips")]
+pub fn program_regions(name: &str, bytes: &[u8]) -> HumanResult<Vec<(String, [u32; 2])>> {
+    ips::regions(bytes).map_err(|reason| Failure::Run(reason).at(&format!("/program/{name}"), name))
+}
+
 /// Give the inputs of a recipe their kinds from the input table of the program.
 /// `pointer` is the place of the `inputs` object in the recipe. A validated recipe has
 /// only inputs of the table, with values of their kind. The checks here keep a

@@ -26,6 +26,25 @@ fn loaded(job: &PaintJob<'_>) -> Result<Arc<Program>, String> {
     Ok(program)
 }
 
+/// The mesh regions of a program, by name, with the size of the canvas that the program
+/// paints each one on.
+pub(crate) fn regions(bytes: &[u8]) -> Result<Vec<(String, [u32; 2])>, String> {
+    let program =
+        Program::load(bytes).map_err(|error| format!("cannot load the program: {error}"))?;
+    let contract = program.mesh().ok_or("the program has no mesh regions")?;
+    contract
+        .draws
+        .iter()
+        .map(|draw| {
+            let name = contract.regions[draw.region as usize].name.clone();
+            let size = draw
+                .size
+                .ok_or_else(|| format!("the region `{name}` has no canvas size"))?;
+            Ok((name, size))
+        })
+        .collect()
+}
+
 pub(crate) fn run(job: &PaintJob<'_>) -> Result<Painted, String> {
     let program = loaded(job)?;
     let mut request = Request::seed(job.seed);

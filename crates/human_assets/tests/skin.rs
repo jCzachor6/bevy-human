@@ -6,7 +6,7 @@ use human_core::{
     AssetId, Capabilities, HumanRecipe, Vec2,
     build::{ResolvedHuman, generate},
     skin::{
-        BLEED, Layout, NO_OWNER, PLACEMENTS, Region, SIZE, guide, layout,
+        BLEED, Layout, NO_OWNER, PLACEMENTS, Region, SIZE, guide_triangles, layout,
         paint::{CHART, Side},
     },
 };
@@ -203,16 +203,14 @@ fn the_layout_owns_each_pixel_of_the_real_body_and_both_sides_agree() {
         );
     }
 
-    // The guide of each region has edges, on its canvas.
+    // The shape guide of each region has its triangles on its canvas.
     for region in Region::ALL {
-        let edges = guide(&base, region).expect("guide");
+        let triangles = guide_triangles(&base, region).expect("guide");
         let (width, height) = region.size();
-        assert!(edges.len() > 300 && edges.iter().any(|edge| edge.border));
-        for edge in edges {
-            for point in [edge.from, edge.to] {
-                assert!(point.x > 3.0 && point.x < width as f32 + 0.5, "{region:?}");
-                assert!(point.y > 3.0 && point.y < height as f32 - 3.0, "{region:?}");
-            }
+        assert!(triangles.len() > 300, "{region:?}");
+        for point in triangles.iter().flat_map(|triangle| triangle.canvas) {
+            assert!(point.x > 3.0 && point.x < width as f32 + 0.5, "{region:?}");
+            assert!(point.y > 3.0 && point.y < height as f32 - 3.0, "{region:?}");
         }
     }
     let _ = BLEED;

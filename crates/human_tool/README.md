@@ -14,7 +14,7 @@ human_tool --help
 | `generate`, `animation-suite`, `measure` | Build a human without a window and report the result. |
 | `bake`, `export-glb` | Write a native baked file or a GLB with skin and clips. |
 | `convert-recipe` | Convert a recipe of an earlier release to a recipe of this release. |
-| `skin-guide` | Write the guide images of the regions of the painted skin, for the authors of skin programs. |
+| `skin-guide` | Write a guide image for each mesh region of the painted skin, and the shape of the body on each canvas, for the authors of skin programs. |
 
 The asset packages are in the [`assets/packs`](https://github.com/jCzachor6/bevy-human/tree/main/assets/packs)
 folder of the repository, and in `bevy-human-packs-<version>.zip` of each

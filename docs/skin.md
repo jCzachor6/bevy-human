@@ -97,8 +97,10 @@ of the right side and one with those of the left side. bevy-human puts the image
 | Lips | 225 by 347 | `lips` | The lips and the skin around them, four times as large as on the head: the center line at the right edge, the upper lip at the top. See [the lips](#the-lips). |
 | Lids | 279 by 201 | `lids` | The eyelids of the right eye and the skin around them, three times as large as on the head: the outer corner of the eye at the left, the brow at the top. See [the eyelids](#the-eyelids). |
 
-`human_tool skin-guide` writes two guide images for each region: the polygon edges of the region on its
-canvas, and the shape of the body (the direction of the surface as a color, with a line at each 10 mm).
+`human_tool skin-guide` writes a guide image for each mesh region of each program of the base: the
+triangles of the right side on the canvas of the region, as the program gets them, with the borders of the
+region in orange. It also writes the shape of the body on the canvas of each region (the direction of the
+surface as a color, with a line at each 10 mm).
 
 ```sh
 cargo run --locked -p human_tool -- skin-guide --package assets/packs/human.core/hm08-v1/manifest.human.pack.json --output guide --scale 2

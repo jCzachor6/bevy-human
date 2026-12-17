@@ -3044,6 +3044,7 @@ dependencies = [
  "human_assets",
  "human_clothes",
  "human_core",
+ "human_face",
  "schemars",
  "serde",
  "serde_json",

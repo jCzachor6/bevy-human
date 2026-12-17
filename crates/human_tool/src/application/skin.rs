@@ -2,10 +2,14 @@
 use crate::{ToolResult, ports::ModelSource, reports::GuideImage};
 use human_assets::AssetError;
 use human_core::{
-    Vec3,
-    skin::{GuideEdge, GuideTriangle, Region, guide, guide_triangles},
+    Vec2, Vec3,
+    skin::{
+        GuideTriangle, LAYERS, Region, guide_triangles, layout,
+        mesh::MeshRegion,
+        paint::{CHART, Side},
+    },
 };
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 const BACKGROUND: [u8; 4] = [16, 20, 24, 255];
 /// Grid lines at each 50 pixels and at each 100 pixels of the canvas.
@@ -13,45 +17,125 @@ const GRID: [[u8; 4]; 2] = [[28, 35, 43, 255], [44, 56, 68, 255]];
 const EDGE: [u8; 4] = [154, 167, 180, 255];
 const BORDER: [u8; 4] = [255, 157, 60, 255];
 
-/// Two guide images for each region of the painted skin, for the right side of the body
-/// on the canvas of the region, `scale` image pixels for each canvas pixel.
+/// The guide images of the painted skin, `scale` image pixels for each canvas pixel.
 ///
-/// The first image has the polygon edges. An edge of an island border, or of the centre
-/// line of the body, is orange.
+/// For each mesh region of each program of the base: the triangles of the right side of
+/// the body on the canvas of the region, as the program gets them. An edge that only one
+/// triangle has is orange: a border of the region. The image of the region `chart` has
+/// the name of the program; each other image the name of the program and of the region.
 ///
-/// The second image, with `-shape` in its name, shows the shape of the body at rest. The
-/// colour is the direction of the surface: red grows to the left side of the body,
-/// green grows upward, blue grows to the front. A dark line is at each 10 mm of height,
-/// a light line at each 10 mm from side to side, and a violet line at each 10 mm from
-/// back to front. The lines show how large the skin is at each place of the canvas.
+/// For each region of the body, with `-shape` in its name: the shape of the body at rest
+/// on the canvas of the region. The colour is the direction of the surface: red grows to
+/// the left side of the body, green grows upward, blue grows to the front. A dark line is
+/// at each 10 mm of height, a light line at each 10 mm from side to side, and a violet
+/// line at each 10 mm from back to front. The lines show how large the skin is at each
+/// place of the canvas.
 pub fn skin_guide(
     manifest: &Path,
     scale: u32,
     models: &impl ModelSource,
 ) -> ToolResult<Vec<GuideImage>> {
     let model = models.base_model(manifest)?;
+    let failed = |reason: String| AssetError::data(&model.id, reason);
+    let found = layout(&model);
+    let layout = found
+        .as_ref()
+        .as_ref()
+        .map_err(|reason| failed(reason.clone()))?;
     let mut images = Vec::new();
-    for region in Region::ALL {
-        let failed = |reason: String| AssetError::data(&model.id, reason);
-        let edges = guide(&model, region).map_err(failed)?;
-        let triangles = guide_triangles(&model, region).map_err(failed)?;
-        for (name, (width, height, rgba)) in [
-            (region.name().to_string(), draw(region, &edges, scale)),
-            (
-                format!("{}-shape", region.name()),
-                draw_shape(region, &triangles, scale),
-            ),
-        ] {
+    for program in LAYERS[0].programs {
+        let paint = layout
+            .paint(program.name, Side::Both)
+            .ok_or_else(|| failed(format!("the program `{}` has no mesh", program.name)))?;
+        for (name, [width, height]) in human_face::program_regions(program.name, program.bytes)? {
+            let region = paint
+                .mesh
+                .regions
+                .iter()
+                .find(|known| known.name == name)
+                .ok_or_else(|| {
+                    failed(format!(
+                        "the mesh of `{}` has no region `{name}`",
+                        program.name
+                    ))
+                })?;
+            let edges = edges(
+                &paint.mesh.corners,
+                region,
+                Vec2::new(width as f32, height as f32),
+            );
+            let (width, height, rgba) = draw((width, height), &edges, scale);
             images.push(GuideImage {
-                name,
-                region: region.name(),
+                name: if name == CHART {
+                    program.name.to_string()
+                } else {
+                    format!("{}-{name}", program.name)
+                },
+                region: region.name,
                 width,
                 height,
                 png: human_assets::export::encode_png(width, height, &rgba)?,
             });
         }
     }
+    for region in Region::ALL {
+        let triangles = guide_triangles(&model, region).map_err(failed)?;
+        let (width, height, rgba) = draw_shape(region, &triangles, scale);
+        images.push(GuideImage {
+            name: format!("{}-shape", region.name()),
+            region: region.name(),
+            width,
+            height,
+            png: human_assets::export::encode_png(width, height, &rgba)?,
+        });
+    }
     Ok(images)
+}
+
+/// One edge of a triangle on a canvas, in pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Edge {
+    from: Vec2,
+    to: Vec2,
+    /// Only one triangle of the region has this edge.
+    border: bool,
+}
+
+/// The edges of the triangles of the right side of a region on its canvas, each one
+/// time. A triangle of the left side shows the mirror image of the canvas: it is turned
+/// over on the canvas against its place in the image.
+fn edges(corners: &[[f32; 2]], region: &MeshRegion, size: Vec2) -> Vec<Edge> {
+    let mut edges: BTreeMap<[u32; 4], (Edge, usize)> = BTreeMap::new();
+    for (index, local) in &region.triangles {
+        let image = [0, 1, 2].map(|at| Vec2::from(corners[*index as usize * 3 + at]));
+        let canvas = local.map(|corner| Vec2::from(corner) * size);
+        let turn = |[a, b, c]: [Vec2; 3]| (b - a).perp_dot(c - a);
+        if turn(image) * turn(canvas) < 0.0 {
+            continue;
+        }
+        for at in 0..3 {
+            let (from, to) = (canvas[at], canvas[(at + 1) % 3]);
+            let ends = [from.to_array(), to.to_array()].map(|end| end.map(f32::to_bits));
+            let key = if ends[0] <= ends[1] {
+                [ends[0][0], ends[0][1], ends[1][0], ends[1][1]]
+            } else {
+                [ends[1][0], ends[1][1], ends[0][0], ends[0][1]]
+            };
+            let edge = Edge {
+                from,
+                to,
+                border: true,
+            };
+            edges.entry(key).or_insert((edge, 0)).1 += 1;
+        }
+    }
+    edges
+        .into_values()
+        .map(|(edge, uses)| Edge {
+            border: uses == 1,
+            ..edge
+        })
+        .collect()
 }
 
 /// The distance between two lines of the shape image, in meters.
@@ -138,8 +222,7 @@ fn draw_shape(region: Region, triangles: &[GuideTriangle], scale: u32) -> (u32, 
     (width as u32, height as u32, rgba)
 }
 
-fn draw(region: Region, edges: &[GuideEdge], scale: u32) -> (u32, u32, Vec<u8>) {
-    let (columns, rows) = region.size();
+fn draw((columns, rows): (u32, u32), edges: &[Edge], scale: u32) -> (u32, u32, Vec<u8>) {
     let (width, height) = (columns * scale, rows * scale);
     let mut rgba = BACKGROUND.repeat((width * height) as usize);
     let mut set = |x: i64, y: i64, color: [u8; 4]| {
@@ -187,11 +270,10 @@ fn draw(region: Region, edges: &[GuideEdge], scale: u32) -> (u32, u32, Vec<u8>) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use human_core::Vec2;
 
     #[test]
     fn a_guide_has_a_grid_and_each_edge_in_its_colour() {
-        let edge = |from: (f32, f32), to: (f32, f32), border: bool| GuideEdge {
+        let edge = |from: (f32, f32), to: (f32, f32), border: bool| Edge {
             from: Vec2::from(from),
             to: Vec2::from(to),
             border,
@@ -202,7 +284,7 @@ mod tests {
             // An edge that leaves the canvas is cut.
             edge((130.0, 170.0), (150.0, 190.0), false),
         ];
-        let (width, height, rgba) = draw(Region::Socket, &edges, 2);
+        let (width, height, rgba) = draw((142, 184), &edges, 2);
         assert_eq!((width, height), (284, 368));
         let pixel = |x: u32, y: u32| -> [u8; 4] {
             let at = ((y * width + x) * 4) as usize;

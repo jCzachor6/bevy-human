@@ -978,56 +978,6 @@ pub fn layout(model: &BaseModel) -> Arc<Result<Layout, String>> {
     )
 }
 
-/// One polygon edge of a region on its canvas, in pixels.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct GuideEdge {
-    pub from: Vec2,
-    pub to: Vec2,
-    /// Only one polygon of the right side has this edge: it is a border of the island,
-    /// or it is on the centre line of the body.
-    pub border: bool,
-}
-
-/// The polygon edges of one region on its canvas, for a guide image: the polygons of
-/// the right side. Each edge is there one time.
-pub fn guide(model: &BaseModel, region: Region) -> Result<Vec<GuideEdge>, String> {
-    let found = islands(model);
-    let table = matched(&found, &ISLANDS)?;
-    let mut edges: BTreeMap<(u32, u32), (GuideEdge, usize)> = BTreeMap::new();
-    for (polygon, island) in model.polygons.iter().zip(&found.of_polygon) {
-        if *island == usize::MAX {
-            continue;
-        }
-        let placement = placement_of(model, polygon, ISLANDS[table[*island]].1);
-        if placement.region != region || placement.left {
-            continue;
-        }
-        let points: Vec<Vec2> = polygon
-            .corners
-            .iter()
-            .map(|corner| model.uvs[corner.uv as usize] * SIZE as f32)
-            .collect();
-        for (index, corner) in polygon.corners.iter().enumerate() {
-            let next = (index + 1) % polygon.corners.len();
-            let other = polygon.corners[next];
-            let key = (corner.uv.min(other.uv), corner.uv.max(other.uv));
-            let edge = GuideEdge {
-                from: placement.canvas_point(points[index]),
-                to: placement.canvas_point(points[next]),
-                border: true,
-            };
-            edges.entry(key).or_insert((edge, 0)).1 += 1;
-        }
-    }
-    Ok(edges
-        .into_values()
-        .map(|(edge, uses)| GuideEdge {
-            border: uses == 1,
-            ..edge
-        })
-        .collect())
-}
-
 /// One triangle of a region on its canvas, with the place and the direction of the
 /// surface at each corner.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1399,44 +1349,6 @@ mod tests {
         let error = Layout::of(&fewer).unwrap_err();
         assert!(error.contains("11 texture islands"), "{error}");
         assert!(layout(&fewer).is_err());
-        assert!(guide(&fewer, Region::Head).is_err());
-    }
-
-    #[test]
-    fn the_guide_has_the_edges_of_the_right_side_on_the_canvas() {
-        let model = boxes(None);
-        // The quad of the right hand: four border edges, at the margin of the canvas.
-        let hand = guide(&model, Region::Hand).expect("guide");
-        assert_eq!(hand.len(), 4);
-        let (width, height) = Region::Hand.size();
-        for edge in &hand {
-            assert!(edge.border);
-            for point in [edge.from, edge.to] {
-                assert!(point.x > 3.0 && point.x < width as f32 - 3.0);
-                assert!(point.y > 3.0 && point.y < height as f32 - 3.0);
-            }
-        }
-        assert_eq!(guide(&model, Region::Socket).expect("guide").len(), 4);
-        // Two polygons that share an edge: that edge is not a border.
-        let mut two = boxes(None);
-        // The quad of the right hand: the body and the head have two quads each.
-        let hand = two.polygons[4].corners.clone();
-        let first = two.uvs.len() as u32;
-        let (b, c) = (two.uvs[hand[1].uv as usize], two.uvs[hand[2].uv as usize]);
-        two.uvs.push((b + c) / 2.0 - Vec2::new(0.001, 0.0));
-        two.polygons.push(Polygon {
-            corners: vec![
-                hand[1],
-                hand[2],
-                Corner {
-                    logical_vertex: 0,
-                    uv: first,
-                },
-            ],
-            group: "body".into(),
-        });
-        let edges = guide(&two, Region::Hand).expect("guide");
-        assert_eq!(edges.len(), 6);
-        assert_eq!(edges.iter().filter(|edge| !edge.border).count(), 1);
+        assert!(guide_triangles(&fewer, Region::Head).is_err());
     }
 }
