@@ -6,6 +6,7 @@
 //! here says which region and which side owns each pixel of the skin image, and where
 //! that pixel is on the canvas of the region. The left side shows the mirror image.
 
+mod decal;
 mod details;
 pub mod eyes;
 pub mod lips;

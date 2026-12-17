@@ -7,8 +7,8 @@
 //! its base program.
 
 use super::{
-    BAND_OVERLAP, Islands, LAYERS, PLACEMENTS, Placement, Program, Region, SIZE, details, eyes,
-    lips, mesh::RegionMesh, on_head,
+    BAND_OVERLAP, Islands, LAYERS, PLACEMENTS, Placement, Program, Region, SIZE, decal, details,
+    eyes, lips, mesh::RegionMesh, on_head,
 };
 use crate::{Vec2, geometry::BaseModel};
 use std::collections::BTreeMap;
@@ -105,6 +105,9 @@ fn between(points: &[Vec2], first: f32, last: f32) -> Vec<Vec2> {
 pub(super) struct Place {
     /// The corners, in pixels.
     pub(super) points: Vec<Vec2>,
+    /// The vertex of the body and the texture coordinate of each corner.
+    pub(super) vertices: Vec<u32>,
+    pub(super) uvs: Vec<u32>,
     /// The placement that shows there.
     pub(super) placement: &'static Placement,
     /// For the place in the head island of a polygon of a part of the head that has an
@@ -140,6 +143,8 @@ pub(super) fn places(model: &BaseModel, found: &Islands, table: &[usize]) -> Vec
             .iter()
             .map(|corner| model.uvs[corner.uv as usize] * SIZE as f32)
             .collect();
+        let vertices: Vec<u32> = polygon.corners.iter().map(|c| c.logical_vertex).collect();
+        let uvs: Vec<u32> = polygon.corners.iter().map(|c| c.uv).collect();
         // The side of a polygon is the side of its middle.
         let middle = (points.iter().sum::<Vec2>() / points.len() as f32).max(Vec2::ZERO);
         let division = super::ISLANDS[table[*island]].1;
@@ -165,12 +170,16 @@ pub(super) fn places(model: &BaseModel, found: &Islands, table: &[usize]) -> Vec
                 .expect("both halves of the head");
             result.push(Place {
                 points: moved,
+                vertices: vertices.clone(),
+                uvs: uvs.clone(),
                 placement: head,
                 larger: Some((points.clone(), placement)),
             });
         }
         result.push(Place {
             points,
+            vertices,
+            uvs,
             placement,
             larger: None,
         });
@@ -288,6 +297,40 @@ pub(super) fn paints(
                     details::mesh(model, found, &island, program.region)
                 }
                 _ => Ok(RegionMesh::default()),
+            };
+            // The features on a plane of their own: the polygons of the program that
+            // its band does not cut.
+            let decals = decal::DECALS
+                .iter()
+                .find(|(name, _)| base && *name == program.name)
+                .map(|(_, decals)| {
+                    let own: Vec<(&Place, Vec<Vec2>)> = places
+                        .iter()
+                        .filter(|place| {
+                            place.larger.is_none() && place.placement.region == program.region
+                        })
+                        .map(|place| {
+                            let canvas: Vec<Vec2> = place
+                                .points
+                                .iter()
+                                .map(|point| place.placement.canvas_point(*point))
+                                .collect();
+                            (place, canvas)
+                        })
+                        .filter(|(_, canvas)| {
+                            let inside =
+                                |point: &Vec2| point.y >= first as f32 && point.y <= last as f32;
+                            canvas.iter().all(inside)
+                        })
+                        .collect();
+                    decal::mesh(model, decals, &own)
+                });
+            let features = match decals {
+                Some(decals) => features.and_then(|mut mesh| {
+                    mesh.extend(decals?);
+                    Ok(mesh)
+                }),
+                None => features,
             };
             let mut mesh = features.unwrap_or_default();
             // Each polygon that shows the program: its corners on the image, and on the

@@ -4,6 +4,12 @@
 // sample their noise in the coordinates of the whole canvas, so the 4 rows that they
 // share are the same. About 1.1 pixels for each millimetre.
 //
+// The areola is a mesh region: bevy-human gives the polygons around it, each corner at
+// its place on the plane that touches the chest there. Its canvas of 192 by 192 pixels
+// is 80.4 mm of the body at each side, with the nipple in the middle. The paint ends
+// well before the edge of the canvas: a polygon that reaches past the edge is not in
+// the region.
+//
 // Features: the tone with large patches, the areola and the nipple, the navel, a redder
 // elbow, a darker armpit, and pores and the wrinkles of the elbow as relief.
 // Maps: the plain skin, a drier elbow, and shade in the navel and the armpit.
@@ -19,6 +25,7 @@ asset SkinTorso {
   input color lips = #00000000
   input mesh {
     region chart
+    region areola
   }
   output normal relief
   output roughness finish
@@ -33,11 +40,6 @@ asset SkinTorso {
       base = color.set_a(tone, 255)
     }
     m = skin.Skin(base = base)
-    stream.push(seed.initial().fork("areola"))
-    radius = lerp(14.0, 21.0, 0.0 to 1.0 with typical)
-    depth = 0.0 to 1.0 with typical
-    stream.pop()
-    areola = color.mix(m.areola, color.scale(m.areola, 0.85), depth)
 
     rect(0, 0, 766, 1051, m.base)
     warm = noise.mask({0, 0}, {766, 1051}, noise.mode_fbm, {0.02, 0.02}, 0.12, seed.initial().fork("warm"), octaves = 3, softness = 0.5, comparison = noise.above, warp_amount = 0.0)
@@ -46,10 +48,6 @@ asset SkinTorso {
     surface.paint(dark, color.set_a(m.shadow, 20), blend = surface.source_over)
 
     layer spots(alpha = surface.source_over) {
-      // The areola and the nipple.
-      glow(651.0, 568.0, radius + 6.0, radius + 6.0, areola, 120)
-      glow(651.0, 568.0, radius, radius, areola, 240)
-      glow(651.0, 568.0, 6.0, 6.0, color.mix(areola, m.shadow, 0.5), 220)
       // The navel.
       glow(763.0, 845.0, 7.0, 9.0, m.shadow, 210)
       // The back of the elbow, and the armpit.
@@ -63,15 +61,6 @@ asset SkinTorso {
       rect(0, 0, 766, 1051, #808080)
       pores = noise.mask({0, 0}, {766, 1051}, noise.mode_value, {0.7, 0.7}, 0.6, seed.initial().fork("pores"), octaves = 1, softness = 0.2, comparison = noise.above, warp_amount = 0.0)
       surface.paint(pores, #767676)
-      // The nipple, and small bumps around the edge of the areola.
-      glow(651.0, 568.0, 5.0, 5.0, #c0c0c0, 255)
-      stream.push(seed.initial().fork("bumps"))
-      for i in 0..9 {
-        angle = float(i) * 0.698 + (0.0 to 0.5)
-        r = radius * (0.65 to 0.95)
-        oval(651.0 + cos(angle) * r, 568.0 + sin(angle) * r, 1.2, 1.2, #a0a0a0)
-      }
-      stream.pop()
       // Wrinkles across the back of the elbow.
       stream.push(seed.initial().fork("elbow"))
       for i in 0..5 {
@@ -100,6 +89,52 @@ asset SkinTorso {
       spot(327.0, 499.0, 26.0, 20.0, m.shade_fold)
     }
     occluded = occlusion
+  }
+
+  // The areola and the nipple, and as relief the nipple and small bumps around the edge
+  // of the areola.
+  draw(areola, width = 192, height = 192) {
+    base = #c58c6a
+    if (tone.a != 0) {
+      base = color.set_a(tone, 255)
+    }
+    m = skin.Skin(base = base)
+    stream.push(seed.initial().fork("areola"))
+    radius = lerp(28.0, 42.0, 0.0 to 1.0 with typical)
+    depth = 0.0 to 1.0 with typical
+    stream.pop()
+    areola = color.mix(m.areola, color.scale(m.areola, 0.85), depth)
+    layer spots(alpha = surface.source_over) {
+      glow(96.0, 96.0, radius + 12.0, radius + 12.0, areola, 120)
+      glow(96.0, 96.0, radius, radius, areola, 240)
+      glow(96.0, 96.0, 12.0, 12.0, color.mix(areola, m.shadow, 0.5), 220)
+    }
+    surface.paint(spots, blend = surface.source_over)
+
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 192, 192, #808080)
+      pores = noise.mask({0, 0}, {192, 192}, noise.mode_value, {0.35, 0.35}, 0.6, seed.initial().fork("areola pores"), octaves = 1, softness = 0.2, comparison = noise.above, warp_amount = 0.0)
+      surface.paint(pores, #767676)
+      glow(96.0, 96.0, 10.0, 10.0, #c0c0c0, 255)
+      stream.push(seed.initial().fork("bumps"))
+      for i in 0..9 {
+        angle = float(i) * 0.698 + (0.0 to 0.5)
+        r = radius * (0.65 to 0.95)
+        oval(96.0 + cos(angle) * r, 96.0 + sin(angle) * r, 2.4, 2.4, #a0a0a0)
+      }
+      stream.pop()
+    }
+    // The relief of the canvas stands in for the relief of the skin under it, to a soft edge.
+    layer cover(alpha = surface.source_over) {
+      oval(96.0, 96.0, radius + 14.0, radius + 14.0, #ffffff80)
+      oval(96.0, 96.0, radius + 10.0, radius + 10.0, #ffffff)
+    }
+    layer directions(encoding = surface.normal) {
+      clip(mask.from(cover)) {
+        surface.paint(height.normal(2.0))
+      }
+    }
+    relief = directions
   }
 
   // A soft spot of a map: about nine tenths of the grey in the middle, nothing at the

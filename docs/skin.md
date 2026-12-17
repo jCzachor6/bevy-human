@@ -185,6 +185,16 @@ without pores. The six nails whose plate is the four polygons around the vertex 
 cuticle and the folds at the sides meet the plate, and a free edge that lifts a little. A nail is about 10 pixels wide
 in the skin image, so each of these is about one pixel wide.
 
+## The areola
+
+The areola is a mesh region of `torso.ips`. Its canvas is a plane that touches the chest at the nipple:
+192 by 192 pixels, 80.4 mm of the body at each side; the paint ends well before the edge of the canvas, because a polygon that reaches past the edge is not in the region. bevy-human gives the program the polygons around that
+place that lie on the canvas and face its way, on each side, with each corner at its place on that plane
+(`human_core::skin::decal`). The areola thus keeps its shape and its size where the texture layout or a
+modifier stretches the skin. The relief of the canvas (the nipple, the small bumps at the edge of the areola,
+and pores of its own) stands in for the relief of the skin under it, to a soft edge.
+`moles_body.ips` keeps the place of the areola on the canvas of the body, to put no mole on it.
+
 ## Seams
 
 A seam is an edge of the body that has a place in the image at each side: the neck between the head and the body,
