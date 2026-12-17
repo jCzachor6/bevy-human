@@ -91,14 +91,21 @@ fn between(points: &[Vec2], first: f32, last: f32) -> Vec<Vec2> {
     cut(&below, &|point| point.y <= last, last)
 }
 
-/// Each place of a polygon of the body in the skin image: its corners, in pixels, and the
-/// placement that shows there. A polygon of a part of the head that has an island of its
-/// own has a second place in the head island, where a proxy body has that part.
-pub(super) fn places(
-    model: &BaseModel,
-    found: &Islands,
-    table: &[usize],
-) -> Vec<(Vec<Vec2>, &'static Placement)> {
+/// One place of a polygon of the body in the skin image.
+pub(super) struct Place {
+    /// The corners, in pixels.
+    pub(super) points: Vec<Vec2>,
+    /// The placement that shows there.
+    pub(super) placement: &'static Placement,
+    /// For the place in the head island of a polygon of a part of the head that has an
+    /// island of its own: the corners and the placement of the polygon on that island.
+    pub(super) larger: Option<(Vec<Vec2>, &'static Placement)>,
+}
+
+/// Each place of each polygon of the body in the skin image. A polygon of a part of the
+/// head that has an island of its own has a second place in the head island, where a
+/// proxy body has that part.
+pub(super) fn places(model: &BaseModel, found: &Islands, table: &[usize]) -> Vec<Place> {
     // The place of each vertex of the head island in the image.
     let head_points: BTreeMap<u32, Vec2> = model
         .polygons
@@ -146,11 +153,81 @@ pub(super) fn places(
                 .iter()
                 .find(|other| other.region == Region::Head && other.left == placement.left)
                 .expect("both halves of the head");
-            result.push((moved, head));
+            result.push(Place {
+                points: moved,
+                placement: head,
+                larger: Some((points.clone(), placement)),
+            });
         }
-        result.push((points, placement));
+        result.push(Place {
+            points,
+            placement,
+            larger: None,
+        });
     }
     result
+}
+
+/// A pixel of the head island at the place of a part of the head that has an island of
+/// its own. No program paints it: it shows the mean of the pixels of that island at the
+/// same place of the body, so a proxy body has the same paint there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reduced {
+    /// The index of the pixel in the skin image, in rows from the top.
+    pub pixel: u32,
+    /// The place of its centre on the larger island, in pixels of the skin image.
+    pub from: Vec2,
+    /// The number of pixels of the larger island along one pixel of the head island.
+    pub zoom: u32,
+    /// The placements of the larger island and of the head there, in `PLACEMENTS`: a
+    /// direction of the relief turns from the one to the other.
+    pub placements: (u8, u8),
+}
+
+/// The pixels of the head island at the places of the parts with an island of their own.
+pub(super) fn reduced(places: &[Place]) -> Vec<Reduced> {
+    let index = |placement: &Placement| {
+        PLACEMENTS
+            .iter()
+            .position(|other| other == placement)
+            .expect("a placement of the table") as u8
+    };
+    let mut result: BTreeMap<u32, Reduced> = BTreeMap::new();
+    for place in places {
+        let Some((larger, own)) = &place.larger else {
+            continue;
+        };
+        let points = &place.points;
+        for corner in 1..points.len() - 1 {
+            let at = [0, corner, corner + 1];
+            let [a, b, c] = at.map(|corner| points[corner]);
+            let [la, lb, lc] = at.map(|corner| larger[corner]);
+            let area = (b - a).perp_dot(c - a);
+            if area == 0.0 {
+                continue;
+            }
+            let zoom = ((lb - la).perp_dot(lc - la) / area).abs().sqrt().round() as u32;
+            let low = a.min(b).min(c).floor().max(Vec2::ZERO);
+            let high = a.max(b).max(c).ceil().min(Vec2::splat(SIZE as f32));
+            for y in low.y as u32..high.y as u32 {
+                for x in low.x as u32..high.x as u32 {
+                    let point = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                    let weights = [(b, c), (c, a), (a, b)]
+                        .map(|(from, to)| (to - from).perp_dot(point - from) / area);
+                    if weights.iter().any(|weight| *weight < 0.0) {
+                        continue;
+                    }
+                    result.entry(y * SIZE + x).or_insert(Reduced {
+                        pixel: y * SIZE + x,
+                        from: la * weights[0] + lb * weights[1] + lc * weights[2],
+                        zoom: zoom.max(1),
+                        placements: (index(own), index(place.placement)),
+                    });
+                }
+            }
+        }
+    }
+    result.into_values().collect()
 }
 
 /// The paint of each program of the base, by the name of the program.
@@ -158,8 +235,8 @@ pub(super) fn paints(
     model: &BaseModel,
     found: &Islands,
     table: &[usize],
+    places: &[Place],
 ) -> BTreeMap<&'static str, Paint> {
-    let places = places(model, found, table);
     let island = |index: usize| {
         table
             .iter()
@@ -193,7 +270,12 @@ pub(super) fn paints(
             _ => Ok(RegionMesh::default()),
         };
         let mut mesh = features.unwrap_or_default();
-        for (points, placement) in places.iter().filter(|(_, at)| at.region == program.region) {
+        for Place {
+            points, placement, ..
+        } in places
+            .iter()
+            .filter(|place| place.larger.is_none() && place.placement.region == program.region)
+        {
             let canvas: Vec<Vec2> = points
                 .iter()
                 .map(|point| placement.canvas_point(*point))

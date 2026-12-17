@@ -455,6 +455,16 @@ impl Placement {
             [sign(self.x.1, red), sign(self.y.1, green)]
         }
     }
+
+    /// Turn a direction of the skin image back to the canvas: the inverse of `turn`.
+    pub fn unturn(&self, [red, green]: [u8; 2]) -> [u8; 2] {
+        let sign = |sign: i32, byte: u8| if sign > 0 { byte } else { 255 - byte };
+        if self.swap {
+            [sign(-self.x.1, green), sign(-self.y.1, red)]
+        } else {
+            [sign(self.x.1, red), sign(self.y.1, green)]
+        }
+    }
 }
 
 /// How an island of the base model divides into placements.
@@ -563,6 +573,7 @@ pub struct Layout {
     edge: Vec<u8>,
     seams: Vec<SeamPixel>,
     paints: BTreeMap<&'static str, paint::Paint>,
+    reduced: Vec<paint::Reduced>,
     key: ContentDigest,
 }
 
@@ -682,10 +693,14 @@ impl Layout {
         // Give each pixel that has its centre in a triangle of the body to the island
         // of that triangle. A fixed line divides an island into its two sides.
         let islands_of = placement_islands();
-        for (points, placement) in paint::places(model, &found, &table) {
+        let places = paint::places(model, &found, &table);
+        for paint::Place {
+            points, placement, ..
+        } in &places
+        {
             let index = PLACEMENTS
                 .iter()
-                .position(|other| other == placement)
+                .position(|other| other == *placement)
                 .expect("a placement of the table");
             let division = ISLANDS[islands_of[index]].1;
             for corner in 1..points.len() - 1 {
@@ -784,14 +799,21 @@ impl Layout {
             border = next;
         }
         let seams = seams(model, &found, &table, &owners, &edge, &outside);
-        let paints = paint::paints(model, &found, &table);
+        let paints = paint::paints(model, &found, &table, &places);
+        let reduced = paint::reduced(&places);
         Ok(Self {
             owners,
             edge,
             seams,
             paints,
+            reduced,
             key: layout_key(model),
         })
+    }
+
+    /// The pixels of the head island that show the mean of the pixels of a larger island.
+    pub fn reduced(&self) -> &[paint::Reduced] {
+        &self.reduced
     }
 
     /// What a program of the base paints through, by the name of the program.
@@ -1255,6 +1277,7 @@ mod tests {
         }
         // `image_point` undoes `canvas_point`, on swapped and on mirrored placements.
         for placement in PLACEMENTS {
+            assert_eq!(placement.unturn(placement.turn([200, 90])), [200, 90]);
             let point = Vec2::new(1234.25, 567.75);
             let back = placement.image_point(placement.canvas_point(point));
             assert!((back - point).length() < 1e-3, "{placement:?}");

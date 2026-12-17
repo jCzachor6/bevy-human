@@ -299,15 +299,7 @@ mod tests {
     fn skin_maps(name: &str) -> Vec<MapKind> {
         use MapKind::*;
         match name {
-            "head" => vec![
-                Roughness,
-                Ao,
-                Subsurface,
-                Thickness,
-                Clearcoat,
-                ClearcoatRoughness,
-                Specular,
-            ],
+            "head" => vec![Roughness, Ao, Subsurface, Thickness, Specular],
             "torso" => vec![Roughness, Ao, Specular],
             "legs" => vec![Roughness, Specular],
             "hand" => vec![

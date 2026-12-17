@@ -524,6 +524,53 @@ fn compose(
             }
         }
     }
+    // The places on the head of the parts that have a larger island: the mean of the
+    // pixels of that island at the same place of the body.
+    let mut filled = Vec::new();
+    for reduced in layout.reduced() {
+        let zoom = reduced.zoom as usize;
+        let first = |centre: f32| (centre - zoom as f32 * 0.5).round().max(0.0) as usize;
+        let (left, top) = (first(reduced.from.x), first(reduced.from.y));
+        let sources: Vec<usize> = (top..(top + zoom).min(size))
+            .flat_map(|y| (left..(left + zoom).min(size)).map(move |x| (y * size + x) * 4))
+            .filter(|at| painted_pixels[at / 4])
+            .collect();
+        if sources.is_empty() {
+            continue;
+        }
+        filled.push(reduced.pixel as usize);
+        let count = sources.len() as u32;
+        let mean = |image: &[u8], channel: usize| {
+            let sum: u32 = sources
+                .iter()
+                .map(|at| u32::from(image[at + channel]))
+                .sum();
+            ((sum + count / 2) / count) as u8
+        };
+        let target = reduced.pixel as usize * 4;
+        for channel in 0..3 {
+            color[target + channel] = mean(&color, channel);
+        }
+        // A direction that leans turns from the frame of the larger island to the frame
+        // of the head.
+        let [red, green, blue] = [0, 1, 2].map(|channel| mean(&direction, channel));
+        let flat = |byte: u8| byte == 127 || byte == 128;
+        let turned = if flat(red) && flat(green) {
+            [FLAT[0], FLAT[1]]
+        } else {
+            let (own, head) = reduced.placements;
+            PLACEMENTS[head as usize].turn(PLACEMENTS[own as usize].unturn([red, green]))
+        };
+        direction[target..target + 3].copy_from_slice(&[turned[0], turned[1], blue]);
+        for (_, image) in &mut packed {
+            for channel in 0..4 {
+                image[target + channel] = mean(image, channel);
+            }
+        }
+    }
+    for pixel in filled {
+        painted_pixels[pixel] = true;
+    }
     // The pixels of an island that no triangle has at their centre, and the margin around
     // each island: step by step from the painted pixels.
     let owners = layout.owners();
