@@ -8,7 +8,8 @@
 //
 // Features: the red of the lips with a soft edge, darker where the lips meet and at
 // the corner of the mouth, lighter on the round middle of each lip, a lighter line of
-// skin over the upper lip, and fine lines across the lips.
+// skin over the upper lip, and fine lines across the lips. As relief: pores on the skin,
+// none on the red, a slight ridge along the edge of the red, and the fine lines as grooves.
 // Inputs: `lips` (a colour, or transparent: the same roll as head.ips), `lip_fullness`
 // from 0 to 1 (how far the red goes, -1 rolls it), `lip_gloss` from 0 to 1 (-1 rolls it).
 // Maps: smooth lips with a wet coat, rougher in the lines, and shade where they meet.
@@ -82,6 +83,7 @@ asset SkinLips {
       paint(1.0, full, lip, m.base, mo.mucosa)
     }
     surface.paint(red, blend = surface.source_over)
+    relief = bumps(1.0, full)
 
     layer rough(alpha = surface.source_over) {
       shape(1.0, full, color.mix(m.rough_lip, #2c2c2c, level))
@@ -117,6 +119,7 @@ asset SkinLips {
       paint(0.0, full, lip, m.base, mo.mucosa)
     }
     surface.paint(red, blend = surface.source_over)
+    relief = bumps(0.0, full)
 
     layer rough(alpha = surface.source_over) {
       shape(0.0, full, color.mix(m.rough_lip, #2c2c2c, level))
@@ -302,6 +305,32 @@ asset SkinLips {
         soft_span(column, over - 2.2, over, color.set_a(pale, strength))
       }
     }
+  }
+
+  // The relief of one lip. The red is smooth: it has no pores of the skin. Its edge is a
+  // slight ridge, and the fine lines are grooves. The relief ends a little outside the
+  // red, where the pores of the skin show again.
+  bumps(upper: f32, full: f32) -> layer {
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 256, 144, #808080)
+      body(upper, full, -0.3, #8a8a8a)
+      body(upper, full, -0.1, #949494)
+      body(upper, full, 0.1, #8a8a8a)
+      body(upper, full, 0.3, #808080)
+      lines(upper, full, #202020, 1.3)
+    }
+    layer cover(alpha = surface.source_over) {
+      for step in 0..4 {
+        body(upper, full, float(step) * 0.06 - 0.66, #ffffff54)
+      }
+      body(upper, full, -0.42, #ffffff)
+    }
+    layer directions(encoding = surface.normal) {
+      clip(mask.from(cover)) {
+        surface.paint(height.normal(6.0, 1.5))
+      }
+    }
+    return directions
   }
 
   // The lightness of a colour: 0 is black, 1 is white.

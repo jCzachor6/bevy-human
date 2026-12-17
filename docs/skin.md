@@ -116,8 +116,10 @@ pixels, 16 rows for each ring, and Infinite Props puts the strip on the triangle
 ends at one ring of the body, where the lip turns (ring 7 of `hm08`), for each shape that the modifiers
 `mouth/...` give the mouth. `draw { }` of the program paints the skin around the lips on the canvas of the island.
 
-A regional draw cannot paint a normal map, so the fine lines of the lips are in the color, the roughness,
-and the ambient occlusion. The layers `blush`, `age`, `freckles`, and `moles` have no program for the lips:
+The fine lines of the lips are in the color, the roughness, the ambient occlusion, and the relief, where
+they are grooves. The relief of a lip also has a slight ridge along the edge of the red, and no pores on the
+red. Each regional draw paints its relief on the flat strip, and Infinite Props turns each direction with the
+triangle that carries it. The layers `blush`, `age`, `freckles`, and `moles` have no program for the lips:
 on the island a layer shows what its program of the head paints at the same place, 4 times as large.
 
 A body with `surface.material` has no painted skin, but its lips and eyelids are on their islands too. The
@@ -141,8 +143,11 @@ where the lashes grow, and the fold of the upper lid is near ring 7. Both lids e
 the eye: there both strips paint the same, and what only one lid has fades out toward the corners.
 `draw { }` of the program paints the skin around the eye on the canvas of the island.
 
-The fold and the line of the lashes are in the color, the roughness, and the ambient occlusion, as a
-regional draw cannot paint a normal map. As on the lips, each layer without a program for the eyelids
+The fold and the line of the lashes are in the color, the roughness, and the ambient occlusion. In the
+relief the fold of the upper lid is a soft groove, which fades out toward the corners of the eye as the fold
+does, and the edge of each lid has no pores and turns in toward the eye. The eye opening is a border of the
+island, where the relief of the base goes to flat (see [seams](#seams)), so that turn is slight.
+As on the lips, each layer without a program for the eyelids
 shows what its program of the head paints at the same place, 3 times as large.
 
 ## The nostril and the nails
@@ -162,7 +167,10 @@ of its own size in rings.
 The nostril is dark inside, with shade where the wing of the nose meets the cheek. A nail is a pink plate with a pale
 half-moon at its base, a light free edge, a thin cuticle line, and a darker fold of skin around it. Its plate is smooth
 and glossy (a low roughness, a clear coat, and full reflection), and ambient occlusion shades the folds around it.
-A regional draw cannot paint a normal map, so the nails have no relief, and the pores continue under them.
+In the relief the skin turns into the nostril over a soft rim without pores, and the plate of each nail is flat,
+without pores. The six nails whose plate is the four polygons around the vertex also have a small groove where the
+cuticle and the folds at the sides meet the plate, and a free edge that lifts a little. A nail is about 10 pixels wide
+in the skin image, so each of these is about one pixel wide.
 
 ## Seams
 

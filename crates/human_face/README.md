@@ -59,7 +59,7 @@ a different copy, disable the feature and give your runtime to `set_painter`: a 
 implements `Painter` runs one compiled program (`PaintJob`: the bytes, their digest, the seed,
 the inputs) and returns its images (`Painted`: RGBA pixels, the normal pixels of a program
 that has a normal output, and its material maps). Several threads call it at the same time. The programs are compiled
-by `ipc` 2.1.0, so a painter needs an Infinite Props runtime 2.1 (the program of the lips has mesh regions).
+by `ipc` 2.1.1, so a painter needs an Infinite Props runtime 2.1.1 (the programs with mesh regions paint relief in their regions).
 
 ## License
 

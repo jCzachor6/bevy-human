@@ -9,7 +9,8 @@
 // the mesh, and the dark inside of the nostril follows the rings of the body.
 //
 // Features: the tone with large patches, lips, eyelids and the skin under the eye,
-// redder nose, ear and cheek, dark nostril, and pores and lip lines as relief.
+// redder nose, ear and cheek, dark nostril, and as relief pores, lip lines and a soft
+// rim around the nostril.
 // Maps: an oily forehead and nose, smoother lips with a wet coat that is wettest in
 // their middle, light through the ear and the nose, and shade in the nostril, the hollow
 // of the ear, the corner of the mouth and the fold of the eyelid.
@@ -146,7 +147,8 @@ asset SkinHead {
     depth = volume
   }
 
-  // The nostril: the dark inside, and the shade where the wing of the nose meets the cheek.
+  // The nostril: the dark inside, a soft rim around it, and the shade where the wing of
+  // the nose meets the cheek.
   draw(nostril, width = 200, height = 200) {
     m = skin.Skin(base = skin_tone(tone))
     dark = color.scale(m.shadow, 0.4)
@@ -155,6 +157,26 @@ asset SkinHead {
       glow(100.0, 100.0, 58.0, 46.0, dark, 235)
     }
     surface.paint(inside, blend = surface.source_over)
+    // Relief: the skin rises a little to the rim and turns into the nostril, without
+    // pores. Ovals from outside the rim to the inside, each a little smaller.
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 200, 200, #808080)
+      for i in 0..28 {
+        r = 1.14 - float(i) * 0.03
+        rim = color.mix(#929292, #808080, smoothstep(0.92, 1.14, r))
+        oval(100.0, 100.0, 84.0 * r, 68.0 * r, color.mix(#1c1c1c, rim, smoothstep(0.4, 0.92, r)))
+      }
+    }
+    layer cover(alpha = surface.source_over) {
+      oval(100.0, 100.0, 100.0, 81.0, #ffffff80)
+      oval(100.0, 100.0, 96.0, 78.0, #ffffff)
+    }
+    layer directions(encoding = surface.normal) {
+      clip(mask.from(cover)) {
+        surface.paint(height.normal(8.0, 3.0))
+      }
+    }
+    relief = directions
     layer rough(alpha = surface.source_over) {
       glow(100.0, 100.0, 50.0, 40.0, m.rough_wet, 220)
     }

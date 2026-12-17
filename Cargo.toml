@@ -17,7 +17,7 @@ human_face = { version = "0.5.0", path = "crates/human_face", default-features =
 human_assets = { version = "0.5.0", path = "crates/human_assets", default-features = false }
 human_clothes = { version = "0.5.0", path = "crates/human_clothes", default-features = false }
 # The engine-free runtime of Infinite Props, from the bevy-infinite-props repository.
-infinite_props = "2.1.0"
+infinite_props = "2.1.1"
 bevy_human = { version = "0.5.0", path = "crates/bevy_human", default-features = false }
 bevy = { version = "0.20.1", default-features = false, features = ["std", "async_executor", "multi_threaded", "bevy_asset"] }
 glam = { version = "0.33.2", features = ["serde"] }

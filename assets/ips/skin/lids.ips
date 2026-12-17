@@ -10,7 +10,8 @@
 //
 // Features: the wet edge of the lids, the line of the lashes, darker and redder upper
 // lids to their fold, the fold, darker and cooler skin under the eye, a darker outer
-// corner and a pink inner corner.
+// corner and a pink inner corner. As relief: pores on the skin, none on the edge of the
+// lids, which turns in toward the eye, and the fold of the upper lid as a soft groove.
 // Inputs: `lid_shade` from 0 to 1 (how dark the upper lids are, -1 rolls it),
 // `under_eye` from 0 to 1 (how dark the skin under the eyes is, -1 rolls it).
 // Maps: a wet coat on the edge of the lids and in the inner corner, smoother skin on the
@@ -99,6 +100,7 @@ asset SkinLids {
       corners(1.0, m.shadow, mo.mucosa)
     }
     surface.paint(tint, blend = surface.source_over)
+    relief = bumps(1.0)
     maps(1.0, m.rough_wet, m.rough_lip, m.shine_wet, m.coat_wet, m.coat_rough_wet, m.shade_fold)
   }
 
@@ -120,6 +122,7 @@ asset SkinLids {
       corners(0.0, m.shadow, mo.mucosa)
     }
     surface.paint(tint, blend = surface.source_over)
+    relief = bumps(0.0)
     maps(0.0, m.rough_wet, m.rough_lip, m.shine_wet, m.coat_wet, m.coat_rough_wet, m.shade_fold)
   }
 
@@ -212,6 +215,38 @@ asset SkinLids {
       }
       rect(0, y, 256, 1, color.set_a(inside, alpha))
     }
+  }
+
+  // The relief of one lid. Its edge has no pores and turns in toward the eye, the same on
+  // both lids and at each place along them. The fold of the upper lid is a soft groove,
+  // which fades out toward both corners as the fold does.
+  bumps(upper: f32) -> layer {
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 256, 160, #808080)
+      for step in 0..20 {
+        ring = (float(step) + 0.5) / 16.0
+        y = step
+        if (upper > 0.5) {
+          y = 159 - step
+        }
+        rect(0, y, 256, 1, color.mix(#484848, #808080, smoothstep(0.0, 1.2, ring)))
+      }
+      if (upper > 0.5) {
+        band(upper, 7.2, 7.8, 1.0, #505050, 255.0, FOLD)
+      }
+    }
+    layer cover(alpha = surface.source_over) {
+      margin(upper, #ffffff)
+      if (upper > 0.5) {
+        band(upper, 6.6, 8.4, 0.8, #ffffff, 255.0, FOLD)
+      }
+    }
+    layer directions(encoding = surface.normal) {
+      clip(mask.from(cover)) {
+        surface.paint(height.normal(6.0, 2.0))
+      }
+    }
+    return directions
   }
 
   // The two corners of the eye: the outer corner is a little darker, the inner corner
