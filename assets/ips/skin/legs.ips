@@ -69,34 +69,34 @@ asset SkinLegs {
     shine = gloss
   }
 
-  // The knee, on a plane that touches it: a canvas of 192 by 192 pixels, 103 mm of the
-  // body at each side. Redder and drier skin, and wrinkles over the knee cap as relief.
-  draw(knee, width = 192, height = 192) {
+  // The knee, on a plane that touches it: a canvas of 256 by 256 pixels, 138 mm of the
+  // body at each side. The paint ends well before the edge of the canvas. Redder and drier skin, and wrinkles over the knee cap as relief.
+  draw(knee, width = 256, height = 256) {
     base = #c58c6a
     if (tone.a != 0) {
       base = color.set_a(tone, 255)
     }
     m = skin.Skin(base = base)
     layer spots(alpha = surface.source_over) {
-      glow(96.0, 96.0, 56.0, 48.0, m.warm, 110)
-      glow(96.0, 96.0, 32.0, 26.0, m.shadow, 40)
+      glow(128.0, 128.0, 56.0, 48.0, m.warm, 110)
+      glow(128.0, 128.0, 32.0, 26.0, m.shadow, 40)
     }
     surface.paint(spots, blend = surface.source_over)
     layer height(alpha = surface.source_over) {
-      rect(0, 0, 192, 192, #808080)
-      pores = noise.mask({0, 0}, {192, 192}, noise.mode_value, {0.35, 0.35}, 0.6, seed.initial().fork("knee pores"), octaves = 1, softness = 0.2, comparison = noise.above, warp_amount = 0.0)
+      rect(0, 0, 256, 256, #808080)
+      pores = noise.mask({0, 0}, {256, 256}, noise.mode_value, {0.35, 0.35}, 0.6, seed.initial().fork("knee pores"), octaves = 1, softness = 0.2, comparison = noise.above, warp_amount = 0.0)
       surface.paint(pores, #767676)
       stream.push(seed.initial().fork("knee"))
       for i in 0..4 {
-        y = 28.0 + float(i) * 9.0 + (-1.0 to 1.0) * 2.0
-        curve({60.0, y + 4.0}, {96.0, y - 3.0}, {132.0, y + 4.0}, 2.0, #606060a0)
+        y = 60.0 + float(i) * 9.0 + (-1.0 to 1.0) * 2.0
+        curve({92.0, y + 4.0}, {128.0, y - 3.0}, {164.0, y + 4.0}, 2.0, #606060a0)
       }
       stream.pop()
     }
     // The relief of the canvas stands in for the relief of the skin under it, to a soft edge.
     layer cover(alpha = surface.source_over) {
-      oval(96.0, 96.0, 64.0, 56.0, #ffffff80)
-      oval(96.0, 96.0, 58.0, 50.0, #ffffff)
+      oval(128.0, 128.0, 64.0, 56.0, #ffffff80)
+      oval(128.0, 128.0, 58.0, 50.0, #ffffff)
     }
     layer directions(encoding = surface.normal) {
       clip(mask.from(cover)) {
@@ -105,7 +105,7 @@ asset SkinLegs {
     }
     relief = directions
     layer rough(alpha = surface.source_over) {
-      spot(96.0, 96.0, 56.0, 48.0, m.rough_palm)
+      spot(128.0, 128.0, 56.0, 48.0, m.rough_palm)
     }
     finish = rough
   }

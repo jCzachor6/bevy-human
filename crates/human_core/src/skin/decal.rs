@@ -12,32 +12,39 @@ use std::collections::BTreeSet;
 
 /// One feature: the name of its region, its middle on the canvas of the right side of
 /// its region, in pixels, and the distance on the body from the middle of its canvas to
-/// an edge, in meters. The left side has the mirror image.
+/// an edge, in meters. The left side has the mirror image. A feature `on_centre` is on
+/// the centre line of the body: the middle of its canvas is on that line, and its x axis
+/// goes straight across the body, so the halves of the two sides meet on the line.
 pub(super) struct Decal {
     pub(super) name: &'static str,
     pub(super) at: Vec2,
     pub(super) reach: f32,
+    pub(super) on_centre: bool,
 }
 
 const AREOLA: Decal = Decal {
     name: "areola",
     at: Vec2::new(651.0, 568.0),
     reach: 0.0402,
+    on_centre: false,
 };
 const ELBOW: Decal = Decal {
     name: "elbow",
     at: Vec2::new(240.0, 211.0),
     reach: 0.0569,
+    on_centre: false,
 };
 const NAVEL: Decal = Decal {
     name: "navel",
     at: Vec2::new(763.0, 845.0),
     reach: 0.02,
+    on_centre: true,
 };
 const KNEE: Decal = Decal {
     name: "knee",
     at: Vec2::new(506.0, 1372.0),
-    reach: 0.0517,
+    reach: 0.0689,
+    on_centre: false,
 };
 
 /// The features of each program, by the name of the program. A layer over the base
@@ -101,9 +108,13 @@ pub(super) fn mesh(
                         Some((index, middle, along, down))
                     })
                 });
-            let Some((first, middle, along, down)) = found else {
+            let Some((first, mut middle, mut along, down)) = found else {
                 return Err(format!("no polygon has the middle of {}", decal.name));
             };
+            if decal.on_centre {
+                middle.x = 0.0;
+                along = Vec3::X * along.x.signum();
+            }
             let along = along.normalize_or_zero();
             let down = (down - along * down.dot(along)).normalize_or_zero();
             let out = along.cross(down);
@@ -117,17 +128,20 @@ pub(super) fn mesh(
                 let from = position(vertex) - middle;
                 Vec2::new(from.dot(along), from.dot(down)) / (2.0 * decal.reach) + Vec2::splat(0.5)
             };
-            // The polygons around the first one that are on the canvas and face the same
-            // way, over shared edges.
+            // The polygons around the first one that are on the canvas and do not face away
+            // from the plane, over shared edges: the region ends where the body turns away.
+            let normal = |place: &Place| {
+                let [a, b, c] = [0, 1, 2].map(|corner| position(place.vertices[corner]));
+                (b - a).cross(c - a).normalize_or_zero()
+            };
+            let way = out * normal(side[first].0).dot(out).signum();
             let fits = |index: usize| {
                 let (place, _) = side[index];
                 let on_canvas = place.vertices.iter().all(|vertex| {
                     let at = local(*vertex);
                     (0.0..=1.0).contains(&at.x) && (0.0..=1.0).contains(&at.y)
                 });
-                let [a, b, c] = [0, 1, 2].map(|corner| position(place.vertices[corner]));
-                let facing = (b - a).cross(c - a).normalize_or_zero().dot(out).abs();
-                on_canvas && facing > 0.5
+                on_canvas && normal(place).dot(way) > 0.0
             };
             // An edge is two vertices of the body, so the region goes on over a seam of the
             // texture layout.

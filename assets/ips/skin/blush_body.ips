@@ -52,15 +52,15 @@ asset BlushBody {
 
   // The elbow and the knee, each on the canvas that torso.ips and legs.ips paint it on.
   draw(elbow, width = 192, height = 192, blend = surface.source_over) {
-    joint(tone, strength, tint, 48.0, 38.0, 110.0)
+    joint(tone, strength, tint, 96.0, 48.0, 28.0, 110.0)
   }
 
-  draw(knee, width = 192, height = 192, blend = surface.source_over) {
-    joint(tone, strength, tint, 60.0, 52.0, 120.0)
+  draw(knee, width = 256, height = 256, blend = surface.source_over) {
+    joint(tone, strength, tint, 128.0, 60.0, 52.0, 120.0)
   }
 
-  // The blush of a joint in the middle of its canvas, and its smoother skin.
-  joint(tone: color, strength: f32, tint: color, rx: f32, ry: f32, most: f32) {
+  // The blush of a joint in the middle `c` of its canvas, and its smoother skin.
+  joint(tone: color, strength: f32, tint: color, c: f32, rx: f32, ry: f32, most: f32) {
     base = #c58c6a
     if (tone.a != 0) {
       base = color.set_a(tone, 255)
@@ -69,11 +69,11 @@ asset BlushBody {
     level = blush_level(strength)
     flush = blush_tint(m.base, tint)
     layer marks(alpha = surface.source_over) {
-      glow(96.0, 96.0, rx, ry, flush, int(level * most))
+      glow(c, c, rx, ry, flush, int(level * most))
     }
     surface.paint(marks, blend = surface.source_over)
     layer sheen(alpha = surface.source_over) {
-      glow(96.0, 96.0, rx, ry, m.rough_flush, int(level * most))
+      glow(c, c, rx, ry, m.rough_flush, int(level * most))
     }
     finish = sheen
   }

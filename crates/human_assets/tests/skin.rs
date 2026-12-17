@@ -559,3 +559,110 @@ fn the_features_of_the_real_body_have_meshes_with_their_regions() {
         assert!(covered.values().all(|count| *count == 1), "{program}");
     }
 }
+
+/// The paint of a feature on a plane ends inside the triangles of its region: a polygon
+/// that reaches past the edge of the canvas, or that faces away from the plane, is not in
+/// the region, and paint there would end at an edge of a polygon.
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT"]
+fn the_paint_of_a_feature_on_a_plane_ends_inside_its_region() {
+    let packages = packages();
+    let id: AssetId = "human.core/models/hm08".parse().unwrap();
+    let base = packages[0].load_model(&id).unwrap().base;
+    let found = layout(&base);
+    let layout: &Layout = found.as_ref().as_ref().expect("layout");
+    // For each region: the size of its canvas, and the ovals that its programs paint, as
+    // the middle and the two radii in pixels. `half` is for a feature on the centre line:
+    // each side shows the half of the canvas before the middle.
+    type Oval = [f32; 4];
+    type Feature = (&'static str, &'static str, [f32; 2], &'static [Oval], bool);
+    let features: [Feature; 4] = [
+        (
+            "torso",
+            "areola",
+            [192.0, 192.0],
+            &[[96.0, 96.0, 56.0, 56.0]],
+            false,
+        ),
+        (
+            "torso",
+            "elbow",
+            [192.0, 192.0],
+            &[[96.0, 96.0, 52.0, 30.0]],
+            false,
+        ),
+        (
+            "torso",
+            "navel",
+            [96.0, 96.0],
+            &[[48.0, 48.0, 9.4, 18.8]],
+            true,
+        ),
+        (
+            "legs",
+            "knee",
+            [256.0, 256.0],
+            &[[128.0, 128.0, 64.0, 56.0]],
+            false,
+        ),
+    ];
+    for (program, name, size, ovals, half) in features {
+        let size = Vec2::from(size);
+        for side in [Side::Right, Side::Left] {
+            // A base program has one run with both sides: the triangles of one side are
+            // those whose canvas is mirrored, or is not.
+            let paint = layout
+                .paint(program, Side::Both)
+                .expect("the program has a mesh");
+            let mesh = &paint.mesh;
+            let region = mesh
+                .regions
+                .iter()
+                .find(|known| known.name == name)
+                .expect(name);
+            let image =
+                |index: u32| [0, 1, 2].map(|at| Vec2::from(mesh.corners[index as usize * 3 + at]));
+            let triangles: Vec<[Vec2; 3]> = region
+                .triangles
+                .iter()
+                .filter(|(index, local)| {
+                    let [a, b, c] = image(*index);
+                    let [la, lb, lc] = local.map(Vec2::from);
+                    let mirrored = (b - a).perp_dot(c - a) * (lb - la).perp_dot(lc - la) < 0.0;
+                    mirrored == (side == Side::Left)
+                })
+                .map(|(_, local)| local.map(|corner| Vec2::from(corner) * size))
+                .collect();
+            let (mut inside, mut outside) = (0, 0);
+            for [x, y, rx, ry] in ovals {
+                let (rx, ry) = (*rx as i32, *ry as i32);
+                for dy in -ry..=ry {
+                    for dx in -rx..=rx {
+                        let unit = Vec2::new(dx as f32 / rx as f32, dy as f32 / ry as f32);
+                        let at = Vec2::new(x + dx as f32, y + dy as f32);
+                        if unit.length() > 1.0 || (half && at.x > size.x / 2.0) {
+                            continue;
+                        }
+                        let covered = triangles.iter().any(|[a, b, c]| {
+                            let area = (*b - *a).perp_dot(*c - *a);
+                            [(a, b), (b, c), (c, a)]
+                                .into_iter()
+                                .all(|(from, to)| (*to - *from).perp_dot(at - *from) * area >= 0.0)
+                        });
+                        if covered {
+                            inside += 1;
+                        } else {
+                            outside += 1;
+                        }
+                    }
+                }
+            }
+            assert_eq!(
+                outside,
+                0,
+                "{name}, {side:?}: of {} places of the paint",
+                inside + outside
+            );
+        }
+    }
+}

@@ -7,7 +7,8 @@
 // The areola is a mesh region: bevy-human gives the polygons around it, each corner at
 // its place on the plane that touches the chest there. Its canvas of 192 by 192 pixels
 // is 80.4 mm of the body at each side, with the nipple in the middle. The back of the
-// elbow is the region `elbow`, with a canvas of 192 by 192 pixels and 114 mm at each side. The paint ends
+// elbow is the region `elbow`, with a canvas of 192 by 192 pixels and 114 mm at each side:
+// the arm is about 60 mm thick there, so the paint is a flat oval along the arm. The paint ends
 // well before the edge of the canvas: a polygon that reaches past the edge is not in
 // the region.
 //
@@ -127,9 +128,8 @@ asset SkinTorso {
     relief = directions
   }
 
-  // The navel, on a canvas of 96 by 96 pixels and 40 mm at each side. Its middle is 3
-  // pixels of the body canvas from the centre line, so each side shows a little more than
-  // half of the canvas, and the two halves meet on the centre line.
+  // The navel, on a canvas of 96 by 96 pixels and 40 mm at each side. The middle of the
+  // canvas is on the centre line of the body: each side shows the left half of the canvas.
   draw(navel, width = 96, height = 96) {
     base = #c58c6a
     if (tone.a != 0) {
@@ -137,11 +137,11 @@ asset SkinTorso {
     }
     m = skin.Skin(base = base)
     layer spots(alpha = surface.source_over) {
-      glow(48.0, 48.0, 11.2, 14.4, m.shadow, 210)
+      glow(48.0, 48.0, 9.4, 18.8, m.shadow, 210)
     }
     surface.paint(spots, blend = surface.source_over)
     layer occlusion(alpha = surface.source_over) {
-      spot(48.0, 48.0, 11.2, 14.4, m.shade_hole)
+      spot(48.0, 48.0, 9.4, 18.8, m.shade_hole)
     }
     occluded = occlusion
   }
@@ -154,8 +154,8 @@ asset SkinTorso {
     }
     m = skin.Skin(base = base)
     layer spots(alpha = surface.source_over) {
-      glow(96.0, 96.0, 44.0, 34.0, m.warm, 120)
-      glow(96.0, 96.0, 28.0, 22.0, m.shadow, 60)
+      glow(96.0, 96.0, 44.0, 26.0, m.warm, 120)
+      glow(96.0, 96.0, 28.0, 16.0, m.shadow, 60)
     }
     surface.paint(spots, blend = surface.source_over)
     layer height(alpha = surface.source_over) {
@@ -165,14 +165,14 @@ asset SkinTorso {
       stream.push(seed.initial().fork("elbow"))
       for i in 0..5 {
         x = 76.0 + float(i) * 10.0 + (-1.0 to 1.0) * 2.0
-        curve({x, 72.0}, {x + 5.0, 96.0}, {x, 120.0}, 2.0, #606060a0)
+        curve({x, 78.0}, {x + 5.0, 96.0}, {x, 114.0}, 2.0, #606060a0)
       }
       stream.pop()
     }
     // The relief of the canvas stands in for the relief of the skin under it, to a soft edge.
     layer cover(alpha = surface.source_over) {
-      oval(96.0, 96.0, 52.0, 42.0, #ffffff80)
-      oval(96.0, 96.0, 46.0, 36.0, #ffffff)
+      oval(96.0, 96.0, 52.0, 30.0, #ffffff80)
+      oval(96.0, 96.0, 46.0, 25.0, #ffffff)
     }
     layer directions(encoding = surface.normal) {
       clip(mask.from(cover)) {
@@ -181,7 +181,7 @@ asset SkinTorso {
     }
     relief = directions
     layer rough(alpha = surface.source_over) {
-      spot(96.0, 96.0, 44.0, 34.0, m.rough_palm)
+      spot(96.0, 96.0, 44.0, 26.0, m.rough_palm)
     }
     finish = rough
   }
