@@ -3,7 +3,10 @@
 //! that touches the body there. The canvas has a fixed size on the body, in meters, so
 //! the paint keeps its shape and size where the texture layout stretches the skin.
 
-use super::{mesh::RegionMesh, paint::Place};
+use super::{
+    mesh::RegionMesh,
+    paint::{Place, Side},
+};
 use crate::{Vec2, Vec3, geometry::BaseModel};
 use std::collections::BTreeSet;
 
@@ -16,15 +19,29 @@ pub(super) struct Decal {
     pub(super) reach: f32,
 }
 
-/// The features of each program of the base, by the name of the program.
-pub(super) const DECALS: &[(&str, &[Decal])] = &[(
-    "torso",
-    &[Decal {
-        name: "areola",
-        at: Vec2::new(651.0, 568.0),
-        reach: 0.0402,
-    }],
-)];
+const AREOLA: Decal = Decal {
+    name: "areola",
+    at: Vec2::new(651.0, 568.0),
+    reach: 0.0402,
+};
+const ELBOW: Decal = Decal {
+    name: "elbow",
+    at: Vec2::new(240.0, 211.0),
+    reach: 0.0569,
+};
+const KNEE: Decal = Decal {
+    name: "knee",
+    at: Vec2::new(506.0, 1372.0),
+    reach: 0.0517,
+};
+
+/// The features of each program, by the name of the program. A layer over the base
+/// paints on the canvas of a feature of the base through a region of the same name.
+pub(super) const DECALS: &[(&str, &[Decal])] = &[
+    ("torso", &[AREOLA, ELBOW]),
+    ("legs", &[KNEE]),
+    ("blush_body", &[ELBOW, KNEE]),
+];
 
 /// The weights of a point in a triangle.
 fn weights([a, b, c]: [Vec2; 3], point: Vec2) -> Option<[f32; 3]> {
@@ -43,11 +60,15 @@ pub(super) fn mesh(
     model: &BaseModel,
     decals: &[Decal],
     places: &[(&Place, Vec<Vec2>)],
+    side: Side,
 ) -> Result<RegionMesh, String> {
     let position = |vertex: u32| model.logical_positions[vertex as usize];
     let mut mesh = RegionMesh::default();
     for decal in decals {
         for left in [false, true] {
+            if side != Side::Both && (side == Side::Left) != left {
+                continue;
+            }
             let side: Vec<&(&Place, Vec<Vec2>)> = places
                 .iter()
                 .filter(|(place, _)| place.placement.left == left)
@@ -103,10 +124,12 @@ pub(super) fn mesh(
                 let facing = (b - a).cross(c - a).normalize_or_zero().dot(out).abs();
                 on_canvas && facing > 0.5
             };
+            // An edge is two vertices of the body, so the region goes on over a seam of the
+            // texture layout.
             let edges = |index: usize| {
-                let uvs = &side[index].0.uvs;
-                (0..uvs.len()).map(move |corner| {
-                    let (a, b) = (uvs[corner], uvs[(corner + 1) % uvs.len()]);
+                let vertices = &side[index].0.vertices;
+                (0..vertices.len()).map(move |corner| {
+                    let (a, b) = (vertices[corner], vertices[(corner + 1) % vertices.len()]);
                     (a.min(b), a.max(b))
                 })
             };

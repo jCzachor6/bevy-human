@@ -462,8 +462,9 @@ fn the_features_of_the_real_body_have_meshes_with_their_regions() {
     let base = packages[0].load_model(&id).unwrap().base;
     let found = layout(&base);
     let layout: &Layout = found.as_ref().as_ref().expect("layout");
-    let features: [(&str, &[&str]); 6] = [
-        ("torso", &["areola"]),
+    let features: [(&str, &[&str]); 7] = [
+        ("torso", &["areola", "elbow"]),
+        ("legs", &["knee"]),
         ("head", &["nostril"]),
         (
             "hand",
@@ -520,7 +521,7 @@ fn the_features_of_the_real_body_have_meshes_with_their_regions() {
                 });
             // A region on a plane has the polygons that lie on its canvas: at its edge the
             // two sides can differ by some polygons.
-            let slack: usize = if known.name == "areola" {
+            let slack: usize = if ["areola", "elbow", "knee"].contains(&known.name) {
                 sides[0] / 8
             } else {
                 0

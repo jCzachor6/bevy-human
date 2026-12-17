@@ -105,9 +105,8 @@ fn between(points: &[Vec2], first: f32, last: f32) -> Vec<Vec2> {
 pub(super) struct Place {
     /// The corners, in pixels.
     pub(super) points: Vec<Vec2>,
-    /// The vertex of the body and the texture coordinate of each corner.
+    /// The vertex of the body of each corner.
     pub(super) vertices: Vec<u32>,
-    pub(super) uvs: Vec<u32>,
     /// The placement that shows there.
     pub(super) placement: &'static Placement,
     /// For the place in the head island of a polygon of a part of the head that has an
@@ -144,7 +143,6 @@ pub(super) fn places(model: &BaseModel, found: &Islands, table: &[usize]) -> Vec
             .map(|corner| model.uvs[corner.uv as usize] * SIZE as f32)
             .collect();
         let vertices: Vec<u32> = polygon.corners.iter().map(|c| c.logical_vertex).collect();
-        let uvs: Vec<u32> = polygon.corners.iter().map(|c| c.uv).collect();
         // The side of a polygon is the side of its middle.
         let middle = (points.iter().sum::<Vec2>() / points.len() as f32).max(Vec2::ZERO);
         let division = super::ISLANDS[table[*island]].1;
@@ -171,7 +169,6 @@ pub(super) fn places(model: &BaseModel, found: &Islands, table: &[usize]) -> Vec
             result.push(Place {
                 points: moved,
                 vertices: vertices.clone(),
-                uvs: uvs.clone(),
                 placement: head,
                 larger: Some((points.clone(), placement)),
             });
@@ -179,7 +176,6 @@ pub(super) fn places(model: &BaseModel, found: &Islands, table: &[usize]) -> Vec
         result.push(Place {
             points,
             vertices,
-            uvs,
             placement,
             larger: None,
         });
@@ -302,7 +298,7 @@ pub(super) fn paints(
             // its band does not cut.
             let decals = decal::DECALS
                 .iter()
-                .find(|(name, _)| base && *name == program.name)
+                .find(|(name, _)| *name == program.name)
                 .map(|(_, decals)| {
                     let own: Vec<(&Place, Vec<Vec2>)> = places
                         .iter()
@@ -323,7 +319,7 @@ pub(super) fn paints(
                             canvas.iter().all(inside)
                         })
                         .collect();
-                    decal::mesh(model, decals, &own)
+                    decal::mesh(model, decals, &own, side)
                 });
             let features = match decals {
                 Some(decals) => features.and_then(|mut mesh| {

@@ -18,6 +18,7 @@ asset SkinLegs {
   input color lips = #00000000
   input mesh {
     region chart
+    region knee
   }
   output normal relief
   output roughness finish
@@ -41,9 +42,7 @@ asset SkinLegs {
     surface.paint(dark, color.set_a(m.shadow, 20), blend = surface.source_over)
 
     layer spots(alpha = surface.source_over) {
-      // The knee, the inner ankle, and the skin over the pubic bone.
-      glow(506.0, 1372.0 - top, 28.0, 24.0, m.warm, 110)
-      glow(506.0, 1372.0 - top, 16.0, 13.0, m.shadow, 40)
+      // The inner ankle, and the skin over the pubic bone.
       glow(423.0, 1703.0 - top, 12.0, 10.0, m.warm, 90)
       glow(758.0, 1110.0 - top, 34.0, 44.0, m.shadow, 50)
     }
@@ -53,13 +52,6 @@ asset SkinLegs {
       rect(0, 0, 766, 673, #808080)
       pores = mask.offset(noise.mask({0, 1047}, {766, 673}, noise.mode_value, {0.7, 0.7}, 0.6, seed.initial().fork("pores"), octaves = 1, softness = 0.2, comparison = noise.above, warp_amount = 0.0), 0, -1047)
       surface.paint(pores, #767676)
-      // Wrinkles over the knee cap.
-      stream.push(seed.initial().fork("knee"))
-      for i in 0..4 {
-        y = 1338.0 - top + float(i) * 4.5 + (-1.0 to 1.0)
-        curve({488.0, y + 2.0}, {506.0, y - 1.5}, {524.0, y + 2.0}, 1.0, #606060a0)
-      }
-      stream.pop()
     }
     layer directions(encoding = surface.normal) {
       surface.paint(height.normal(1.0))
@@ -69,13 +61,53 @@ asset SkinLegs {
     // Material maps, with the greys of skin.ips.
     layer rough(alpha = surface.source_over) {
       rect(0, 0, 766, 673, m.rough)
-      spot(506.0, 1372.0 - top, 28.0, 24.0, m.rough_palm)
     }
     finish = rough
     layer gloss(alpha = surface.source_over) {
       rect(0, 0, 766, 673, m.shine)
     }
     shine = gloss
+  }
+
+  // The knee, on a plane that touches it: a canvas of 192 by 192 pixels, 103 mm of the
+  // body at each side. Redder and drier skin, and wrinkles over the knee cap as relief.
+  draw(knee, width = 192, height = 192) {
+    base = #c58c6a
+    if (tone.a != 0) {
+      base = color.set_a(tone, 255)
+    }
+    m = skin.Skin(base = base)
+    layer spots(alpha = surface.source_over) {
+      glow(96.0, 96.0, 56.0, 48.0, m.warm, 110)
+      glow(96.0, 96.0, 32.0, 26.0, m.shadow, 40)
+    }
+    surface.paint(spots, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 192, 192, #808080)
+      pores = noise.mask({0, 0}, {192, 192}, noise.mode_value, {0.35, 0.35}, 0.6, seed.initial().fork("knee pores"), octaves = 1, softness = 0.2, comparison = noise.above, warp_amount = 0.0)
+      surface.paint(pores, #767676)
+      stream.push(seed.initial().fork("knee"))
+      for i in 0..4 {
+        y = 28.0 + float(i) * 9.0 + (-1.0 to 1.0) * 2.0
+        curve({60.0, y + 4.0}, {96.0, y - 3.0}, {132.0, y + 4.0}, 2.0, #606060a0)
+      }
+      stream.pop()
+    }
+    // The relief of the canvas stands in for the relief of the skin under it, to a soft edge.
+    layer cover(alpha = surface.source_over) {
+      oval(96.0, 96.0, 64.0, 56.0, #ffffff80)
+      oval(96.0, 96.0, 58.0, 50.0, #ffffff)
+    }
+    layer directions(encoding = surface.normal) {
+      clip(mask.from(cover)) {
+        surface.paint(height.normal(2.0))
+      }
+    }
+    relief = directions
+    layer rough(alpha = surface.source_over) {
+      spot(96.0, 96.0, 56.0, 48.0, m.rough_palm)
+    }
+    finish = rough
   }
 
   // A soft spot of a map: about nine tenths of the grey in the middle, nothing at the

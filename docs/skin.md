@@ -185,14 +185,23 @@ without pores. The six nails whose plate is the four polygons around the vertex 
 cuticle and the folds at the sides meet the plate, and a free edge that lifts a little. A nail is about 10 pixels wide
 in the skin image, so each of these is about one pixel wide.
 
-## The areola
+## Features on a plane
 
-The areola is a mesh region of `torso.ips`. Its canvas is a plane that touches the chest at the nipple:
-192 by 192 pixels, 80.4 mm of the body at each side; the paint ends well before the edge of the canvas, because a polygon that reaches past the edge is not in the region. bevy-human gives the program the polygons around that
-place that lie on the canvas and face its way, on each side, with each corner at its place on that plane
-(`human_core::skin::decal`). The areola thus keeps its shape and its size where the texture layout or a
-modifier stretches the skin. The relief of the canvas (the nipple, the small bumps at the edge of the areola,
-and pores of its own) stands in for the relief of the skin under it, to a soft edge.
+Some features have a canvas that is a plane touching the body at their middle, so they keep their shape and
+their size where the texture layout or a modifier stretches the skin, and go on over a seam of the layout.
+Each is a mesh region with a canvas of 192 by 192 pixels. bevy-human gives the program the polygons around
+the middle that lie on the canvas and face its way, on each side, with each corner at its place on that plane
+(`human_core::skin::decal`). A polygon that reaches past the edge of the canvas is not in the region, so the
+paint ends well before the edge.
+
+| Region | Program of the base | Side of the canvas on the body | Paint |
+| --- | --- | --- | --- |
+| `areola` | `torso` | 80.4 mm | The areola, the nipple, and as relief the nipple and small bumps at the edge of the areola. |
+| `elbow` | `torso` | 114 mm | Redder, drier skin on the back of the elbow, and wrinkles across it as relief. |
+| `knee` | `legs` | 103 mm | Redder, drier skin on the knee, and wrinkles over the knee cap as relief. |
+
+The relief of such a canvas has pores of its own and stands in for the relief of the skin under it, to a soft
+edge. `blush_body.ips` has the regions `elbow` and `knee` too, and paints its blush on the same canvases.
 `moles_body.ips` keeps the place of the areola on the canvas of the body, to put no mole on it.
 
 ## Seams
