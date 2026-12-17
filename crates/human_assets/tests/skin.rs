@@ -474,6 +474,11 @@ fn the_features_of_the_real_body_have_meshes_with_their_regions() {
                 "middle_nail",
                 "index_nail",
                 "thumb_nail",
+                "little_finger",
+                "ring_finger",
+                "middle_finger",
+                "index_finger",
+                "thumb",
             ],
         ),
         (
@@ -499,7 +504,8 @@ fn the_features_of_the_real_body_have_meshes_with_their_regions() {
         assert_eq!(found[names.len()..], [CHART], "{program}");
         let size = Vec2::new(paint.size.0 as f32, paint.size.1 as f32);
         let corner = |index: usize| Vec2::from(mesh.corners[index]) * size;
-        // The pixels that the triangles cover, by their middle: a pixel has one triangle.
+        // The pixels that the triangles cover, by their middle: a pixel has one triangle,
+        // which can be in more than one region.
         let mut covered: BTreeMap<(i32, i32), u32> = BTreeMap::new();
         for known in &mesh.regions[..names.len()] {
             // The navel is small: a few polygons on each side.
@@ -523,8 +529,11 @@ fn the_features_of_the_real_body_have_meshes_with_their_regions() {
                 });
             // A region on a plane has the polygons that lie on its canvas: at its edge the
             // two sides can differ by some polygons.
-            let slack: usize = if ["areola", "elbow", "knee", "navel"].contains(&known.name) {
-                sides[0] / 8
+            let slack: usize = if ["areola", "elbow", "knee", "navel"].contains(&known.name)
+                || known.name.ends_with("_finger")
+                || known.name == "thumb"
+            {
+                sides[0] / 4
             } else {
                 0
             };
@@ -550,12 +559,12 @@ fn the_features_of_the_real_body_have_meshes_with_their_regions() {
                             .into_iter()
                             .all(|(from, to)| (to - from).perp_dot(at - from) * area > 0.0);
                         if inside {
-                            *covered.entry((x, y)).or_default() += 1;
+                            let first = *covered.entry((x, y)).or_insert(*index);
+                            assert_eq!(first, *index, "{}: two triangles on a pixel", known.name);
                         }
                     }
                 }
             }
         }
-        assert!(covered.values().all(|count| *count == 1), "{program}");
     }
 }

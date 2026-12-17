@@ -296,8 +296,16 @@ mod tests {
         ] {
             let layer = LAYERS.iter().find(|layer| layer.name == name).expect(name);
             let inputs = [(input, PaintInput::Number(1.0))];
-            let tiny = tiny_mesh(&[CHART.to_string()]);
             for program in layer.programs {
+                let contract = loaded(&job(program.name, program.bytes)).expect("program");
+                let regions: Vec<String> = contract
+                    .mesh()
+                    .expect("a skin program has mesh regions")
+                    .regions
+                    .iter()
+                    .map(|region| region.name.clone())
+                    .collect();
+                let tiny = tiny_mesh(&regions);
                 let job = PaintJob {
                     inputs: &inputs,
                     mesh: Some(&tiny),

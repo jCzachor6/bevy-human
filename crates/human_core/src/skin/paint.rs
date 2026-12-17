@@ -299,7 +299,9 @@ pub(super) fn paints(
             let decals = decal::DECALS
                 .iter()
                 .find(|(name, _)| *name == program.name)
-                .map(|(_, decals)| {
+                .map(|(_, decals)| *decals);
+            let features = match decals {
+                Some(decals) => features.and_then(|mut mesh| {
                     let own: Vec<(&Place, Vec<Vec2>)> = places
                         .iter()
                         .filter(|place| {
@@ -319,11 +321,8 @@ pub(super) fn paints(
                             canvas.iter().all(inside)
                         })
                         .collect();
-                    decal::mesh(model, decals, &own, side)
-                });
-            let features = match decals {
-                Some(decals) => features.and_then(|mut mesh| {
-                    mesh.extend(decals?);
+                    let planes = decal::mesh(model, decals, &own, side, &mesh)?;
+                    mesh.extend(planes);
                     Ok(mesh)
                 }),
                 None => features,
