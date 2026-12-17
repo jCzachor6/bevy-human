@@ -360,27 +360,6 @@ fn side(region: Region, left: bool) -> &'static Placement {
 }
 
 impl Placement {
-    /// The canvas pixel that shows at the pixel `(x, y)` of the skin image. A pixel of
-    /// the bleed can be outside the canvas: `canvas_clamped` gives the nearest pixel.
-    fn canvas(&self, x: u32, y: u32) -> (i32, i32) {
-        let (along, across) = if self.swap {
-            (y as i32, x as i32)
-        } else {
-            (x as i32, y as i32)
-        };
-        (self.x.0 + self.x.1 * along, self.y.0 + self.y.1 * across)
-    }
-
-    /// The canvas pixel that shows at a pixel of the skin image, moved into the canvas.
-    pub fn canvas_clamped(&self, x: u32, y: u32) -> (u32, u32) {
-        let (width, height) = self.region.size();
-        let (column, row) = self.canvas(x, y);
-        (
-            column.clamp(0, width as i32 - 1) as u32,
-            row.clamp(0, height as i32 - 1) as u32,
-        )
-    }
-
     /// The canvas position of a point of the skin image, both in pixels.
     pub fn canvas_point(&self, point: Vec2) -> Vec2 {
         let (along, across) = if self.swap {
@@ -1216,26 +1195,29 @@ mod tests {
     #[test]
     fn the_left_side_shows_the_mirror_image_and_the_head_is_upright() {
         let [body, body_left, head, head_left] = [0, 1, 2, 3].map(|index| PLACEMENTS[index]);
+        // The canvas pixel that has the centre of a pixel of the skin image.
+        let pixel = |placement: Placement, x: u32, y: u32| {
+            let at = placement.canvas_point(Vec2::new(x as f32, y as f32) + 0.5);
+            (at.x.floor() as i32, at.y.floor() as i32)
+        };
         // A pixel and its mirror pixel show the same canvas pixel.
-        assert_eq!(body.canvas(14, 49), (0, 0));
-        assert_eq!(body.canvas(779, 60), (765, 11));
-        assert_eq!(body_left.canvas(780, 60), (764, 11));
-        assert_eq!(body_left.canvas(1544, 49), (0, 0));
+        assert_eq!(pixel(body, 14, 49), (0, 0));
+        assert_eq!(pixel(body, 779, 60), (765, 11));
+        assert_eq!(pixel(body_left, 780, 60), (764, 11));
+        assert_eq!(pixel(body_left, 1544, 49), (0, 0));
         // The top of the head is at the left end of its island: the top of the canvas.
         // The mirror line of the head is the row 1058: the right edge of the canvas.
-        assert_eq!(head.canvas(1309, 1747), (0, 0));
-        assert_eq!(head.canvas(2038, 1058), (689, 729));
-        assert_eq!(head_left.canvas(2038, 1057), (688, 729));
-        assert_eq!(head_left.canvas(1309, 369), (0, 0));
+        assert_eq!(pixel(head, 1309, 1747), (0, 0));
+        assert_eq!(pixel(head, 2038, 1058), (689, 729));
+        assert_eq!(pixel(head_left, 2038, 1057), (688, 729));
+        assert_eq!(pixel(head_left, 1309, 369), (0, 0));
         // Points: the mirror line of the body is the same place for both sides.
         let line = Vec2::new(779.3265, 700.0);
         let (right, left) = (body.canvas_point(line), body_left.canvas_point(line));
         assert!((right - Vec2::new(765.3265, 651.0)).length() < 1e-3);
         assert!((left - right).length() < 0.4);
-        // A pixel of the bleed is moved into the canvas.
-        assert_eq!(body.canvas(10, 40), (-4, -9));
-        assert_eq!(body.canvas_clamped(10, 40), (0, 0));
-        assert_eq!(body_left.canvas_clamped(2047, 2047), (0, 1719));
+        // A pixel of the bleed is outside the canvas.
+        assert_eq!(pixel(body, 10, 40), (-4, -9));
 
         // Normal directions. The mirror image has the opposite x.
         assert_eq!(body.turn([200, 90]), [200, 90]);

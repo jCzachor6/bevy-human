@@ -628,7 +628,8 @@ fn a_layer_is_painted_over_the_base_and_fades_at_the_border_of_its_island() {
         (index as u32 % SIZE, index as u32 / SIZE)
     };
     let (x, y) = find(3);
-    let (column, row) = PLACEMENTS[head_right as usize].canvas_clamped(x, y);
+    let at = PLACEMENTS[head_right as usize].canvas_point(Vec2::new(x as f32, y as f32) + 0.5);
+    let (column, row) = (at.x as u32, at.y as u32);
     let under = base_color("head", column, row);
     assert_eq!(pixel(&base_only.color, x, y), under);
     assert_eq!(pixel(&image.color, x, y), over(glaze, alpha * 3 / 6, under));
