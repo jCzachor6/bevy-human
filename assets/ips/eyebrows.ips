@@ -1,96 +1,173 @@
-// eyebrows.ips: one eyebrow, 256x96, realistic style.
-//
+// The mesh bends the bed of roots around the eye. Each raised ribbon has a
+// 128 by 32 tile of its own. In each region hairs grow from right to left.
+// The host sets the rolled thickness and arch when the recipe omits them.
 // Variety: medium
-//
-// The image shows the right eyebrow of the character, seen from the front: the right
-// edge is the inner end of the brow (at the nose), the left edge is the tail. The
-// brow mesh of bevy-human maps the whole canvas to a patch of skin above the eye, so
-// keep a clear border of 8 pixels.
-// Features: a band of short hairs that rises to an arch and thins to the tail; the
-// hairs point up at the inner end and along the brow toward the tail.
-// Inputs: `tint` forces the colour (transparent rolls one), `thickness` scales the
-// band (0 rolls a scale), `arch` sets the height of the arch (0 rolls one).
-// Maps: anisotropy along each hair, so the highlights stretch along the hairs.
-// The left brow shows the mirror image; the mesh mirrors it.
+enable mesh_regions
 
 asset Eyebrows {
-  size 256x96
-  origin 0,48
+  size 1024x512
   input color tint = #00000000
-  input f32 thickness = 0.0
-  input f32 arch = 0.0
+  input f32 thickness = 1.0
+  input f32 arch = 1.0
+  input mesh {
+    region roots
+    region clusters
+    region fine_hairs
+  }
+  output normal relief
+  output roughness finish
+  output ao occluded
   output anisotropy flow
 
-  const distribution typical = gaussian(mean=0.5, sigma=0.18)
   palette hairs = [#17100c to #2a1c14, #2e1f14 to #54381f, #5a4128 to #8a6a44, #6f6a66 to #9a9590]
   const distribution shades = weighted {0: 45, 1: 35, 2: 14, 3: 6}
 
-  draw {
-    // `lashes.ips` rolls its colour from a stream with the same name. Thus one face
-    // seed gives lashes and brows of related tones: dark with dark, light with light.
+  draw(roots, width = 2048, height = 384, blend = surface.source_over) {
+    hair = colour(tint)
+    layer bed(alpha = surface.source_over) {
+      roots_of_hairs(hair, thickness, arch, 0)
+    }
+    // A soft shadow under the hairs, with skin showing through at the edges.
+    cover = mask.from(bed)
+    surface.paint(cover.blur(14.0), color.set_a(color.scale(hair, 0.78), 198), blend = surface.source_over)
+    surface.paint(bed, blend = surface.source_over)
+    maps(cover, 2048, 384, #c2c2c2, #969696)
+    layer along(encoding = surface.normal) {
+      roots_of_hairs(hair, thickness, arch, 1)
+    }
+    flow = along
+  }
+
+  draw(clusters, width = 1024, height = 256, blend = surface.source_over) {
+    ribbons(colour(tint), 0)
+  }
+
+  draw(fine_hairs, width = 1024, height = 64, blend = surface.source_over) {
+    ribbons(colour(tint), 1)
+  }
+
+  // The same colour family on all three layers. Lashes use this stream too.
+  colour(chosen: color) -> color {
     stream.push(seed.initial().fork("hair"))
     hair = hairs[0 to 3 with shades].pick()
     stream.pop()
-    if (tint.a != 0) { hair = color.set_a(tint, 255) }
+    if (chosen.a != 0) { return color.set_a(chosen, 255) }
+    return hair
+  }
 
-    stream.push(seed.initial().fork("brow"))
-    band = thickness
-    if (thickness <= 0.0) { band = lerp(0.7, 1.3, 0.0 to 1.0 with typical) }
-    rise = arch
-    if (arch <= 0.0) { rise = lerp(0.5, 1.2, 0.0 to 1.0 with typical) }
-    peak = lerp(0.58, 0.72, 0.0 to 1.0 with typical)
+  // Divide one curved hair at its middle. The finer second half continues
+  // along the same tangent. Fade the second half into the background.
+  strand(a: vec2, b: vec2, c: vec2, width: f32, ink: color) {
+    ab = (a + b) * 0.5
+    bc = (b + c) * 0.5
+    mid = (ab + bc) * 0.5
+    // Let a little skin show through at the root of each strand.
+    h = (a + ab) * 0.5
+    j = (ab + mid) * 0.5
+    p = (h + j) * 0.5
+    curve(a, h, p, width * 0.87, color.set_a(ink, ink.a * 2 / 3))
+    curve(p, j, mid, width, ink)
+    curve(mid, bc, c, width * 0.62, color.set_a(ink, ink.a * 4 / 5))
+  }
+
+  // Hairs at the nose stand up. Away from the nose, the lower hairs turn
+  // up and the upper hairs sweep down toward them. The mesh supplies the arch.
+  roots_of_hairs(hair: color, band: f32, rise: f32, directions: i32) {
+    stream.push(seed.initial().fork("roots"))
+    count = int(937.0 + 408.0 * band)
+    for i in 0..count {
+      t = (float(i) + (0.0 to 1.0)) / float(count)
+      head = 1.0 - smoothstep(0.01, 0.29, t)
+      offset = -1.0 to 1.0 with gaussian(mean = 0.0, sigma = 0.49)
+      x = 1015.0 - t * 957.0
+      y = 96.0 + offset * 62.0 * (1.0 - 0.42 * head) + 24.0 * head
+      length = (46.0 to 92.0) * (1.0 - 0.72 * head) * (1.0 - 0.26 * t)
+      dx = -min(x - 7.0, length)
+      dy = lerp(-offset * 21.0, -56.0, head) + (-11.0 to 11.0)
+      bend = (3.0 to 10.0) * (0.72 + 0.28 * rise)
+      width = 1.08 to 1.98
+      light = -9 to 8
+      alpha = (137.0 to 220.0) * smoothstep(-0.01, 0.104, t) * (1.0 - 0.54 * abs(offset))
+      ink = color.set_a(color.shade(hair, light), int(alpha))
+      if (directions != 0) {
+        ink = color.anisotropy(dx, dy, 0.54)
+      }
+      strand({x, y} * 2.0, {x + 0.46 * dx + 6.0 * head, y + 0.53 * dy - bend} * 2.0,
+             {x + dx, y + dy} * 2.0, width * 2.0, ink)
+    }
     stream.pop()
+  }
 
-    layer strands(alpha=surface.source_over) {
-      stream.push(seed.initial().fork("hairs"))
-      count = int(1300.0 * band)
-      for strand in 0..count {
-        // `t` runs from the inner end (right edge) to the tail (left edge).
-        t = (float(strand) + (0.0 to 1.0)) / float(count)
-        // The centre line rises to the peak, then falls to the tail.
-        up = smoothstep(0.0, peak, t) * (1.0 - 0.75 * smoothstep(peak, 1.0, t))
-        centre = 60.0 - 22.0 * rise * up
-        // Thick at the inner end, thin at the tail.
-        half = 15.0 * band * (1.0 - 0.8 * smoothstep(0.35, 1.0, t)) * smoothstep(-0.04, 0.06, t)
-        offset = -1.0 to 1.0 with gaussian(mean=0.0, sigma=0.5)
-        x = 242.0 - t * 226.0
-        y = centre + offset * half
-        // The slope of the centre line, as an angle.
-        slope = -0.35 * rise
-        if (t > peak) { slope = 0.45 * rise }
-        // Inner hairs stand up; the others lie along the brow. Upper hairs lean
-        // down and lower hairs lean up, so they meet in the middle.
-        angle = lerp(-1.25, slope, smoothstep(0.0, 0.28, t)) + offset * 0.35 + (-0.18 to 0.18)
-        long = (6.0 to 12.0) * (1.0 - 0.3 * t)
-        line(x, y, x - cos(angle) * long, y + sin(angle) * long, 1, color.set_a(color.shade(hair, -3 to 4), 120 to 230))
+  // A clump holds five hairs of slightly different colour and length. The
+  // separate edge hairs are finer. The raised mesh sets their direction.
+  ribbons(hair: color, fine: i32) {
+    rows = 8
+    count = 5
+    seed_key = seed.initial().fork("clusters")
+    if (fine != 0) {
+      rows = 2
+      count = 1
+      seed_key = seed.initial().fork("fine hairs")
+    }
+    layer fibres(alpha = surface.source_over) {
+      stream.push(seed_key)
+      for tile in 0..rows * 8 {
+        x = float(tile % 8) * 128.0
+        y = float(tile / 8) * 32.0 + 16.0
+        tone = color.shade(hair, -7 to 13)
+        for i in 0..count {
+          offset = (float(i) - 0.5 * float(count - 1)) * 4.3 + (-1.0 to 1.0)
+          a = {x + (95.0 to 123.0), y + offset * 0.84 + (-1.6 to 1.6)}
+          b = {x + 65.0, y + offset + (-3.5 to 2.5)}
+          c = {x + (5.0 to 29.0), y + offset * 0.91 + (-2.0 to 2.0)}
+          width = 1.7 to 2.7
+          alpha = 158 to 226
+          if (fine != 0) {
+            width = 4.5 to 5.7
+            alpha = 155 to 219
+          }
+          strand(a, b, c, width, color.set_a(color.shade(tone, -5 to 11), alpha))
+        }
       }
       stream.pop()
     }
-    surface.paint(strands.blur(0.4), surface.source_over)
-
-    // The direction of each hair: the same hairs from the same named stream. The two
-    // rolls of the colour of a hair are rolled here too, so each hair keeps its place.
-    layer along(encoding = surface.normal) {
-      stream.push(seed.initial().fork("hairs"))
-      count = int(1300.0 * band)
-      for strand in 0..count {
-        t = (float(strand) + (0.0 to 1.0)) / float(count)
-        up = smoothstep(0.0, peak, t) * (1.0 - 0.75 * smoothstep(peak, 1.0, t))
-        centre = 60.0 - 22.0 * rise * up
-        half = 15.0 * band * (1.0 - 0.8 * smoothstep(0.35, 1.0, t)) * smoothstep(-0.04, 0.06, t)
-        offset = -1.0 to 1.0 with gaussian(mean=0.0, sigma=0.5)
-        x = 242.0 - t * 226.0
-        y = centre + offset * half
-        slope = -0.35 * rise
-        if (t > peak) { slope = 0.45 * rise }
-        angle = lerp(-1.25, slope, smoothstep(0.0, 0.28, t)) + offset * 0.35 + (-0.18 to 0.18)
-        long = (6.0 to 12.0) * (1.0 - 0.3 * t)
-        shade_roll = -3 to 4
-        alpha_roll = 120 to 230
-        line(x, y, x - cos(angle) * long, y + sin(angle) * long, 1, color.anisotropy(0.0 - cos(angle), sin(angle), 0.7))
+    // Reduce coverage near both ends of each tile. This hides the cut at
+    // the root and separates the tips when the camera is close to the skin.
+    layer fade(alpha = surface.source_over) {
+      for column in 0..1024 {
+        t = float(column % 128) / 128.0
+        amount = smoothstep(0.02, 0.26, t) * (1.0 - smoothstep(0.65, 0.98, t))
+        rect(column, 0, 1, rows * 32, color.set_a(#ffffff, int(255.0 * amount)))
       }
-      stream.pop()
+    }
+    clip(mask.from(fade)) {
+      surface.paint(fibres.blur(0.54), blend = surface.source_over)
+    }
+    maps(mask.from(fibres), 1024, rows * 32, #9e9e9e, #dadada)
+    layer along(encoding = surface.normal) {
+      rect(0, 0, 1024, rows * 32, color.anisotropy(-1.0, 0.0, 0.68))
     }
     flow = along
+  }
+
+  // The same hair coverage drives all the scalar maps and the fine relief.
+  maps(cover: mask, columns: i32, rows: i32, roughness: color, shade: color) {
+    layer ridge(alpha = surface.source_over) {
+      rect(0, 0, columns, rows, #808080)
+      surface.paint(cover, #a5a5a5)
+    }
+    layer bumps(encoding = surface.normal) {
+      surface.paint(ridge.normal(2.5, 0.68))
+    }
+    relief = bumps
+    layer rough(alpha = surface.source_over) {
+      rect(0, 0, columns, rows, #cccccc)
+      surface.paint(cover, roughness)
+    }
+    finish = rough
+    layer shadow(alpha = surface.source_over) {
+      surface.paint(cover, shade)
+    }
+    occluded = shadow
   }
 }

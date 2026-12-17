@@ -427,11 +427,10 @@ fn canonical_hash_uses_shape_and_preserves_meaningful_array_order() {
         base.geometry_digest().unwrap(),
         changed.geometry_digest().unwrap()
     );
-    // The seed and the inputs of a face part change its image only. A part that is
-    // switched off changes the geometry.
+    // A part seed for the brows keeps their geometry when the face seed changes.
     let painted = altered(|v| {
         v["face"] =
-            json!({"seed": 9, "eyes": {"seed": 4, "inputs": {"iris": "#2f6fd0", "pupil": 0.4}}})
+            json!({"seed": 9, "eyebrows": {"seed": 0}, "eyes": {"seed": 4, "inputs": {"iris": "#2f6fd0", "pupil": 0.4}}})
     })
     .unwrap();
     assert_eq!(
@@ -496,6 +495,37 @@ fn canonical_hash_uses_shape_and_preserves_meaningful_array_order() {
     assert_ne!(
         first.geometry_digest().unwrap(),
         layered.validate().unwrap().geometry_digest().unwrap()
+    );
+}
+
+#[test]
+fn brow_geometry_follows_only_the_active_seed_and_shape() {
+    let digest = |face: Value| {
+        altered(|v| v["face"] = face)
+            .unwrap()
+            .geometry_digest()
+            .unwrap()
+    };
+    let seed = digest(json!({"seed": 42}));
+    assert_ne!(seed, digest(json!({})));
+    assert_eq!(seed, digest(json!({"eyebrows": {"seed": 42}})));
+    assert_eq!(
+        seed,
+        digest(json!({"seed": 42, "eyebrows": {"inputs": {"tint": "#c89845"}}}))
+    );
+    for inputs in [json!({"arch": 1.5}), json!({"thickness": 0.5})] {
+        assert_ne!(
+            seed,
+            digest(json!({"seed": 42, "eyebrows": {"inputs": inputs}}))
+        );
+    }
+    let off = digest(json!({"eyebrows": {"enabled": false}}));
+    assert_ne!(seed, off);
+    assert_eq!(
+        off,
+        digest(json!({"seed": 42, "eyebrows": {
+            "enabled": false, "seed": 12, "inputs": {"thickness": 1.5, "arch": 1.5}
+        }}))
     );
 }
 

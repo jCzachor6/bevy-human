@@ -644,9 +644,22 @@ fn source_depth(bones: &[SourceBoneDefinition], index: usize) -> usize {
 }
 
 fn normalize_weights(
-    mut influences: Vec<Influence>,
+    influences: Vec<Influence>,
     vertex: usize,
     bone_count: usize,
+) -> HumanResult<Vec<Influence>> {
+    if influences.iter().any(|i| i.bone as usize >= bone_count) {
+        return Err(rig_error(format!(
+            "vertex {vertex} has an invalid skin influence"
+        )));
+    }
+    merge_weights(influences, vertex)
+}
+
+/// Merge contributions from vertices whose bone indices were checked at rig fit.
+pub(crate) fn merge_weights(
+    mut influences: Vec<Influence>,
+    vertex: usize,
 ) -> HumanResult<Vec<Influence>> {
     if influences.is_empty() {
         return Ok(vec![Influence {
@@ -657,10 +670,7 @@ fn normalize_weights(
     influences.sort_by_key(|influence| influence.bone);
     let mut merged: Vec<Influence> = Vec::with_capacity(influences.len());
     for influence in influences {
-        if influence.bone as usize >= bone_count
-            || !influence.weight.is_finite()
-            || influence.weight < 0.0
-        {
+        if !influence.weight.is_finite() || influence.weight < 0.0 {
             return Err(rig_error(format!(
                 "vertex {vertex} has an invalid skin influence"
             )));

@@ -508,6 +508,16 @@ fn a_real_baked_human_keeps_complete_weights_rig_and_provenance() {
     let bytes = encode_baked(&built.human).unwrap();
     let reopened = decode_baked(&bytes, &PackageLimits::default()).unwrap();
     assert_eq!(reopened, built.human);
+    let brows = reopened
+        .meshes
+        .iter()
+        .find(|mesh| mesh.material.as_str() == "human.face/materials/eyebrows")
+        .unwrap();
+    assert_eq!(brows.positions.len(), brows.uvs.len());
+    // The baked file stores all three layers under one material.
+    for band in [0.0..0.375, 0.375..0.875, 0.875..1.0] {
+        assert!(brows.uvs.iter().any(|uv| band.contains(&uv.y)));
+    }
     let rig = reopened.rig.as_ref().unwrap();
     assert_eq!(rig.names.len(), 126);
     assert_eq!(&rig.names[..65], &UAL1_JOINT_NAMES[..]);
@@ -558,6 +568,34 @@ fn a_real_glb_has_the_fitted_skin_textures_and_the_adapted_clip() {
     let glb = Glb::parse(&bytes);
     assert_eq!(summary.animations, ["Walk_Loop"]);
     assert_eq!(summary.meshes, built.human.meshes.len());
+
+    let brow = glb.json["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|mat| mat["name"] == "human.face/materials/eyebrows")
+        .unwrap();
+    assert_eq!(brow["alphaMode"], "BLEND");
+    assert_eq!(brow["doubleSided"], true);
+    let pbr = &brow["pbrMetallicRoughness"];
+    let anisotropy = &brow["extensions"]["KHR_materials_anisotropy"];
+    for (texture, name) in [
+        (&pbr["baseColorTexture"], "face/eyebrows.png"),
+        (&brow["normalTexture"], "face/eyebrows-normal.png"),
+        (&brow["occlusionTexture"], "face/eyebrows-surface.png"),
+        (
+            &pbr["metallicRoughnessTexture"],
+            "face/eyebrows-surface.png",
+        ),
+        (
+            &anisotropy["anisotropyTexture"],
+            "face/eyebrows-anisotropy.png",
+        ),
+    ] {
+        let index = texture["index"].as_u64().unwrap() as usize;
+        let source = glb.json["textures"][index]["source"].as_u64().unwrap() as usize;
+        assert_eq!(glb.json["images"][source]["name"], name);
+    }
 
     let skin = glb.document.skins().next().unwrap();
     let names: Vec<_> = skin

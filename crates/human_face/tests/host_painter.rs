@@ -3,7 +3,7 @@
 
 use human_core::{
     ErrorCode,
-    face::{FaceKind, program, program_digest},
+    face::{FaceKind, eyebrows::BrowShape, program, program_digest},
     recipe::{Face, FaceInput},
 };
 use human_face::{PaintInput, PaintJob, Painted, Painter};
@@ -25,6 +25,18 @@ impl Painter for Recorder {
             .ok_or("an unknown part")?;
         assert_eq!(job.program, program(kind));
         assert_eq!(job.digest, program_digest(kind));
+        if kind == FaceKind::Eyebrows {
+            let mesh = job.mesh.expect("the brow program needs its mesh");
+            let names: Vec<_> = mesh.regions.iter().map(|region| region.name).collect();
+            assert_eq!(names, ["roots", "clusters", "fine_hairs"]);
+            assert!(
+                mesh.regions
+                    .iter()
+                    .all(|region| !region.triangles.is_empty())
+            );
+        } else {
+            assert!(job.mesh.is_none());
+        }
         JOBS.lock().unwrap().push((
             job.name.into(),
             job.program.len(),
@@ -111,6 +123,33 @@ fn the_host_painter_gets_each_job_and_its_faults_are_errors() {
         ]
     );
 
+    // The host gets the same shape as the geometry, including the rolled arch.
+    face.eyebrows.seed = Some(12);
+    face.eyebrows
+        .inputs
+        .insert("thickness".into(), FaceInput::Number(1.25));
+    face.eyebrows
+        .inputs
+        .insert("tint".into(), FaceInput::Color("#102030".into()));
+    let brows = human_face::paint(FaceKind::Eyebrows, &face).expect("brows");
+    assert_eq!(brows.normal, Some(vec![128; 8]));
+    assert_eq!(
+        JOBS.lock().unwrap().last().unwrap(),
+        &(
+            "eyebrows".to_owned(),
+            program(FaceKind::Eyebrows).len(),
+            12,
+            vec![
+                ("tint".to_owned(), PaintInput::Color([16, 32, 48, 255])),
+                ("thickness".to_owned(), PaintInput::Number(1.25)),
+                (
+                    "arch".to_owned(),
+                    PaintInput::Number(BrowShape::from_face(&face).arch)
+                ),
+            ],
+        )
+    );
+
     // An input that the part does not have is refused before the painter runs.
     let jobs = JOBS.lock().unwrap().len();
     face.tongue
@@ -119,6 +158,13 @@ fn the_host_painter_gets_each_job_and_its_faults_are_errors() {
     let error = human_face::paint(FaceKind::Tongue, &face).unwrap_err();
     assert_eq!(error.code, ErrorCode::HumanUnknownControl);
     assert_eq!(error.pointer, "/face/tongue/inputs/pupil");
+    assert_eq!(JOBS.lock().unwrap().len(), jobs);
+    face.eyebrows
+        .inputs
+        .insert("thickness".into(), FaceInput::Number(1.6));
+    let error = human_face::paint(FaceKind::Eyebrows, &face).unwrap_err();
+    assert_eq!(error.code, ErrorCode::HumanRange);
+    assert_eq!(error.pointer, "/face/eyebrows/inputs/thickness");
     assert_eq!(JOBS.lock().unwrap().len(), jobs);
 
     // A fault of the painter is an error at the part.

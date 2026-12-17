@@ -3,7 +3,7 @@
 
 use human_core::{
     ContentDigest, ErrorCode,
-    face::FaceKind,
+    face::{FaceKind, eyebrows::ATLAS, program},
     recipe::{Face, FaceInput},
 };
 
@@ -16,7 +16,7 @@ fn each_part_paints_the_same_image_for_the_same_seed() {
     for (kind, size) in [
         (FaceKind::Eyes, (256, 256)),
         (FaceKind::Lashes, (256, 128)),
-        (FaceKind::Eyebrows, (256, 96)),
+        (FaceKind::Eyebrows, ATLAS),
         (FaceKind::Teeth, (256, 128)),
         (FaceKind::Tongue, (128, 256)),
     ] {
@@ -271,12 +271,10 @@ fn the_teeth_image_has_a_cut_out_and_the_tongue_image_is_opaque() {
     }
 }
 
-/// The eyes, the lashes and the brows keep the bytes of release 0.2.0. A human that a
-/// game stores by its seed thus keeps its face. A change of one of these programs, of
-/// the runtime, or of the way from the recipe to the program changes a digest here.
+/// The eyes and lashes retain their bytes from release 0.2.0.
 #[test]
-fn the_images_of_release_0_2_0_keep_their_bytes() {
-    const KINDS: [FaceKind; 3] = [FaceKind::Eyes, FaceKind::Lashes, FaceKind::Eyebrows];
+fn the_eyes_and_lashes_of_release_0_2_0_keep_their_bytes() {
+    const KINDS: [FaceKind; 2] = [FaceKind::Eyes, FaceKind::Lashes];
     let digest = |kind: FaceKind, face: &Face| {
         let image = human_face::paint(kind, face).expect("image");
         ContentDigest::of(&image.rgba).to_string()
@@ -287,7 +285,6 @@ fn the_images_of_release_0_2_0_keep_their_bytes() {
             [
                 "24150c506bb5eb4c99df41cf072209491434974b8e83f60c22ed1ee6b20fde5f",
                 "48a3c81b3746f016526472c6e62631365d570626c616c6a9cf8cbd8a5d22fbed",
-                "b6248e5e316a6271980c4aebc54bfd725968461a10da15b754b5ba9cf946f620",
             ],
         ),
         (
@@ -295,7 +292,6 @@ fn the_images_of_release_0_2_0_keep_their_bytes() {
             [
                 "215a64742895e52244d757da822c50d9cdc0f9f0b5f9c3abc75cf8278911981e",
                 "b0a9644d3ad7886cbe17f6691b1192a4071db5b69192477f56483d1d5b7ecbc9",
-                "1c5853be5e4ae359e36cb0c03123f74a778e1fc0fdb8d05e4218f2ef7c684ed9",
             ],
         ),
         (
@@ -303,7 +299,6 @@ fn the_images_of_release_0_2_0_keep_their_bytes() {
             [
                 "8583bca2023b26e9296788fba11a712d483df514b63ece8fc9c6eaa89d8c0a34",
                 "6483afa8c239f7d4702fa2e6eb72768fd56458d6a71b630293493d4294396555",
-                "77998adc03363a577bde3f7a44efe9fa61d0d752c4e1bee44ef7c20983137a8d",
             ],
         ),
     ];
@@ -316,7 +311,7 @@ fn the_images_of_release_0_2_0_keep_their_bytes() {
             assert_eq!(digest(kind, &face), expected, "{} seed {seed}", kind.name());
         }
     }
-    // With inputs of each kind and a part seed.
+    // With inputs of each kind.
     let mut face = Face {
         seed: 3,
         ..Face::default()
@@ -330,18 +325,119 @@ fn the_images_of_release_0_2_0_keep_their_bytes() {
         .inputs
         .insert("length".into(), FaceInput::Number(1.2));
     face.lashes.inputs.insert("tint".into(), color("#402010"));
-    face.eyebrows.seed = Some(11);
-    face.eyebrows
-        .inputs
-        .insert("arch".into(), FaceInput::Number(0.3));
     let expected = [
         "223ee9da1cb777bdd731be715d41afb1d8a3b25366b4954b46f0126da56a3db7",
         "4dff694e8126c6e3cdfccb22182f275971a85ce6762608ad32f590ef823453e5",
-        "fe0cc12ffca087a591fa852d90fdbb34d5c62981919a3d473737fef9a937b5f8",
     ];
     for (kind, expected) in KINDS.into_iter().zip(expected) {
         assert_eq!(digest(kind, &face), expected, "{} with inputs", kind.name());
     }
+}
+
+#[test]
+fn brow_images_are_stable_across_seeds_and_explicit_controls() {
+    let mut face = Face::default();
+    let expected = [
+        (
+            0,
+            "6d48829e4bb28f9dc3555c83bc2c52c56743e1d82869c6ebcdfeb6e080c9c5c6",
+        ),
+        (
+            7,
+            "73a8bce2cf5a089e972c81edb2dbae2cbbe0e6cb407c4c5f085dd3e37cab4575",
+        ),
+        (
+            4_000_000_000,
+            "42a29355d751152b19c0ebbd4ff1428086baae93e7fdcb9a0c0d0afe16d8a0e8",
+        ),
+        (
+            11,
+            "c6a30678be9216ec8b17d27190d835302151f8f78645538b0e12fd15b6405dcb",
+        ),
+    ];
+    for (seed, hash) in expected {
+        face.seed = seed;
+        if seed == 11 {
+            face.seed = 3;
+            face.eyebrows.seed = Some(seed);
+            face.eyebrows
+                .inputs
+                .insert("arch".into(), FaceInput::Number(0.3));
+        }
+        let image = human_face::paint(FaceKind::Eyebrows, &face).unwrap();
+        assert_eq!(
+            ContentDigest::of(&image.rgba).to_string(),
+            hash,
+            "seed {seed}"
+        );
+    }
+}
+
+#[test]
+fn brow_regions_have_soft_edges_relief_and_directional_highlights() {
+    let kind = FaceKind::Eyebrows;
+    let regions = human_face::program_regions(kind.name(), program(kind)).unwrap();
+    assert_eq!(
+        regions,
+        [
+            ("roots".to_owned(), [2048, 384]),
+            ("clusters".to_owned(), [1024, 256]),
+            ("fine_hairs".to_owned(), [1024, 64]),
+        ]
+    );
+    let mut face = Face::default();
+    let image = human_face::paint(kind, &face).unwrap();
+    let (width, height) = ATLAS;
+    assert_eq!((image.width, image.height), ATLAS);
+    let pixels = image.rgba.as_chunks::<4>().0;
+    let normals = image.normal.as_ref().unwrap().as_chunks::<4>().0;
+    let surface = image.maps.surface.as_ref().unwrap().as_chunks::<4>().0;
+    let flow = image.maps.anisotropy.as_ref().unwrap().as_chunks::<4>().0;
+    for (name, first, last) in [
+        ("roots", 0, 192),
+        ("clusters", 192, 448),
+        ("fine_hairs", 448, height),
+    ] {
+        let rows = (first * width) as usize..(last * width) as usize;
+        assert!(pixels[rows.clone()].iter().any(|p| p[3] == 0), "{name}");
+        assert!(
+            pixels[rows.clone()]
+                .iter()
+                .any(|p| (60..210).contains(&p[3])),
+            "{name}"
+        );
+        assert!(
+            rows.clone()
+                .any(|i| pixels[i][3] > 80 && normals[i][0..2] != [128, 128]),
+            "{name}"
+        );
+        assert!(
+            rows.clone()
+                .any(|i| pixels[i][3] > 80 && surface[i][0] < 250 && surface[i][1] < 204),
+            "{name}"
+        );
+        assert!(
+            rows.clone().any(|i| pixels[i][3] > 80 && flow[i][2] > 90),
+            "{name}"
+        );
+    }
+    // Tint only affects the colour of the same hairs.
+    face.eyebrows
+        .inputs
+        .insert("tint".into(), FaceInput::Color("#782611".into()));
+    let tinted = human_face::paint(kind, &face).unwrap();
+    assert!(tinted.rgba != image.rgba);
+    assert!(tinted.normal == image.normal);
+    assert!(tinted.maps == image.maps);
+    assert!(
+        tinted
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(pixels)
+            .all(|(a, b)| a[3] == b[3])
+    );
 }
 
 /// Each part publishes the material maps of its surface: a wet eye, hairs with
@@ -356,7 +452,7 @@ fn each_part_has_the_material_maps_of_its_surface() {
             &[Ao, Roughness, Clearcoat, ClearcoatRoughness],
         ),
         (FaceKind::Lashes, &[Anisotropy]),
-        (FaceKind::Eyebrows, &[Anisotropy]),
+        (FaceKind::Eyebrows, &[Ao, Roughness, Anisotropy]),
         (
             FaceKind::Teeth,
             &[Ao, Roughness, Clearcoat, Subsurface, Thickness],

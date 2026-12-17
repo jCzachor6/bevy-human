@@ -9,11 +9,10 @@ The body stays the MakeHuman II `hm08` body of `human.core`. The face parts use 
 
 ## One image for the two sides
 
-Each program draws a part on the right side of the human, as you see it when you stand in front of the human.
-The right side is the side of negative `X`. The right edge of each image is thus at the nose.
-
-The right side of the face shows the image. The left side shows the mirror image:
-its texture coordinate `u` is `1 - u`. Thus the two sides always agree, and one image paints both.
+For eyes, lashes, teeth, and tongue, the program draws the right side of the human (negative `X`).
+The right edge of the image is at the center line of the face. The left side shows the mirror image.
+The brows share one texture atlas. The arch and the color agree on both sides.
+The position and direction of individual hairs can differ slightly between the two sides.
 
 Each side is built on the anchors of that side. A face that is not symmetric keeps its shape on each side.
 
@@ -66,8 +65,11 @@ A color is the string `#rrggbb`. Recipe validation finds these errors before a b
 - A number where a color is necessary, or a color where a number is necessary: `HUMAN_RANGE`.
 - A number outside its range, or a string that is not `#rrggbb`: `HUMAN_RANGE`.
 
-The seeds and the inputs change only the images. They are not part of the geometry digest or of the build key.
-The `enabled` value changes the geometry, and thus the build key.
+For enabled eyebrows, the effective seed, `arch`, and `thickness` change the mesh and the image.
+The effective seed is `face.eyebrows.seed` if set. Otherwise it is `face.seed`.
+The geometry digest includes this seed, the two resolved numbers, and the `enabled` flag of each part.
+The brow `tint` and the paint settings of the other parts change only the images.
+Existing recipes use the same fields and ranges.
 The build key also contains the content digest of the compiled program of each enabled part,
 as it contains the content digest of each package. A changed program thus gives a new build key.
 
@@ -81,12 +83,15 @@ see [build outputs and conversion](exports.md#recipe-conversion-between-releases
 | --- | --- | --- |
 | Eyes | The groups `helper-r-eye` and `helper-l-eye` | One sphere for each eye, with the center and the mean radius of its helper group: 12 rings of 20 segments, 222 vertices. The gaze axis is `+Z`, and the center of the image is on that axis. |
 | Lashes | The groups `helper-r-eyelashes-1`, `helper-r-eyelashes-2`, and the two `l` groups | The two helper strips of each eye, as grids of 5 by 12 and 5 by 13 vertices. The row nearer to the eye is the root row. The upper strip uses the top half of the image and the lower strip the bottom half. |
-| Eyebrows | The skin polygons above each eye | A shell of the skin polygons in an area of 56 mm by 21 mm. The area starts 6 mm from the center of the face and 10 mm above the center of the eye. The shell is 0.6 mm above the skin. |
+| Eyebrows | The skin triangles above each eye | A soft base, 48 to 64 raised clusters of hairs, and 16 fine hairs on each side. Each cluster and each fine hair has a curved strip that gets narrower toward the tip. |
 | Teeth | The groups `helper-upper-teeth` and `helper-lower-teeth` | Each arch is a grid of 7 rows by 17 columns: the outer wall from the gum to the biting edge, the biting face, and the inner face, each with its own normals. The edge of the lower front teeth is higher than the helper strip by 17% of the height of the wall, and further in by 7% of it, so that the lower teeth show in an open mouth. `u` is 1 at the center and 0 at the last molar; the upper arch uses the top half of the image. |
 | Tongue | The group `helper-tongue` | The helper volume: 226 vertices, 224 quads. The image is projected from above on the rest positions; the center line of the tongue is the right edge of the image. |
 
 The generator builds the parts from the fitted positions, after the body controls and the detail modifiers.
-The brow area is measured on the rest body, so each body shape uses the same skin polygons.
+For each brow vertex the generator finds a triangle on the rest head. It uses the same three
+barycentric weights for the fitted position, skin normal, and joint influences. It then lifts
+the vertex along the normal. The base is 0.36 to 1 mm above the skin. The inner end has more
+clearance for the fold of the skin when the brow rises. Hairs rise up to 1.5 mm above the skin.
 
 With a rig, each vertex of a face part takes the skin weights of its anchor. The eyes follow the eye joints,
 the lashes follow the lids, the brows follow the skin, the upper teeth follow the head, the lower teeth follow the jaw,
@@ -98,12 +103,12 @@ The parts are surfaces of the human, after the fitted attachments, in this order
 | --- | --- | --- | --- |
 | `human.face/parts/eyes` | `human.face/materials/eyes` | Opaque | Roughness, ambient occlusion, clear coat and its roughness |
 | `human.face/parts/lashes` | `human.face/materials/lashes` | Alpha blending, two-sided, roughness `0.7` | The direction of the highlights |
-| `human.face/parts/eyebrows` | `human.face/materials/eyebrows` | Alpha blending, roughness `0.7` | The direction of the highlights |
+| `human.face/parts/eyebrows` | `human.face/materials/eyebrows` | Alpha blending, two-sided, mipmaps | Normal, roughness, ambient occlusion, direction of the highlights |
 | `human.face/parts/teeth` | `human.face/materials/teeth` | Alpha cut-out at `0.5`, two-sided | Roughness, ambient occlusion, clear coat, subsurface scattering, thickness |
 | `human.face/parts/tongue` | `human.face/materials/tongue` | Opaque | Roughness, ambient occlusion, clear coat |
 
 A roughness map replaces the roughness of the material. A painter that gives no roughness map gives roughness
-`0.22` to the eyes, `0.3` to the teeth, and `0.5` to the tongue. The direction of the highlights makes the highlights
+`0.22` to the eyes, `0.7` to the brows, `0.3` to the teeth, and `0.5` to the tongue. The direction of the highlights makes the highlights
 of the hairs long, along each hair. The plugin shows the maps as it shows the maps of the
 [painted skin](skin.md#material-maps): the clear coat, the subsurface scattering, the thickness,
 and the direction of the highlights need the feature `material-maps`.
@@ -120,11 +125,13 @@ at `/face` (eyes, lashes, eyebrows) or at `/face/teeth` or `/face/tongue`.
 ```sh
 cargo run --locked -p human_preview -- --human assets/humans/dressed.human.json --package-root assets/packs --view face --watch
 cargo run --locked -p human_preview -- --human assets/humans/dressed.human.json --package-root assets/packs --view face --part human.face/parts/eyes --isolate
+cargo run --locked -p human_preview -- --human assets/humans/rigged.human.json --package-root assets/packs --view eyes --part human.face/parts/eyebrows --isolate
 cargo run --locked -p human_tool -- generate assets/humans/dressed.human.json --package-root assets/packs
 ```
 
 The `face` view aims at the head of each body shape. With `--watch`, a change of the `face` section in the JSON file
-shows after a moment. `--part` with `--isolate` shows one face part alone. `Tab` selects the next part.
+shows after a moment. The `eyes` view shows both brows. Use `--view eye` for a closer view of the right brow.
+`--part` with `--isolate` shows one face part alone. `Tab` selects the next part.
 
 ## Programs
 
@@ -132,7 +139,7 @@ shows after a moment. `--part` with `--isolate` shows one face part alone. `Tab`
 | --- | --- | --- |
 | `assets/ips/pupil.ips` | 256 by 256: sclera, iris, pupil | `crates/human_core/programs/pupil.iprop` |
 | `assets/ips/lashes.ips` | 256 by 128: upper and lower lashes | `crates/human_core/programs/lashes.iprop` |
-| `assets/ips/eyebrows.ips` | 256 by 96: one brow | `crates/human_core/programs/eyebrows.iprop` |
+| `assets/ips/eyebrows.ips` | 1024 by 512, three mesh regions | `crates/human_core/programs/eyebrows.iprop` |
 | `assets/ips/teeth.ips` | 256 by 128: the right half of both arches, with the gums | `crates/human_core/programs/teeth.iprop` |
 | `assets/ips/tongue.ips` | 128 by 256: the right half of the tongue, seen from above | `crates/human_core/programs/tongue.iprop` |
 
@@ -161,10 +168,11 @@ The meshes use these values of the images. Do not change them in a program only:
 
 - The iris is at the center of the eye image and has a radius of 40 pixels.
 - The upper lashes grow up from the row `y = 62`. The lower lashes grow down from the row `y = 66`.
-- The brow image has a clear border of 8 pixels.
+- The brow atlas has the regions `roots` (rows 0 to 191), `clusters` (192 to 447), and `fine_hairs` (448 to 511).
+  Each raised strip has a tile of 128 by 32 pixels. See the [atlas layout](../assets/ips/README.md#brow-atlas).
 - Each crown of the teeth ends at the row `y = 60`; the rows 60 to 67 are clear, and the lower crowns start at the row 68.
   The mesh puts the biting edge at `v = 59 / 128`.
-- The right edge of each image is at the center line of the face.
+- For the other four parts the right edge of the image is at the center line of the face.
 
 ## Build conditions
 
@@ -186,8 +194,8 @@ impl Painter for GamePainter {
     fn run(&self, job: &PaintJob<'_>) -> Result<Painted, String> {
         // Load `job.program` (keep it by `job.digest`), and generate one image with
         // `job.seed` and the inputs in `job.inputs` (`PaintInput::Color` or
-        // `PaintInput::Number`). A program of the skin also has `job.mesh` (the
-        // host mesh for its mesh regions) and `job.size` (the size of its image).
+        // `PaintInput::Number`). Pass `job.mesh` to the brow and skin programs.
+        // Use `job.size` if set. The brow program uses its own image size.
         // Return the RGBA pixels, the normal pixels of a program that has a normal
         // output, and its material maps (`MapKind`).
         todo!()

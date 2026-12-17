@@ -274,11 +274,18 @@ fn face_material(kind: FaceKind, face: &Face) -> AssetResult<ResolvedMaterial> {
     // pixels between two crowns are cut out.
     let (roughness, double_sided, alpha_blend, alpha_cutoff) = match kind {
         FaceKind::Eyes => (0.22, false, false, None),
-        FaceKind::Lashes => (0.7, true, true, None),
-        FaceKind::Eyebrows => (0.7, false, true, None),
+        FaceKind::Lashes | FaceKind::Eyebrows => (0.7, true, true, None),
         FaceKind::Teeth => (0.3, true, false, Some(0.5)),
         FaceKind::Tongue => (0.5, false, false, None),
     };
+    let normal = image.normal.map(|pixels| MaterialTexture {
+        path: format!("face/{}-normal.png", kind.name()),
+        image: TextureImage::Rgba8 {
+            width: image.width,
+            height: image.height,
+            pixels: Arc::new(pixels),
+        },
+    });
     Ok(ResolvedMaterial {
         material: NativeMaterial {
             id: kind.material(),
@@ -288,7 +295,7 @@ fn face_material(kind: FaceKind, face: &Face) -> AssetResult<ResolvedMaterial> {
             double_sided,
             alpha_blend,
             color_texture: Some(path.clone()),
-            normal_texture: None,
+            normal_texture: normal.as_ref().map(|texture| texture.path.clone()),
             occlusion_texture: None,
             alpha_cutoff,
             flip_normal_y: false,
@@ -302,7 +309,7 @@ fn face_material(kind: FaceKind, face: &Face) -> AssetResult<ResolvedMaterial> {
                 pixels: Arc::new(image.rgba),
             },
         }),
-        normal: None,
+        normal,
         occlusion: None,
         maps: PaintedMaps::new(
             &format!("face/{}-", kind.name()),

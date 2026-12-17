@@ -585,7 +585,8 @@ fn install_body(
             .resource_mut::<Assets<StandardMaterial>>()
             .add(material);
         // Preserve the fitted MikkTSpace tangent, including the sign at each UV seam.
-        let keep_tangents = surface.hair.is_some() && skinning == Some(Skinning::CpuFull);
+        let keep_tangents = skinning == Some(Skinning::CpuFull)
+            && (surface.hair.is_some() || surface.kinds.contains(&human_face::MapKind::Anisotropy));
         #[cfg(feature = "tinynedo")]
         let keep_tangents = keep_tangents || (index == 0 && pose_tangents);
         let fitted = match surface.mesh.attribute(Mesh::ATTRIBUTE_TANGENT) {

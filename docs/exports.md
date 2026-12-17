@@ -54,6 +54,8 @@ the package format, and a package revision.
 
 `WOFF`, `WIDX`, `WGHT`, `IBND`, and `JLOC` are present only when the recipe has a rig.
 A file does not contain textures. The mesh table names each material by its asset ID.
+The brow mesh includes the base, hair clusters, and fine hairs. All three use the same atlas.
+To use the new atlas with a human baked with the earlier brow mesh, bake the recipe again.
 A face part has the material ID `human.face/materials/<part>`, and the painted skin has the material ID
 `human.skin/materials/body`. No package holds these IDs. `human_assets::export::resolve_material` paints their images
 from the `face` and `skin` sections of the canonical recipe in the identity. Painting the skin takes about a second
@@ -93,7 +95,10 @@ cargo run --locked -p human_tool -- export-glb assets/humans/dressed-walk.human.
   is written with an inverted green channel, because glTF has no flag for it.
 - The images of the face parts are embedded with the names `face/eyes.png`, `face/lashes.png`, `face/eyebrows.png`,
   `face/teeth.png`, and `face/tongue.png`. The mesh of each part has the two sides of the face.
-  The left side has mirrored texture coordinates.
+  The brows share the same atlas on both sides. The other face parts mirror the image on the left.
+- The eyebrow material uses `BLEND` and shows both sides. Its four images are 1024 by 512 pixels each.
+  The color atlas, `face/eyebrows-normal.png`, `face/eyebrows-surface.png`, and
+  `face/eyebrows-anisotropy.png` use the same three mesh regions.
 - The painted skin is embedded as `skin/color.png` and `skin/normal.png`, 2048 by 2048 pixels each,
   and its material maps. A GLB with the painted skin is about 4 MB larger.
 - The material maps of the face parts and of the skin are embedded with the names `face/<part>-<map>.png`

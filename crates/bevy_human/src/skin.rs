@@ -125,7 +125,7 @@ pub(crate) fn update_cpu_skins(
             continue;
         }
         if mesh.attribute(Mesh::ATTRIBUTE_TANGENT).is_some() {
-            let _ = mesh.generate_tangents();
+            let _ = crate::surfaces::generate_tangents(&mut mesh, &posed.normals);
         }
     }
 }

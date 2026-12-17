@@ -110,6 +110,105 @@ fn cloth_without_a_renderer_keeps_the_skinned_tunic() {
 }
 
 #[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and ual.core"]
+fn brow_material_follows_the_rig_and_the_recipe() {
+    use human_core::recipe::{FaceInput, Skinning};
+    let packs = PathBuf::from(std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").unwrap());
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), HumanPlugin))
+        .insert_resource(HumanPackageRegistry::from_package_root(packs).unwrap());
+    let mut recipe =
+        HumanRecipe::from_json(include_str!("../../../assets/humans/rigged.human.json"))
+            .unwrap()
+            .into_recipe();
+    recipe.surface.material = Some("human.core/materials/skin-default".parse().unwrap());
+    recipe
+        .pose
+        .face_units
+        .insert("LeftInnerBrowUp".into(), 0.75);
+    let root = app.world_mut().spawn_empty().id();
+    let mut rebuild = |recipe: &HumanRecipe| {
+        app.world_mut()
+            .entity_mut(root)
+            .insert(HumanRequest::from_recipe(recipe.clone()));
+        pump(&mut app, &[root]);
+        assert_ready(&app, root);
+        let (_, _, mesh, material) = parts(&mut app, root).into_iter().find(|(_, part, ..)| {
+            matches!(part, HumanPart::Attachment(id) if id.as_str() == "human.face/parts/eyebrows")
+        }).unwrap();
+        let world = app.world();
+        let mesh = world.resource::<Assets<Mesh>>().get(mesh).unwrap();
+        let material = world
+            .resource::<Assets<StandardMaterial>>()
+            .get(material)
+            .unwrap();
+        assert_eq!(material.alpha_mode, AlphaMode::Blend);
+        assert!(material.double_sided && material.cull_mode.is_none());
+        assert!(material.occlusion_texture.is_some());
+        assert_eq!(
+            material.metallic_roughness_texture,
+            material.occlusion_texture
+        );
+        #[cfg(feature = "material-maps")]
+        assert!(material.anisotropy_texture.is_some());
+        let images = world.resource::<Assets<Image>>();
+        let color = images
+            .get(material.base_color_texture.as_ref().unwrap())
+            .unwrap();
+        let normal = images
+            .get(material.normal_map_texture.as_ref().unwrap())
+            .unwrap();
+        for image in [color, normal] {
+            assert_eq!((image.width(), image.height()), (1024, 512));
+            assert!(image.texture_descriptor.mip_level_count > 1);
+        }
+        assert!(!normal.texture_descriptor.format.is_srgb());
+        let Some(VertexAttributeValues::Float32x4(tangents)) =
+            mesh.attribute(Mesh::ATTRIBUTE_TANGENT)
+        else {
+            panic!("no brow tangents")
+        };
+        let Some(VertexAttributeValues::Float32x3(normals)) =
+            mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+        else {
+            panic!("no brow normals")
+        };
+        for (t, n) in tangents.iter().zip(normals) {
+            let tangent = Vec3::from_slice(t);
+            assert!(tangent.is_normalized() && t[3].abs() == 1.0);
+            assert!(tangent.dot(Vec3::from_array(*n)).abs() < 1e-4);
+        }
+        let gpu = recipe.rig.as_ref().unwrap().skinning == Skinning::Gpu4;
+        assert_eq!(mesh.contains_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT), gpu);
+        (
+            world.get::<HumanActive>(root).unwrap().build_key,
+            mesh.count_vertices(),
+            human_core::ContentDigest::of(color.data.as_ref().unwrap()),
+        )
+    };
+    let (key, vertices, pixels) = rebuild(&recipe);
+    recipe
+        .face
+        .eyebrows
+        .inputs
+        .insert("tint".into(), FaceInput::Color("#926241".into()));
+    let tinted = rebuild(&recipe);
+    assert_eq!((key, vertices), (tinted.0, tinted.1));
+    assert_ne!(pixels, tinted.2);
+    recipe
+        .face
+        .eyebrows
+        .inputs
+        .insert("thickness".into(), FaceInput::Number(1.5));
+    let full = rebuild(&recipe);
+    assert_ne!(key, full.0);
+    assert!(full.1 > vertices);
+    recipe.rig.as_mut().unwrap().skinning = Skinning::Gpu4;
+    let gpu = rebuild(&recipe);
+    assert_eq!((gpu.1, gpu.2), (full.1, full.2));
+}
+
+#[test]
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and human.wardrobe"]
 fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate() {
     let root = PathBuf::from(
@@ -227,7 +326,11 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
             for index in mesh.indices().unwrap().iter() {
                 let t = Vec3::from_slice(&tangents[index][..3]);
                 assert!(t.is_finite() && (t.length() - 1.0).abs() < 1e-4);
-                assert!(t.dot(Vec3::from_array(normals[index])).abs() < 1e-4);
+                let dot = t.dot(Vec3::from_array(normals[index]));
+                assert!(
+                    dot.abs() < 1e-4,
+                    "{part:?} tangent {index} dot normal = {dot}"
+                );
                 assert!((tangents[index][3].abs() - 1.0).abs() < 1e-4);
             }
         }
@@ -247,7 +350,12 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
                     .unwrap();
                 assert!(image.texture_descriptor.mip_level_count > 1);
             } else {
-                assert_eq!(material.anisotropy_strength, 0.);
+                let strands = matches!(
+                    id.as_str(),
+                    "human.face/parts/lashes" | "human.face/parts/eyebrows"
+                );
+                let mapped = cfg!(feature = "material-maps") && strands;
+                assert_eq!(material.anisotropy_strength, if mapped { 1.0 } else { 0.0 });
                 assert_eq!(
                     material.reflectance,
                     StandardMaterial::default().reflectance
@@ -261,6 +369,7 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
             }
             if id.as_str() == "human.face/parts/eyebrows" {
                 assert_eq!(material.alpha_mode, AlphaMode::Blend);
+                assert!(material.normal_map_texture.is_some());
                 face_parts += 1;
             }
             if id.as_str() == "human.face/parts/eyes" {

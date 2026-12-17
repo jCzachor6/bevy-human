@@ -505,7 +505,13 @@ fn focused_clips_play_on_all_supported_proportions_with_attachments() {
                 );
             }
             for part in &built.generated.attachments {
-                for (index, weights) in part.skin_weights.iter().enumerate().take(40) {
+                // Include every layer of the brows, including the last fine hairs.
+                let count = if part.asset.as_str() == "human.face/parts/eyebrows" {
+                    part.geometry.positions.len()
+                } else {
+                    40
+                };
+                for (index, weights) in part.skin_weights.iter().enumerate().take(count) {
                     assert!(
                         skin_position(part.geometry.positions[index], weights, &matrices)
                             .unwrap()
@@ -515,7 +521,7 @@ fn focused_clips_play_on_all_supported_proportions_with_attachments() {
                     );
                 }
             }
-            assert_eq!(built.generated.attachments.len(), 7);
+            assert_eq!(built.generated.attachments.len(), 11);
         }
     }
 }

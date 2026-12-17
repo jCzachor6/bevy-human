@@ -7,15 +7,17 @@ inputs of the human JSON recipe. The same seed and inputs give the same images o
 
 ## Face parts
 
-Each program draws its part on the right side of the human, as you see it from the front:
-the right edge of the image is at the centre line of the face. bevy_human shows that image on the
-right side and its mirror image on the left side.
+The eyes, lashes, teeth, and tongue show the right side of the face and its mirror image.
+Both brows use one atlas. The program needs the mesh regions `roots`, `clusters`, and `fine_hairs`.
+`paint` gives the painter this mesh in `PaintJob::mesh` and the resolved arch and thickness in
+`PaintJob::inputs`. The mesh and the image use the same brow seed. A tint changes only the colour.
+`FaceImage::normal` holds the normal map when a program supplies one.
 
 | Part | Program | Image | Inputs |
 | --- | --- | --- | --- |
 | `eyes` | `pupil.ips` | 256 x 256 | `iris` (color), `pupil` (`0.15` to `0.8`, a fraction of the iris radius) |
 | `lashes` | `lashes.ips` | 256 x 128 | `tint` (color), `length` (`0.5` to `1.2`), `fullness` (`0.5` to `1.5`) |
-| `eyebrows` | `eyebrows.ips` | 256 x 96 | `tint` (color), `thickness` (`0.5` to `1.5`), `arch` (`0.3` to `1.5`) |
+| `eyebrows` | `eyebrows.ips` | 1024 x 512 | `tint` (color), `thickness` (`0.5` to `1.5`), `arch` (`0.3` to `1.5`) |
 | `teeth` | `teeth.ips` | 256 x 128 | `tint` (color) |
 | `tongue` | `tongue.ips` | 128 x 256 | `tint` (color) |
 
@@ -55,11 +57,14 @@ The default feature `ips` runs the programs on the
 and Cargo compiles it, so a C++ compiler is necessary. Its license is MPL-2.0.
 
 A binary can contain only one copy of the Infinite Props library. If your binary links
-a different copy, disable the feature and give your runtime to `set_painter`: a type that
-implements `Painter` runs one compiled program (`PaintJob`: the bytes, their digest, the seed,
-the inputs, and for a program with mesh regions its mesh and the size of its image) and returns its images (`Painted`: RGBA pixels, the normal pixels of a program
-that has a normal output, and its material maps). Several threads call it at the same time. The programs are compiled
-by `ipc` 2.1.2, so a painter needs an Infinite Props runtime 2.1.2 (the layers of the skin state how a regional draw blends into the image).
+a different copy, disable the feature and give your implementation of `Painter` to `set_painter`.
+Several threads can call the painter at the same time.
+
+`PaintJob` supplies the compiled program, its digest, the seed, and the inputs.
+For a program with regions, pass `job.mesh` to the runtime. Use the image size of the
+program unless `job.size` gives a different size. The brow program uses its own size.
+Return the RGBA pixels, the optional normal map, and the material maps in `Painted`.
+The programs use `ipc` 2.1.2 and require Infinite Props runtime 2.1.2.
 
 ## License
 

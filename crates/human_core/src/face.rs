@@ -1,6 +1,6 @@
 //! Eyes, eyelashes, eyebrows, teeth and tongue built in code on the fitted body.
 //!
-//! One image paints each part. The image shows the part on the right side of the
+//! The brow uses a mesh atlas. Each other image shows the part on the right side of the
 //! character, seen from the front: its right edge is at the nose. Each part is built
 //! on the right side with that image and again on the left side with the mirror image.
 //! Each side is built on its own anchors, so a face that is not symmetric keeps its
@@ -8,6 +8,8 @@
 //! and size of the eyes, the lash helper strips give the lid lines, the skin above
 //! the eye carries the brow, the two teeth helper strips give the dental arches, and
 //! the tongue helper gives the tongue.
+
+pub mod eyebrows;
 
 use crate::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult, Vec2, Vec3,
@@ -28,15 +30,6 @@ pub const PACKAGE: &str = "human.face";
 pub const IRIS_UV_RADIUS: f32 = 40.0 / 256.0;
 /// Angle from the gaze axis that the iris covers on the eyeball, in radians.
 const IRIS_ANGLE: f32 = 0.5;
-/// The brow patch on the rest body, in meters: from the face centre outward, and above
-/// the eye centre.
-const BROW_NEAR: f32 = 0.006;
-const BROW_WIDTH: f32 = 0.056;
-const BROW_LOW: f32 = 0.010;
-/// The brow image is 256 by 96 pixels.
-const BROW_HEIGHT: f32 = BROW_WIDTH * 96.0 / 256.0;
-/// Distance of the brow shell from the skin.
-const BROW_LIFT: f32 = 0.0006;
 /// The gum row and the row of the biting edge of the upper arch in the teeth image, as
 /// a part of the image height. `teeth.ips` ends each upper crown at the row 60 of 128;
 /// the edge is one row before that, where each crown is opaque. The lower arch is the
@@ -253,8 +246,12 @@ impl Surface {
                 .collect::<HumanResult<Vec<_>>>()?,
             None => Vec::new(),
         };
+        Ok(self.finish(kind, skin_weights))
+    }
+
+    fn finish(self, kind: FaceKind, skin_weights: Vec<Vec<Influence>>) -> GeneratedPart {
         let count = self.positions.len() as u32;
-        Ok(GeneratedPart {
+        GeneratedPart {
             asset: kind.asset(),
             material: kind.material(),
             geometry: RenderGeometry {
@@ -265,7 +262,7 @@ impl Surface {
                 render_to_logical: (0..count).collect(),
             },
             skin_weights,
-        })
+        }
     }
 }
 
@@ -339,7 +336,10 @@ pub fn build(
         let surface = match kind {
             FaceKind::Eyes => eyes(model, positions)?,
             FaceKind::Lashes => lashes(model, positions)?,
-            FaceKind::Eyebrows => eyebrows(model, positions)?,
+            FaceKind::Eyebrows => {
+                parts.push(eyebrows::build(model, positions, face, weights)?);
+                continue;
+            }
             FaceKind::Teeth => teeth(model, positions)?,
             FaceKind::Tongue => tongue(model, positions)?,
         };
@@ -589,65 +589,6 @@ fn lashes(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
                 }
             }
             surface.smooth(first);
-        }
-    }
-    Ok(surface)
-}
-
-/// A thin shell over the skin above each eye. The image maps flat onto the rest body,
-/// so it follows the skin through each body shape and pose. The inner end of each brow
-/// is at the right edge of the image.
-fn eyebrows(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
-    let rest = &model.logical_positions;
-    let mut surface = Surface::default();
-    for (side, sign) in SIDES {
-        let eye = mean(rest, group(model, &format!("helper-{side}-eye"))?);
-        let place = |point: Vec3| {
-            Vec2::new(
-                1.0 - (point.x * sign - BROW_NEAR) / BROW_WIDTH,
-                1.0 - (point.y - eye.y - BROW_LOW) / BROW_HEIGHT,
-            )
-        };
-        let first = surface.positions.len();
-        let mut local: BTreeMap<u32, u32> = BTreeMap::new();
-        for polygon in model.polygons.iter().filter(|p| p.group == "body") {
-            let corners: Vec<u32> = polygon.corners.iter().map(|c| c.logical_vertex).collect();
-            let middle = mean(rest, &corners);
-            let uv = place(middle);
-            let inside = (-0.08..=1.08).contains(&uv.x)
-                && (-0.2..=1.2).contains(&uv.y)
-                && middle.z > eye.z - 0.02
-                && corners.iter().all(|c| rest[*c as usize].x * sign > 0.0);
-            if !inside {
-                continue;
-            }
-            let ids: Vec<u32> = corners
-                .iter()
-                .map(|corner| {
-                    *local.entry(*corner).or_insert_with(|| {
-                        surface.push(
-                            positions[*corner as usize],
-                            place(rest[*corner as usize]),
-                            *corner,
-                        )
-                    })
-                })
-                .collect();
-            for corner in 1..ids.len() - 1 {
-                surface
-                    .indices
-                    .extend([ids[0], ids[corner], ids[corner + 1]]);
-            }
-        }
-        if local.is_empty() {
-            return Err(error(
-                "the base model has no skin above the eye for the brow",
-            ));
-        }
-        surface.smooth(first);
-        for index in first..surface.positions.len() {
-            let normal = surface.normals[index];
-            surface.positions[index] += normal * BROW_LIFT;
         }
     }
     Ok(surface)
@@ -1006,6 +947,113 @@ mod tests {
                 .expect("no parts")
                 .is_empty()
         );
+    }
+
+    // On a flat forehead the height above the skin and the blend of the two
+    // bones that move the skin can both be checked independently.
+    fn forehead() -> BaseModel {
+        model(
+            vec![
+                Vec3::new(-0.065, 0.0, 0.0),
+                Vec3::new(0.065, 0.0, 0.0),
+                Vec3::new(0.065, 0.04, 0.0),
+                Vec3::new(-0.065, 0.04, 0.0),
+                Vec3::new(-0.032, 0.0, -0.01),
+                Vec3::new(0.032, 0.0, -0.01),
+            ],
+            vec![quad("body", [0, 1, 2, 3])],
+            &[("helper-r-eye", vec![4]), ("helper-l-eye", vec![5])],
+        )
+    }
+
+    #[test]
+    fn brow_layers_have_depth_and_follow_the_fitted_skin() {
+        let model = forehead();
+        let weights = [0, 0, 1, 1].map(|bone| vec![Influence { bone, weight: 1.0 }]);
+        let face = Face::default();
+        let mut fitted = model.logical_positions.clone();
+        for p in &mut fitted {
+            p.y *= 1.25;
+        }
+        let part = eyebrows::build(&model, &fitted, &face, Some(&weights)).unwrap();
+        let g = part.geometry;
+        assert_eq!(g.positions.len(), part.skin_weights.len());
+        for (p, influences) in g.positions.iter().zip(&part.skin_weights) {
+            assert_eq!(influences.len(), 2);
+            assert_eq!((influences[0].bone, influences[1].bone), (0, 1));
+            let top = p.y / 0.05;
+            assert!((influences[0].weight - (1.0 - top)).abs() < 1e-6);
+            assert!((influences[1].weight - top).abs() < 1e-6);
+            assert!((0.00035..=0.001501).contains(&p.z));
+        }
+        let mesh = eyebrows::BrowShape::from_face(&face).region_mesh();
+        assert_eq!(g.indices.len(), mesh.corners.len() * 2);
+        for region in &mesh.regions {
+            let mut height = 0.0_f32;
+            for &(index, canvas) in &region.triangles {
+                let at = index as usize * 3;
+                let [a, b, c] = canvas.map(Vec2::from);
+                assert!((b - a).perp_dot(c - a).abs() > 1e-8);
+                for i in at..at + 3 {
+                    let vertex = g.indices[i] as usize;
+                    assert_eq!(g.uvs[vertex].to_array(), mesh.corners[i]);
+                    height = height.max(g.positions[vertex].z);
+                }
+            }
+            if region.name == "roots" {
+                assert!(height <= 0.00101);
+            } else {
+                assert!(height > 0.0013, "{}", region.name);
+            }
+        }
+    }
+
+    #[test]
+    fn brow_controls_change_the_shape_and_keep_triangles_facing_out() {
+        use crate::recipe::FaceInput;
+        let model = forehead();
+        let generate = |face: &Face| {
+            let part = eyebrows::build(&model, &model.logical_positions, face, None).unwrap();
+            assert!(part.skin_weights.is_empty());
+            let g = part.geometry;
+            for tri in g.indices.as_chunks::<3>().0 {
+                let [a, b, c] = tri.map(|i| g.positions[i as usize]);
+                assert!((b - a).cross(c - a).z > 0.0, "{face:?} {tri:?}");
+            }
+            assert!(g.normals.iter().all(|n| n.is_normalized() && n.z > 0.0));
+            g.positions
+        };
+        let mut face = Face::default();
+        let natural = generate(&face);
+        face.eyebrows
+            .inputs
+            .insert("tint".into(), FaceInput::Color("#503025".into()));
+        assert_eq!(natural, generate(&face));
+        face.seed = 7;
+        assert_ne!(natural, generate(&face));
+        face.eyebrows.seed = Some(0);
+        assert_eq!(natural, generate(&face));
+        for seed in [0, 7, 12, 31, u32::MAX] {
+            face.eyebrows.seed = Some(seed);
+            let mut shape = |arch, thickness| {
+                face.eyebrows
+                    .inputs
+                    .insert("arch".into(), FaceInput::Number(arch));
+                face.eyebrows
+                    .inputs
+                    .insert("thickness".into(), FaceInput::Number(thickness));
+                generate(&face)
+            };
+            let flat = shape(0.3, 0.5);
+            let arched = shape(1.5, 0.5);
+            let wide = shape(0.3, 1.5);
+            let full = shape(1.5, 1.5);
+            assert!(flat.len() < wide.len());
+            assert_eq!(wide.len(), full.len());
+            let top = |p: &[Vec3]| p.iter().map(|p| p.y).fold(0.0, f32::max);
+            assert!(top(&arched) > top(&flat) + 0.005);
+            assert!(top(&full) > top(&arched) + 0.001);
+        }
     }
 
     /// A strip of four rows by five columns around a half circle: three rows of the

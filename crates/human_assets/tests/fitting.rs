@@ -121,7 +121,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         assert!(human.rest_bounds.min.is_finite() && human.rest_bounds.max.is_finite());
     }
     // The face parts follow the fitted parts: eyes, lashes, eyebrows, teeth, tongue.
-    // Each has a right side and a left side that is its mirror.
+    // Both sides use one atlas. The brow hairs have small differences.
     let face: Vec<_> = dressed.attachments[6..]
         .iter()
         .map(|part| part.asset.as_str())
@@ -156,24 +156,46 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
     }
     // The gaze axis is at the image centre, and the iris keeps its radius in the image.
     assert_eq!(eyes.uvs[0], human_core::Vec2::splat(0.5));
-    // Lashes: two strips of 5 by 12 and 5 by 13 vertices for each eye. Brows: a shell on
-    // the skin. The left side has the mirrored positions and the same image coordinates.
+    // Lashes: two strips of 5 by 12 and 5 by 13 vertices for each eye.
     assert_eq!(lashes.positions.len(), 2 * (5 * 12 + 5 * 13));
-    for part in [lashes, brows] {
-        let half = part.positions.len() / 2;
-        assert_eq!(half * 2, part.positions.len());
-        for index in 0..half {
-            let mirrored = part.positions[index] * human_core::Vec3::new(-1.0, 1.0, 1.0);
-            let twin = (half..half * 2)
-                .find(|other| part.positions[*other].distance(mirrored) < 2e-4)
-                .unwrap_or_else(|| panic!("vertex {index} has no mirror vertex"));
-            assert!(part.uvs[index].distance(part.uvs[twin]) < 1e-4);
-        }
-        assert!(part.uvs.iter().any(|uv| uv.x < 0.2) && part.uvs.iter().any(|uv| uv.x > 0.8));
+    let reflect = human_core::Vec3::new(-1.0, 1.0, 1.0);
+    let half = lashes.positions.len() / 2;
+    for index in 0..half {
+        let mirrored = lashes.positions[index] * reflect;
+        let twin = (half..half * 2)
+            .find(|other| lashes.positions[*other].distance(mirrored) < 2e-4)
+            .unwrap_or_else(|| panic!("vertex {index} has no mirror vertex"));
+        assert!(lashes.uvs[index].distance(lashes.uvs[twin]) < 1e-4);
     }
+    // The brow mesh has the same triangle layout as the mesh for the painter.
+    // The roots follow the same arch. The hairs on each side vary independently.
+    let atlas = human_core::face::eyebrows::BrowShape::from_face(&default.face).region_mesh();
+    let half = brows.positions.len() / 2;
+    assert_eq!(brows.uvs[..half], brows.uvs[half..]);
+    assert_eq!(brows.indices.len(), 2 * atlas.corners.len());
+    for (&index, &uv) in brows.indices.iter().zip(&atlas.corners) {
+        assert_eq!(brows.uvs[index as usize].to_array(), uv);
+    }
+    let mirror_distance =
+        |i: usize| (brows.positions[i] * reflect).distance(brows.positions[i + half]);
+    let roots = &atlas.regions[0];
+    assert_eq!(roots.name, "roots");
+    for &(triangle, _) in &roots.triangles {
+        let start = triangle as usize * 3;
+        for &i in &brows.indices[start..start + 3] {
+            assert!(mirror_distance(i as usize) < 2e-4);
+        }
+    }
+    assert!((0..half).any(|i| mirror_distance(i) > 2e-4));
+    assert!(
+        brows
+            .uvs
+            .iter()
+            .all(|uv| uv.min_element() >= 0.0 && uv.max_element() <= 1.0)
+    );
     // An image shows its part on the right side of the character, seen from the front:
     // on that side (negative X) the image runs to its right edge toward the nose.
-    for part in [eyes, lashes, brows] {
+    for part in [eyes, lashes] {
         let half = part.positions.len() / 2;
         let by_x = |index: &usize| part.positions[*index].x;
         let outer = (0..half)

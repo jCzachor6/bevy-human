@@ -45,7 +45,7 @@ impl RegionMesh {
     }
 
     /// The mesh is complete: forget how to find a triangle by its corners.
-    pub(super) fn close(&mut self) {
+    pub(crate) fn close(&mut self) {
         self.known.clear();
     }
 
@@ -80,11 +80,14 @@ impl RegionMesh {
                 self.regions.len() - 1
             }
         };
-        if !self.regions[at]
-            .triangles
-            .iter()
-            .rev()
-            .any(|(known, _)| *known == index)
+        // A new triangle cannot already belong to this region. Most triangles
+        // in a disjoint atlas take this path.
+        if index == next
+            || !self.regions[at]
+                .triangles
+                .iter()
+                .rev()
+                .any(|(known, _)| *known == index)
         {
             self.regions[at].triangles.push((index, canvas));
         }

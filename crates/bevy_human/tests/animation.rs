@@ -49,7 +49,7 @@ fn test_app() -> App {
     );
     let registry = HumanPackageRegistry::from_manifests([
         root.join("human.core/hm08-v1/manifest.human.pack.json"),
-        root.join("human.wardrobe/system-20240414-hm08-v4/manifest.human.pack.json"),
+        root.join("human.wardrobe/generated-hm08-v1/manifest.human.pack.json"),
         root.join("ual.core/desktop-ual1-v3/manifest.human.pack.json"),
     ])
     .unwrap();
@@ -365,14 +365,56 @@ fn facial_layer_changes_only_supplementary_bones_during_animation() {
     app.update();
     let canonical_before = joint_locals(&mut app, &skeleton)[..UAL1_JOINT_COUNT].to_vec();
     let jaw_before = joint_transform(&mut app, &skeleton, jaw).rotation;
+    let brow = app
+        .world_mut()
+        .query::<(&HumanOwned, &HumanPart, &Mesh3d)>()
+        .iter(app.world())
+        .find(|(owner, part, _)| {
+            owner.root == root
+                && matches!(
+                    part, HumanPart::Attachment(id) if id.as_str() == "human.face/parts/eyebrows"
+                )
+        })
+        .unwrap()
+        .2
+        .0
+        .clone();
+    let vertices = |app: &App| {
+        let mesh = app.world().resource::<Assets<Mesh>>().get(&brow).unwrap();
+        mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+            .unwrap()
+            .as_float3()
+            .unwrap()
+            .to_vec()
+    };
+    let before = vertices(&app);
     {
         let mut face = app.world_mut().get_mut::<HumanFacialPose>(root).unwrap();
-        face.layer
-            .set_values(BTreeMap::from([("JawDrop".to_string(), 0.85)]));
+        face.layer.set_values(BTreeMap::from([
+            ("JawDrop".to_string(), 0.85),
+            ("LeftInnerBrowUp".to_string(), 0.85),
+        ]));
     }
     app.update();
     let canonical_after = joint_locals(&mut app, &skeleton)[..UAL1_JOINT_COUNT].to_vec();
     let jaw_after = joint_transform(&mut app, &skeleton, jaw).rotation;
+    // At a fixed time in the walk, the face layer moves the roots, the
+    // raised clusters, and the individual hairs of the left brow.
+    let after = vertices(&app);
+    let mesh = app.world().resource::<Assets<Mesh>>().get(&brow).unwrap();
+    let Some(bevy::mesh::VertexAttributeValues::Float32x2(uvs)) =
+        mesh.attribute(Mesh::ATTRIBUTE_UV_0)
+    else {
+        panic!("missing brow UVs");
+    };
+    for band in [0.0..0.375, 0.375..0.875, 0.875..1.0] {
+        assert!(
+            uvs.iter()
+                .enumerate()
+                .any(|(i, uv)| { band.contains(&uv[1]) && after[i][1] > before[i][1] + 0.001 }),
+            "no brow motion in {band:?}"
+        );
+    }
     for (index, (before, after)) in canonical_before.iter().zip(&canonical_after).enumerate() {
         assert!(
             same_rotation(before.rotation, after.rotation)
@@ -390,6 +432,11 @@ fn facial_layer_changes_only_supplementary_bones_during_animation() {
     }
     app.update();
     let jaw_rest = joint_transform(&mut app, &skeleton, jaw).rotation;
+    assert!(
+        vertices(&app).iter().zip(before).all(|(rest, start)| {
+            Vec3::from_array(*rest).distance(Vec3::from_array(start)) < 1e-4
+        })
+    );
     assert!(rotation_changed(jaw_rest, jaw_after));
     let canonical_rest = joint_locals(&mut app, &skeleton)[..UAL1_JOINT_COUNT].to_vec();
     for (before, after) in canonical_before.iter().zip(&canonical_rest) {

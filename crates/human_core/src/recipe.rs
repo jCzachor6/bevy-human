@@ -445,8 +445,8 @@ impl ValidatedRecipe {
         canonical(&self.0)
     }
 
-    /// Rest geometry inputs only. Display labels, metadata, surface, skin, playback and
-    /// the painting of the face parts (seeds and inputs) do not affect it.
+    /// Rest geometry inputs only. An enabled brow uses its effective seed and
+    /// shape. Colours, other paint settings and playback do not affect it.
     /// Catalog defaults and package digests are added by the resolved build key.
     pub fn geometry_digest(&self) -> HumanResult<ContentDigest> {
         let mut value = serde_json::to_value(&self.0).map_err(serialization_error)?;
@@ -454,13 +454,20 @@ impl ValidatedRecipe {
         for key in ["id", "metadata", "surface", "skin", "pose", "physics"] {
             object.remove(key);
         }
-        // A face part changes the geometry only when it is switched on or off.
+        // Each part has an enabled flag. Only the brow has shape controls.
         let face = object["face"].as_object_mut().expect("face object");
         face.remove("seed");
         for part in face.values_mut() {
             let part = part.as_object_mut().expect("face part object");
             part.remove("seed");
             part.remove("inputs");
+        }
+        if self.0.face.eyebrows.enabled {
+            let shape = crate::face::eyebrows::BrowShape::from_face(&self.0.face);
+            let brows = &mut face["eyebrows"];
+            brows["seed"] = crate::face::FaceKind::Eyebrows.seed(&self.0.face).into();
+            brows["arch"] = shape.arch.into();
+            brows["thickness"] = shape.thickness.into();
         }
         for attachment in object["attachments"]
             .as_array_mut()

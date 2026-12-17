@@ -216,7 +216,7 @@ Local screenshots and reports remain ignored. They are inspection evidence, not 
 
 Focused mathematical cases cover single and triple references, negative weights, scale, common translation,
 UV copies, conservative body masks, and contributing-reference masks.
-The real package check covers the selected body cases, the five face parts and their mirror rule,
+The real package check covers the selected body cases, the face parts, their symmetry, the brow atlas,
 proxy retention, disabled data, and layer order.
 The plugin check covers tangent bases, sRGB/linear images, alpha/culling, overrides, two independent instances,
 rebuild cleanup, despawn, and retention after an invalid request.

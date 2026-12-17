@@ -145,6 +145,8 @@ pub(crate) fn apply_maps(
     kinds: &BTreeSet<MapKind>,
     maps: &MapImages,
 ) {
+    #[cfg(not(feature = "material-maps"))]
+    debug_assert!(maps.coat.is_none() && maps.thickness.is_none() && maps.anisotropy.is_none());
     let has = |kind: MapKind| kinds.contains(&kind);
     if has(MapKind::Roughness) {
         // Blue holds 255: the metal is the value of the material.
@@ -219,6 +221,7 @@ pub(crate) fn prepare(
         true,
         &mut budget,
     )?);
+    let brow_material = human_core::face::FaceKind::Eyebrows.material();
     for part in &generated.attachments {
         let weights = (skinning == Some(Skinning::Gpu4)).then_some(part.skin_weights.as_slice());
         result.push(surface(
@@ -227,7 +230,7 @@ pub(crate) fn prepare(
             None,
             &part.geometry,
             weights,
-            false,
+            part.material == brow_material,
             &mut budget,
         )?);
     }
@@ -258,8 +261,12 @@ fn surface(
         resolved.normal,
         resolved.occlusion,
         resolved.maps.surface,
+        // Skip mip generation and image uploads for maps the shader cannot use.
+        #[cfg(feature = "material-maps")]
         resolved.maps.coat,
+        #[cfg(feature = "material-maps")]
         resolved.maps.thickness,
+        #[cfg(feature = "material-maps")]
         resolved.maps.anisotropy,
     ]
     .into_iter()
@@ -388,14 +395,10 @@ fn surface(
             .map(|(&p, &n)| ((p - center).normalize_or_zero() + 0.12 * n).normalize_or(n))
             .collect::<Vec<_>>()
     });
+    let normals = volume_normals.as_ref().unwrap_or(&geometry.normals);
     mesh.insert_attribute(
         Mesh::ATTRIBUTE_NORMAL,
-        volume_normals
-            .as_ref()
-            .unwrap_or(&geometry.normals)
-            .iter()
-            .map(|p| p.to_array())
-            .collect::<Vec<_>>(),
+        normals.iter().map(|p| p.to_array()).collect::<Vec<_>>(),
     );
     mesh.insert_attribute(
         Mesh::ATTRIBUTE_UV_0,
@@ -428,7 +431,7 @@ fn surface(
         || kinds.contains(&MapKind::Anisotropy))
         && !geometry.indices.is_empty()
     {
-        mesh.generate_tangents()
+        generate_tangents(&mut mesh, normals)
             .map_err(|e| error(format!("cannot generate UV tangents for {id}: {e}")))?;
         if let Some(bevy::mesh::VertexAttributeValues::Float32x4(values)) =
             mesh.attribute(Mesh::ATTRIBUTE_TANGENT)
@@ -447,6 +450,30 @@ fn surface(
     })
 }
 
+/// A degenerate UV triangle can get a fallback tangent from MikkTSpace.
+/// Project it onto the actual surface before using the normal or hair maps.
+pub(crate) fn generate_tangents(
+    mesh: &mut Mesh,
+    normals: &[Vec3],
+) -> Result<(), bevy::mesh::GenerateTangentsError> {
+    mesh.generate_tangents()?;
+    if let Some(VertexAttributeValues::Float32x4(values)) =
+        mesh.attribute_mut(Mesh::ATTRIBUTE_TANGENT)
+    {
+        for (tangent, &normal) in values.iter_mut().zip(normals) {
+            let t = Vec3::from_slice(tangent);
+            let dot = normal.dot(t);
+            if dot.abs() > 1e-5 {
+                let projected = (t - normal * dot)
+                    .try_normalize()
+                    .unwrap_or_else(|| normal.any_orthonormal_vector());
+                *tangent = projected.extend(tangent[3]).to_array();
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -458,9 +485,9 @@ mod tests {
         let mut images = Assets::<Image>::default();
         let maps = MapImages {
             surface: Some(images.add(Image::default())),
-            coat: Some(images.add(Image::default())),
-            thickness: Some(images.add(Image::default())),
-            anisotropy: None,
+            coat: cfg!(feature = "material-maps").then(|| images.add(Image::default())),
+            thickness: cfg!(feature = "material-maps").then(|| images.add(Image::default())),
+            anisotropy: cfg!(feature = "material-maps").then(|| images.add(Image::default())),
         };
         let plain = StandardMaterial {
             perceptual_roughness: 0.55,
@@ -477,6 +504,7 @@ mod tests {
             MapKind::Clearcoat,
             MapKind::Subsurface,
             MapKind::Thickness,
+            MapKind::Anisotropy,
         ]);
         let mut material = plain.clone();
         apply_maps(&mut material, &kinds, &maps);
@@ -498,6 +526,8 @@ mod tests {
             assert_eq!(material.diffuse_transmission_texture, maps.coat);
             assert_eq!(material.thickness, THICKNESS_SCALE);
             assert_eq!(material.thickness_texture, maps.thickness);
+            assert_eq!(material.anisotropy_strength, 1.0);
+            assert_eq!(material.anisotropy_texture, maps.anisotropy);
         }
         #[cfg(not(feature = "material-maps"))]
         {
@@ -505,6 +535,8 @@ mod tests {
             assert_eq!(material.clearcoat, 0.0);
             assert_eq!(material.diffuse_transmission, 0.0);
             assert_eq!(material.reflectance, plain.reflectance);
+            assert_eq!(material.anisotropy_strength, 0.0);
+            assert!(material.anisotropy_texture.is_none());
         }
     }
 

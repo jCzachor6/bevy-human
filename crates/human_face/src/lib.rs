@@ -2,7 +2,7 @@
 
 use human_core::{
     ContentDigest, ErrorCode, HumanError, HumanResult,
-    face::{FaceKind, InputKind, parse_color, program_digest},
+    face::{FaceKind, InputKind, eyebrows::BrowShape, parse_color, program_digest},
     recipe::{Face, FaceInput},
 };
 use std::{collections::BTreeMap, sync::OnceLock};
@@ -179,13 +179,20 @@ fn typed_inputs<'a>(
                     })?;
                     PaintInput::Color([red, green, blue, 255])
                 }
-                (InputKind::Number { .. }, FaceInput::Number(number)) if number.is_finite() => {
+                (InputKind::Number { min, max }, FaceInput::Number(number))
+                    if (*min..=*max).contains(number) =>
+                {
                     PaintInput::Number(*number as f32)
                 }
                 (InputKind::Color, _) => {
                     return Err(wrong(ErrorCode::HumanRange, "expected a colour as #rrggbb"));
                 }
-                _ => return Err(wrong(ErrorCode::HumanRange, "expected a finite number")),
+                (InputKind::Number { min, max }, _) => {
+                    return Err(wrong(
+                        ErrorCode::HumanRange,
+                        &format!("expected a number from {min} to {max}"),
+                    ));
+                }
             };
             Ok((name.as_str(), value))
         })
@@ -199,6 +206,8 @@ pub struct FaceImage {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+    /// Tangent-space normal pixels, in the same format as `Painted::normal`.
+    pub normal: Option<Vec<u8>>,
     pub maps: MaterialMaps,
 }
 
@@ -234,18 +243,25 @@ pub use human_core::face::program;
 /// Paint one face part for a recipe.
 pub fn paint(kind: FaceKind, face: &Face) -> HumanResult<FaceImage> {
     let pointer = format!("/face/{}", kind.name());
-    let inputs = typed_inputs(
+    let mut inputs = typed_inputs(
         &format!("{pointer}/inputs"),
         kind.inputs(),
         &kind.part(face).inputs,
     )?;
+    let mesh = (kind == FaceKind::Eyebrows).then(|| {
+        let shape = BrowShape::from_face(face);
+        inputs.retain(|(name, _)| !matches!(*name, "thickness" | "arch"));
+        inputs.push(("thickness", PaintInput::Number(shape.thickness)));
+        inputs.push(("arch", PaintInput::Number(shape.arch)));
+        shape.region_mesh()
+    });
     let job = PaintJob {
         name: kind.name(),
         program: program(kind),
         digest: program_digest(kind),
         seed: kind.seed(face),
         inputs: &inputs,
-        mesh: None,
+        mesh: mesh.as_ref(),
         size: None,
     };
     let painted = run(&job).map_err(|failure| failure.at(&pointer, kind.name()))?;
@@ -254,6 +270,7 @@ pub fn paint(kind: FaceKind, face: &Face) -> HumanResult<FaceImage> {
         width: painted.width,
         height: painted.height,
         rgba: painted.rgba,
+        normal: painted.normal,
         maps: MaterialMaps::pack(pixels, &painted.maps),
     })
 }

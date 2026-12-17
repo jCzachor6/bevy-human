@@ -71,7 +71,7 @@ All recipe numbers must be finite. Do not silently clamp invalid values.
 Partial `body`, `phenotype`, `surface`, `face`, face part, `skin`, skin layer, `geometry`, and `pose` objects fill omitted fields from these defaults.
 For example, an explicitly changed phenotype channel must still produce a valid total with the remaining channels.
 There is no implicit symmetry, randomization, LOD, subdivision, or fallback to a similar asset.
-The face parts and the painted skin are the defined exceptions: a seed selects their images, and the left side shows the mirror image of the right side.
+The face parts and painted skin use seeds and the symmetry rules below. The brow seed also selects mesh geometry.
 
 ## Native generation rules
 
@@ -121,10 +121,15 @@ A disabled part produces no geometry and no image. Its inputs are still checked.
 A part uses its own `seed`. If that seed is `null`, the part uses `face.seed`.
 The same seed and inputs give the same image on each supported platform.
 
-An image shows its part on the right side of the human, as an observer in front of the human sees it.
+For eyes, lashes, teeth, and tongue, an image shows the right side of the human as seen from the front.
 The right side is the side of negative `X`. The right edge of the image is thus at the center line of the face.
 The right side of the face shows the image. The left side shows its mirror image.
 Each side is built on the anchors of that side, so a face that is not symmetric keeps its shape.
+
+The eyebrows share one atlas for the roots, raised clusters, and fine hairs. The two sides have
+the same arch and thickness. The hairs can differ between sides. The effective brow seed selects
+the shape and placement of the hairs. The inputs `arch` and `thickness` override the values from
+the seed for both mesh and paint. The input `tint` changes only the color.
 
 A seed selects each property of an image. An input replaces one property and does not change the others.
 A color is the string `#rrggbb` with hexadecimal digits in upper or lower case.
@@ -139,7 +144,7 @@ Reject a value of the incorrect kind and a number outside its range with `HUMAN_
 | `lashes` | `length` | `[0.5,1.2]`, scale of the lash length |
 | `lashes` | `fullness` | `[0.5,1.5]`, scale of the number of lashes |
 | `eyebrows` | `tint` | Color of the brow hairs |
-| `eyebrows` | `thickness` | `[0.5,1.5]`, scale of the width of the brow |
+| `eyebrows` | `thickness` | `[0.5,1.5]`, scale of the width of the brow and number of hair clusters |
 | `eyebrows` | `arch` | `[0.3,1.5]`, height of the arch |
 | `teeth` | `tint` | Color of the teeth |
 | `tongue` | `tint` | Color of the tongue |
@@ -250,7 +255,9 @@ Canonical output expands native defaults, sorts UTF-8 object keys, and keeps arr
 Use compact `serde_json` finite-number encoding from the locked dependency set and normalize negative zero to `0`.
 This is the project's own canonical encoding, not an RFC 8785 claim.
 Geometry digests exclude `id`, `metadata`, surface factors, attachment materials, initial playback,
-the seeds and inputs of the face parts, and the `skin` and `physics` sections. The `enabled` value of a face part is geometry.
+paint settings, and the `skin` and `physics` sections. Each face part contributes its `enabled` flag.
+Enabled eyebrows also contribute the effective brow seed and the resolved `arch` and `thickness`.
+The digest excludes the other face seeds and inputs.
 Resolved build keys also fill catalog detail defaults, discard disabled attachments,
 sort the selected package lock, and include package/model content digests, the content digests
 of the programs of the enabled face parts, one content digest of all skin programs when the model has the skin layout,
