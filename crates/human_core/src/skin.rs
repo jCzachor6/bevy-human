@@ -9,8 +9,8 @@
 mod atlas;
 mod decal;
 mod details;
-pub mod eyes;
-pub mod lips;
+mod eyes;
+mod lips;
 pub mod mesh;
 pub mod paint;
 
@@ -115,7 +115,7 @@ impl Region {
 
     /// The region whose island has the same part of the body at a smaller size. A layer
     /// without a program for this region shows there what it paints on that region.
-    pub fn parent(self) -> Option<Self> {
+    pub(crate) fn parent(self) -> Option<Self> {
         match self {
             Self::Lips | Self::Lids => Some(Self::Head),
             _ => None,
@@ -381,7 +381,7 @@ pub const PLACEMENTS: [Placement; 16] = [
 impl Placement {
     /// The canvas pixel that shows at the pixel `(x, y)` of the skin image. A pixel of
     /// the bleed can be outside the canvas: `canvas_clamped` gives the nearest pixel.
-    pub fn canvas(&self, x: u32, y: u32) -> (i32, i32) {
+    fn canvas(&self, x: u32, y: u32) -> (i32, i32) {
         let (along, across) = if self.swap {
             (y as i32, x as i32)
         } else {
@@ -1022,7 +1022,7 @@ const FOOT_ISLAND: usize = 4;
 
 /// The place in the head island of a point of an island that has a part of the head at
 /// a larger size, in pixels of the skin image; `None` for a point of another island.
-pub fn on_head(placement: &Placement, point: Vec2) -> Option<Vec2> {
+pub(crate) fn on_head(placement: &Placement, point: Vec2) -> Option<Vec2> {
     match placement.region {
         Region::Lips => Some(lips::on_head(point)),
         Region::Lids => Some(eyes::on_head(placement, point)),

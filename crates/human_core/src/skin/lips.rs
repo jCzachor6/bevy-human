@@ -21,9 +21,6 @@ use crate::{
 
 /// The number of polygon rings around the mouth opening that the island has.
 pub const RINGS: usize = 9;
-/// The ring of vertices at the outer edge of the red of the lips, where the surface of
-/// `hm08` turns: the upper lip from ring 2, the lower lip from ring 1.
-pub const BORDER_RING: usize = 7;
 /// The number of polygons in a ring.
 const AROUND: usize = 38;
 /// The place of the centre line at the lower lip. The place 0 is the centre line at the
@@ -141,7 +138,7 @@ const HEAD_TOP: f32 = 1820.5;
 
 /// The place in the head island of a point of the island of the lips, in pixels of the
 /// skin image. The head island keeps these pixels: a proxy body has its lips there.
-pub fn on_head(point: Vec2) -> Vec2 {
+pub(super) fn on_head(point: Vec2) -> Vec2 {
     Vec2::new(
         HEAD_TOP + (point.y - ORIGIN.1 as f32 - MARGIN) / ZOOM,
         HEAD_CENTRE + (CENTRE as f32 - point.x) / ZOOM,
