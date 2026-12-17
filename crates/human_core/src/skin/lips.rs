@@ -2,7 +2,7 @@
 //!
 //! In the texture layout of `hm08` the mouth is about 66 pixels wide. The polygons
 //! around the mouth opening are a regular grid: rings of 38 polygons around the opening.
-//! `remap` moves the first rings to a free place of the skin image and makes them
+//! `PART` moves the first rings to a free place of the skin image and makes them
 //! larger. `mesh` gives the triangles of that island to the program of
 //! the lips, with a place on the canvas of the upper lip or of the lower lip for each
 //! corner: across the lip along the rings, from the corner of the mouth to the centre
@@ -10,14 +10,14 @@
 //! and an edge of its paint at one height of the strip follows one ring of the mesh.
 
 use super::{
-    ISLANDS, Islands, SIZE, islands, matched,
-    mesh::{Grid, IslandEdges, RegionMesh, Strip, between, ordered, point, rings},
+    Islands,
+    atlas::{Moved, Part},
+    mesh::{Grid, IslandEdges, RegionMesh, Strip, ordered, point, rings},
 };
 use crate::{
     Vec2,
     geometry::{BaseModel, Corner},
 };
-use std::collections::BTreeMap;
 
 /// The number of polygon rings around the mouth opening that the island has.
 pub const RINGS: usize = 9;
@@ -89,73 +89,51 @@ fn grid(
     rings(&edges, &first, RINGS, WHAT)
 }
 
-/// Move the lips of a model with the texture layout of `hm08` to an island of their
-/// own. Returns false, and changes nothing, for each other model: also for a model that
-/// has the island.
-pub fn remap(model: &mut BaseModel) -> bool {
-    let found = islands(model);
-    let Ok(table) = matched(&found, &ISLANDS[..HEAD_ISLANDS]) else {
-        return false;
-    };
-    let Some(head) = table.iter().position(|index| *index == HEAD) else {
-        return false;
-    };
-    // In the head island the canvas of the right half has the centre line of the face at
-    // its right edge, and its x axis runs against the y axis of the skin image.
-    let Ok(first) = grid(
+/// The lips as a part with a larger island: the first rings around the mouth opening.
+pub(super) const PART: Part = Part {
+    before: HEAD_ISLANDS,
+    grids: |model, found, head| {
+        // In the head island the canvas of the right half has the centre line of the face
+        // at its right edge, and its x axis runs against the y axis of the skin image.
+        Ok(vec![grid(
+            model,
+            found,
+            head,
+            OPENING,
+            |at| at.y - HEAD_CENTRE,
+            |at| at.x,
+        )?])
+    },
+    moved,
+    polygons: RINGS * AROUND,
+};
+
+fn moved(model: &BaseModel, grids: &[Grid], ring: usize, place: usize) -> Option<Moved> {
+    let ring = &grids[0][ring];
+    // The left half is the exact mirror image of the right half, so the mirror image of
+    // the paint has its edges on the same rings.
+    let mirrored = place > HALF;
+    let at = point(
         model,
-        &found,
-        head,
-        OPENING,
-        |at| at.y - HEAD_CENTRE,
-        |at| at.x,
-    ) else {
-        return false;
+        ring[if mirrored { AROUND - place } else { place }].uv,
+    );
+    let x = if place == 0 || place == HALF {
+        CENTRE as f32
+    } else if mirrored {
+        CENTRE as f32 + ZOOM * (at.y - HEAD_CENTRE)
+    } else {
+        CENTRE as f32 - ZOOM * (at.y - HEAD_CENTRE)
     };
-    let point = |uv: u32| point(model, uv);
-    let mut moved: BTreeMap<u32, u32> = BTreeMap::new();
-    let mut added = Vec::new();
-    for ring in &first {
-        for (place, corner) in ring.iter().enumerate() {
-            // The left half is the exact mirror image of the right half, so the mirror
-            // image of the paint has its edges on the same rings.
-            let mirrored = place > HALF;
-            let at = point(ring[if mirrored { AROUND - place } else { place }].uv);
-            let x = if place == 0 || place == HALF {
-                CENTRE as f32
-            } else if mirrored {
-                CENTRE as f32 + ZOOM * (at.y - HEAD_CENTRE)
-            } else {
-                CENTRE as f32 - ZOOM * (at.y - HEAD_CENTRE)
-            };
-            let y = ORIGIN.1 as f32 + MARGIN + ZOOM * (at.x - HEAD_TOP);
-            let fits = y >= ORIGIN.1 as f32 + MARGIN
-                && x >= ORIGIN.0 as f32 + MARGIN
-                && x <= (CENTRE + CANVAS.0) as f32 - MARGIN
-                && y <= (ORIGIN.1 + CANVAS.1) as f32 - MARGIN;
-            if !fits {
-                return false;
-            }
-            moved.insert(corner.uv, (model.uvs.len() + added.len()) as u32);
-            added.push(Vec2::new(x, y) / SIZE as f32);
-        }
-    }
-    let polygons = between(model, &found, head, &first);
-    if polygons.len() != RINGS * AROUND {
-        return false;
-    }
-    model.uvs.extend(added);
-    for polygon in polygons {
-        for corner in &mut model.polygons[polygon].corners {
-            corner.uv = moved[&corner.uv];
-        }
-    }
-    true
+    let y = ORIGIN.1 as f32 + MARGIN + ZOOM * (at.x - HEAD_TOP);
+    let fits = y >= ORIGIN.1 as f32 + MARGIN
+        && x >= ORIGIN.0 as f32 + MARGIN
+        && x <= (CENTRE + CANVAS.0) as f32 - MARGIN
+        && y <= (ORIGIN.1 + CANVAS.1) as f32 - MARGIN;
+    fits.then(|| vec![(ring[place].uv, Vec2::new(x, y))])
 }
 
-/// The island of the head in the table, the number of islands that `hm08` has before
-/// the lips move, and the row of the skin image at the centre line of the head island.
-const HEAD: usize = 1;
+/// The number of islands that `hm08` has before the lips move, and the row of the skin
+/// image at the centre line of the head island.
 const HEAD_ISLANDS: usize = 9;
 const HEAD_CENTRE: f32 = 1058.47;
 /// The column of the skin image at the top of the lips in the head island.

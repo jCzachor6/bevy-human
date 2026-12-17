@@ -11,14 +11,14 @@
 //! the inner corner, and across the lid by the ring.
 
 use super::{
-    ISLANDS, Islands, PLACEMENTS, Placement, SIZE, islands, matched,
-    mesh::{Grid, IslandEdges, RegionMesh, Strip, between, ordered, point, rings},
+    Islands, PLACEMENTS, Placement,
+    atlas::{Moved, Part},
+    mesh::{Grid, IslandEdges, RegionMesh, Strip, ordered, point, rings},
 };
 use crate::{
     Vec2, Vec3,
     geometry::{BaseModel, Corner},
 };
-use std::collections::BTreeMap;
 
 /// The number of polygon rings around the eye opening that an island has. The ring 0
 /// is the edge of the lids; the upper lid folds at the rings 7 and 8.
@@ -47,9 +47,8 @@ const OPENING: [[f32; 4]; 2] = [
 const OPENING_MOVED: [f32; 4] = [130.0, 75.0, 240.0, 110.0];
 /// The ring whose length gives the place of a corner along a lid.
 const LENGTH_RING: usize = 4;
-/// The head island in the table, and the number of islands that a model has before the
-/// eyes move: the islands of `hm08` and the island of the lips.
-const HEAD: usize = 1;
+/// The number of islands that a model has before the eyes move: the islands of `hm08`
+/// and the island of the lips.
 const BEFORE: usize = 10;
 /// The island of the right eye in the table.
 pub(super) const RIGHT_ISLAND: usize = 10;
@@ -107,64 +106,39 @@ fn on_canvas(head: Vec2) -> Vec2 {
     Vec2::splat(MARGIN) + ZOOM * (head - HEAD_CORNER)
 }
 
-/// Move both eyes of a model with the texture layout of `hm08` and the island of the
-/// lips to islands of their own. Returns false, and changes nothing, for each other
-/// model: also for a model that has the islands.
-pub fn remap(model: &mut BaseModel) -> bool {
-    let found = islands(model);
-    let Ok(table) = matched(&found, &ISLANDS[..BEFORE]) else {
-        return false;
-    };
-    let Some(head) = table.iter().position(|index| *index == HEAD) else {
-        return false;
-    };
-    let (Ok(right), Ok(left)) = (
-        grid(model, &found, head, OPENING[0]),
-        grid(model, &found, head, OPENING[1]),
-    ) else {
-        return false;
-    };
-    let mut moved: BTreeMap<u32, u32> = BTreeMap::new();
-    let mut added = Vec::new();
+/// The eyelids as a part with larger islands: the rings around each eye opening.
+pub(super) const PART: Part = Part {
+    before: BEFORE,
+    grids: |model, found, head| {
+        Ok(vec![
+            grid(model, found, head, OPENING[0])?,
+            grid(model, found, head, OPENING[1])?,
+        ])
+    },
+    moved,
+    polygons: 2 * RINGS * AROUND,
+};
+
+fn moved(model: &BaseModel, grids: &[Grid], ring: usize, place: usize) -> Option<Moved> {
     let (width, height) = (CANVAS.0 as f32, CANVAS.1 as f32);
-    for (ring, places) in right.iter().enumerate() {
-        for (place, corner) in places.iter().enumerate() {
-            // The left eye has the exact mirror image of the right eye, so the mirror
-            // image of the paint has its edges on the same rings.
-            let at = on_canvas(PLACEMENTS[HEAD_RIGHT].canvas_point(point(model, corner.uv)));
-            if at.x < MARGIN || at.y < MARGIN || at.x > width - MARGIN || at.y > height - MARGIN {
-                return false;
-            }
-            let twin = left[ring][place];
-            for (uv, image) in [
-                (
-                    corner.uv,
-                    Vec2::new(RIGHT.0 as f32 + at.x, RIGHT.1 as f32 + at.y),
-                ),
-                (
-                    twin.uv,
-                    Vec2::new(LEFT.0 as f32 + width - at.x, LEFT.1 as f32 + at.y),
-                ),
-            ] {
-                moved.insert(uv, (model.uvs.len() + added.len()) as u32);
-                added.push(image / SIZE as f32);
-            }
-        }
+    let corner = grids[0][ring][place];
+    // The left eye has the exact mirror image of the right eye, so the mirror image of
+    // the paint has its edges on the same rings.
+    let at = on_canvas(PLACEMENTS[HEAD_RIGHT].canvas_point(point(model, corner.uv)));
+    if at.x < MARGIN || at.y < MARGIN || at.x > width - MARGIN || at.y > height - MARGIN {
+        return None;
     }
-    let polygons: Vec<usize> = [&right, &left]
-        .into_iter()
-        .flat_map(|grid| between(model, &found, head, grid))
-        .collect();
-    if polygons.len() != 2 * RINGS * AROUND {
-        return false;
-    }
-    model.uvs.extend(added);
-    for polygon in polygons {
-        for corner in &mut model.polygons[polygon].corners {
-            corner.uv = moved[&corner.uv];
-        }
-    }
-    true
+    let twin = grids[1][ring][place];
+    Some(vec![
+        (
+            corner.uv,
+            Vec2::new(RIGHT.0 as f32 + at.x, RIGHT.1 as f32 + at.y),
+        ),
+        (
+            twin.uv,
+            Vec2::new(LEFT.0 as f32 + width - at.x, LEFT.1 as f32 + at.y),
+        ),
+    ])
 }
 
 /// The place in the head island of a point of the island of an eye, in pixels of the

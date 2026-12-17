@@ -6,6 +6,7 @@
 //! here says which region and which side owns each pixel of the skin image, and where
 //! that pixel is on the canvas of the region. The left side shows the mirror image.
 
+mod atlas;
 mod decal;
 mod details;
 pub mod eyes;
@@ -511,7 +512,7 @@ const ISLANDS: [([f32; 4], Division); 12] = [
     ),
     ([24.18, 751.91, 157.33, 926.94], Division::One(10)),
     ([176.42, 751.91, 309.57, 926.94], Division::One(11)),
-    // The lips, which `lips::remap` moves out of the head island.
+    // The lips, which `remap` moves out of the head island.
     (
         [1567.36, 10.20, 2008.64, 347.24],
         Division::Columns {
@@ -520,7 +521,7 @@ const ISLANDS: [([f32; 4], Division); 12] = [
             from: 13,
         },
     ),
-    // The eyelids of the right eye and of the left eye, which `eyes::remap` moves out of
+    // The eyelids of the right eye and of the left eye, which `remap` moves out of
     // the head island.
     ([42.42, 5.10, 311.11, 197.43], Division::One(14)),
     ([1239.89, 4.10, 1508.58, 196.43], Division::One(15)),
@@ -1033,10 +1034,9 @@ pub fn on_head(placement: &Placement, point: Vec2) -> Option<Vec2> {
 /// in a model with the texture layout of `hm08`. Returns false, and changes nothing,
 /// for each other model: also for a model that has the islands.
 pub fn remap(model: &mut BaseModel) -> bool {
-    // The eyes move after the lips: `eyes::remap` finds the islands with the lips.
-    let lips = lips::remap(model);
-    let eyes = eyes::remap(model);
-    lips || eyes
+    // Each part moves, also after a part that did not.
+    let moved = atlas::PARTS.map(|part| atlas::enlarge(model, &part));
+    moved.contains(&true)
 }
 
 /// The layout of a base model, or the reason that the model has no painted skin. A
