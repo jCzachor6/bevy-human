@@ -60,6 +60,7 @@ impl PackageImporter for LocalPackages {
             ImportRequest::BuildWardrobe {
                 package,
                 source_wardrobe,
+                source_hair,
                 output,
                 revision,
             } => {
@@ -68,9 +69,14 @@ impl PackageImporter for LocalPackages {
                     .as_ref()
                     .map(|source| ValidatedPackage::open(source, limits))
                     .transpose()?;
+                let hair = source_hair
+                    .as_ref()
+                    .map(|source| ValidatedPackage::open(source, limits))
+                    .transpose()?;
                 human_assets::source::clothing::build_generated_wardrobe(
                     &core,
                     wardrobe.as_ref(),
+                    hair.as_ref(),
                     output,
                     revision,
                     limits,

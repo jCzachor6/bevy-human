@@ -66,6 +66,7 @@ pub enum ImportRequest {
     BuildWardrobe {
         package: PathBuf,
         source_wardrobe: Option<PathBuf>,
+        source_hair: Option<PathBuf>,
         output: PathBuf,
         revision: String,
     },

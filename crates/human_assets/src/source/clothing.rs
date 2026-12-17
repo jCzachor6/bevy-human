@@ -452,9 +452,143 @@ struct PreparedGarment {
 /// pack at `output` and `revision`. When a previous wardrobe pack is given, its
 /// short hair, afro, and male-generic proxy (with their materials and textures)
 /// carry over; the casual suit and the outer coat do not.
+/// Clones one hair material of a source pack with its color texture recolored to blonde.
+///
+/// Returns `None` when the source material has no color texture. The clone
+/// keeps every other material field and gains a diagnostics note; the
+/// provenance entry names the source texture payload it was derived from.
+fn blonde_material_clone(
+    source: &ValidatedPackage,
+    source_material_id: &AssetId,
+    package: &str,
+    new_tail: &str,
+) -> AssetResult<Option<(NativeMaterial, Vec<u8>, SourceFile)>> {
+    let mut material = source.load_material(source_material_id)?;
+    let Some(texture_path) = material.color_texture.clone() else {
+        return Ok(None);
+    };
+    let source_png = source.read_payload(&texture_path)?;
+    let blonde_png = recolor_hair_blonde(&source_png)?;
+    let entry = source
+        .manifest
+        .payloads
+        .iter()
+        .find(|entry| entry.path == texture_path)
+        .ok_or_else(|| AssetError::data(&texture_path, "payload is not in the manifest"))?;
+    let provenance = SourceFile {
+        root: source.manifest.id.as_str().to_string(),
+        path: entry.path.clone(),
+        bytes: entry.bytes,
+        digest: entry.digest,
+        license: "CC0-1.0".to_string(),
+        license_evidence: "notices/generated.txt".to_string(),
+    };
+    material.id = AssetId::new(format!("{package}/materials/{new_tail}")).map_err(from_human)?;
+    material.color_texture = Some(format!("textures/{}.png", ContentDigest::of(&blonde_png)));
+    material.diagnostics.push(
+        "Blonde variant: the color texture is recolored from the source hair texture, preserving its shading and alpha."
+            .to_string(),
+    );
+    Ok(Some((material, blonde_png, provenance)))
+}
+
+/// Recolors a hair color texture to blonde, preserving shading and alpha.
+///
+/// Opaque pixels keep their luminance order: the darkest strand shading
+/// maps to a dark blonde and the brightest highlight to a light blonde.
+/// Fully transparent pixels stay unchanged, so card edges and cutouts are
+/// untouched. The image must decode as 8-bit RGB or RGBA.
+fn recolor_hair_blonde(png_bytes: &[u8]) -> AssetResult<Vec<u8>> {
+    use std::io::Cursor;
+    let mut decoder = png::Decoder::new(Cursor::new(png_bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().map_err(|error| {
+        AssetError::data(
+            "hair texture",
+            format!("cannot decode the hair texture: {error}"),
+        )
+    })?;
+    let mut buffer = vec![
+        0u8;
+        reader.output_buffer_size().ok_or_else(|| {
+            AssetError::data("hair texture", "the hair texture has no output size")
+        })?
+    ];
+    let frame = reader.next_frame(&mut buffer).map_err(|error| {
+        AssetError::data(
+            "hair texture",
+            format!("cannot decode the hair texture: {error}"),
+        )
+    })?;
+    if frame.bit_depth != png::BitDepth::Eight {
+        return Err(AssetError::data(
+            "hair texture",
+            "the hair texture is not 8-bit",
+        ));
+    }
+    let channels = match frame.color_type {
+        png::ColorType::Grayscale | png::ColorType::Indexed => 1usize,
+        png::ColorType::GrayscaleAlpha => 2,
+        png::ColorType::Rgb => 3,
+        png::ColorType::Rgba => 4,
+    };
+    let (width, height) = (frame.width, frame.height);
+    let luminance = |pixel: &[u8]| -> f32 {
+        (0.2126 * f32::from(pixel[0]) + 0.7152 * f32::from(pixel[1]) + 0.0722 * f32::from(pixel[2]))
+            / 255.0
+    };
+    let mut luminances: Vec<f32> = Vec::new();
+    for pixel in buffer.chunks_exact(channels) {
+        if channels < 4 || pixel[3] > 0 {
+            luminances.push(luminance(pixel));
+        }
+    }
+    if luminances.is_empty() {
+        return Err(AssetError::data(
+            "hair texture",
+            "the hair texture has no opaque pixels",
+        ));
+    }
+    luminances.sort_by(f32::total_cmp);
+    let reference = luminances[(luminances.len() * 95) / 100].max(1e-6);
+    let dark = [0.38f32, 0.26, 0.10];
+    let light = [0.93f32, 0.80, 0.55];
+    for pixel in buffer.chunks_exact_mut(channels) {
+        if channels == 4 && pixel[3] == 0 {
+            continue;
+        }
+        let t = (luminance(pixel) / reference).clamp(0.0, 1.0);
+        let shade = 0.45 + 0.55 * t;
+        for channel in 0..3 {
+            let base = dark[channel] + (light[channel] - dark[channel]) * t;
+            pixel[channel] = (base * shade * 255.0).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    let mut out: Vec<u8> = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(Cursor::new(&mut out), width, height);
+        encoder.set_color(frame.color_type);
+        encoder.set_depth(frame.bit_depth);
+        let mut writer = encoder.write_header().map_err(|error| {
+            AssetError::data(
+                "hair texture",
+                format!("cannot encode the blonde hair texture: {error}"),
+            )
+        })?;
+        writer.write_image_data(&buffer).map_err(|error| {
+            AssetError::data(
+                "hair texture",
+                format!("cannot encode the blonde hair texture: {error}"),
+            )
+        })?;
+    }
+    Ok(out)
+}
+
 pub fn build_generated_wardrobe(
     core: &ValidatedPackage,
     wardrobe_source: Option<&ValidatedPackage>,
+    hair_source: Option<&ValidatedPackage>,
     output: &Path,
     revision: &str,
     limits: &PackageLimits,
@@ -564,6 +698,10 @@ pub fn build_generated_wardrobe(
     let mut copied_assets: Vec<(AssetId, AssetLocation)> = Vec::new();
     let mut copied_attachments = 0usize;
     let mut copied_materials = 0usize;
+    // Blonde variants of the short and long hair: source materials cloned
+    // with their color textures recolored to blonde, plus the provenance
+    // entries of the source textures. Built here, written with the pack.
+    let mut blonde_variants: Vec<(NativeMaterial, Vec<u8>, SourceFile)> = Vec::new();
     if let Some(source) = wardrobe_source {
         let wanted: Vec<AssetId> = ["hair/short", "hair/afro", "proxies/male-generic"]
             .iter()
@@ -607,9 +745,9 @@ pub fn build_generated_wardrobe(
             copied_materials += 1;
             let material = source.load_material(material_id)?;
             for texture in [
-                material.color_texture,
-                material.normal_texture,
-                material.occlusion_texture,
+                material.color_texture.clone(),
+                material.normal_texture.clone(),
+                material.occlusion_texture.clone(),
             ]
             .into_iter()
             .flatten()
@@ -617,6 +755,28 @@ pub fn build_generated_wardrobe(
                 payload_kind(&source.manifest, &texture)?;
                 copied_payloads.insert(texture);
             }
+        }
+        let short_id = AssetId::new(format!("{package}/hair/short")).map_err(from_human)?;
+        if let Some(entry) = source.catalog.attachments.get(&short_id).cloned()
+            && let Some(variant) = blonde_material_clone(
+                source,
+                &entry.default_material,
+                &package,
+                "hair-short-blonde",
+            )?
+        {
+            blonde_variants.push(variant);
+        }
+    }
+
+    if let Some(source) = hair_source {
+        let long_material = AssetId::new(format!("{}/materials/long", source.manifest.id.as_str()))
+            .map_err(from_human)?;
+        if source.manifest.assets.contains_key(&long_material)
+            && let Some(variant) =
+                blonde_material_clone(source, &long_material, &package, "hair-long-blonde")?
+        {
+            blonde_variants.push(variant);
         }
     }
 
@@ -639,6 +799,9 @@ pub fn build_generated_wardrobe(
     if let Some(source) = wardrobe_source {
         source_roots.push(source.root().to_path_buf());
     }
+    if let Some(source) = hair_source {
+        source_roots.push(source.root().to_path_buf());
+    }
     let mut writer = PackageWriter::new(output, header, limits, &source_roots)?;
     let mut used_paths: BTreeSet<String> = BTreeSet::new();
     if let Some(source) = wardrobe_source {
@@ -659,6 +822,38 @@ pub fn build_generated_wardrobe(
     for (path, bytes) in &painted_textures {
         writer.write(path, PayloadKind::Texture, bytes)?;
         used_paths.insert(path.clone());
+    }
+    for (material, blonde_png, _) in &blonde_variants {
+        let texture_path = material.color_texture.clone().ok_or_else(|| {
+            AssetError::data(material.id.as_str(), "blonde material has no color texture")
+        })?;
+        if !used_paths.contains(&texture_path) {
+            writer.write(&texture_path, PayloadKind::Texture, blonde_png)?;
+            used_paths.insert(texture_path.clone());
+        }
+        let tail = material
+            .id
+            .as_str()
+            .rsplit('/')
+            .next()
+            .unwrap_or_else(|| material.id.as_str());
+        let mut material_path = format!("materials/generated-{tail}.json");
+        let mut suffix = 0usize;
+        while used_paths.contains(&material_path) {
+            suffix += 1;
+            material_path = format!("materials/generated-{tail}-{suffix}.json");
+        }
+        writer.write_json(&material_path, PayloadKind::Material, material)?;
+        used_paths.insert(material_path.clone());
+        writer.manifest.assets.insert(
+            material.id.clone(),
+            AssetLocation {
+                kind: AssetKind::Material,
+                payloads: vec![material_path],
+                dependencies: Vec::new(),
+            },
+        );
+        catalog.materials.insert(material.id.clone());
     }
     writer.write_json(
         "compatibility.json",
@@ -774,6 +969,9 @@ pub fn build_generated_wardrobe(
             license_evidence: "notices/generated.txt".to_string(),
         });
     }
+    for (_, _, source_file) in &blonde_variants {
+        inputs.push(source_file.clone());
+    }
     let provenance = Provenance {
         importer: "human_clothes 0.5.0".to_string(),
         source_revision: Some(core.manifest.revision.clone()),
@@ -785,8 +983,14 @@ pub fn build_generated_wardrobe(
         complete: true,
         counts: BTreeMap::from([
             ("attachments".to_string(), 5 + copied_attachments),
-            ("materials".to_string(), 5 + copied_materials),
-            ("textures".to_string(), painted_textures.len()),
+            (
+                "materials".to_string(),
+                5 + copied_materials + blonde_variants.len(),
+            ),
+            (
+                "textures".to_string(),
+                painted_textures.len() + blonde_variants.len(),
+            ),
         ]),
         imported: vec![
             "Generated trousers, shoes, tunic, belt and buckle fitted with human_clothes."
@@ -878,5 +1082,38 @@ mod tests {
         assert_eq!(attachment.base_digest, base.digest);
         assert_eq!(attachment.references.len(), 3);
         codec::attachment::validate_attachment(&attachment, base.logical_positions.len()).unwrap();
+    }
+
+    #[test]
+    fn blonde_recolor_preserves_alpha_and_lightens() {
+        use std::io::Cursor;
+        let pixels: [u8; 8] = [30, 20, 15, 255, 90, 70, 60, 128];
+        let mut png_bytes: Vec<u8> = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(Cursor::new(&mut png_bytes), 2, 1);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().unwrap();
+            writer.write_image_data(&pixels).unwrap();
+        }
+        let blonde = recolor_hair_blonde(&png_bytes).unwrap();
+        let mut decoder = png::Decoder::new(Cursor::new(&blonde));
+        decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+        let mut reader = decoder.read_info().unwrap();
+        let mut out = vec![0u8; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut out).unwrap();
+        assert_eq!(out[3], 255);
+        assert_eq!(out[7], 128);
+        let before = 0.2126 * 30.0 + 0.7152 * 20.0 + 0.0722 * 15.0;
+        let after =
+            0.2126 * f32::from(out[0]) + 0.7152 * f32::from(out[1]) + 0.0722 * f32::from(out[2]);
+        assert!(
+            after > before,
+            "blonde must be lighter than the dark source"
+        );
+        assert!(
+            f32::from(out[0]) > f32::from(out[2]),
+            "blonde keeps more red than blue"
+        );
     }
 }

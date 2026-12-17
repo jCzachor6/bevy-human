@@ -32,8 +32,8 @@ The import read only asset data. It executed no source application code.
 | `hair/short` and `hair/afro` | `short01` and `afro01` |
 | `proxies/male-generic` | `male_generic`, 13,652 logical vertices |
 
-The extension has 7 attachments, 1 proxy, and 7 materials. It depends on the exact core revision.
-Its revision is `generated-hm08-v1`. Earlier revisions held the CC0 casual-suit and outer-coat; the generated garments replace them. The revision `-v2` also had teeth, a tongue, and a textured skin. The revision `-v3` was made for the `mh2.core` base of the releases before 0.6.
+The extension has 7 attachments, 1 proxy, and 9 materials (including the blonde short- and long-hair variants). It depends on the exact core revision.
+Its revision is `generated-hm08-v3`. Earlier revisions held the CC0 casual-suit and outer-coat; the generated garments replace them. The revision `-v2` also had teeth, a tongue, and a textured skin. The revision `-v3` was made for the `mh2.core` base of the releases before 0.6.
 
 The eyes, the eyelashes, the eyebrows, the teeth, and the tongue are not fitted assets. No package contains them.
 The `face` section of a recipe builds them on the body; see [face parts](face.md).

@@ -451,12 +451,12 @@ fn transfer_oracle_casual_suit() {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and human.wardrobe/generated-hm08-v1"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and human.wardrobe/generated-hm08-v3"]
 fn generated_wardrobe_generates() {
     let root = PathBuf::from(
         std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"),
     );
-    let generated_dir = root.join("human.wardrobe/generated-hm08-v1");
+    let generated_dir = root.join("human.wardrobe/generated-hm08-v3");
     if !generated_dir.exists() {
         return;
     }
@@ -482,7 +482,7 @@ fn generated_wardrobe_generates() {
             .into_recipe();
     for pin in &mut recipe.packages {
         if pin.id.as_str() == "human.wardrobe" {
-            pin.revision = "generated-hm08-v1".to_string();
+            pin.revision = "generated-hm08-v3".to_string();
         }
     }
     let cloth_names = ["trousers", "tunic", "belt", "buckle", "shoes"];

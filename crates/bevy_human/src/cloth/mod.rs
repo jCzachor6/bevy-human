@@ -34,7 +34,7 @@ use std::{
 use topology::Topology;
 
 pub(crate) const TUNIC: &str = "human.wardrobe/clothes/tunic";
-pub(crate) const WARDROBE_REVISION: &str = "generated-hm08-v1";
+pub(crate) const WARDROBE_REVISION: &str = "generated-hm08-v3";
 
 #[derive(Component)]
 pub(crate) struct Tunic;

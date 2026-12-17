@@ -21,7 +21,7 @@ type Pin = (&'static str, &'static str, &'static str, &'static str);
 
 /// The core package has its own name since release 0.6. Its asset IDs change with it.
 const CORE: (&str, &str) = ("human.core", "hm08-v1");
-const WARDROBE: &str = "generated-hm08-v1";
+const WARDROBE: &str = "generated-hm08-v3";
 const HAIR: &str = "system-20240414-hm08-v2";
 const UAL: &str = "desktop-ual1-v3";
 

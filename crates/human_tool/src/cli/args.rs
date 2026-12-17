@@ -98,6 +98,9 @@ pub(super) enum Command {
         /// The manifest of the existing wardrobe package. Omit it for a first wardrobe.
         #[arg(long)]
         source_wardrobe: Option<PathBuf>,
+        /// The manifest of the hair package. Its long hair material gains a blonde variant.
+        #[arg(long)]
+        source_hair: Option<PathBuf>,
         /// The new revision. It must differ from the revision of the package.
         #[arg(long)]
         revision: String,

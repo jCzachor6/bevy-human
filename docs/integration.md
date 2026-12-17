@@ -31,7 +31,7 @@ Copy or link the folder into your game, or extract the ZIP into the `assets` fol
 
 ```text
 <game>/assets/packs/human.core/hm08-v1/manifest.human.pack.json
-<game>/assets/packs/human.wardrobe/generated-hm08-v1/manifest.human.pack.json
+<game>/assets/packs/human.wardrobe/generated-hm08-v3/manifest.human.pack.json
 <game>/assets/packs/human.hair/system-20240414-hm08-v2/manifest.human.pack.json
 <game>/assets/packs/ual.core/desktop-ual1-v3/manifest.human.pack.json
 ```
@@ -182,7 +182,7 @@ app.add_plugins((HumanPlugin, HumanClothPlugin));
 commands.spawn((HumanRequest::from_recipe(recipe), HumanCloth));
 ```
 
-Use the `tunic` from wardrobe revision `generated-hm08-v1`, the UAL1 rig, `cpu_full` skinning, and a world scale of 1. The part below the belt can move; the belt and everything above it follow the skeleton. With Jelly, the front panel above the belt can move too. Two capsules on the pelvis and lower torso provide moving contact surfaces. See the [walking recipe](../assets/humans/dressed-walk.human.json).
+Use the `tunic` from wardrobe revision `generated-hm08-v3`, the UAL1 rig, `cpu_full` skinning, and a world scale of 1. The part below the belt can move; the belt and everything above it follow the skeleton. With Jelly, the front panel above the belt can move too. Two capsules on the pelvis and lower torso provide moving contact surfaces. See the [walking recipe](../assets/humans/dressed-walk.human.json).
 
 Check the hem during fast movements. A raised thigh can pass through the tunic during a sprint.
 
@@ -289,10 +289,10 @@ The plugin selects the guides from the asset ID and revision. It fits the guides
 | Example | Asset | Revision | Motion |
 | --- | --- | --- | --- |
 | [Loose](../assets/humans/hair-long.human.json) | `human.hair/hair/long` | `system-20240414-hm08-v2` | Thirteen flexible guides follow the back. |
-| [Short](../assets/humans/hair-short.human.json) | `human.wardrobe/hair/short` | `generated-hm08-v1` | The tips of the tufts move. The cap follows the head. |
+| [Short](../assets/humans/hair-short.human.json) | `human.wardrobe/hair/short` | `generated-hm08-v3` | The tips of the tufts move. The cap follows the head. |
 | [Ponytail](../assets/humans/hair-ponytail.human.json) | `human.hair/hair/ponytail` | `system-20240414-hm08-v2` | Five connected guides start at the tie. |
 | [Braid](../assets/humans/hair-braid.human.json) | `human.hair/hair/braid` | `system-20240414-hm08-v2` | A stiff central guide carries the weave. |
-| [Afro](../assets/humans/hair-afro.human.json) | `human.wardrobe/hair/afro` | `generated-hm08-v1` | A fitted Jelly volume has a fixed inner core. |
+| [Afro](../assets/humans/hair-afro.human.json) | `human.wardrobe/hair/afro` | `generated-hm08-v3` | A fitted Jelly volume has a fixed inner core. |
 
 Add this section to the recipe. Keep the existing `cloth` and `breasts` settings if you use them.
 

@@ -1,0 +1,43 @@
+{
+  "id": "human.wardrobe/materials/hair-long-blonde",
+  "color_srgba": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "roughness": 0.20000005,
+  "metallic": 0.0,
+  "double_sided": true,
+  "alpha_blend": false,
+  "color_texture": "textures/3e91334f772ab741a28d7067ad08abad094ff302dc85553a5ac0257fa238a3f6.png",
+  "alpha_cutoff": 0.5,
+  "diagnostics": [
+    "Legacy field ambientColor is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field specularColor is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field emissiveColor is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field translucency is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field shadeless is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field wireframe is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field depthless is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field castShadows is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field receiveShadows is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field sssEnabled is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field sssRScale is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field sssGScale is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field sssBScale is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field shader is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field shaderParam is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field shaderConfig is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field shaderConfig is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field shaderConfig is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field shaderConfig is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field shaderConfig is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field shaderConfig is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field shaderConfig is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Legacy field shaderConfig is not a native PBR factor; it is omitted by the documented conversion profile.",
+    "Approximate normalized legacy gloss: perceptual roughness = sqrt(1 - shininess), clamped to [0.04,1]; metallic = 0 unless explicit.",
+    "Approximate alpha-to-coverage hair/cards with alpha mask at 0.5; no multisample coverage promise.",
+    "Blonde variant: the color texture is recolored from the source hair texture, preserving its shading and alpha."
+  ]
+}

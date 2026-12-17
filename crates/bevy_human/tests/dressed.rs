@@ -117,7 +117,7 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
     );
     let registry = HumanPackageRegistry::from_manifests([
         root.join("human.core/hm08-v1/manifest.human.pack.json"),
-        root.join("human.wardrobe/generated-hm08-v1/manifest.human.pack.json"),
+        root.join("human.wardrobe/generated-hm08-v3/manifest.human.pack.json"),
     ])
     .unwrap();
     let mut app = App::new();

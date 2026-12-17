@@ -17,7 +17,7 @@ default = []
 ips = ["human_face/ips"]
 # The package writer, the rewrite of a package in the current format, and the import of the
 # Universal Animation Library. The writer compresses binary payloads with libzstd (C).
-source-import = ["dep:gltf", "dep:zstd", "dep:human_clothes"]
+source-import = ["dep:gltf", "dep:zstd", "dep:human_clothes", "dep:png"]
 # Portable build output. PNG support is necessary only to convert normal maps.
 export = ["dep:png"]
 
