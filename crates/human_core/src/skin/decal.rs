@@ -11,49 +11,34 @@ use crate::{Vec2, Vec3, geometry::BaseModel};
 use std::collections::BTreeSet;
 
 /// One feature: the name of its region, its middle on the canvas of the right side of
-/// its region, in pixels, the direction on that canvas of the x axis of its own canvas,
-/// and the distances on the body from the middle of its canvas to the edges along x and
-/// along y, in meters. The left side has the mirror image.
+/// its region, in pixels, and the distance on the body from the middle of its canvas to
+/// an edge, in meters. The left side has the mirror image.
 pub(super) struct Decal {
     pub(super) name: &'static str,
     pub(super) at: Vec2,
-    pub(super) toward: Vec2,
-    pub(super) reach: Vec2,
+    pub(super) reach: f32,
 }
 
-/// A feature with a square canvas whose axes are those of the canvas of its region.
-const fn square(name: &'static str, x: f32, y: f32, reach: f32) -> Decal {
-    Decal {
-        name,
-        at: Vec2::new(x, y),
-        toward: Vec2::X,
-        reach: Vec2::splat(reach),
-    }
-}
-
-/// The back of a finger: its middle joint, with the x axis toward the tip. The canvas has
-/// the last joint, and the knuckle of the hand.
-const fn finger(name: &'static str, x: f32, y: f32, tip_x: f32, tip_y: f32) -> Decal {
-    Decal {
-        name,
-        at: Vec2::new(x, y),
-        toward: Vec2::new(tip_x, tip_y),
-        reach: Vec2::new(0.0538, 0.0202),
-    }
-}
-
-const AREOLA: Decal = square("areola", 651.0, 568.0, 0.0402);
-const ELBOW: Decal = square("elbow", 240.0, 211.0, 0.0569);
-const NAVEL: Decal = square("navel", 763.0, 845.0, 0.02);
-const KNEE: Decal = square("knee", 506.0, 1372.0, 0.0517);
-/// The middle joints are 38 pixels from the middles of the nails, away from the tips.
-const FINGERS: [Decal; 5] = [
-    finger("little_finger", 137.85, 234.59, -0.99597, 0.08964),
-    finger("ring_finger", 149.08, 303.68, -0.97572, 0.21904),
-    finger("middle_finger", 203.49, 340.75, -0.69708, 0.717),
-    finger("index_finger", 285.1, 327.05, 0.04994, 0.99875),
-    finger("thumb", 354.4, 249.77, 0.19996, 0.9798),
-];
+const AREOLA: Decal = Decal {
+    name: "areola",
+    at: Vec2::new(651.0, 568.0),
+    reach: 0.0402,
+};
+const ELBOW: Decal = Decal {
+    name: "elbow",
+    at: Vec2::new(240.0, 211.0),
+    reach: 0.0569,
+};
+const NAVEL: Decal = Decal {
+    name: "navel",
+    at: Vec2::new(763.0, 845.0),
+    reach: 0.02,
+};
+const KNEE: Decal = Decal {
+    name: "knee",
+    at: Vec2::new(506.0, 1372.0),
+    reach: 0.0517,
+};
 
 /// The features of each program, by the name of the program. A layer over the base
 /// paints on the canvas of a feature of the base through a region of the same name.
@@ -61,9 +46,6 @@ pub(super) const DECALS: &[(&str, &[Decal])] = &[
     ("torso", &[AREOLA, ELBOW, NAVEL]),
     ("legs", &[KNEE]),
     ("blush_body", &[ELBOW, KNEE]),
-    ("hand", &FINGERS),
-    ("blush_hand", &FINGERS),
-    ("age_hand", &FINGERS),
 ];
 
 /// The weights of a point in a triangle.
@@ -84,7 +66,6 @@ pub(super) fn mesh(
     decals: &[Decal],
     places: &[(&Place, Vec<Vec2>)],
     side: Side,
-    features: &RegionMesh,
 ) -> Result<RegionMesh, String> {
     let position = |vertex: u32| model.logical_positions[vertex as usize];
     let mut mesh = RegionMesh::default();
@@ -115,11 +96,8 @@ pub(super) fn mesh(
                         let (e1, e2) = (flat[1] - flat[0], flat[2] - flat[0]);
                         let (b1, b2) = (body[1] - body[0], body[2] - body[0]);
                         let det = e1.perp_dot(e2);
-                        let x = (b1 * e2.y - b2 * e1.y) / det;
-                        let y = (b2 * e1.x - b1 * e2.x) / det;
-                        let toward = decal.toward;
-                        let along = x * toward.x + y * toward.y;
-                        let down = y * toward.x - x * toward.y;
+                        let along = (b1 * e2.y - b2 * e1.y) / det;
+                        let down = (b2 * e1.x - b1 * e2.x) / det;
                         Some((index, middle, along, down))
                     })
                 });
@@ -178,13 +156,8 @@ pub(super) fn mesh(
             }
             for index in taken {
                 let (place, _) = side[index];
-                let count = place.points.len();
-                let image = |at: [usize; 3]| at.map(|corner| place.points[corner].to_array());
-                // A feature can have the two triangles of a quad along its other diagonal.
-                let other =
-                    count == 4 && features.has(image([1, 2, 3])) && features.has(image([1, 3, 0]));
-                for corner in 1..count - 1 {
-                    let at = [0, corner, corner + 1].map(|at| (at + usize::from(other)) % count);
+                for corner in 1..place.points.len() - 1 {
+                    let at = [0, corner, corner + 1];
                     mesh.push(
                         decal.name,
                         at.map(|corner| place.points[corner].to_array()),

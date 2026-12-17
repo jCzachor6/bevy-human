@@ -9,11 +9,6 @@
 // the tip of the nail is at the right edge. A circle of the canvas is thus a ring of the
 // mesh, and the paint of a nail follows the rings of the body.
 //
-// The back of each finger is a mesh region too: a plane that touches the finger at its
-// middle joint, 256 by 96 pixels, 108 mm along the finger and 40 mm across it. The tip is
-// to the right: the last joint is at x 176, the middle joint at x 128 and the knuckle of
-// the hand at x 48.
-//
 // Features: the tone with large patches, a lighter palm, nails with a pale half-moon, a
 // light free edge and a cuticle, redder knuckles, and as relief pores, the wrinkles of
 // the knuckles, and smooth nails with a groove at their folds and a lifted free edge.
@@ -39,11 +34,6 @@ asset SkinHand {
   output thickness depth
   input mesh {
     region chart
-    region little_finger
-    region ring_finger
-    region middle_finger
-    region index_finger
-    region thumb
     region little_nail
     region ring_nail
     region middle_nail
@@ -74,10 +64,29 @@ asset SkinHand {
     }
     surface.paint(mask.from(palm_shape).blur(3.0), m.palm, blend = surface.source_over)
 
+    layer spots(alpha = surface.source_over) {
+      for i in 0..5 {
+        c = nail_at[i]
+        tip = vec2.normalize(nail_tip[i])
+        // The joints of the finger: the last two, and the knuckle of the hand. The
+        // thumb has one joint less.
+        glow(c.x - tip.x * 14.0, c.y - tip.y * 14.0, 7.0, 7.0, m.warm, 90)
+        glow(c.x - tip.x * 38.0, c.y - tip.y * 38.0, 9.0, 9.0, m.warm, 110)
+        glow(c.x - tip.x * 38.0, c.y - tip.y * 38.0, 6.0, 6.0, m.shadow, 50)
+        if (i < 4) {
+          glow(c.x - tip.x * 78.0, c.y - tip.y * 78.0, 10.0, 10.0, m.warm, 80)
+        }
+      }
+    }
+    surface.paint(spots, blend = surface.source_over)
+
     layer height(alpha = surface.source_over) {
       rect(0, 0, 403, 389, #808080)
       pores = noise.mask({0, 0}, {403, 389}, noise.mode_value, {0.7, 0.7}, 0.6, seed.initial().fork("pores"), octaves = 1, softness = 0.2, comparison = noise.above, warp_amount = 0.0)
       surface.paint(pores, #767676)
+      for i in 0..5 {
+        wrinkles(nail_at[i] - vec2.normalize(nail_tip[i]) * 38.0, vec2.normalize(nail_tip[i]))
+      }
     }
     layer directions(encoding = surface.normal) {
       surface.paint(height.normal(1.0))
@@ -102,62 +111,6 @@ asset SkinHand {
       fingers(palm_shape, m.thin_finger)
     }
     depth = volume
-  }
-
-  // The back of each finger, before its nail. The thumb has no knuckle of the hand.
-  draw(little_finger, width = 256, height = 96) {
-    joints(tone, 1.0)
-  }
-
-  draw(ring_finger, width = 256, height = 96) {
-    joints(tone, 1.0)
-  }
-
-  draw(middle_finger, width = 256, height = 96) {
-    joints(tone, 1.0)
-  }
-
-  draw(index_finger, width = 256, height = 96) {
-    joints(tone, 1.0)
-  }
-
-  draw(thumb, width = 256, height = 96) {
-    joints(tone, 0.0)
-  }
-
-  // The joints of a finger on its canvas: redder skin on the last two and on the knuckle
-  // of the hand (`knuckle` 1), and three short grooves across the middle joint as relief.
-  joints(tone: color, knuckle: f32) {
-    m = skin.Skin(base = skin_tone(tone))
-    layer spots(alpha = surface.source_over) {
-      glow(176.0, 48.0, 14.0, 14.0, m.warm, 90)
-      glow(128.0, 48.0, 18.0, 18.0, m.warm, 110)
-      glow(128.0, 48.0, 12.0, 12.0, m.shadow, 50)
-      if (knuckle > 0.5) {
-        glow(48.0, 48.0, 20.0, 20.0, m.warm, 80)
-      }
-    }
-    surface.paint(spots, blend = surface.source_over)
-    layer height(alpha = surface.source_over) {
-      rect(0, 0, 256, 96, #808080)
-      pores = noise.mask({0, 0}, {256, 96}, noise.mode_value, {0.35, 0.35}, 0.6, seed.initial().fork("finger pores"), octaves = 1, softness = 0.2, comparison = noise.above, warp_amount = 0.0)
-      surface.paint(pores, #767676)
-      for k in 0..3 {
-        x = 122.0 + float(k) * 6.0
-        line({x, 38.0}, {x, 58.0}, 2, #606060a0)
-      }
-    }
-    // The relief of the canvas stands in for the relief of the skin under it, to a soft edge.
-    layer cover(alpha = surface.source_over) {
-      oval(128.0, 48.0, 22.0, 18.0, #ffffff80)
-      oval(128.0, 48.0, 18.0, 14.0, #ffffff)
-    }
-    layer directions(encoding = surface.normal) {
-      clip(mask.from(cover)) {
-        surface.paint(height.normal(2.0))
-      }
-    }
-    relief = directions
   }
 
   // The nails, one region each. The numbers are the half length (along the tip) and the
@@ -325,6 +278,15 @@ asset SkinHand {
     }
     clip(mask.from(outline)) {
       rect(0, 0, 100, 240, grey)
+    }
+  }
+
+  // Three short grooves across a finger, over its middle joint.
+  wrinkles(c: vec2, tip: vec2) {
+    across_dir = {0.0 - tip.y, tip.x}
+    for k in 0..3 {
+      middle = c + tip * (float(k) * 3.0 - 3.0)
+      line(middle - across_dir * 5.0, middle + across_dir * 5.0, 1, #606060a0)
     }
   }
 
