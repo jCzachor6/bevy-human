@@ -5,6 +5,7 @@
 // small redder patches.
 // Maps: wet skin with a smooth coat, and less ambient light toward the back.
 // Variety: low
+enable mesh_regions
 import skin from "skin.ips"
 
 asset SkinSocket {
@@ -13,6 +14,9 @@ asset SkinSocket {
   input f32 side = 0.0
   input f32 age = 0.0
   input color lips = #00000000
+  input mesh {
+    region chart
+  }
   output normal relief
   output roughness finish
   output specular shine
@@ -20,7 +24,7 @@ asset SkinSocket {
   output clearcoat_roughness wet_finish
   output ao occluded
 
-  draw {
+  draw(chart, width = 142, height = 184) {
     base = #c58c6a
     if (tone.a != 0) {
       base = color.set_a(tone, 255)

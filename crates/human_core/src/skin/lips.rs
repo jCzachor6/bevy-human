@@ -3,7 +3,7 @@
 //! In the texture layout of `hm08` the mouth is about 66 pixels wide. The polygons
 //! around the mouth opening are a regular grid: rings of 38 polygons around the opening.
 //! `remap` moves the first rings to a free place of the skin image and makes them
-//! larger. `mesh` gives the triangles of the right half of that island to the program of
+//! larger. `mesh` gives the triangles of that island to the program of
 //! the lips, with a place on the canvas of the upper lip or of the lower lip for each
 //! corner: across the lip along the rings, from the corner of the mouth to the centre
 //! line along the places of a ring. The program thus paints each lip as a flat strip,
@@ -173,8 +173,9 @@ pub fn on_head(point: Vec2) -> Vec2 {
 /// The island of the lips in the table.
 pub(super) const ISLAND: usize = 9;
 
-/// The mesh of the right half of the island of the lips, for the program of the lips.
-/// `island` is the index of the island of the lips among the islands of the model.
+/// The mesh of the island of the lips, for the program of the lips, with its corners in
+/// pixels of the skin image. `island` is the index of the island of the lips among the
+/// islands of the model.
 pub(super) fn mesh(
     model: &BaseModel,
     found: &Islands,
@@ -197,29 +198,36 @@ pub(super) fn mesh(
             far(a).total_cmp(&far(b))
         })
         .expect("places of the right half");
-    let canvas = |corner: Corner| {
-        let at = at(corner);
-        [
-            (at.x - ORIGIN.0 as f32) / CANVAS.0 as f32,
-            (at.y - ORIGIN.1 as f32) / CANVAS.1 as f32,
-        ]
-    };
-    // Each lip from the corner of the mouth to the centre line. The strip of the upper
-    // lip has the opening at its bottom edge; the strip of the lower lip at its top edge.
+    // Each lip from the corner of the mouth to the centre line, on each half. The strip of
+    // the upper lip has the opening at its bottom edge; the strip of the lower lip at its
+    // top edge. A place of the left half is the mirror image of a place of the right half.
     let mut mesh = RegionMesh::default();
-    for strip in [
-        Strip {
-            name: "upper_lip",
-            places: (0..=corner).rev().collect(),
-            ring_0_at_bottom: true,
-        },
-        Strip {
-            name: "lower_lip",
-            places: (corner..=HALF).collect(),
-            ring_0_at_bottom: false,
-        },
-    ] {
-        strip.add(&mut mesh, model, &rings, RINGS, LENGTH_RING, canvas);
+    for mirrored in [false, true] {
+        let side = |place: usize| {
+            if mirrored {
+                (AROUND - place) % AROUND
+            } else {
+                place
+            }
+        };
+        for strip in [
+            Strip {
+                name: "upper_lip",
+                places: (0..=corner).rev().map(side).collect(),
+                ring_0_at_bottom: true,
+                mirrored,
+            },
+            Strip {
+                name: "lower_lip",
+                places: (corner..=HALF).map(side).collect(),
+                ring_0_at_bottom: false,
+                mirrored,
+            },
+        ] {
+            strip.add(&mut mesh, model, &rings, RINGS, LENGTH_RING, |corner| {
+                at(corner).to_array()
+            });
+        }
     }
     Ok(mesh)
 }

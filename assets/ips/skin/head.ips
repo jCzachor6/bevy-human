@@ -35,6 +35,7 @@ asset SkinHead {
   output subsurface flesh
   output thickness depth
   input mesh {
+    region chart
     region nostril
   }
 
@@ -46,7 +47,7 @@ asset SkinHead {
   // The line between the lips.
   const list<vec2> parting = [{644.0, 552.0}, {655.0, 551.0}, {670.0, 550.0}, {690.0, 552.5}]
 
-  draw {
+  draw(chart, width = 690, height = 730) {
     m = skin.Skin(base = skin_tone(tone))
     lip = lip_color(m.lip, lips)
     mo = skin.Mouth(base = lip)

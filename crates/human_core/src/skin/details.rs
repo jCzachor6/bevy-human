@@ -8,7 +8,7 @@
 //! right edge (see `Patch::add`).
 
 use super::{
-    Islands, PLACEMENTS, Placement, Region,
+    FOOT_ISLAND, HAND_ISLAND, HEAD_ISLAND, Islands, PLACEMENTS, Region,
     mesh::{Patch, RegionMesh, nearest, point},
 };
 use crate::{Vec2, geometry::BaseModel};
@@ -53,37 +53,36 @@ pub(super) const TOE_NAILS: [Spot; 5] = [
     spot("big_toe_nail", [178.06, 307.48], [0.82, 0.58]),
 ];
 
-/// The mesh of the features of one region: for each spot the polygons within `RINGS` rings
-/// of the vertex that is the nearest to it. `island` is the index of the island of the
-/// region among the islands of the model.
+/// The mesh of the features of one region, with its corners in pixels of the skin image:
+/// for each spot and each side the polygons within `RINGS` rings of the vertex that is the
+/// nearest to the spot. `island` gives the index of an island of the table among the
+/// islands of the model.
 pub(super) fn mesh(
     model: &BaseModel,
     found: &Islands,
-    island: usize,
+    island: &dyn Fn(usize) -> usize,
     region: Region,
-    spots: &[Spot],
 ) -> Result<RegionMesh, String> {
-    let placement: &Placement = PLACEMENTS
-        .iter()
-        .find(|placement| placement.region == region && !placement.left)
-        .expect("a placement of the right side");
-    let (width, height) = region.size();
-    let size = Vec2::new(width as f32, height as f32);
-    let place = |uv: u32| placement.canvas_point(point(model, uv));
+    let (spots, right) = match region {
+        Region::Head => (&NOSTRIL[..], HEAD_ISLAND),
+        Region::Hand => (&NAILS[..], HAND_ISLAND),
+        _ => (&TOE_NAILS[..], FOOT_ISLAND),
+    };
     let mut mesh = RegionMesh::default();
-    for spot in spots {
-        let centre = nearest(model, found, island, spot.at, place)
-            .filter(|uv| place(*uv).distance(spot.at) < 1.0)
-            .ok_or_else(|| format!("the island has no vertex at the centre of {}", spot.name))?;
-        let patch = Patch::of(model, found, island, centre, RINGS, place);
-        patch.add(
-            &mut mesh,
-            spot.name,
-            model,
-            spot.tip.normalize(),
-            place,
-            size,
-        );
+    for placement in PLACEMENTS.iter().filter(|at| at.region == region) {
+        // Both halves of the head are one island; the left hand and the left foot have the
+        // island after the one of the right side.
+        let at = island(right + usize::from(placement.left && region != Region::Head));
+        let place = |uv: u32| placement.canvas_point(point(model, uv));
+        for spot in spots {
+            let centre = nearest(model, found, at, spot.at, place)
+                .filter(|uv| place(*uv).distance(spot.at) < 1.0)
+                .ok_or_else(|| {
+                    format!("the island has no vertex at the centre of {}", spot.name)
+                })?;
+            let patch = Patch::of(model, found, at, centre, RINGS, place);
+            patch.add(&mut mesh, spot.name, model, spot.tip.normalize(), place);
+        }
     }
     Ok(mesh)
 }

@@ -29,6 +29,9 @@ pub struct PaintJob<'a> {
     /// The mesh of a program that paints mesh regions: its triangles on the image, and
     /// the place of each on the canvas of its region.
     pub mesh: Option<&'a human_core::skin::mesh::RegionMesh>,
+    /// Width and height of the image, in pixels. Without it the image has the size of
+    /// the program.
+    pub size: Option<(u32, u32)>,
 }
 
 /// The value of one program input.
@@ -236,6 +239,7 @@ pub fn paint(kind: FaceKind, face: &Face) -> HumanResult<FaceImage> {
         seed: kind.seed(face),
         inputs: &inputs,
         mesh: None,
+        size: None,
     };
     let painted = run(&job).map_err(|failure| failure.at(&pointer, kind.name()))?;
     let pixels = painted.rgba.len() / 4;

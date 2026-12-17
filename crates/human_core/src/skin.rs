@@ -10,6 +10,7 @@ mod details;
 pub mod eyes;
 pub mod lips;
 pub mod mesh;
+pub mod paint;
 
 use crate::{
     AssetId, ContentDigest, Vec2, Vec3, face::InputKind, geometry::BaseModel, recipe::Skin,
@@ -146,7 +147,8 @@ pub struct Program {
     /// canvas. Two programs of a layer can share a region: each paints a band of rows,
     /// and two bands that follow have some rows in common.
     pub top: u32,
-    /// The program paints mesh regions: it gets the mesh of its region (`Layout::mesh`).
+    /// The program paints mesh regions: it gets its mesh on a rectangle of the skin image
+    /// (`Layout::paint`), and its image has the size of that rectangle.
     pub mesh: bool,
     pub bytes: &'static [u8],
 }
@@ -217,12 +219,12 @@ pub const LAYERS: &[Layer] = &[
             program!(mesh "head", Head, 0),
             // The body is two bands, so that the two runs are at the same time. The cut is
             // between navel and crotch.
-            program!("torso", Body, 0),
-            program!("legs", Body, 1047),
+            program!(mesh "torso", Body, 0),
+            program!(mesh "legs", Body, 1047),
             program!(mesh "hand", Hand, 0),
             program!(mesh "foot", Foot, 0),
-            program!("mouth", Mouth, 0),
-            program!("socket", Socket, 0),
+            program!(mesh "mouth", Mouth, 0),
+            program!(mesh "socket", Socket, 0),
             program!(mesh "lips", Lips, 0),
             program!(mesh "lids", Lids, 0),
         ],
@@ -560,7 +562,7 @@ pub struct Layout {
     owners: Vec<u8>,
     edge: Vec<u8>,
     seams: Vec<SeamPixel>,
-    meshes: BTreeMap<Region, mesh::RegionMesh>,
+    paints: BTreeMap<&'static str, paint::Paint>,
     key: ContentDigest,
 }
 
@@ -677,76 +679,33 @@ impl Layout {
         let table = matched(&found, &ISLANDS)?;
         let size = SIZE as usize;
         let mut owners = vec![NO_OWNER; size * size];
-        // The place of each vertex of the head island in the image.
-        let head_points: BTreeMap<u32, Vec2> = model
-            .polygons
-            .iter()
-            .zip(&found.of_polygon)
-            .filter(|(_, island)| **island != usize::MAX && table[**island] == HEAD_ISLAND)
-            .flat_map(|(polygon, _)| &polygon.corners)
-            .map(|corner| {
-                (
-                    corner.logical_vertex,
-                    model.uvs[corner.uv as usize] * SIZE as f32,
-                )
-            })
-            .collect();
         // Give each pixel that has its centre in a triangle of the body to the island
-        // of that triangle.
-        for (polygon, island) in model.polygons.iter().zip(&found.of_polygon) {
-            if *island == usize::MAX {
-                continue;
-            }
-            let division = ISLANDS[table[*island]].1;
-            let points: Vec<Vec2> = polygon
-                .corners
+        // of that triangle. A fixed line divides an island into its two sides.
+        let islands_of = placement_islands();
+        for (points, placement) in paint::places(model, &found, &table) {
+            let index = PLACEMENTS
                 .iter()
-                .map(|corner| model.uvs[corner.uv as usize] * SIZE as f32)
-                .collect();
-            let mut places = vec![(points.clone(), division)];
-            // The side of a polygon is the side of its middle.
-            let middle = (points.iter().sum::<Vec2>() / points.len() as f32).max(Vec2::ZERO);
-            let placement =
-                &PLACEMENTS[division.placement(middle.x as u32, middle.y as u32) as usize];
-            if placement.region.parent() == Some(Region::Head) {
-                // The head island keeps the pixels of a part of the head that has an
-                // island of its own: a proxy body has that part there. A corner at the
-                // border of the island is at its vertex of the head island, so no pixel
-                // between them is left out.
-                let on_head = polygon
-                    .corners
-                    .iter()
-                    .zip(&points)
-                    .map(|(corner, point)| {
-                        head_points
-                            .get(&corner.logical_vertex)
-                            .copied()
-                            .or_else(|| on_head(placement, *point))
-                            .expect("a point of a part of the head")
-                    })
-                    .collect();
-                places.push((on_head, ISLANDS[HEAD_ISLAND].1));
-            }
-            for (points, division) in places {
-                for corner in 1..points.len() - 1 {
-                    let [a, b, c] = [points[0], points[corner], points[corner + 1]];
-                    let area = (b - a).perp_dot(c - a);
-                    if area == 0.0 {
-                        continue;
-                    }
-                    let low = a.min(b).min(c).floor().max(Vec2::ZERO);
-                    let high = a.max(b).max(c).ceil().min(Vec2::splat(SIZE as f32));
-                    for y in low.y as usize..high.y as usize {
-                        for x in low.x as usize..high.x as usize {
-                            let point = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
-                            // A point on an edge is in the triangle: two triangles that
-                            // share the edge leave no pixel out.
-                            let inside = [(a, b), (b, c), (c, a)]
-                                .into_iter()
-                                .all(|(from, to)| (to - from).perp_dot(point - from) * area >= 0.0);
-                            if inside {
-                                owners[y * size + x] = division.placement(x as u32, y as u32);
-                            }
+                .position(|other| other == placement)
+                .expect("a placement of the table");
+            let division = ISLANDS[islands_of[index]].1;
+            for corner in 1..points.len() - 1 {
+                let [a, b, c] = [points[0], points[corner], points[corner + 1]];
+                let area = (b - a).perp_dot(c - a);
+                if area == 0.0 {
+                    continue;
+                }
+                let low = a.min(b).min(c).floor().max(Vec2::ZERO);
+                let high = a.max(b).max(c).ceil().min(Vec2::splat(SIZE as f32));
+                for y in low.y as usize..high.y as usize {
+                    for x in low.x as usize..high.x as usize {
+                        let point = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                        // A point on an edge is in the triangle: two triangles that
+                        // share the edge leave no pixel out.
+                        let inside = [(a, b), (b, c), (c, a)]
+                            .into_iter()
+                            .all(|(from, to)| (to - from).perp_dot(point - from) * area >= 0.0);
+                        if inside {
+                            owners[y * size + x] = division.placement(x as u32, y as u32);
                         }
                     }
                 }
@@ -825,47 +784,19 @@ impl Layout {
             border = next;
         }
         let seams = seams(model, &found, &table, &owners, &edge, &outside);
-        // A model whose islands are not the grids of `hm08` has no mesh for them: a program
-        // with mesh regions then fails, because it needs its regions.
-        let mut meshes = BTreeMap::new();
-        let island = |index: usize| {
-            table
-                .iter()
-                .position(|known| *known == index)
-                .expect("each island of the table")
-        };
-        if let Ok(mesh) = lips::mesh(model, &found, island(lips::ISLAND)) {
-            meshes.insert(Region::Lips, mesh);
-        }
-        if let Ok(mesh) = eyes::mesh(model, &found, island(eyes::RIGHT_ISLAND)) {
-            meshes.insert(Region::Lids, mesh);
-        }
-        for (region, spots) in [
-            (Region::Head, &details::NOSTRIL[..]),
-            (Region::Hand, &details::NAILS[..]),
-            (Region::Foot, &details::TOE_NAILS[..]),
-        ] {
-            let at = island(match region {
-                Region::Head => HEAD_ISLAND,
-                Region::Hand => HAND_ISLAND,
-                _ => FOOT_ISLAND,
-            });
-            if let Ok(mesh) = details::mesh(model, &found, at, region, spots) {
-                meshes.insert(region, mesh);
-            }
-        }
+        let paints = paint::paints(model, &found, &table);
         Ok(Self {
             owners,
             edge,
             seams,
-            meshes,
+            paints,
             key: layout_key(model),
         })
     }
 
-    /// The mesh that the programs of a region with mesh regions paint through.
-    pub fn mesh(&self, region: Region) -> Option<&mesh::RegionMesh> {
-        self.meshes.get(&region)
+    /// What a program of the base paints through, by the name of the program.
+    pub fn paint(&self, program: &str) -> Option<&paint::Paint> {
+        self.paints.get(program)
     }
 
     /// The pixels near the seams of the body, in the order of their index.

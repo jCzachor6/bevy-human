@@ -6,27 +6,31 @@ use human_core::{
     face::InputKind,
     geometry::{BaseModel, Corner, Polygon},
     recipe::SkinLayer,
-    skin::island_boxes,
+    skin::{
+        island_boxes,
+        mesh::RegionMesh,
+        paint::{CHART, band},
+    },
 };
 use std::sync::OnceLock;
 
-/// A model that has one quad for each island of the body. With `seam`, the right edge
-/// of the mouth and the bottom edge of the right hand are one edge of the body: a seam.
-/// (The quads of some other islands cover each other at their corners; these two edges
-/// are clear.)
+/// A model that has one quad for each island of the body, or one quad for each side of an
+/// island that has both sides. With `seam`, the right edge of the mouth and the bottom
+/// edge of the right hand are one edge of the body: a seam. (The quads of some other
+/// islands cover each other at their corners; these two edges are clear.)
 fn boxes(seam: bool) -> Layout {
+    // The islands with both sides, by their index: the line between the sides is a row
+    // of the image (true) or a column.
+    const LINES: [(usize, bool, f32); 4] = [
+        (0, false, 780.0),
+        (1, true, 1058.0),
+        (6, false, 1722.0),
+        (9, false, 1788.0),
+    ];
     let mut uvs = Vec::new();
     let mut polygons = Vec::new();
     for (island, bounds) in island_boxes().into_iter().enumerate() {
-        let first = uvs.len() as u32;
-        for (x, y) in [
-            (bounds[0], bounds[1]),
-            (bounds[2], bounds[1]),
-            (bounds[2], bounds[3]),
-            (bounds[0], bounds[3]),
-        ] {
-            uvs.push(Vec2::new(x, y) / SIZE as f32);
-        }
+        let [x0, y0, x1, y1] = bounds;
         // Without the seam each corner has the vertex 0, and no edge is a seam.
         let vertices = match (seam, island_name(island)) {
             (false, _) => [0; 4],
@@ -37,20 +41,54 @@ fn boxes(seam: bool) -> Layout {
                 [first, first + 1, first + 2, first + 3]
             }
         };
-        polygons.push(Polygon {
-            corners: (0..4)
-                .map(|corner| Corner {
-                    logical_vertex: vertices[corner],
-                    uv: first + corner as u32,
+        let middle = if seam { 100 + island as u32 * 2 } else { 0 };
+        // The corners of each quad: a place and a vertex.
+        let [a, b, c, d] = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+        let [va, vb, vc, vd] = vertices;
+        let quads = match LINES.iter().find(|(index, _, _)| *index == island) {
+            None => vec![[(a, va), (b, vb), (c, vc), (d, vd)]],
+            Some((_, true, line)) => {
+                let (left, right) = (((x0, *line), middle), ((x1, *line), middle + 1));
+                vec![
+                    [(a, va), (b, vb), right, left],
+                    [left, right, (c, vc), (d, vd)],
+                ]
+            }
+            Some((_, false, line)) => {
+                let (top, bottom) = (((*line, y0), middle), ((*line, y1), middle + 1));
+                vec![
+                    [(a, va), top, bottom, (d, vd)],
+                    [top, (b, vb), (c, vc), bottom],
+                ]
+            }
+        };
+        // The quads of an island share their texture coordinates.
+        let mut known: Vec<((f32, f32), u32)> = Vec::new();
+        for quad in quads {
+            let corners = quad
+                .into_iter()
+                .map(|(place, logical_vertex)| {
+                    let uv = match known.iter().find(|(other, _)| *other == place) {
+                        Some((_, uv)) => *uv,
+                        None => {
+                            uvs.push(Vec2::new(place.0, place.1) / SIZE as f32);
+                            known.push((place, uvs.len() as u32 - 1));
+                            uvs.len() as u32 - 1
+                        }
+                    };
+                    Corner { logical_vertex, uv }
                 })
-                .collect(),
-            group: "body".into(),
-        });
+                .collect();
+            polygons.push(Polygon {
+                corners,
+                group: "body".into(),
+            });
+        }
     }
     Layout::of(&BaseModel {
         id: AssetId::new("test.core/models/boxes").unwrap(),
         digest: ContentDigest([0; 32]),
-        logical_positions: vec![Vec3::ZERO; 64],
+        logical_positions: vec![Vec3::ZERO; 128],
         uvs,
         polygons,
         groups: BTreeMap::new(),
@@ -85,6 +123,14 @@ const fn program(name: &'static str, region: Region, top: u32) -> Program {
     }
 }
 
+/// A program of the base: it paints through its mesh.
+const fn base(name: &'static str, region: Region, top: u32) -> Program {
+    Program {
+        mesh: true,
+        ..program(name, region, top)
+    }
+}
+
 /// A base with two bands for the body, a layer that is painted one time, and a layer
 /// that is painted for each side.
 static LAYERS: [Layer; 3] = [
@@ -93,13 +139,13 @@ static LAYERS: [Layer; 3] = [
         each_side: false,
         inputs: &[("lips", InputKind::Color)],
         programs: &[
-            program("head", Region::Head, 0),
-            program("torso", Region::Body, 0),
-            program("legs", Region::Body, 1047),
-            program("hand", Region::Hand, 0),
-            program("foot", Region::Foot, 0),
-            program("mouth", Region::Mouth, 0),
-            program("socket", Region::Socket, 0),
+            base("head", Region::Head, 0),
+            base("torso", Region::Body, 0),
+            base("legs", Region::Body, 1047),
+            base("hand", Region::Hand, 0),
+            base("foot", Region::Foot, 0),
+            base("mouth", Region::Mouth, 0),
+            base("socket", Region::Socket, 0),
         ],
     },
     Layer {
@@ -160,7 +206,7 @@ struct TestPainter {
     calls: Mutex<Vec<Call>>,
     /// The name of a program that fails.
     broken: Option<&'static str>,
-    /// The name of a program that paints a canvas of a wrong width.
+    /// The name of a program that paints an image of a wrong width.
     narrow: Option<&'static str>,
     /// Whether the programs paint material maps: see `test_maps`.
     maps: bool,
@@ -237,15 +283,10 @@ impl TestPainter {
             .flat_map(|layer| layer.programs)
             .find(|program| program.name == name)
             .expect("a program of the table");
-        let (mut width, full) = found.region.size();
-        if self.narrow == Some(name) {
-            width -= 1;
+        if let (Some(mesh), Some(size)) = (job.mesh, job.size) {
+            return Ok(self.base(found, mesh, size));
         }
-        // The two bands of the body have 4 rows in common.
-        let height = match name {
-            "torso" => 1051,
-            _ => full - found.top,
-        };
+        let (width, height) = found.region.size();
         let side = job
             .inputs
             .iter()
@@ -260,7 +301,7 @@ impl TestPainter {
             for column in 0..width {
                 let (color, direction) = match name {
                     "glaze_head" => (GLAZE, None),
-                    "marks_body" => {
+                    _ => {
                         if MARKS.0.contains(&column) && MARKS.1.contains(&row) {
                             let color = if side == 0.0 {
                                 [0, 255, 0, 255]
@@ -271,10 +312,6 @@ impl TestPainter {
                         } else {
                             ([0, 0, 0, 0], Some(FLAT))
                         }
-                    }
-                    _ => {
-                        let [red, green, blue] = base_color(name, column, found.top + row);
-                        ([red, green, blue, 255], Some(BASE_DIRECTION))
                     }
                 };
                 rgba.extend(color);
@@ -294,6 +331,95 @@ impl TestPainter {
                 Vec::new()
             },
         })
+    }
+
+    /// The image of a program of the base, as the runtime paints it through a mesh: each
+    /// pixel with its centre in a triangle of the chart shows its pixel of the canvas,
+    /// and the direction turns with the triangle.
+    fn base(&self, found: &Program, mesh: &RegionMesh, size: (u32, u32)) -> Painted {
+        let name = found.name;
+        let (mut width, height) = size;
+        if self.narrow == Some(name) {
+            width -= 1;
+        }
+        let canvas_width = found.region.size().0 as f32;
+        let (_, _, rows) = band(LAYERS[0].programs, found);
+        let mut rgba = vec![0; (width * height * 4) as usize];
+        let mut normal = [FLAT[0], FLAT[1], FLAT[2], 255].repeat((width * height) as usize);
+        let chart = mesh
+            .regions
+            .iter()
+            .find(|region| region.name == CHART)
+            .expect("a chart");
+        let scale = Vec2::new(size.0 as f32, size.1 as f32);
+        for (index, local) in &chart.triangles {
+            let at = *index as usize * 3;
+            let [a, b, c] = [0, 1, 2].map(|corner| Vec2::from(mesh.corners[at + corner]) * scale);
+            let area = (b - a).perp_dot(c - a);
+            // The place on the canvas, in pixels, of a point with these weights.
+            let canvas = |weights: [f32; 3]| {
+                let local: Vec2 = (0..3)
+                    .map(|corner| Vec2::from(local[corner]) * weights[corner])
+                    .sum();
+                Vec2::new(
+                    local.x * canvas_width,
+                    found.top as f32 + local.y * rows as f32,
+                )
+            };
+            let weights = |point: Vec2| {
+                [(b, c), (c, a), (a, b)].map(|(from, to)| (to - from).perp_dot(point - from) / area)
+            };
+            // How the canvas lies on the image: the image step of a canvas step in x and in y.
+            let along = |step: Vec2| {
+                let from = canvas(weights(a));
+                let to = canvas(weights(a + step));
+                to - from
+            };
+            let (right, down) = (along(Vec2::X), along(Vec2::Y));
+            let [red, green, blue] = BASE_DIRECTION;
+            // The red of the image is the canvas x where the image x is the canvas x, and
+            // the canvas y (up) where it is the canvas y; the green likewise for the image y (up).
+            let pick = |step: Vec2, up: bool| {
+                let value = if step.x.abs() > 0.5 { red } else { green };
+                let positive = if step.x.abs() > 0.5 {
+                    step.x > 0.0
+                } else {
+                    step.y < 0.0
+                };
+                if positive != up { value } else { 255 - value }
+            };
+            let turned = [pick(right, false), pick(down, true), blue, 255];
+            let low = a.min(b).min(c).floor().max(Vec2::ZERO);
+            let high = a
+                .max(b)
+                .max(c)
+                .ceil()
+                .min(Vec2::new(width as f32, height as f32));
+            for y in low.y as u32..high.y as u32 {
+                for x in low.x as u32..high.x as u32 {
+                    let weights = weights(Vec2::new(x as f32 + 0.5, y as f32 + 0.5));
+                    if weights.iter().any(|weight| *weight < 0.0) {
+                        continue;
+                    }
+                    let place = canvas(weights);
+                    let [r, g, b] = base_color(name, place.x as u32, place.y as u32);
+                    let target = ((y * width + x) * 4) as usize;
+                    rgba[target..target + 4].copy_from_slice(&[r, g, b, 255]);
+                    normal[target..target + 4].copy_from_slice(&turned);
+                }
+            }
+        }
+        Painted {
+            width,
+            height,
+            rgba,
+            normal: Some(normal),
+            maps: if self.maps {
+                test_maps(name, width, height, found.top)
+            } else {
+                Vec::new()
+            },
+        }
     }
 }
 
@@ -663,7 +789,7 @@ fn a_program_that_fails_gives_the_place_of_its_layer() {
         assert_eq!(error.pointer, pointer, "{name}");
         assert!(error.message.contains("the program trapped"), "{error}");
     }
-    // An image that is not as wide as the canvas of its region.
+    // An image that is not as wide as the rectangle of its program.
     let error = painted(
         &Skin::default(),
         &TestPainter {
@@ -674,7 +800,7 @@ fn a_program_that_fails_gives_the_place_of_its_layer() {
     )
     .unwrap_err();
     assert_eq!(error.pointer, "/skin");
-    assert!(error.message.contains("402 x 389"), "{error}");
+    assert!(error.message.contains("is not its rectangle"), "{error}");
 }
 
 #[test]

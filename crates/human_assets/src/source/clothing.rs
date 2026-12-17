@@ -511,6 +511,7 @@ pub fn build_generated_wardrobe(
             seed: 1,
             inputs: &[],
             mesh: None,
+            size: None,
         })
         .map_err(from_human)?;
         let normal_rgba = painted.normal.clone().ok_or_else(|| {

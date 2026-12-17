@@ -29,6 +29,7 @@ asset SkinLids {
   input f32 lid_shade = -1.0
   input f32 under_eye = -1.0
   input mesh {
+    region chart
     region upper_lid
     region lower_lid
   }
@@ -49,7 +50,7 @@ asset SkinLids {
 
   // The skin around the eye, on the canvas of the island: what the head paints at the
   // edge of the island, so the two islands meet.
-  draw {
+  draw(chart, width = 279, height = 201) {
     m = skin.Skin(base = skin_tone(tone))
     rect(0, 0, 279, 201, m.base)
     // The same patches as on the head, three times as large.

@@ -59,6 +59,9 @@ pub(crate) fn run(job: &PaintJob<'_>) -> Result<Painted, String> {
         }
         request = request.mesh(host);
     }
+    if let Some((width, height)) = job.size {
+        request = request.size(width, height);
+    }
     let generated = program
         .generate(&request)
         .map_err(|error| error.to_string())?;
@@ -109,6 +112,7 @@ mod tests {
                 seed: 0,
                 inputs: &[],
                 mesh: None,
+                size: None,
             };
             let program = loaded(&job).expect("program");
             let declared: Vec<(&str, bool)> = program
@@ -166,6 +170,7 @@ mod tests {
             seed: 1,
             inputs: &[],
             mesh: None,
+            size: None,
         };
         // For each input: its name, and whether it is a colour.
         let declared = |job: &PaintJob<'_>| -> BTreeMap<String, bool> {
@@ -259,11 +264,12 @@ mod tests {
                 for (_, map) in &image.maps {
                     assert_eq!(map.len(), image.rgba.len(), "{}", program.name);
                 }
-                // The base has no gap.
+                // The base paints the pixels of its triangles, each with full alpha.
                 if index == 0 {
                     assert!(
-                        image.rgba.chunks(4).all(|pixel| pixel[3] == 255),
-                        "{}: the base is not opaque",
+                        image.rgba.chunks(4).any(|pixel| pixel[3] == 255)
+                            && image.rgba.chunks(4).all(|pixel| pixel[3] % 255 == 0),
+                        "{}: the base is not opaque on its triangles",
                         program.name
                     );
                 }
@@ -334,6 +340,7 @@ mod tests {
             seed: 3,
             inputs,
             mesh: None,
+            size: None,
         };
         assert!(Arc::ptr_eq(
             &loaded(&job(&[])).unwrap(),

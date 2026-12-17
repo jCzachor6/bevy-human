@@ -186,8 +186,10 @@ impl Painter for GamePainter {
     fn run(&self, job: &PaintJob<'_>) -> Result<Painted, String> {
         // Load `job.program` (keep it by `job.digest`), and generate one image with
         // `job.seed` and the inputs in `job.inputs` (`PaintInput::Color` or
-        // `PaintInput::Number`). Return the RGBA pixels, the normal pixels of a
-        // program that has a normal output, and its material maps (`MapKind`).
+        // `PaintInput::Number`). A program of the skin base also has `job.mesh` (the
+        // host mesh for its mesh regions) and `job.size` (the size of its image).
+        // Return the RGBA pixels, the normal pixels of a program that has a normal
+        // output, and its material maps (`MapKind`).
         todo!()
     }
 }

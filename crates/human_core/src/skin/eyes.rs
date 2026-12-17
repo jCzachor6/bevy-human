@@ -5,8 +5,8 @@
 //! around each eye opening are a regular grid: rings of 28 polygons around the opening.
 //! `remap` moves the first rings of each eye to a free place of the skin image and makes
 //! them three times as large: the right eye to one island, the left eye to another,
-//! which has the exact mirror image of the right one. `mesh` gives the triangles of the
-//! right eye to the program of the eyelids, with a place on the canvas of the upper lid
+//! which has the exact mirror image of the right one. `mesh` gives the triangles of an
+//! eye to the program of the eyelids, with a place on the canvas of the upper lid
 //! or of the lower lid for each corner: along the lid from the outer corner of the eye to
 //! the inner corner, and across the lid by the ring.
 
@@ -180,27 +180,31 @@ pub(super) fn on_head(placement: &Placement, point: Vec2) -> Vec2 {
     PLACEMENTS[half].image_point(head)
 }
 
-/// The mesh of the island of the right eye, for the program of the eyelids. `island` is
-/// the index of that island among the islands of the model.
+/// The mesh of the island of one eye, for the program of the eyelids, with its corners in
+/// pixels of the skin image. `island` is the index of that island among the islands of
+/// the model.
 pub(super) fn mesh(
     model: &BaseModel,
     found: &Islands,
     island: usize,
+    left: bool,
 ) -> Result<RegionMesh, String> {
-    let grid = grid(model, found, island, OPENING_MOVED)?;
+    // The island of the left eye is the mirror image of the island of the right eye.
+    let [x0, y0, x1, y1] = OPENING_MOVED;
+    let opening = if left {
+        let mirror = |x: f32| (LEFT.0 + CANVAS.0 + RIGHT.0) as f32 - x;
+        let down = LEFT.1 as f32 - RIGHT.1 as f32;
+        [mirror(x1), y0 + down, mirror(x0), y1 + down]
+    } else {
+        OPENING_MOVED
+    };
+    let grid = grid(model, found, island, opening)?;
     let position = |corner: Corner| model.logical_positions[corner.logical_vertex as usize];
     // The inner corner of the eye: the place of the opening that is the nearest to the
     // centre line of the body.
     let inner = (1..AROUND)
         .min_by(|a, b| larger(key(position(grid[0][*a])), key(position(grid[0][*b]))))
         .expect("places");
-    let image = |corner: Corner| {
-        let at = point(model, corner.uv);
-        [
-            (at.x - RIGHT.0 as f32) / CANVAS.0 as f32,
-            (at.y - RIGHT.1 as f32) / CANVAS.1 as f32,
-        ]
-    };
     // Each lid from the outer corner of the eye to the inner corner. The strip of the
     // upper lid has the edge of the lid at its bottom; the strip of the lower lid at its
     // top.
@@ -210,14 +214,18 @@ pub(super) fn mesh(
             name: "upper_lid",
             places: (0..=inner).collect(),
             ring_0_at_bottom: true,
+            mirrored: false,
         },
         Strip {
             name: "lower_lid",
             places: std::iter::once(0).chain((inner..AROUND).rev()).collect(),
             ring_0_at_bottom: false,
+            mirrored: false,
         },
     ] {
-        strip.add(&mut mesh, model, &grid, RINGS, LENGTH_RING, image);
+        strip.add(&mut mesh, model, &grid, RINGS, LENGTH_RING, |corner| {
+            point(model, corner.uv).to_array()
+        });
     }
     Ok(mesh)
 }

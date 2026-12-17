@@ -71,13 +71,24 @@ program thus gives a new build key.
 ## Regions
 
 Each program paints one region of the body for the right side, on a canvas of its own. The canvases
-follow the texture islands of the body. bevy-human puts each canvas into the skin image as a pixel copy for
-the right side and as its mirror image for the left side.
+follow the texture islands of the body.
+
+Each program of the base has [mesh regions](https://infiniteprops.dev). Its region `chart` has each triangle
+of the body that shows the program, on both sides, and `draw(chart, ...)` paints the canvas of the region.
+A corner of a triangle has its place of the right side on the canvas, so Infinite Props puts the canvas on
+the right side as a pixel copy and on the left side as its mirror image, and turns each direction of the
+relief with its triangle. bevy-human gives the program its triangles on a rectangle of the skin image
+(`human_core::skin::Layout::paint`), and the image of the program has the size of that rectangle.
+A pixel of an island that has its center in no triangle, and the margin around each island, get the paint
+of the nearest painted pixel.
+
+A program of each other layer paints the canvas of its region. bevy-human puts that canvas over the base as
+a pixel copy for the right side and as its mirror image for the left side.
 
 | Region | Canvas | Programs of the base | Notes |
 | --- | --- | --- | --- |
 | Head | 690 by 730 | `head` | The face looks to the right: the center line of the face is the right edge, the top of the head is at the top. About 2.3 pixels for each millimeter on the face. |
-| Body | 766 by 1720 | `torso` (rows 0 to 1051), `legs` (rows 1047 to 1720) | The neck at the top, the arm at the top left, the back at the left edge, the center line of the front at the right edge, the legs at the bottom. About 1.1 pixels for each millimeter. The base is two runs at the same time; the layers paint the full canvas. |
+| Body | 766 by 1720 | `torso` (rows 0 to 1051), `legs` (rows 1047 to 1720) | The neck at the top, the arm at the top left, the back at the left edge, the center line of the front at the right edge, the legs at the bottom. About 1.1 pixels for each millimeter. The base is two runs at the same time: `torso` gets the triangles above row 1049 and `legs` those below it, and a polygon that crosses that row is cut there. The layers paint the full canvas. |
 | Hand | 403 by 389 | `hand` | The palm and the palm side of the fingers at the top left; the back of the hand at the bottom right. |
 | Foot | 352 by 336 | `foot` | The outer side at the top left, the top of the foot in the middle, the sole at the right, the toes at the bottom. |
 | Mouth | 175 by 264 | `mouth` | The inside of the mouth: the lips at the bottom and at the left edge, the back of the mouth at the top. |
@@ -108,13 +119,13 @@ and makes them 4 times as large. The mouth is then about 264 pixels wide. The pa
 The head island keeps its pixels of the lips, and `head.ips` paints lips there:
 a proxy body has its own texture coordinates and shows those.
 
-`lips.ips` has [mesh regions](https://infiniteprops.dev): `upper_lip` and `lower_lip`. bevy-human gives the
-triangles of the right half of the island to the program, each with a place on the canvas of its lip:
+`lips.ips` also has the mesh regions `upper_lip` and `lower_lip`. bevy-human gives the
+triangles of each half of the island to the program, each with a place on the canvas of its lip:
 across the canvas from the corner of the mouth to the center line, by the length along the lip of the
 body at rest, and down the canvas by the ring. The program paints each lip as a flat strip of 256 by 144
 pixels, 16 rows for each ring, and Infinite Props puts the strip on the triangles. The red of a lip thus
 ends at one ring of the body, where the lip turns (ring 7 of `hm08`), for each shape that the modifiers
-`mouth/...` give the mouth. `draw { }` of the program paints the skin around the lips on the canvas of the island.
+`mouth/...` give the mouth. `draw(chart, ...)` of the program paints the skin around the lips on the canvas of the island.
 
 The fine lines of the lips are in the color, the roughness, the ambient occlusion, and the relief, where
 they are grooves. The relief of a lip also has a slight ridge along the edge of the red, and no pores on the
@@ -141,7 +152,7 @@ along the lid of the body at rest, and down the canvas by the ring. The program 
 of 256 by 160 pixels, 16 rows for each ring. Ring 0 is the edge of the lid at the eye, ring 1 the line
 where the lashes grow, and the fold of the upper lid is near ring 7. Both lids end at the two corners of
 the eye: there both strips paint the same, and what only one lid has fades out toward the corners.
-`draw { }` of the program paints the skin around the eye on the canvas of the island.
+`draw(chart, ...)` of the program paints the skin around the eye on the canvas of the island.
 
 The fold and the line of the lashes are in the color, the roughness, and the ambient occlusion. In the
 relief the fold of the upper lid is a soft groove, which fades out toward the corners of the eye as the fold
@@ -155,7 +166,7 @@ shows what its program of the head paints at the same place, 3 times as large.
 The nostril, the fingernails, and the toenails are mesh regions too: `head.ips` has `nostril`, `hand.ips` has
 `little_nail`, `ring_nail`, `middle_nail`, `index_nail`, and `thumb_nail`, and `foot.ips` has `little_toe_nail`,
 `fourth_toe_nail`, `middle_toe_nail`, `second_toe_nail`, and `big_toe_nail`. The polygons around each of them are
-rings around one vertex. bevy-human gives the program the polygons within 5 rings of that vertex, on the right side;
+rings around one vertex. bevy-human gives the program the polygons within 5 rings of that vertex, on each side;
 the left side shows the mirror image. The canvas of each region is a disc of 200 by 200 pixels: the vertex is in the
 middle, each ring of polygons is 20 pixels from the ring before it, and a corner is in the direction of its vertex
 from the middle, turned so that the tip of the nail (for the nostril, the center line of the face) is at the right
@@ -194,8 +205,8 @@ and where light goes through the skin.
 | Subsurface scattering and thickness | Light through the ears, the nose, and the fingers. |
 
 `tone.ips` gives the roughness and the specular reflection of plain skin. A pixel that no region owns
-gets these values, and the neutral value of each other map. The base gives its maps as a pixel copy, as it
-gives its colors. A layer changes the maps under it. Where the neutral value of a map is 255 (roughness,
+gets these values, and the neutral value of each other map. The base paints its maps through its mesh, as it
+paints its colors. A layer changes the maps under it. Where the neutral value of a map is 255 (roughness,
 specular reflection, ambient occlusion, the roughness of the coat, and thickness), the layer multiplies the map.
 Where the neutral value is 0 (clear coat and subsurface scattering), the larger value stays.
 A layer goes to its neutral values at the border of its island, as its colors go to transparent.
@@ -245,7 +256,8 @@ Rules for a program of the skin:
 
 - It declares the inputs `tone` (color), `side`, and `age` (numbers), and the inputs of its layer;
   the base also declares `lips`. A test compares them with the table `human_core::skin::LAYERS`.
-- It paints the full width of its canvas. The base is opaque; a layer is transparent where it paints nothing.
+- A program of the base paints the canvas of its region in `draw(chart, width = ..., height = ...)`, opaque.
+  A program of another layer paints the full width of its canvas in `draw { }`, transparent where it paints nothing.
 - A layer that is painted for each side forks the streams of the places of its marks on `side`.
   The streams that roll the family of the layer (how many, which color) do not fork, and have the same name
   in each program of the layer, so both sides and all regions agree.

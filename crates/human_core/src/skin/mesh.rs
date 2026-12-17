@@ -13,9 +13,20 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RegionMesh {
     /// Three corners for each triangle, on the image of the program: each coordinate
-    /// from 0 to 1, with (0, 0) at the left top corner.
+    /// from 0 to 1, with (0, 0) at the left top corner. While a mesh is built, they are in
+    /// pixels of the skin image.
     pub corners: Vec<[f32; 2]>,
     pub regions: Vec<MeshRegion>,
+    /// While a mesh is built: the index of each triangle, by its corners in order.
+    known: BTreeMap<[[u32; 2]; 3], u32>,
+}
+
+/// The corners of a triangle in an order that does not depend on its first corner or on
+/// its direction.
+fn key(image: [[f32; 2]; 3]) -> [[u32; 2]; 3] {
+    let mut bits = image.map(|corner| corner.map(f32::to_bits));
+    bits.sort_unstable();
+    bits
 }
 
 /// The triangles of one named region of a mesh.
@@ -28,11 +39,37 @@ pub struct MeshRegion {
 }
 
 impl RegionMesh {
+    /// Whether the mesh has a triangle with these corners.
+    pub(super) fn has(&self, image: [[f32; 2]; 3]) -> bool {
+        self.known.contains_key(&key(image))
+    }
+
+    /// The mesh is complete: forget how to find a triangle by its corners.
+    pub(super) fn close(&mut self) {
+        self.known.clear();
+    }
+
     /// Add a triangle to a region: its corners on the image of the program, and the
-    /// same corners on the canvas of the region.
+    /// same corners on the canvas of the region. A triangle that another region has is in
+    /// the mesh one time, and a region has a triangle one time: the first place stays.
     pub fn push(&mut self, region: &'static str, image: [[f32; 2]; 3], canvas: [[f32; 2]; 3]) {
-        let index = (self.corners.len() / 3) as u32;
-        self.corners.extend(image);
+        let next = (self.corners.len() / 3) as u32;
+        let index = *self.known.entry(key(image)).or_insert(next);
+        let mut canvas = canvas;
+        if index == next {
+            self.corners.extend(image);
+        } else {
+            // The canvas places in the order of the corners that the mesh has.
+            let at = index as usize * 3;
+            let bits = |corner: [f32; 2]| corner.map(f32::to_bits);
+            canvas = [0, 1, 2].map(|corner| {
+                let place = image
+                    .iter()
+                    .position(|own| bits(*own) == bits(self.corners[at + corner]))
+                    .expect("the same corners");
+                canvas[place]
+            });
+        }
         let at = match self.regions.iter().position(|known| known.name == region) {
             Some(at) => at,
             None => {
@@ -43,7 +80,25 @@ impl RegionMesh {
                 self.regions.len() - 1
             }
         };
-        self.regions[at].triangles.push((index, canvas));
+        if !self.regions[at]
+            .triangles
+            .iter()
+            .rev()
+            .any(|(known, _)| *known == index)
+        {
+            self.regions[at].triangles.push((index, canvas));
+        }
+    }
+
+    /// Add each triangle of another mesh, in its regions.
+    pub fn extend(&mut self, other: Self) {
+        for region in other.regions {
+            for (index, canvas) in region.triangles {
+                let at = index as usize * 3;
+                let image = [0, 1, 2].map(|corner| other.corners[at + corner]);
+                self.push(region.name, image, canvas);
+            }
+        }
     }
 }
 
@@ -218,6 +273,9 @@ pub(super) struct Strip {
     pub(super) places: Vec<usize>,
     /// The ring 0 is at the bottom edge of the canvas, not at its top edge.
     pub(super) ring_0_at_bottom: bool,
+    /// The strip is the mirror image of a strip of the other side on the same loop: its
+    /// quads are cut along the other diagonal, so both sides show the same paint.
+    pub(super) mirrored: bool,
 }
 
 impl Strip {
@@ -279,7 +337,12 @@ impl Strip {
                         },
                     ]
                 };
-                for triangle in [[0, 1, 2], [0, 2, 3]] {
+                let cut = if self.mirrored {
+                    [[1, 2, 3], [1, 3, 0]]
+                } else {
+                    [[0, 1, 2], [0, 2, 3]]
+                };
+                for triangle in cut {
                     let corners = triangle.map(|index| quad[index]);
                     mesh.push(
                         self.name,
@@ -352,8 +415,8 @@ impl Patch {
     /// Add the triangles of the patch to a mesh, as a region whose canvas is a disc: the
     /// centre is in the middle of the canvas, the last ring is at its edge, and a corner is
     /// at the direction of its vertex from the centre, turned so that `tip` points to the
-    /// right edge of the canvas. `place` gives the place of a texture coordinate on the image
-    /// of the program, in pixels, and `size` is the size of that image.
+    /// right edge of the canvas. `place` gives the place of a texture coordinate on the canvas
+    /// of the right side, in pixels: the left side has the mirror image.
     pub(super) fn add(
         &self,
         mesh: &mut RegionMesh,
@@ -361,7 +424,6 @@ impl Patch {
         model: &BaseModel,
         tip: Vec2,
         place: impl Fn(u32) -> Vec2,
-        size: Vec2,
     ) {
         let turn = Vec2::from_angle(-tip.to_angle());
         let local = |uv: u32| {
@@ -380,7 +442,7 @@ impl Patch {
                 let triangle = [corners[0].uv, corners[corner].uv, corners[corner + 1].uv];
                 mesh.push(
                     name,
-                    triangle.map(|uv| (place(uv) / size).to_array()),
+                    triangle.map(|uv| point(model, uv).to_array()),
                     triangle.map(local),
                 );
             }

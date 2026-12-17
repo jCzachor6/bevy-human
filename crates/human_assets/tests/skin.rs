@@ -5,7 +5,7 @@ use human_assets::{
 use human_core::{
     AssetId, Capabilities, HumanRecipe, Vec2,
     build::{ResolvedHuman, generate},
-    skin::{BLEED, Layout, NO_OWNER, PLACEMENTS, Region, SIZE, guide, layout},
+    skin::{BLEED, Layout, NO_OWNER, PLACEMENTS, Region, SIZE, guide, layout, paint::CHART},
 };
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
@@ -41,21 +41,31 @@ fn the_layout_owns_each_pixel_of_the_real_body_and_both_sides_agree() {
     let owned =
         layout.owners().iter().filter(|o| **o != NO_OWNER).count() as f32 / (SIZE * SIZE) as f32;
     assert!((0.66..0.73).contains(&owned), "{owned}");
-    // The programs with mesh regions get the mesh of their region: two lips and two
-    // eyelids, each a strip of quads along the rings around its opening.
-    let parts = |region| {
-        layout.mesh(region).map(|mesh| {
-            mesh.regions
+    // Each program of the base gets a mesh with the chart of its triangles, and the
+    // features of its region: two lips and two eyelids on each side, each a strip of
+    // quads along the rings around its opening.
+    let parts = |program| {
+        layout.paint(program).map(|paint| {
+            let mut parts = paint
+                .mesh
+                .regions
                 .iter()
                 .map(|part| (part.name, part.triangles.len()))
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            let chart = parts.pop().expect("a chart");
+            assert_eq!(chart.0, CHART);
+            assert!(parts.iter().map(|part| part.1).sum::<usize>() <= chart.1);
+            parts
         })
     };
+    for program in human_core::skin::LAYERS[0].programs {
+        assert!(parts(program.name).is_some(), "{}", program.name);
+    }
     assert_eq!(
-        parts(Region::Lids),
-        Some(vec![("upper_lid", 320), ("lower_lid", 240)])
+        parts("lids"),
+        Some(vec![("upper_lid", 640), ("lower_lid", 480)])
     );
-    assert!(parts(Region::Lips).is_some_and(|lips| {
+    assert!(parts("lips").is_some_and(|lips| {
         lips.iter()
             .map(|(name, _)| *name)
             .eq(["upper_lip", "lower_lip"])
@@ -438,9 +448,9 @@ fn the_painted_skin_of_the_real_body_is_whole_and_the_same_with_each_number_of_t
     );
 }
 
-/// The meshes of the nostril, the fingernails, the toenails, and the lips: a region for each
-/// feature, with triangles on the canvas of the right side that cover each pixel once. The
-/// disc that a region paints on has no triangle turned over that is more than a sliver.
+/// The meshes of the nostril, the fingernails, the toenails, the lips and the eyelids: a
+/// region for each feature, with triangles on both sides that cover each pixel once. The
+/// canvas that a region paints on has no triangle turned over that is more than a sliver.
 #[test]
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core"]
 fn the_features_of_the_real_body_have_meshes_with_their_regions() {
@@ -449,10 +459,10 @@ fn the_features_of_the_real_body_have_meshes_with_their_regions() {
     let base = packages[0].load_model(&id).unwrap().base;
     let found = layout(&base);
     let layout: &Layout = found.as_ref().as_ref().expect("layout");
-    let features: [(Region, &[&str]); 5] = [
-        (Region::Head, &["nostril"]),
+    let features: [(&str, &[&str]); 5] = [
+        ("head", &["nostril"]),
         (
-            Region::Hand,
+            "hand",
             &[
                 "little_nail",
                 "ring_nail",
@@ -462,7 +472,7 @@ fn the_features_of_the_real_body_have_meshes_with_their_regions() {
             ],
         ),
         (
-            Region::Foot,
+            "foot",
             &[
                 "little_toe_nail",
                 "fourth_toe_nail",
@@ -471,32 +481,47 @@ fn the_features_of_the_real_body_have_meshes_with_their_regions() {
                 "big_toe_nail",
             ],
         ),
-        (Region::Lips, &["upper_lip", "lower_lip"]),
-        (Region::Lids, &["upper_lid", "lower_lid"]),
+        ("lips", &["upper_lip", "lower_lip"]),
+        ("lids", &["upper_lid", "lower_lid"]),
     ];
-    for (region, names) in features {
-        let mesh = layout.mesh(region).expect("the region has a mesh");
+    for (program, names) in features {
+        let paint = layout.paint(program).expect("the program has a mesh");
+        let mesh = &paint.mesh;
         let found: Vec<&str> = mesh.regions.iter().map(|known| known.name).collect();
-        assert_eq!(found, names, "{region:?}");
-        let (width, height) = region.size();
-        let size = Vec2::new(width as f32, height as f32);
+        assert_eq!(found[..names.len()], *names, "{program}");
+        assert_eq!(found[names.len()..], [CHART], "{program}");
+        let size = Vec2::new(paint.size.0 as f32, paint.size.1 as f32);
         let corner = |index: usize| Vec2::from(mesh.corners[index]) * size;
         // The pixels that the triangles cover, by their middle: a pixel has one triangle.
         let mut covered: BTreeMap<(i32, i32), u32> = BTreeMap::new();
-        for known in &mesh.regions {
-            assert!(known.triangles.len() > 20, "{}", known.name);
+        for known in &mesh.regions[..names.len()] {
+            assert!(known.triangles.len() > 40, "{}", known.name);
+            // On the left side the image shows the mirror image of the canvas. A triangle
+            // that is turned over on its canvas, and is more than a sliver, would be one
+            // more on one side.
+            let direction = |local: &[[f32; 2]; 3]| {
+                let [la, lb, lc] = local.map(Vec2::from);
+                (lb - la).perp_dot(lc - la)
+            };
+            let sides = known
+                .triangles
+                .iter()
+                .filter(|(_, local)| direction(local).abs() >= 0.005)
+                .fold([0, 0], |mut sides, (index, local)| {
+                    let [a, b, c] = [0, 1, 2].map(|at| corner(*index as usize * 3 + at));
+                    sides[usize::from((b - a).perp_dot(c - a) * direction(local) < 0.0)] += 1;
+                    sides
+                });
+            assert_eq!(
+                sides[0], sides[1],
+                "{}: a triangle is turned over",
+                known.name
+            );
             for (index, local) in &known.triangles {
                 let [a, b, c] = [0, 1, 2].map(|at| corner(*index as usize * 3 + at));
                 let area = (b - a).perp_dot(c - a);
                 assert!(area != 0.0, "{}", known.name);
                 let [la, lb, lc] = local.map(Vec2::from);
-                // The canvas of a region has no triangle turned over.
-                let turned = (lb - la).perp_dot(lc - la);
-                assert!(
-                    turned * area > 0.0 || turned.abs() < 0.005,
-                    "{}: a triangle is turned over",
-                    known.name
-                );
                 for point in [la, lb, lc] {
                     assert!((0.0..=1.0).contains(&point.x) && (0.0..=1.0).contains(&point.y));
                 }
@@ -515,6 +540,6 @@ fn the_features_of_the_real_body_have_meshes_with_their_regions() {
                 }
             }
         }
-        assert!(covered.values().all(|count| *count == 1), "{region:?}");
+        assert!(covered.values().all(|count| *count == 1), "{program}");
     }
 }
