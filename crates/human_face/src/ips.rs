@@ -146,7 +146,9 @@ mod tests {
     #[test]
     fn the_skin_programs_agree_with_the_table() {
         use human_core::skin::{
-            BAND_OVERLAP, COMMON_INPUTS, LAYERS, Region, TONE, mesh::RegionMesh,
+            BAND_OVERLAP, COMMON_INPUTS, LAYERS, Region, TONE,
+            mesh::RegionMesh,
+            paint::{CHART, band},
         };
         // A mesh for a program with mesh regions: one small triangle for each region.
         let tiny_mesh = |names: &[String]| {
@@ -235,6 +237,30 @@ mod tests {
                     "{}: the mesh flag",
                     program.name
                 );
+                // The canvas of the chart of a base program is the canvas of its region, or
+                // the rows of its band: the painter places each triangle by that size.
+                if index == 0 {
+                    let loaded = loaded(&job).expect("program");
+                    let contract = loaded.mesh().expect("a base program has a mesh");
+                    let chart = contract
+                        .regions
+                        .iter()
+                        .position(|region| region.name == CHART)
+                        .expect("a chart");
+                    let sizes: Vec<_> = contract
+                        .draws
+                        .iter()
+                        .filter(|draw| draw.region as usize == chart)
+                        .map(|draw| draw.size)
+                        .collect();
+                    let (_, _, rows) = band(layer.programs, program);
+                    assert_eq!(
+                        sizes,
+                        [Some([program.region.size().0, rows])],
+                        "{}: the canvas of the chart",
+                        program.name
+                    );
+                }
                 let tiny = regions.as_deref().map(tiny_mesh);
                 job.mesh = tiny.as_ref();
                 assert_eq!(declared(&job), expected, "{}", program.name);

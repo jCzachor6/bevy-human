@@ -425,9 +425,11 @@ impl Patch {
         tip: Vec2,
         place: impl Fn(u32) -> Vec2,
     ) {
-        let turn = Vec2::from_angle(-tip.to_angle());
+        // The turn that puts `tip` on the x axis, with products and sums only: they give
+        // the same result on each platform.
+        let turn = |at: Vec2| Vec2::new(at.dot(tip), tip.perp_dot(at));
         let local = |uv: u32| {
-            let away = turn.rotate(place(uv) - self.centre);
+            let away = turn(place(uv) - self.centre);
             let ring = self.ring[&uv] as f32 / self.count as f32;
             let at = if ring == 0.0 || away == Vec2::ZERO {
                 Vec2::ZERO
