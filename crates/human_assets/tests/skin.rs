@@ -5,7 +5,10 @@ use human_assets::{
 use human_core::{
     AssetId, Capabilities, HumanRecipe, Vec2,
     build::{ResolvedHuman, generate},
-    skin::{BLEED, Layout, NO_OWNER, PLACEMENTS, Region, SIZE, guide, layout, paint::CHART},
+    skin::{
+        BLEED, Layout, NO_OWNER, PLACEMENTS, Region, SIZE, guide, layout,
+        paint::{CHART, Side},
+    },
 };
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
@@ -45,7 +48,7 @@ fn the_layout_owns_each_pixel_of_the_real_body_and_both_sides_agree() {
     // features of its region: two lips and two eyelids on each side, each a strip of
     // quads along the rings around its opening.
     let parts = |program| {
-        layout.paint(program).map(|paint| {
+        layout.paint(program, Side::Both).map(|paint| {
             let mut parts = paint
                 .mesh
                 .regions
@@ -485,7 +488,9 @@ fn the_features_of_the_real_body_have_meshes_with_their_regions() {
         ("lids", &["upper_lid", "lower_lid"]),
     ];
     for (program, names) in features {
-        let paint = layout.paint(program).expect("the program has a mesh");
+        let paint = layout
+            .paint(program, Side::Both)
+            .expect("the program has a mesh");
         let mesh = &paint.mesh;
         let found: Vec<&str> = mesh.regions.iter().map(|known| known.name).collect();
         assert_eq!(found[..names.len()], *names, "{program}");

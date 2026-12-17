@@ -10,6 +10,7 @@
 // `tint` (transparent: a brown of the tone).
 // Maps: each freckle reflects a little less light.
 // Variety: high
+enable mesh_regions
 import skin from "skin.ips"
 
 asset FrecklesHead {
@@ -19,9 +20,12 @@ asset FrecklesHead {
   input f32 age = 0.0
   input f32 amount = -1.0
   input color tint = #00000000
+  input mesh {
+    region chart
+  }
   output specular shine
 
-  draw {
+  draw(chart, width = 690, height = 730, blend = surface.source_over) {
     base = #c58c6a
     if (tone.a != 0) {
       base = color.set_a(tone, 255)

@@ -1,9 +1,10 @@
-//! What the programs of the base paint through: for each program a rectangle of the skin
-//! image and a mesh on it. The mesh has each triangle of the body that shows the program,
-//! on both sides, in the region `chart`: the place of a corner on the canvas of the chart
-//! is its place on the canvas of the region, so the left side shows the mirror image. A
-//! program that paints a band of a region gets its polygons cut at the borders of the band.
-//! The features of a region (lips, eyelids, nostril, nails) are more regions of its mesh.
+//! What the programs of the skin paint through: for each run of a program a rectangle of
+//! the skin image and a mesh on it. The mesh has each triangle of the body that shows the
+//! program in the region `chart`: the place of a corner on the canvas of the chart is its
+//! place on the canvas of the region, so the left side shows the mirror image. A program
+//! that paints a band of a region gets its polygons cut at the borders of the band.
+//! The features of a region (lips, eyelids, nostril, nails) are more regions of the mesh of
+//! its base program.
 
 use super::{
     BAND_OVERLAP, Islands, LAYERS, PLACEMENTS, Placement, Program, Region, SIZE, details, eyes,
@@ -15,7 +16,16 @@ use std::collections::BTreeMap;
 /// The region of a mesh that has each triangle of the program.
 pub const CHART: &str = "chart";
 
-/// The rectangle of the skin image that one program paints, and its mesh.
+/// The side of the body that one run of a program paints. A layer that is painted for
+/// each side has a run for the right side and a run for the left side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Side {
+    Both,
+    Right,
+    Left,
+}
+
+/// The rectangle of the skin image that one run of a program paints, and its mesh.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Paint {
     /// The left top corner of the rectangle in the skin image, in pixels.
@@ -230,90 +240,125 @@ pub(super) fn reduced(places: &[Place]) -> Vec<Reduced> {
     result.into_values().collect()
 }
 
-/// The paint of each program of the base, by the name of the program.
+/// The paint of each run of each program, by the name of the program and its side.
 pub(super) fn paints(
     model: &BaseModel,
     found: &Islands,
     table: &[usize],
     places: &[Place],
-) -> BTreeMap<&'static str, Paint> {
+) -> BTreeMap<(&'static str, Side), Paint> {
     let island = |index: usize| {
         table
             .iter()
             .position(|known| *known == index)
             .expect("each island of the table")
     };
-    let programs = LAYERS[0].programs;
     let mut result = BTreeMap::new();
-    for program in programs {
-        let (first, last, rows) = band(programs, program);
-        let (width, height) = program.region.size();
-        let whole = first == 0 && last == height;
-        // A model whose polygons are not the grids of `hm08` has no feature: a program
-        // then fails, because it needs the regions of its features.
-        let features = match program.region {
-            Region::Lips => lips::mesh(model, found, island(lips::ISLAND)),
-            Region::Lids => {
-                eyes::mesh(model, found, island(eyes::RIGHT_ISLAND), false).and_then(|mut right| {
-                    right.extend(eyes::mesh(
-                        model,
-                        found,
-                        island(eyes::RIGHT_ISLAND + 1),
-                        true,
-                    )?);
-                    Ok(right)
-                })
-            }
-            Region::Head | Region::Hand | Region::Foot => {
-                details::mesh(model, found, &island, program.region)
-            }
-            _ => Ok(RegionMesh::default()),
+    for (index, layer) in LAYERS.iter().enumerate() {
+        let base = index == 0;
+        let sides: &[Side] = if layer.each_side {
+            &[Side::Right, Side::Left]
+        } else {
+            &[Side::Both]
         };
-        let mut mesh = features.unwrap_or_default();
-        for Place {
-            points, placement, ..
-        } in places
+        for (program, side) in layer
+            .programs
             .iter()
-            .filter(|place| place.larger.is_none() && place.placement.region == program.region)
+            .flat_map(|program| sides.iter().map(move |side| (program, *side)))
         {
-            let canvas: Vec<Vec2> = points
-                .iter()
-                .map(|point| placement.canvas_point(*point))
-                .collect();
-            // The corners on the image and on the canvas. A cut polygon has new corners.
-            let corners: Vec<(Vec2, Vec2)> = if whole {
-                points.iter().copied().zip(canvas).collect()
-            } else {
-                between(&canvas, first as f32, last as f32)
-                    .into_iter()
-                    .map(|point| (placement.image_point(point), point))
-                    .collect()
-            };
-            let count = corners.len();
-            let image = |triangle: [usize; 3]| triangle.map(|corner| corners[corner].0.to_array());
-            // A feature can have the two triangles of a quad along its other diagonal.
-            let other = count == 4 && mesh.has(image([1, 2, 3])) && mesh.has(image([1, 3, 0]));
-            for corner in 1..count.saturating_sub(1) {
-                let triangle = [0, corner, corner + 1].map(|at| (at + usize::from(other)) % count);
-                let [a, b, c] = triangle.map(|at| corners[at].1);
-                if (b - a).perp_dot(c - a).abs() < 1e-6 {
-                    continue;
-                }
-                mesh.push(
-                    CHART,
-                    image(triangle),
-                    triangle.map(|at| {
-                        let point = corners[at].1;
-                        [
-                            point.x / width as f32,
-                            (point.y - program.top as f32) / rows as f32,
-                        ]
+            let (first, last, rows) = band(layer.programs, program);
+            let (width, height) = program.region.size();
+            let whole = first == 0 && last == height;
+            // A model whose polygons are not the grids of `hm08` has no feature: a program
+            // then fails, because it needs the regions of its features.
+            let features = match program.region {
+                _ if !base => Ok(RegionMesh::default()),
+                Region::Lips => lips::mesh(model, found, island(lips::ISLAND)),
+                Region::Lids => eyes::mesh(model, found, island(eyes::RIGHT_ISLAND), false)
+                    .and_then(|mut right| {
+                        right.extend(eyes::mesh(
+                            model,
+                            found,
+                            island(eyes::RIGHT_ISLAND + 1),
+                            true,
+                        )?);
+                        Ok(right)
                     }),
-                );
+                Region::Head | Region::Hand | Region::Foot => {
+                    details::mesh(model, found, &island, program.region)
+                }
+                _ => Ok(RegionMesh::default()),
+            };
+            let mut mesh = features.unwrap_or_default();
+            // Each polygon that shows the program: its corners on the image, and on the
+            // canvas of the region.
+            let mut shown: Vec<(&[Vec2], Vec<Vec2>, &Placement)> = Vec::new();
+            for place in places.iter().filter(|place| {
+                place.placement.region == program.region
+                    && (side == Side::Both || (side == Side::Left) == place.placement.left)
+            }) {
+                let canvas = |points: &[Vec2]| -> Vec<Vec2> {
+                    points
+                        .iter()
+                        .map(|point| place.placement.canvas_point(*point))
+                        .collect()
+                };
+                match &place.larger {
+                    None => shown.push((&place.points, canvas(&place.points), place.placement)),
+                    // The base has no paint at the place on the head of a part with an
+                    // island of its own (see `Reduced`). A layer paints there, and it
+                    // shows the same paint on that island, unless it has a program for it.
+                    Some(_) if base => {}
+                    Some((larger, own)) => {
+                        shown.push((&place.points, canvas(&place.points), place.placement));
+                        if !layer
+                            .programs
+                            .iter()
+                            .any(|other| other.region == own.region)
+                        {
+                            shown.push((larger, canvas(&place.points), place.placement));
+                        }
+                    }
+                }
             }
-        }
-        if let Some(paint) = Paint::of(mesh) {
-            result.insert(program.name, paint);
+            for (points, canvas, placement) in shown {
+                // The corners on the image and on the canvas. A cut polygon has new corners.
+                let corners: Vec<(Vec2, Vec2)> = if whole {
+                    points.iter().copied().zip(canvas).collect()
+                } else {
+                    between(&canvas, first as f32, last as f32)
+                        .into_iter()
+                        .map(|point| (placement.image_point(point), point))
+                        .collect()
+                };
+                let count = corners.len();
+                let image =
+                    |triangle: [usize; 3]| triangle.map(|corner| corners[corner].0.to_array());
+                // A feature can have the two triangles of a quad along its other diagonal.
+                let other = count == 4 && mesh.has(image([1, 2, 3])) && mesh.has(image([1, 3, 0]));
+                for corner in 1..count.saturating_sub(1) {
+                    let triangle =
+                        [0, corner, corner + 1].map(|at| (at + usize::from(other)) % count);
+                    let [a, b, c] = triangle.map(|at| corners[at].1);
+                    if (b - a).perp_dot(c - a).abs() < 1e-6 {
+                        continue;
+                    }
+                    mesh.push(
+                        CHART,
+                        image(triangle),
+                        triangle.map(|at| {
+                            let point = corners[at].1;
+                            [
+                                point.x / width as f32,
+                                (point.y - program.top as f32) / rows as f32,
+                            ]
+                        }),
+                    );
+                }
+            }
+            if let Some(paint) = Paint::of(mesh) {
+                result.insert((program.name, side), paint);
+            }
         }
     }
     result

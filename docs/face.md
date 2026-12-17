@@ -141,7 +141,7 @@ The file `assets/ips/README.md` describes what each seed rolls and the seeds of 
 To change a program:
 
 1. Change the `.ips` file. The [iprop-asset skill](https://github.com/jCzachor6/iprop-asset-skill) shows how to check each seed.
-2. Compile the programs with the compiler `ipc` of the Infinite Props SDK 2.1.1:
+2. Compile the programs with the compiler `ipc` of the Infinite Props SDK 2.1.2:
 
    ```sh
    scripts/build-ips.sh path/to/sdk/bin/ipc
@@ -186,7 +186,7 @@ impl Painter for GamePainter {
     fn run(&self, job: &PaintJob<'_>) -> Result<Painted, String> {
         // Load `job.program` (keep it by `job.digest`), and generate one image with
         // `job.seed` and the inputs in `job.inputs` (`PaintInput::Color` or
-        // `PaintInput::Number`). A program of the skin base also has `job.mesh` (the
+        // `PaintInput::Number`). A program of the skin also has `job.mesh` (the
         // host mesh for its mesh regions) and `job.size` (the size of its image).
         // Return the RGBA pixels, the normal pixels of a program that has a normal
         // output, and its material maps (`MapKind`).
@@ -198,7 +198,7 @@ set_painter(Box::new(GamePainter));
 ```
 
 A painter runs any compiled program: the face parts and the [painted skin](skin.md) use the same interface.
-The programs are compiled by `ipc` 2.1.1, so a painter needs an Infinite Props runtime 2.1.1 (the programs with mesh regions paint relief in their regions).
+The programs are compiled by `ipc` 2.1.2, so a painter needs an Infinite Props runtime 2.1.2 (the layers of the skin state how a regional draw blends into the image).
 Several threads call `run` at the same time. Call `set_painter` one time, before the first human is built.
 A second call has no effect and returns `false`.
 Without the feature and without a painter, a build with an enabled face part or with the painted skin fails,

@@ -122,7 +122,7 @@ layer of a full canvas), `level` of `tone.ips` (one pixel), `light` (the relief 
 prop lit from the upper left), and `input lips` of `socket.ips`. Without `amount`, about half of the seeds of the
 freckle programs paint nothing, as the family of the freckles asks: the `empty` check of those runs is not a fault.
 
-Compile the programs with `ipc` of the Infinite Props SDK 2.1.1, then run the tests:
+Compile the programs with `ipc` of the Infinite Props SDK 2.1.2, then run the tests:
 
 ```sh
 scripts/build-ips.sh path/to/sdk/bin/ipc

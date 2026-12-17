@@ -1,12 +1,12 @@
 //! The painted skin of the body.
 //!
-//! One program rolls the skin tone. Each program of the base then paints its rectangle
+//! One program rolls the skin tone. Each program of each layer then paints its rectangle
 //! of the skin image through its mesh: the runtime puts the paint of each region on the
-//! triangles of both sides and turns its directions. Each program of each other layer
-//! paints the canvas of one region for the right side, and the layout of the base model
-//! puts it over the base: a pixel copy for the right side, the mirror image for the left
-//! side. A layer that is painted for each side has a second run for the left side. The
-//! result has the colour, the normal directions and the material maps.
+//! triangles of the body, mirrors it for the left side and turns its directions. A layer
+//! that is painted for each side has a run for the right side and a run for the left
+//! side. The base is put into the skin image as it is painted; each other layer goes over
+//! it and fades at the borders of its island. The result has the colour, the normal
+//! directions and the material maps.
 
 use crate::{
     Failure, MapKind, MaterialMaps, Packed, PaintInput, PaintJob, Painted, run, typed_inputs,
@@ -15,8 +15,10 @@ use human_core::{
     ContentDigest, ErrorCode, HumanError, HumanResult,
     recipe::{FaceInput, Skin},
     skin::{
-        BAND_OVERLAP, FADE, INPUTS, LAYERS, Layer, Layout, NO_OWNER, PLACEMENTS, Program, Region,
-        SIZE, STITCH, SeamPixel, TONE, image_key, on_head, paint::Paint, seed,
+        FADE, INPUTS, LAYERS, Layer, Layout, NO_OWNER, PLACEMENTS, Program, Region, SIZE, STITCH,
+        SeamPixel, TONE, image_key,
+        paint::{Paint, Side},
+        seed,
     },
 };
 use std::{
@@ -86,19 +88,10 @@ type Runner<'a> = &'a (dyn Fn(&PaintJob<'_>) -> Result<Painted, Failure> + Sync)
 struct Task<'a> {
     layer: usize,
     program: &'a Program,
-    /// The run for the left side of a layer that is painted for each side.
-    left: bool,
+    /// The side of the run: a layer that is painted for each side has two runs.
+    side: Side,
     seed: u32,
     inputs: Vec<(&'a str, PaintInput)>,
-}
-
-/// The image of one layer for one region and one side: the canvas of the region.
-struct Canvas {
-    width: usize,
-    color: Vec<u8>,
-    normal: Option<Vec<u8>>,
-    /// The material maps, each of the size of the canvas.
-    maps: Vec<(MapKind, Vec<u8>)>,
 }
 
 /// The plain skin: the colour and the material maps of the tone program. A pixel that no
@@ -212,12 +205,15 @@ fn paint_with(
             )
         };
         for program in layer.programs {
-            for left in [false, true] {
-                if left && !layer.each_side {
-                    continue;
-                }
+            let sides: &[Side] = if layer.each_side {
+                &[Side::Right, Side::Left]
+            } else {
+                &[Side::Both]
+            };
+            for side in sides {
                 let mut inputs = common.to_vec();
-                inputs.push(("side", PaintInput::Number(f32::from(u8::from(left)))));
+                let left = f32::from(u8::from(*side == Side::Left));
+                inputs.push(("side", PaintInput::Number(left)));
                 // An input of a region goes only to the programs of that region.
                 inputs.extend(layer_inputs.iter().copied().filter(|(name, _)| {
                     program.region.inputs().contains(name)
@@ -228,7 +224,7 @@ fn paint_with(
                 tasks.push(Task {
                     layer: index,
                     program,
-                    left,
+                    side: *side,
                     seed: layer_seed,
                     inputs,
                 });
@@ -236,27 +232,14 @@ fn paint_with(
         }
     }
     let painted = run_all(&tasks, request.layout, request.threads, runner);
-    // The images of the base, each on its rectangle of the skin image, and the canvases
-    // of each other layer: `[layer][side][region]`.
-    let mut base: Vec<(&Paint, Painted)> = Vec::new();
-    let mut canvases: Vec<[BTreeMap<Region, Canvas>; 2]> =
-        layers.iter().map(|_| Default::default()).collect();
+    // The images of each layer, each on its rectangle of the skin image.
+    let mut runs: Vec<Vec<(&Paint, Painted)>> = layers.iter().map(|_| Vec::new()).collect();
     for (task, painted) in tasks.iter().zip(painted) {
         let place = pointer(layers, task.layer);
         let painted = painted.map_err(|failure| failure.at(&place, task.program.name))?;
-        if task.layer > 0 {
-            put(
-                &mut canvases[task.layer][usize::from(task.left)],
-                &layers[task.layer],
-                task.program,
-                painted,
-            )
-            .map_err(|message| failed(&place, message))?;
-            continue;
-        }
         let paint = request
             .layout
-            .paint(task.program.name)
+            .paint(task.program.name, task.side)
             .filter(|paint| paint.size == (painted.width, painted.height))
             .ok_or_else(|| {
                 failed(
@@ -267,90 +250,9 @@ fn paint_with(
                     ),
                 )
             })?;
-        base.push((paint, painted));
+        runs[task.layer].push((paint, painted));
     }
-    Ok(compose(request.layout, layers, &plain, &base, &canvases))
-}
-
-/// Put the image of one program of a layer over the base on the canvas of its region. A
-/// program that paints its full canvas gives its images to the canvas. A band of rows is
-/// copied onto a canvas that is transparent, with neutral maps.
-fn put(
-    canvases: &mut BTreeMap<Region, Canvas>,
-    layer: &Layer,
-    program: &Program,
-    painted: Painted,
-) -> Result<(), String> {
-    let (width, height) = program.region.size();
-    if painted.width != width || program.top + painted.height > height {
-        return Err(format!(
-            "the program {} painted {} x {} pixels for a canvas of {width} x {height} from the row {}",
-            program.name, painted.width, painted.height, program.top
-        ));
-    }
-    if painted.height == height {
-        canvases.insert(
-            program.region,
-            Canvas {
-                width: width as usize,
-                color: painted.rgba,
-                normal: painted.normal,
-                maps: painted.maps,
-            },
-        );
-        return Ok(());
-    }
-    // A band owns the rows from the middle of the rows that it shares with the band
-    // before it to the middle of the rows that it shares with the band after it.
-    let bands: Vec<&Program> = layer
-        .programs
-        .iter()
-        .filter(|other| other.region == program.region)
-        .collect();
-    let own = bands
-        .iter()
-        .position(|other| std::ptr::eq(*other, program))
-        .expect("a program of its layer");
-    let first = program.top + if own == 0 { 0 } else { BAND_OVERLAP / 2 };
-    let last = bands
-        .get(own + 1)
-        .map_or(program.top + painted.height, |next| {
-            next.top + BAND_OVERLAP / 2
-        });
-    if last > program.top + painted.height || first >= last {
-        return Err(format!(
-            "the program {} does not paint its rows {first} to {last}",
-            program.name
-        ));
-    }
-    let pixels = (width * height) as usize;
-    let canvas = canvases.entry(program.region).or_insert_with(|| Canvas {
-        width: width as usize,
-        color: vec![0; pixels * 4],
-        normal: None,
-        maps: Vec::new(),
-    });
-    let row = width as usize * 4;
-    let rows = |first: u32, last: u32| first as usize * row..last as usize * row;
-    let local = rows(first - program.top, last - program.top);
-    canvas.color[rows(first, last)].copy_from_slice(&painted.rgba[local.clone()]);
-    if let Some(normal) = painted.normal {
-        let target = canvas
-            .normal
-            .get_or_insert_with(|| [FLAT[0], FLAT[1], FLAT[2], 255].repeat(pixels));
-        target[rows(first, last)].copy_from_slice(&normal[local.clone()]);
-    }
-    for (kind, map) in painted.maps {
-        let at = match canvas.maps.iter().position(|(known, _)| *known == kind) {
-            Some(at) => at,
-            None => {
-                canvas.maps.push((kind, kind.neutral().repeat(pixels)));
-                canvas.maps.len() - 1
-            }
-        };
-        canvas.maps[at].1[rows(first, last)].copy_from_slice(&map[local.clone()]);
-    }
-    Ok(())
+    Ok(compose(request.layout, layers.len(), &plain, &runs))
 }
 
 /// Run each task. At most `threads` programs run at the same time; the results have
@@ -371,11 +273,7 @@ fn run_all(
                 break;
             };
             let name = format!("skin/{}", task.program.name);
-            let paint = task
-                .program
-                .mesh
-                .then(|| layout.paint(task.program.name))
-                .flatten();
+            let paint = layout.paint(task.program.name, task.side);
             let result = runner(&PaintJob {
                 name: &name,
                 program: task.program.bytes,
@@ -415,53 +313,23 @@ fn run_all(
 /// Then each other layer over it, which fades to nothing at the border of its island. A
 /// layer moves a map toward its own value: it multiplies a map whose neutral value is
 /// 255, and keeps the larger value of a map whose neutral value is 0. Where it paints
-/// nothing, its map holds the neutral value and changes nothing.
+/// nothing, it changes nothing.
 fn compose(
     layout: &Layout,
-    layers: &[Layer],
+    layers: usize,
     plain: &Plain,
-    base: &[(&Paint, Painted)],
-    canvases: &[[BTreeMap<Region, Canvas>; 2]],
+    runs: &[Vec<(&Paint, Painted)>],
 ) -> SkinImage {
     let tone = plain.color;
     let pixels = (SIZE * SIZE) as usize;
     let size = SIZE as usize;
     let mut color = [tone[0], tone[1], tone[2], 255].repeat(pixels);
     let mut direction = [FLAT[0], FLAT[1], FLAT[2], 255].repeat(pixels);
-    // For each placement: the canvas of each layer over the base, in paint order. A
-    // layer that is painted one time has its canvas at the right side.
-    // A layer that has no program for a region with a parent region (`Region::parent`)
-    // shows there what it paints on the parent: the island of the region is a larger
-    // copy of a part of the island of the parent. Such a canvas has `true`.
-    type Over<'a> = Vec<(&'a Canvas, bool)>;
-    let sources: Vec<Over<'_>> = PLACEMENTS
-        .iter()
-        .map(|placement| {
-            let canvas = |layer: usize, region: Region| {
-                let side = usize::from(placement.left && layers[layer].each_side);
-                canvases[layer][side].get(&region)
-            };
-            let over = |layer: usize| {
-                let own = canvas(layer, placement.region).map(|canvas| (canvas, false));
-                own.or_else(|| {
-                    placement
-                        .region
-                        .parent()
-                        .and_then(|parent| canvas(layer, parent))
-                        .map(|canvas| (canvas, true))
-                })
-            };
-            (1..layers.len()).filter_map(over).collect()
-        })
-        .collect();
     // The kinds of the maps: each kind of the tone or of a program. The skin takes no
     // anisotropy.
     let mut kinds: BTreeSet<MapKind> = plain.maps.iter().map(|(kind, _)| *kind).collect();
-    for (_, painted) in base {
+    for (_, painted) in runs.iter().flatten() {
         kinds.extend(painted.maps.iter().map(|(kind, _)| *kind));
-    }
-    for canvas in canvases.iter().flatten().flat_map(|side| side.values()) {
-        kinds.extend(canvas.maps.iter().map(|(kind, _)| *kind));
     }
     kinds.remove(&MapKind::Anisotropy);
     // The packed images, and for each kind its image, its channel and its value on the
@@ -486,41 +354,45 @@ fn compose(
             pixel[*channel] = *plain;
         }
     }
-    // The map of each kind of an image, in the order of `places`.
+    // The maps of an image with their place in `places`.
     fn maps_of<'a>(
         maps: &'a [(MapKind, Vec<u8>)],
         places: &[(MapKind, usize, usize)],
-    ) -> Vec<Option<&'a [u8]>> {
+    ) -> Vec<(usize, &'a [u8])> {
         places
             .iter()
-            .map(|(kind, _, _)| {
-                maps.iter()
-                    .find(|(known, _)| known == kind)
-                    .map(|(_, map)| map.as_slice())
+            .enumerate()
+            .filter_map(|(place, (kind, _, _))| {
+                let (_, map) = maps.iter().find(|(known, _)| known == kind)?;
+                Some((place, map.as_slice()))
             })
             .collect()
     }
-    // The base. A program paints each pixel of its triangles with full alpha.
-    let mut painted_pixels = vec![false; pixels];
-    for (paint, painted) in base {
-        let maps = maps_of(&painted.maps, &places);
+    // The pixel of the skin image at a pixel of the rectangle of a program.
+    let pixel_of = |paint: &Paint, index: usize| {
         let width = paint.size.0 as usize;
+        (paint.origin.1 as usize + index / width) * size + paint.origin.0 as usize + index % width
+    };
+    // The base. A program paints each pixel of its triangles with full alpha. For each
+    // pixel that has paint: the pixel that it has its paint from.
+    const NONE: u32 = u32::MAX;
+    let mut from = vec![NONE; pixels];
+    for (paint, painted) in &runs[0] {
+        let maps = maps_of(&painted.maps, &places);
         for (index, source) in painted.rgba.as_chunks::<4>().0.iter().enumerate() {
             if source[3] == 0 {
                 continue;
             }
-            let (column, row) = (index % width, index / width);
-            let pixel = (paint.origin.1 as usize + row) * size + paint.origin.0 as usize + column;
+            let pixel = pixel_of(paint, index);
             let (at, target) = (index * 4, pixel * 4);
-            painted_pixels[pixel] = true;
+            from[pixel] = pixel as u32;
             color[target..target + 3].copy_from_slice(&source[..3]);
             if let Some(normal) = &painted.normal {
                 direction[target..target + 3].copy_from_slice(&normal[at..at + 3]);
             }
-            for ((_, image, channel), map) in places.iter().zip(&maps) {
-                if let Some(map) = map {
-                    packed[*image].1[target + channel] = map[at];
-                }
+            for (place, map) in &maps {
+                let (_, image, channel) = places[*place];
+                packed[image].1[target + channel] = map[at];
             }
         }
     }
@@ -533,7 +405,7 @@ fn compose(
         let (left, top) = (first(reduced.from.x), first(reduced.from.y));
         let sources: Vec<usize> = (top..(top + zoom).min(size))
             .flat_map(|y| (left..(left + zoom).min(size)).map(move |x| (y * size + x) * 4))
-            .filter(|at| painted_pixels[at / 4])
+            .filter(|at| from[at / 4] != NONE)
             .collect();
         if sources.is_empty() {
             continue;
@@ -569,12 +441,13 @@ fn compose(
         }
     }
     for pixel in filled {
-        painted_pixels[pixel] = true;
+        from[pixel] = pixel as u32;
     }
     // The pixels of an island that no triangle has at their centre, and the margin around
     // each island: step by step from the painted pixels.
     let owners = layout.owners();
-    let mut border: Vec<usize> = (0..pixels).filter(|pixel| painted_pixels[*pixel]).collect();
+    let mut margin = Vec::new();
+    let mut border: Vec<usize> = (0..pixels).filter(|pixel| from[*pixel] != NONE).collect();
     while !border.is_empty() {
         let mut next = Vec::new();
         for pixel in border {
@@ -594,16 +467,17 @@ fn compose(
                     continue;
                 }
                 let neighbour = ny as usize * size + nx as usize;
-                if painted_pixels[neighbour] || owners[neighbour] == NO_OWNER {
+                if from[neighbour] != NONE || owners[neighbour] == NO_OWNER {
                     continue;
                 }
-                painted_pixels[neighbour] = true;
-                let (from, to) = (pixel * 4, neighbour * 4);
-                color.copy_within(from..from + 3, to);
-                direction.copy_within(from..from + 3, to);
+                from[neighbour] = from[pixel];
+                let (source, target) = (pixel * 4, neighbour * 4);
+                color.copy_within(source..source + 3, target);
+                direction.copy_within(source..source + 3, target);
                 for (_, image) in &mut packed {
-                    image.copy_within(from..from + 4, to);
+                    image.copy_within(source..source + 4, target);
                 }
+                margin.push(neighbour);
                 next.push(neighbour);
             }
         }
@@ -622,127 +496,66 @@ fn compose(
             *value = ((mixed + stitch / 2) / stitch) as u8;
         }
     }
-    // The maps of each layer over the base on each placement, with their place in
-    // `places` (most layers have none).
-    type LayerMaps<'a> = Vec<(usize, &'a [u8])>;
-    let map_sources: Vec<Vec<LayerMaps<'_>>> = sources
-        .iter()
-        .map(|over| {
-            over.iter()
-                .map(|(layer, _)| {
-                    maps_of(&layer.maps, &places)
-                        .into_iter()
-                        .enumerate()
-                        .filter_map(|(place, map)| map.map(|map| (place, map)))
-                        .collect()
-                })
-                .collect()
-        })
-        .collect();
-    // The place of a pixel on the canvases of its placement.
-    let place = |index: usize, owner: u8| {
-        let (x, y) = (index as u32 % SIZE, index as u32 / SIZE);
-        PLACEMENTS[owner as usize].canvas_clamped(x, y)
-    };
     stitch_seams(&mut color, layout.seams(), 3);
     for (_, image) in &mut packed {
         stitch_seams(image, layout.seams(), 4);
     }
+    // Each layer over the base, in paint order. A layer fades to nothing at the border
+    // of its island, where the other side of a seam has another image. A pixel that has
+    // its paint from another pixel has the layer of that pixel.
     let fade = u32::from(FADE);
-    for (index, (owner, edge)) in layout.owners().iter().zip(layout.edge()).enumerate() {
-        if *owner == NO_OWNER {
-            continue;
-        }
-        let target = index * 4;
-        let mut out: [u8; 3] = color[target..target + 3].try_into().expect("three bytes");
-        let mut relief: [u8; 3] = direction[target..target + 3]
-            .try_into()
-            .expect("three bytes");
-        // A layer over the base fades to nothing at the border of its island, where
-        // the other side of a seam has another image.
-        let own_near = u32::from(*edge).min(fade);
-        let over = &sources[*owner as usize];
-        if !over.is_empty() {
-            let own_place = place(index, *owner);
-            // The same place on the island of the parent region: its pixel and its owner.
-            let placement = &PLACEMENTS[*owner as usize];
-            let on_parent = over
-                .iter()
-                .any(|(_, borrowed)| *borrowed)
-                .then(|| {
-                    let (x, y) = (index as u32 % SIZE, index as u32 / SIZE);
-                    on_head(
-                        placement,
-                        human_core::Vec2::new(x as f32 + 0.5, y as f32 + 0.5),
-                    )
-                })
-                .flatten()
-                .map(|point| {
-                    let (x, y) = (
-                        (point.x.max(0.0) as u32).min(SIZE - 1),
-                        (point.y.max(0.0) as u32).min(SIZE - 1),
-                    );
-                    let pixel = (y * SIZE + x) as usize;
-                    (x, y, layout.owners()[pixel], layout.edge()[pixel])
-                });
-            for ((layer, borrowed), maps) in over.iter().zip(&map_sources[*owner as usize]) {
-                let ((column, row), near) = match (borrowed, on_parent) {
-                    (false, _) => (own_place, own_near),
-                    (true, Some((x, y, parent, edge)))
-                        if parent != NO_OWNER
-                            && Some(PLACEMENTS[parent as usize].region)
-                                == placement.region.parent() =>
-                    {
-                        (
-                            PLACEMENTS[parent as usize].canvas_clamped(x, y),
-                            u32::from(edge).min(fade),
-                        )
-                    }
-                    _ => continue,
-                };
-                if near == 0 {
-                    continue;
-                }
-                let at = (row as usize * layer.width + column as usize) * 4;
-                let source = &layer.color[at..at + 4];
-                let alpha = (u32::from(source[3]) * near + fade / 2) / fade;
-                if alpha > 0 {
-                    for channel in 0..3 {
-                        let mixed = u32::from(source[channel]) * alpha
-                            + u32::from(out[channel]) * (255 - alpha);
-                        out[channel] = ((mixed + 127) / 255) as u8;
-                    }
-                }
-                if let Some(normal) = &layer.normal {
-                    let own: [u8; 3] = normal[at..at + 3].try_into().expect("three bytes");
-                    if own != FLAT {
-                        let faded: [u8; 3] = std::array::from_fn(|channel| {
-                            let mixed = u32::from(own[channel]) * near
-                                + u32::from(FLAT[channel]) * (fade - near);
-                            ((mixed + fade / 2) / fade) as u8
-                        });
-                        // The canvas of a layer has the directions of its region: they
-                        // turn with its placement. The base has the directions of the image.
-                        let [red, green] = placement.turn([faded[0], faded[1]]);
-                        relief = add_relief(relief, [red, green, faded[2]]);
-                    }
-                }
-                for (place, map) in maps {
-                    let (kind, image, channel) = &places[*place];
-                    let neutral = u32::from(kind.neutral()[0]);
-                    let value =
-                        (u32::from(map[at]) * near + neutral * (fade - near) + fade / 2) / fade;
-                    let out = &mut packed[*image].1[target + channel];
-                    *out = if neutral == 255 {
-                        ((u32::from(*out) * value + 127) / 255) as u8
-                    } else {
-                        (*out).max(value as u8)
-                    };
+    margin.retain(|pixel| layout.fade()[*pixel] > 0);
+    for (paint, painted) in runs[1..layers].iter().flatten() {
+        let maps = maps_of(&painted.maps, &places);
+        let (width, height) = (paint.size.0 as usize, paint.size.1 as usize);
+        let own = (0..width * height).map(|index| (pixel_of(paint, index), index));
+        let lent = margin.iter().filter_map(|pixel| {
+            let source = from[*pixel] as usize;
+            let column = (source % size).checked_sub(paint.origin.0 as usize)?;
+            let row = (source / size).checked_sub(paint.origin.1 as usize)?;
+            (column < width && row < height).then_some((*pixel, row * width + column))
+        });
+        for (pixel, index) in own.chain(lent) {
+            let near = u32::from(layout.fade()[pixel]);
+            if near == 0 {
+                continue;
+            }
+            let (at, target) = (index * 4, pixel * 4);
+            let source = &painted.rgba[at..at + 4];
+            let alpha = (u32::from(source[3]) * near + fade / 2) / fade;
+            if alpha > 0 {
+                for channel in 0..3 {
+                    let mixed = u32::from(source[channel]) * alpha
+                        + u32::from(color[target + channel]) * (255 - alpha);
+                    color[target + channel] = ((mixed + 127) / 255) as u8;
                 }
             }
+            if let Some(normal) = painted.normal.as_ref().filter(|normal| normal[at + 3] != 0) {
+                let own: [u8; 3] = normal[at..at + 3].try_into().expect("three bytes");
+                if own != FLAT {
+                    let faded: [u8; 3] = std::array::from_fn(|channel| {
+                        let mixed = u32::from(own[channel]) * near
+                            + u32::from(FLAT[channel]) * (fade - near);
+                        ((mixed + fade / 2) / fade) as u8
+                    });
+                    let under: [u8; 3] = direction[target..target + 3]
+                        .try_into()
+                        .expect("three bytes");
+                    direction[target..target + 3].copy_from_slice(&add_relief(under, faded));
+                }
+            }
+            for (place, map) in maps.iter().filter(|(_, map)| map[at + 3] != 0) {
+                let (kind, image, channel) = places[*place];
+                let neutral = u32::from(kind.neutral()[0]);
+                let value = (u32::from(map[at]) * near + neutral * (fade - near) + fade / 2) / fade;
+                let out = &mut packed[image].1[target + channel];
+                *out = if neutral == 255 {
+                    ((u32::from(*out) * value + 127) / 255) as u8
+                } else {
+                    (*out).max(value as u8)
+                };
+            }
         }
-        color[target..target + 3].copy_from_slice(&out);
-        direction[target..target + 3].copy_from_slice(&relief);
     }
     let mut maps = MaterialMaps {
         kinds,

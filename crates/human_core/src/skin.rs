@@ -138,7 +138,9 @@ impl Region {
 
 /// One compiled program of a layer. The sources are in `assets/ips/skin` of the
 /// repository; `scripts/build-ips.sh` compiles them. This crate does not run a
-/// program: the crate `human_face` does.
+/// program: the crate `human_face` does. A program paints through mesh regions: each
+/// run gets its mesh on a rectangle of the skin image (`Layout::paint`), and its image
+/// has the size of that rectangle.
 #[derive(Clone, Copy, Debug)]
 pub struct Program {
     pub name: &'static str,
@@ -147,9 +149,6 @@ pub struct Program {
     /// canvas. Two programs of a layer can share a region: each paints a band of rows,
     /// and two bands that follow have some rows in common.
     pub top: u32,
-    /// The program paints mesh regions: it gets its mesh on a rectangle of the skin image
-    /// (`Layout::paint`), and its image has the size of that rectangle.
-    pub mesh: bool,
     pub bytes: &'static [u8],
 }
 
@@ -188,17 +187,10 @@ pub const INPUTS: &[(&str, InputKind)] = &[
 
 macro_rules! program {
     ($name:literal, $region:ident, $top:literal) => {
-        program!(@ $name, $region, $top, false)
-    };
-    (mesh $name:literal, $region:ident, $top:literal) => {
-        program!(@ $name, $region, $top, true)
-    };
-    (@ $name:literal, $region:ident, $top:literal, $mesh:literal) => {
         Program {
             name: $name,
             region: Region::$region,
             top: $top,
-            mesh: $mesh,
             bytes: include_bytes!(concat!("../programs/skin/", $name, ".iprop")),
         }
     };
@@ -216,17 +208,17 @@ pub const LAYERS: &[Layer] = &[
         each_side: false,
         inputs: &[("lips", InputKind::Color)],
         programs: &[
-            program!(mesh "head", Head, 0),
+            program!("head", Head, 0),
             // The body is two bands, so that the two runs are at the same time. The cut is
             // between navel and crotch.
-            program!(mesh "torso", Body, 0),
-            program!(mesh "legs", Body, 1047),
-            program!(mesh "hand", Hand, 0),
-            program!(mesh "foot", Foot, 0),
-            program!(mesh "mouth", Mouth, 0),
-            program!(mesh "socket", Socket, 0),
-            program!(mesh "lips", Lips, 0),
-            program!(mesh "lids", Lids, 0),
+            program!("torso", Body, 0),
+            program!("legs", Body, 1047),
+            program!("hand", Hand, 0),
+            program!("foot", Foot, 0),
+            program!("mouth", Mouth, 0),
+            program!("socket", Socket, 0),
+            program!("lips", Lips, 0),
+            program!("lids", Lids, 0),
         ],
     },
     // Redder cheeks, nose, ears, knuckles, elbows and knees: the same on both sides.
@@ -572,7 +564,8 @@ pub struct Layout {
     owners: Vec<u8>,
     edge: Vec<u8>,
     seams: Vec<SeamPixel>,
-    paints: BTreeMap<&'static str, paint::Paint>,
+    paints: BTreeMap<(&'static str, paint::Side), paint::Paint>,
+    fade: Vec<u8>,
     reduced: Vec<paint::Reduced>,
     key: ContentDigest,
 }
@@ -801,12 +794,34 @@ impl Layout {
         let seams = seams(model, &found, &table, &owners, &edge, &outside);
         let paints = paint::paints(model, &found, &table, &places);
         let reduced = paint::reduced(&places);
+        let fade = (0..owners.len())
+            .map(|pixel| {
+                let Some(placement) = PLACEMENTS.get(owners[pixel] as usize) else {
+                    return 0;
+                };
+                let Some(parent) = placement.region.parent() else {
+                    return edge[pixel].min(FADE);
+                };
+                let centre = Vec2::new((pixel % size) as f32 + 0.5, (pixel / size) as f32 + 0.5);
+                let at = on_head(placement, centre).expect("a part of the head");
+                let (x, y) = (
+                    (at.x.max(0.0) as usize).min(size - 1),
+                    (at.y.max(0.0) as usize).min(size - 1),
+                );
+                let there = y * size + x;
+                match PLACEMENTS.get(owners[there] as usize) {
+                    Some(other) if other.region == parent => edge[there].min(FADE),
+                    _ => 0,
+                }
+            })
+            .collect();
         Ok(Self {
             owners,
             edge,
             seams,
             paints,
             reduced,
+            fade,
             key: layout_key(model),
         })
     }
@@ -816,9 +831,22 @@ impl Layout {
         &self.reduced
     }
 
-    /// What a program of the base paints through, by the name of the program.
-    pub fn paint(&self, program: &str) -> Option<&paint::Paint> {
-        self.paints.get(program)
+    /// What a run of a program paints through, by the name of the program and the side
+    /// of the run.
+    pub fn paint(&self, program: &str, side: paint::Side) -> Option<&paint::Paint> {
+        self.paints
+            .iter()
+            .find(|((name, known), _)| *name == program && *known == side)
+            .map(|(_, paint)| paint)
+    }
+
+    /// For each pixel of the skin image, in rows from the top: how much of a layer over
+    /// the base shows there, from 0 to `FADE`. It is the number of pixels to the border of
+    /// the island. On an island that has a part of the head at a larger size, it is the
+    /// value of the same place of the head island, so a layer does not fade where that
+    /// island meets the head.
+    pub fn fade(&self) -> &[u8] {
+        &self.fade
     }
 
     /// The pixels near the seams of the body, in the order of their index.

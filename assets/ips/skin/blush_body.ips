@@ -5,6 +5,7 @@
 // Inputs: `strength` from 0 to 1 (-1 rolls it), `tint` (transparent rolls it).
 // Maps: the blush makes the skin a little smoother where it is.
 // Variety: medium
+enable mesh_regions
 import skin from "skin.ips"
 
 asset BlushBody {
@@ -14,9 +15,12 @@ asset BlushBody {
   input f32 age = 0.0
   input f32 strength = -1.0
   input color tint = #00000000
+  input mesh {
+    region chart
+  }
   output roughness finish
 
-  draw {
+  draw(chart, width = 766, height = 1720, blend = surface.source_over) {
     base = #c58c6a
     if (tone.a != 0) {
       base = color.set_a(tone, 255)

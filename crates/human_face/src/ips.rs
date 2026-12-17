@@ -222,47 +222,35 @@ mod tests {
                             .any(|region| region.inputs().contains(&name.as_str()))
                 });
                 expected.extend(own.iter().map(|name| ((*name).to_string(), false)));
-                // A program with mesh regions has the flag in the table, and paints
-                // through a mesh with a triangle for each of its regions.
-                let regions: Option<Vec<String>> =
-                    loaded(&job).expect("program").mesh().map(|mesh| {
-                        mesh.regions
-                            .iter()
-                            .map(|region| region.name.clone())
-                            .collect()
-                    });
+                // Each program paints through a mesh with a triangle for each of its
+                // regions. The canvas of its chart is the canvas of its region, or the rows
+                // of its band: the painter places each triangle by that size.
+                let contract = loaded(&job).expect("program");
+                let contract = contract.mesh().expect("a skin program has mesh regions");
+                let regions: Vec<String> = contract
+                    .regions
+                    .iter()
+                    .map(|region| region.name.clone())
+                    .collect();
+                let chart = regions
+                    .iter()
+                    .position(|region| region == CHART)
+                    .expect("a chart");
+                let sizes: Vec<_> = contract
+                    .draws
+                    .iter()
+                    .filter(|draw| draw.region as usize == chart)
+                    .map(|draw| draw.size)
+                    .collect();
+                let (_, _, rows) = band(layer.programs, program);
                 assert_eq!(
-                    regions.is_some(),
-                    program.mesh,
-                    "{}: the mesh flag",
+                    sizes,
+                    [Some([program.region.size().0, rows])],
+                    "{}: the canvas of the chart",
                     program.name
                 );
-                // The canvas of the chart of a base program is the canvas of its region, or
-                // the rows of its band: the painter places each triangle by that size.
-                if index == 0 {
-                    let loaded = loaded(&job).expect("program");
-                    let contract = loaded.mesh().expect("a base program has a mesh");
-                    let chart = contract
-                        .regions
-                        .iter()
-                        .position(|region| region.name == CHART)
-                        .expect("a chart");
-                    let sizes: Vec<_> = contract
-                        .draws
-                        .iter()
-                        .filter(|draw| draw.region as usize == chart)
-                        .map(|draw| draw.size)
-                        .collect();
-                    let (_, _, rows) = band(layer.programs, program);
-                    assert_eq!(
-                        sizes,
-                        [Some([program.region.size().0, rows])],
-                        "{}: the canvas of the chart",
-                        program.name
-                    );
-                }
-                let tiny = regions.as_deref().map(tiny_mesh);
-                job.mesh = tiny.as_ref();
+                let tiny = tiny_mesh(&regions);
+                job.mesh = Some(&tiny);
                 assert_eq!(declared(&job), expected, "{}", program.name);
                 let image = run(&job).expect(program.name);
                 let (width, height) = program.region.size();
@@ -308,9 +296,11 @@ mod tests {
         ] {
             let layer = LAYERS.iter().find(|layer| layer.name == name).expect(name);
             let inputs = [(input, PaintInput::Number(1.0))];
+            let tiny = tiny_mesh(&[CHART.to_string()]);
             for program in layer.programs {
                 let job = PaintJob {
                     inputs: &inputs,
+                    mesh: Some(&tiny),
                     ..job(program.name, program.bytes)
                 };
                 let image = run(&job).expect(program.name);

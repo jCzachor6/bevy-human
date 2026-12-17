@@ -6,6 +6,7 @@
 //
 // Inputs: `amount` from 0 to 1 (-1 rolls it: mostly few).
 // Variety: high
+enable mesh_regions
 import skin from "skin.ips"
 
 asset MolesHead {
@@ -14,10 +15,13 @@ asset MolesHead {
   input f32 side = 0.0
   input f32 age = 0.0
   input f32 amount = -1.0
+  input mesh {
+    region chart
+  }
   output normal relief
   output roughness finish
 
-  draw {
+  draw(chart, width = 690, height = 730, blend = surface.source_over) {
     base = #c58c6a
     if (tone.a != 0) {
       base = color.set_a(tone, 255)

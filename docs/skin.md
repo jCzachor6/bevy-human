@@ -73,8 +73,8 @@ program thus gives a new build key.
 Each program paints one region of the body for the right side, on a canvas of its own. The canvases
 follow the texture islands of the body.
 
-Each program of the base has [mesh regions](https://infiniteprops.dev). Its region `chart` has each triangle
-of the body that shows the program, on both sides, and `draw(chart, ...)` paints the canvas of the region.
+Each program has [mesh regions](https://infiniteprops.dev). Its region `chart` has each triangle
+of the body that shows the program, and `draw(chart, ...)` paints the canvas of the region.
 A corner of a triangle has its place of the right side on the canvas, so Infinite Props puts the canvas on
 the right side as a pixel copy and on the left side as its mirror image, and turns each direction of the
 relief with its triangle. bevy-human gives the program its triangles on a rectangle of the skin image
@@ -82,8 +82,9 @@ relief with its triangle. bevy-human gives the program its triangles on a rectan
 A pixel of an island that has its center in no triangle, and the margin around each island, get the paint
 of the nearest painted pixel.
 
-A program of each other layer paints the canvas of its region. bevy-human puts that canvas over the base as
-a pixel copy for the right side and as its mirror image for the left side.
+A program of each other layer paints the same way, with `blend = surface.source_over` in its `draw(chart, ...)`,
+so its image keeps the alpha of its paint. A layer that is painted for each side has one run with the triangles
+of the right side and one with those of the left side. bevy-human puts the image of a layer over the base.
 
 | Region | Canvas | Programs of the base | Notes |
 | --- | --- | --- | --- |
@@ -257,8 +258,8 @@ Rules for a program of the skin:
 
 - It declares the inputs `tone` (color), `side`, and `age` (numbers), and the inputs of its layer;
   the base also declares `lips`. A test compares them with the table `human_core::skin::LAYERS`.
-- A program of the base paints the canvas of its region in `draw(chart, width = ..., height = ...)`, opaque.
-  A program of another layer paints the full width of its canvas in `draw { }`, transparent where it paints nothing.
+- It paints the canvas of its region in `draw(chart, width = ..., height = ...)`. The base is opaque. A program
+  of another layer adds `blend = surface.source_over` and is transparent where it paints nothing.
 - A layer that is painted for each side forks the streams of the places of its marks on `side`.
   The streams that roll the family of the layer (how many, which color) do not fork, and have the same name
   in each program of the layer, so both sides and all regions agree.

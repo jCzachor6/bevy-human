@@ -118,47 +118,39 @@ const fn program(name: &'static str, region: Region, top: u32) -> Program {
         name,
         region,
         top,
-        mesh: false,
         bytes: name.as_bytes(),
     }
 }
 
-/// A program of the base: it paints through its mesh.
-const fn base(name: &'static str, region: Region, top: u32) -> Program {
-    Program {
-        mesh: true,
-        ..program(name, region, top)
-    }
-}
-
 /// A base with two bands for the body, a layer that is painted one time, and a layer
-/// that is painted for each side.
+/// that is painted for each side. The layout has the mesh of a program by its name, so
+/// the programs have names of `human_core::skin::LAYERS`.
 static LAYERS: [Layer; 3] = [
     Layer {
         name: "base",
         each_side: false,
         inputs: &[("lips", InputKind::Color)],
         programs: &[
-            base("head", Region::Head, 0),
-            base("torso", Region::Body, 0),
-            base("legs", Region::Body, 1047),
-            base("hand", Region::Hand, 0),
-            base("foot", Region::Foot, 0),
-            base("mouth", Region::Mouth, 0),
-            base("socket", Region::Socket, 0),
+            program("head", Region::Head, 0),
+            program("torso", Region::Body, 0),
+            program("legs", Region::Body, 1047),
+            program("hand", Region::Hand, 0),
+            program("foot", Region::Foot, 0),
+            program("mouth", Region::Mouth, 0),
+            program("socket", Region::Socket, 0),
         ],
     },
     Layer {
         name: "glaze",
         each_side: false,
         inputs: &[("amount", InputKind::Number { min: 0.0, max: 1.0 })],
-        programs: &[program("glaze_head", Region::Head, 0)],
+        programs: &[program("blush_head", Region::Head, 0)],
     },
     Layer {
         name: "marks",
         each_side: true,
         inputs: &[],
-        programs: &[program("marks_body", Region::Body, 0)],
+        programs: &[program("freckles_body", Region::Body, 0)],
     },
 ];
 const TABLE: Table<'static> = Table {
@@ -212,31 +204,47 @@ struct TestPainter {
     maps: bool,
 }
 
-/// The maps of a test program when the painter paints maps. The tone gives the plain
-/// roughness 100. Each base program has its marker as its roughness, and the mouth a
-/// coat of 200. The glaze has an occlusion of 128 and a coat of 50. The marks have a
-/// roughness of 128 in their rectangle.
-fn test_maps(name: &str, width: u32, height: u32, top: u32) -> Vec<(MapKind, Vec<u8>)> {
-    let plain = |value: u8| [value, value, value, 255].repeat((width * height) as usize);
+/// The maps of a test program at a pixel of its canvas, when the painter paints maps. The
+/// tone gives the plain roughness 100. Each base program has its marker as its roughness,
+/// and the mouth a coat of 200. The glaze has an occlusion of 128 and a coat of 50. The
+/// marks have a roughness of 128 in their rectangle.
+fn test_maps(name: &str, column: u32, row: u32) -> Vec<(MapKind, u8)> {
     match name {
-        "tone" => vec![(MapKind::Roughness, plain(100))],
-        "glaze_head" => vec![(MapKind::Ao, plain(128)), (MapKind::Clearcoat, plain(50))],
-        "marks_body" => {
-            let mut map = Vec::with_capacity((width * height * 4) as usize);
-            for row in 0..height {
-                for column in 0..width {
-                    let inside = MARKS.0.contains(&column) && MARKS.1.contains(&(top + row));
-                    let value = if inside { 128 } else { 255 };
-                    map.extend([value, value, value, 255]);
-                }
-            }
-            vec![(MapKind::Roughness, map)]
+        "tone" => vec![(MapKind::Roughness, 100)],
+        "blush_head" => vec![(MapKind::Ao, 128), (MapKind::Clearcoat, 50)],
+        "freckles_body" => {
+            let inside = MARKS.0.contains(&column) && MARKS.1.contains(&row);
+            vec![(MapKind::Roughness, if inside { 128 } else { 255 })]
         }
         "mouth" => vec![
-            (MapKind::Roughness, plain(marker(name))),
-            (MapKind::Clearcoat, plain(200)),
+            (MapKind::Roughness, marker(name)),
+            (MapKind::Clearcoat, 200),
         ],
-        _ => vec![(MapKind::Roughness, plain(marker(name)))],
+        _ => vec![(MapKind::Roughness, marker(name))],
+    }
+}
+
+/// What a test program paints at a pixel of its canvas: the colour, and the direction of
+/// a program that has a relief.
+fn test_paint(name: &str, left: bool, column: u32, row: u32) -> ([u8; 4], Option<[u8; 3]>) {
+    match name {
+        "blush_head" => (GLAZE, None),
+        "freckles_body" => {
+            if MARKS.0.contains(&column) && MARKS.1.contains(&row) {
+                let color = if left {
+                    [0, 0, 255, 255]
+                } else {
+                    [0, 255, 0, 255]
+                };
+                (color, Some(MARK_DIRECTION))
+            } else {
+                ([0, 0, 0, 0], Some(FLAT))
+            }
+        }
+        _ => {
+            let [red, green, blue] = base_color(name, column, row);
+            ([red, green, blue, 255], Some(BASE_DIRECTION))
+        }
     }
 }
 
@@ -272,7 +280,10 @@ impl TestPainter {
                 rgba: color.to_vec(),
                 normal: None,
                 maps: if self.maps {
-                    test_maps("tone", 1, 1, 0)
+                    test_maps("tone", 0, 0)
+                        .into_iter()
+                        .map(|(kind, value)| (kind, vec![value, value, value, 255]))
+                        .collect()
                 } else {
                     Vec::new()
                 },
@@ -283,10 +294,6 @@ impl TestPainter {
             .flat_map(|layer| layer.programs)
             .find(|program| program.name == name)
             .expect("a program of the table");
-        if let (Some(mesh), Some(size)) = (job.mesh, job.size) {
-            return Ok(self.base(found, mesh, size));
-        }
-        let (width, height) = found.region.size();
         let side = job
             .inputs
             .iter()
@@ -295,57 +302,46 @@ impl TestPainter {
                 _ => None,
             })
             .expect("each program gets its side");
-        let mut rgba = Vec::with_capacity((width * height * 4) as usize);
-        let mut normal = Vec::with_capacity(rgba.capacity());
-        for row in 0..height {
-            for column in 0..width {
-                let (color, direction) = match name {
-                    "glaze_head" => (GLAZE, None),
-                    _ => {
-                        if MARKS.0.contains(&column) && MARKS.1.contains(&row) {
-                            let color = if side == 0.0 {
-                                [0, 255, 0, 255]
-                            } else {
-                                [0, 0, 255, 255]
-                            };
-                            (color, Some(MARK_DIRECTION))
-                        } else {
-                            ([0, 0, 0, 0], Some(FLAT))
-                        }
-                    }
-                };
-                rgba.extend(color);
-                if let Some([x, y, z]) = direction {
-                    normal.extend([x, y, z, 255]);
-                }
-            }
-        }
-        Ok(Painted {
-            width,
-            height,
-            rgba,
-            normal: (!normal.is_empty()).then_some(normal),
-            maps: if self.maps {
-                test_maps(name, width, height, found.top)
-            } else {
-                Vec::new()
-            },
-        })
+        let (mesh, size) = (
+            job.mesh.expect("each program gets its mesh"),
+            job.size.expect("each program gets the size of its image"),
+        );
+        let layer = LAYERS
+            .iter()
+            .find(|layer| layer.programs.iter().any(|program| program.name == name))
+            .expect("a layer of the table");
+        Ok(self.through_mesh(layer, found, mesh, size, side != 0.0))
     }
 
-    /// The image of a program of the base, as the runtime paints it through a mesh: each
-    /// pixel with its centre in a triangle of the chart shows its pixel of the canvas,
-    /// and the direction turns with the triangle.
-    fn base(&self, found: &Program, mesh: &RegionMesh, size: (u32, u32)) -> Painted {
+    /// The image of a program, as the runtime paints it through a mesh: each pixel with
+    /// its centre in a triangle of the chart shows its pixel of the canvas, and the
+    /// direction turns with the triangle. The rest of each image is transparent.
+    fn through_mesh(
+        &self,
+        layer: &Layer,
+        found: &Program,
+        mesh: &RegionMesh,
+        size: (u32, u32),
+        left: bool,
+    ) -> Painted {
         let name = found.name;
         let (mut width, height) = size;
         if self.narrow == Some(name) {
             width -= 1;
         }
         let canvas_width = found.region.size().0 as f32;
-        let (_, _, rows) = band(LAYERS[0].programs, found);
-        let mut rgba = vec![0; (width * height * 4) as usize];
-        let mut normal = [FLAT[0], FLAT[1], FLAT[2], 255].repeat((width * height) as usize);
+        let (_, _, rows) = band(layer.programs, found);
+        let bytes = (width * height * 4) as usize;
+        let mut rgba = vec![0; bytes];
+        let mut normal = test_paint(name, left, 0, 0).1.map(|_| vec![0; bytes]);
+        let mut maps: Vec<(MapKind, Vec<u8>)> = if self.maps {
+            test_maps(name, 0, 0)
+                .into_iter()
+                .map(|(kind, _)| (kind, vec![0; bytes]))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let chart = mesh
             .regions
             .iter()
@@ -369,26 +365,23 @@ impl TestPainter {
             let weights = |point: Vec2| {
                 [(b, c), (c, a), (a, b)].map(|(from, to)| (to - from).perp_dot(point - from) / area)
             };
-            // How the canvas lies on the image: the image step of a canvas step in x and in y.
-            let along = |step: Vec2| {
-                let from = canvas(weights(a));
-                let to = canvas(weights(a + step));
-                to - from
-            };
+            // How the canvas lies on the image: the canvas step of an image step in x and in y.
+            let along = |step: Vec2| canvas(weights(a + step)) - canvas(weights(a));
             let (right, down) = (along(Vec2::X), along(Vec2::Y));
-            let [red, green, blue] = BASE_DIRECTION;
             // The red of the image is the canvas x where the image x is the canvas x, and
             // the canvas y (up) where it is the canvas y; the green likewise for the image y (up).
-            let pick = |step: Vec2, up: bool| {
-                let value = if step.x.abs() > 0.5 { red } else { green };
-                let positive = if step.x.abs() > 0.5 {
-                    step.x > 0.0
-                } else {
-                    step.y < 0.0
+            let turned = |[red, green, blue]: [u8; 3]| {
+                let pick = |step: Vec2, up: bool| {
+                    let value = if step.x.abs() > 0.5 { red } else { green };
+                    let positive = if step.x.abs() > 0.5 {
+                        step.x > 0.0
+                    } else {
+                        step.y < 0.0
+                    };
+                    if positive != up { value } else { 255 - value }
                 };
-                if positive != up { value } else { 255 - value }
+                [pick(right, false), pick(down, true), blue, 255]
             };
-            let turned = [pick(right, false), pick(down, true), blue, 255];
             let low = a.min(b).min(c).floor().max(Vec2::ZERO);
             let high = a
                 .max(b)
@@ -402,10 +395,23 @@ impl TestPainter {
                         continue;
                     }
                     let place = canvas(weights);
-                    let [r, g, b] = base_color(name, place.x as u32, place.y as u32);
+                    let (column, row) = (place.x as u32, place.y as u32);
+                    let (color, direction) = test_paint(name, left, column, row);
                     let target = ((y * width + x) * 4) as usize;
-                    rgba[target..target + 4].copy_from_slice(&[r, g, b, 255]);
-                    normal[target..target + 4].copy_from_slice(&turned);
+                    rgba[target..target + 4].copy_from_slice(&color);
+                    if let (Some(normal), Some(direction)) = (&mut normal, direction) {
+                        // A flat direction stays as it is.
+                        let bytes = if direction == FLAT {
+                            [FLAT[0], FLAT[1], FLAT[2], 255]
+                        } else {
+                            turned(direction)
+                        };
+                        normal[target..target + 4].copy_from_slice(&bytes);
+                    }
+                    for ((_, map), (_, value)) in maps.iter_mut().zip(test_maps(name, column, row))
+                    {
+                        map[target..target + 4].copy_from_slice(&[value, value, value, 255]);
+                    }
                 }
             }
         }
@@ -413,12 +419,8 @@ impl TestPainter {
             width,
             height,
             rgba,
-            normal: Some(normal),
-            maps: if self.maps {
-                test_maps(name, width, height, found.top)
-            } else {
-                Vec::new()
-            },
+            normal,
+            maps,
         }
     }
 }
@@ -617,7 +619,7 @@ fn a_layer_is_painted_over_the_base_and_fades_at_the_border_of_its_island() {
     // Several threads run the programs: the order of the calls is not fixed.
     let mut sides: Vec<f32> = calls
         .iter()
-        .filter(|call| call.name == "skin/marks_body")
+        .filter(|call| call.name == "skin/freckles_body")
         .map(|call| match call.inputs[2] {
             (_, PaintInput::Number(side)) => side,
             _ => panic!("the third input is the side"),
@@ -675,12 +677,12 @@ fn the_recipe_gives_each_program_its_seed_and_its_inputs() {
         ]
     );
     // A layer has its own seed and inputs. A layer that is off is not painted.
-    assert_eq!(call("skin/glaze_head").seed, 9);
+    assert_eq!(call("skin/blush_head").seed, 9);
     assert_eq!(
-        call("skin/glaze_head").inputs[3],
+        call("skin/blush_head").inputs[3],
         ("amount".to_string(), PaintInput::Number(0.5))
     );
-    assert!(calls.iter().all(|call| call.name != "skin/marks_body"));
+    assert!(calls.iter().all(|call| call.name != "skin/freckles_body"));
     drop(calls);
 
     // A request that was not validated: the fault has the place of the input.
@@ -781,8 +783,8 @@ fn a_program_that_fails_gives_the_place_of_its_layer() {
     for (name, pointer) in [
         ("tone", "/skin"),
         ("legs", "/skin"),
-        ("glaze_head", "/skin/layers/glaze"),
-        ("marks_body", "/skin/layers/marks"),
+        ("blush_head", "/skin/layers/glaze"),
+        ("freckles_body", "/skin/layers/marks"),
     ] {
         let error = fails(name);
         assert_eq!(error.code, ErrorCode::HumanInfrastructure, "{name}");
