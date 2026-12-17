@@ -463,7 +463,7 @@ fn the_features_of_the_real_body_have_meshes_with_their_regions() {
     let found = layout(&base);
     let layout: &Layout = found.as_ref().as_ref().expect("layout");
     let features: [(&str, &[&str]); 7] = [
-        ("torso", &["areola", "elbow"]),
+        ("torso", &["areola", "elbow", "navel"]),
         ("legs", &["knee"]),
         ("head", &["nostril"]),
         (
@@ -502,7 +502,9 @@ fn the_features_of_the_real_body_have_meshes_with_their_regions() {
         // The pixels that the triangles cover, by their middle: a pixel has one triangle.
         let mut covered: BTreeMap<(i32, i32), u32> = BTreeMap::new();
         for known in &mesh.regions[..names.len()] {
-            assert!(known.triangles.len() > 40, "{}", known.name);
+            // The navel is small: a few polygons on each side.
+            let least = if known.name == "navel" { 8 } else { 40 };
+            assert!(known.triangles.len() > least, "{}", known.name);
             // On the left side the image shows the mirror image of the canvas. A triangle
             // that is turned over on its canvas, and is more than a sliver, would be one
             // more on one side.
@@ -521,7 +523,7 @@ fn the_features_of_the_real_body_have_meshes_with_their_regions() {
                 });
             // A region on a plane has the polygons that lie on its canvas: at its edge the
             // two sides can differ by some polygons.
-            let slack: usize = if ["areola", "elbow", "knee"].contains(&known.name) {
+            let slack: usize = if ["areola", "elbow", "knee", "navel"].contains(&known.name) {
                 sides[0] / 8
             } else {
                 0

@@ -29,6 +29,11 @@ const ELBOW: Decal = Decal {
     at: Vec2::new(240.0, 211.0),
     reach: 0.0569,
 };
+const NAVEL: Decal = Decal {
+    name: "navel",
+    at: Vec2::new(763.0, 845.0),
+    reach: 0.02,
+};
 const KNEE: Decal = Decal {
     name: "knee",
     at: Vec2::new(506.0, 1372.0),
@@ -38,7 +43,7 @@ const KNEE: Decal = Decal {
 /// The features of each program, by the name of the program. A layer over the base
 /// paints on the canvas of a feature of the base through a region of the same name.
 pub(super) const DECALS: &[(&str, &[Decal])] = &[
-    ("torso", &[AREOLA, ELBOW]),
+    ("torso", &[AREOLA, ELBOW, NAVEL]),
     ("legs", &[KNEE]),
     ("blush_body", &[ELBOW, KNEE]),
 ];

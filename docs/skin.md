@@ -189,7 +189,7 @@ in the skin image, so each of these is about one pixel wide.
 
 Some features have a canvas that is a plane touching the body at their middle, so they keep their shape and
 their size where the texture layout or a modifier stretches the skin, and go on over a seam of the layout.
-Each is a mesh region with a canvas of 192 by 192 pixels. bevy-human gives the program the polygons around
+Each is a mesh region with a canvas of 192 by 192 pixels, but for the navel. bevy-human gives the program the polygons around
 the middle that lie on the canvas and face its way, on each side, with each corner at its place on that plane
 (`human_core::skin::decal`). A polygon that reaches past the edge of the canvas is not in the region, so the
 paint ends well before the edge.
@@ -198,6 +198,7 @@ paint ends well before the edge.
 | --- | --- | --- | --- |
 | `areola` | `torso` | 80.4 mm | The areola, the nipple, and as relief the nipple and small bumps at the edge of the areola. |
 | `elbow` | `torso` | 114 mm | Redder, drier skin on the back of the elbow, and wrinkles across it as relief. |
+| `navel` | `torso` | 40 mm (96 pixels) | The shade of the navel. Each side shows the half of the canvas at the centre line. |
 | `knee` | `legs` | 103 mm | Redder, drier skin on the knee, and wrinkles over the knee cap as relief. |
 
 The relief of such a canvas has pores of its own and stands in for the relief of the skin under it, to a soft

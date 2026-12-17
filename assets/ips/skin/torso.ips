@@ -28,6 +28,7 @@ asset SkinTorso {
     region chart
     region areola
     region elbow
+    region navel
   }
   output normal relief
   output roughness finish
@@ -50,8 +51,6 @@ asset SkinTorso {
     surface.paint(dark, color.set_a(m.shadow, 20), blend = surface.source_over)
 
     layer spots(alpha = surface.source_over) {
-      // The navel.
-      glow(763.0, 845.0, 7.0, 9.0, m.shadow, 210)
       // The armpit.
       glow(327.0, 499.0, 26.0, 20.0, m.shadow, 60)
     }
@@ -77,7 +76,6 @@ asset SkinTorso {
     }
     shine = gloss
     layer occlusion(alpha = surface.source_over) {
-      spot(763.0, 845.0, 7.0, 9.0, m.shade_hole)
       spot(327.0, 499.0, 26.0, 20.0, m.shade_fold)
     }
     occluded = occlusion
@@ -127,6 +125,25 @@ asset SkinTorso {
       }
     }
     relief = directions
+  }
+
+  // The navel, on a canvas of 96 by 96 pixels and 40 mm at each side. Its middle is 3
+  // pixels of the body canvas from the centre line, so each side shows a little more than
+  // half of the canvas, and the two halves meet on the centre line.
+  draw(navel, width = 96, height = 96) {
+    base = #c58c6a
+    if (tone.a != 0) {
+      base = color.set_a(tone, 255)
+    }
+    m = skin.Skin(base = base)
+    layer spots(alpha = surface.source_over) {
+      glow(48.0, 48.0, 11.2, 14.4, m.shadow, 210)
+    }
+    surface.paint(spots, blend = surface.source_over)
+    layer occlusion(alpha = surface.source_over) {
+      spot(48.0, 48.0, 11.2, 14.4, m.shade_hole)
+    }
+    occluded = occlusion
   }
 
   // The back of the elbow: redder and drier skin, and wrinkles across it as relief.
