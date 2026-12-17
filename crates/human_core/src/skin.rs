@@ -117,15 +117,6 @@ impl Region {
         }
     }
 
-    /// The region whose island has the same part of the body at a smaller size. A layer
-    /// without a program for this region shows there what it paints on that region.
-    pub(crate) fn parent(self) -> Option<Self> {
-        match self {
-            Self::Lips | Self::Lids => Some(Self::Head),
-            _ => None,
-        }
-    }
-
     /// Width and height of the canvas, in pixels. A canvas has the pixels of its island
     /// in the skin image and a margin of 4 pixels.
     pub fn size(self) -> (u32, u32) {
@@ -136,8 +127,8 @@ impl Region {
             Self::Foot => (352, 336),
             Self::Mouth => (175, 264),
             Self::Socket => (142, 184),
-            Self::Lips => lips::CANVAS,
-            Self::Lids => eyes::CANVAS,
+            Self::Lips => (225, 347),
+            Self::Lids => (279, 201),
         }
     }
 }
@@ -352,35 +343,21 @@ pub const PLACEMENTS: [Placement; 16] = [
     place(Region::Mouth, true, false, (1895, -1), (-1764, 1)),
     place(Region::Socket, false, false, (-20, 1), (-747, 1)),
     place(Region::Socket, true, false, (313, -1), (-747, 1)),
-    place(
-        Region::Lips,
-        false,
-        false,
-        (-(lips::ORIGIN.0 as i32), 1),
-        (-(lips::ORIGIN.1 as i32), 1),
-    ),
-    place(
-        Region::Lips,
-        true,
-        false,
-        ((lips::CENTRE + lips::CANVAS.0) as i32 - 1, -1),
-        (-(lips::ORIGIN.1 as i32), 1),
-    ),
-    place(
-        Region::Lids,
-        false,
-        false,
-        (-(eyes::RIGHT.0 as i32), 1),
-        (-(eyes::RIGHT.1 as i32), 1),
-    ),
-    place(
-        Region::Lids,
-        true,
-        false,
-        ((eyes::LEFT.0 + eyes::CANVAS.0) as i32 - 1, -1),
-        (-(eyes::LEFT.1 as i32), 1),
-    ),
+    // The lips and the eyelids, which `remap` moves to islands of their own: the
+    // centre line of the lips is the column 1788.
+    place(Region::Lips, false, false, (-1563, 1), (-5, 1)),
+    place(Region::Lips, true, false, (2012, -1), (-5, 1)),
+    place(Region::Lids, false, false, (-37, 1), (-1, 1)),
+    place(Region::Lids, true, false, (1513, -1), (0, 1)),
 ];
+
+/// The placement of one side of a region.
+fn side(region: Region, left: bool) -> &'static Placement {
+    PLACEMENTS
+        .iter()
+        .find(|placement| placement.region == region && placement.left == left)
+        .expect("both sides of each region")
+}
 
 impl Placement {
     /// The canvas pixel that shows at the pixel `(x, y)` of the skin image. A pixel of
@@ -494,11 +471,7 @@ fn placement_of(model: &BaseModel, polygon: &Polygon, region: Region) -> &'stati
         .iter()
         .map(|corner| model.logical_positions[corner.logical_vertex as usize].x)
         .sum();
-    let left = middle > 0.0;
-    PLACEMENTS
-        .iter()
-        .find(|placement| placement.region == region && placement.left == left)
-        .expect("both sides of each region")
+    side(region, middle > 0.0)
 }
 
 /// An island of a model matches an island of the table when each side of its box is
@@ -757,18 +730,17 @@ impl Layout {
                 let Some(placement) = PLACEMENTS.get(owners[pixel] as usize) else {
                     return 0;
                 };
-                let Some(parent) = placement.region.parent() else {
+                let centre = Vec2::new((pixel % size) as f32 + 0.5, (pixel / size) as f32 + 0.5);
+                let Some(at) = on_head(placement, centre) else {
                     return edge[pixel].min(FADE);
                 };
-                let centre = Vec2::new((pixel % size) as f32 + 0.5, (pixel / size) as f32 + 0.5);
-                let at = on_head(placement, centre).expect("a part of the head");
                 let (x, y) = (
                     (at.x.max(0.0) as usize).min(size - 1),
                     (at.y.max(0.0) as usize).min(size - 1),
                 );
                 let there = y * size + x;
                 match PLACEMENTS.get(owners[there] as usize) {
-                    Some(other) if other.region == parent => edge[there].min(FADE),
+                    Some(other) if other.region == Region::Head => edge[there].min(FADE),
                     _ => 0,
                 }
             })
@@ -962,13 +934,22 @@ const HAND_ISLAND: usize = 2;
 const FOOT_ISLAND: usize = 4;
 
 /// The place in the head island of a point of an island that has a part of the head at
-/// a larger size, in pixels of the skin image; `None` for a point of another island.
+/// a larger size, in pixels of the skin image; `None` for a point of another island. An
+/// island with both halves of a part, as the island of the lips, maps through its right
+/// side, which goes on over the centre line: its halves meet on the centre line of the
+/// head island.
 pub(crate) fn on_head(placement: &Placement, point: Vec2) -> Option<Vec2> {
-    match placement.region {
-        Region::Lips => Some(lips::on_head(point)),
-        Region::Lids => Some(eyes::on_head(placement, point)),
-        _ => None,
-    }
+    let part = atlas::part(placement.region)?;
+    let islands = ISLANDS
+        .iter()
+        .filter(|(_, region)| *region == placement.region)
+        .count();
+    let own = if islands == 1 {
+        side(placement.region, false)
+    } else {
+        placement
+    };
+    Some(side(Region::Head, own.left).image_point(part.on_head(own.canvas_point(point))))
 }
 
 /// Move the parts of the head that get an island of their own (see `lips` and `eyes`)
@@ -1336,10 +1317,9 @@ mod tests {
     fn a_point_of_the_left_eyelids_is_on_the_left_half_of_the_head() {
         let (right, left) = (PLACEMENTS[14], PLACEMENTS[15]);
         let point = Vec2::new(197.0, 53.0);
-        let twin = Vec2::new(
-            (eyes::LEFT.0 + eyes::CANVAS.0 + eyes::RIGHT.0) as f32 - point.x,
-            point.y - eyes::RIGHT.1 as f32 + eyes::LEFT.1 as f32,
-        );
+        // The islands are 1551 pixels apart at their mirror line, and the left one is one
+        // row higher.
+        let twin = Vec2::new(1551.0 - point.x, point.y - 1.0);
         assert!((right.canvas_point(point) - left.canvas_point(twin)).length() < 1e-3);
         let (a, b) = (
             on_head(&right, point).unwrap(),

@@ -10,9 +10,10 @@
 //! and an edge of its paint at one height of the strip follows one ring of the mesh.
 
 use super::{
-    Islands,
-    atlas::{Moved, Part},
+    Islands, Region,
+    atlas::{MARGIN, Moved, Part},
     mesh::{Grid, IslandEdges, RegionMesh, Strip, ordered, point, rings},
+    side,
 };
 use crate::{
     Vec2,
@@ -26,41 +27,22 @@ const AROUND: usize = 38;
 /// The place of the centre line at the lower lip. The place 0 is the centre line at the
 /// upper lip, and the places between them are the right half.
 const HALF: usize = AROUND / 2;
-/// Skin image pixels of the island for each pixel of the lips in the head island.
-const ZOOM: f32 = 4.0;
-/// Width and height of the canvas of the right half, in pixels.
-pub(super) const CANVAS: (u32, u32) = (225, 347);
-/// The left top corner of the canvas of the right half in the skin image.
-pub(super) const ORIGIN: (u32, u32) = (1563, 5);
-/// The column of the skin image at the centre line of the island.
-pub(super) const CENTRE: u32 = ORIGIN.0 + CANVAS.0;
-/// A canvas has a margin of 4 pixels around the pixels of its island.
-const MARGIN: f32 = 4.0;
 /// The border of the mouth opening in the head island of `hm08` is in this box of the
 /// skin image: left, top, right, bottom.
 const OPENING: [f32; 4] = [1845.0, 1010.0, 1880.0, 1105.0];
 /// The same border in the island of the lips.
-const OPENING_MOVED: [f32; 4] = [
-    CENTRE as f32 - 160.0,
-    ORIGIN.1 as f32 + 110.0,
-    CENTRE as f32 + 160.0,
-    ORIGIN.1 as f32 + 240.0,
-];
+const OPENING_MOVED: [f32; 4] = [1628.0, 115.0, 1948.0, 245.0];
 /// The ring whose length gives the place of a corner along a lip.
 const LENGTH_RING: usize = 5;
 
 /// Find the grid around the mouth opening in the polygons of one island. The place 0 is
-/// on the centre line at the upper lip; the places go over the right corner of the mouth
-/// to the centre line at the lower lip, and back over the left corner.
+/// on the centre line of the body at the upper lip; the places go over the right corner of
+/// the mouth to the centre line at the lower lip, and back over the left corner.
 fn grid(
     model: &BaseModel,
     found: &Islands,
     island: usize,
     opening: [f32; 4],
-    // The distance of a point of the skin image from the centre line to the right half,
-    // and its distance down the face.
-    across: impl Fn(Vec2) -> f32,
-    down: impl Fn(Vec2) -> f32,
 ) -> Result<Grid, String> {
     const WHAT: &str = "the mouth opening";
     let edges = IslandEdges::of(model, found, island);
@@ -71,16 +53,17 @@ fn grid(
             border.len()
         ));
     }
-    let at = |uv: u32| point(model, uv);
-    // The start is on the centre line at the upper lip, and the loop goes to the right half.
+    let position = |uv: u32| model.logical_positions[edges.logical[&uv] as usize];
+    // The start is the higher vertex on the centre line of the body, and the loop goes to
+    // the right side of the body.
     let start = *border
         .keys()
-        .filter(|uv| across(at(**uv)).abs() < 0.75)
-        .min_by(|a, b| down(at(**a)).total_cmp(&down(at(**b))))
+        .filter(|uv| position(**uv).x == 0.0)
+        .max_by(|a, b| position(**a).y.total_cmp(&position(**b).y))
         .ok_or("the border of the mouth opening has no vertex on the centre line")?;
     let then = *border[&start]
         .iter()
-        .max_by(|a, b| across(at(**a)).total_cmp(&across(at(**b))))
+        .min_by(|a, b| position(**a).x.total_cmp(&position(**b).x))
         .expect("two neighbours");
     let first = ordered(&border, start, then, WHAT)?;
     rings(&edges, &first, RINGS, WHAT)
@@ -88,19 +71,11 @@ fn grid(
 
 /// The lips as a part with a larger island: the first rings around the mouth opening.
 pub(super) const PART: Part = Part {
-    before: HEAD_ISLANDS,
-    grids: |model, found, head| {
-        // In the head island the canvas of the right half has the centre line of the face
-        // at its right edge, and its x axis runs against the y axis of the skin image.
-        Ok(vec![grid(
-            model,
-            found,
-            head,
-            OPENING,
-            |at| at.y - HEAD_CENTRE,
-            |at| at.x,
-        )?])
-    },
+    region: Region::Lips,
+    corner: Vec2::new(634.28, 511.5),
+    zoom: 4.0,
+    before: 9,
+    grids: |model, found, head| Ok(vec![grid(model, found, head, OPENING)?]),
     moved,
     polygons: RINGS * AROUND,
 };
@@ -110,39 +85,15 @@ fn moved(model: &BaseModel, grids: &[Grid], ring: usize, place: usize) -> Option
     // The left half is the exact mirror image of the right half, so the mirror image of
     // the paint has its edges on the same rings.
     let mirrored = place > HALF;
-    let at = point(
-        model,
-        ring[if mirrored { AROUND - place } else { place }].uv,
-    );
-    let x = if place == 0 || place == HALF {
-        CENTRE as f32
-    } else if mirrored {
-        CENTRE as f32 + ZOOM * (at.y - HEAD_CENTRE)
-    } else {
-        CENTRE as f32 - ZOOM * (at.y - HEAD_CENTRE)
-    };
-    let y = ORIGIN.1 as f32 + MARGIN + ZOOM * (at.x - HEAD_TOP);
-    let fits = y >= ORIGIN.1 as f32 + MARGIN
-        && x >= ORIGIN.0 as f32 + MARGIN
-        && x <= (CENTRE + CANVAS.0) as f32 - MARGIN
-        && y <= (ORIGIN.1 + CANVAS.1) as f32 - MARGIN;
-    fits.then(|| vec![(ring[place].uv, Vec2::new(x, y))])
-}
-
-/// The number of islands that `hm08` has before the lips move, and the row of the skin
-/// image at the centre line of the head island.
-const HEAD_ISLANDS: usize = 9;
-const HEAD_CENTRE: f32 = 1058.47;
-/// The column of the skin image at the top of the lips in the head island.
-const HEAD_TOP: f32 = 1820.5;
-
-/// The place in the head island of a point of the island of the lips, in pixels of the
-/// skin image. The head island keeps these pixels: a proxy body has its lips there.
-pub(super) fn on_head(point: Vec2) -> Vec2 {
-    Vec2::new(
-        HEAD_TOP + (point.y - ORIGIN.1 as f32 - MARGIN) / ZOOM,
-        HEAD_CENTRE + (CENTRE as f32 - point.x) / ZOOM,
-    )
+    let own = ring[if mirrored { AROUND - place } else { place }];
+    let mut at = PART.on_canvas(point(model, own.uv));
+    let (width, height) = Region::Lips.size();
+    // The centre line of the face is the right edge of the canvas.
+    if place == 0 || place == HALF {
+        at.x = width as f32;
+    }
+    let fits = at.x >= MARGIN && at.y >= MARGIN && at.y <= height as f32 - MARGIN;
+    fits.then(|| vec![(ring[place].uv, side(Region::Lips, mirrored).image_point(at))])
 }
 
 /// The island of the lips in the table.
@@ -156,22 +107,17 @@ pub(super) fn mesh(
     found: &Islands,
     island: usize,
 ) -> Result<RegionMesh, String> {
-    let rings = grid(
-        model,
-        found,
-        island,
-        OPENING_MOVED,
-        |at| CENTRE as f32 - at.x,
-        |at| at.y,
-    )?;
+    let rings = grid(model, found, island, OPENING_MOVED)?;
     let at = |corner: Corner| point(model, corner.uv);
     // The corner of the mouth: the place of the border of the opening that is the
-    // farthest from the centre line.
+    // farthest from the centre line, which is the right edge of the canvas.
+    let x = |place: &usize| {
+        side(Region::Lips, false)
+            .canvas_point(at(rings[0][*place]))
+            .x
+    };
     let corner = (1..HALF)
-        .max_by(|a, b| {
-            let far = |place: &usize| CENTRE as f32 - at(rings[0][*place]).x;
-            far(a).total_cmp(&far(b))
-        })
+        .min_by(|a, b| x(a).total_cmp(&x(b)))
         .expect("places of the right half");
     // Each lip from the corner of the mouth to the centre line, on each half. The strip of
     // the upper lip has the opening at its bottom edge; the strip of the lower lip at its

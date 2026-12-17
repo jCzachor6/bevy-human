@@ -146,7 +146,7 @@ pub(super) fn places(model: &BaseModel, found: &Islands, table: &[usize]) -> Vec
             .collect();
         let vertices: Vec<u32> = polygon.corners.iter().map(|c| c.logical_vertex).collect();
         let placement = super::placement_of(model, polygon, super::ISLANDS[table[*island]].1);
-        if placement.region.parent() == Some(Region::Head) {
+        if super::atlas::part(placement.region).is_some() {
             // A corner at the border of the island is at its vertex of the head island, so
             // no pixel between them is left out.
             let moved = polygon

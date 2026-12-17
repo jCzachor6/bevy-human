@@ -117,6 +117,8 @@ so the lips have an island of their own. The polygons around the mouth opening a
 38 polygons around the opening. When a model with the texture layout of `hm08` is loaded,
 `human_core::skin::remap` moves the first 9 rings to a free place at the top right of the skin image
 and makes them 4 times as large. The mouth is then about 264 pixels wide. The package file does not change.
+The canvas of the lips is a window of the canvas of the head, 4 times as large, with a margin of 4 pixels
+(`human_core::skin::atlas`).
 The head island keeps its pixels of the lips: a proxy body has its own texture coordinates and shows those.
 No program paints them. Each of those pixels gets the mean of the pixels of the island of the lips at the
 same place of the body, so a proxy body shows the same lips.
@@ -146,6 +148,7 @@ On the head island each eye opening of `hm08` is about 28 pixels wide. The polyg
 opening are a grid too: rings of 28 polygons. `human_core::skin::remap` moves the first 10 rings of each eye
 to free places at the top of the skin image and makes them 3 times as large: the right eye at the left,
 the left eye left of the lips. The island of the left eye is the mirror image of the island of the right eye.
+The canvas of the eyelids is a window of the canvas of the head, 3 times as large, with a margin of 4 pixels.
 The head island keeps its pixels of the eyes, and they get the mean of the pixels of the islands of the eyes, as the pixels of the lips do. `head.ips` paints only the soft shade of the lid and of the skin under the eye, which go on past the islands.
 
 `lids.ips` has the mesh regions `upper_lid` and `lower_lid`. Each corner of a triangle has a place on the
