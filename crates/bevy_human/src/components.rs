@@ -149,6 +149,9 @@ impl HumanHiddenParts {
 pub struct HumanInspection {
     pub generated: std::sync::Arc<human_core::build::GeneratedHuman>,
     pub outfit: std::sync::Arc<human_core::attachment::OutfitAssets>,
+    /// The package revisions that the recipe of this build pins. A clip that the host asks for
+    /// with [`crate::HumanPackageRegistry::adapted_clip`] comes from one of them.
+    pub packages: std::sync::Arc<[human_core::recipe::PackagePin]>,
 }
 
 /// The canonical first 65 joint entities, followed by supplementary face/deformation joints.

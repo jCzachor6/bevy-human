@@ -186,6 +186,15 @@ impl PackageManifest {
     }
 }
 
+/// The identity of a clip inside a package. See [`ValidatedPackage::clip_identity`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClipIdentity {
+    /// The digest of the source file of the clip.
+    pub source: ContentDigest,
+    /// The digest of the stored bytes that give the clip.
+    pub payload: ContentDigest,
+}
+
 /// A checked manifest and catalog. Payloads are read on demand and their hashes are checked again.
 #[derive(Clone, Debug)]
 pub struct ValidatedPackage {
@@ -548,6 +557,42 @@ impl ValidatedPackage {
     /// The namespace of a clip: `in_place` or `root_motion`. It selects the source rig.
     pub fn clip_variant(&self, id: &AssetId) -> AssetResult<&'static str> {
         Ok(self.clip_location(id)?.1)
+    }
+    /// The digest that the manifest gives to a payload. Reading the payload checks it again.
+    pub fn payload_digest(&self, path: &str) -> AssetResult<ContentDigest> {
+        self.manifest
+            .payloads
+            .iter()
+            .find(|entry| entry.path == path)
+            .map(|entry| entry.digest)
+            .ok_or_else(|| AssetError::data(path, "unlisted payload"))
+    }
+    /// The namespace of a clip (`in_place` or `root_motion`) and the digest of the bytes that a
+    /// read of the clip decodes: the payload of the clip and the payload of the source rig that
+    /// gives its joints. The digest changes when the clip data of a revision changes, even if
+    /// the clip keeps the digest of its source file. This reads the manifest only.
+    pub fn clip_payload(&self, id: &AssetId) -> AssetResult<(&'static str, ContentDigest)> {
+        let (path, variant) = self.clip_location(id)?;
+        let clip = self.payload_digest(path)?;
+        let rig = self.payload_digest(&format!("rigs/{variant}.hbin"))?;
+        Ok((variant, ContentDigest::of(&[clip.0, rig.0].concat())))
+    }
+    /// What identifies a clip of this package: the digest of the source file that the clip
+    /// came from, and the digest of its stored bytes ([`Self::clip_payload`]). This reads the
+    /// source rig of the clip, not the clip.
+    pub fn clip_identity(&self, id: &AssetId) -> AssetResult<ClipIdentity> {
+        let (variant, payload) = self.clip_payload(id)?;
+        Ok(ClipIdentity {
+            source: self.load_ual_rig(variant)?.source_digest,
+            payload,
+        })
+    }
+    /// Identifies the bytes of the source rest profile of the UAL rigs of this package (see
+    /// `generate::rig_profile`). It changes when either source rig changes.
+    pub fn profile_digest(&self) -> AssetResult<ContentDigest> {
+        let in_place = self.payload_digest("rigs/in_place.hbin")?;
+        let root_motion = self.payload_digest("rigs/root_motion.hbin")?;
+        Ok(ContentDigest::of(&[in_place.0, root_motion.0].concat()))
     }
     pub fn load_clip(&self, id: &AssetId) -> AssetResult<(String, ImportedClip)> {
         let variant = self.clip_variant(id)?;

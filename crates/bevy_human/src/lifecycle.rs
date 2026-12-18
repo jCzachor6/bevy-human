@@ -646,6 +646,7 @@ struct Plan {
     animation: Option<std::sync::Arc<human_core::animation::AdaptedClip>>,
     playback: Option<human_core::animation::ClipPlayback>,
     outfit: std::sync::Arc<human_core::attachment::OutfitAssets>,
+    packages: std::sync::Arc<[human_core::recipe::PackagePin]>,
     visible_min_y: f32,
     skin_stats: crate::HumanSkinning,
 }
@@ -699,6 +700,7 @@ fn install_body(
         animation: body.animation,
         playback: body.playback,
         outfit: body.outfit,
+        packages: body.packages,
         visible_min_y: body.visible_min_y,
         skin_stats,
     };
@@ -950,6 +952,7 @@ fn commit_ready(
     let Plan {
         generated,
         outfit,
+        packages,
         visible_min_y,
         skin_stats,
         ..
@@ -988,7 +991,11 @@ fn commit_ready(
             in_flight: 0,
         },
         skin_stats,
-        crate::HumanInspection { generated, outfit },
+        crate::HumanInspection {
+            generated,
+            outfit,
+            packages,
+        },
     ));
     world
         .resource_mut::<Messages<HumanReady>>()

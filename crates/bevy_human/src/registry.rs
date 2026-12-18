@@ -1,7 +1,8 @@
 //! Host-selected packages. The plugin does not scan source folders.
 use bevy::prelude::Resource;
 use human_assets::{
-    AssetError, PackageLimits, ValidatedPackage, body_assets, package::merge_catalogs,
+    AssetError, PackageLimits, ValidatedPackage, body_assets,
+    package::{ClipIdentity, merge_catalogs},
 };
 use human_core::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult,
@@ -9,7 +10,7 @@ use human_core::{
     build::{GeneratedHuman, ResolvedHuman, generate},
     deform::visible_body_minimum_y,
     geometry::BaseModel,
-    recipe::{Skinning, ValidatedRecipe},
+    recipe::{PackagePin, Skinning, ValidatedRecipe},
     validation::Capabilities,
 };
 use std::{
@@ -29,6 +30,10 @@ struct RegistryInner {
     packages: Vec<Arc<ValidatedPackage>>,
     cache: Arc<Mutex<BTreeMap<(AssetId, human_core::ContentDigest), CachedModel>>>,
     clips: Arc<Mutex<ClipCache>>,
+    /// The source file digest of the source rig of each clip namespace of a package, by the
+    /// content digest of the package. A package of this digest never changes, so an entry
+    /// never goes stale. It keeps a cache hit of a clip free of any read of the package.
+    sources: Arc<Mutex<BTreeMap<(ContentDigest, &'static str), ContentDigest>>>,
     /// The painted skins of the most recent humans.
     #[cfg(feature = "render")]
     skins: Arc<human_face::skin::SkinCache>,
@@ -39,12 +44,49 @@ struct RegistryInner {
 #[cfg(feature = "render")]
 const SKIN_CACHE_BYTES: usize = 320 * 1024 * 1024;
 
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+/// Everything that the adapted clip depends on. A key changes when the output can change.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct ClipKey {
     id: AssetId,
+    /// The digest of the source file of the clip. Two revisions made from the same file
+    /// have the same one, so it never names a revision alone.
     source: ContentDigest,
+    /// The digest of the stored bytes of the clip and of the rig that decodes them.
+    payload: ContentDigest,
+    /// The digest of the stored source rigs that give the rest profile for the adaptation.
+    profile: ContentDigest,
+    /// The signature of the fitted rig: the body, the bones and the source profile file.
     rig: ContentDigest,
     adapter: u32,
+}
+
+impl ClipKey {
+    fn new(
+        id: &AssetId,
+        identity: ClipIdentity,
+        profile: ContentDigest,
+        rig: ContentDigest,
+    ) -> Self {
+        Self {
+            id: id.clone(),
+            source: identity.source,
+            payload: identity.payload,
+            profile,
+            rig,
+            adapter: ANIMATION_ADAPTER_VERSION,
+        }
+    }
+}
+
+/// The packages that give a clip, and the cache key of its adaptation.
+struct ClipSelection {
+    /// The package that has the clip.
+    package: Arc<ValidatedPackage>,
+    /// The package that has the rig of the human and so the source rest profile.
+    rig_package: Arc<ValidatedPackage>,
+    /// The source rig of the clip, if the selection had to read it for the key.
+    variant: Option<human_assets::data::UalRig>,
+    key: ClipKey,
 }
 
 #[derive(Default)]
@@ -148,6 +190,7 @@ impl HumanPackageRegistry {
                 packages: packages.into_iter().map(Arc::new).collect(),
                 cache: Arc::new(Mutex::new(BTreeMap::new())),
                 clips: Arc::new(Mutex::new(ClipCache::new(32))),
+                sources: Arc::new(Mutex::new(BTreeMap::new())),
                 #[cfg(feature = "render")]
                 skins: Arc::new(human_face::skin::SkinCache::new(SKIN_CACHE_BYTES)),
             },
@@ -170,12 +213,22 @@ impl HumanPackageRegistry {
         self.inner.skins.usage()
     }
 
-    /// Adapt one clip of the selected packages to the fitted rig of a ready human.
-    /// Give the result to [`crate::HumanAnimation::set_clip`] or
-    /// [`crate::HumanAnimation::for_human`].
+    /// Adapt one clip to the fitted rig of a ready human. Give the result to
+    /// [`crate::HumanAnimation::set_clip`] or [`crate::HumanAnimation::for_human`].
+    ///
+    /// The clip comes from the package revision that the recipe of the human pins, never from
+    /// another revision of the registry that has the same clip id. A clip that no pinned
+    /// package has is an error ([`ErrorCode::HumanMissingAsset`]), and so is a pinned revision
+    /// that the registry does not hold ([`ErrorCode::HumanPackageRevision`]).
+    ///
+    /// The cache key has the clip id, the digest of the source file of the clip, the digest of
+    /// the stored clip bytes, the digest of the stored source rigs, the signature of the fitted
+    /// rig and the version of the adapter. Two revisions with the same clip id and the same
+    /// source file keep their own result when their stored bytes differ.
     ///
     /// The first call for a clip and a body shape reads the clip from the package and adapts it.
-    /// Later calls use a cache of the most recent clips. Do not call this for each frame.
+    /// Later calls use a cache of the most recent clips and read nothing from the packages.
+    /// Do not call this for each frame.
     pub fn adapted_clip(
         &self,
         human: &crate::HumanInspection,
@@ -185,48 +238,25 @@ impl HumanPackageRegistry {
             human.generated.rig.as_ref().ok_or_else(|| {
                 HumanError::new(ErrorCode::HumanRig, "/rig", "the human has no rig")
             })?;
-        {
-            let mut cache = self
-                .inner
-                .clips
-                .lock()
-                .unwrap_or_else(|poison| poison.into_inner());
-            let hit = cache
-                .entries
-                .keys()
-                .find(|key| {
-                    key.id == *clip
-                        && key.rig == rig.signature
-                        && key.adapter == ANIMATION_ADAPTER_VERSION
-                })
-                .cloned();
-            if let Some(hit) = hit.and_then(|key| cache.get(&key)) {
-                return Ok(hit);
-            }
+        let pinned = self.pinned(&human.packages)?;
+        let selection = self.clip_selection(&pinned, rig, clip)?;
+        if let Some(hit) = self.cached_clip(&selection.key) {
+            return Ok(hit);
         }
-        let package = self
-            .inner
-            .packages
-            .iter()
-            .find(|package| package.catalog.animations.contains_key(clip))
-            .ok_or_else(|| {
-                HumanError::new(
-                    ErrorCode::HumanMissingAsset,
-                    "/pose/animation/asset",
-                    "no selected package has this animation",
-                )
-                .with_asset(clip)
-            })?;
+        let package = &selection.package;
         let source = (|| {
-            let variant = package.load_ual_rig(package.clip_variant(clip)?)?;
+            let variant = match selection.variant {
+                Some(variant) => variant,
+                None => package.load_ual_rig(package.clip_variant(clip)?)?,
+            };
             let imported = package.load_clip_with_rig(clip, &variant)?;
             Ok((
-                human_assets::generate::rig_profile(package)?,
+                human_assets::generate::rig_profile(&selection.rig_package)?,
                 human_assets::generate::source_clip(&variant, imported)?,
             ))
         })()
         .map_err(human_error)?;
-        self.adapted(&source.0, rig, &source.1)
+        self.adapted(selection.key, &source.0, rig, &source.1)
     }
 
     pub(crate) fn build(&self, recipe: ValidatedRecipe) -> HumanResult<BuiltBody> {
@@ -272,6 +302,7 @@ impl HumanPackageRegistry {
         let generated = generate(&resolved)?;
         let animation = match (generated.rig.as_ref(), resolved.clip.as_deref()) {
             (Some(rig), Some(clip)) => {
+                let key = self.clip_selection(&selected, rig, &clip.id)?.key;
                 let profile = &resolved
                     .rig
                     .as_ref()
@@ -283,7 +314,7 @@ impl HumanPackageRegistry {
                         )
                     })?
                     .profile;
-                Some(self.adapted(profile, rig, clip)?)
+                Some(self.adapted(key, profile, rig, clip)?)
             }
             _ => None,
         };
@@ -358,36 +389,96 @@ impl HumanPackageRegistry {
             playback,
             #[cfg(feature = "render")]
             surfaces,
+            packages: resolved.recipe.recipe().packages.as_slice().into(),
             outfit: resolved.outfit.expect("resolved fitting assets"),
         })
     }
 
+    /// Find the clip and the rig of a human among its pinned packages and build the cache key.
+    /// A clip id names its package, so at most one pinned package has it. The first key of a
+    /// clip namespace of a package reads its source rig; later keys read nothing.
+    fn clip_selection(
+        &self,
+        pinned: &[Arc<ValidatedPackage>],
+        rig: &human_core::rig::FittedRig,
+        clip: &AssetId,
+    ) -> HumanResult<ClipSelection> {
+        let missing = |context: &str, message: &str, asset: &AssetId| {
+            HumanError::new(ErrorCode::HumanMissingAsset, context, message).with_asset(asset)
+        };
+        let package = pinned
+            .iter()
+            .find(|package| package.catalog.animations.contains_key(clip))
+            .ok_or_else(|| {
+                missing(
+                    "/pose/animation/asset",
+                    "no pinned package has this animation",
+                    clip,
+                )
+            })?;
+        let rig_package = pinned
+            .iter()
+            .find(|package| package.catalog.rigs.contains_key(&rig.id))
+            .ok_or_else(|| missing("/rig/asset", "no pinned package has the rig", &rig.id))?;
+        let (namespace, payload) = package.clip_payload(clip).map_err(human_error)?;
+        let profile = rig_package.profile_digest().map_err(human_error)?;
+        let memo = (package.manifest.content_digest, namespace);
+        let known = self
+            .inner
+            .sources
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .get(&memo)
+            .copied();
+        let (source, variant) = match known {
+            Some(source) => (source, None),
+            None => {
+                let variant = package.load_ual_rig(namespace).map_err(human_error)?;
+                let source = variant.source_digest;
+                self.inner
+                    .sources
+                    .lock()
+                    .unwrap_or_else(|poison| poison.into_inner())
+                    .insert(memo, source);
+                (source, Some(variant))
+            }
+        };
+        let identity = ClipIdentity { source, payload };
+        Ok(ClipSelection {
+            package: Arc::clone(package),
+            rig_package: Arc::clone(rig_package),
+            variant,
+            key: ClipKey::new(clip, identity, profile, rig.signature),
+        })
+    }
+
+    fn cached_clip(&self, key: &ClipKey) -> Option<Arc<AdaptedClip>> {
+        self.inner
+            .clips
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .get(key)
+    }
+
     fn adapted(
         &self,
+        key: ClipKey,
         profile: &human_core::rig::Ual1Profile,
         rig: &human_core::rig::FittedRig,
         clip: &human_core::animation::SourceClip,
     ) -> HumanResult<Arc<AdaptedClip>> {
-        let key = ClipKey {
-            id: clip.id.clone(),
-            source: clip.source_digest,
-            rig: rig.signature,
-            adapter: ANIMATION_ADAPTER_VERSION,
-        };
-        {
-            let mut cache = self
-                .inner
-                .clips
-                .lock()
-                .unwrap_or_else(|poison| poison.into_inner());
-            if let Some(hit) = cache.get(&key) {
-                return Ok(hit);
-            }
+        if let Some(hit) = self.cached_clip(&key) {
+            return Ok(hit);
+        }
+        if key.id != clip.id || key.source != clip.source_digest || key.rig != rig.signature {
+            return Err(HumanError::new(
+                ErrorCode::HumanRig,
+                "/pose/animation",
+                "source clip identity differs from its cache key",
+            ));
         }
         let adapted = Arc::new(adapt_clip(profile, clip, rig)?);
-        if adapted.adapter_version != ANIMATION_ADAPTER_VERSION
-            || adapted.rig_signature != rig.signature
-        {
+        if adapted.adapter_version != key.adapter || adapted.rig_signature != key.rig {
             return Err(HumanError::new(
                 ErrorCode::HumanRig,
                 "/pose/animation",
@@ -404,10 +495,12 @@ impl HumanPackageRegistry {
     }
 
     fn selected(&self, recipe: &ValidatedRecipe) -> HumanResult<Vec<Arc<ValidatedPackage>>> {
-        recipe
-            .recipe()
-            .packages
-            .iter()
+        self.pinned(&recipe.recipe().packages)
+    }
+
+    /// The registry package of each pin. A revision that the registry lacks is an error.
+    fn pinned(&self, pins: &[PackagePin]) -> HumanResult<Vec<Arc<ValidatedPackage>>> {
+        pins.iter()
             .enumerate()
             .map(|(index, pin)| {
                 self.inner
@@ -466,6 +559,8 @@ pub(crate) struct BuiltBody {
     pub animation: Option<Arc<AdaptedClip>>,
     pub playback: Option<human_core::animation::ClipPlayback>,
     pub outfit: Arc<human_core::attachment::OutfitAssets>,
+    /// The package pins of the recipe that gave this body.
+    pub packages: Arc<[PackagePin]>,
     #[cfg(feature = "render")]
     pub surfaces: Vec<crate::surfaces::PreparedSurface>,
 }
@@ -496,5 +591,68 @@ fn error_code(code: &str) -> ErrorCode {
         "HUMAN_RIG" => ErrorCode::HumanRig,
         "HUMAN_INFRASTRUCTURE" => ErrorCode::HumanInfrastructure,
         _ => ErrorCode::HumanIncompatibleAsset,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn digest(byte: u8) -> ContentDigest {
+        ContentDigest([byte; 32])
+    }
+
+    fn key(source: u8, payload: u8, profile: u8, rig: u8) -> ClipKey {
+        ClipKey::new(
+            &"ual.core/animations/in_place/Walk_Loop".parse().unwrap(),
+            ClipIdentity {
+                source: digest(source),
+                payload: digest(payload),
+            },
+            digest(profile),
+            digest(rig),
+        )
+    }
+
+    #[test]
+    fn a_key_changes_with_each_input_of_the_adaptation() {
+        let base = key(1, 2, 3, 4);
+        assert_eq!(base, key(1, 2, 3, 4));
+        // Two revisions imported from the same source file differ in their stored bytes only.
+        assert_ne!(base, key(1, 9, 3, 4));
+        assert_ne!(base, key(9, 2, 3, 4));
+        assert_ne!(base, key(1, 2, 9, 4));
+        assert_ne!(base, key(1, 2, 3, 9));
+        let mut other = base.clone();
+        other.adapter += 1;
+        assert_ne!(base, other);
+        let mut other = base.clone();
+        other.id = "ual.core/animations/in_place/Idle_Loop".parse().unwrap();
+        assert_ne!(base, other);
+    }
+
+    #[test]
+    fn the_cache_keeps_the_clips_of_two_revisions_of_one_source_file() {
+        let clip = |name: &str| {
+            Arc::new(AdaptedClip {
+                id: "ual.core/animations/in_place/Walk_Loop".parse().unwrap(),
+                source_name: name.into(),
+                variant: human_core::animation::ClipVariant::InPlace,
+                source_digest: digest(1),
+                rig_signature: digest(4),
+                adapter_version: ANIMATION_ADAPTER_VERSION,
+                duration: 1.0,
+                times: Vec::new(),
+                samples: Vec::new(),
+                rest_root: human_core::rig::LocalTransform::default(),
+            })
+        };
+        let (first, second) = (clip("first"), clip("second"));
+        let mut cache = ClipCache::new(4);
+        cache.insert(key(1, 2, 3, 4), Arc::clone(&first));
+        cache.insert(key(1, 9, 3, 4), Arc::clone(&second));
+        assert!(Arc::ptr_eq(&cache.get(&key(1, 2, 3, 4)).unwrap(), &first));
+        assert!(Arc::ptr_eq(&cache.get(&key(1, 9, 3, 4)).unwrap(), &second));
+        assert!(cache.get(&key(1, 2, 9, 4)).is_none());
     }
 }

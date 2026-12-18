@@ -153,7 +153,9 @@ fn run_when_moving(
 
 `adapted_clip` fits a clip to the proportions of one human. The first call for a clip and a body shape
 reads the clip from the package and adapts it; later calls use a cache of the 32 most recent clips.
-Call it when the clip changes, not each frame.
+The clip comes from the package revision that the recipe of the human pins, so two revisions with the
+same clip id keep their own animation. The cache key covers the stored clip, its source file, the source
+rigs, the fitted rig and the adapter version. Call it when the clip changes, not each frame.
 
 Start playback on a rigged human whose recipe has no clip:
 
