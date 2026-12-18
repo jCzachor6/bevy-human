@@ -254,7 +254,7 @@ fn prepare(
 /// The task that prepares the action set of one root for one generation of its skeleton.
 #[derive(Component)]
 pub(super) struct HumanActionJob {
-    generation: u64,
+    pub(super) generation: u64,
     set: HumanActionSet,
     task: Task<Prepared>,
 }

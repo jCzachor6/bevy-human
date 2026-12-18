@@ -210,7 +210,7 @@ fn brow_material_follows_the_rig_and_the_recipe() {
 
 #[test]
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and human.wardrobe"]
-fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate() {
+fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_private() {
     let root = PathBuf::from(
         std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"),
     );
@@ -250,11 +250,12 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
     let b_parts = parts(&mut app, b);
     assert_eq!(a_parts.len(), 12);
     assert_eq!(b_parts.len(), 12);
-    assert!(
-        a_parts
-            .iter()
-            .all(|a| b_parts.iter().all(|b| a.2 != b.2 && a.3 != b.3))
-    );
+    for a in &a_parts {
+        let b = b_parts.iter().find(|b| b.1 == a.1).unwrap();
+        assert_ne!(a.0, b.0);
+        assert_eq!(a.2, b.2);
+        assert_ne!(a.3, b.3);
+    }
     let a_material = body_material(&mut app, a);
     let b_material = body_material(&mut app, b);
     let b_color = app
@@ -439,7 +440,11 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
         );
         let count = app.world().resource::<Assets<StandardMaterial>>().len();
         assert_eq!(count, 24, "material assets grew in rebuild cycle {cycle}");
-        assert_eq!(app.world().resource::<Assets<Mesh>>().len(), 24);
+        // The changed attachment can need a different tangent layout.
+        let mut live: std::collections::HashSet<_> =
+            parts(&mut app, a).iter().map(|p| p.2).collect();
+        live.extend(b_parts.iter().map(|p| p.2));
+        assert_eq!(app.world().resource::<Assets<Mesh>>().len(), live.len());
     }
     let generation = app.world().get::<HumanActive>(a).unwrap().generation;
     let kept = parts(&mut app, a);
@@ -467,6 +472,10 @@ fn real_dressed_instances_keep_surfaces_materials_and_reload_ownership_separate(
         18958
     );
     app.world_mut().despawn(a);
+    // Drop idle assets. Actor b still pins all of its handles.
+    app.world_mut()
+        .resource_mut::<bevy_human::HumanResourceLimits>()
+        .mesh_bytes = 0;
     for _ in 0..8 {
         app.update();
     }

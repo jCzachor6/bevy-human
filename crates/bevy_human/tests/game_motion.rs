@@ -481,8 +481,14 @@ fn two_actors_switch_between_ready_clips_independently() {
             .is_empty()
     );
 
-    // A rebuild is a new generation: the clips are adapted again, and the actor keeps its
-    // set, its cursors and the previous clips on the way.
+    // A speed change advances the request generation and keeps the fitted rig and clips.
+    let walk = app
+        .world()
+        .get::<HumanMotionClips>(b)
+        .unwrap()
+        .clip(LocomotionRole::Walk)
+        .unwrap()
+        .clone();
     let old_generation = app.world().get::<HumanSkeleton>(b).unwrap().generation;
     let old_joint = joint(&app, b, "thigh_l");
     app.world_mut().entity_mut(b).insert(request(1.25));
@@ -495,7 +501,15 @@ fn two_actors_switch_between_ready_clips_independently() {
         again && clips.generation == skeleton.generation
     });
     assert!(driven_throughout);
-    assert_ne!(joint(&app, b, "thigh_l"), old_joint);
+    assert_eq!(joint(&app, b, "thigh_l"), old_joint);
+    assert!(std::sync::Arc::ptr_eq(
+        &walk,
+        app.world()
+            .get::<HumanMotionClips>(b)
+            .unwrap()
+            .clip(LocomotionRole::Walk)
+            .unwrap()
+    ));
     assert_eq!(app.world().get::<HumanMotionSet>(b).unwrap(), &broken);
     assert_eq!(locomotion(&app, b).playing, Some(LocomotionRole::Walk));
     let before = rotation(&app, b, "thigh_l");

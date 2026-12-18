@@ -1,4 +1,5 @@
 //! Host-selected packages. The plugin does not scan source folders.
+use crate::cache::Cache;
 use bevy::prelude::Resource;
 use human_assets::{
     AssetError, PackageLimits, ValidatedPackage, body_assets,
@@ -7,7 +8,7 @@ use human_assets::{
 use human_core::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult,
     animation::{ANIMATION_ADAPTER_VERSION, AdaptedClip, adapt_clip},
-    build::{GeneratedHuman, ResolvedHuman, generate},
+    build::{GenerationProducts, ProductKeys, ResolvedHuman, generate_reusing},
     deform::visible_body_minimum_y,
     geometry::BaseModel,
     recipe::{PackagePin, Skinning, ValidatedRecipe},
@@ -28,7 +29,8 @@ struct CachedModel {
 #[derive(Clone)]
 struct RegistryInner {
     packages: Vec<Arc<ValidatedPackage>>,
-    cache: Arc<Mutex<BTreeMap<(AssetId, human_core::ContentDigest), CachedModel>>>,
+    cache: Arc<Cache<(AssetId, ContentDigest), CachedModel>>,
+    variants: Arc<Cache<ContentDigest, Variant>>,
     clips: Arc<Mutex<ClipCache>>,
     /// The source file digest of the source rig of each clip namespace of a package, by the
     /// content digest of the package. A package of this digest never changes, so an entry
@@ -92,6 +94,7 @@ struct ClipSelection {
 #[derive(Default)]
 struct ClipCache {
     entries: BTreeMap<ClipKey, Arc<AdaptedClip>>,
+    live: BTreeMap<ClipKey, std::sync::Weak<AdaptedClip>>,
     order: VecDeque<ClipKey>,
     limit: usize,
 }
@@ -100,22 +103,29 @@ impl ClipCache {
     fn new(limit: usize) -> Self {
         Self {
             entries: BTreeMap::new(),
+            live: BTreeMap::new(),
             order: VecDeque::new(),
             limit,
         }
     }
     fn get(&mut self, key: &ClipKey) -> Option<Arc<AdaptedClip>> {
-        let value = self.entries.get(key).cloned()?;
+        let value = self.live.get(key)?.upgrade()?;
+        if !self.entries.contains_key(key) {
+            self.insert(key.clone(), value.clone());
+            return Some(value);
+        }
         self.order.retain(|candidate| candidate != key);
         self.order.push_back(key.clone());
         Some(value)
     }
     fn insert(&mut self, key: ClipKey, value: Arc<AdaptedClip>) {
+        self.live.retain(|_, weak| weak.strong_count() > 0);
+        self.live.insert(key.clone(), Arc::downgrade(&value));
         if self.entries.insert(key.clone(), value).is_some() {
             self.order.retain(|candidate| candidate != &key);
         }
         self.order.push_back(key);
-        while self.order.len() > self.limit.max(1) {
+        while self.order.len() > self.limit {
             if let Some(oldest) = self.order.pop_front() {
                 self.entries.remove(&oldest);
             }
@@ -130,6 +140,10 @@ pub struct HumanPackageRegistry {
 }
 
 impl HumanPackageRegistry {
+    pub(crate) fn same_source(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.inner.variants, &other.inner.variants)
+    }
+
     /// Checked identities selected by the host. Payload paths remain package-local.
     pub fn manifests(&self) -> impl Iterator<Item = &human_assets::PackageManifest> {
         self.inner.packages.iter().map(|package| &package.manifest)
@@ -188,7 +202,8 @@ impl HumanPackageRegistry {
         Ok(Self {
             inner: RegistryInner {
                 packages: packages.into_iter().map(Arc::new).collect(),
-                cache: Arc::new(Mutex::new(BTreeMap::new())),
+                cache: Arc::new(Cache::new(4)),
+                variants: Arc::new(Cache::new(8)),
                 clips: Arc::new(Mutex::new(ClipCache::new(32))),
                 sources: Arc::new(Mutex::new(BTreeMap::new())),
                 #[cfg(feature = "render")]
@@ -197,10 +212,24 @@ impl HumanPackageRegistry {
         })
     }
 
+    /// Keep up to this many recent rest builds and source models. Zero releases
+    /// each entry as soon as the last actor or worker releases it.
+    pub fn with_variant_limit(mut self, count: usize) -> Self {
+        self.inner.variants = Arc::new(Cache::new(count));
+        self.inner.cache = Arc::new(Cache::new(count));
+        self
+    }
+
+    /// Keep up to this many recent adapted clips. Live playback holds its own reference.
+    pub fn with_clip_limit(mut self, count: usize) -> Self {
+        self.inner.clips = Arc::new(Mutex::new(ClipCache::new(count)));
+        self
+    }
+
     /// Keep at most this number of bytes of painted skins. A painted skin has 80 MiB.
     /// The plugin keeps the skins of the most recent humans, so a human that is built
     /// again for new clothes or a new pose is not painted again. The default is 320 MiB.
-    /// With 0 the plugin keeps no skin and paints at each build.
+    /// With 0 the registry keeps no raw skin after painting. The render cache can still reuse the uploaded maps.
     #[cfg(feature = "render")]
     pub fn with_skin_memory(mut self, bytes: usize) -> Self {
         self.inner.skins = Arc::new(human_face::skin::SkinCache::new(bytes));
@@ -259,7 +288,13 @@ impl HumanPackageRegistry {
         self.adapted(selection.key, &source.0, rig, &source.1)
     }
 
-    pub(crate) fn build(&self, recipe: ValidatedRecipe) -> HumanResult<BuiltBody> {
+    pub(crate) fn build(
+        &self,
+        recipe: ValidatedRecipe,
+        cancelled: &std::sync::atomic::AtomicBool,
+        #[cfg(feature = "render")] render: &crate::surfaces::RenderCache,
+    ) -> HumanResult<BuiltBody> {
+        check_cancelled(cancelled)?;
         recipe.check_capabilities(&Capabilities::rigged_generation())?;
         let selected = self.selected(&recipe)?;
         let owned: Vec<ValidatedPackage> =
@@ -279,40 +314,50 @@ impl HumanPackageRegistry {
                 .with_asset(&model_id)
             })?;
         let cached = self.cached(owner, &model_id)?;
-        let outfit = human_assets::generate::outfit_assets(&owned, &recipe, &cached.base)
-            .map_err(human_error)?;
-        let rig = human_assets::generate::rig_assets(&owned, &recipe, &cached.base)
-            .map_err(human_error)?;
-        let (pose, expression, clip) =
-            human_assets::generate::pose_data(&owned, &recipe, &cached.base)
-                .map_err(human_error)?;
         let skinning = recipe.recipe().rig.as_ref().map(|rig| rig.skinning);
-        let mut resolved = ResolvedHuman::with_body(
+        let mut resolved = ResolvedHuman::new(
             recipe,
             Arc::new(catalog),
-            Arc::clone(&cached.base),
-            (*cached.assets).clone(),
+            cached.base.clone(),
             &Capabilities::rigged_generation(),
         )?;
-        resolved.outfit = Some(Arc::new(outfit));
-        resolved.rig = rig.map(Arc::new);
-        resolved.pose = pose.map(Arc::new);
-        resolved.expression = expression.map(Arc::new);
-        resolved.clip = clip.map(Arc::new);
-        let generated = generate(&resolved)?;
-        let animation = match (generated.rig.as_ref(), resolved.clip.as_deref()) {
+        resolved.body = Some(cached.assets.clone());
+        let keys = resolved.product_keys()?;
+        check_cancelled(cancelled)?;
+        let variant = self.inner.variants.get_or_build(keys.variant, || {
+            let previous = self.inner.variants.best(|old| {
+                let prior = &old.products.keys;
+                (
+                    prior.coverage == keys.coverage,
+                    prior.rig == keys.rig,
+                    prior.body == keys.body,
+                    keys.fits
+                        .iter()
+                        .filter(|(id, key)| prior.fits.get(id) == Some(key))
+                        .count(),
+                    prior.face == keys.face,
+                    prior.pose == keys.pose,
+                    prior.clip == keys.clip,
+                )
+            });
+            build_variant(
+                &mut resolved,
+                &owned,
+                &cached,
+                &keys,
+                previous.as_deref(),
+                skinning,
+            )
+        })?;
+        check_cancelled(cancelled)?;
+        let generated = &variant.products.generated;
+        let animation = match (generated.rig.as_ref(), generated.clip.as_deref()) {
             (Some(rig), Some(clip)) => {
                 let key = self.clip_selection(&selected, rig, &clip.id)?.key;
-                let profile = &resolved
+                let profile = &variant
                     .rig
                     .as_ref()
-                    .ok_or_else(|| {
-                        HumanError::new(
-                            ErrorCode::HumanRig,
-                            "/rig",
-                            "source profile is absent while adapting a clip",
-                        )
-                    })?
+                    .expect("fitted rig has a source")
                     .profile;
                 Some(self.adapted(key, profile, rig, clip)?)
             }
@@ -351,26 +396,10 @@ impl HumanPackageRegistry {
                 skins: Some(&self.inner.skins),
                 threads: human_assets::export::paint_threads(),
             },
-            &generated,
+            &variant.products,
             skinning,
-        )?;
-        let visible_min_y = visible_body_minimum_y(
-            &generated.logical_positions,
-            &cached.base.visible_body_vertices,
-            &cached.assets.ranges,
-        )?;
-        let mut landmarks = generated
-            .rig
-            .as_ref()
-            .map(|rig| rig.landmarks())
-            .unwrap_or_default();
-        landmarks.eye_anchors =
-            human_core::face::eye_anchors(&cached.base, &generated.logical_positions);
-        let dimensions = human_core::deform::body_dimensions(
-            &generated.logical_positions,
-            &cached.base.visible_body_vertices,
-            &cached.assets.ranges,
-            &landmarks,
+            render,
+            cancelled,
         )?;
         #[cfg(feature = "tinynedo")]
         let config = resolved.recipe.recipe();
@@ -395,16 +424,13 @@ impl HumanPackageRegistry {
                 p.id.as_str() == "human.wardrobe"
                     && p.revision.as_str() == crate::cloth::WARDROBE_REVISION
             }),
-            generated,
-            visible_min_y,
-            dimensions,
+            variant,
             skinning,
             animation,
             playback,
             #[cfg(feature = "render")]
             surfaces,
             packages: resolved.recipe.recipe().packages.as_slice().into(),
-            outfit: resolved.outfit.expect("resolved fitting assets"),
         })
     }
 
@@ -504,6 +530,9 @@ impl HumanPackageRegistry {
             .clips
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
+        if let Some(hit) = cache.get(&key) {
+            return Ok(hit);
+        }
         cache.insert(key, Arc::clone(&adapted));
         Ok(adapted)
     }
@@ -536,29 +565,137 @@ impl HumanPackageRegistry {
             .collect()
     }
 
-    fn cached(&self, package: &ValidatedPackage, id: &AssetId) -> HumanResult<CachedModel> {
-        let mut cache = self
-            .inner
+    fn cached(&self, package: &ValidatedPackage, id: &AssetId) -> HumanResult<Arc<CachedModel>> {
+        self.inner
             .cache
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        let key = (id.clone(), package.manifest.content_digest);
-        if let Some(hit) = cache.get(&key) {
-            return Ok(hit.clone());
-        }
-        let imported = package.load_model(id).map_err(human_error)?;
-        let targets = package.load_targets(id).map_err(human_error)?;
-        let assets = body_assets(&imported, &targets).map_err(human_error)?;
-        let cached = CachedModel {
-            base: Arc::new(imported.base),
-            assets: Arc::new(assets),
-        };
-        cache.insert(key, cached.clone());
-        Ok(cached)
+            .get_or_build((id.clone(), package.manifest.content_digest), || {
+                let imported = package.load_model(id).map_err(human_error)?;
+                let targets = package.load_targets(id).map_err(human_error)?;
+                let assets = body_assets(&imported, &targets).map_err(human_error)?;
+                Ok(CachedModel {
+                    base: Arc::new(imported.base),
+                    assets: Arc::new(assets),
+                })
+            })
     }
 }
 
+/// Products shared by actors whose initial pose and rest build match. Playback,
+/// physics and the editable material factors are outside this snapshot.
+pub(crate) struct Variant {
+    pub products: GenerationProducts,
+    rig: Option<Arc<human_core::rig::RigAssets>>,
+    pub inverse_binds: Arc<Vec<human_core::Mat4>>,
+    pub visible_min_y: f32,
+    pub dimensions: human_core::deform::BodyDimensions,
+    pub position_digest: ContentDigest,
+    pub skin_stats: crate::HumanSkinning,
+    pub outfit: Arc<human_core::attachment::OutfitAssets>,
+}
+
+fn build_variant(
+    resolved: &mut ResolvedHuman,
+    packages: &[ValidatedPackage],
+    cached: &CachedModel,
+    keys: &ProductKeys,
+    previous: Option<&Variant>,
+    skinning: Option<Skinning>,
+) -> HumanResult<Variant> {
+    let recipe = &resolved.recipe;
+    let same_rig = previous.filter(|old| old.products.keys.rig == keys.rig);
+    let same_coverage = same_rig.filter(|old| old.products.keys.coverage == keys.coverage);
+    let outfit = match same_coverage {
+        Some(old) => old.outfit.clone(),
+        None => Arc::new(
+            human_assets::generate::outfit_assets_reusing(packages, recipe, &cached.base, |id| {
+                let old =
+                    previous.filter(|old| old.products.keys.fits.get(id) == keys.fits.get(id))?;
+                old.outfit
+                    .attachments
+                    .get(id)
+                    .or_else(|| old.outfit.proxy.as_ref().filter(|proxy| &proxy.id == id))
+            })
+            .map_err(human_error)?,
+        ),
+    };
+    resolved.outfit = Some(outfit.clone());
+    resolved.rig = match same_rig {
+        Some(old) => old.rig.clone(),
+        None => human_assets::generate::rig_assets(packages, recipe, &cached.base)
+            .map_err(human_error)?
+            .map(Arc::new),
+    };
+    let pose = &recipe.recipe().pose;
+    if same_rig.is_none_or(|old| old.products.keys.pose != keys.pose)
+        && (!pose.body_units.is_empty() || !pose.face_units.is_empty() || pose.expression.is_some())
+    {
+        resolved.pose = human_assets::generate::pose_library(packages, recipe, &cached.base)
+            .map_err(human_error)?
+            .map(Arc::new);
+        resolved.expression = human_assets::generate::pose_expression(packages, recipe)
+            .map_err(human_error)?
+            .map(Arc::new);
+    }
+    resolved.clip = match previous.filter(|old| old.products.keys.clip == keys.clip) {
+        Some(old) => old.products.generated.clip.clone(),
+        None => human_assets::generate::clip_source(packages, recipe)
+            .map_err(human_error)?
+            .map(Arc::new),
+    };
+    let products = generate_reusing(resolved, previous.map(|old| &old.products))?;
+    let generated = &products.generated;
+    let (visible_min_y, dimensions, position_digest, inverse_binds) = match same_rig {
+        Some(old) => (
+            old.visible_min_y,
+            old.dimensions,
+            old.position_digest,
+            old.inverse_binds.clone(),
+        ),
+        None => {
+            let positions = &generated.logical_positions;
+            let visible = &cached.base.visible_body_vertices;
+            let ranges = &cached.assets.ranges;
+            let mut landmarks = generated
+                .rig
+                .as_ref()
+                .map(|rig| rig.landmarks())
+                .unwrap_or_default();
+            landmarks.eye_anchors = human_core::face::eye_anchors(&cached.base, positions);
+            (
+                visible_body_minimum_y(positions, visible, ranges)?,
+                human_core::deform::body_dimensions(positions, visible, ranges, &landmarks)?,
+                human_core::deform::logical_position_digest(positions),
+                Arc::new(
+                    generated
+                        .rig
+                        .as_ref()
+                        .map(|rig| rig.inverse_binds.clone())
+                        .unwrap_or_default(),
+                ),
+            )
+        }
+    };
+    let skin_stats = match same_coverage
+        .filter(|old| old.products.keys.face == keys.face && old.skin_stats.mode == skinning)
+    {
+        Some(old) => old.skin_stats.clone(),
+        None => crate::lifecycle::skin_statistics(generated, skinning)?,
+    };
+    Ok(Variant {
+        products,
+        rig: resolved.rig.clone(),
+        inverse_binds,
+        visible_min_y,
+        dimensions,
+        position_digest,
+        skin_stats,
+        outfit,
+    })
+}
+
+#[derive(Clone)]
 pub(crate) struct BuiltBody {
+    pub variant: Arc<Variant>,
     #[cfg(feature = "tinynedo")]
     pub cloth_profile: bool,
     #[cfg(feature = "tinynedo")]
@@ -567,18 +704,26 @@ pub(crate) struct BuiltBody {
     pub physics: human_core::recipe::Physics,
     #[cfg(feature = "tinynedo")]
     pub hair_profile: Option<crate::cloth::HairKind>,
-    pub generated: GeneratedHuman,
-    pub visible_min_y: f32,
-    /// The size of the fitted body without clothes.
-    pub dimensions: human_core::deform::BodyDimensions,
     pub skinning: Option<Skinning>,
     pub animation: Option<Arc<AdaptedClip>>,
     pub playback: Option<human_core::animation::ClipPlayback>,
-    pub outfit: Arc<human_core::attachment::OutfitAssets>,
     /// The package pins of the recipe that gave this body.
     pub packages: Arc<[PackagePin]>,
     #[cfg(feature = "render")]
-    pub surfaces: Vec<crate::surfaces::PreparedSurface>,
+    pub surfaces: crate::surfaces::Prepared,
+}
+
+/// A decoder already running finishes its current product. Abandoned jobs stop
+/// at the next boundary. Results are discarded by the queue without a host error.
+pub(crate) fn check_cancelled(cancelled: &std::sync::atomic::AtomicBool) -> HumanResult<()> {
+    if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err(HumanError::new(
+            ErrorCode::HumanInfrastructure,
+            "",
+            "build cancelled",
+        ));
+    }
+    Ok(())
 }
 
 fn human_error(error: AssetError) -> HumanError {

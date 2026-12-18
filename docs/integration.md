@@ -69,8 +69,8 @@ commands.spawn((HumanRequest::from_recipe(recipe), Transform::from_xyz(4.0, 0.0,
 ```
 
 For a game character, use a rig with `"skinning": "gpu4"`. The GPU then moves the vertices,
-and a frame costs only the joint transforms. `cpu_full` keeps all weights and writes the meshes on the CPU each frame;
-use it for close views of a few humans. See [performance](performance.md).
+and the CPU updates the joints. `cpu_full` keeps all weights and updates the required meshes on the CPU.
+Use it for close views of a few humans. See [performance](performance.md).
 
 ## 4. The entity that you get
 
@@ -100,21 +100,81 @@ it sends no `HumanReady` and no `HumanFailed`. While the new recipe loads, the s
 A request that equals the installed human cancels the build and keeps the human, without a new generation.
 To cancel a build without a replacement, remove `HumanRequest` and keep the entity.
 The installed human stays and the state is `Ready`, or `Pending` if nothing is installed.
-A request that you add later is a new request. A build cannot stop midway, so a cancelled build runs to its end.
-Until then it counts in `HumanDiagnostics::in_flight` and in the limit of two builds.
+A request that you add later is a new request. A worker without subscribers stops between products.
+Until it stops, it counts in `HumanDiagnostics::in_flight` and in the active build limit.
 
 A request that failed is not tried again by itself. To retry, submit the request again: insert it,
 or take it mutably, even with an equal value. The retry is a new generation. If a recipe file did not load,
 the plugin loads the file again. Submitting the request of a human that is installed or that is building builds nothing.
 A request that found no `HumanPackageRegistry` made no attempt, so a registry that you insert later starts its build.
 
-A new skin takes about a second of CPU time to paint (see [performance](performance.md)). The registry keeps the
-skins of the most recent humans (320 MiB, four skins), so a new request with the same skin values does not paint again:
-for example new clothes or a new clip. To keep more skins, or none:
+### Resource reuse and limits
+
+The plugin reads changed requests and recipe asset events. A root with an unresolved handle waits for a load,
+a failure or cancellation. A change to the recipe ID or metadata alone updates the request without a new generation.
+
+Identical requests share a worker. Each root can cancel independently. The nearest active camera sets the distance
+priority. Insert `HumanBuildFocus(position)` to use a world position instead. The default without cameras is the origin.
+Each frame of waiting offsets one metre of distance, up to the maximum distance penalty of 120 frames.
+A completed build holds its slot until the uploads finish. The plugin installs all dependent changes together.
+
+These values are the defaults. Set them before you submit the requests.
 
 ```rust,ignore
-let registry = HumanPackageRegistry::from_package_root("assets/packs")?.with_skin_memory(256 * 1024 * 1024);
+app.insert_resource(HumanResourceLimits {
+    max_active_builds: 2,
+    max_uploads_per_frame: 32,
+    max_commits_per_frame: 8,
+    image_bytes: 512 * 1024 * 1024,
+    mesh_bytes: 256 * 1024 * 1024,
+});
+let registry = HumanPackageRegistry::from_package_root("assets/packs")?
+    .with_variant_limit(8)
+    .with_clip_limit(32)
+    .with_skin_memory(320 * 1024 * 1024);
+app.insert_resource(registry);
 ```
+
+- One upload adds one image, mesh, inverse bind asset or material to Bevy. Reuse of a handle costs no upload.
+  The limit applies to new builds. It excludes pose updates and the renderer's internal transfers.
+  Set a scheduling limit to zero to pause that stage.
+- The byte limits cover resident image data with mip levels and mesh vertex, index and inverse bind buffers.
+  The mesh limit includes the CPU template and each writable copy. The plugin releases idle buffers in order of last use.
+  Active actors and pending uploads keep their buffers. Allow space for both appearances during replacement.
+  If a replacement cannot fit, `HumanFailed` reports `HumanResourceLimit`. The previous appearance stays active.
+- The registry keeps up to eight recent variants and four source models by default. `with_variant_limit` sets both counts.
+  The adapted clip cache and the raw skin cache have separate limits. Set a cache limit to zero to release unused entries.
+  These limits exclude temporary worker data and memory that the renderer or the host owns.
+
+### Change one appearance
+
+Actors can share immutable images, static meshes, GPU rest meshes and inverse binds. Each actor has its own joints,
+material handles, CPU mesh writes and solver buffers. Change the factors on the material of the selected part.
+For a pixel edit, give `edit_human_image` the entity with `HumanPart` and an image handle from its material.
+The first edit copies the RGBA8 image for that part. The callback receives only the base level.
+The plugin updates the mip levels and all material slots that use the same image.
+
+```rust,ignore
+let local = edit_human_image(world, part, &color, |rgba| {
+    rgba[0..4].copy_from_slice(&[128, 80, 60, 255]);
+})?;
+```
+
+Use the returned handle for subsequent edits. Direct writes to a shared `Assets<Image>` entry affect all users.
+A tint or roughness change keeps the shape. A change to the brow arch, thickness or effective seed replaces
+the patches and their atlas together. A face seed also supplies the skin and each face part without its own seed.
+An outfit change fits the changed pieces and updates the coverage masks. A new body or rig updates the dependent
+fits, weights, dimensions and clip adaptation.
+
+### CPU meshes and visibility
+
+The plugin checks the current camera and shadow visibility before it writes CPU vertices. It keeps the clock,
+joints and sockets current while the mesh is hidden. Active solvers can still request the surfaces they need.
+Put `HumanMeshRequired` on a part or on the root if a host operation needs current CPU vertices while hidden.
+Read the mesh after `HumanPlaybackSet::Skinning`. The first visible frame uses the current pose, even for a paused clip.
+In an app without Bevy's `VisibilityPlugin`, the hierarchy controls visibility.
+
+### Attach an item
 
 To attach an item to a hand, make it a child of the joint entity:
 
@@ -128,8 +188,8 @@ fn attach(skeletons: Query<&HumanSkeleton, Added<HumanSkeleton>>, mut commands: 
 }
 ```
 
-A rebuild makes new joint entities, and a human that you change during play is rebuilt (see
-[Change clothes during play](#change-clothes-during-play)). Run such a system again when `HumanSkeleton` changes.
+An outfit or body change can replace the joints. A paint change keeps them.
+See [Change clothes during play](#change-clothes-during-play). Check the binding when `HumanSkeleton` changes.
 For an item that follows a joint, use a `HumanSocket` instead: it needs no such system.
 
 ## 5. Animation
@@ -308,7 +368,7 @@ commands.entity(actor).remove::<HumanHostPose>(); // the character stands up aga
   its instance and its time are those that ran on. `HumanMotionPlayback::returning()` tells that the fade runs. The fade
   advances with the ticks of the clock, so a clock that does not advance holds your last pose. Taking the pose again during
   the fade ends the fade.
-- **A rebuild while you own the pose** keeps `HumanHostPose` and makes new joints, which show the pose of the build until
+- **A rebuild while you own the pose** keeps `HumanHostPose`. If it makes new joints, they show the initial pose until
   you write them. Find the joints in each frame through `HumanSkeleton` or `HumanJointRoles`, never through entities that
   you kept. The new skeleton appears in `HumanSet::Commit`, in `Update`: a system in `HumanPlaybackSet::Corrections`, or
   in `Update` after `HumanSet::Commit`, writes the new joints in the frame of the rebuild. A plain actor gets a new `HumanAnimation`, which stands at the clip time that the old one had (the same clip on a compatible rig) or at the time of the recipe (another clip) until you give the pose back. A game actor keeps its clock, its phase and its actions, and fades from your last pose to the pose of the game layer over the new joints when you give the pose back.
@@ -334,7 +394,7 @@ as the hand, also when your system corrected the hand in `Corrections` or `Ik`. 
 the plugin writes the `Transform` in the space of the parent. Do not write the `Transform` of the item yourself.
 Change `grip` to move the item in the hand.
 
-A rebuild makes new joints. The plugin finds the joint again by its name in `HumanSet::Commit`, in the frame in
+A rebuild can replace the joints. The plugin finds the joint again by its name in `HumanSet::Commit`, in the frame in
 which the new skeleton appears and before it despawns the old joints, so the item stays in the same hand and keeps
 its entity. From that point on, in the same frame, no socket names a despawned joint: a system that runs after
 `HumanSet::Commit` reads a joint of the new skeleton from `HumanSocket::joint()`.
@@ -347,7 +407,7 @@ An item that is a child of the actor is despawned with the actor. An item with a
 
 If you spawn an entity as a child of a joint anyway, a rebuild does not despawn it. The plugin moves every child
 of an old joint to the joint of the same name in the new skeleton and keeps its local `Transform`.
-A child of an old joint that has no counterpart, a child of a body part, and any child after a rebuild
+A child of an old joint that has no counterpart, a child of a removed part, and any child after a rebuild
 without a rig move to the root and keep their place in the world. Use `HumanSocket` for items that must
 follow a joint: it keeps the grip and works from the first frame after the rebuild.
 
@@ -398,7 +458,7 @@ All positions are in the space of the root, in metres, +Y up, for the rest pose.
   of the body, and `center` is the middle. The cylinder between the half spheres is `cylinder_length()` long. It is `None`
   when the rig has no shoulder joints.
 
-`HumanFittedDimensions` holds the values as measured. The plugin replaces both components on every rebuild.
+`HumanFittedDimensions` holds the values as measured. The plugin updates both components when the fitted dimensions change.
 
 **The game owns collision.** The plugin proposes these values. It never builds a collider, never moves the root and
 never reads a collider back. To use your own sizes, put `HumanDimensionsOverride` on the root. Each `Some` field replaces
@@ -523,13 +583,13 @@ commands.spawn((
 - The plugin prepares the clips on the `AsyncComputeTaskPool`: it adapts each clip to the body of the actor with
   `HumanPackageRegistry::adapted_clip`, which reads the package on a cache miss, and measures the gait speed of each
   `speed_clip` (the distance per cycle over the ground, divided by the duration, on this body).
-  It starts when the set appears or changes and when a rebuild gives the skeleton a new generation.
+  It starts when the set appears or changes, or when the fitted rig or package pins change.
   The result is `HumanMotionClips`, with the generation that it was made for. The set, `HumanMotionClips` and the playback
   stay on the root through a rebuild. The previous clips keep playing until the new ones are ready.
 - A role is absent when the set leaves it empty or the pinned package does not have its clip. An absent role never stops the actor.
   `HumanMotionClips::problems()` lists the reason of each (`Empty`, `Clip(error)`, or `Speed(error)` for a role that plays
   without a measured speed), and `missing()` lists the roles that have no clip. A role that failed is prepared again when the set
-  changes or the skeleton gets a new generation.
+  changes or the fitted rig or package pins change.
 - The actor plays the first role with a clip in a fixed chain (`LocomotionRole::fallback`): run goes to walk and idle; sprint
   to run, walk and idle; walk to run and idle; strafe left, strafe right and back to walk, run and idle; jump to fall and idle;
   fall to jump and idle; land to idle; idle to walk. When no chain has a clip, the first role with a clip in the order
@@ -625,7 +685,7 @@ app.add_systems(PostUpdate, read.after(HumanGameSet::Actions));
   never delivered; a marker at the end of a clip is delivered just before its completion.
 - **Preparation.** The plugin prepares the clips of the set on the `AsyncComputeTaskPool`, as it does for the motion set:
   it adapts each clip to the body of the actor with `HumanPackageRegistry::adapted_clip`, which caches, and derives the
-  masks. It starts when the set appears or changes and when a rebuild gives the skeleton a new generation. The result is
+  masks. It starts when the set appears or changes, or when the fitted rig or package pins change. The result is
   `HumanActionClips`, with the generation that it was made for. The previous clips stay in use until the new ones are
   ready. An action whose clip the pinned package does not have, or whose rate is not a positive number, is not ready.
   `HumanActionClips::is_ready(name)` tells it, and `problems()` says why.
@@ -719,8 +779,8 @@ fn change_clothes(mut actors: Query<&mut HumanRequest, With<Player>>) -> Result 
 - **What goes on.** The root, its `Transform`, the actor, and every item with a `HumanSocket` (same entity, same hand,
   same grip) stay. A game actor keeps its `HumanClock`, `HumanMotionPlayback` (the phase, the weights and the fades),
   `HumanLocomotion`, `HumanActions` (the running actions and their instances and markers), `HumanHostPose`,
-  `HumanDimensionsOverride`, `HumanMotionSet` and `HumanActionSet`. The clips of the sets are made again for the new
-  skeleton, and the old ones play until the new ones are ready, so the pose has no gap. The fitted dimensions come from
+  `HumanDimensionsOverride`, `HumanMotionSet` and `HumanActionSet`. The plugin reuses the clips when the fitted rig
+  and the package pins are unchanged. Otherwise, the old clips play until the new clips are ready. The fitted dimensions come from
   the body alone, so a change of clothes, hair or tint leaves `HumanDimensions` as it was. A plain actor keeps the time, the speed
   and the pause of its clip, and the root motion restarts at that time (see [Move a character with
   `extract`](#move-a-character-with-extract)).

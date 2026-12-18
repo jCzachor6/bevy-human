@@ -1,5 +1,6 @@
 #![doc = include_str!("../README.md")]
 pub mod assets;
+mod cache;
 #[cfg(feature = "tinynedo")]
 mod cloth;
 pub mod components;
@@ -19,6 +20,8 @@ mod skin;
 mod sockets;
 #[cfg(feature = "render")]
 mod surfaces;
+#[cfg(feature = "render")]
+pub use surfaces::edit_human_image;
 
 pub use assets::HumanRecipeAsset;
 use bevy::{asset::AssetApp, prelude::*};
@@ -42,7 +45,7 @@ pub use human_core::{HumanError, HumanRecipe, rig::JointRole};
 /// The painter of the eyes, eyelashes and eyebrows. A game that does not use the
 /// `ips` feature gives its own painter with `human_face::set_painter`.
 pub use human_face;
-pub use lifecycle::HumanSet;
+pub use lifecycle::{HumanBuildFocus, HumanResourceLimits, HumanSet};
 pub use registry::HumanPackageRegistry;
 
 /// The order in which the pose of a human is made in each frame, in `PostUpdate`.
@@ -106,12 +109,16 @@ impl Plugin for HumanPlugin {
             .init_asset_loader::<assets::HumanRecipeLoader>()
             .add_message::<HumanFailed>()
             .add_message::<HumanReady>()
+            .init_resource::<HumanResourceLimits>()
+            .init_resource::<lifecycle::RequestChanges>()
             .init_resource::<lifecycle::BuildJobs>()
             .configure_sets(Update, HumanSet::Collect.before(HumanSet::Commit))
             .add_systems(
                 Update,
                 (
-                    lifecycle::collect.in_set(HumanSet::Collect),
+                    (lifecycle::watch, lifecycle::collect)
+                        .chain()
+                        .in_set(HumanSet::Collect),
                     lifecycle::commit.in_set(HumanSet::Commit),
                 ),
             )
@@ -164,9 +171,28 @@ impl Plugin for HumanPlugin {
             {
                 app.init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>();
             }
-            app.add_systems(
+            use bevy::camera::visibility::{VisibilityPlugin, VisibilitySystems};
+            app.insert_resource(skin::VisibilitySupport(
+                app.is_plugin_added::<VisibilityPlugin>(),
+            ))
+            .init_resource::<skin::PoseFrames>()
+            .init_resource::<surfaces::RenderCache>()
+            .init_resource::<surfaces::Residency>()
+            .add_systems(Update, surfaces::trim.after(HumanSet::Commit))
+            .add_systems(
                 PostUpdate,
-                skin::update_cpu_skins.in_set(HumanPlaybackSet::Skinning),
+                (
+                    skin::prepare_bounds
+                        .after(bevy::transform::TransformSystems::Propagate)
+                        .after(VisibilitySystems::CalculateBounds)
+                        .after(VisibilitySystems::VisibilityPropagate)
+                        .before(VisibilitySystems::CheckVisibility),
+                    skin::update_cpu_skins
+                        .in_set(HumanPlaybackSet::Skinning)
+                        .after(VisibilitySystems::MarkNewlyHiddenEntitiesInvisible)
+                        .after(bevy::asset::AssetEventSystems),
+                )
+                    .chain(),
             )
             .add_systems(
                 PostUpdate,
@@ -175,22 +201,32 @@ impl Plugin for HumanPlugin {
             );
         }
     }
+
+    #[cfg(feature = "render")]
+    fn finish(&self, app: &mut App) {
+        app.insert_resource(skin::VisibilitySupport(
+            app.is_plugin_added::<bevy::camera::visibility::VisibilityPlugin>(),
+        ));
+    }
 }
 
 pub mod prelude {
+    #[cfg(feature = "render")]
+    pub use crate::edit_human_image;
     pub use crate::{
         HumanAction, HumanActionCancel, HumanActionClips, HumanActionMask, HumanActionSet,
         HumanActions, HumanActive, HumanAnimation, HumanAnimationEvent, HumanAnimationEventKind,
-        HumanBuildState, HumanCharacter, HumanCharacterKind, HumanClock, HumanClockMode,
-        HumanCpuSkin, HumanDiagnostics, HumanDimensions, HumanDimensionsOverride, HumanFacialPose,
-        HumanFacing, HumanFailed, HumanFittedDimensions, HumanFoot, HumanGameDriven,
-        HumanGamePlugin, HumanGameSet, HumanHiddenParts, HumanHostPose, HumanInspection,
-        HumanJoint, HumanJointRoles, HumanLocomotion, HumanMotion, HumanMotionClip,
-        HumanMotionClips, HumanMotionPlayback, HumanMotionSet, HumanMotionSettings,
-        HumanMotionState, HumanOwned, HumanPackageRegistry, HumanPart, HumanPlayInstance,
-        HumanPlaybackSet, HumanPlugin, HumanReady, HumanRecipeAsset, HumanRequest, HumanRigChange,
-        HumanRootMotion, HumanSet, HumanSkeleton, HumanSkinning, HumanSocket, HumanSocketBinding,
-        HumanSocketMissing, JointRole, LocomotionRole,
+        HumanBuildFocus, HumanBuildState, HumanCharacter, HumanCharacterKind, HumanClock,
+        HumanClockMode, HumanCpuSkin, HumanDiagnostics, HumanDimensions, HumanDimensionsOverride,
+        HumanFacialPose, HumanFacing, HumanFailed, HumanFittedDimensions, HumanFoot,
+        HumanGameDriven, HumanGamePlugin, HumanGameSet, HumanHiddenParts, HumanHostPose,
+        HumanInspection, HumanJoint, HumanJointRoles, HumanLocomotion, HumanMeshRequired,
+        HumanMotion, HumanMotionClip, HumanMotionClips, HumanMotionPlayback, HumanMotionSet,
+        HumanMotionSettings, HumanMotionState, HumanOwned, HumanPackageRegistry, HumanPart,
+        HumanPlayInstance, HumanPlaybackSet, HumanPlugin, HumanReady, HumanRecipeAsset,
+        HumanRequest, HumanResourceLimits, HumanRigChange, HumanRootMotion, HumanSet,
+        HumanSkeleton, HumanSkinning, HumanSocket, HumanSocketBinding, HumanSocketMissing,
+        JointRole, LocomotionRole,
     };
     #[cfg(feature = "tinynedo")]
     pub use crate::{

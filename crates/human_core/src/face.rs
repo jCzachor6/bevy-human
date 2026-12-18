@@ -110,6 +110,23 @@ pub fn program_digest(kind: FaceKind) -> ContentDigest {
         [kind as usize]
 }
 
+/// Identity of a painted atlas. Resolve the same brow shape as the geometry builder.
+pub fn image_key(kind: FaceKind, face: &Face) -> HumanResult<ContentDigest> {
+    let mut inputs = crate::recipe::paint_inputs(&kind.part(face).inputs);
+    if kind == FaceKind::Eyebrows {
+        let shape = eyebrows::BrowShape::from_face(face);
+        for (name, value) in [("arch", shape.arch), ("thickness", shape.thickness)] {
+            inputs.insert(
+                name.into(),
+                crate::recipe::FaceInput::Number(f64::from(value)),
+            );
+        }
+    }
+    let text =
+        crate::recipe::canonical(&(kind.name(), program_digest(kind), kind.seed(face), inputs))?;
+    Ok(ContentDigest::of(text.as_bytes()))
+}
+
 /// Read a colour as `#rrggbb`.
 pub fn parse_color(text: &str) -> Option<[u8; 3]> {
     let digits = text.strip_prefix('#')?;
@@ -333,19 +350,28 @@ pub fn build(
         if !kind.part(face).enabled || !supported(model, kind) {
             continue;
         }
-        let surface = match kind {
-            FaceKind::Eyes => eyes(model, positions)?,
-            FaceKind::Lashes => lashes(model, positions)?,
-            FaceKind::Eyebrows => {
-                parts.push(eyebrows::build(model, positions, face, weights)?);
-                continue;
-            }
-            FaceKind::Teeth => teeth(model, positions)?,
-            FaceKind::Tongue => tongue(model, positions)?,
-        };
-        parts.push(surface.part(kind, weights)?);
+        parts.push(build_part(model, positions, face, weights, kind)?);
     }
     Ok(parts)
+}
+
+pub(crate) fn build_part(
+    model: &BaseModel,
+    positions: &[Vec3],
+    face: &Face,
+    weights: Option<&[Vec<Influence>]>,
+    kind: FaceKind,
+) -> HumanResult<GeneratedPart> {
+    let surface = match kind {
+        FaceKind::Eyes => eyes(model, positions)?,
+        FaceKind::Lashes => lashes(model, positions)?,
+        FaceKind::Eyebrows => {
+            return eyebrows::build(model, positions, face, weights);
+        }
+        FaceKind::Teeth => teeth(model, positions)?,
+        FaceKind::Tongue => tongue(model, positions)?,
+    };
+    surface.part(kind, weights)
 }
 
 fn group<'a>(model: &'a BaseModel, name: &str) -> HumanResult<&'a [u32]> {

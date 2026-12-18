@@ -153,3 +153,20 @@ impl Plugin for HumanGamePlugin {
         );
     }
 }
+
+/// Keep the prepared clips and pending sets when their rig and source pins still match.
+pub(crate) fn reuse_clips(world: &mut World, root: Entity, before: u64, next: u64) {
+    macro_rules! carry {
+        ($ty:ty) => {
+            if let Some(mut set) = world.get_mut::<$ty>(root)
+                && set.generation == before
+            {
+                set.generation = next;
+            }
+        };
+    }
+    carry!(HumanMotionClips);
+    carry!(HumanActionClips);
+    carry!(prepare::HumanMotionJob);
+    carry!(action_prepare::HumanActionJob);
+}

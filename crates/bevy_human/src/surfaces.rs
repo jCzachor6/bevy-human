@@ -1,4 +1,7 @@
 //! Worker-side preparation. No world assets change until every surface is ready.
+mod uploads;
+use crate::cache::Cache;
+use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
 use bevy::{
     asset::RenderAssetUsages,
     image::{CompressedImageFormats, ImageSampler, ImageType},
@@ -11,14 +14,18 @@ use human_assets::{
     export::{Materials, TextureImage, body_material},
 };
 use human_core::{
-    AssetId, ErrorCode, HumanError, HumanResult,
-    build::GeneratedHuman,
+    AssetId, ContentDigest, ErrorCode, HumanError, HumanResult,
+    build::GenerationProducts,
+    face::FaceKind,
     geometry::RenderGeometry,
     recipe::{Skinning, Surface},
     rig::{Influence, gpu4_weights},
 };
 use human_face::MapKind;
 use std::{collections::BTreeSet, sync::Arc};
+use uploads::Upload;
+pub use uploads::edit_human_image;
+pub(crate) use uploads::{Residency, Uploads, trim};
 
 /// Add each smaller level of an RGBA8 image after its pixels: a level has half the
 /// width and half the height of the level before it, and each of its pixels is the mean
@@ -116,16 +123,101 @@ fn srgb_tables() -> &'static ([f32; 256], Vec<u8>) {
     })
 }
 
-pub(crate) struct PreparedSurface {
-    pub mesh: Mesh,
-    pub material: NativeMaterial,
-    pub hair: Option<human_assets::export::HairMaterial>,
-    pub volume_normals: Option<Vec<Vec3>>,
-    /// The colour, the normal and the occlusion images, then the packed maps: the surface,
-    /// the coat, the thickness and the anisotropy (see `human_face::MaterialMaps`).
-    pub images: [Option<Image>; 7],
-    /// The kinds of the painted maps that apply.
-    pub kinds: BTreeSet<MapKind>,
+/// A cache belongs to a world. A registry can be cloned into another world,
+/// but a Handle allocated by one Assets collection must never go to another.
+#[derive(Resource, Clone)]
+pub(crate) struct RenderCache {
+    paints: Arc<Cache<PaintKey, Paint>>,
+    meshes: Arc<Cache<MeshKey, RestMesh>>,
+    binds: Arc<Cache<ContentDigest, Upload<SkinnedMeshInverseBindposes>>>,
+}
+
+impl Default for RenderCache {
+    fn default() -> Self {
+        Self {
+            paints: Arc::new(Cache::new(0)),
+            meshes: Arc::new(Cache::new(0)),
+            binds: Arc::new(Cache::new(0)),
+        }
+    }
+}
+
+/// A program and its effective arguments (or the package content digest) fix
+/// the set of maps and the source format. The policy fixes each target format,
+/// sampler and the map slots that are present in this build of the renderer.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct PaintKey {
+    id: AssetId,
+    source: ContentDigest,
+    body: bool,
+    maps: [Option<ImagePolicy>; 7],
+}
+
+/// Slots are colour, normal, occlusion, surface, coat, thickness and anisotropy.
+/// PNG source bit depth is fixed by the package digest.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct ImagePolicy {
+    srgb: bool,
+    mipmaps: bool,
+    anisotropy: u16,
+}
+
+impl ImagePolicy {
+    fn maps(mipmaps: bool, hair: bool) -> [Option<Self>; 7] {
+        std::array::from_fn(|slot| {
+            (slot < 4 || cfg!(feature = "material-maps")).then_some(Self {
+                srgb: slot == 0,
+                mipmaps,
+                anisotropy: if hair && slot == 0 { 4 } else { 1 },
+            })
+        })
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct MeshKey {
+    fit: ContentDigest,
+    indices: ContentDigest,
+    gpu: bool,
+    cpu: bool,
+    volume: bool,
+    tangents: bool,
+}
+
+struct RestMesh {
+    buffer: MeshBuffer,
+    bytes: usize,
+}
+
+enum MeshBuffer {
+    Cpu {
+        template: Mesh,
+        geometry: Arc<RenderGeometry>,
+        weights: Arc<Vec<Vec<Influence>>>,
+    },
+    Shared(Upload<Mesh>),
+}
+
+struct Paint {
+    material: NativeMaterial,
+    hair: Option<human_assets::export::HairMaterial>,
+    images: [Option<Upload<Image>>; 7],
+    kinds: BTreeSet<MapKind>,
+    bytes: usize,
+    decode_cost: usize,
+}
+
+#[derive(Clone)]
+struct PreparedSurface {
+    mesh: Arc<RestMesh>,
+    paint: Arc<Paint>,
+    overrides: Option<Surface>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Prepared {
+    surfaces: Vec<PreparedSurface>,
+    binds: Option<Arc<Upload<SkinnedMeshInverseBindposes>>>,
 }
 
 /// The images of the packed maps of a material.
@@ -194,66 +286,145 @@ fn error(message: impl Into<String>) -> HumanError {
 
 pub(crate) fn prepare(
     materials: &Materials<'_>,
-    generated: &GeneratedHuman,
+    products: &GenerationProducts,
     skinning: Option<Skinning>,
-) -> HumanResult<Vec<PreparedSurface>> {
-    // The painted skin takes 107 MiB of it with its mip levels: the colour, the normal
-    // directions and three images of material maps. The rest is for the textures of the
-    // packages and the face parts.
+    cache: &RenderCache,
+    cancelled: &std::sync::atomic::AtomicBool,
+) -> HumanResult<Prepared> {
+    let generated = &products.generated;
+    let keys = &products.keys;
     let mut budget = 576usize * 1024 * 1024;
-    let mut result = Vec::with_capacity(generated.attachments.len() + 1);
-    let body_weights = if skinning == Some(Skinning::Gpu4) {
-        if generated.rig.is_none() {
-            return Err(error("gpu4 requires a fitted rig"));
-        }
-        Some(generated.body_weights.as_slice())
+    let mut surfaces = Vec::with_capacity(generated.attachments.len() + 1);
+    let gpu = skinning == Some(Skinning::Gpu4);
+    let binds = if gpu {
+        let rig = generated
+            .rig
+            .as_ref()
+            .ok_or_else(|| error("gpu4 requires a fitted rig"))?;
+        Some(cache.binds.get_or_build(keys.rig, || {
+            Ok(Upload::new(SkinnedMeshInverseBindposes::from(
+                rig.inverse_binds.clone(),
+            )))
+        })?)
     } else {
         None
     };
-    // The body is large on the screen and small on the screen, and its painted skin has
-    // fine detail: it gets mip levels.
-    result.push(surface(
-        materials,
-        &body_material(materials.human),
-        Some(&materials.human.recipe.recipe().surface),
-        &generated.body,
-        body_weights,
-        true,
-        &mut budget,
-    )?);
-    let brow_material = human_core::face::FaceKind::Eyebrows.material();
-    for part in &generated.attachments {
-        let weights = (skinning == Some(Skinning::Gpu4)).then_some(part.skin_weights.as_slice());
-        result.push(surface(
-            materials,
-            &part.material,
-            None,
-            &part.geometry,
-            weights,
-            part.material == brow_material,
-            &mut budget,
-        )?);
+    let recipe = materials.human.recipe.recipe();
+    let body_id = body_material(materials.human);
+    for index in 0..=generated.attachments.len() {
+        crate::registry::check_cancelled(cancelled)?;
+        let (id, geometry, weights, fit) = if index == 0 {
+            let fit = recipe
+                .geometry
+                .proxy
+                .as_ref()
+                .map_or(keys.rig, |id| keys.fits[id]);
+            (&body_id, &generated.body, &generated.body_weights, fit)
+        } else {
+            let part = &generated.attachments[index - 1];
+            let fit = keys
+                .fits
+                .get(&part.asset)
+                .copied()
+                .or_else(|| {
+                    FaceKind::from_material(&part.material)
+                        .and_then(|kind| keys.face.get(&kind).copied())
+                })
+                .ok_or_else(|| error("missing fitted surface identity").with_asset(&part.asset))?;
+            (&part.material, &part.geometry, &part.skin_weights, fit)
+        };
+        let body = index == 0;
+        let hair = if body {
+            None
+        } else {
+            materials.hair_material(id)
+        };
+        let mipmaps = body || *id == FaceKind::Eyebrows.material();
+        let source = if let Some(kind) = FaceKind::from_material(id) {
+            human_core::face::image_key(kind, &recipe.face)?
+        } else if *id == human_core::skin::material() {
+            let layout = human_core::skin::layout(&materials.human.model);
+            let layout = layout.as_ref().as_ref().map_err(|why| error(why.clone()))?;
+            human_core::skin::image_key(&recipe.skin, recipe.face.seed, recipe.body.age, layout)?
+        } else {
+            materials
+                .packages
+                .iter()
+                .find(|p| p.catalog.materials.contains(id))
+                .ok_or_else(|| error("material package is absent").with_asset(id))?
+                .manifest
+                .content_digest
+        };
+        let maps = ImagePolicy::maps(mipmaps, hair.is_some());
+        let key = PaintKey {
+            id: id.clone(),
+            source,
+            body,
+            maps,
+        };
+        let paint = cache
+            .paints
+            .get_or_build(key, || paint(materials, id, body, hair, maps, budget))?;
+        // Charge hits as well, so cache state never changes the per-recipe bound.
+        budget = budget
+            .checked_sub(paint.decode_cost)
+            .ok_or_else(over_budget)?;
+        crate::registry::check_cancelled(cancelled)?;
+        let tangents = paint.material.normal_texture.is_some()
+            || hair.is_some_and(|h| h.anisotropy > 0.)
+            || paint.kinds.contains(&MapKind::Anisotropy);
+        let volume = hair.is_some_and(|h| h.volume);
+        // Coverage can change a subset of the surfaces. Only their index streams differ.
+        let indices = ContentDigest::of(
+            &geometry
+                .indices
+                .iter()
+                .flat_map(|i| i.to_le_bytes())
+                .collect::<Vec<_>>(),
+        );
+        let cpu = skinning == Some(Skinning::CpuFull);
+        let key = MeshKey {
+            fit,
+            indices,
+            gpu,
+            cpu,
+            volume,
+            tangents,
+        };
+        let mesh = cache.meshes.get_or_build(key, || {
+            prepare_mesh(id, geometry, weights, skinning, volume, tangents)
+        })?;
+        surfaces.push(PreparedSurface {
+            mesh,
+            paint,
+            overrides: body.then(|| recipe.surface.clone()),
+        });
     }
-    Ok(result)
+    Ok(Prepared { surfaces, binds })
 }
 
-fn surface(
+fn over_budget() -> HumanError {
+    HumanError::new(
+        ErrorCode::HumanResourceLimit,
+        "/surface",
+        "selected decoded textures exceed the 576 MiB build budget",
+    )
+}
+
+fn paint(
     materials: &Materials<'_>,
     id: &AssetId,
-    overrides: Option<&Surface>,
-    geometry: &RenderGeometry,
-    skin_weights: Option<&[Vec<Influence>]>,
-    mips: bool,
-    budget: &mut usize,
-) -> HumanResult<PreparedSurface> {
-    let resolved = human_assets::export::resolve_material(materials, id, overrides)
-        .map_err(|e| error(e.to_string()).with_asset(id))?;
+    body: bool,
+    hair: Option<human_assets::export::HairMaterial>,
+    maps: [Option<ImagePolicy>; 7],
+    initial_budget: usize,
+) -> HumanResult<Paint> {
+    let mut remaining = initial_budget;
+    let budget = &mut remaining;
+    let resolved =
+        human_assets::export::resolve_material(materials, id, body.then_some(&Surface::default()))
+            .map_err(|e| error(e.to_string()).with_asset(id))?;
     let material = resolved.material;
-    let hair = if overrides.is_none() {
-        materials.hair_material(id)
-    } else {
-        None
-    };
     let kinds = resolved.maps.kinds;
     let mut images = [None, None, None, None, None, None, None];
     for (index, texture) in [
@@ -275,16 +446,16 @@ fn surface(
         let Some(texture) = texture else {
             continue;
         };
-        let over_budget = || {
-            HumanError::new(
-                ErrorCode::HumanResourceLimit,
-                "/surface",
-                "selected decoded textures exceed the 576 MiB build budget",
-            )
-        };
         let usages = RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD;
         // The first image is the colour: its values are sRGB.
-        let srgb = index == 0;
+        let Some(ImagePolicy {
+            srgb,
+            mipmaps: mips,
+            anisotropy,
+        }) = maps[index]
+        else {
+            continue;
+        };
         images[index] = Some(match texture.image {
             TextureImage::Png(bytes) => {
                 // Package validation has checked PNG header and chunk bounds. Bound decoded pixels before allocation.
@@ -312,8 +483,7 @@ fn surface(
                     usages,
                 )
                 .map_err(|e| error(format!("cannot decode {}: {e}", texture.path)))?;
-                if hair.is_some()
-                    && srgb
+                if anisotropy > 1
                     && image.texture_descriptor.format == TextureFormat::Rgba8UnormSrgb
                 {
                     // After decoding, the reserved second copy covers the mip chain.
@@ -321,7 +491,7 @@ fn surface(
                     image
                         .sampler
                         .get_or_init_descriptor()
-                        .set_anisotropic_filter(4);
+                        .set_anisotropic_filter(anisotropy);
                 }
                 image
             }
@@ -368,6 +538,37 @@ fn surface(
             }
         });
     }
+    for data in images
+        .iter_mut()
+        .flatten()
+        .filter_map(|image| image.data.as_mut())
+    {
+        data.shrink_to_fit();
+    }
+    let bytes = images
+        .iter()
+        .flatten()
+        .filter_map(|image| image.data.as_ref())
+        .map(Vec::len)
+        .sum();
+    Ok(Paint {
+        material,
+        hair,
+        kinds,
+        images: images.map(|img| img.map(Upload::new)),
+        bytes,
+        decode_cost: initial_budget - remaining,
+    })
+}
+
+fn prepare_mesh(
+    id: &AssetId,
+    geometry: &RenderGeometry,
+    weights: &[Vec<Influence>],
+    skinning: Option<Skinning>,
+    volume: bool,
+    tangents: bool,
+) -> HumanResult<RestMesh> {
     let mut mesh = Mesh::new(
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
@@ -382,7 +583,7 @@ fn surface(
     );
     // Match the volume shader even when simulation is off. Both sides
     // of an afro card face away from the center of the fitted hair.
-    let volume_normals = hair.filter(|h| h.volume).map(|_| {
+    let volume_normals = volume.then(|| {
         let (lo, hi) = geometry.positions.iter().fold(
             (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
             |(lo, hi), &p| (lo.min(p), hi.max(p)),
@@ -409,7 +610,7 @@ fn surface(
             .collect::<Vec<_>>(),
     );
     mesh.insert_indices(Indices::U32(geometry.indices.clone()));
-    if let Some(weights) = skin_weights {
+    if skinning == Some(Skinning::Gpu4) {
         if weights.len() != geometry.positions.len() {
             return Err(error("skin weights do not match the prepared vertices").with_asset(id));
         }
@@ -426,11 +627,7 @@ fn surface(
             .map_err(|e| error(format!("cannot generate skinned bounds for {id}: {e}")))?;
     }
     // A normal map and an anisotropy map need the directions of the UV axes.
-    if (material.normal_texture.is_some()
-        || hair.is_some_and(|h| h.anisotropy > 0.)
-        || kinds.contains(&MapKind::Anisotropy))
-        && !geometry.indices.is_empty()
-    {
+    if tangents && !geometry.indices.is_empty() {
         generate_tangents(&mut mesh, normals)
             .map_err(|e| error(format!("cannot generate UV tangents for {id}: {e}")))?;
         if let Some(bevy::mesh::VertexAttributeValues::Float32x4(values)) =
@@ -440,14 +637,22 @@ fn surface(
             return Err(error("material has invalid UV tangents").with_asset(id));
         }
     }
-    Ok(PreparedSurface {
-        mesh,
-        material,
-        hair,
-        volume_normals,
-        images,
-        kinds,
-    })
+    let bytes = mesh.get_vertex_buffer_size()
+        + mesh.get_index_buffer_bytes().map_or(0, |bytes| bytes.len());
+    let buffer = if skinning == Some(Skinning::CpuFull) {
+        let mut geometry = geometry.clone();
+        if let Some(normals) = volume_normals {
+            geometry.normals = normals;
+        }
+        MeshBuffer::Cpu {
+            template: mesh,
+            geometry: Arc::new(geometry),
+            weights: Arc::new(weights.to_vec()),
+        }
+    } else {
+        MeshBuffer::Shared(Upload::new(mesh))
+    };
+    Ok(RestMesh { buffer, bytes })
 }
 
 /// A degenerate UV triangle can get a fallback tangent from MikkTSpace.

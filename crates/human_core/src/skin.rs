@@ -294,12 +294,31 @@ pub fn image_key(
     age: f64,
     layout: &Layout,
 ) -> crate::HumanResult<ContentDigest> {
+    let base = seed(skin, face_seed);
+    let layers: Vec<_> = LAYERS
+        .iter()
+        .skip(1)
+        .filter_map(|layer| {
+            let chosen = skin.layers.get(layer.name);
+            if chosen.is_some_and(|s| !s.enabled) {
+                return None;
+            }
+            Some((
+                layer.name,
+                chosen.and_then(|s| s.seed).unwrap_or(base),
+                chosen
+                    .map(|s| crate::recipe::paint_inputs(&s.inputs))
+                    .unwrap_or_default(),
+            ))
+        })
+        .collect();
     let text = crate::recipe::canonical(&(
         programs_digest(),
         layout.key(),
-        seed(skin, face_seed),
-        age,
-        skin,
+        base,
+        age as f32,
+        crate::recipe::paint_inputs(&skin.inputs),
+        layers,
     ))?;
     Ok(ContentDigest::of(text.as_bytes()))
 }

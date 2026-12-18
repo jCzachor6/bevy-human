@@ -150,6 +150,7 @@ type Roots<'w, 's> = Query<
     (
         Entity,
         &'static HumanActive,
+        Option<&'static SolverGeneration>,
         &'static HumanInspection,
         &'static ClothEpoch,
         Option<&'static HumanAnimation>,
@@ -183,13 +184,14 @@ pub(super) fn collect(
     surfaces: Surfaces,
     hair: Attachments,
     joints: Query<&GlobalTransform>,
-    mut meshes: ResMut<Assets<Mesh>>,
+    meshes: Res<Assets<Mesh>>,
+    mut changed: MessageWriter<AssetEvent<Mesh>>,
     mut cache: Local<HashMap<Key, Result<Arc<Fit>, String>>>,
 ) {
     let previous = std::mem::take(&mut frames.hair);
     let mut live = HashSet::new();
     let mut reports = feedback.0.lock().unwrap();
-    for (entity, active, human, epoch, anim, skeleton, settings, mut status, simulation) in
+    for (entity, active, solver, human, epoch, anim, skeleton, settings, mut status, simulation) in
         &mut roots
     {
         let simulation = simulation.copied().unwrap_or_default();
@@ -197,16 +199,17 @@ pub(super) fn collect(
             status.set_if_neq(HumanHairStatus::Waiting);
             continue;
         }
+        let solver_generation = solver.map_or(active.generation, |s| s.0);
         let owned = |o: &HumanOwned| o.root == entity && o.generation == active.generation;
         let attachment = hair.iter().find(|(o, ..)| owned(o));
         let coupled = frames.inputs.iter().find(|f| {
             f.key.0 == entity
-                && f.key.1 == active.generation
+                && f.key.1 == solver_generation
                 && attachment.is_some_and(|(.., k)| k.flowing())
         });
         let key = (
             entity,
-            active.generation,
+            solver_generation,
             [settings.stiffness.to_bits(), settings.damping.to_bits()],
             coupled.map(|f| f.key),
         );
@@ -373,10 +376,8 @@ pub(super) fn collect(
     cache.retain(|key, _| live.contains(key));
     reports.retain(|key, _| live.contains(key));
     for old in previous {
-        if !frames.hair.iter().any(|f| f.key == old.key)
-            && let Some(m) = meshes.get_mut(&old.mesh)
-        {
-            m.into_inner();
+        if !frames.hair.iter().any(|f| f.key == old.key) && meshes.contains(&old.mesh) {
+            changed.write(AssetEvent::Modified { id: old.mesh.id() });
         }
     }
 }

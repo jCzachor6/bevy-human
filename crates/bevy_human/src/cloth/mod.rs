@@ -39,6 +39,10 @@ pub(crate) const WARDROBE_REVISION: &str = "generated-hm08-v1";
 #[derive(Component)]
 pub(crate) struct Tunic;
 
+/// Stable across changes to paint, facial controls and other non-solver products.
+#[derive(Component)]
+pub(crate) struct SolverGeneration(pub u64);
+
 /// Optional settings for all three solvers on one human root.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HumanSimulationSettings {
@@ -282,8 +286,7 @@ fn install_runtime(app: &mut App) {
         PostUpdate,
         (remove_inactive_status, collect, hair::collect)
             .chain()
-            .after(crate::skin::update_cpu_skins)
-            .before(bevy::asset::AssetEventSystems),
+            .after(crate::skin::update_cpu_skins),
     );
     if available {
         app.add_plugins(ExtractResourcePlugin::<Frames>::default());
@@ -296,7 +299,7 @@ fn install_runtime(app: &mut App) {
 }
 
 #[derive(Resource)]
-struct RenderAvailable(bool);
+pub(crate) struct RenderAvailable(pub bool);
 
 /// Keep fitted tangents for the supported profile only when the renderer is installed.
 pub(super) fn live_renderer(world: &World) -> bool {
@@ -343,6 +346,7 @@ type MarkedRoot<'w, 's> = Query<
     (
         Entity,
         &'static HumanActive,
+        Option<&'static SolverGeneration>,
         &'static HumanInspection,
         &'static ClothEpoch,
         Option<&'static HumanAnimation>,
@@ -377,7 +381,8 @@ fn collect(
     mut roots: MarkedRoot,
     surfaces: Surfaces,
     joints: Query<&GlobalTransform>,
-    mut meshes: ResMut<Assets<Mesh>>,
+    meshes: Res<Assets<Mesh>>,
+    mut changed: MessageWriter<AssetEvent<Mesh>>,
     mut cache: Local<HashMap<Key, Result<Arc<Topology>, String>>>,
 ) {
     let previous = std::mem::take(&mut frames.inputs);
@@ -387,6 +392,7 @@ fn collect(
     for (
         entity,
         active,
+        solver,
         human,
         epoch,
         anim,
@@ -405,7 +411,7 @@ fn collect(
         }
         let key = (
             entity,
-            active.generation,
+            solver.map_or(active.generation, |s| s.0),
             cloth,
             soft.map(|m| [m.stiffness.to_bits(), m.damping.to_bits()]),
         );
@@ -421,7 +427,7 @@ fn collect(
             if let Some(HumanClothStatus::Skinned(reason)) = last {
                 return Err(reason.clone());
             }
-            let owned = |o: &HumanOwned| o.root == entity && o.generation == key.1;
+            let owned = |o: &HumanOwned| o.root == entity && o.generation == active.generation;
             let (_, body_mesh, transform, body_skin, ..) = surfaces
                 .iter()
                 .find(|(o, _, _, _, part, _)| owned(o) && matches!(part, crate::HumanPart::Body))
@@ -600,8 +606,8 @@ fn collect(
     for old in previous {
         if !frames.inputs.iter().any(|input| input.key == old.key) {
             for id in std::iter::once(&old.mesh).chain(&old.body_mesh) {
-                if let Some(mesh) = meshes.get_mut(id) {
-                    mesh.into_inner();
+                if meshes.contains(id) {
+                    changed.write(AssetEvent::Modified { id: id.id() });
                 }
             }
         }
@@ -792,6 +798,49 @@ fn render(
         slice_for,
         &hair_feedback,
     );
+}
+
+type SolverMarkers = (
+    Has<HumanCloth>,
+    Has<HumanSoftBody>,
+    Has<HumanHair>,
+    Option<&'static HumanSimulationSettings>,
+);
+
+/// Only live solvers consume hidden CPU meshes. Cloth reads the tunic, Jelly
+/// reads the body, and hair also needs the body and tunic for contact samples.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(crate) struct SolverNeeds<'w, 's> {
+    available: Option<Res<'w, RenderAvailable>>,
+    roots: Query<'w, 's, SolverMarkers>,
+    parts: Query<'w, 's, (&'static crate::HumanPart, Has<Tunic>, Has<HairKind>)>,
+}
+
+impl SolverNeeds<'_, '_> {
+    pub fn physics(&self, root: Entity) -> bool {
+        self.roots
+            .get(root)
+            .is_ok_and(|(cloth, soft, _, settings)| {
+                (cloth || soft) && settings.is_none_or(|s| s.enabled)
+            })
+    }
+
+    pub fn requires(&self, root: Entity, surface: Entity) -> bool {
+        if !self.available.as_ref().is_some_and(|a| a.0) {
+            return false;
+        }
+        let Ok((cloth, soft, hair, settings)) = self.roots.get(root) else {
+            return false;
+        };
+        if settings.is_some_and(|s| !s.enabled) {
+            return false;
+        }
+        self.parts.get(surface).is_ok_and(|(part, tunic, strands)| {
+            ((soft || hair) && *part == crate::HumanPart::Body)
+                || ((cloth || hair) && tunic)
+                || (hair && strands)
+        })
+    }
 }
 
 #[cfg(test)]

@@ -1,7 +1,9 @@
 //! CPU-full skinning keeps the generated mesh instance-owned and writes posed vertices.
 use crate::HumanCpuSkin;
+use bevy::camera::primitives::Aabb;
 use bevy::{mesh::VertexAttributeValues, prelude::*};
-use human_core::rig::{joint_matrices, skin_render_geometry_with_matrices};
+use human_core::rig::{joint_matrices, skin_vertices};
+use std::{collections::HashMap, sync::Arc};
 
 /// Preserve the UV direction and handedness on anisotropic hair and
 /// normal-mapped bodies. Garments use their own tangent reconstruction.
@@ -27,7 +29,7 @@ impl FittedTangents {
         {
             return false;
         }
-        // skin_render_geometry_with_matrices already checked the joint indices.
+        // skin_vertices already checked the joint indices.
         for (i, (dst, src)) in output.iter_mut().zip(&self.0).enumerate() {
             let rest = Vec3::from_slice(src);
             let mut t = Vec3::ZERO;
@@ -46,86 +48,261 @@ impl FittedTangents {
     }
 }
 
-pub(crate) fn update_cpu_skins(
-    mut meshes: ResMut<Assets<Mesh>>,
-    skins: Query<(Entity, Ref<HumanCpuSkin>, &Mesh3d, Ref<GlobalTransform>)>,
-    fitted: Query<(&FittedTangents, &crate::HumanPart)>,
-    #[cfg(feature = "tinynedo")] cloth_roots: Query<(), crate::cloth::PhysicsRoot>,
-    joints: Query<Ref<GlobalTransform>>,
-) {
-    for (entity, skin, mesh_handle, mesh_transform) in &skins {
-        // A pose that did not change gives the same vertices. Do not write the mesh again,
-        // because each write is also a new upload.
-        let moved = skin.is_changed()
-            || mesh_transform.is_changed()
-            || skin
+#[derive(Resource)]
+pub(crate) struct VisibilitySupport(pub bool);
+
+/// The boxes contain rest vertices for every nonzero influence, including
+/// influences outside the first four used by GPU skinning.
+#[derive(Component, Default)]
+pub(crate) struct CpuState {
+    skipped: bool,
+    bounds: Vec<(usize, Aabb)>,
+}
+
+struct Frame {
+    space: Mat4,
+    joints: Vec<Entity>,
+    binds: Arc<Vec<Mat4>>,
+    moved: bool,
+    matrices: Option<Vec<Mat4>>,
+    normals: Option<Vec<Mat4>>,
+}
+
+#[derive(Resource, Default)]
+pub(crate) struct PoseFrames(HashMap<Entity, Vec<Frame>>);
+
+impl PoseFrames {
+    fn get(
+        &mut self,
+        skin: &HumanCpuSkin,
+        space: Mat4,
+        joints: &Query<Ref<GlobalTransform>>,
+    ) -> &mut Frame {
+        let frames = self.0.entry(skin.skeleton).or_default();
+        if let Some(i) = frames.iter().position(|f| {
+            f.space == space
+                && f.joints == skin.joints
+                && (Arc::ptr_eq(&f.binds, &skin.inverse_binds) || f.binds == skin.inverse_binds)
+        }) {
+            return &mut frames[i];
+        }
+        let moved = skin
+            .joints
+            .iter()
+            .any(|id| joints.get(*id).is_ok_and(|t| t.is_changed()));
+        frames.push(Frame {
+            space,
+            joints: skin.joints.clone(),
+            binds: skin.inverse_binds.clone(),
+            moved,
+            matrices: None,
+            normals: None,
+        });
+        frames.last_mut().unwrap()
+    }
+}
+
+impl Frame {
+    fn prepare(&mut self, joints: &Query<Ref<GlobalTransform>>) -> Option<&[Mat4]> {
+        if self.matrices.is_none() {
+            let inverse = self.space.inverse();
+            if !inverse.is_finite() {
+                return None;
+            }
+            let pose = self
                 .joints
                 .iter()
-                .any(|joint| joints.get(*joint).is_ok_and(|joint| joint.is_changed()));
-        if !moved {
-            continue;
+                .map(|joint| Some(inverse * joints.get(*joint).ok()?.to_matrix()))
+                .collect::<Option<Vec<_>>>()?;
+            self.matrices = Some(joint_matrices(&pose, &self.binds).ok()?);
         }
-        let mesh_inverse = mesh_transform.to_matrix().inverse();
-        if !mesh_inverse.is_finite() {
-            continue;
-        }
-        let mut pose = Vec::with_capacity(skin.joints.len());
-        let mut complete = true;
-        for joint in &skin.joints {
-            match joints.get(*joint) {
-                Ok(transform) => pose.push(mesh_inverse * transform.to_matrix()),
-                Err(_) => {
-                    complete = false;
-                    break;
-                }
+        self.matrices.as_deref()
+    }
+}
+
+fn influence_bounds(skin: &HumanCpuSkin) -> Vec<(usize, Aabb)> {
+    let mut boxes =
+        vec![(Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)); skin.joints.len()];
+    for (point, weights) in skin.rest_geometry.positions.iter().zip(skin.weights.iter()) {
+        for influence in weights {
+            if influence.weight != 0.
+                && let Some((lo, hi)) = boxes.get_mut(influence.bone as usize)
+            {
+                *lo = lo.min(*point);
+                *hi = hi.max(*point);
             }
         }
-        if !complete {
+    }
+    boxes
+        .into_iter()
+        .enumerate()
+        .filter(|(_, (lo, _))| lo.is_finite())
+        .map(|(i, (lo, hi))| (i, Aabb::from_min_max(lo, hi)))
+        .collect()
+}
+
+type BoundSurface<'w> = (
+    Ref<'w, HumanCpuSkin>,
+    Ref<'w, GlobalTransform>,
+    Ref<'w, InheritedVisibility>,
+    &'w mut CpuState,
+    &'w mut Aabb,
+);
+
+/// Cull against the current pose, even if the vertex buffer has slept for many
+/// frames. The weighted point is inside the union box of its transformed bounds.
+pub(crate) fn prepare_bounds(
+    support: Res<VisibilitySupport>,
+    mut frames: ResMut<PoseFrames>,
+    mut skins: Query<BoundSurface>,
+    joints: Query<Ref<GlobalTransform>>,
+) {
+    frames.0.clear();
+    if !support.0 {
+        return;
+    }
+    for (skin, transform, inherited, mut state, mut bounds) in &mut skins {
+        if skin.is_changed() {
+            state.bounds.clear();
+        }
+        if !inherited.get() {
             continue;
         }
-        let Ok(matrices) = joint_matrices(&pose, &skin.inverse_binds) else {
+        let frame = frames.get(&skin, transform.to_matrix(), &joints);
+        if !frame.moved
+            && !transform.is_changed()
+            && !inherited.is_changed()
+            && !state.bounds.is_empty()
+            && !bounds.is_changed()
+        {
+            continue;
+        }
+        if state.bounds.is_empty() {
+            state.bounds = influence_bounds(&skin);
+        }
+        let Some(matrices) = frame.prepare(&joints) else {
             continue;
         };
-        let Ok(posed) =
-            skin_render_geometry_with_matrices(&skin.rest_geometry, &skin.weights, &matrices)
-        else {
+        let mut min = Vec3::splat(f32::INFINITY);
+        let mut max = -min;
+        for &(i, rest) in &state.bounds {
+            let m = matrices[i];
+            let center = m.transform_point3(rest.center.into());
+            let half = m.x_axis.truncate().abs() * rest.half_extents.x
+                + m.y_axis.truncate().abs() * rest.half_extents.y
+                + m.z_axis.truncate().abs() * rest.half_extents.z;
+            min = min.min(center - half);
+            max = max.max(center + half);
+        }
+        if min.is_finite() && max.is_finite() {
+            bounds.set_if_neq(Aabb::from_min_max(min, max));
+        }
+    }
+}
+
+// A minimal host can use CPU geometry without installing Bevy's visibility systems.
+// In that case the hierarchy alone determines whether the mesh is requested.
+fn enabled(mut entity: Entity, parents: &Query<(Option<&Visibility>, Option<&ChildOf>)>) -> bool {
+    while let Ok((visibility, parent)) = parents.get(entity) {
+        match visibility {
+            Some(Visibility::Hidden) => return false,
+            Some(Visibility::Visible) => return true,
+            _ => {}
+        }
+        let Some(parent) = parent else { break };
+        entity = parent.parent();
+    }
+    true
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub(crate) fn update_cpu_skins(
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut changed: MessageWriter<AssetEvent<Mesh>>,
+    support: Res<VisibilitySupport>,
+    mut frames: ResMut<PoseFrames>,
+    mut skins: Query<(
+        Entity,
+        Ref<HumanCpuSkin>,
+        Ref<Mesh3d>,
+        Ref<GlobalTransform>,
+        &mut CpuState,
+        Option<&ViewVisibility>,
+    )>,
+    required: Query<(), With<crate::HumanMeshRequired>>,
+    parents: Query<(Option<&Visibility>, Option<&ChildOf>)>,
+    fitted: Query<(&FittedTangents, &crate::HumanPart)>,
+    #[cfg(feature = "tinynedo")] solvers: crate::cloth::SolverNeeds,
+    joints: Query<Ref<GlobalTransform>>,
+) {
+    for (entity, skin, mesh_handle, transform, mut state, view) in &mut skins {
+        let needed = required.contains(entity)
+            || required.contains(skin.skeleton)
+            || if support.0 {
+                view.is_none_or(|v| v.get())
+            } else {
+                enabled(entity, &parents)
+            };
+        #[cfg(feature = "tinynedo")]
+        let needed = needed || solvers.requires(skin.skeleton, entity);
+        if !needed {
+            if !state.skipped {
+                state.skipped = true;
+            }
+            continue;
+        }
+        let frame = frames.get(&skin, transform.to_matrix(), &joints);
+        if !state.skipped
+            && !skin.is_changed()
+            && !mesh_handle.is_changed()
+            && !transform.is_changed()
+            && !frame.moved
+        {
+            continue;
+        }
+        frame.prepare(&joints);
+        let Some(matrices) = frame.matrices.as_deref() else {
             continue;
         };
-        let Some(mut mesh) = meshes.get_mut(&mesh_handle.0) else {
+        let normal_matrices = frame
+            .normals
+            .get_or_insert_with(|| matrices.iter().map(|m| m.inverse().transpose()).collect());
+        let Ok((positions, normals)) = skin_vertices(
+            &skin.rest_geometry,
+            &skin.weights,
+            matrices,
+            normal_matrices,
+        ) else {
+            continue;
+        };
+        // Bevy flushes asset events before culling. Publish exactly one change now
+        // so render extraction sees the current pose on the first visible frame.
+        let Some(mesh) = meshes.get_mut_untracked(&mesh_handle.0) else {
             continue;
         };
         mesh.insert_attribute(
             Mesh::ATTRIBUTE_POSITION,
-            VertexAttributeValues::Float32x3(
-                posed
-                    .positions
-                    .iter()
-                    .map(|position| position.to_array())
-                    .collect(),
-            ),
+            VertexAttributeValues::Float32x3(positions.into_iter().map(|p| p.to_array()).collect()),
         );
         mesh.insert_attribute(
             Mesh::ATTRIBUTE_NORMAL,
-            VertexAttributeValues::Float32x3(
-                posed
-                    .normals
-                    .iter()
-                    .map(|normal| normal.to_array())
-                    .collect(),
-            ),
+            VertexAttributeValues::Float32x3(normals.iter().map(|p| p.to_array()).collect()),
         );
         let tangents = fitted.get(entity).ok();
         #[cfg(feature = "tinynedo")]
-        let tangents = tangents.filter(|(_, part)| {
-            **part != crate::HumanPart::Body || cloth_roots.contains(skin.skeleton)
-        });
-        if let Some((rest, _)) = tangents
-            && rest.pose(&skin, &matrices, &posed.normals, &mut mesh)
+        let tangents = tangents
+            .filter(|(_, part)| **part != crate::HumanPart::Body || solvers.physics(skin.skeleton));
+        if !tangents.is_some_and(|(rest, _)| rest.pose(&skin, matrices, &normals, mesh))
+            && mesh.attribute(Mesh::ATTRIBUTE_TANGENT).is_some()
         {
-            continue;
+            let _ = crate::surfaces::generate_tangents(mesh, &normals);
         }
-        if mesh.attribute(Mesh::ATTRIBUTE_TANGENT).is_some() {
-            let _ = crate::surfaces::generate_tangents(&mut mesh, &posed.normals);
+        changed.write(AssetEvent::Modified {
+            id: mesh_handle.id(),
+        });
+        if state.skipped {
+            state.skipped = false;
         }
     }
+    frames.0.clear();
 }

@@ -26,8 +26,9 @@ use std::{collections::BTreeSet, sync::Arc};
 ///   found no [`HumanPackageRegistry`](crate::HumanPackageRegistry): no attempt was made,
 ///   and a registry that is inserted later starts the build.
 ///
-/// A build cannot stop midway. A cancelled build runs to its end, counts in
-/// [`HumanDiagnostics::in_flight`] and in the limit of two builds, and then its result is dropped.
+/// Requests with identical inputs share work. A worker with no subscribers stops
+/// between products. Until it stops it counts in [`HumanDiagnostics::in_flight`]
+/// and in [`crate::HumanResourceLimits::max_active_builds`].
 #[derive(Component, Clone, Debug)]
 #[require(Transform)]
 pub enum HumanRequest {
@@ -117,7 +118,7 @@ pub struct HumanActive {
 /// How the rig of a new generation relates to the rig of the generation that it replaced, see
 /// [`HumanActive::rig_change`].
 ///
-/// A rebuild always makes new joint entities. The rigs are [`Compatible`](Self::Compatible)
+/// An outfit or body change can replace the joints. The rigs are [`Compatible`](Self::Compatible)
 /// when the joints have the same names in the same order ([`HumanSkeleton::is_compatible_with`]):
 /// then everything that follows a joint by its role or its name goes on, the actor keeps its
 /// playback and its game state and the items of its sockets stay in their hands. An outfit,
@@ -606,7 +607,7 @@ pub struct HumanRootMotion {
 /// what you wrote last. Write the joints before [`HumanPlaybackSet::Sockets`](crate::HumanPlaybackSet),
 /// in `Update` or in `HumanPlaybackSet::Corrections`, so that the items of the sockets follow
 /// them in the same frame. Find the joints with [`HumanSkeleton`] or [`HumanJointRoles`] in each
-/// frame: a rebuild makes new joints, which show the pose of the build until you write them. They
+/// frame. A rebuild can make new joints, which show the pose of the build until you write them. They
 /// appear in [`HumanSet::Commit`](crate::HumanSet), so a system in `Corrections` writes them in
 /// the frame of the rebuild. The face layer still writes the joints of the face when the facial
 /// pose changes.
@@ -648,8 +649,14 @@ impl HumanFacialPose {
     }
 }
 
+/// Keep CPU vertices current while hidden, for example for a host mesh query.
+/// Put this on a surface or on the root for all of its surfaces.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct HumanMeshRequired;
+
 /// CPU-full skinning data. The mesh stays instance-owned and receives posed vertices.
 #[derive(Component, Clone, Debug)]
+#[cfg_attr(feature = "render", require(crate::skin::CpuState))]
 pub struct HumanCpuSkin {
     pub skeleton: Entity,
     pub joints: Vec<Entity>,

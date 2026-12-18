@@ -1,0 +1,678 @@
+//! Reserve a complete replacement before the first upload. Stage assets over as
+//! many frames as necessary. Only the final commit changes the actor hierarchy.
+use super::*;
+use crate::{HumanOwned, HumanPart, HumanResourceLimits, registry::BuiltBody};
+use bevy::{mesh::skinning::SkinnedMesh, render::render_resource::Face};
+use std::{
+    any::Any,
+    collections::VecDeque,
+    sync::{Mutex, OnceLock},
+};
+
+/// Move a worker buffer into Assets exactly once. Subsequent actors get its handle.
+pub(super) struct Upload<T: Asset> {
+    pending: Mutex<Option<T>>,
+    handle: OnceLock<Handle<T>>,
+}
+
+impl<T: Asset> Upload<T> {
+    pub(super) fn new(value: T) -> Self {
+        Self {
+            pending: Mutex::new(Some(value)),
+            handle: OnceLock::new(),
+        }
+    }
+
+    fn advance(&self, world: &mut World, budget: &mut usize) -> bool {
+        if self.handle.get().is_some() {
+            return true;
+        }
+        if *budget == 0 {
+            return false;
+        }
+        *budget -= 1;
+        self.handle.get_or_init(|| {
+            let buffer = self
+                .pending
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take()
+                .unwrap();
+            world.resource_mut::<Assets<T>>().add(buffer)
+        });
+        true
+    }
+
+    fn handle(&self) -> Handle<T> {
+        self.handle
+            .get()
+            .expect("upload completed before installation")
+            .clone()
+    }
+}
+
+// One allocation per immutable product, and one per actor-owned writable buffer.
+// A pending or installed binding holds a second strong reference. Only the cache's
+// last reference is eligible for eviction. Private buffers never enter the idle LRU.
+#[derive(Clone)]
+struct Allocation {
+    owner: Arc<dyn Any + Send + Sync>,
+    bytes: usize,
+    cacheable: bool,
+}
+
+impl Allocation {
+    fn shared<T: Any + Send + Sync>(owner: &Arc<T>, bytes: usize) -> Self {
+        Self {
+            owner: owner.clone(),
+            bytes,
+            cacheable: true,
+        }
+    }
+
+    fn private(bytes: usize) -> Self {
+        Self {
+            owner: Arc::new(()),
+            bytes,
+            cacheable: false,
+        }
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.owner, &other.owner)
+    }
+}
+
+#[derive(Default)]
+struct Pool {
+    entries: VecDeque<Allocation>,
+    bytes: usize,
+}
+
+impl Pool {
+    fn trim(&mut self, limit: usize) {
+        self.entries.retain(|entry| {
+            if (!entry.cacheable || self.bytes > limit) && Arc::strong_count(&entry.owner) == 1 {
+                self.bytes -= entry.bytes;
+                false
+            } else {
+                true
+            }
+        });
+    }
+
+    fn reserve(&mut self, requested: Vec<Allocation>, limit: usize, name: &str) -> HumanResult<()> {
+        let mut added = 0usize;
+        for (i, request) in requested.iter().enumerate() {
+            if !self.entries.iter().any(|e| e.same(request))
+                && !requested[..i].iter().any(|e| e.same(request))
+            {
+                added = added.saturating_add(request.bytes);
+            }
+        }
+        self.trim(limit.saturating_sub(added));
+        if added > 0 && added > limit.saturating_sub(self.bytes) {
+            return Err(HumanError::new(
+                ErrorCode::HumanResourceLimit,
+                "/surface",
+                format!(
+                    "the replacement needs {added} more {name} bytes, {} resident, limit {limit}",
+                    self.bytes
+                ),
+            ));
+        }
+        for mut request in requested {
+            if let Some(i) = self.entries.iter().position(|e| e.same(&request)) {
+                request.cacheable = self.entries.remove(i).unwrap().cacheable;
+            } else {
+                // Incomplete or abandoned uploads must not populate the idle cache.
+                request.cacheable = false;
+                self.bytes += request.bytes;
+            }
+            self.entries.push_back(request);
+        }
+        Ok(())
+    }
+
+    fn committed<T: Any + Send + Sync>(&mut self, value: &Arc<T>) {
+        let key = Allocation::shared(value, 0);
+        if let Some(entry) = self.entries.iter_mut().find(|e| e.same(&key)) {
+            entry.cacheable = true;
+        }
+    }
+}
+
+#[derive(Resource, Default)]
+pub(crate) struct Residency {
+    images: Pool,
+    meshes: Pool,
+}
+
+pub(crate) fn trim(
+    mut resident: ResMut<Residency>,
+    limits: Res<HumanResourceLimits>,
+    jobs: Res<crate::lifecycle::BuildJobs>,
+    mut removed: RemovedComponents<Binding>,
+) {
+    let released = removed.read().count() > 0;
+    if !released && !limits.is_changed() && !jobs.is_changed() && !resident.is_changed() {
+        return;
+    }
+    let resident = resident.bypass_change_detection();
+    resident.images.trim(limits.image_bytes);
+    resident.meshes.trim(limits.mesh_bytes);
+}
+
+#[derive(Clone)]
+struct PrivateImage {
+    source: bevy::asset::AssetId<Image>,
+    handle: Handle<Image>,
+    _allocation: Allocation,
+}
+
+#[derive(Component, Clone)]
+pub(crate) struct Binding {
+    surface: PreparedSurface,
+    // These references protect the inverse bind asset and private uploads until despawn.
+    binds: Option<Arc<Upload<SkinnedMeshInverseBindposes>>>,
+    cpu: Option<Allocation>,
+    edits: Vec<PrivateImage>,
+}
+
+struct PartUpload {
+    part: HumanPart,
+    keep: Option<Entity>,
+    binding: Binding,
+    mesh: Option<Handle<Mesh>>,
+    material: Option<Handle<StandardMaterial>>,
+}
+
+#[derive(Default)]
+pub(crate) struct Uploads {
+    parts: Vec<PartUpload>,
+}
+
+impl Uploads {
+    pub fn keeps(&self, entity: Entity) -> bool {
+        self.parts.iter().any(|part| part.keep == Some(entity))
+    }
+
+    fn reserve(&mut self, world: &mut World, root: Entity, body: &BuiltBody) -> HumanResult<()> {
+        let prepared = &body.surfaces;
+        let generated = &body.variant.products.generated;
+        if prepared.surfaces.len() != generated.attachments.len() + 1 {
+            return Err(HumanError::new(
+                ErrorCode::HumanInfrastructure,
+                "",
+                "prepared surface count differs",
+            ));
+        }
+        let mut images = Vec::new();
+        let mut meshes = Vec::new();
+        if let Some(binds) = &prepared.binds {
+            meshes.push(Allocation::shared(
+                binds,
+                body.variant.inverse_binds.len() * size_of::<Mat4>(),
+            ));
+        }
+        for (index, surface) in prepared.surfaces.iter().enumerate() {
+            let part = if index == 0 {
+                HumanPart::Body
+            } else {
+                HumanPart::Attachment(generated.attachments[index - 1].asset.clone())
+            };
+            let old = world
+                .get::<Children>(root)
+                .into_iter()
+                .flatten()
+                .find_map(|&child| {
+                    if world.get::<HumanPart>(child)? != &part
+                        || world.get::<HumanOwned>(child)?.root != root
+                        || self.keeps(child)
+                    {
+                        return None;
+                    }
+                    Some((child, world.get::<Binding>(child)?))
+                });
+            let keep = old
+                .filter(|(_, old)| Arc::ptr_eq(&old.surface.mesh, &surface.mesh))
+                .filter(|(child, _)| world.get::<Mesh3d>(*child).is_some());
+            let same_paint = old.filter(|(_, old)| Arc::ptr_eq(&old.surface.paint, &surface.paint));
+            let same_material =
+                same_paint.filter(|(_, old)| old.surface.overrides == surface.overrides);
+            let material = same_material
+                .and_then(|(child, _)| world.get::<MeshMaterial3d<StandardMaterial>>(child))
+                .map(|m| m.0.clone());
+            let edits = same_paint
+                .map(|(_, old)| old.edits.clone())
+                .unwrap_or_default();
+            images.push(Allocation::shared(&surface.paint, surface.paint.bytes));
+            meshes.push(Allocation::shared(&surface.mesh, surface.mesh.bytes));
+            let cpu = if matches!(surface.mesh.buffer, MeshBuffer::Cpu { .. }) {
+                let allocation = keep
+                    .and_then(|(_, old)| old.cpu.clone())
+                    .unwrap_or_else(|| Allocation::private(surface.mesh.bytes));
+                meshes.push(allocation.clone());
+                Some(allocation)
+            } else {
+                None
+            };
+            self.parts.push(PartUpload {
+                part,
+                keep: keep.map(|(child, _)| child),
+                binding: Binding {
+                    surface: surface.clone(),
+                    binds: prepared.binds.clone(),
+                    cpu,
+                    edits,
+                },
+                mesh: keep.map(|(child, _)| world.get::<Mesh3d>(child).unwrap().0.clone()),
+                material,
+            });
+        }
+        let limits = *world.resource::<HumanResourceLimits>();
+        let mut resident = world.resource_mut::<Residency>();
+        resident
+            .images
+            .reserve(images, limits.image_bytes, "image")?;
+        resident.meshes.reserve(meshes, limits.mesh_bytes, "mesh")
+    }
+
+    pub fn advance(
+        &mut self,
+        world: &mut World,
+        root: Entity,
+        body: &BuiltBody,
+        budget: &mut usize,
+    ) -> HumanResult<bool> {
+        if self.parts.is_empty() {
+            if *budget == 0 {
+                return Ok(false);
+            }
+            self.reserve(world, root, body)?;
+        }
+        if let Some(binds) = &body.surfaces.binds
+            && !binds.advance(world, budget)
+        {
+            return Ok(false);
+        }
+        for part in &mut self.parts {
+            let surface = &part.binding.surface;
+            if let Some(old) = part.keep
+                && world.get::<Binding>(old).is_none()
+            {
+                return Err(error("the host removed a surface during replacement"));
+            }
+            if part.material.is_none() {
+                for image in surface.paint.images.iter().flatten() {
+                    if !image.advance(world, budget) {
+                        return Ok(false);
+                    }
+                }
+                if *budget == 0 {
+                    return Ok(false);
+                }
+                *budget -= 1;
+                part.material = Some(
+                    world
+                        .resource_mut::<Assets<StandardMaterial>>()
+                        .add(material(&part.binding)),
+                );
+            }
+            if part.mesh.is_none() {
+                part.mesh = Some(match &surface.mesh.buffer {
+                    MeshBuffer::Cpu { template: mesh, .. } => {
+                        if *budget == 0 {
+                            return Ok(false);
+                        }
+                        *budget -= 1;
+                        world.resource_mut::<Assets<Mesh>>().add(mesh.clone())
+                    }
+                    MeshBuffer::Shared(mesh) => {
+                        if !mesh.advance(world, budget) {
+                            return Ok(false);
+                        }
+                        mesh.handle()
+                    }
+                });
+            }
+        }
+        Ok(true)
+    }
+
+    pub fn install(
+        self,
+        world: &mut World,
+        root: Entity,
+        generation: u64,
+        body: &BuiltBody,
+    ) -> Vec<String> {
+        #[cfg(feature = "tinynedo")]
+        let generated = &body.variant.products.generated;
+        let joints = world
+            .get::<crate::HumanSkeleton>(root)
+            .map(|s| s.joints.clone())
+            .unwrap_or_default();
+        let mut warnings = Vec::new();
+        #[cfg(feature = "tinynedo")]
+        let pose_tangents = (body.profile.eligible
+            || (body.cloth_profile
+                && generated
+                    .attachments
+                    .iter()
+                    .any(|a| a.asset.as_str() == crate::cloth::TUNIC)))
+            && crate::cloth::live_renderer(world);
+        for (_index, staged) in self.parts.into_iter().enumerate() {
+            let PartUpload {
+                part,
+                keep,
+                binding,
+                mesh,
+                material,
+            } = staged;
+            let surface = &binding.surface;
+            let paint = &surface.paint;
+            let mut resident = world.resource_mut::<Residency>();
+            resident.images.committed(paint);
+            resident.meshes.committed(&surface.mesh);
+            if let Some(binds) = &binding.binds {
+                resident.meshes.committed(binds);
+            }
+            warnings.extend(
+                paint
+                    .material
+                    .diagnostics
+                    .iter()
+                    .map(|message| format!("{}: {message}", paint.material.id)),
+            );
+            let material = material.unwrap();
+            let transmits = world
+                .resource::<Assets<StandardMaterial>>()
+                .get(&material)
+                .is_some_and(|m| m.diffuse_transmission > 0.);
+            let owned = HumanOwned { root, generation };
+            let entity = if let Some(entity) = keep {
+                world.entity_mut(entity).insert(owned);
+                entity
+            } else {
+                let visibility = if world
+                    .get::<crate::HumanHiddenParts>(root)
+                    .is_some_and(|hidden| hidden.is_hidden(&part))
+                {
+                    Visibility::Hidden
+                } else {
+                    Visibility::Inherited
+                };
+                world
+                    .spawn((
+                        ChildOf(root),
+                        owned,
+                        part,
+                        Transform::default(),
+                        Mesh3d(mesh.unwrap()),
+                        visibility,
+                    ))
+                    .id()
+            };
+            if world
+                .get::<MeshMaterial3d<StandardMaterial>>(entity)
+                .is_none_or(|m| m.0 != material)
+            {
+                world.entity_mut(entity).insert(MeshMaterial3d(material));
+                if transmits {
+                    world
+                        .entity_mut(entity)
+                        .insert(bevy::light::TransmittedShadowReceiver);
+                } else {
+                    world
+                        .entity_mut(entity)
+                        .remove::<bevy::light::TransmittedShadowReceiver>();
+                }
+            }
+            if let Some(binds) = &binding.binds {
+                if world
+                    .get::<SkinnedMesh>(entity)
+                    .is_none_or(|s| s.joints != joints || s.inverse_bindposes != binds.handle())
+                {
+                    world.entity_mut(entity).insert((
+                        SkinnedMesh {
+                            inverse_bindposes: binds.handle(),
+                            joints: joints.clone(),
+                        },
+                        bevy::camera::visibility::DynamicSkinnedMeshBounds,
+                    ));
+                }
+            } else if let MeshBuffer::Cpu {
+                template: rest,
+                geometry,
+                weights,
+            } = &surface.mesh.buffer
+            {
+                if let Some(mut skin) = world.get_mut::<crate::HumanCpuSkin>(entity) {
+                    if skin.joints != joints {
+                        skin.joints.clone_from(&joints);
+                    }
+                } else {
+                    world.entity_mut(entity).insert(crate::HumanCpuSkin {
+                        skeleton: root,
+                        joints: joints.clone(),
+                        inverse_binds: body.variant.inverse_binds.clone(),
+                        weights: weights.clone(),
+                        rest_geometry: geometry.clone(),
+                    });
+                }
+                let tangents = paint.hair.is_some() || paint.kinds.contains(&MapKind::Anisotropy);
+                #[cfg(feature = "tinynedo")]
+                let tangents = tangents || (_index == 0 && pose_tangents);
+                if tangents
+                    && world.get::<crate::skin::FittedTangents>(entity).is_none()
+                    && let Some(VertexAttributeValues::Float32x4(rest)) =
+                        rest.attribute(Mesh::ATTRIBUTE_TANGENT)
+                {
+                    world
+                        .entity_mut(entity)
+                        .insert(crate::skin::FittedTangents(rest.clone()));
+                }
+            }
+            #[cfg(feature = "tinynedo")]
+            if _index > 0 {
+                let asset = generated.attachments[_index - 1].asset.as_str();
+                if let Some(kind) = body.hair_profile
+                    && asset == kind.asset()
+                {
+                    world.entity_mut(entity).insert(kind);
+                }
+                if body.cloth_profile && asset == crate::cloth::TUNIC {
+                    world.entity_mut(entity).insert(crate::cloth::Tunic);
+                }
+            }
+            world.entity_mut(entity).insert(binding);
+        }
+        warnings
+    }
+}
+
+fn material(binding: &Binding) -> StandardMaterial {
+    let surface = &binding.surface;
+    let paint = &surface.paint;
+    let [
+        color,
+        normal,
+        occlusion,
+        surface_map,
+        coat,
+        thickness,
+        anisotropy,
+    ] = paint.images.each_ref().map(|image| {
+        let handle = image.as_ref()?.handle();
+        Some(
+            binding
+                .edits
+                .iter()
+                .find(|edit| edit.source == handle.id())
+                .map_or(handle, |edit| edit.handle.clone()),
+        )
+    });
+    let mut data = paint.material.clone();
+    let mut kinds = paint.kinds.clone();
+    if let Some(overrides) = &surface.overrides {
+        human_assets::export::apply_surface(&mut data, overrides);
+        if overrides.roughness.is_some() {
+            kinds.remove(&MapKind::Roughness);
+        }
+    }
+    let mut material = StandardMaterial {
+        base_color: Color::srgba(
+            data.color_srgba[0],
+            data.color_srgba[1],
+            data.color_srgba[2],
+            data.color_srgba[3],
+        ),
+        base_color_texture: color,
+        normal_map_texture: normal,
+        occlusion_texture: occlusion,
+        flip_normal_map_y: data.flip_normal_y,
+        perceptual_roughness: data.roughness,
+        metallic: data.metallic,
+        double_sided: data.double_sided,
+        cull_mode: if data.double_sided {
+            None
+        } else {
+            Some(Face::Back)
+        },
+        alpha_mode: if let Some(cutoff) = data.alpha_cutoff {
+            AlphaMode::Mask(cutoff)
+        } else if data.alpha_blend {
+            AlphaMode::Blend
+        } else {
+            AlphaMode::Opaque
+        },
+        ..default()
+    };
+    if let Some(finish) = paint.hair {
+        // The afro consists of intersecting cards in one draw. Depth
+        // coverage keeps the silhouette independent of triangle order.
+        if finish.volume {
+            material.alpha_mode = AlphaMode::AlphaToCoverage;
+            // Keep both faces visible without reversing the outward normal.
+            material.double_sided = false;
+            material.cull_mode = None;
+        }
+        material.reflectance = finish.reflectance;
+        material.anisotropy_strength = finish.anisotropy;
+        material.anisotropy_rotation = finish.rotation;
+    }
+    crate::surfaces::apply_maps(
+        &mut material,
+        &kinds,
+        &crate::surfaces::MapImages {
+            surface: surface_map,
+            coat,
+            thickness,
+            anisotropy,
+        },
+    );
+    material
+}
+
+/// Edit the base level of an RGBA8 texture on one generated surface. Pass the entity
+/// with HumanPart and a handle from its StandardMaterial. The first edit copies the
+/// shared image. All slots of that material that use the packed image switch together.
+/// The callback receives row-major RGBA bytes. Mip levels are regenerated afterwards.
+pub fn edit_human_image(
+    world: &mut World,
+    part: Entity,
+    source: &Handle<Image>,
+    edit: impl FnOnce(&mut [u8]),
+) -> HumanResult<Handle<Image>> {
+    let binding = world
+        .get::<Binding>(part)
+        .ok_or_else(|| error("expected a generated surface"))?;
+    let private = binding.edits.iter().any(|edit| edit.handle == *source);
+    let material = world
+        .get::<MeshMaterial3d<StandardMaterial>>(part)
+        .and_then(|m| world.resource::<Assets<StandardMaterial>>().get(&m.0))
+        .ok_or_else(|| error("missing surface material"))?;
+    let mut material = material.clone();
+    let slots = [
+        &mut material.base_color_texture,
+        &mut material.normal_map_texture,
+        &mut material.occlusion_texture,
+        &mut material.metallic_roughness_texture,
+        #[cfg(feature = "material-maps")]
+        &mut material.specular_texture,
+        #[cfg(feature = "material-maps")]
+        &mut material.clearcoat_texture,
+        #[cfg(feature = "material-maps")]
+        &mut material.clearcoat_roughness_texture,
+        #[cfg(feature = "material-maps")]
+        &mut material.diffuse_transmission_texture,
+        #[cfg(feature = "material-maps")]
+        &mut material.thickness_texture,
+        #[cfg(feature = "material-maps")]
+        &mut material.anisotropy_texture,
+    ];
+    if !slots.iter().any(|slot| slot.as_ref() == Some(source)) {
+        return Err(error("the image does not belong to this surface material"));
+    }
+    let image = world
+        .resource::<Assets<Image>>()
+        .get(source)
+        .ok_or_else(|| error("missing image"))?;
+    let srgb = match image.texture_descriptor.format {
+        TextureFormat::Rgba8UnormSrgb => true,
+        TextureFormat::Rgba8Unorm => false,
+        _ => return Err(error("the edit requires an RGBA8 image")),
+    };
+    let bytes = image
+        .data
+        .as_ref()
+        .ok_or_else(|| error("missing image pixels"))?
+        .len();
+    let base = image.width() as usize * image.height() as usize * 4;
+    if bytes < base {
+        return Err(error("incomplete image data"));
+    }
+    let handle = if private {
+        source.clone()
+    } else {
+        let allocation = Allocation::private(bytes);
+        let limit = world.resource::<HumanResourceLimits>().image_bytes;
+        world.resource_mut::<Residency>().images.reserve(
+            vec![allocation.clone()],
+            limit,
+            "image",
+        )?;
+        let mut images = world.resource_mut::<Assets<Image>>();
+        let copy = images.get(source).unwrap().clone();
+        let handle = images.add(copy);
+        for slot in slots {
+            if slot.as_ref() == Some(source) {
+                *slot = Some(handle.clone());
+            }
+        }
+        let material = world
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(material);
+        world.entity_mut(part).insert(MeshMaterial3d(material));
+        world
+            .get_mut::<Binding>(part)
+            .unwrap()
+            .edits
+            .push(PrivateImage {
+                source: source.id(),
+                handle: handle.clone(),
+                _allocation: allocation,
+            });
+        handle
+    };
+    let mut images = world.resource_mut::<Assets<Image>>();
+    let mut image = images.get_mut(&handle).unwrap();
+    let data = image.data.as_mut().unwrap();
+    data.truncate(base);
+    edit(data);
+    if image.texture_descriptor.mip_level_count > 1 {
+        add_mip_levels(&mut image, srgb);
+    }
+    Ok(handle)
+}

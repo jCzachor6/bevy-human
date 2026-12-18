@@ -386,6 +386,9 @@ fn removing_the_request_keeps_the_installed_human() {
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the real hm08, wardrobe and UAL packages"]
 fn a_despawned_root_releases_its_build_slot() {
     let mut app = real_app();
+    app.world_mut()
+        .resource_mut::<bevy_human::HumanResourceLimits>()
+        .max_active_builds = 1;
     let text = json(ROOT_MOTION);
     let first = app.world_mut().spawn(request(&text)).id();
     let second = app.world_mut().spawn(request(&text)).id();
@@ -393,10 +396,10 @@ fn a_despawned_root_releases_its_build_slot() {
     assert_building(&app, first);
     assert_building(&app, second);
 
-    // The two builds fill the limit. They stay in it until they end, although their roots are gone.
+    // Both actors use one worker. It holds the only slot until it observes cancellation.
     app.world_mut().despawn(first);
     app.world_mut().despawn(second);
-    let third = app.world_mut().spawn(request(&text)).id();
+    let third = app.world_mut().spawn(heavier(&text)).id();
     app.update();
     assert!(matches!(
         state(app.world(), third),
@@ -661,4 +664,41 @@ fn removing_the_registry_leaves_a_failed_root_alone() {
         other => panic!("expected the first failure, got {other:?}"),
     }
     assert_eq!(app.world().resource::<Log>().failed_for(root), 1);
+}
+
+#[test]
+fn the_queue_prefers_nearby_roots_and_ages_distant_ones() {
+    for delay in [0, 3] {
+        let mut app = app(None, Some(empty_registry()));
+        app.insert_resource(bevy_human::HumanResourceLimits {
+            max_active_builds: 0,
+            max_commits_per_frame: 0,
+            ..default()
+        });
+        let far = app
+            .world_mut()
+            .spawn((request(MISSING_ONE), Transform::from_xyz(2., 0., 0.)))
+            .id();
+        for _ in 0..delay {
+            app.update();
+        }
+        let near = app.world_mut().spawn(request(MISSING_TWO)).id();
+        app.world_mut()
+            .resource_mut::<bevy_human::HumanResourceLimits>()
+            .max_active_builds = 1;
+        app.update();
+        let (first, waiting) = if delay == 0 { (near, far) } else { (far, near) };
+        assert_building(&app, first);
+        assert!(matches!(
+            state(app.world(), waiting),
+            Some(HumanBuildState::Loading)
+        ));
+        app.world_mut()
+            .resource_mut::<bevy_human::HumanResourceLimits>()
+            .max_commits_per_frame = 1;
+        wait_until(&mut app, "both requests", |world| {
+            is_failed(world, first) && is_failed(world, waiting)
+        });
+        assert_eq!(app.world().resource::<Log>().failed[0].entity, first);
+    }
 }

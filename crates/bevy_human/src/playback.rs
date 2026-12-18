@@ -46,7 +46,7 @@ pub(crate) fn update_animations(
             .min(UAL1_JOINT_COUNT);
         for index in 0..count {
             if let Ok(mut transform) = transforms.get_mut(animation.joints[index]) {
-                *transform = Transform::from_matrix(sample.local[index].matrix());
+                transform.set_if_neq(Transform::from_matrix(sample.local[index].matrix()));
             }
         }
     }
@@ -68,7 +68,7 @@ pub(crate) fn update_faces(
             if let (Some(mut transform), Some(value)) =
                 (transforms.get_mut(*joint).ok(), local.get(*index as usize))
             {
-                *transform = Transform::from_matrix(value.matrix());
+                transform.set_if_neq(Transform::from_matrix(value.matrix()));
             }
         }
     }

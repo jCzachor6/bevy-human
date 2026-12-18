@@ -1342,19 +1342,48 @@ pub fn skin_render_geometry_with_matrices(
     weights: &[Vec<Influence>],
     matrices: &[Mat4],
 ) -> HumanResult<RenderGeometry> {
-    if weights.len() != geometry.positions.len() || weights.len() != geometry.normals.len() {
+    let normals: Vec<_> = matrices.iter().map(|m| m.inverse().transpose()).collect();
+    let (positions, normals) = skin_vertices(geometry, weights, matrices, &normals)?;
+    Ok(RenderGeometry {
+        positions,
+        normals,
+        uvs: geometry.uvs.clone(),
+        indices: geometry.indices.clone(),
+        render_to_logical: geometry.render_to_logical.clone(),
+    })
+}
+
+/// Skin only the mutable streams. Surfaces in the same space can use the same
+/// matrices and their inverse transposes without copying UVs, topology or seam maps.
+pub fn skin_vertices(
+    geometry: &RenderGeometry,
+    weights: &[Vec<Influence>],
+    matrices: &[Mat4],
+    normal_matrices: &[Mat4],
+) -> HumanResult<(Vec<Vec3>, Vec<Vec3>)> {
+    if weights.len() != geometry.positions.len()
+        || weights.len() != geometry.normals.len()
+        || matrices.len() != normal_matrices.len()
+    {
         return Err(rig_error(
             "render geometry and skin weights differ in length",
         ));
     }
-    // All vertices influenced by a joint use the same inverse transpose.
-    let normal_matrices: Vec<_> = matrices.iter().map(|m| m.inverse().transpose()).collect();
-    let mut result = geometry.clone();
+    let mut positions = Vec::with_capacity(weights.len());
+    let mut normals = Vec::with_capacity(weights.len());
     for (index, influence) in weights.iter().enumerate() {
-        result.positions[index] = skin_position(geometry.positions[index], influence, matrices)?;
-        result.normals[index] = skin_normal(geometry.normals[index], influence, &normal_matrices)?;
+        positions.push(skin_position(
+            geometry.positions[index],
+            influence,
+            matrices,
+        )?);
+        normals.push(skin_normal(
+            geometry.normals[index],
+            influence,
+            normal_matrices,
+        )?);
     }
-    Ok(result)
+    Ok((positions, normals))
 }
 
 /// Check rest-pose identity against the actual rest positions.

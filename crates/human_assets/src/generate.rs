@@ -549,6 +549,16 @@ pub fn outfit_assets(
     recipe: &human_core::ValidatedRecipe,
     model: &human_core::geometry::BaseModel,
 ) -> AssetResult<human_core::attachment::OutfitAssets> {
+    outfit_assets_reusing(packages, recipe, model, |_| None)
+}
+
+/// Read only the definitions that the caller cannot supply from the same package and model.
+pub fn outfit_assets_reusing<'a>(
+    packages: &[crate::ValidatedPackage],
+    recipe: &human_core::ValidatedRecipe,
+    model: &human_core::geometry::BaseModel,
+    previous: impl Fn(&human_core::AssetId) -> Option<&'a human_core::attachment::AttachmentDefinition>,
+) -> AssetResult<human_core::attachment::OutfitAssets> {
     let mut result = human_core::attachment::OutfitAssets::default();
     for part in recipe
         .recipe()
@@ -556,6 +566,12 @@ pub fn outfit_assets(
         .iter()
         .filter(|part| part.enabled)
     {
+        if let Some(definition) = previous(&part.asset) {
+            result
+                .attachments
+                .insert(part.asset.clone(), definition.clone());
+            continue;
+        }
         let package = packages
             .iter()
             .find(|p| p.catalog.attachments.contains_key(&part.asset))
@@ -569,6 +585,10 @@ pub fn outfit_assets(
         result.attachments.insert(part.asset.clone(), definition);
     }
     if let Some(id) = &recipe.recipe().geometry.proxy {
+        if let Some(definition) = previous(id) {
+            result.proxy = Some(definition.clone());
+            return Ok(result);
+        }
         let package = packages
             .iter()
             .find(|p| p.catalog.proxies.contains_key(id))

@@ -1,3 +1,4 @@
+mod products;
 use crate::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult,
     animation::{
@@ -11,6 +12,8 @@ use crate::{
     rig::{FittedRig, Influence, RigAssets},
     validation::Capabilities,
 };
+pub use products::ProductKeys;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// Immutable, validated identity inputs. Source buffers are attached by the S2 resolver.
@@ -176,13 +179,58 @@ pub struct GeneratedHuman {
 
 /// Build rest geometry, fitted parts and visibility from immutable inputs.
 pub fn generate(request: &ResolvedHuman) -> HumanResult<GeneratedHuman> {
-    let mut generated = generate_surfaces(request)?;
-    if generated.body_weights.is_empty()
-        && let Some(rig) = &generated.rig
-    {
-        generated.body_weights = rig.render_weights(&generated.body)?;
-    }
-    Ok(generated)
+    Ok(Arc::unwrap_or_clone(
+        generate_reusing(request, None)?.generated,
+    ))
+}
+
+/// An immutable snapshot of the products needed for a later edit. Unmasked fits are
+/// kept separately because an outer garment can hide triangles in an inner one.
+pub struct GenerationProducts {
+    pub keys: ProductKeys,
+    pub generated: Arc<GeneratedHuman>,
+    base: Arc<GeneratedHuman>,
+    fits: BTreeMap<AssetId, Arc<Fit>>,
+    coverage_diagnostics: Vec<HumanError>,
+}
+
+struct Fit {
+    geometry: RenderGeometry,
+    weights: Vec<Vec<Influence>>,
+    diagnostics: Vec<HumanError>,
+}
+
+fn fit(
+    definition: &crate::attachment::AttachmentDefinition,
+    body: &GeneratedHuman,
+    model: ContentDigest,
+    pointer: &str,
+) -> HumanResult<Fit> {
+    let geometry = definition
+        .fit(&body.logical_positions, model)
+        .map_err(|mut error| {
+            error.pointer = pointer.to_owned();
+            error
+        })?;
+    let (weights, diagnostics) = if let Some(rig) = &body.rig {
+        let (logical, diagnostics) = crate::rig::transfer_weights(
+            &rig.weights,
+            &definition.bindings,
+            rig.bones.len(),
+            &definition.id,
+        )?;
+        (
+            render_influences(&logical, &geometry, &definition.id)?,
+            diagnostics,
+        )
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    Ok(Fit {
+        geometry,
+        weights,
+        diagnostics,
+    })
 }
 
 /// Expand logical influences to the render vertices of one fitted surface.
@@ -207,7 +255,13 @@ fn render_influences(
         .collect()
 }
 
-fn generate_surfaces(request: &ResolvedHuman) -> HumanResult<GeneratedHuman> {
+/// Reuse immutable products with matching source identities. A change to a pose or
+/// a face part does not change the body, the rig or any garment fit.
+pub fn generate_reusing(
+    request: &ResolvedHuman,
+    previous: Option<&GenerationProducts>,
+) -> HumanResult<GenerationProducts> {
+    let keys = request.product_keys()?;
     request
         .recipe
         .check_capabilities(&Capabilities::rigged_generation())?;
@@ -226,32 +280,45 @@ fn generate_surfaces(request: &ResolvedHuman) -> HumanResult<GeneratedHuman> {
             "model is absent from the catalog",
         )
     })?;
-    let mut generated = deform_recipe(
-        recipe,
-        model,
-        &request.model.logical_positions,
-        &request.model.visible_body_vertices,
-        assets,
-        request.build_key,
-    )?;
+    let base = match previous.filter(|old| old.keys.body == keys.body) {
+        Some(old) => old.base.clone(),
+        None => Arc::new(deform_recipe(
+            recipe,
+            model,
+            &request.model.logical_positions,
+            &request.model.visible_body_vertices,
+            assets,
+            request.build_key,
+        )?),
+    };
+    let mut generated = (*base).clone();
+    generated.build_key = request.build_key;
     if let Some(selected_rig) = &recipe.rig {
-        let rig_assets = request.rig.as_ref().ok_or_else(|| {
-            HumanError::new(
-                ErrorCode::HumanMissingAsset,
-                "/rig",
-                "rig landmarks and source rest data were not resolved",
-            )
-            .with_asset(&selected_rig.asset)
-        })?;
-        let fitted = crate::rig::fit_ual1_rig(
-            rig_assets,
-            &generated.logical_positions,
-            request.model.digest,
-        )
-        .map_err(|mut error| {
-            error.pointer = "/rig".into();
-            error
-        })?;
+        let fitted = match previous
+            .filter(|old| old.keys.rig == keys.rig)
+            .and_then(|old| old.generated.rig.as_ref())
+        {
+            Some(rig) => rig.clone(),
+            None => {
+                let rig_assets = request.rig.as_ref().ok_or_else(|| {
+                    HumanError::new(
+                        ErrorCode::HumanMissingAsset,
+                        "/rig",
+                        "rig landmarks and source rest data were not resolved",
+                    )
+                    .with_asset(&selected_rig.asset)
+                })?;
+                crate::rig::fit_ual1_rig(
+                    rig_assets,
+                    &generated.logical_positions,
+                    request.model.digest,
+                )
+                .map_err(|mut error| {
+                    error.pointer = "/rig".into();
+                    error
+                })?
+            }
+        };
         if selected_rig.skinning == Skinning::Gpu4 {
             crate::rig::validate_gpu_capacity(fitted.bones.len())?;
         }
@@ -260,6 +327,11 @@ fn generate_surfaces(request: &ResolvedHuman) -> HumanResult<GeneratedHuman> {
             generated.rest_bounds.min = generated.rest_bounds.min.min(joint);
             generated.rest_bounds.max = generated.rest_bounds.max.max(joint);
         }
+        generated.rig = Some(fitted);
+    }
+    if let Some(old) = previous.filter(|old| old.keys.pose == keys.pose) {
+        generated.pose = old.generated.pose.clone();
+    } else if let Some(fitted) = &generated.rig {
         let body_values = recipe
             .pose
             .body_units
@@ -288,13 +360,12 @@ fn generate_surfaces(request: &ResolvedHuman) -> HumanResult<GeneratedHuman> {
                     "native pose unit data was not resolved for the selected rig",
                 )
             })?;
-            library.validate(&fitted)?;
+            library.validate(fitted)?;
             if let Some(expression) = request.expression.as_ref() {
                 expression.validate(library)?;
             }
-            generated.pose = Some(evaluate_pose(&fitted, library, &body_values, &face_values)?);
+            generated.pose = Some(evaluate_pose(fitted, library, &body_values, &face_values)?);
         }
-        generated.rig = Some(fitted);
     }
     generated.clip = request.clip.clone();
     // The face parts are built in code on the fitted body. A model without the anchors
@@ -315,33 +386,69 @@ fn generate_surfaces(request: &ResolvedHuman) -> HumanResult<GeneratedHuman> {
             ),
         ));
     }
-    let face_parts = crate::face::build(
-        &request.model,
-        &generated.logical_positions,
-        &recipe.face,
-        generated.rig.as_ref().map(|rig| rig.weights.as_slice()),
-    )?;
+    let mut fits = BTreeMap::new();
+    let mut coverage_diagnostics = Vec::new();
     let selected: Vec<_> = recipe
         .attachments
         .iter()
         .enumerate()
         .filter(|(_, part)| part.enabled)
         .collect();
-    if selected.is_empty() && recipe.geometry.proxy.is_none() {
-        generated.attachments = face_parts;
-        include_in_bounds(&mut generated);
-        return Ok(generated);
-    }
-    let outfit = request.outfit.as_ref().ok_or_else(|| {
-        HumanError::new(
-            ErrorCode::HumanMissingAsset,
-            "/attachments",
-            "fitting data was not resolved",
-        )
-    })?;
-    let mut layers = selected
-        .iter()
-        .map(|(order, part)| {
+    if let Some(old) = previous.filter(|old| old.keys.coverage == keys.coverage) {
+        generated.body = old.generated.body.clone();
+        generated.body_weights = old.generated.body_weights.clone();
+        generated.masked_body_indices = old.generated.masked_body_indices.clone();
+        generated.attachments = old.generated.attachments[..selected.len()].to_vec();
+        // A material override does not participate in the fit or the coverage mask.
+        for part in &mut generated.attachments {
+            let material = selected
+                .iter()
+                .find(|(_, p)| p.asset == part.asset)
+                .and_then(|(_, part)| part.material.as_ref())
+                .or_else(|| {
+                    request
+                        .outfit
+                        .as_ref()?
+                        .attachments
+                        .get(&part.asset)
+                        .map(|def| &def.material)
+                })
+                .ok_or_else(|| {
+                    HumanError::new(
+                        ErrorCode::HumanMissingAsset,
+                        "/attachments",
+                        "required fitting data is absent",
+                    )
+                    .with_asset(&part.asset)
+                })?;
+            part.material.clone_from(material);
+        }
+        fits.clone_from(&old.fits);
+        coverage_diagnostics.clone_from(&old.coverage_diagnostics);
+    } else if !selected.is_empty() || recipe.geometry.proxy.is_some() {
+        let outfit = request.outfit.as_ref().ok_or_else(|| {
+            HumanError::new(
+                ErrorCode::HumanMissingAsset,
+                "/attachments",
+                "fitting data was not resolved",
+            )
+        })?;
+        let mut resolve_fit = |definition: &crate::attachment::AttachmentDefinition,
+                               pointer: &str|
+         -> HumanResult<Arc<Fit>> {
+            let id = &definition.id;
+            let found = previous
+                .filter(|old| old.keys.fits.get(id) == keys.fits.get(id))
+                .and_then(|old| old.fits.get(id));
+            let value = match found {
+                Some(old) => old.clone(),
+                None => Arc::new(fit(definition, &generated, request.model.digest, pointer)?),
+            };
+            fits.insert(id.clone(), value.clone());
+            Ok(value)
+        };
+        let mut layers = Vec::with_capacity(selected.len());
+        for (order, part) in selected {
             let definition = outfit.attachments.get(&part.asset).ok_or_else(|| {
                 HumanError::new(
                     ErrorCode::HumanMissingAsset,
@@ -350,97 +457,102 @@ fn generate_surfaces(request: &ResolvedHuman) -> HumanResult<GeneratedHuman> {
                 )
                 .with_asset(&part.asset)
             })?;
-            let geometry = definition
-                .fit(&generated.logical_positions, request.model.digest)
-                .map_err(|mut error| {
-                    error.pointer = format!("/attachments/{order}");
-                    error
-                })?;
-            Ok((*order, *part, definition, geometry))
-        })
-        .collect::<HumanResult<Vec<_>>>()?;
-    layers.sort_by_key(|(order, _, definition, _)| (definition.z_depth, *order));
-    let mut masked = vec![false; generated.logical_positions.len()];
-    for (order, _, definition, geometry) in layers.iter_mut().rev() {
-        mask_fitted(geometry, &definition.bindings, &masked).map_err(|mut error| {
-            error.pointer = format!("/attachments/{order}");
-            error
-        })?;
-        for index in &definition.delete_vertices {
-            let value = masked.get_mut(*index as usize).ok_or_else(|| {
-                HumanError::new(
-                    ErrorCode::HumanGeometry,
-                    "/attachments",
-                    "delete mask is outside the base",
-                )
-            })?;
-            *value = true;
+            let fitted = resolve_fit(definition, &format!("/attachments/{order}"))?;
+            layers.push((order, part, definition, fitted));
         }
-    }
-    generated.masked_body_indices = mask_body(&mut generated.body, &masked)?;
-    if let Some(id) = &recipe.geometry.proxy {
-        let proxy = outfit
-            .proxy
-            .as_ref()
-            .filter(|p| &p.id == id)
-            .ok_or_else(|| {
-                HumanError::new(
-                    ErrorCode::HumanMissingAsset,
-                    "/geometry/proxy",
-                    "required proxy fitting data is absent",
-                )
-                .with_asset(id)
-            })?;
-        let mut geometry = proxy
-            .fit(&generated.logical_positions, request.model.digest)
-            .map_err(|mut error| {
-                error.pointer = "/geometry/proxy".into();
+        layers.sort_by_key(|(order, _, definition, _)| (definition.z_depth, *order));
+        let proxy = if let Some(id) = &recipe.geometry.proxy {
+            let proxy = outfit
+                .proxy
+                .as_ref()
+                .filter(|p| &p.id == id)
+                .ok_or_else(|| {
+                    HumanError::new(
+                        ErrorCode::HumanMissingAsset,
+                        "/geometry/proxy",
+                        "required proxy fitting data is absent",
+                    )
+                    .with_asset(id)
+                })?;
+            Some((proxy, resolve_fit(proxy, "/geometry/proxy")?))
+        } else {
+            None
+        };
+        let mut masked = vec![false; generated.logical_positions.len()];
+        for (order, part, definition, fitted) in layers.into_iter().rev() {
+            let mut geometry = fitted.geometry.clone();
+            mask_fitted(&mut geometry, &definition.bindings, &masked).map_err(|mut error| {
+                error.pointer = format!("/attachments/{order}");
                 error
             })?;
-        mask_fitted(&mut geometry, &proxy.bindings, &masked)?;
-        if let Some(rig) = &generated.rig {
-            // The proxy has its own vertices. Body weights reach them through the
-            // same affine references that fit its positions.
-            let (logical, diagnostics) = crate::rig::transfer_weights(
-                &rig.weights,
-                &proxy.bindings,
-                rig.bones.len(),
-                &proxy.id,
-            )?;
-            generated.diagnostics.extend(diagnostics);
-            generated.body_weights = render_influences(&logical, &geometry, &proxy.id)?;
-        }
-        generated.body = geometry;
-    }
-    generated.attachments = layers
-        .into_iter()
-        .map(|(_, part, definition, geometry)| {
-            let skin_weights = if let Some(rig) = &generated.rig {
-                let (logical, diagnostics) = crate::rig::transfer_weights(
-                    &rig.weights,
-                    &definition.bindings,
-                    rig.bones.len(),
-                    &part.asset,
-                )?;
-                generated.diagnostics.extend(diagnostics);
-                render_influences(&logical, &geometry, &part.asset)?
-            } else {
-                Vec::new()
-            };
-            Ok(GeneratedPart {
+            for index in &definition.delete_vertices {
+                *masked.get_mut(*index as usize).ok_or_else(|| {
+                    HumanError::new(
+                        ErrorCode::HumanGeometry,
+                        "/attachments",
+                        "delete mask is outside the base",
+                    )
+                })? = true;
+            }
+            generated.attachments.push(GeneratedPart {
                 asset: part.asset.clone(),
                 material: part
                     .material
                     .clone()
                     .unwrap_or_else(|| definition.material.clone()),
                 geometry,
-                skin_weights,
-            })
-        })
-        .collect::<HumanResult<Vec<_>>>()?;
-    generated.attachments.extend(face_parts);
+                skin_weights: fitted.weights.clone(),
+            });
+        }
+        generated.attachments.reverse();
+        generated.masked_body_indices = mask_body(&mut generated.body, &masked)?;
+        if let Some((proxy, fitted)) = proxy {
+            generated.body = fitted.geometry.clone();
+            mask_fitted(&mut generated.body, &proxy.bindings, &masked)?;
+            generated.body_weights = fitted.weights.clone();
+            coverage_diagnostics.extend_from_slice(&fitted.diagnostics);
+        }
+        for part in &generated.attachments {
+            coverage_diagnostics.extend_from_slice(&fits[&part.asset].diagnostics);
+        }
+    }
+    generated
+        .diagnostics
+        .extend_from_slice(&coverage_diagnostics);
+    if generated.body_weights.is_empty()
+        && let Some(rig) = &generated.rig
+    {
+        generated.body_weights = rig.render_weights(&generated.body)?;
+    }
+    for (&kind, key) in &keys.face {
+        let reused = previous
+            .filter(|old| old.keys.face.get(&kind) == Some(key))
+            .and_then(|old| {
+                old.generated
+                    .attachments
+                    .iter()
+                    .find(|part| part.asset == kind.asset())
+            });
+        let part = match reused {
+            Some(part) => part.clone(),
+            None => crate::face::build_part(
+                &request.model,
+                &generated.logical_positions,
+                &recipe.face,
+                generated.rig.as_ref().map(|rig| rig.weights.as_slice()),
+                kind,
+            )?,
+        };
+        generated.attachments.push(part);
+    }
     include_in_bounds(&mut generated);
-    Ok(generated)
+    Ok(GenerationProducts {
+        keys,
+        generated: Arc::new(generated),
+        base,
+        fits,
+        coverage_diagnostics,
+    })
 }
 
 /// Include fitted surfaces in culling bounds, also when a proxy replaces the body.

@@ -1,18 +1,8 @@
 //! Request intake and one-generation commits. Workers never borrow the world.
 //!
-//! Each root with a request has one small state machine, kept in `HumanRuntime`.
-//! The root shows at most one installed generation and waits for at most one pending
-//! generation, whose task runs on a worker. `collect` compares the request of the root
-//! with both on every update, and `commit` installs a finished result only while the
-//! generation of that result is still the pending one.
-//!
-//! - A request that differs from the pending one cancels it, even if the new request
-//!   cannot be resolved yet. A request that equals the installed one cancels it as well
-//!   and keeps the installed generation.
-//! - A root without a request cancels its pending generation. The installed one stays.
-//! - A failed request is not tried again until the host submits it again.
-//!
-//! A cancelled task cannot stop, so it runs to its end and its result is dropped.
+//! Change detection and asset events wake requests. A root has one installed
+//! generation and at most one subscription. Only that subscription may commit.
+mod queue;
 use crate::{
     HumanActive, HumanBuildState, HumanDiagnostics, HumanFailed, HumanReady, HumanRequest,
     assets::HumanRecipeAsset,
@@ -24,10 +14,11 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task},
 };
 use futures_lite::future;
-use human_core::deform::logical_position_digest;
-use human_core::{ErrorCode, HumanError, HumanRecipe, recipe::Skinning, rig::gpu4_weights};
+pub(crate) use queue::{BuildJobs, RequestChanges, commit, watch};
+pub use queue::{HumanBuildFocus, HumanResourceLimits};
+use std::sync::Arc;
 
-const MAX_ACTIVE_BUILDS: usize = 2;
+use human_core::{ErrorCode, HumanError, HumanRecipe, recipe::Skinning, rig::gpu4_weights};
 
 #[derive(SystemSet, Debug, Hash, PartialEq, Eq, Clone)]
 pub enum HumanSet {
@@ -38,11 +29,39 @@ pub enum HumanSet {
 /// The input of one generation: the recipe and, for an asset, which asset it came from.
 #[derive(Clone, PartialEq)]
 enum Fingerprint {
-    Inline(HumanRecipe),
-    Asset(AssetId<HumanRecipeAsset>, HumanRecipe),
+    Inline(Arc<HumanRecipe>),
+    Asset(AssetId<HumanRecipeAsset>, Arc<HumanRecipe>),
 }
 
 impl Fingerprint {
+    fn current(&self, world: &World, root: Entity) -> bool {
+        if !world
+            .get::<HumanRequest>(root)
+            .is_some_and(|request| self.is_requested_by(request))
+        {
+            return false;
+        }
+        match self {
+            Self::Inline(_) => true,
+            Self::Asset(id, recipe) => {
+                world
+                    .resource::<Assets<HumanRecipeAsset>>()
+                    .get(*id)
+                    .is_some_and(|asset| asset.0.recipe() == recipe.as_ref())
+                    && !matches!(
+                        world.resource::<AssetServer>().load_state(*id),
+                        LoadState::Failed(_)
+                    )
+            }
+        }
+    }
+
+    fn shared(&self) -> Arc<HumanRecipe> {
+        match self {
+            Self::Inline(recipe) | Self::Asset(_, recipe) => recipe.clone(),
+        }
+    }
+
     fn recipe(&self) -> &HumanRecipe {
         match self {
             Self::Inline(recipe) | Self::Asset(_, recipe) => recipe,
@@ -53,7 +72,9 @@ impl Fingerprint {
     /// requested asset: its new recipe makes a new fingerprint, not another request.
     fn is_requested_by(&self, request: &HumanRequest) -> bool {
         match (self, request) {
-            (Self::Inline(recipe), HumanRequest::Recipe(requested)) => recipe == &**requested,
+            (Self::Inline(recipe), HumanRequest::Recipe(requested)) => {
+                recipe.as_ref() == &**requested
+            }
             (Self::Asset(id, _), HumanRequest::Asset(handle)) => *id == handle.id(),
             _ => false,
         }
@@ -72,6 +93,7 @@ struct Installed {
     generation: u64,
     fingerprint: Fingerprint,
     warnings: Vec<String>,
+    variant: Arc<crate::registry::Variant>,
 }
 
 /// Why the latest attempt of a root failed. The root does not try again until the host
@@ -85,7 +107,7 @@ enum Failure {
         message: String,
     },
     /// The build or the installation of this input failed.
-    Build(Box<Fingerprint>),
+    Build(Fingerprint),
 }
 
 impl Failure {
@@ -124,84 +146,47 @@ impl HumanRuntime {
 
 enum Resolution {
     Waiting,
-    Ready(Box<Fingerprint>),
+    Ready(Fingerprint),
     Failed(HumanError),
 }
 
-/// A request that the host wrote, and whether it wrote it since the last update.
-struct Submitted {
-    request: HumanRequest,
-    resubmitted: bool,
-}
-
-struct Job {
-    entity: Entity,
-    generation: u64,
-    task: Task<human_core::HumanResult<BuiltBody>>,
-}
-
-#[derive(Resource, Default)]
-pub(crate) struct BuildJobs {
-    jobs: Vec<Job>,
-}
-
-pub fn collect(world: &mut World) {
-    let registry = world.get_resource::<HumanPackageRegistry>().cloned();
-    let server = world.resource::<AssetServer>().clone();
-    for (entity, submitted) in query_roots(world) {
-        let Some(Submitted {
-            request,
-            resubmitted,
-        }) = submitted
-        else {
-            release(world, entity);
-            continue;
-        };
-        ensure_runtime(world, entity);
-        match &registry {
-            Some(registry) => accept(world, &server, registry, entity, &request, resubmitted),
-            None => refuse_without_registry(world, entity, &request),
+pub(crate) fn collect(world: &mut World) {
+    let changes = std::mem::take(&mut world.resource_mut::<RequestChanges>().dirty);
+    if !changes.is_empty() {
+        let registry = world.get_resource::<HumanPackageRegistry>().cloned();
+        let server = world.resource::<AssetServer>().clone();
+        for (entity, resubmitted) in changes {
+            let Some(request) = world.get::<HumanRequest>(entity).cloned() else {
+                if world.get::<HumanRuntime>(entity).is_some() {
+                    release(world, entity);
+                }
+                continue;
+            };
+            ensure_runtime(world, entity);
+            match &registry {
+                Some(registry) => match request {
+                    HumanRequest::Recipe(recipe) => decide(
+                        world,
+                        registry,
+                        entity,
+                        Fingerprint::Inline(Arc::from(recipe)),
+                        resubmitted,
+                    ),
+                    HumanRequest::Asset(ref handle) => match resolve(world, &server, handle) {
+                        Resolution::Waiting => wait(world, entity, &request),
+                        Resolution::Failed(error) => {
+                            refuse(world, &server, entity, &request, error, resubmitted)
+                        }
+                        Resolution::Ready(fingerprint) => {
+                            decide(world, registry, entity, fingerprint, resubmitted)
+                        }
+                    },
+                },
+                None => refuse_without_registry(world, entity, &request),
+            }
         }
     }
-    refresh_in_flight(world);
-}
-
-pub fn commit(world: &mut World) {
-    let taken = std::mem::take(&mut world.resource_mut::<BuildJobs>().jobs);
-    let mut finished = Vec::new();
-    let mut pending = Vec::new();
-    for mut job in taken {
-        // A running synchronous decoder cannot stop midway through a poll.
-        // Keep even despawned roots' jobs in the bound until their buffers are released.
-        match future::block_on(future::poll_once(&mut job.task)) {
-            Some(result) => finished.push((job.entity, job.generation, result)),
-            None => pending.push(job),
-        }
-    }
-    world.resource_mut::<BuildJobs>().jobs = pending;
-    for (entity, generation, result) in finished {
-        apply(world, entity, generation, result);
-    }
-    refresh_in_flight(world);
-}
-
-/// Every root: the entities that have a request, and the entities that had one. The
-/// second kind has no request now, and its pending generation is obsolete.
-fn query_roots(world: &mut World) -> Vec<(Entity, Option<Submitted>)> {
-    let mut query = world.query_filtered::<
-        (Entity, Option<Ref<HumanRequest>>),
-        Or<(With<HumanRequest>, With<HumanRuntime>)>,
-    >();
-    query
-        .iter(world)
-        .map(|(entity, request)| {
-            let submitted = request.map(|request| Submitted {
-                resubmitted: request.is_changed(),
-                request: HumanRequest::clone(&request),
-            });
-            (entity, submitted)
-        })
-        .collect()
+    queue::dispatch(world);
 }
 
 fn ensure_runtime(world: &mut World, entity: Entity) {
@@ -214,55 +199,30 @@ fn ensure_runtime(world: &mut World, entity: Entity) {
     }
 }
 
-fn resolve(world: &World, server: &AssetServer, request: &HumanRequest) -> Resolution {
-    match request {
-        HumanRequest::Recipe(recipe) => {
-            Resolution::Ready(Box::new(Fingerprint::Inline((**recipe).clone())))
+fn resolve(world: &World, server: &AssetServer, handle: &Handle<HumanRecipeAsset>) -> Resolution {
+    match server.load_state(handle) {
+        LoadState::Loaded | LoadState::NotLoaded => {
+            if let Some(asset) = world.resource::<Assets<HumanRecipeAsset>>().get(handle) {
+                Resolution::Ready(Fingerprint::Asset(
+                    handle.id(),
+                    Arc::new(asset.0.recipe().clone()),
+                ))
+            } else if matches!(server.load_state(handle), LoadState::Loaded) {
+                Resolution::Failed(HumanError::new(
+                    ErrorCode::HumanMissingAsset,
+                    "",
+                    "loaded recipe asset is missing",
+                ))
+            } else {
+                Resolution::Waiting
+            }
         }
-        HumanRequest::Asset(handle) => match server.load_state(handle) {
-            LoadState::Loaded => match world.get_resource::<Assets<HumanRecipeAsset>>() {
-                Some(assets) => assets.get(handle).map_or_else(
-                    || {
-                        Resolution::Failed(HumanError::new(
-                            ErrorCode::HumanMissingAsset,
-                            "",
-                            "loaded recipe asset is missing",
-                        ))
-                    },
-                    |asset| {
-                        Resolution::Ready(Box::new(Fingerprint::Asset(
-                            handle.id(),
-                            asset.0.recipe().clone(),
-                        )))
-                    },
-                ),
-                None => Resolution::Waiting,
-            },
-            LoadState::Failed(error) => Resolution::Failed(HumanError::new(
-                ErrorCode::HumanSyntax,
-                "",
-                format!("recipe failed to load: {error}"),
-            )),
-            LoadState::NotLoaded | LoadState::Loading => Resolution::Waiting,
-        },
-    }
-}
-
-/// Compare the request of the root with its generations and start, keep or cancel work.
-fn accept(
-    world: &mut World,
-    server: &AssetServer,
-    registry: &HumanPackageRegistry,
-    entity: Entity,
-    request: &HumanRequest,
-    resubmitted: bool,
-) {
-    match resolve(world, server, request) {
-        Resolution::Waiting => wait(world, entity, request),
-        Resolution::Failed(error) => refuse(world, server, entity, request, error, resubmitted),
-        Resolution::Ready(fingerprint) => {
-            decide(world, registry, entity, *fingerprint, resubmitted)
-        }
+        LoadState::Failed(error) => Resolution::Failed(HumanError::new(
+            ErrorCode::HumanSyntax,
+            "",
+            format!("recipe failed to load: {error}"),
+        )),
+        LoadState::Loading => Resolution::Waiting,
     }
 }
 
@@ -286,8 +246,26 @@ fn decide(
         .installed
         .as_ref()
         .is_some_and(|installed| installed.fingerprint == fingerprint);
+    if !installed
+        && let Some(old) = &runtime.installed
+        && fingerprint
+            .recipe()
+            .same_build_inputs(old.fingerprint.recipe())
+        && fingerprint.recipe().clone().validate().is_ok()
+    {
+        cancel_pending(world, entity);
+        world
+            .get_mut::<HumanRuntime>(entity)
+            .unwrap()
+            .installed
+            .as_mut()
+            .unwrap()
+            .fingerprint = fingerprint;
+        show_installed(world, entity);
+        return;
+    }
     let failed = !installed
-        && matches!(&runtime.failed, Some(Failure::Build(failed)) if **failed == fingerprint);
+        && matches!(&runtime.failed, Some(Failure::Build(failed)) if *failed == fingerprint);
     // Whatever is pending was made for another request.
     cancel_pending(world, entity);
     if installed {
@@ -299,7 +277,7 @@ fn decide(
             epoch.0 = epoch.0.wrapping_add(1);
         }
     } else if !failed || resubmitted {
-        start(world, registry, entity, fingerprint);
+        queue::enqueue(world, registry, entity, fingerprint);
     }
 }
 
@@ -500,52 +478,6 @@ fn show_pending(world: &mut World, entity: Entity) {
     ));
 }
 
-/// Start a build of the input as a new generation. This also accepts a retry. If no build
-/// slot is free, the next update tries again.
-fn start(
-    world: &mut World,
-    registry: &HumanPackageRegistry,
-    entity: Entity,
-    fingerprint: Fingerprint,
-) {
-    forget_failure(world, entity);
-    // Obsolete jobs still hold buffers until they finish. Count them in the bound.
-    if world.resource::<BuildJobs>().jobs.len() >= MAX_ACTIVE_BUILDS {
-        world.entity_mut(entity).insert(HumanBuildState::Loading);
-        return;
-    }
-    let generation = next_generation(world, entity);
-    let Some(pool) = AsyncComputeTaskPool::try_get() else {
-        fail(
-            world,
-            entity,
-            generation,
-            HumanError::new(
-                ErrorCode::HumanInfrastructure,
-                "",
-                "AsyncComputeTaskPool is not initialized",
-            ),
-            Failure::Build(Box::new(fingerprint)),
-        );
-        return;
-    };
-    let recipe = fingerprint.recipe().clone();
-    let registry = registry.clone();
-    let task = pool.spawn(async move { registry.build(recipe.validate()?) });
-    world.resource_mut::<BuildJobs>().jobs.push(Job {
-        entity,
-        generation,
-        task,
-    });
-    if let Some(mut runtime) = world.get_mut::<HumanRuntime>(entity) {
-        runtime.pending = Some(Pending {
-            generation,
-            fingerprint,
-        });
-    }
-    world.entity_mut(entity).insert(HumanBuildState::Building);
-}
-
 /// Take the pending generation if `generation` is that one. A result of any other
 /// generation, or of a root that no longer exists, is obsolete.
 fn take_pending(world: &mut World, entity: Entity, generation: u64) -> Option<Pending> {
@@ -557,26 +489,29 @@ fn take_pending(world: &mut World, entity: Entity, generation: u64) -> Option<Pe
 
 fn apply(
     world: &mut World,
-    entity: Entity,
-    generation: u64,
-    result: human_core::HumanResult<BuiltBody>,
+    sub: &mut queue::Subscriber,
+    result: human_core::HumanResult<&BuiltBody>,
 ) {
+    let (entity, generation) = (sub.root, sub.generation);
     let Some(pending) = take_pending(world, entity, generation) else {
         return;
     };
-    // The host can write the request after the intake of this update. The next update
-    // decides what happens then; this result is not what the root asks for.
-    let requested = world
-        .get::<HumanRequest>(entity)
-        .is_some_and(|request| pending.fingerprint.is_requested_by(request));
-    if !requested {
-        return;
-    }
     let keep_animation = keeps_animation(world, entity, &pending.fingerprint);
-    let result =
-        result.and_then(|body| install_body(world, entity, generation, body, keep_animation));
+    let result = result.map(|body| {
+        install_body(
+            world,
+            entity,
+            generation,
+            body,
+            keep_animation,
+            &pending.fingerprint,
+            #[cfg(feature = "render")]
+            std::mem::take(&mut sub.uploads),
+        );
+        body.variant.clone()
+    });
     match result {
-        Ok(()) => {
+        Ok(variant) => {
             let warnings = world
                 .get::<HumanDiagnostics>(entity)
                 .map(|diagnostics| diagnostics.warnings.clone())
@@ -587,6 +522,7 @@ fn apply(
                     generation,
                     fingerprint: pending.fingerprint,
                     warnings,
+                    variant,
                 });
             }
         }
@@ -595,7 +531,7 @@ fn apply(
             entity,
             generation,
             error,
-            Failure::Build(Box::new(pending.fingerprint)),
+            Failure::Build(pending.fingerprint),
         ),
     }
 }
@@ -635,133 +571,112 @@ fn fail(world: &mut World, entity: Entity, generation: u64, error: HumanError, f
         });
 }
 
-/// Count the tasks of each root that have not finished. A task that was cancelled counts
-/// until it ends, whether or not the root still has a request.
-fn refresh_in_flight(world: &mut World) {
-    let roots: Vec<Entity> = world
-        .resource::<BuildJobs>()
-        .jobs
-        .iter()
-        .map(|job| job.entity)
-        .collect();
-    let mut query = world.query_filtered::<(Entity, &mut HumanDiagnostics), With<HumanRuntime>>();
-    for (entity, mut diagnostics) in query.iter_mut(world) {
-        let in_flight = roots.iter().filter(|root| **root == entity).count();
-        if diagnostics.in_flight != in_flight {
-            diagnostics.in_flight = in_flight;
-        }
-    }
-}
-
-/// The parts of a built body every build installs, with or without a renderer.
-struct Plan {
-    generated: std::sync::Arc<human_core::build::GeneratedHuman>,
-    skinning: Option<Skinning>,
-    animation: Option<std::sync::Arc<human_core::animation::AdaptedClip>>,
-    playback: Option<human_core::animation::ClipPlayback>,
-    outfit: std::sync::Arc<human_core::attachment::OutfitAssets>,
-    packages: std::sync::Arc<[human_core::recipe::PackagePin]>,
-    visible_min_y: f32,
-    dimensions: human_core::deform::BodyDimensions,
-    skin_stats: crate::HumanSkinning,
-}
-
-/// The parts of a built body that only a renderer shows.
-#[cfg(feature = "render")]
-struct RenderParts {
-    surfaces: Vec<crate::surfaces::PreparedSurface>,
-    #[cfg(feature = "tinynedo")]
-    cloth_profile: bool,
-    #[cfg(feature = "tinynedo")]
-    profile: crate::cloth::Profile,
-    #[cfg(feature = "tinynedo")]
-    physics: human_core::recipe::Physics,
-    #[cfg(feature = "tinynedo")]
-    hair_profile: Option<crate::cloth::HairKind>,
-}
-
-/// Install one complete generation. Every step that can fail runs before the first
-/// change of the world, so an error leaves the previous generation fully in place: its joints,
-/// surfaces, `HumanActive`, `HumanInspection`, sockets and the game state of the root.
-///
-/// The steps run in this order, so that no system sees a socket that names a despawned joint:
-/// the new skeleton, the sockets of the root bound to it, the children of the host moved to it,
-/// the surfaces, then the despawn of the previous generation. `keep_animation` says that the
-/// recipe plays the same animation as the one before, so a clip that plays goes on.
+/// All fallible work, including admission and staging, is complete. Retire only
+/// displaced entities, and move host children before removing their parents.
 fn install_body(
     world: &mut World,
     entity: Entity,
     generation: u64,
-    body: BuiltBody,
+    body: &BuiltBody,
     keep_animation: bool,
-) -> human_core::HumanResult<()> {
-    #[cfg(feature = "render")]
-    if body.surfaces.len() != body.generated.attachments.len() + 1 {
-        return Err(HumanError::new(
-            ErrorCode::HumanInfrastructure,
-            "",
-            "prepared surface count differs",
-        ));
-    }
-    let skin_stats = skin_statistics(&body.generated, body.skinning)?;
-    #[cfg(feature = "render")]
-    let mut render = RenderParts {
-        surfaces: body.surfaces,
-        #[cfg(feature = "tinynedo")]
-        cloth_profile: body.cloth_profile,
-        #[cfg(feature = "tinynedo")]
-        profile: body.profile,
-        #[cfg(feature = "tinynedo")]
-        physics: body.physics,
-        #[cfg(feature = "tinynedo")]
-        hair_profile: body.hair_profile,
-    };
-    let plan = Plan {
-        generated: std::sync::Arc::new(body.generated),
-        skinning: body.skinning,
-        animation: body.animation,
-        playback: body.playback,
-        outfit: body.outfit,
-        packages: body.packages,
-        visible_min_y: body.visible_min_y,
-        dimensions: body.dimensions,
-        skin_stats,
-    };
-    let previous = owned_entities(world, entity);
+    next: &Fingerprint,
+    #[cfg(feature = "render")] uploads: crate::surfaces::Uploads,
+) {
+    let variant = &body.variant;
+    let keys = &variant.products.keys;
+    let old = world
+        .get::<HumanRuntime>(entity)
+        .and_then(|r| r.installed.as_ref());
+    let reuse = old.is_some_and(|old| {
+        old.variant.products.keys.coverage == keys.coverage
+            && old.variant.skin_stats.mode == body.skinning
+            && variant.products.generated.rig.as_ref().is_none_or(|rig| {
+                world.get::<crate::HumanSkeleton>(entity).is_some_and(|s| {
+                    s.signature == rig.signature
+                        && s.joints.len() == rig.bones.len()
+                        && s.joints.iter().all(|j| {
+                            world.get::<crate::HumanJoint>(*j).is_some()
+                                && world.get::<crate::HumanOwned>(*j).is_some()
+                        })
+                })
+            })
+    });
+    let keep_pose = reuse
+        && keep_animation
+        && old.is_some_and(|old| {
+            old.variant.products.keys.pose == keys.pose
+                && old.variant.products.keys.clip == keys.clip
+        });
+    let keep_clips = old
+        .filter(|old| {
+            old.variant.products.keys.rig == keys.rig
+                && old.fingerprint.recipe().packages == next.recipe().packages
+        })
+        .map(|old| old.generation);
+    #[cfg(feature = "tinynedo")]
+    let reset_solver =
+        !reuse || old.is_none_or(|old| old.fingerprint.recipe().physics != next.recipe().physics);
+    let mut previous = owned_entities(world, entity);
+    previous.retain(|child| {
+        #[cfg(feature = "render")]
+        if uploads.keeps(*child) {
+            return false;
+        }
+        !(reuse && world.get::<crate::HumanJoint>(*child).is_some())
+    });
     let orphans = host_children(world, entity, &previous);
-    let rig_change = install_skeleton(world, entity, generation, &plan, keep_animation);
-    // The previous joints are still alive here. Bind the items to the new ones before they go.
+    let rig_change = install_skeleton(
+        world,
+        entity,
+        generation,
+        body,
+        keep_animation,
+        reuse,
+        keep_pose,
+    );
+    if let Some(before) = keep_clips {
+        crate::game::reuse_clips(world, entity, before, generation);
+    }
     crate::sockets::rebind_sockets(world, entity);
     keep_host_children(world, entity, orphans);
     #[cfg(feature = "render")]
-    let mut warnings = install_surfaces(world, entity, generation, &plan, &mut render);
+    let mut warnings = uploads.install(world, entity, generation, body);
     #[cfg(not(feature = "render"))]
     let mut warnings = Vec::new();
     for child in previous {
-        // A parent joint can already have removed this descendant.
         let _ = world.try_despawn(child);
     }
     #[cfg(feature = "render")]
-    finish_render(world, entity, &render);
+    if world.get::<Visibility>(entity).is_none() {
+        world.entity_mut(entity).insert(Visibility::Inherited);
+    }
+    #[cfg(feature = "tinynedo")]
+    if reset_solver {
+        world
+            .entity_mut(entity)
+            .insert(crate::cloth::SolverGeneration(generation));
+        crate::cloth::install(world, entity, body.profile, body.physics);
+    }
     warnings.extend(
-        plan.generated
+        variant
+            .products
+            .generated
             .diagnostics
             .iter()
-            .map(|diagnostic| diagnostic.to_string()),
+            .map(ToString::to_string),
     );
-    if plan.skinning == Some(Skinning::Gpu4) && plan.skin_stats.gpu4_max_discarded_weight > 0.0 {
+    if body.skinning == Some(Skinning::Gpu4) && variant.skin_stats.gpu4_max_discarded_weight > 0.0 {
         warnings.push(format!(
             "gpu4 discarded weight: max {:.6}, total {:.6} across the body and attachments",
-            plan.skin_stats.gpu4_max_discarded_weight, plan.skin_stats.gpu4_total_discarded_weight
+            variant.skin_stats.gpu4_max_discarded_weight,
+            variant.skin_stats.gpu4_total_discarded_weight
         ));
     }
-    commit_ready(world, entity, generation, plan, warnings, rig_change);
-    Ok(())
+    commit_ready(world, entity, generation, body, warnings, rig_change);
 }
 
-/// Count the weights the GPU path drops and the error of the bind pose. This is the only
-/// fallible work of an installation besides the render checks.
-fn skin_statistics(
+/// Count the weights the GPU path drops and the error of the bind pose. Run this on the worker.
+pub(super) fn skin_statistics(
     generated: &human_core::build::GeneratedHuman,
     skinning: Option<Skinning>,
 ) -> human_core::HumanResult<crate::HumanSkinning> {
@@ -892,10 +807,32 @@ fn install_skeleton(
     world: &mut World,
     entity: Entity,
     generation: u64,
-    plan: &Plan,
+    plan: &BuiltBody,
     keep_animation: bool,
+    reuse: bool,
+    keep_pose: bool,
 ) -> crate::HumanRigChange {
-    let generated = &plan.generated;
+    let generated = &plan.variant.products.generated;
+    if reuse && let Some(mut skeleton) = world.get_mut::<crate::HumanSkeleton>(entity) {
+        skeleton.generation = generation;
+        let joints = skeleton.joints.clone();
+        for joint in joints {
+            world
+                .get_mut::<crate::HumanJoint>(joint)
+                .unwrap()
+                .generation = generation;
+            world
+                .get_mut::<crate::HumanOwned>(joint)
+                .unwrap()
+                .generation = generation;
+        }
+        if let Some(mut roles) = world.get_mut::<crate::HumanJointRoles>(entity) {
+            roles.generation = generation;
+        }
+        if keep_pose {
+            return crate::HumanRigChange::Compatible;
+        }
+    }
     let (before, animation) = {
         let mut root = world.entity_mut(entity);
         let before = root.take::<crate::HumanSkeleton>();
@@ -910,6 +847,7 @@ fn install_skeleton(
     let Some(rig) = generated.rig.as_ref() else {
         return crate::HumanRigChange::between(before.as_ref(), None);
     };
+    let hosted = world.get::<crate::HumanHostPose>(entity).is_some();
     let mut joints = Vec::with_capacity(rig.bones.len());
     for (index, bone) in rig.bones.iter().enumerate() {
         let parent = bone
@@ -922,6 +860,16 @@ fn install_skeleton(
             .and_then(|pose| pose.local.get(index))
             .copied()
             .unwrap_or(bone.rest_local);
+        if reuse && let Some(old) = &before {
+            let joint = old.joints[index];
+            if !hosted || index >= rig.canonical_joints {
+                world
+                    .entity_mut(joint)
+                    .insert(Transform::from_matrix(local.matrix()));
+            }
+            joints.push(joint);
+            continue;
+        }
         let joint = world
             .spawn((
                 ChildOf(parent),
@@ -948,7 +896,7 @@ fn install_skeleton(
         generation,
         names: rig.bones.iter().map(|bone| bone.name.clone()).collect(),
         joints: joints.clone(),
-        inverse_binds: std::sync::Arc::new(rig.inverse_binds.clone()),
+        inverse_binds: plan.variant.inverse_binds.clone(),
         canonical_joints: rig.canonical_joints,
         signature: rig.signature,
     };
@@ -1001,19 +949,12 @@ fn commit_ready(
     world: &mut World,
     entity: Entity,
     generation: u64,
-    plan: Plan,
+    plan: &BuiltBody,
     mut warnings: Vec<String>,
     rig_change: crate::HumanRigChange,
 ) {
-    let Plan {
-        generated,
-        outfit,
-        packages,
-        visible_min_y,
-        dimensions,
-        skin_stats,
-        ..
-    } = plan;
+    let variant = &plan.variant;
+    let generated = &variant.products.generated;
     let render_vertices = generated.body.positions.len()
         + generated
             .attachments
@@ -1029,7 +970,12 @@ fn commit_ready(
         / 3;
     warnings.sort();
     warnings.dedup();
-    crate::dimensions::install(world, entity, dimensions);
+    if world
+        .get::<crate::HumanFittedDimensions>(entity)
+        .is_none_or(|fitted| fitted.0 != variant.dimensions)
+    {
+        crate::dimensions::install(world, entity, variant.dimensions);
+    }
     world.entity_mut(entity).insert((
         HumanBuildState::Ready,
         HumanActive {
@@ -1039,8 +985,8 @@ fn commit_ready(
             render_vertices,
             triangles,
             rest_bounds: generated.rest_bounds,
-            visible_min_y,
-            position_digest: logical_position_digest(&generated.logical_positions),
+            visible_min_y: variant.visible_min_y,
+            position_digest: variant.position_digest,
             rig_change,
         },
         HumanDiagnostics {
@@ -1049,242 +995,16 @@ fn commit_ready(
             generation,
             in_flight: 0,
         },
-        skin_stats,
+        variant.skin_stats.clone(),
         crate::HumanInspection {
-            generated,
-            outfit,
-            packages,
+            generated: generated.clone(),
+            outfit: variant.outfit.clone(),
+            packages: plan.packages.clone(),
         },
     ));
     world
         .resource_mut::<Messages<HumanReady>>()
         .write(HumanReady { entity, generation });
-}
-
-/// Add the images, materials, meshes and skins of the surfaces under the root. Returns
-/// the warnings of the materials.
-#[cfg(feature = "render")]
-fn install_surfaces(
-    world: &mut World,
-    entity: Entity,
-    generation: u64,
-    plan: &Plan,
-    render: &mut RenderParts,
-) -> Vec<String> {
-    use bevy::render::render_resource::Face;
-    let joint_entities = world
-        .get::<crate::HumanSkeleton>(entity)
-        .map(|skeleton| skeleton.joints.clone())
-        .unwrap_or_default();
-    let generated = &plan.generated;
-    let skinning = plan.skinning;
-    let inverse_bindposes = generated.rig.as_ref().map(|rig| {
-        world
-            .resource_mut::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()
-            .add(bevy::mesh::skinning::SkinnedMeshInverseBindposes::from(
-                rig.inverse_binds.clone(),
-            ))
-    });
-    let mut warnings = Vec::new();
-    // Keep fitted tangents so the host can enable cloth after the body is installed.
-    #[cfg(feature = "tinynedo")]
-    let pose_tangents = (render.profile.eligible
-        || (render.cloth_profile
-            && generated
-                .attachments
-                .iter()
-                .any(|a| a.asset.as_str() == crate::cloth::TUNIC)))
-        && crate::cloth::live_renderer(world)
-        && skinning == Some(Skinning::CpuFull);
-    // All fallible decoding and tangent work finished in the worker. Install one complete generation.
-    for (index, surface) in std::mem::take(&mut render.surfaces).into_iter().enumerate() {
-        warnings.extend(
-            surface
-                .material
-                .diagnostics
-                .iter()
-                .map(|message| format!("{}: {message}", surface.material.id)),
-        );
-        let [
-            color,
-            normal,
-            occlusion,
-            surface_map,
-            coat,
-            thickness,
-            anisotropy,
-        ] = surface
-            .images
-            .map(|image| image.map(|image| world.resource_mut::<Assets<Image>>().add(image)));
-        let data = surface.material;
-        let mut material = StandardMaterial {
-            base_color: Color::srgba(
-                data.color_srgba[0],
-                data.color_srgba[1],
-                data.color_srgba[2],
-                data.color_srgba[3],
-            ),
-            base_color_texture: color,
-            normal_map_texture: normal,
-            occlusion_texture: occlusion,
-            flip_normal_map_y: data.flip_normal_y,
-            perceptual_roughness: data.roughness,
-            metallic: data.metallic,
-            double_sided: data.double_sided,
-            cull_mode: if data.double_sided {
-                None
-            } else {
-                Some(Face::Back)
-            },
-            alpha_mode: if let Some(cutoff) = data.alpha_cutoff {
-                AlphaMode::Mask(cutoff)
-            } else if data.alpha_blend {
-                AlphaMode::Blend
-            } else {
-                AlphaMode::Opaque
-            },
-            ..default()
-        };
-        if let Some(finish) = surface.hair {
-            // The afro consists of intersecting cards in one draw. Depth
-            // coverage keeps the silhouette independent of triangle order.
-            if finish.volume {
-                material.alpha_mode = AlphaMode::AlphaToCoverage;
-                // Keep both faces visible without reversing the outward normal.
-                material.double_sided = false;
-                material.cull_mode = None;
-            }
-            material.reflectance = finish.reflectance;
-            material.anisotropy_strength = finish.anisotropy;
-            material.anisotropy_rotation = finish.rotation;
-        }
-        crate::surfaces::apply_maps(
-            &mut material,
-            &surface.kinds,
-            &crate::surfaces::MapImages {
-                surface: surface_map,
-                coat,
-                thickness,
-                anisotropy,
-            },
-        );
-        // Light that passes through a thin part comes only from where the light reaches
-        // its other side.
-        let transmits = material.diffuse_transmission > 0.0;
-        let material = world
-            .resource_mut::<Assets<StandardMaterial>>()
-            .add(material);
-        // Preserve the fitted MikkTSpace tangent, including the sign at each UV seam.
-        let keep_tangents = skinning == Some(Skinning::CpuFull)
-            && (surface.hair.is_some() || surface.kinds.contains(&human_face::MapKind::Anisotropy));
-        #[cfg(feature = "tinynedo")]
-        let keep_tangents = keep_tangents || (index == 0 && pose_tangents);
-        let fitted = match surface.mesh.attribute(Mesh::ATTRIBUTE_TANGENT) {
-            Some(bevy::mesh::VertexAttributeValues::Float32x4(rest)) if keep_tangents => {
-                Some(crate::skin::FittedTangents(rest.clone()))
-            }
-            _ => None,
-        };
-        let mesh = world.resource_mut::<Assets<Mesh>>().add(surface.mesh);
-        let part = if index == 0 {
-            crate::HumanPart::Body
-        } else {
-            crate::HumanPart::Attachment(generated.attachments[index - 1].asset.clone())
-        };
-        // A part inherits the visibility of the root unless the root keeps it hidden.
-        let visibility = if world
-            .get::<crate::HumanHiddenParts>(entity)
-            .is_some_and(|hidden| hidden.is_hidden(&part))
-        {
-            Visibility::Hidden
-        } else {
-            Visibility::Inherited
-        };
-        let mesh_entity = world
-            .spawn((
-                ChildOf(entity),
-                crate::HumanOwned {
-                    root: entity,
-                    generation,
-                },
-                part,
-                Transform::default(),
-                Mesh3d(mesh),
-                MeshMaterial3d(material),
-                visibility,
-            ))
-            .id();
-        if transmits {
-            world
-                .entity_mut(mesh_entity)
-                .insert(bevy::light::TransmittedShadowReceiver);
-        }
-        if let Some(tangents) = fitted {
-            world.entity_mut(mesh_entity).insert(tangents);
-        }
-        #[cfg(feature = "tinynedo")]
-        if let Some(kind) = render.hair_profile
-            && index > 0
-            && generated.attachments[index - 1].asset.as_str() == kind.asset()
-        {
-            world.entity_mut(mesh_entity).insert(kind);
-        }
-        #[cfg(feature = "tinynedo")]
-        if render.cloth_profile
-            && index > 0
-            && generated.attachments[index - 1].asset.as_str() == crate::cloth::TUNIC
-        {
-            world.entity_mut(mesh_entity).insert(crate::cloth::Tunic);
-        }
-        if let Some(rig) = generated.rig.as_ref() {
-            match skinning {
-                Some(Skinning::Gpu4) => {
-                    world.entity_mut(mesh_entity).insert((
-                        bevy::mesh::skinning::SkinnedMesh {
-                            inverse_bindposes: inverse_bindposes
-                                .clone()
-                                .expect("gpu4 has an inverse bind asset"),
-                            joints: joint_entities.clone(),
-                        },
-                        bevy::camera::visibility::DynamicSkinnedMeshBounds,
-                    ));
-                }
-                Some(Skinning::CpuFull) => {
-                    let weights = if index == 0 {
-                        generated.body_weights.clone()
-                    } else {
-                        generated.attachments[index - 1].skin_weights.clone()
-                    };
-                    let rest = if index == 0 {
-                        &generated.body
-                    } else {
-                        &generated.attachments[index - 1].geometry
-                    };
-                    let mut skin =
-                        crate::HumanCpuSkin::from_rig(entity, rig, &joint_entities, weights, rest);
-                    if let Some(normals) = surface.volume_normals {
-                        std::sync::Arc::make_mut(&mut skin.rest_geometry).normals = normals;
-                    }
-                    world.entity_mut(mesh_entity).insert(skin);
-                }
-                None => {}
-            }
-        }
-    }
-    warnings
-}
-
-/// Hand the cloth of the recipe to the host, after the previous generation has gone. The
-/// root inherits the visibility of its parent unless the host has set one.
-#[cfg(feature = "render")]
-fn finish_render(world: &mut World, entity: Entity, render: &RenderParts) {
-    if world.get::<Visibility>(entity).is_none() {
-        world.entity_mut(entity).insert(Visibility::Inherited);
-    }
-    #[cfg(feature = "tinynedo")]
-    crate::cloth::install(world, entity, render.profile, render.physics);
-    #[cfg(not(feature = "tinynedo"))]
-    let _ = render;
 }
 
 /// Set the visibility of the parts of each root whose `HumanHiddenParts` changed or was

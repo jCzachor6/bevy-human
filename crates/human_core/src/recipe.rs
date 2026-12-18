@@ -445,6 +445,31 @@ impl ValidatedRecipe {
         canonical(&self.0)
     }
 
+    /// The deformed body before rigging, coverage and proxy selection.
+    pub(crate) fn body_key(
+        &self,
+        model: &crate::catalog::ModelEntry,
+        source: Option<ContentDigest>,
+    ) -> HumanResult<ContentDigest> {
+        let r = self.recipe();
+        let mut modifiers = r.modifiers.clone();
+        for (id, spec) in &model.controls {
+            if spec.kind != crate::catalog::ControlKind::BodyMacro {
+                modifiers.entry(id.clone()).or_insert(spec.range.default);
+            }
+        }
+        let text = canonical(&(
+            &r.model,
+            model.digest,
+            source,
+            &r.profile,
+            &r.body,
+            modifiers,
+            r.geometry.origin,
+        ))?;
+        Ok(ContentDigest::of(text.as_bytes()))
+    }
+
     /// Rest geometry inputs only. An enabled brow uses its effective seed and
     /// shape. Colours, other paint settings and playback do not affect it.
     /// Catalog defaults and package digests are added by the resolved build key.
@@ -483,6 +508,43 @@ impl ValidatedRecipe {
 }
 
 impl HumanRecipe {
+    /// Compare all runtime inputs. Name and metadata are host data. A caller that
+    /// shares work must still validate each distinct submission, including its size.
+    pub fn same_build_inputs(&self, other: &Self) -> bool {
+        let Self {
+            id: _,
+            metadata: _,
+            format,
+            packages,
+            model,
+            profile,
+            body,
+            modifiers,
+            surface,
+            attachments,
+            face,
+            skin,
+            geometry,
+            rig,
+            pose,
+            physics,
+        } = self;
+        *format == other.format
+            && *packages == other.packages
+            && *model == other.model
+            && *profile == other.profile
+            && *body == other.body
+            && *modifiers == other.modifiers
+            && *surface == other.surface
+            && *attachments == other.attachments
+            && *face == other.face
+            && *skin == other.skin
+            && *geometry == other.geometry
+            && *rig == other.rig
+            && *pose == other.pose
+            && *physics == other.physics
+    }
+
     pub fn from_json(text: &str) -> HumanResult<ValidatedRecipe> {
         Self::from_json_with_limits(text, &RecipeLimits::default())
     }
@@ -505,6 +567,22 @@ impl HumanRecipe {
 
 fn serialization_error(error: serde_json::Error) -> crate::HumanError {
     crate::HumanError::new(crate::ErrorCode::HumanStructure, "", error.to_string())
+}
+
+/// Normalize numbers and colours to the values the painter receives.
+pub(crate) fn paint_inputs(inputs: &BTreeMap<String, FaceInput>) -> BTreeMap<String, FaceInput> {
+    inputs
+        .iter()
+        .map(|(name, value)| {
+            (
+                name.clone(),
+                match value {
+                    FaceInput::Number(n) => FaceInput::Number(f64::from(*n as f32)),
+                    FaceInput::Color(text) => FaceInput::Color(text.to_ascii_lowercase()),
+                },
+            )
+        })
+        .collect()
 }
 
 pub(crate) fn canonical(value: &impl Serialize) -> HumanResult<String> {

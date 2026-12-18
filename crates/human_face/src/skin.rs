@@ -657,6 +657,9 @@ pub struct SkinCache {
 
 #[derive(Debug, Default)]
 struct CacheState {
+    // One in-progress result per effective skin, including requests too large
+    // for the idle cache. Different skins can still paint concurrently.
+    painting: BTreeMap<ContentDigest, std::sync::Weak<std::sync::OnceLock<HumanResult<SkinImage>>>>,
     images: BTreeMap<ContentDigest, SkinImage>,
     /// The keys from the oldest use to the newest use.
     order: VecDeque<ContentDigest>,
@@ -696,17 +699,22 @@ impl SkinCache {
         paint: impl FnOnce() -> HumanResult<SkinImage>,
     ) -> HumanResult<SkinImage> {
         let key = request.key()?;
-        {
+        let pending = {
             let mut state = self.lock();
             if let Some(image) = state.images.get(&key).cloned() {
                 state.order.retain(|other| *other != key);
                 state.order.push_back(key);
                 return Ok(image);
             }
-        }
-        // The cache is not locked while the programs run: other humans paint at the
-        // same time.
-        let image = paint()?;
+            state.painting.retain(|_, entry| entry.strong_count() > 0);
+            let slot = state.painting.entry(key).or_default();
+            slot.upgrade().unwrap_or_else(|| {
+                let pending = Arc::new(std::sync::OnceLock::new());
+                *slot = Arc::downgrade(&pending);
+                pending
+            })
+        };
+        let image = pending.get_or_init(paint).clone()?;
         let mut state = self.lock();
         if image.bytes() <= self.limit && !state.images.contains_key(&key) {
             state.bytes += image.bytes();

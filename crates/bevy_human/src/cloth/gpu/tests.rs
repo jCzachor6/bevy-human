@@ -426,8 +426,14 @@ fn jelly_and_tunic_exchange_contact_forces() {
     for size in [0.25, 0.5, 0.9] {
         let mut r = recipe.clone().into_recipe();
         r.body.breast_size = size;
-        let built = registry.build(r.validate().unwrap()).unwrap();
-        let h = &built.generated;
+        let built = registry
+            .build(
+                r.validate().unwrap(),
+                &default(),
+                &crate::surfaces::RenderCache::default(),
+            )
+            .unwrap();
+        let h = &built.variant.products.generated;
         let rig = h.rig.as_ref().unwrap();
         let j = jelly::Jelly::fit(h, rig, built.profile, HumanSoftBody::default()).unwrap();
         assert_eq!(j.tets.len(), 1000);
@@ -438,6 +444,7 @@ fn jelly_and_tunic_exchange_contact_forces() {
             .unwrap()
             .geometry;
         let belt: Vec<u32> = built
+            .variant
             .outfit
             .attachments
             .values()
