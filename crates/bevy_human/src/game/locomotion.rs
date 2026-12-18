@@ -2,6 +2,7 @@
 //! machine: it knows the speeds of the gaits and the length of the jump and the land, and
 //! nothing about clips, entities or the world.
 use super::{
+    clock::HumanClock,
     motion::{COURSE_MIN_SPEED, HumanMotionState},
     prepare::HumanMotionClips,
     set::LocomotionRole,
@@ -287,15 +288,18 @@ impl LocomotionMachine {
 
 /// The locomotion of an actor with a [`HumanMotionSet`](crate::HumanMotionSet): what the movement
 /// asks for and what plays. The plugin writes it and the host reads it. It runs once the
-/// clips of the set are ready.
+/// clips of the set are ready, once per tick of the [`HumanClock`] of the actor.
 #[derive(Component, Clone, Debug, PartialEq)]
 pub struct HumanLocomotion {
     /// The role that the movement asks for.
     pub wanted: LocomotionRole,
-    /// The role whose clip plays. It is the wanted role when the set has its clip, and a role
-    /// of its fallback chain otherwise. It is `None` while no clip of the set is ready.
+    /// The role whose clip leads the pose. It is the wanted role when the set has its clip, and
+    /// a role of its fallback chain otherwise. It is `None` while no clip of the set is ready.
+    /// On the ground the pose blends the gaits around the speed and the ways around the course,
+    /// see [`HumanMotionPlayback`](crate::HumanMotionPlayback); in the air and on landing it is
+    /// the clip of this role.
     pub playing: Option<LocomotionRole>,
-    /// The time in seconds that the actor has wanted the role.
+    /// The time in seconds of the clock of the actor that it has wanted the role.
     pub elapsed: f32,
     pub(crate) machine: LocomotionMachine,
 }
@@ -311,18 +315,25 @@ impl Default for HumanLocomotion {
     }
 }
 
-/// Maps the state of each actor with ready clips to a role and to the role that plays.
+/// Maps the state of each actor with ready clips to a role and to the role that plays, once per
+/// tick of its clock.
 pub(super) fn update_locomotion(
-    time: Res<Time>,
-    mut actors: Query<(&HumanMotionState, &HumanMotionClips, &mut HumanLocomotion)>,
+    mut actors: Query<(
+        &HumanMotionState,
+        &HumanMotionClips,
+        &HumanClock,
+        &mut HumanLocomotion,
+    )>,
 ) {
-    let dt = time.delta_secs();
-    for (state, clips, mut locomotion) in &mut actors {
+    for (state, clips, clock, mut locomotion) in &mut actors {
+        if !clock.advanced() {
+            continue;
+        }
         let wanted = locomotion.machine.step(
             LocomotionInput::from(state),
             &clips.gaits(),
             &clips.shots(),
-            dt,
+            clock.delta_secs(),
         );
         locomotion.wanted = wanted;
         locomotion.elapsed = locomotion.machine.elapsed();

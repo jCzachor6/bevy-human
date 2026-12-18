@@ -1,5 +1,8 @@
 //! The movement intent of the game and the state that the plugin derives from it.
-use super::character::{HumanCharacter, HumanMotionSettings};
+use super::{
+    character::{HumanCharacter, HumanMotionSettings},
+    clock::HumanClock,
+};
 use bevy::prelude::*;
 
 /// The planar speed in m/s below which the course of a motion is not defined. The derived
@@ -63,7 +66,8 @@ impl HumanMotion {
 }
 
 /// The motion that the plugin derives from [`HumanMotion`] and the root transform, in the
-/// frame of the actor. Only the plugin writes it, for a root with a [`HumanCharacter`].
+/// frame of the actor. Only the plugin writes it, for a root with a [`HumanCharacter`], once per
+/// tick of its [`HumanClock`].
 /// A [`HumanMotionSet`](crate::HumanMotionSet) maps it to the clips, see
 /// [`HumanLocomotion`](crate::HumanLocomotion).
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
@@ -84,9 +88,10 @@ pub struct HumanMotionState {
     pub grounded: bool,
     /// How long the intent has been off the ground without a break, in seconds.
     pub airtime: f32,
-    /// True for the update in which `grounded` turned false.
+    /// True for the tick in which `grounded` turned false. It keeps its value in a frame without
+    /// a tick, see [`HumanClock::advanced`].
     pub just_left_ground: bool,
-    /// True for the update in which `grounded` turned true.
+    /// True for the tick in which `grounded` turned true.
     pub just_landed: bool,
 }
 
@@ -158,19 +163,22 @@ pub(crate) fn course_of(velocity: Vec3, forward: Vec3) -> Option<f32> {
     Some(planar.dot(left).atan2(planar.dot(ahead)).to_degrees())
 }
 
+/// Moves the derived state of each actor whose clock advanced, by the step of its clock.
 pub(super) fn update_motion_state(
-    time: Res<Time>,
     mut actors: Query<(
         &HumanCharacter,
         &HumanMotion,
         &Transform,
+        &HumanClock,
         &mut HumanMotionState,
     )>,
 ) {
-    let dt = time.delta_secs();
-    for (character, motion, transform, mut state) in &mut actors {
+    for (character, motion, transform, clock, mut state) in &mut actors {
+        if !clock.advanced() {
+            continue;
+        }
         let forward = motion.forward(transform.rotation);
-        state.advance(motion, forward, &character.motion, dt);
+        state.advance(motion, forward, &character.motion, clock.delta_secs());
     }
 }
 

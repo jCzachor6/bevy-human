@@ -1,5 +1,8 @@
 //! The opt-in marker of a game actor and its settings.
-use super::motion::{HumanMotion, HumanMotionState};
+use super::{
+    clock::HumanClock,
+    motion::{HumanMotion, HumanMotionState},
+};
 use bevy::prelude::*;
 
 /// What the host calls the actor. It is a label that the host can read. The library never
@@ -42,14 +45,15 @@ impl HumanMotionSettings {
 /// Only roots with this component get game systems.
 ///
 /// Spawn it with a preset on the root that has the [`HumanRequest`](crate::HumanRequest).
-/// It brings a [`HumanMotion`] and a [`HumanMotionState`] with their defaults. Write
-/// your own `HumanMotion` every frame. The character keeps playing the clip of its recipe
+/// It brings a [`HumanMotion`], a [`HumanMotionState`] and a [`HumanClock`] with their defaults.
+/// Write your own `HumanMotion` every frame. Spawn [`HumanClock::manual`] with it to step the actor
+/// yourself. The character keeps playing the clip of its recipe
 /// through [`HumanAnimation`](crate::HumanAnimation) until the clips of its
 /// [`HumanMotionSet`](crate::HumanMotionSet) are ready; the game layer then drives it.
 ///
 /// The component belongs to the game: a rebuild of the human never touches it.
 #[derive(Component, Clone, Debug, PartialEq)]
-#[require(HumanMotion, HumanMotionState)]
+#[require(HumanMotion, HumanMotionState, HumanClock)]
 pub struct HumanCharacter {
     /// A label for the host. The library reads no behaviour from it.
     pub kind: HumanCharacterKind,

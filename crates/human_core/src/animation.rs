@@ -226,6 +226,145 @@ impl AdaptedClip {
         (self.duration > 1e-6 && distance.is_finite() && distance > 1e-3)
             .then(|| distance / self.duration)
     }
+
+    /// The phase in `0..1` at which the foot `joint` comes down in a cycle of the clip. `joint`
+    /// is a canonical joint index, for example that of `foot_l`.
+    ///
+    /// The height is that of the joint in the space of the clip root, over one cycle. The foot is
+    /// down while it is within a fifth of its rise above its lowest height, and the phase is the
+    /// start of the longest such stretch, so a short dip of a swinging foot does not count. The
+    /// start of the stance marks the step, not its middle: a walk stands longer on each foot than a
+    /// run, so the middle of the stance would put a walk and a run out of step.
+    ///
+    /// It is `None` for a clip without a duration, for a joint that the clip lacks, and for a foot
+    /// that rises by less than 1 cm, as in an idle.
+    ///
+    /// Sample every moving clip at `phase + contact_phase` of its cycle, and the foot of each comes
+    /// down at the same phase.
+    pub fn contact_phase(&self, joint: usize) -> Option<f32> {
+        const SAMPLES: usize = 128;
+        const MIN_RISE: f32 = 0.01;
+        const DOWN: f32 = 0.2;
+        if !(self.duration.is_finite() && self.duration > 1e-6) || self.samples.is_empty() {
+            return None;
+        }
+        let heights = (0..SAMPLES)
+            .map(|index| {
+                let time = index as f32 / SAMPLES as f32 * self.duration;
+                model_height(&self.sample(time).local, joint)
+            })
+            .collect::<Option<Vec<f32>>>()?;
+        let (lowest, highest) = heights
+            .iter()
+            .fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), height| {
+                (low.min(*height), high.max(*height))
+            });
+        let rise = highest - lowest;
+        if !rise.is_finite() || rise < MIN_RISE {
+            return None;
+        }
+        let limit = lowest + DOWN * rise;
+        let down = heights
+            .iter()
+            .map(|height| *height <= limit)
+            .collect::<Vec<_>>();
+        let mut longest: Option<(usize, usize)> = None;
+        for start in 0..SAMPLES {
+            if !down[start] || down[(start + SAMPLES - 1) % SAMPLES] {
+                continue;
+            }
+            let length = (0..SAMPLES)
+                .take_while(|step| down[(start + step) % SAMPLES])
+                .count();
+            if longest.is_none_or(|(_, best)| length > best) {
+                longest = Some((start, length));
+            }
+        }
+        longest.map(|(start, _)| start as f32 / SAMPLES as f32)
+    }
+}
+
+/// The height of a canonical joint in the space of the clip root: the `y` of its position after
+/// the transforms of its chain. `None` when the pose lacks the joint or a joint of its chain.
+fn model_height(local: &[LocalTransform], joint: usize) -> Option<f32> {
+    if joint >= UAL1_JOINT_COUNT {
+        return None;
+    }
+    let mut chain = Vec::new();
+    let mut current = Some(joint);
+    while let Some(index) = current {
+        chain.push(*local.get(index)?);
+        current = UAL1_JOINT_PARENTS[index].map(|parent| parent as usize);
+    }
+    let point = chain
+        .iter()
+        .rev()
+        .fold(crate::Mat4::IDENTITY, |model, transform| {
+            model * transform.matrix()
+        })
+        .transform_point3(Vec3::ZERO);
+    point.y.is_finite().then_some(point.y)
+}
+
+/// Blend any number of poses of canonical joints by weight. Each translation and each scale is
+/// the weighted mean. Each rotation is the weighted sum of the rotations of the joint, each turned
+/// to the sign that agrees with the sum so far, and then normalized. A pose whose weight is not a
+/// positive number is left out, and the other weights are scaled to sum to 1. The result has the
+/// joints that all of the included poses have. It is empty when no pose is included.
+///
+/// For two poses this is close to [`blend_poses`]; it is not the same at every weight, because the
+/// rotations are summed and not interpolated along the arc.
+pub fn blend_weighted(poses: &[(&[LocalTransform], f32)]) -> Vec<LocalTransform> {
+    let included = poses
+        .iter()
+        .filter(|(_, weight)| weight.is_finite() && *weight > 0.0)
+        .copied()
+        .collect::<Vec<_>>();
+    let total: f32 = included.iter().map(|(_, weight)| *weight).sum();
+    if included.is_empty() || !(total.is_finite() && total > 0.0) {
+        return Vec::new();
+    }
+    let joints = included
+        .iter()
+        .map(|(pose, _)| pose.len())
+        .min()
+        .unwrap_or(0);
+    (0..joints)
+        .map(|joint| {
+            let first = included[0].0[joint].rotation;
+            let mut translation = Vec3::ZERO;
+            let mut scale = Vec3::ZERO;
+            let mut sum = glam::Vec4::ZERO;
+            for (pose, weight) in &included {
+                let share = weight / total;
+                let transform = pose[joint];
+                translation += transform.translation * share;
+                scale += transform.scale * share;
+                let reference = if sum.length_squared() > 1e-12 {
+                    sum
+                } else {
+                    glam::Vec4::from(first)
+                };
+                let rotation = glam::Vec4::from(transform.rotation);
+                let rotation = if rotation.dot(reference) < 0.0 {
+                    -rotation
+                } else {
+                    rotation
+                };
+                sum += rotation * share;
+            }
+            let rotation = if sum.is_finite() && sum.length_squared() > 1e-12 {
+                Quat::from_vec4(sum).normalize()
+            } else {
+                first
+            };
+            LocalTransform {
+                translation,
+                rotation,
+                scale,
+            }
+        })
+        .collect()
 }
 
 /// Blend two poses of canonical joints: the translation and the scale are interpolated linearly

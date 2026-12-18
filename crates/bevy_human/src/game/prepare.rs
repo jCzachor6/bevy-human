@@ -16,7 +16,10 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task},
 };
 use futures_lite::future;
-use human_core::animation::AdaptedClip;
+use human_core::{
+    animation::AdaptedClip,
+    rig::{JointRole, UAL1_JOINT_NAMES, UAL1_ROLES},
+};
 use std::sync::Arc;
 
 const ROLES: usize = LocomotionRole::ALL.len();
@@ -56,10 +59,13 @@ pub struct HumanMotionClips {
     set: HumanMotionSet,
     clips: [Option<Arc<AdaptedClip>>; ROLES],
     speeds: [Option<f32>; ROLES],
+    leads: [f32; ROLES],
     problems: Vec<HumanMotionProblem>,
 }
 
 impl HumanMotionClips {
+    /// The clips with the leads measured from them, for tests with clips made in code.
+    #[cfg(test)]
     pub(crate) fn from_parts(
         generation: u64,
         set: HumanMotionSet,
@@ -67,11 +73,13 @@ impl HumanMotionClips {
         speeds: [Option<f32>; ROLES],
         problems: Vec<HumanMotionProblem>,
     ) -> Self {
+        let leads = leads_of(&clips);
         Self {
             generation,
             set,
             clips,
             speeds,
+            leads,
             problems,
         }
     }
@@ -107,6 +115,15 @@ impl HumanMotionClips {
         LocomotionRole::ALL
             .into_iter()
             .filter(|role| !self.is_ready(*role))
+    }
+
+    /// Where the left foot of the clip of a moving role comes down, as a share of its cycle in
+    /// `0..1` ([`AdaptedClip::contact_phase`]). The plugin samples each moving clip at the shared
+    /// phase plus its lead, so the left foot of each comes down at the phase 0 and the feet of all
+    /// of them are in step. It is 0 for a role without a clip, for a role that does not move, and
+    /// for a clip whose feet do not step.
+    pub fn lead(&self, role: LocomotionRole) -> f32 {
+        self.leads[role.index()]
     }
 
     /// Why a role has no clip or no speed. An empty role of the set is listed too.
@@ -152,7 +169,17 @@ impl HumanMotionClips {
 struct Prepared {
     clips: [Option<Arc<AdaptedClip>>; ROLES],
     speeds: [Option<f32>; ROLES],
+    leads: [f32; ROLES],
     problems: Vec<HumanMotionProblem>,
+}
+
+/// The lead of the clip of each moving role, see [`HumanMotionClips::lead`].
+fn leads_of(clips: &[Option<Arc<AdaptedClip>>; ROLES]) -> [f32; ROLES] {
+    let left = UAL1_ROLES.joint_index(JointRole::LeftFoot, &UAL1_JOINT_NAMES);
+    LocomotionRole::ALL.map(|role| match (&clips[role.index()], left) {
+        (Some(clip), Some(left)) if role.moving() => clip.contact_phase(left).unwrap_or(0.0),
+        _ => 0.0,
+    })
 }
 
 /// Adapts the clips of a set to the body of a human. It blocks: it reads the packages on a
@@ -165,6 +192,7 @@ fn prepare(
     let mut prepared = Prepared {
         clips: std::array::from_fn(|_| None),
         speeds: [None; ROLES],
+        leads: [0.0; ROLES],
         problems: Vec::new(),
     };
     for role in LocomotionRole::ALL {
@@ -198,6 +226,7 @@ fn prepare(
             Err(error) => problem(HumanMotionProblemKind::Speed(error)),
         }
     }
+    prepared.leads = leads_of(&prepared.clips);
     prepared
 }
 
@@ -271,13 +300,14 @@ pub(super) fn finish_preparation(
         let current = set.is_some_and(|set| *set == job.set)
             && skeleton.is_some_and(|skeleton| skeleton.generation == job.generation);
         if current {
-            commands.entity(entity).insert(HumanMotionClips::from_parts(
-                job.generation,
-                job.set.clone(),
-                prepared.clips,
-                prepared.speeds,
-                prepared.problems,
-            ));
+            commands.entity(entity).insert(HumanMotionClips {
+                generation: job.generation,
+                set: job.set.clone(),
+                clips: prepared.clips,
+                speeds: prepared.speeds,
+                leads: prepared.leads,
+                problems: prepared.problems,
+            });
         }
     }
 }

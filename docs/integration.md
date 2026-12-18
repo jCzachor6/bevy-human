@@ -216,7 +216,8 @@ or it loses motion or applies a step twice. The steps of all frames since the or
   Use `seek` and `set_root_motion`.
 - The plugin updates `HumanRootMotion` only while the root has a `HumanAnimation`. Remove both together.
 
-The plugin does not blend clips. For blending, ragdolls, or inverse kinematics, your game can write the
+`HumanPlugin` does not blend clips. The optional game layer blends its locomotion clips, see
+[Game characters](#game-characters-optional). For other blending, ragdolls, or inverse kinematics, your game can write the
 `Transform` of the joint entities after `HumanPlaybackSet::Animation`, or remove `HumanAnimation` and
 drive the joints itself. The joint names and order are those of the UAL1 skeleton, so clips and tools
 made for that skeleton apply.
@@ -355,17 +356,56 @@ fn report(mut actors: Query<(&Controller, &mut HumanMotion)>) {
 - `HumanMotion` is your intent, on the root. It has the world velocity `velocity` (the ground is `x` and `z`, the vertical speed is `y`),
   `grounded` and `facing`. `HumanFacing::Root` faces where the root `Transform` faces (+Z of the human), and
   `HumanFacing::Direction` faces a world direction. `HumanCharacter` adds a default `HumanMotion` if you spawn none.
-- `HumanMotionState` is the read-only result. The plugin writes it every frame for roots with a `HumanCharacter`:
-  `speed` (m/s, over the ground), `course` (degrees to the left of the facing: 0 forward, 90 left, -90 right, 180 back),
-  `vertical_speed`, `grounded`, `airtime`, and the flags `just_left_ground` and `just_landed`, which are true for one frame.
-  Speed and course come from the velocity after smoothing. The course keeps its last value while the speed is below
-  `COURSE_MIN_SPEED` (0.2 m/s). A [motion set](#motion-sets) maps this state to idle, walk, run, strafe, jump, fall and land.
+- `HumanMotionState` is the read-only result. The plugin writes it once per tick of the [clock](#the-clock-of-an-actor)
+  of each root with a `HumanCharacter`: `speed` (m/s, over the ground), `course` (degrees to the left of the facing:
+  0 forward, 90 left, -90 right, 180 back), `vertical_speed`, `grounded`, `airtime`, and the flags `just_left_ground`
+  and `just_landed`, which are true for one tick. Speed and course come from the velocity after smoothing. The course keeps
+  its last value while the speed is below `COURSE_MIN_SPEED` (0.2 m/s). A [motion set](#motion-sets) maps this state to
+  idle, walk, run, strafe, jump, fall and land.
 - The systems run in `PostUpdate`, in `HumanGameSet`, before `HumanPlaybackSet::Animation`. So they read the intent
   after all your `Update` systems, and everything runs before the transforms propagate. Write `HumanMotion` in `Update`
   or earlier; a system that reads `HumanMotionState` runs after `HumanGameSet::Motion`. The variants run in this order:
-  `Motion` (the derived state), `Prepare` (the clips of the motion set) and `Locomotion` (the role, the cursors and the joints).
+  `Clock` (the tick of each actor), `Motion` (the derived state), `Prepare` (the clips of the motion set),
+  `Locomotion` (the role, the weights of the clips, the phase and the fades) and `Pose` (the joints).
 - The game owns movement, collision, input and AI. The plugin never moves the root. Its components stay on the root through a rebuild.
 - Until the clips of a motion set are ready, an opted-in actor still plays the clip of its recipe through `HumanAnimation`.
+
+#### The clock of an actor
+
+Each opted-in root has a `HumanClock`: `HumanCharacter` brings one. A tick is one step of the simulation of the actor:
+its derived motion, its locomotion role, the phase of its gaits and its fades. Every game system of a tick uses the
+step of the clock, `HumanClock::delta_secs()`, and never `Time`. The clock has `tick()` (the number of steps),
+`time()` (the sum of the steps in seconds), `phase()` (the step cycle of the gaits, see below) and `advanced()`
+(whether the clock advanced in this frame). The install never touches it, so a rebuild keeps the tick and the phase.
+
+- `HumanClockMode::Frame`, the default: the plugin adds the delta of `Time` once per frame, in `HumanGameSet::Clock`.
+- `HumanClockMode::Manual`: only your game advances the clock. Spawn `HumanClock::manual()` with the character and call
+  `advance(seconds)` before `HumanGameSet::Clock` of the frame, for example in `FixedUpdate`:
+
+```rust,ignore
+commands.spawn((Hero, HumanRequest::from_asset(assets.load("humans/hero.human.json")),
+    HumanCharacter::player(), HumanClock::manual()));
+
+fn step_humans(time: Res<Time>, mut clocks: Query<&mut HumanClock, With<Hero>>) {
+    for mut clock in &mut clocks {
+        clock.advance(time.delta_secs()); // in FixedUpdate this is the fixed step
+    }
+}
+app.add_systems(FixedUpdate, step_humans);
+```
+
+- The plugin makes at most one tick per frame. The time that you gave since the previous frame forms that tick: two
+  `advance` calls in one frame make one tick of their summed length, and `tick()` counts both. The derived velocity
+  follows your intent with an exponential, so one long tick and two short ones give the same velocity for the same intent;
+  the phase can differ a little while the speed changes. A game that needs each of its steps as a tick of its own
+  advances the clock once per frame.
+- A frame without time is no tick. The actor then keeps its derived state, its role, its phase and its pose, whatever
+  its `HumanMotion` says. A flag such as `just_landed` keeps its value too, so a system that counts events checks
+  `advanced()`.
+- Advancing the clock is the simulation. Showing the pose is separate: in `HumanGameSet::Pose` the plugin writes the
+  joints from the state of the last tick, in every frame, and changes no state. So showing a pose twice, or not at all,
+  changes no result of the simulation.
+- Each actor has its own clock. One actor on a paused clock does not change another one.
 
 #### Motion sets
 
@@ -387,7 +427,7 @@ commands.spawn((
   `HumanPackageRegistry::adapted_clip`, which reads the package on a cache miss, and measures the gait speed of each
   `speed_clip` (the distance per cycle over the ground, divided by the duration, on this body).
   It starts when the set appears or changes and when a rebuild gives the skeleton a new generation.
-  The result is `HumanMotionClips`, with the generation that it was made for. The set, `HumanMotionClips` and the cursors
+  The result is `HumanMotionClips`, with the generation that it was made for. The set, `HumanMotionClips` and the playback
   stay on the root through a rebuild. The previous clips keep playing until the new ones are ready.
 - A role is absent when the set leaves it empty or the pinned package does not have its clip. An absent role never stops the actor.
   `HumanMotionClips::problems()` lists the reason of each (`Empty`, `Clip(error)`, or `Speed(error)` for a role that plays
@@ -396,7 +436,8 @@ commands.spawn((
 - The actor plays the first role with a clip in a fixed chain (`LocomotionRole::fallback`): run goes to walk and idle; sprint
   to run, walk and idle; walk to run and idle; strafe left, strafe right and back to walk, run and idle; jump to fall and idle;
   fall to jump and idle; land to idle; idle to walk. When no chain has a clip, the first role with a clip in the order
-  of `LocomotionRole::ALL` plays. `HumanLocomotion::wanted` is what the movement asks for, and `HumanLocomotion::playing` is what plays.
+  of `LocomotionRole::ALL` plays. `HumanLocomotion::wanted` is what the movement asks for, and `HumanLocomotion::playing` is the
+  role that leads the pose.
 - The mapping is a state machine (`LocomotionMachine`) on `HumanMotionState`. On the ground the speed chooses idle, walk, run
   or sprint. The limits are the middle between the measured gait speeds (a gait that is not measured has
   `DEFAULT_WALK_SPEED`, `DEFAULT_RUN_SPEED` or `DEFAULT_SPRINT_SPEED`), a quarter of the walk speed for stopping, and a band of
@@ -405,12 +446,36 @@ commands.spawn((
   `JUMP_MIN_SPEED` is a jump: the jump clip plays once, then the actor falls. Leaving it in another way is a fall.
   Reaching the ground plays the land clip once, which ends early when the actor moves on (after at least `LAND_MOVING_MIN`), and then the ground role follows.
   A jump or a land role without a clip is skipped.
-- Each actor has its own cursor (`HumanMotionPlayback`) for each role, so two actors never share a time. A change of role
-  crossfades the two poses in `CROSSFADE_SECONDS`. Two looping roles keep their phase over the change; a jump or a land starts at its beginning.
+- On the ground the pose blends the clips, and `HumanLocomotion::playing` is the role that leads it. The speed shares
+  idle, walk, run and sprint: the two gaits around the speed, at their measured speeds, share it linearly. The course
+  shares the moving part of the pose among the forward gaits, strafe left, back and strafe right: the two ways around the
+  course share it linearly (forward at 0 degrees, left at 90, back at 180, right at -90). A way without a clip goes forward.
+  `HumanMotionPlayback::weight(role)` reads the weights of the last tick.
+- All moving clips play at one phase, `HumanClock::phase()`, so the feet stay in step through a change of speed or
+  course. The plugin measures where the left foot of each moving clip comes down (`HumanMotionClips::lead`: the start
+  of the longest stretch of the cycle in which the left foot stays near its lowest height) and samples each clip at
+  the phase plus its lead, so the left foot of every clip comes down at the phase 0. In the UAL clips the left foot of
+  the walk, the jog, the sprint and the strafes comes down within 0.07 of a cycle of each other, and that of the backward
+  jog about 0.3 later. The phase runs at the distance travelled over the blended stride, the
+  sum of weight times gait speed times cycle duration. So a gait plays at its own pace at its own speed, and slower
+  when slower: the strafe of the UAL set, measured at 3.05 m/s, plays at a third of its pace at a walking speed.
+  At most `QUICKEST_CYCLES` (in `human_core::locomotion`, 2.5 cycles per second); above that the feet slide.
+  The phase stands while the actor stands. The idle has a time of its own.
+- The weights follow the speed and the course. A sudden change still blends: the weights move by at most one whole weight
+  in `CROSSFADE_SECONDS`. A change between the ground and a jump, a fall or a land, the takeover from the recipe clip
+  and a set that replaces a clip that the pose shows fade from the pose that was shown, in `CROSSFADE_SECONDS`.
+  A change during a fade starts from the blended pose, never from the old target, so nothing restarts and nothing pops.
+  A jump and a land start at their beginning and hold their last pose; a fall loops. A set that replaces a moving clip
+  that the pose shows starts the phase again.
+- Each actor has its own `HumanMotionPlayback`, so two actors never share a time. It holds the state of the last tick:
+  `time(role)`, `weight(role)`, `phase()`, `current()` and `leaving()`.
 - While an actor has a ready clip, it has the marker `HumanGameDriven`: the game layer writes its 65 canonical joints and
-  `HumanRootMotion` (the clips are in place, so `delta` and `step` are the identity), and `HumanPlaybackSet::Animation` skips
-  the actor. Its recipe `HumanAnimation` stays on the root and stands still. The face layer is not affected.
-  Removing the set, `HumanCharacter` or all ready clips gives the actor back to its recipe clip.
+  `HumanRootMotion`, and `HumanPlaybackSet::Animation` skips the actor. Its recipe `HumanAnimation` stays on the root and stands
+  still. The face layer is not affected. Removing the set, `HumanCharacter` or all ready clips gives the actor back to its recipe clip.
+- **No duplicate movement: the game moves the actor.** The display clips are `in_place`, and the plugin keeps the root
+  joint of every clip over its place, so the pose never carries the body forward. `HumanRootMotion` of a driven actor is
+  always the identity, and the plugin never writes the root `Transform`. Move the root with your own controller.
+  The gait speeds and the leads are read-only information for your controller and your animation choices.
 
 ### Optional shirt simulation
 
