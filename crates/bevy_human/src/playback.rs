@@ -12,9 +12,10 @@ pub(crate) fn update_animations(
     let delta = time.delta_secs();
     for (entity, mut animation) in &mut animations {
         let sample = animation.advance(delta);
-        let root_motion = sample.root_motion.unwrap_or_default();
         if let Ok(mut value) = roots.get_mut(entity) {
-            value.delta = root_motion;
+            // One advance per frame: `step` is the motion of this frame only.
+            value.delta = sample.root_motion.unwrap_or_default();
+            value.step = sample.step.unwrap_or_default();
         }
         let count = sample
             .local

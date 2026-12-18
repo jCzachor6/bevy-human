@@ -83,7 +83,7 @@ one mesh entity for each surface (`HumanPart`) and one entity for each joint (`H
 | `HumanActive` | The generation that is shown, with bounds and counts. |
 | `HumanSkeleton` | Joint entities and names. The first 65 joints are the UAL1 joints. |
 | `HumanAnimation` | Clip playback. Present when the human plays a clip. |
-| `HumanRootMotion` | Root displacement of the last frame for the `extract` policy. |
+| `HumanRootMotion` | Root motion for the `extract` policy: `delta` is the offset from the playback origin, `step` is the motion of the last frame. |
 | `HumanDiagnostics` | Errors and warnings of the latest request. |
 | `HumanInspection` | The generated data: rest geometry, fitted rig, weights. |
 | `HumanHiddenParts` | Parts that stay hidden through rebuilds and when the root is shown again. Hiding the root hides every part. |
@@ -173,7 +173,46 @@ Root motion has three policies (`HumanAnimation::set_root_motion`):
 | --- | --- |
 | `in_place` | The root joint stays. Your game moves the root entity. |
 | `preserve` | The root joint moves as in the clip. |
-| `extract` | The root joint stays and `HumanRootMotion::delta` has the displacement of the frame. Apply it to the root entity or to your character controller. |
+| `extract` | The root joint stays. `HumanRootMotion::delta` is the offset from the playback origin: apply it to a stored origin. `HumanRootMotion::step` is the motion of the last frame: apply it once per frame to your character controller. |
+
+### Move a character with `extract`
+
+`HumanRootMotion` has two values. They are not the same thing.
+
+| Value | Meaning | How to apply it |
+| --- | --- | --- |
+| `delta` | The offset from the playback origin: the clip time since the baseline, plus the loops since it. It grows while the character walks. | To a stored origin: `origin.translation + origin.rotation * delta.translation`, and `origin.rotation * delta.rotation`. Never add the deltas of several frames. |
+| `step` | The motion of the last frame, in the frame of the actor before that frame. | Once per frame, to a character controller. |
+
+```rust,ignore
+// Add it to `Update`. It runs once per frame and applies the step of the frame before.
+fn walk(mut actors: Query<(&HumanRootMotion, &mut Transform)>) {
+    for (motion, mut transform) in &mut actors {
+        let rotation = transform.rotation;
+        transform.translation += rotation * motion.step.translation;
+        transform.rotation = (rotation * motion.step.rotation).normalize();
+    }
+}
+```
+
+The plugin writes `delta` and `step` once per frame, in `PostUpdate`, in `HumanPlaybackSet::Animation`.
+`step` is replaced each frame, so a system that runs once per frame applies each step once.
+A system that runs at another rate, for example in a fixed timestep, must add up the steps itself,
+or it loses motion or applies a step twice. The steps of all frames since the origin compose to `delta`.
+
+- A loop is no jump. The offset adds the whole cycles, so `step` stays one frame of motion.
+- A paused playback gives an identity `step` and keeps `delta`.
+- A seek, a clip change, a change of the policy and `HumanAnimation::reset_root_motion` restart `delta`
+  at the current time. The next `step` is measured from that baseline, so the old offset is never a step.
+  A seek, a clip change and a change of the policy also move the root joint to the clip root of the new time.
+  `reset_root_motion` does not: the pose stays.
+- A host that moves the character by itself, for example a teleport, writes the `Transform`
+  and then calls `reset_root_motion`. The cloth and the hair start again from the pose, as after a seek.
+- A rebuild installs a new `HumanAnimation` and `HumanRootMotion` that start at zero. The controller keeps
+  its transform. The first steps are the identity or one frame of motion. The frame of the install can drop one frame of motion.
+- Writing `playback.time` or `playback.root_motion` is no reset, and the next `step` holds that jump.
+  Use `seek` and `set_root_motion`.
+- The plugin updates `HumanRootMotion` only while the root has a `HumanAnimation`. Remove both together.
 
 The plugin does not blend clips. For blending, ragdolls, or inverse kinematics, your game can write the
 `Transform` of the joint entities after `HumanPlaybackSet::Animation`, or remove `HumanAnimation` and

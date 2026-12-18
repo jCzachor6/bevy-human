@@ -154,14 +154,21 @@ be played with any of these policies:
 - `preserve`: keep the supplied root trajectory inside the fitted rig. The host entity does
   not move.
 - `extract`: keep the rig root at its baseline and emit `HumanRootMotion` in human-local
-  coordinates. The host decides whether to apply it.
+  coordinates. The host decides whether to apply it. `delta` is the offset from the playback
+  origin, so the host applies it to a stored origin. `step` is the motion of the last frame,
+  in the frame of the actor before it, so the host applies it once per frame to a character
+  controller. The steps of all frames since the origin compose to `delta`.
 
 The preview applies an extracted delta to the preview host once and resets that host when
 another policy is selected. Seeking, clip changes, policy changes, and rebuilds reset the
-motion baseline. Loop wrapping accumulates the end-minus-start cycle displacement, so a
+motion baseline. So does `HumanAnimation::reset_root_motion`, which is for a host teleport:
+it restarts the offset at the current time and leaves the clip time and the pose. After each
+of these the next `step` is measured from the new baseline, and a reset never puts the old
+offset into a step. A paused playback gives an identity `step` and keeps `delta`.
+Loop wrapping accumulates the end-minus-start cycle displacement, so a
 looping root-motion clip never emits a reverse teleport. A start time after the clip end
 does not add cycle displacement. When a reload removes the animation, the preview host
-returns to its origin.
+returns to its origin. See [integration](integration.md#move-a-character-with-extract).
 
 ## Preview controls
 

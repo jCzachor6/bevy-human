@@ -344,7 +344,8 @@ impl HumanAnimation {
             base_local,
         ))
     }
-    /// Seek inside the clip and reset the motion baseline. No root motion is emitted.
+    /// Seek inside the clip and reset the motion baseline. No root motion is emitted:
+    /// the offset starts again at the new time and the next step is measured from it.
     pub fn seek(&mut self, seconds: f32) {
         self.playback.seek_in(&self.clip, seconds);
     }
@@ -354,9 +355,18 @@ impl HumanAnimation {
     pub fn set_speed(&mut self, speed: f32) {
         self.playback.speed = speed.max(0.0);
     }
+    /// A different policy resets the motion baseline like a seek does.
     pub fn set_root_motion(&mut self, policy: RootMotion) {
         self.playback.set_root_motion(policy);
     }
+    /// Start the root motion again from the current time. Call it after the host moved the
+    /// character by itself, for example after a teleport: the move is then no part of the
+    /// offset or of the next step. The clip time and the pose stay. The cloth and the hair
+    /// of the human start again from the pose, as after a seek.
+    pub fn reset_root_motion(&mut self) {
+        self.playback.reset_root_motion();
+    }
+    /// The new clip starts at the current time, limited to it, and resets the motion baseline.
     pub fn set_clip(&mut self, clip: Arc<AdaptedClip>) {
         self.playback.set_clip(&clip);
         self.clip = clip;
@@ -366,10 +376,29 @@ impl HumanAnimation {
     }
 }
 
-/// Root displacement emitted by `extract`. The host chooses whether to apply it.
+/// Root motion emitted by `extract`. The host chooses whether to apply it, and which of the
+/// two values. The plugin writes both once per frame, after the playback advanced.
+///
+/// - `delta` is the offset from the playback origin: the baseline time plus the loops since it.
+///   Apply it to a stored origin. Do not add the offsets of several frames.
+/// - `step` is the motion of the last frame, in the frame of the actor before it. Apply it to a
+///   character controller once per frame: `transform.translation += transform.rotation *
+///   step.translation` and then `transform.rotation = transform.rotation * step.rotation`.
+///   The steps of all frames since the origin compose to `delta`.
+///
+/// `step` is replaced every frame, not added to. Apply it with a system that runs once per frame,
+/// for example in `Update`: it then sees the step of the previous frame once. A host that reads it
+/// at another rate, or less often, has to add up the steps itself or lose motion.
+/// While the playback is paused, `step` is the identity and `delta` stays. After a seek, a clip
+/// change, a policy change, [`HumanAnimation::reset_root_motion`] or a rebuild both values restart
+/// from the new baseline, and no frame carries the old offset as a step.
+///
+/// The plugin refreshes both values only for a root that has a [`HumanAnimation`]. Remove this
+/// component together with the animation.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct HumanRootMotion {
     pub delta: RootMotionDelta,
+    pub step: RootMotionDelta,
 }
 
 /// Runtime face layer. It rewrites only supplementary bones named by face controls.

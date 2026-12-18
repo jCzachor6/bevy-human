@@ -211,6 +211,7 @@ mod tests {
                     translation: Vec3::new(0.0, 0.0, 3.0),
                     rotation: Quat::IDENTITY,
                 },
+                ..default()
             },
         ));
         app.update();

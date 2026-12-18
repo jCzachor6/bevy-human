@@ -13,6 +13,7 @@ use crate::{
         Ual1Profile, canonical_pose_source, source_bone_target,
     },
 };
+use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Bump whenever adapted output changes for the same source clip and fitted rig.
@@ -118,7 +119,20 @@ pub struct ClipSample {
     pub local: Vec<LocalTransform>,
 }
 
-/// Playback-side root displacement for `extract`.
+/// Playback-side root motion for `extract`. It is either an offset or a step.
+///
+/// An offset is the motion from the playback origin. Apply it to a stored origin, not to a
+/// transform that moves: `translation = origin.translation + origin.rotation * offset.translation`
+/// and `rotation = origin.rotation * offset.rotation`.
+///
+/// A step is the motion between two consecutive ticks, in the frame of the actor at the
+/// earlier tick. Apply each step once to a controller:
+/// `translation += rotation * step.translation` and then `rotation = rotation * step.rotation`.
+///
+/// With offsets `O(k)` and `O(0)` the identity, the step of tick `k` is `O(k-1)^-1 * O(k)`.
+/// Its rotation is `R(k-1)^-1 * R(k)` and its translation is `R(k-1)^-1 * (T(k) - T(k-1))`.
+/// So the steps compose to the offset: composing the steps `1..=k` with
+/// `(T, R) * (T', R') = (T + R * T', R * R')` gives `O(k)`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RootMotionDelta {
     pub translation: Vec3,
@@ -905,9 +919,57 @@ pub struct ClipPlayback {
     pub paused: bool,
     pub root_motion: RootMotion,
     baseline_time: f32,
+    /// The time of the clip root that `extract` keeps the rig root at. It follows the baseline,
+    /// except for [`Self::reset_root_motion`]: a host move does not move the pose.
+    pin_time: f32,
     discontinuity: u64,
     cycle_translation: Vec3,
     cycle_rotation: Quat,
+    /// The offset that the last tick reported. The next step starts from it.
+    reported: ReportedOffset,
+}
+
+/// An `extract` offset with its translation in double precision. A walk that loops for hours
+/// adds large cycle sums, and the difference of two such sums in single precision is coarse.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ReportedOffset {
+    translation: DVec3,
+    rotation: Quat,
+}
+
+impl Default for ReportedOffset {
+    fn default() -> Self {
+        Self {
+            translation: DVec3::ZERO,
+            rotation: Quat::IDENTITY,
+        }
+    }
+}
+
+impl ReportedOffset {
+    /// The step from `self` to `next`, in the frame of `self`. It is the identity when nothing
+    /// moved or when the result is not finite.
+    fn step_to(&self, next: &Self) -> RootMotionDelta {
+        if self == next {
+            return RootMotionDelta::default();
+        }
+        let inverse = self.rotation.inverse();
+        let translation = inverse * (next.translation - self.translation).as_vec3();
+        let rotation = (inverse * next.rotation).normalize();
+        if !translation.is_finite() || !rotation.is_finite() {
+            return RootMotionDelta::default();
+        }
+        // The same turn has two signs. Report the one near the identity.
+        let rotation = if rotation.w < 0.0 {
+            -rotation
+        } else {
+            rotation
+        };
+        RootMotionDelta {
+            translation,
+            rotation,
+        }
+    }
 }
 
 impl Default for ClipPlayback {
@@ -919,9 +981,11 @@ impl Default for ClipPlayback {
             paused: false,
             root_motion: RootMotion::InPlace,
             baseline_time: 0.0,
+            pin_time: 0.0,
             discontinuity: 0,
             cycle_translation: Vec3::ZERO,
             cycle_rotation: Quat::IDENTITY,
+            reported: ReportedOffset::default(),
         }
     }
 }
@@ -943,7 +1007,8 @@ impl ClipPlayback {
         playback
     }
 
-    /// Reset the motion baseline. Seeking never emits a synthetic teleport.
+    /// Reset the motion baseline. Seeking never emits a synthetic teleport: the next step is
+    /// measured from the new baseline.
     ///
     /// This time is not limited to a clip. Use [`Self::seek_in`] when the clip is known.
     pub fn seek(&mut self, time: f32) {
@@ -971,18 +1036,47 @@ impl ClipPlayback {
         self.seek_in(clip, self.time);
     }
 
-    /// Changes on explicit seek, clip replacement, and root-motion policy changes.
+    /// Start the `extract` offset again from the current time. Call it when the host moves the
+    /// character by itself, for example after a teleport. The offset is then the motion since
+    /// this time, and the next step is measured from it: the host move is no part of a step.
+    ///
+    /// The clip time and the pose stay. A seek moves the rig root to the clip root of the new
+    /// time, and this call does not. The other policies have no offset: they keep their baseline.
+    /// With any policy the call changes [`Self::discontinuity`], like a seek does.
+    pub fn reset_root_motion(&mut self) {
+        self.discontinuity = self.discontinuity.wrapping_add(1);
+        if self.root_motion == RootMotion::Extract {
+            self.restart_offset();
+        }
+    }
+
+    /// Changes on explicit seek, clip replacement, root-motion policy changes and
+    /// [`Self::reset_root_motion`].
     pub fn discontinuity(&self) -> u64 {
         self.discontinuity
     }
 
     fn reset_baseline(&mut self) {
         self.discontinuity = self.discontinuity.wrapping_add(1);
+        self.pin_time = self.time;
+        self.restart_offset();
+    }
+
+    fn restart_offset(&mut self) {
         self.baseline_time = self.time;
         self.cycle_translation = Vec3::ZERO;
         self.cycle_rotation = Quat::IDENTITY;
+        self.reported = ReportedOffset::default();
     }
 
+    /// Move the playback time by `delta_seconds` and sample it.
+    ///
+    /// With `extract`, [`PlaybackSample::root_motion`] is the offset from the playback origin
+    /// and [`PlaybackSample::step`] is the motion since the offset of the previous call. Apply the
+    /// step once per call. A paused call gives an identity step and leaves the offset where it is.
+    /// A loop wrap is no jump: the offset adds the whole cycles. Writing `time` or `root_motion`
+    /// directly is no reset, and the step then holds that jump. Use [`Self::seek`] and
+    /// [`Self::set_root_motion`] instead.
     pub fn advance(&mut self, clip: &AdaptedClip, delta_seconds: f32) -> PlaybackSample {
         // The recipe permits very large times and speeds. Use arithmetic with a
         // constant cost: a subtraction loop does not end when the step is smaller
@@ -1012,10 +1106,30 @@ impl ClipPlayback {
                 self.time = time.min(duration) as f32;
             }
         }
-        self.sample(clip)
+        let (mut sample, offset) = self.evaluate(clip);
+        if let Some(offset) = offset {
+            // A pause moves nothing, so a time written by the host is no step either.
+            sample.step = Some(if self.paused {
+                RootMotionDelta::default()
+            } else {
+                self.reported.step_to(&offset)
+            });
+            self.reported = offset;
+        }
+        sample
     }
 
+    /// The pose and the root motion at the current time. The step is the motion since the last
+    /// [`Self::advance`], so it is the identity when nothing moved. This does not change the
+    /// playback: the next `advance` still reports the motion it covers.
     pub fn sample(&self, clip: &AdaptedClip) -> PlaybackSample {
+        let (mut sample, offset) = self.evaluate(clip);
+        sample.step = offset.map(|offset| self.reported.step_to(&offset));
+        sample
+    }
+
+    /// The sample without a step, and the exact offset for `extract`.
+    fn evaluate(&self, clip: &AdaptedClip) -> (PlaybackSample, Option<ReportedOffset>) {
         let mut sample = clip.sample(self.time);
         if sample.local.is_empty() {
             sample.local = vec![LocalTransform::default(); UAL1_JOINT_COUNT];
@@ -1023,6 +1137,7 @@ impl ClipPlayback {
         let start = clip.root_at(self.baseline_time);
         let current = clip.root_at(self.time);
         let mut delta = RootMotionDelta::default();
+        let mut offset = None;
         match self.root_motion {
             RootMotion::InPlace => {
                 let translation = current.translation - start.translation;
@@ -1043,15 +1158,22 @@ impl ClipPlayback {
                 delta.rotation = (self.cycle_rotation
                     * (current.rotation * start.rotation.inverse()))
                 .normalize();
+                offset = Some(ReportedOffset {
+                    translation: (current.translation - start.translation).as_dvec3()
+                        + self.cycle_translation.as_dvec3(),
+                    rotation: delta.rotation,
+                });
                 if let Some(root) = sample.local.first_mut() {
-                    *root = start;
+                    *root = clip.root_at(self.pin_time);
                 }
             }
         }
-        PlaybackSample {
+        let sample = PlaybackSample {
             local: sample.local,
-            root_motion: (self.root_motion == RootMotion::Extract).then_some(delta),
-        }
+            root_motion: offset.map(|_| delta),
+            step: None,
+        };
+        (sample, offset)
     }
 
     /// Add the root displacement of `cycles` full loops in one step.
@@ -1093,8 +1215,17 @@ pub fn clip_time(time: f64, duration: f32, looping: bool) -> f32 {
     if wrapped < end { wrapped } else { 0.0 }
 }
 
+/// A pose with the root motion of the `extract` policy. The two root-motion fields are `Some`
+/// together, and only for `extract`.
 #[derive(Clone, Debug)]
 pub struct PlaybackSample {
     pub local: Vec<LocalTransform>,
+    /// The offset from the playback origin: the baseline time plus the loops since it.
+    /// Apply it to a stored origin, never add the offsets of several ticks.
     pub root_motion: Option<RootMotionDelta>,
+    /// The motion since the previous tick, for a controller. Apply it once per tick.
+    /// It is the identity on pause. After a seek, a clip change, a policy change or
+    /// [`ClipPlayback::reset_root_motion`] it is measured from the new baseline.
+    /// See [`RootMotionDelta`] for how to apply it.
+    pub step: Option<RootMotionDelta>,
 }

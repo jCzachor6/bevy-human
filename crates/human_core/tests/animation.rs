@@ -3,8 +3,8 @@ use human_core::{
     AssetId, ContentDigest, Mat4, Quat, Vec3,
     animation::{
         AdaptedClip, ClipPlayback, ClipVariant, PoseChannel, PoseExpression, PoseLibrary, PoseUnit,
-        SourceClip, SourcePoseBone, SourceTrack, SourceTrackProperty, adapt_clip, clip_time,
-        evaluate_pose, fitted_pose_channels, layered_face_values,
+        RootMotionDelta, SourceClip, SourcePoseBone, SourceTrack, SourceTrackProperty, adapt_clip,
+        clip_time, evaluate_pose, fitted_pose_channels, layered_face_values,
     },
     recipe::RootMotion,
     rig::{
@@ -515,6 +515,376 @@ fn a_seek_or_start_after_the_clip_end_stays_in_the_clip_without_a_root_jump() {
     assert!((0.0..1.0).contains(&clip_time(1e300, 1.0, true)));
     assert_eq!(clip_time(2.0, 1.0, true), 0.0);
     assert_eq!(clip_time(5.0, 0.0, true), 0.0);
+}
+
+/// The clip of `one_long_step_accumulates_the_same_root_motion_as_single_cycles`: the root
+/// moves one metre in a second and turns by 0.3 rad around Y in each loop.
+fn turning_clip() -> AdaptedClip {
+    let mut clip = playback_clip();
+    clip.samples[1][0].rotation = Quat::from_rotation_y(0.3);
+    clip
+}
+
+/// The two rotations are equal, up to the sign of the quaternion. The `angle_between` of
+/// a quaternion is not exact near zero, so it cannot test a tolerance of this size.
+fn same_turn(a: Quat, b: Quat, tolerance: f32) -> bool {
+    (a - b).length() < tolerance || (a + b).length() < tolerance
+}
+
+/// A character controller that applies each step once, as the documentation says.
+struct Controller {
+    translation: Vec3,
+    rotation: Quat,
+}
+
+impl Controller {
+    fn start() -> Self {
+        Self {
+            translation: Vec3::new(2.0, 0.5, -3.0),
+            rotation: Quat::from_rotation_y(0.7) * Quat::from_rotation_x(0.2),
+        }
+    }
+
+    fn apply(&mut self, step: RootMotionDelta) {
+        self.translation += self.rotation * step.translation;
+        self.rotation = (self.rotation * step.rotation).normalize();
+    }
+
+    /// The transform of the same start with an offset, as a host applies it to a stored origin.
+    fn at_offset(&self, offset: RootMotionDelta) -> (Vec3, Quat) {
+        (
+            self.translation + self.rotation * offset.translation,
+            (self.rotation * offset.rotation).normalize(),
+        )
+    }
+}
+
+/// Run `ticks` and compare the composed steps with the offset of each tick. Return the longest
+/// step in metres and the largest turn of a step in radians.
+fn assert_steps_compose(
+    playback: &mut ClipPlayback,
+    clip: &AdaptedClip,
+    delta_seconds: &[f32],
+) -> (f32, f32) {
+    let start = Controller::start();
+    let mut controller = Controller::start();
+    let mut longest = 0.0f32;
+    let mut sharpest = 0.0f32;
+    // The offset before the first tick belongs to the start of the controller.
+    let first = playback.sample(clip).root_motion.unwrap();
+    assert!(
+        first.is_identity(),
+        "the offset does not start at zero: {first:?}"
+    );
+    for (tick, delta) in delta_seconds.iter().enumerate() {
+        let sample = playback.advance(clip, *delta);
+        let offset = sample.root_motion.expect("extract gives an offset");
+        let step = sample.step.expect("extract gives a step");
+        assert!(step.translation.is_finite() && step.rotation.is_finite());
+        controller.apply(step);
+        let (translation, rotation) = start.at_offset(offset);
+        assert!(
+            (controller.translation - translation).length() < 1e-3,
+            "tick {tick}: steps give {:?}, the offset gives {translation:?}",
+            controller.translation
+        );
+        assert!(
+            same_turn(controller.rotation, rotation, 1e-4),
+            "tick {tick}: the turn of the steps differs from the offset"
+        );
+        if *delta == 0.0 {
+            assert!(step.is_identity(), "tick {tick} did not move: {step:?}");
+        }
+        longest = longest.max(step.translation.length());
+        sharpest = sharpest.max(step.rotation.angle_between(Quat::IDENTITY));
+    }
+    (longest, sharpest)
+}
+
+#[test]
+fn the_steps_of_consecutive_ticks_compose_to_the_offset_across_loops() {
+    for clip in [playback_clip(), turning_clip()] {
+        // 200 ticks are three loops and a third of a clip that lasts one second.
+        let mut playback = ClipPlayback::new(0.0, 1.0, true, false, RootMotion::Extract);
+        let ticks = vec![1.0f32 / 60.0; 200];
+        let (longest, sharpest) = assert_steps_compose(&mut playback, &clip, &ticks);
+        // The clip moves 1.03 m/s and turns 0.3 rad a second, so a tick is far from a jump.
+        assert!(longest < 0.03, "a step of {longest} m is a jump");
+        assert!(sharpest < 0.02, "a step of {sharpest} rad is a jump");
+
+        // The first tick of a fresh playback moves from the origin: step and offset are equal.
+        let mut fresh = ClipPlayback::new(0.25, 1.0, true, false, RootMotion::Extract);
+        let sample = fresh.advance(&clip, 0.1);
+        let (offset, step) = (sample.root_motion.unwrap(), sample.step.unwrap());
+        assert!((offset.translation - step.translation).length() < 1e-6);
+        assert!(same_turn(offset.rotation, step.rotation, 1e-6));
+        assert!((step.translation.x - 0.1).abs() < 1e-5);
+    }
+}
+
+#[test]
+fn uneven_ticks_zero_ticks_and_ticks_longer_than_the_clip_compose_to_the_offset() {
+    let uneven = [
+        0.0f32, 0.013, 0.4, 1.7, 0.0, 0.25, 3.0, 0.07, 0.999, 1.0, 0.001, 2.5, 0.0, 0.5, 0.5,
+    ];
+    for clip in [playback_clip(), turning_clip()] {
+        for time in [0.0, 0.6] {
+            let mut playback = ClipPlayback::new(time, 1.0, true, false, RootMotion::Extract);
+            assert_steps_compose(&mut playback, &clip, &uneven);
+        }
+        // A faster playback and one that stops at the clip end.
+        let mut fast = ClipPlayback::new(0.0, 2.5, true, false, RootMotion::Extract);
+        assert_steps_compose(&mut fast, &clip, &uneven);
+        let mut once = ClipPlayback::new(0.0, 1.0, false, false, RootMotion::Extract);
+        assert_steps_compose(&mut once, &clip, &uneven);
+        assert_eq!(once.time, clip.duration);
+        // At its end the clip does not move any more.
+        let sample = once.advance(&clip, 0.5);
+        assert!(sample.step.unwrap().is_identity());
+    }
+}
+
+#[test]
+fn a_paused_advance_gives_an_identity_step_and_leaves_the_offset() {
+    let clip = turning_clip();
+    let mut playback = ClipPlayback::new(0.0, 1.0, true, false, RootMotion::Extract);
+    for _ in 0..70 {
+        playback.advance(&clip, 1.0 / 60.0);
+    }
+    let before = playback.sample(&clip).root_motion.unwrap();
+    assert!(before.translation.length() > 1.0);
+    playback.paused = true;
+    for delta in [1.0 / 60.0, 1.0, 0.0] {
+        let sample = playback.advance(&clip, delta);
+        assert_eq!(sample.step, Some(RootMotionDelta::default()));
+        assert_eq!(sample.root_motion, Some(before));
+    }
+    // A time that the host wrote while paused is no step. Nothing moved at that time.
+    playback.time = 0.5;
+    let sample = playback.advance(&clip, 1.0 / 60.0);
+    assert_eq!(sample.step, Some(RootMotionDelta::default()));
+    playback.paused = false;
+    let sample = playback.advance(&clip, 1.0 / 60.0);
+    let step = sample.step.unwrap();
+    assert!(
+        step.translation.length() < 0.03,
+        "the first tick after the pause moved by {step:?}"
+    );
+}
+
+#[test]
+fn sample_reports_the_motion_since_the_last_advance_and_changes_nothing() {
+    let clip = playback_clip();
+    let mut playback = ClipPlayback::new(0.0, 1.0, true, false, RootMotion::Extract);
+    let moved = playback.advance(&clip, 0.25).step.unwrap();
+    assert!((moved.translation.x - 0.25).abs() < 1e-5);
+    for _ in 0..2 {
+        let sample = playback.sample(&clip);
+        assert_eq!(sample.step, Some(RootMotionDelta::default()));
+        assert!((sample.root_motion.unwrap().translation.x - 0.25).abs() < 1e-5);
+    }
+    // A time written by the host is not a reset: the next step holds the jump.
+    playback.time = 0.75;
+    let jump = playback.sample(&clip).step.unwrap();
+    assert!((jump.translation.x - 0.5).abs() < 1e-5, "{jump:?}");
+    assert!((playback.sample(&clip).step.unwrap().translation.x - 0.5).abs() < 1e-5);
+    let advanced = playback.advance(&clip, 0.0).step.unwrap();
+    assert!((advanced.translation.x - 0.5).abs() < 1e-5);
+    assert!(playback.sample(&clip).step.unwrap().is_identity());
+}
+
+/// How the playback is reset: each kind moves the baseline.
+#[derive(Clone, Copy, Debug)]
+enum Reset {
+    Seek,
+    SeekToStart,
+    SetClip,
+    SwitchPolicy,
+    RootMotion,
+}
+
+fn reset(playback: &mut ClipPlayback, kind: Reset, clip: &AdaptedClip, other: &AdaptedClip) {
+    match kind {
+        Reset::Seek => playback.seek_in(clip, 0.8),
+        Reset::SeekToStart => playback.seek(0.0),
+        Reset::SetClip => playback.set_clip(other),
+        Reset::SwitchPolicy => {
+            playback.set_root_motion(RootMotion::Preserve);
+            playback.set_root_motion(RootMotion::Extract);
+        }
+        Reset::RootMotion => playback.reset_root_motion(),
+    }
+}
+
+#[test]
+fn a_reset_restarts_the_offset_and_never_puts_the_old_offset_into_a_step() {
+    let clip = turning_clip();
+    let mut other = turning_clip();
+    other.id = asset("ual.core/animations/root_motion/Other");
+    for sample in &mut other.samples {
+        sample[0].translation += Vec3::new(5.0, 0.0, 0.0);
+    }
+    other.samples[1][0].translation.x += 1.0;
+    for kind in [
+        Reset::Seek,
+        Reset::SeekToStart,
+        Reset::SetClip,
+        Reset::SwitchPolicy,
+        Reset::RootMotion,
+    ] {
+        let mut playback = ClipPlayback::new(0.0, 1.0, true, false, RootMotion::Extract);
+        // The offset has three loops and more than three metres before the reset.
+        for _ in 0..200 {
+            playback.advance(&clip, 1.0 / 60.0);
+        }
+        assert!(playback.sample(&clip).root_motion.unwrap().translation.x > 3.0);
+        reset(&mut playback, kind, &clip, &other);
+        let clip_now = if matches!(kind, Reset::SetClip) {
+            &other
+        } else {
+            &clip
+        };
+
+        let sample = playback.sample(clip_now);
+        assert!(sample.step.unwrap().is_identity(), "{kind:?}: {sample:?}");
+        assert!(sample.root_motion.unwrap().is_identity(), "{kind:?}");
+        // A reset never emits a step, also not on a paused advance.
+        playback.paused = true;
+        let paused = playback.advance(clip_now, 1.0 / 60.0);
+        assert_eq!(paused.step, Some(RootMotionDelta::default()), "{kind:?}");
+        playback.paused = false;
+
+        // From here the steps are measured from the new baseline, and no tick is a jump.
+        let ticks = vec![1.0f32 / 60.0; 150];
+        let (longest, sharpest) = assert_steps_compose(&mut playback, clip_now, &ticks);
+        let speed = if matches!(kind, Reset::SetClip) {
+            2.1
+        } else {
+            1.03
+        };
+        assert!(
+            longest < speed / 60.0 * 1.5,
+            "{kind:?}: a step of {longest} m after the reset"
+        );
+        assert!(sharpest < 0.02, "{kind:?}: a turn of {sharpest} rad");
+    }
+}
+
+#[test]
+fn a_reset_before_any_clip_time_passed_gives_no_motion_in_the_next_tick() {
+    let clip = playback_clip();
+    let mut playback = ClipPlayback::new(0.0, 1.0, true, false, RootMotion::Extract);
+    playback.advance(&clip, 0.4);
+    playback.reset_root_motion();
+    for delta in [0.0f32, 0.0] {
+        let sample = playback.advance(&clip, delta);
+        assert!(sample.step.unwrap().is_identity());
+        assert!(sample.root_motion.unwrap().is_identity());
+    }
+    let sample = playback.advance(&clip, 0.1);
+    assert!((sample.step.unwrap().translation.x - 0.1).abs() < 1e-5);
+    // The clip time stays: a reset is not a seek.
+    assert!((playback.time - 0.5).abs() < 1e-6);
+}
+
+#[test]
+fn reset_root_motion_restarts_the_offset_and_keeps_the_pose_of_the_rig_root() {
+    let clip = playback_clip();
+    let mut playback = ClipPlayback::new(0.0, 1.0, true, false, RootMotion::Extract);
+    playback.advance(&clip, 0.6);
+    let pose = playback.sample(&clip).local[0];
+    let marks = playback.discontinuity();
+    playback.reset_root_motion();
+    assert_eq!(playback.discontinuity(), marks + 1);
+    assert!((playback.time - 0.6).abs() < 1e-6);
+    let sample = playback.sample(&clip);
+    assert_eq!(sample.local[0].translation, pose.translation);
+    assert!(sample.root_motion.unwrap().is_identity());
+    // The walk goes on from the same pose, and the offset counts from the reset.
+    let sample = playback.advance(&clip, 0.3);
+    assert_eq!(sample.local[0].translation, pose.translation);
+    assert!((sample.root_motion.unwrap().translation.x - 0.3).abs() < 1e-5);
+    // A loop after the reset adds only the motion since the reset.
+    let sample = playback.advance(&clip, 0.5);
+    assert!((sample.root_motion.unwrap().translation.x - 0.8).abs() < 1e-5);
+    assert!((sample.step.unwrap().translation.x - 0.5).abs() < 1e-5);
+    assert_eq!(sample.local[0].translation, pose.translation);
+    // A seek is different: the rig root goes to the clip root of the new time.
+    playback.seek(0.6);
+    assert!((playback.sample(&clip).local[0].translation.x - 0.6).abs() < 1e-5);
+
+    // Without an offset there is nothing to restart, so the pose cannot move.
+    for policy in [RootMotion::InPlace, RootMotion::Preserve] {
+        let mut playback = ClipPlayback::new(0.0, 1.0, true, false, policy);
+        playback.advance(&clip, 1.3);
+        let pose = playback.sample(&clip).local[0];
+        playback.reset_root_motion();
+        let after = playback.sample(&clip).local[0];
+        assert_eq!(after.translation, pose.translation, "{policy:?}");
+        assert_eq!(after.rotation, pose.rotation, "{policy:?}");
+    }
+}
+
+#[test]
+fn in_place_and_preserve_give_no_step() {
+    let clip = turning_clip();
+    for policy in [RootMotion::InPlace, RootMotion::Preserve] {
+        let mut playback = ClipPlayback::new(0.0, 1.0, true, false, policy);
+        for _ in 0..150 {
+            let sample = playback.advance(&clip, 1.0 / 60.0);
+            assert!(sample.root_motion.is_none() && sample.step.is_none());
+        }
+        let sample = playback.sample(&clip);
+        assert!(sample.root_motion.is_none() && sample.step.is_none());
+        playback.reset_root_motion();
+        assert!(playback.advance(&clip, 0.1).step.is_none());
+    }
+    // The step exists exactly when the offset exists, also for extreme values.
+    for (time, speed) in [
+        (1e9f32, 1.0f32),
+        (0.0, 1e12),
+        (0.0, f32::MAX),
+        (0.0, f32::INFINITY),
+    ] {
+        for policy in [
+            RootMotion::InPlace,
+            RootMotion::Preserve,
+            RootMotion::Extract,
+        ] {
+            let mut playback = ClipPlayback::new(time, speed, true, false, policy);
+            for _ in 0..50 {
+                let sample = playback.advance(&clip, 1.0 / 60.0);
+                assert_eq!(sample.step.is_some(), sample.root_motion.is_some());
+                if let Some(step) = sample.step {
+                    assert!(step.translation.is_finite() && step.rotation.is_finite());
+                    assert!(step.rotation.is_normalized());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn steps_stay_smooth_after_a_million_loops() {
+    // The offset is a million metres here, where a single-precision value moves in steps of
+    // 6 cm. A step of a tick is 1.7 cm, so it must not come from that value.
+    let clip = playback_clip();
+    let mut playback = ClipPlayback::new(0.0, 1.0, true, false, RootMotion::Extract);
+    let jump = playback.advance(&clip, 1.0e6);
+    assert!(jump.root_motion.unwrap().translation.x > 9.0e5);
+    let expected = 1.0f32 / 60.0;
+    for tick in 0..120 {
+        let step = playback.advance(&clip, 1.0 / 60.0).step.unwrap();
+        // A tick that wraps the loop adds a whole cycle to a number of a million metres.
+        let wraps = (tick + 1) % 60 == 0;
+        if !wraps {
+            assert!(
+                (step.translation.x - expected).abs() < 1e-3,
+                "tick {tick}: the step is {}",
+                step.translation.x
+            );
+        }
+    }
 }
 
 #[test]
