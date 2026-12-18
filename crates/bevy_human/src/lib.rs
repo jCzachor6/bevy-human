@@ -14,6 +14,7 @@ mod playback;
 mod registry;
 #[cfg(feature = "render")]
 mod skin;
+mod sockets;
 #[cfg(feature = "render")]
 mod surfaces;
 
@@ -34,6 +35,9 @@ pub use registry::HumanPackageRegistry;
 pub enum HumanPlaybackSet {
     Animation,
     Face,
+    /// Places the items with a [`HumanSocket`]. It runs after `Face` and before the transforms
+    /// propagate. Order a correction of a joint before it to let the item follow the joint.
+    Sockets,
 }
 
 #[derive(Default)]
@@ -58,11 +62,22 @@ impl Plugin for HumanPlugin {
                     lifecycle::commit.in_set(HumanSet::Commit),
                 ),
             )
+            .configure_sets(
+                PostUpdate,
+                (
+                    HumanPlaybackSet::Animation,
+                    HumanPlaybackSet::Face,
+                    HumanPlaybackSet::Sockets,
+                )
+                    .chain()
+                    .before(bevy::transform::TransformSystems::Propagate),
+            )
             .add_systems(
                 PostUpdate,
                 (
                     playback::update_animations.in_set(HumanPlaybackSet::Animation),
                     playback::update_faces.in_set(HumanPlaybackSet::Face),
+                    sockets::place_sockets.in_set(HumanPlaybackSet::Sockets),
                 )
                     .chain()
                     .before(bevy::transform::TransformSystems::Propagate),
@@ -108,6 +123,7 @@ pub mod prelude {
         HumanFacialPose, HumanFailed, HumanHiddenParts, HumanInspection, HumanJoint, HumanOwned,
         HumanPackageRegistry, HumanPart, HumanPlaybackSet, HumanPlugin, HumanReady,
         HumanRecipeAsset, HumanRequest, HumanRootMotion, HumanSet, HumanSkeleton, HumanSkinning,
+        HumanSocket, HumanSocketBinding,
     };
     #[cfg(feature = "tinynedo")]
     pub use crate::{

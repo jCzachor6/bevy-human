@@ -180,6 +180,42 @@ The plugin does not blend clips. For blending, ragdolls, or inverse kinematics, 
 drive the joints itself. The joint names and order are those of the UAL1 skeleton, so clips and tools
 made for that skeleton apply.
 
+### Hold an item
+
+Put `HumanSocket` on the game entity that the human holds. It is not a child of a joint.
+
+```rust,ignore
+let grip = Transform::from_xyz(0.0, 0.02, 0.05).with_rotation(Quat::from_rotation_x(-FRAC_PI_2));
+commands.spawn((Sword, HumanSocket::right_hand(actor, grip), ChildOf(actor)));
+```
+
+`actor` is the root entity of the human. `right_hand` binds the joint `hand_r` and `left_hand` binds
+`hand_l`. `HumanSocket::new(actor, "name", grip)` binds any name of `HumanSkeleton::names`.
+The grip is the frame of the item in the space of the joint, in meters. The item is where
+the joint is, moved and turned by the grip.
+
+The plugin sets the `Transform` of the item every frame in `PostUpdate`, in the set `HumanPlaybackSet::Sockets`.
+That set runs after `HumanPlaybackSet::Animation` and `HumanPlaybackSet::Face` and before Bevy transform propagation.
+So the item and its children move in the same frame as the hand. The item can have any parent, or none:
+the plugin writes the `Transform` in the space of the parent. Do not write the `Transform` of the item yourself.
+Change `grip` to move the item in the hand. A correction of a joint that must reach the item
+runs before `HumanPlaybackSet::Sockets`.
+
+A rebuild makes new joints. The plugin finds the joint again by its name in the same frame as the new skeleton
+appears, so the item stays in the same hand and keeps its entity.
+
+While the item has no joint, it stays alive and keeps its last `Transform`. This happens before the human is
+ready, for a recipe without a rig, for a rig without that joint name, and after the human is despawned.
+An item that is a child of the actor is despawned with the actor. An item with another parent, or none, stays.
+`HumanSocket::joint()` returns the joint entity, or `None` while the item is not attached.
+`HumanSocket::binding()` also tells the skeleton generation.
+
+If you spawn an entity as a child of a joint anyway, a rebuild does not despawn it. The plugin moves every child
+of an old joint to the joint of the same name in the new skeleton and keeps its local `Transform`.
+A child of an old joint that has no counterpart, a child of a body part, and any child after a rebuild
+without a rig move to the root and keep their place in the world. Use `HumanSocket` for items that must
+follow a joint: it keeps the grip and works from the first frame after the rebuild.
+
 ### Optional shirt simulation
 
 Enable the `tinynedo` feature in the dependency from section 1. The crate includes the tinyNeDO v3 shaders and model weights.

@@ -703,7 +703,9 @@ fn install_body(
         skin_stats,
     };
     let previous = owned_entities(world, entity);
+    let orphans = host_children(world, entity, &previous);
     install_skeleton(world, entity, generation, &plan);
+    keep_host_children(world, entity, orphans);
     #[cfg(feature = "render")]
     let mut warnings = install_surfaces(world, entity, generation, &plan, &mut render);
     #[cfg(not(feature = "render"))]
@@ -772,6 +774,85 @@ fn owned_entities(world: &mut World, root: Entity) -> Vec<Entity> {
         .iter(world)
         .filter_map(|(child, owned)| (owned.root == root).then_some(child))
         .collect()
+}
+
+/// A child of an entity of the previous generation that the host owns, for example a sword
+/// that the host spawned under a joint. `joint` is the name of the old joint, if its parent was one.
+struct HostChild {
+    entity: Entity,
+    joint: Option<String>,
+}
+
+/// The children of the previous generation that the plugin did not create. Despawning their
+/// parents would despawn them too.
+fn host_children(world: &World, root: Entity, previous: &[Entity]) -> Vec<HostChild> {
+    let names = world
+        .get::<crate::HumanSkeleton>(root)
+        .map(|skeleton| skeleton.names.as_slice());
+    let mut found = Vec::new();
+    for parent in previous {
+        let joint = world
+            .get::<crate::HumanJoint>(*parent)
+            .and_then(|joint| names?.get(joint.index as usize).cloned());
+        for child in world.get::<Children>(*parent).into_iter().flatten() {
+            if world.get::<crate::HumanOwned>(*child).is_none() {
+                found.push(HostChild {
+                    entity: *child,
+                    joint: joint.clone(),
+                });
+            }
+        }
+    }
+    found
+}
+
+/// Move the children of the host to the new generation, before the old one is despawned.
+/// A child of a joint goes to the joint of the same name and keeps its local transform. Any
+/// other child goes to the root and keeps its place in the world.
+fn keep_host_children(world: &mut World, root: Entity, children: Vec<HostChild>) {
+    let joints: Vec<(String, Entity)> = world
+        .get::<crate::HumanSkeleton>(root)
+        .map(|skeleton| {
+            skeleton
+                .names
+                .iter()
+                .cloned()
+                .zip(skeleton.joints.iter().copied())
+                .collect()
+        })
+        .unwrap_or_default();
+    let root_world = world_transform(world, root);
+    for child in children {
+        let joint = child.joint.and_then(|name| {
+            joints
+                .iter()
+                .find_map(|(joint, entity)| (*joint == name).then_some(*entity))
+        });
+        if let Some(joint) = joint {
+            world.entity_mut(child.entity).insert(ChildOf(joint));
+            continue;
+        }
+        let local = world_transform(world, child.entity)
+            .zip(root_world)
+            .map(|(child_world, root_world)| child_world.reparented_to(&root_world));
+        let mut moved = world.entity_mut(child.entity);
+        moved.insert(ChildOf(root));
+        if let Some(local) = local {
+            moved.insert(local);
+        }
+    }
+}
+
+/// The world transform of an entity, from the local transforms of it and its ancestors. The
+/// stored `GlobalTransform` can be one frame old.
+fn world_transform(world: &World, entity: Entity) -> Option<GlobalTransform> {
+    let mut global = GlobalTransform::from(*world.get::<Transform>(entity)?);
+    let mut current = entity;
+    while let Some(parent) = world.get::<ChildOf>(current) {
+        current = parent.parent();
+        global = *world.get::<Transform>(current)? * global;
+    }
+    Some(global)
 }
 
 /// Replace the skeleton, the pose and the drivers of the root. A rebuild can remove a rig,

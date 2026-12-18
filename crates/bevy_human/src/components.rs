@@ -171,6 +171,126 @@ pub struct HumanJoint {
     pub index: u32,
 }
 
+/// What the plugin knows about the joint of a [`HumanSocket`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HumanSocketBinding {
+    /// The item is not attached. The actor has no skeleton yet, its rig has no joint of this
+    /// name, or the actor is gone. The item keeps its `Transform`.
+    #[default]
+    Unbound,
+    /// The item follows this joint of the skeleton of this generation.
+    Bound { joint: Entity, generation: u64 },
+}
+
+/// Holds a game item at a joint of a human. Put it on the item, not on the joint. The item
+/// is a game entity: a rebuild of the human never despawns it.
+///
+/// Every frame, after the animation and the face are written and before the transforms are
+/// propagated, the plugin sets the `Transform` of the item so that the item is at the joint
+/// times [`grip`](Self::grip). The item can have any parent, or none. Its `Transform` is
+/// written in the space of that parent.
+///
+/// The plugin finds the joint by name in the current [`HumanSkeleton`] of the actor. After a
+/// rebuild it finds it again, in the same frame. While the item has no joint, it stays alive,
+/// keeps its `Transform` and reports [`HumanSocketBinding::Unbound`].
+/// That happens before the human is ready, for a recipe without a rig, for a rig without that joint
+/// name, and after the actor is despawned. An item that is a child of the actor goes with the actor.
+#[derive(Component, Clone, Debug)]
+#[require(Transform)]
+pub struct HumanSocket {
+    /// The root entity of the human that carries the item.
+    pub actor: Entity,
+    /// The joint, by a name of [`HumanSkeleton::names`], for example `hand_r`.
+    pub joint_name: String,
+    /// The frame of the item in the space of the joint.
+    pub grip: Transform,
+    binding: HumanSocketBinding,
+    /// The index of the joint name in the skeleton of the actor that was bound last.
+    resolved: Option<(Entity, usize)>,
+}
+
+impl HumanSocket {
+    /// An item at the joint called `joint_name` of `actor`.
+    pub fn new(actor: Entity, joint_name: impl Into<String>, grip: Transform) -> Self {
+        Self {
+            actor,
+            joint_name: joint_name.into(),
+            grip,
+            binding: HumanSocketBinding::Unbound,
+            resolved: None,
+        }
+    }
+    /// An item in the right hand (`hand_r`).
+    pub fn right_hand(actor: Entity, grip: Transform) -> Self {
+        Self::new(actor, "hand_r", grip)
+    }
+    /// An item in the left hand (`hand_l`).
+    pub fn left_hand(actor: Entity, grip: Transform) -> Self {
+        Self::new(actor, "hand_l", grip)
+    }
+    /// Whether the item is attached to a joint now.
+    pub fn binding(&self) -> HumanSocketBinding {
+        self.binding
+    }
+    /// The joint entity that the item follows, if it is attached.
+    pub fn joint(&self) -> Option<Entity> {
+        match self.binding {
+            HumanSocketBinding::Bound { joint, .. } => Some(joint),
+            HumanSocketBinding::Unbound => None,
+        }
+    }
+    /// Find the joint in the skeleton of the actor. The result of the last call is kept
+    /// while the actor, the skeleton generation and the joint name stay the same.
+    pub(crate) fn resolve(
+        &self,
+        skeleton: Option<&HumanSkeleton>,
+    ) -> (HumanSocketBinding, Option<(Entity, usize)>) {
+        let Some(skeleton) = skeleton else {
+            return (HumanSocketBinding::Unbound, None);
+        };
+        let kept = match (self.binding, self.resolved) {
+            (HumanSocketBinding::Bound { generation, .. }, Some((actor, index)))
+                if generation == skeleton.generation
+                    && actor == self.actor
+                    && skeleton.names.get(index) == Some(&self.joint_name) =>
+            {
+                Some(index)
+            }
+            _ => None,
+        };
+        let Some(index) = kept.or_else(|| {
+            skeleton
+                .names
+                .iter()
+                .position(|name| *name == self.joint_name)
+        }) else {
+            return (HumanSocketBinding::Unbound, None);
+        };
+        match skeleton.joints.get(index) {
+            Some(joint) => (
+                HumanSocketBinding::Bound {
+                    joint: *joint,
+                    generation: skeleton.generation,
+                },
+                Some((self.actor, index)),
+            ),
+            None => (HumanSocketBinding::Unbound, None),
+        }
+    }
+    /// Record the result of [`Self::resolve`]. Nothing is written when nothing changed, so a
+    /// host that watches for a change of the component sees only real changes.
+    pub(crate) fn remember(
+        this: &mut Mut<Self>,
+        binding: HumanSocketBinding,
+        resolved: Option<(Entity, usize)>,
+    ) {
+        if this.binding != binding || this.resolved != resolved {
+            this.binding = binding;
+            this.resolved = resolved;
+        }
+    }
+}
+
 /// Independent per-instance clip playback. Only the first 65 joints are animated.
 #[derive(Component, Clone, Debug)]
 pub struct HumanAnimation {
