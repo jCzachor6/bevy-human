@@ -10,7 +10,6 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task},
 };
 use futures_lite::future;
-#[cfg(feature = "render")]
 use human_core::deform::logical_position_digest;
 use human_core::{ErrorCode, HumanError, HumanRecipe, recipe::Skinning, rig::gpu4_weights};
 
@@ -346,14 +345,40 @@ fn refresh_in_flight(world: &mut World) {
     }
 }
 
+/// The parts of a built body every build installs, with or without a renderer.
+struct Plan {
+    generated: std::sync::Arc<human_core::build::GeneratedHuman>,
+    skinning: Option<Skinning>,
+    animation: Option<std::sync::Arc<human_core::animation::AdaptedClip>>,
+    playback: Option<human_core::animation::ClipPlayback>,
+    outfit: std::sync::Arc<human_core::attachment::OutfitAssets>,
+    visible_min_y: f32,
+    skin_stats: crate::HumanSkinning,
+}
+
+/// The parts of a built body that only a renderer shows.
 #[cfg(feature = "render")]
+struct RenderParts {
+    surfaces: Vec<crate::surfaces::PreparedSurface>,
+    #[cfg(feature = "tinynedo")]
+    cloth_profile: bool,
+    #[cfg(feature = "tinynedo")]
+    profile: crate::cloth::Profile,
+    #[cfg(feature = "tinynedo")]
+    physics: human_core::recipe::Physics,
+    #[cfg(feature = "tinynedo")]
+    hair_profile: Option<crate::cloth::HairKind>,
+}
+
+/// Install one complete generation. Every step that can fail runs before the first
+/// change of the world, so an error leaves the previous generation fully in place.
 fn install_body(
     world: &mut World,
     entity: Entity,
     generation: u64,
     body: BuiltBody,
 ) -> human_core::HumanResult<()> {
-    use bevy::render::render_resource::Face;
+    #[cfg(feature = "render")]
     if body.surfaces.len() != body.generated.attachments.len() + 1 {
         return Err(HumanError::new(
             ErrorCode::HumanInfrastructure,
@@ -361,145 +386,265 @@ fn install_body(
             "prepared surface count differs",
         ));
     }
-    let skinning = body.skinning;
-    let animation = body.animation;
-    let playback = body.playback;
-    let generated = std::sync::Arc::new(body.generated);
-    let previous: Vec<Entity> = {
-        let mut query = world.query::<(Entity, &crate::HumanOwned)>();
-        query
-            .iter(world)
-            .filter_map(|(child, owned)| (owned.root == entity).then_some(child))
-            .collect()
+    let skin_stats = skin_statistics(&body.generated, body.skinning)?;
+    #[cfg(feature = "render")]
+    let mut render = RenderParts {
+        surfaces: body.surfaces,
+        #[cfg(feature = "tinynedo")]
+        cloth_profile: body.cloth_profile,
+        #[cfg(feature = "tinynedo")]
+        profile: body.profile,
+        #[cfg(feature = "tinynedo")]
+        physics: body.physics,
+        #[cfg(feature = "tinynedo")]
+        hair_profile: body.hair_profile,
     };
-    // Do every fallible skin step before the root changes. An error after the old
-    // drivers are removed would leave the retained generation without them.
-    let body_weights = generated.body_weights.clone();
-    let skin_stats = if let Some(rig) = generated.rig.as_ref() {
-        let gpu = gpu4_weights(&body_weights)?;
-        let mut max_discarded = gpu.max_discarded();
-        let mut total_discarded = gpu.total_discarded();
-        for part in &generated.attachments {
-            let gpu = gpu4_weights(&part.skin_weights)?;
-            max_discarded = max_discarded.max(gpu.max_discarded());
-            total_discarded += gpu.total_discarded();
-        }
-        crate::HumanSkinning {
-            mode: skinning,
-            joints: rig.bones.len(),
-            canonical_joints: rig.canonical_joints,
-            gpu4_max_discarded_weight: max_discarded,
-            gpu4_total_discarded_weight: total_discarded,
-            bind_pose_max_error: human_core::rig::bind_pose_max_error_for(
-                rig,
-                &generated.logical_positions,
-            )?,
-            attachment_skin_vertices: generated
-                .attachments
-                .iter()
-                .map(|part| part.skin_weights.len())
-                .sum(),
-        }
-    } else {
-        crate::HumanSkinning::default()
+    let plan = Plan {
+        generated: std::sync::Arc::new(body.generated),
+        skinning: body.skinning,
+        animation: body.animation,
+        playback: body.playback,
+        outfit: body.outfit,
+        visible_min_y: body.visible_min_y,
+        skin_stats,
     };
-    // A rebuild can remove a rig, clip, or face layer. Do not retain drivers
-    // whose joint list belongs to the skeleton that is about to be removed.
+    let previous = owned_entities(world, entity);
+    install_skeleton(world, entity, generation, &plan);
+    #[cfg(feature = "render")]
+    let mut warnings = install_surfaces(world, entity, generation, &plan, &mut render);
+    #[cfg(not(feature = "render"))]
+    let mut warnings = Vec::new();
+    for child in previous {
+        // A parent joint can already have removed this descendant.
+        let _ = world.try_despawn(child);
+    }
+    #[cfg(feature = "render")]
+    finish_render(world, entity, &render);
+    warnings.extend(
+        plan.generated
+            .diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.to_string()),
+    );
+    if plan.skinning == Some(Skinning::Gpu4) && plan.skin_stats.gpu4_max_discarded_weight > 0.0 {
+        warnings.push(format!(
+            "gpu4 discarded weight: max {:.6}, total {:.6} across the body and attachments",
+            plan.skin_stats.gpu4_max_discarded_weight, plan.skin_stats.gpu4_total_discarded_weight
+        ));
+    }
+    commit_ready(world, entity, generation, plan, warnings);
+    Ok(())
+}
+
+/// Count the weights the GPU path drops and the error of the bind pose. This is the only
+/// fallible work of an installation besides the render checks.
+fn skin_statistics(
+    generated: &human_core::build::GeneratedHuman,
+    skinning: Option<Skinning>,
+) -> human_core::HumanResult<crate::HumanSkinning> {
+    let Some(rig) = generated.rig.as_ref() else {
+        return Ok(crate::HumanSkinning::default());
+    };
+    let gpu = gpu4_weights(&generated.body_weights)?;
+    let mut max_discarded = gpu.max_discarded();
+    let mut total_discarded = gpu.total_discarded();
+    for part in &generated.attachments {
+        let gpu = gpu4_weights(&part.skin_weights)?;
+        max_discarded = max_discarded.max(gpu.max_discarded());
+        total_discarded += gpu.total_discarded();
+    }
+    Ok(crate::HumanSkinning {
+        mode: skinning,
+        joints: rig.bones.len(),
+        canonical_joints: rig.canonical_joints,
+        gpu4_max_discarded_weight: max_discarded,
+        gpu4_total_discarded_weight: total_discarded,
+        bind_pose_max_error: human_core::rig::bind_pose_max_error_for(
+            rig,
+            &generated.logical_positions,
+        )?,
+        attachment_skin_vertices: generated
+            .attachments
+            .iter()
+            .map(|part| part.skin_weights.len())
+            .sum(),
+    })
+}
+
+/// Every entity the plugin created for this root so far.
+fn owned_entities(world: &mut World, root: Entity) -> Vec<Entity> {
+    let mut query = world.query::<(Entity, &crate::HumanOwned)>();
+    query
+        .iter(world)
+        .filter_map(|(child, owned)| (owned.root == root).then_some(child))
+        .collect()
+}
+
+/// Replace the skeleton, the pose and the drivers of the root. A rebuild can remove a rig,
+/// clip, or face layer, so no driver whose joint list belongs to the old skeleton stays.
+fn install_skeleton(world: &mut World, entity: Entity, generation: u64, plan: &Plan) {
+    let generated = &plan.generated;
     world.entity_mut(entity).remove::<(
         crate::HumanAnimation,
         crate::HumanFacialPose,
         crate::HumanRootMotion,
         crate::HumanSkeleton,
     )>();
-    let (joint_entities, inverse_bindposes) = if let Some(rig) = generated.rig.as_ref() {
-        let inverse_bindposes = world
+    let Some(rig) = generated.rig.as_ref() else {
+        return;
+    };
+    let mut joints = Vec::with_capacity(rig.bones.len());
+    for (index, bone) in rig.bones.iter().enumerate() {
+        let parent = bone
+            .parent
+            .map(|parent| joints[parent as usize])
+            .unwrap_or(entity);
+        let local = generated
+            .pose
+            .as_ref()
+            .and_then(|pose| pose.local.get(index))
+            .copied()
+            .unwrap_or(bone.rest_local);
+        let joint = world
+            .spawn((
+                ChildOf(parent),
+                crate::HumanOwned {
+                    root: entity,
+                    generation,
+                },
+                crate::HumanJoint {
+                    root: entity,
+                    generation,
+                    index: index as u32,
+                },
+                Transform::from_matrix(local.matrix()),
+            ))
+            .id();
+        joints.push(joint);
+    }
+    world.entity_mut(entity).insert(crate::HumanSkeleton {
+        root: entity,
+        generation,
+        names: rig.bones.iter().map(|bone| bone.name.clone()).collect(),
+        joints: joints.clone(),
+        inverse_binds: std::sync::Arc::new(rig.inverse_binds.clone()),
+        canonical_joints: rig.canonical_joints,
+        signature: rig.signature,
+    });
+    if let Some(animation) = plan.animation.clone() {
+        let base_local = generated
+            .pose
+            .as_ref()
+            .map(|pose| pose.base_local.clone())
+            .unwrap_or_else(|| rig.bones.iter().map(|bone| bone.rest_local).collect());
+        world.entity_mut(entity).insert((
+            crate::HumanAnimation::new(
+                entity,
+                joints.clone(),
+                animation,
+                plan.playback.clone().unwrap_or_default(),
+                base_local,
+            ),
+            crate::HumanRootMotion::default(),
+        ));
+    }
+    if let Some(pose) = generated.pose.as_ref()
+        && !pose.face.mask.is_empty()
+    {
+        world.entity_mut(entity).insert(crate::HumanFacialPose::new(
+            entity,
+            joints.clone(),
+            pose.face.clone(),
+        ));
+    }
+}
+
+/// Mark the generation as the one shown and report it. The counts come from the
+/// generated geometry, so they do not depend on a renderer.
+fn commit_ready(
+    world: &mut World,
+    entity: Entity,
+    generation: u64,
+    plan: Plan,
+    mut warnings: Vec<String>,
+) {
+    let Plan {
+        generated,
+        outfit,
+        visible_min_y,
+        skin_stats,
+        ..
+    } = plan;
+    let render_vertices = generated.body.positions.len()
+        + generated
+            .attachments
+            .iter()
+            .map(|part| part.geometry.positions.len())
+            .sum::<usize>();
+    let triangles = (generated.body.indices.len()
+        + generated
+            .attachments
+            .iter()
+            .map(|part| part.geometry.indices.len())
+            .sum::<usize>())
+        / 3;
+    warnings.sort();
+    warnings.dedup();
+    world.entity_mut(entity).insert((
+        HumanBuildState::Ready,
+        HumanActive {
+            generation,
+            build_key: generated.build_key,
+            logical_vertices: generated.logical_positions.len(),
+            render_vertices,
+            triangles,
+            rest_bounds: generated.rest_bounds,
+            visible_min_y,
+            position_digest: logical_position_digest(&generated.logical_positions),
+        },
+        HumanDiagnostics {
+            errors: Vec::new(),
+            warnings,
+            generation,
+            in_flight: 0,
+        },
+        skin_stats,
+        crate::HumanInspection { generated, outfit },
+    ));
+    world
+        .resource_mut::<Messages<HumanReady>>()
+        .write(HumanReady { entity, generation });
+}
+
+/// Add the images, materials, meshes and skins of the surfaces under the root. Returns
+/// the warnings of the materials.
+#[cfg(feature = "render")]
+fn install_surfaces(
+    world: &mut World,
+    entity: Entity,
+    generation: u64,
+    plan: &Plan,
+    render: &mut RenderParts,
+) -> Vec<String> {
+    use bevy::render::render_resource::Face;
+    let joint_entities = world
+        .get::<crate::HumanSkeleton>(entity)
+        .map(|skeleton| skeleton.joints.clone())
+        .unwrap_or_default();
+    let generated = &plan.generated;
+    let skinning = plan.skinning;
+    let inverse_bindposes = generated.rig.as_ref().map(|rig| {
+        world
             .resource_mut::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()
             .add(bevy::mesh::skinning::SkinnedMeshInverseBindposes::from(
                 rig.inverse_binds.clone(),
-            ));
-        let mut joints = Vec::with_capacity(rig.bones.len());
-        for (index, bone) in rig.bones.iter().enumerate() {
-            let parent = bone
-                .parent
-                .map(|parent| joints[parent as usize])
-                .unwrap_or(entity);
-            let local = generated
-                .pose
-                .as_ref()
-                .and_then(|pose| pose.local.get(index))
-                .copied()
-                .unwrap_or(bone.rest_local);
-            let joint = world
-                .spawn((
-                    ChildOf(parent),
-                    crate::HumanOwned {
-                        root: entity,
-                        generation,
-                    },
-                    crate::HumanJoint {
-                        root: entity,
-                        generation,
-                        index: index as u32,
-                    },
-                    Transform::from_matrix(local.matrix()),
-                ))
-                .id();
-            joints.push(joint);
-        }
-        world.entity_mut(entity).insert(crate::HumanSkeleton {
-            root: entity,
-            generation,
-            names: rig.bones.iter().map(|bone| bone.name.clone()).collect(),
-            joints: joints.clone(),
-            inverse_binds: std::sync::Arc::new(rig.inverse_binds.clone()),
-            canonical_joints: rig.canonical_joints,
-            signature: rig.signature,
-        });
-        if let Some(animation) = animation {
-            let base_local = generated
-                .pose
-                .as_ref()
-                .map(|pose| pose.base_local.clone())
-                .unwrap_or_else(|| rig.bones.iter().map(|bone| bone.rest_local).collect());
-            world.entity_mut(entity).insert((
-                crate::HumanAnimation::new(
-                    entity,
-                    joints.clone(),
-                    animation,
-                    playback.unwrap_or_default(),
-                    base_local,
-                ),
-                crate::HumanRootMotion::default(),
-            ));
-        }
-        if let Some(pose) = generated.pose.as_ref()
-            && !pose.face.mask.is_empty()
-        {
-            world.entity_mut(entity).insert(crate::HumanFacialPose::new(
-                entity,
-                joints.clone(),
-                pose.face.clone(),
-            ));
-        }
-        (joints, Some(inverse_bindposes))
-    } else {
-        (Vec::new(), None)
-    };
-    let mut warnings: Vec<String> = generated
-        .diagnostics
-        .iter()
-        .map(|diagnostic| diagnostic.to_string())
-        .collect();
-    if skinning == Some(Skinning::Gpu4) && skin_stats.gpu4_max_discarded_weight > 0.0 {
-        warnings.push(format!(
-            "gpu4 discarded weight: max {:.6}, total {:.6} across the body and attachments",
-            skin_stats.gpu4_max_discarded_weight, skin_stats.gpu4_total_discarded_weight
-        ));
-    }
+            ))
+    });
+    let mut warnings = Vec::new();
     // Keep fitted tangents so the host can enable cloth after the body is installed.
     #[cfg(feature = "tinynedo")]
-    let pose_tangents = (body.profile.eligible
-        || (body.cloth_profile
+    let pose_tangents = (render.profile.eligible
+        || (render.cloth_profile
             && generated
                 .attachments
                 .iter()
@@ -507,7 +652,7 @@ fn install_body(
         && crate::cloth::live_renderer(world)
         && skinning == Some(Skinning::CpuFull);
     // All fallible decoding and tangent work finished in the worker. Install one complete generation.
-    for (index, surface) in body.surfaces.into_iter().enumerate() {
+    for (index, surface) in std::mem::take(&mut render.surfaces).into_iter().enumerate() {
         warnings.extend(
             surface
                 .material
@@ -624,14 +769,14 @@ fn install_body(
             world.entity_mut(mesh_entity).insert(tangents);
         }
         #[cfg(feature = "tinynedo")]
-        if let Some(kind) = body.hair_profile
+        if let Some(kind) = render.hair_profile
             && index > 0
             && generated.attachments[index - 1].asset.as_str() == kind.asset()
         {
             world.entity_mut(mesh_entity).insert(kind);
         }
         #[cfg(feature = "tinynedo")]
-        if body.cloth_profile
+        if render.cloth_profile
             && index > 0
             && generated.attachments[index - 1].asset.as_str() == crate::cloth::TUNIC
         {
@@ -652,7 +797,7 @@ fn install_body(
                 }
                 Some(Skinning::CpuFull) => {
                     let weights = if index == 0 {
-                        body_weights.clone()
+                        generated.body_weights.clone()
                     } else {
                         generated.attachments[index - 1].skin_weights.clone()
                     };
@@ -672,72 +817,18 @@ fn install_body(
             }
         }
     }
-    for child in previous {
-        // A parent joint can already have removed this descendant.
-        let _ = world.try_despawn(child);
-    }
+    warnings
+}
+
+/// Show the root and hand the cloth of the recipe to the host, after the previous
+/// generation has gone.
+#[cfg(feature = "render")]
+fn finish_render(world: &mut World, entity: Entity, render: &RenderParts) {
     if world.get::<Visibility>(entity).is_none() {
         world.entity_mut(entity).insert(Visibility::Visible);
     }
-    let digest = logical_position_digest(&generated.logical_positions);
-    let render_vertices = generated.body.positions.len()
-        + generated
-            .attachments
-            .iter()
-            .map(|part| part.geometry.positions.len())
-            .sum::<usize>();
-    let triangles = (generated.body.indices.len()
-        + generated
-            .attachments
-            .iter()
-            .map(|part| part.geometry.indices.len())
-            .sum::<usize>())
-        / 3;
     #[cfg(feature = "tinynedo")]
-    crate::cloth::install(world, entity, body.profile, body.physics);
-    warnings.sort();
-    warnings.dedup();
-    world.entity_mut(entity).insert((
-        HumanBuildState::Ready,
-        HumanActive {
-            generation,
-            build_key: generated.build_key,
-            logical_vertices: generated.logical_positions.len(),
-            render_vertices,
-            triangles,
-            rest_bounds: generated.rest_bounds,
-            visible_min_y: body.visible_min_y,
-            position_digest: digest,
-        },
-        HumanDiagnostics {
-            errors: Vec::new(),
-            warnings,
-            generation,
-            in_flight: 0,
-        },
-        skin_stats,
-        crate::HumanInspection {
-            generated,
-            outfit: body.outfit,
-        },
-    ));
-    world
-        .resource_mut::<Messages<HumanReady>>()
-        .write(HumanReady { entity, generation });
-    Ok(())
-}
-
-#[cfg(not(feature = "render"))]
-fn install_body(
-    world: &mut World,
-    entity: Entity,
-    generation: u64,
-    body: BuiltBody,
-) -> human_core::HumanResult<()> {
-    let _ = (world, entity, generation, body);
-    Err(HumanError::new(
-        ErrorCode::HumanInfrastructure,
-        "",
-        "the render feature is required to install a generated human",
-    ))
+    crate::cloth::install(world, entity, render.profile, render.physics);
+    #[cfg(not(feature = "tinynedo"))]
+    let _ = render;
 }

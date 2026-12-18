@@ -40,14 +40,16 @@ pub struct HumanFailed {
     pub previous_generation_active: bool,
 }
 
-/// Emitted after a generation is installed and can be drawn.
+/// Emitted after a generation is installed. With the `render` feature its surfaces can be drawn.
+/// Without it the generation has its skeleton and drivers but no surfaces.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct HumanReady {
     pub entity: Entity,
     pub generation: u64,
 }
 
-/// The generation currently shown on a root. It stays in place while a newer build runs or fails.
+/// The generation currently installed on a root. It stays in place while a newer build runs or fails.
+/// The counts come from the generated geometry, whether or not surfaces exist.
 #[derive(Component, Clone, Debug)]
 pub struct HumanActive {
     pub generation: u64,
@@ -67,7 +69,7 @@ pub struct HumanOwned {
     pub generation: u64,
 }
 
-/// Role of an instance-owned surface.
+/// Role of an instance-owned surface. Only a build with the `render` feature creates surfaces.
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub enum HumanPart {
     Body,
