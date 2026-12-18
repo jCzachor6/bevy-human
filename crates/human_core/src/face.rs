@@ -357,6 +357,18 @@ fn group<'a>(model: &'a BaseModel, name: &str) -> HumanResult<&'a [u32]> {
         .ok_or_else(|| error(format!("the base model has no group {name}")))
 }
 
+/// The centres of the left and the right eye helper on the fitted body, which the eye parts
+/// are built on. `None` when the model has no eye helpers. It does not depend on which face
+/// parts a recipe turns on.
+pub fn eye_anchors(model: &BaseModel, positions: &[Vec3]) -> Option<[Vec3; 2]> {
+    let centre = |side: &str| {
+        let helper = model.groups.get(&format!("helper-{side}-eye"))?;
+        let in_mesh = |index: &u32| (*index as usize) < positions.len();
+        (!helper.is_empty() && helper.iter().all(in_mesh)).then(|| mean(positions, helper))
+    };
+    Some([centre("l")?, centre("r")?])
+}
+
 fn mean(positions: &[Vec3], vertices: &[u32]) -> Vec3 {
     vertices
         .iter()

@@ -648,6 +648,7 @@ struct Plan {
     outfit: std::sync::Arc<human_core::attachment::OutfitAssets>,
     packages: std::sync::Arc<[human_core::recipe::PackagePin]>,
     visible_min_y: f32,
+    dimensions: human_core::deform::BodyDimensions,
     skin_stats: crate::HumanSkinning,
 }
 
@@ -702,6 +703,7 @@ fn install_body(
         outfit: body.outfit,
         packages: body.packages,
         visible_min_y: body.visible_min_y,
+        dimensions: body.dimensions,
         skin_stats,
     };
     let previous = owned_entities(world, entity);
@@ -866,6 +868,7 @@ fn install_skeleton(world: &mut World, entity: Entity, generation: u64, plan: &P
         crate::HumanFacialPose,
         crate::HumanRootMotion,
         crate::HumanSkeleton,
+        crate::HumanJointRoles,
     )>();
     let Some(rig) = generated.rig.as_ref() else {
         return;
@@ -903,7 +906,7 @@ fn install_skeleton(world: &mut World, entity: Entity, generation: u64, plan: &P
         world.entity_mut(joint).insert(Visibility::Inherited);
         joints.push(joint);
     }
-    world.entity_mut(entity).insert(crate::HumanSkeleton {
+    let skeleton = crate::HumanSkeleton {
         root: entity,
         generation,
         names: rig.bones.iter().map(|bone| bone.name.clone()).collect(),
@@ -911,7 +914,9 @@ fn install_skeleton(world: &mut World, entity: Entity, generation: u64, plan: &P
         inverse_binds: std::sync::Arc::new(rig.inverse_binds.clone()),
         canonical_joints: rig.canonical_joints,
         signature: rig.signature,
-    });
+    };
+    let roles = crate::HumanJointRoles::resolve(rig.roles(), &skeleton);
+    world.entity_mut(entity).insert((skeleton, roles));
     if let Some(animation) = plan.animation.clone() {
         let base_local = generated
             .pose
@@ -954,6 +959,7 @@ fn commit_ready(
         outfit,
         packages,
         visible_min_y,
+        dimensions,
         skin_stats,
         ..
     } = plan;
@@ -972,6 +978,7 @@ fn commit_ready(
         / 3;
     warnings.sort();
     warnings.dedup();
+    crate::dimensions::install(world, entity, dimensions);
     world.entity_mut(entity).insert((
         HumanBuildState::Ready,
         HumanActive {

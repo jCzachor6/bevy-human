@@ -147,6 +147,87 @@ pub const UAL1_JOINT_PARENTS: [Option<u32>; UAL1_JOINT_COUNT] = [
     Some(63),
 ];
 
+/// A place on a body that a game binds items and measurements to. A role does not depend on
+/// the joint names of a rig: a [`JointRoleMap`] names the joint of each role for one rig.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum JointRole {
+    Head,
+    /// The upper torso, where a pack, a quiver or a harness sits.
+    Chest,
+    Pelvis,
+    /// The joint of the left shoulder.
+    LeftShoulder,
+    RightShoulder,
+    LeftHand,
+    RightHand,
+    LeftFoot,
+    RightFoot,
+}
+
+impl JointRole {
+    /// Every role, in the order of [`Self::index`].
+    pub const ALL: [JointRole; 9] = [
+        JointRole::Head,
+        JointRole::Chest,
+        JointRole::Pelvis,
+        JointRole::LeftShoulder,
+        JointRole::RightShoulder,
+        JointRole::LeftHand,
+        JointRole::RightHand,
+        JointRole::LeftFoot,
+        JointRole::RightFoot,
+    ];
+    /// The place of the role in [`Self::ALL`].
+    pub fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// The joint of each role for one rig, as data. A rig that has no joint for a role leaves the
+/// role out. Another rig supplies its own map; the code that binds items reads only this type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JointRoleMap {
+    /// A name for diagnostics, for example `ual1`.
+    pub id: &'static str,
+    /// The joint name of each role that the rig has.
+    pub roles: &'static [(JointRole, &'static str)],
+    /// The names of the left and the right eye joint, when the rig has them. These are
+    /// not canonical joints: a rig without a face has none.
+    pub eyes: Option<[&'static str; 2]>,
+}
+
+impl JointRoleMap {
+    /// The joint name of a role, or `None` when the rig has no joint for it.
+    pub fn joint_name(&self, role: JointRole) -> Option<&'static str> {
+        self.roles
+            .iter()
+            .find(|(candidate, _)| *candidate == role)
+            .map(|(_, name)| *name)
+    }
+    /// The index of the joint of a role in a list of joint names.
+    pub fn joint_index<S: AsRef<str>>(&self, role: JointRole, names: &[S]) -> Option<usize> {
+        let wanted = self.joint_name(role)?;
+        names.iter().position(|name| name.as_ref() == wanted)
+    }
+}
+
+/// The roles of the canonical UAL1 skeleton. `Chest` is the last spine joint, `spine_03`.
+pub const UAL1_ROLES: JointRoleMap = JointRoleMap {
+    id: "ual1",
+    roles: &[
+        (JointRole::Head, "Head"),
+        (JointRole::Chest, "spine_03"),
+        (JointRole::Pelvis, "pelvis"),
+        (JointRole::LeftShoulder, "upperarm_l"),
+        (JointRole::RightShoulder, "upperarm_r"),
+        (JointRole::LeftHand, "hand_l"),
+        (JointRole::RightHand, "hand_r"),
+        (JointRole::LeftFoot, "foot_l"),
+        (JointRole::RightFoot, "foot_r"),
+    ],
+    eyes: Some(["eye.L", "eye.R"]),
+};
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LocalTransform {
     pub translation: Vec3,
@@ -312,6 +393,36 @@ pub struct FittedRig {
 }
 
 impl FittedRig {
+    /// The roles of this rig. Every fitted rig is a UAL1 rig today. A second rig profile
+    /// returns its own map here.
+    pub fn roles(&self) -> &'static JointRoleMap {
+        &UAL1_ROLES
+    }
+    /// The fitted rest position of the joint with this name, in human-local mesh space.
+    pub fn rest_point(&self, name: &str) -> Option<Vec3> {
+        let index = self.bones.iter().position(|bone| bone.name == name)?;
+        let point = self.rest_globals.get(index)?.transform_point3(Vec3::ZERO);
+        point.is_finite().then_some(point)
+    }
+    /// The fitted rest position of the joint of a role.
+    pub fn role_point(&self, role: JointRole) -> Option<Vec3> {
+        self.rest_point(self.roles().joint_name(role)?)
+    }
+    /// The body landmarks that the joints of this rig give, for the fitted dimensions.
+    pub fn landmarks(&self) -> crate::deform::BodyLandmarks {
+        let eyes = self
+            .roles()
+            .eyes
+            .and_then(|[left, right]| Some([self.rest_point(left)?, self.rest_point(right)?]));
+        crate::deform::BodyLandmarks {
+            left_foot: self.role_point(JointRole::LeftFoot),
+            right_foot: self.role_point(JointRole::RightFoot),
+            left_shoulder: self.role_point(JointRole::LeftShoulder),
+            right_shoulder: self.role_point(JointRole::RightShoulder),
+            eye_joints: eyes,
+            eye_anchors: None,
+        }
+    }
     pub fn validate(&self, vertex_count: usize) -> HumanResult<()> {
         if self.bones.len() < self.canonical_joints
             || self.canonical_joints != UAL1_JOINT_COUNT

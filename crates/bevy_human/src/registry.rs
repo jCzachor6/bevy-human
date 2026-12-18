@@ -359,6 +359,19 @@ impl HumanPackageRegistry {
             &cached.base.visible_body_vertices,
             &cached.assets.ranges,
         )?;
+        let mut landmarks = generated
+            .rig
+            .as_ref()
+            .map(|rig| rig.landmarks())
+            .unwrap_or_default();
+        landmarks.eye_anchors =
+            human_core::face::eye_anchors(&cached.base, &generated.logical_positions);
+        let dimensions = human_core::deform::body_dimensions(
+            &generated.logical_positions,
+            &cached.base.visible_body_vertices,
+            &cached.assets.ranges,
+            &landmarks,
+        )?;
         #[cfg(feature = "tinynedo")]
         let config = resolved.recipe.recipe();
         Ok(BuiltBody {
@@ -384,6 +397,7 @@ impl HumanPackageRegistry {
             }),
             generated,
             visible_min_y,
+            dimensions,
             skinning,
             animation,
             playback,
@@ -555,6 +569,8 @@ pub(crate) struct BuiltBody {
     pub hair_profile: Option<crate::cloth::HairKind>,
     pub generated: GeneratedHuman,
     pub visible_min_y: f32,
+    /// The size of the fitted body without clothes.
+    pub dimensions: human_core::deform::BodyDimensions,
     pub skinning: Option<Skinning>,
     pub animation: Option<Arc<AdaptedClip>>,
     pub playback: Option<human_core::animation::ClipPlayback>,

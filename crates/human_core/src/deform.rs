@@ -127,6 +127,194 @@ pub fn visible_body_minimum_y(
     })
 }
 
+/// Eye height as a part of the stature, for a body without fitted eyes. The eyes of an adult
+/// are about 6.5 percent of the stature below the top of the head.
+pub const EYE_HEIGHT_PER_STATURE: f32 = 0.935;
+
+/// Fitted points of a body in the space of its mesh, as far as the rig and the model give
+/// them. Every point is optional, so a body without a rig or without a face still has
+/// dimensions.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BodyLandmarks {
+    pub left_foot: Option<Vec3>,
+    pub right_foot: Option<Vec3>,
+    pub left_shoulder: Option<Vec3>,
+    pub right_shoulder: Option<Vec3>,
+    /// The left and the right eye joint of the fitted rig.
+    pub eye_joints: Option<[Vec3; 2]>,
+    /// The centres of the left and the right eye helper of the model, which the eye parts
+    /// are built on.
+    pub eye_anchors: Option<[Vec3; 2]>,
+}
+
+/// Where the eye height of a body comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EyeSource {
+    /// The centres of the eye helpers of the model. The eye parts are built on them, so the
+    /// eye height is the height of the eyes that are drawn, also when a recipe turns them off.
+    Anchors,
+    /// The eye joints of the fitted rig, when the model has no eye helpers.
+    Joints,
+    /// A part of the stature, [`EYE_HEIGHT_PER_STATURE`], when the body has no fitted eyes.
+    Stature,
+}
+
+/// A capsule that stands on the foot reference: a cylinder with a half sphere at each end.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BodyCapsule {
+    pub radius: f32,
+    /// The total height, from the bottom of the lower half sphere to the top of the upper one.
+    pub height: f32,
+    /// The middle of the capsule, in the space of the mesh.
+    pub center: Vec3,
+}
+
+impl BodyCapsule {
+    /// A capsule of this size that stands on `foot`.
+    pub fn standing_on(foot: Vec3, radius: f32, height: f32) -> Self {
+        Self {
+            radius,
+            height,
+            center: foot + Vec3::Y * (height * 0.5),
+        }
+    }
+    /// The length of the cylinder between the two half spheres.
+    pub fn cylinder_length(&self) -> f32 {
+        (self.height - 2.0 * self.radius).max(0.0)
+    }
+}
+
+/// The size of a fitted body without clothes, hair or other attachments, in the space of its mesh.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BodyDimensions {
+    /// The point of the rest body on the ground: the lowest visible body vertex, under the
+    /// middle of the feet.
+    pub foot: Vec3,
+    /// The height of the eyes above [`Self::foot`].
+    pub eye_height: f32,
+    pub eye_source: EyeSource,
+    /// The box of the visible body, without helper, ground, shoe and hair ranges.
+    pub bounds: Bounds,
+    /// A default collider: half the shoulder width wide and as tall as the body. `None`
+    /// when the body has no shoulder landmarks.
+    pub capsule: Option<BodyCapsule>,
+}
+
+impl BodyDimensions {
+    /// The height of the body, from the foot reference to the top of the visible body.
+    pub fn stature(&self) -> f32 {
+        self.bounds.max.y - self.foot.y
+    }
+}
+
+/// The box of the visible body vertices that do not lie in a range excluded from the feet.
+fn visible_body_bounds(
+    positions: &[Vec3],
+    visible: &[u32],
+    ranges: &[VertexRange],
+) -> HumanResult<Bounds> {
+    let mut bounds: Option<Bounds> = None;
+    for index in visible {
+        let excluded = ranges.iter().any(|range| {
+            range_excluded_from_feet(&range.name) && range.start <= *index && *index <= range.end
+        });
+        if excluded {
+            continue;
+        }
+        let position = *positions.get(*index as usize).ok_or_else(|| {
+            failure(
+                ErrorCode::HumanGeometry,
+                "/geometry/dimensions",
+                "visible body index is outside the logical mesh",
+            )
+        })?;
+        if !position.is_finite() {
+            return Err(failure(
+                ErrorCode::HumanGeometry,
+                "/geometry/dimensions",
+                "visible body position must be finite",
+            ));
+        }
+        bounds = Some(bounds.map_or(
+            Bounds {
+                min: position,
+                max: position,
+            },
+            |bounds| Bounds {
+                min: bounds.min.min(position),
+                max: bounds.max.max(position),
+            },
+        ));
+    }
+    bounds.ok_or_else(|| {
+        failure(
+            ErrorCode::HumanGeometry,
+            "/geometry/dimensions",
+            "visible body has no vertex outside helper, ground, shoe, and hair ranges",
+        )
+    })
+}
+
+/// The middle of the points that exist.
+fn middle(points: &[Option<Vec3>]) -> Option<Vec3> {
+    let found: Vec<Vec3> = points.iter().flatten().copied().collect();
+    (!found.is_empty()).then(|| found.iter().sum::<Vec3>() / found.len() as f32)
+}
+
+/// Measure a fitted body from its visible body vertices and its landmarks. The input is the
+/// body only: nothing that a garment, a hair part or an item adds can change the result.
+///
+/// - The foot reference is the lowest visible body vertex (`visible_body_minimum_y`), under the
+///   middle of the feet. A body without foot landmarks uses the middle of its box.
+/// - The eye height comes from the first source that exists: the eye helpers of the model, the
+///   eye joints of the rig, or a part of the stature.
+/// - The capsule is half the shoulder width wide, so swinging arms stay outside it, and as
+///   tall as the body. It is `None` without both shoulders or when it would be flatter than a sphere.
+pub fn body_dimensions(
+    positions: &[Vec3],
+    visible: &[u32],
+    ranges: &[VertexRange],
+    landmarks: &BodyLandmarks,
+) -> HumanResult<BodyDimensions> {
+    let bounds = visible_body_bounds(positions, visible, ranges)?;
+    let ground = bounds.min.y;
+    let across = middle(&[landmarks.left_foot, landmarks.right_foot])
+        .unwrap_or((bounds.min + bounds.max) * 0.5);
+    let foot = Vec3::new(across.x, ground, across.z);
+    let stature = bounds.max.y - ground;
+    let eye = |eyes: Option<[Vec3; 2]>| eyes.map(|[left, right]| (left.y + right.y) * 0.5);
+    let (eye_y, eye_source) = match (eye(landmarks.eye_anchors), eye(landmarks.eye_joints)) {
+        (Some(y), _) => (y, EyeSource::Anchors),
+        (None, Some(y)) => (y, EyeSource::Joints),
+        (None, None) => (
+            ground + stature * EYE_HEIGHT_PER_STATURE,
+            EyeSource::Stature,
+        ),
+    };
+    if !eye_y.is_finite() {
+        return Err(failure(
+            ErrorCode::HumanGeometry,
+            "/geometry/dimensions",
+            "eye landmarks must be finite",
+        ));
+    }
+    let capsule = match (landmarks.left_shoulder, landmarks.right_shoulder) {
+        (Some(left), Some(right)) => {
+            let radius = (left - right).with_y(0.0).length() * 0.5;
+            (radius > 0.0 && radius.is_finite() && stature >= 2.0 * radius)
+                .then(|| BodyCapsule::standing_on(foot, radius, stature))
+        }
+        _ => None,
+    };
+    Ok(BodyDimensions {
+        foot,
+        eye_height: eye_y - ground,
+        eye_source,
+        bounds,
+        capsule,
+    })
+}
+
 /// Piecewise-linear weights on one declared segment. The two active weights sum to one.
 pub fn segment_weights(knots: &[f32], segment: usize, x: f64) -> HumanResult<Vec<f64>> {
     if knots.len() < 2 || segment + 1 >= knots.len() {

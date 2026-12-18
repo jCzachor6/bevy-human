@@ -4,7 +4,7 @@ use human_core::{
     HumanError, HumanRecipe, Mat4,
     animation::{AdaptedClip, ClipPlayback, FaceLayer, PlaybackSample, RootMotionDelta},
     recipe::RootMotion,
-    rig::{FittedRig, Influence, LocalTransform},
+    rig::{FittedRig, Influence, JointRole, JointRoleMap, LocalTransform},
 };
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -174,6 +174,62 @@ pub struct HumanJoint {
     pub index: u32,
 }
 
+/// The joints of the roles of one generation: head, chest, pelvis, shoulders, hands and feet.
+/// The plugin installs it with each skeleton and replaces it on every rebuild, in the same
+/// frame as the skeleton, so an entity that it names is a joint of the current generation.
+/// A root without a rig has none.
+///
+/// The roles come from a [`JointRoleMap`]. Every rig has the UAL1 map today. A role that the rig
+/// lacks has no entity: [`Self::get`] returns `None` and [`Self::missing`] lists it.
+#[derive(Component, Clone, Debug)]
+pub struct HumanJointRoles {
+    pub root: Entity,
+    pub generation: u64,
+    map: &'static JointRoleMap,
+    joints: [Option<Entity>; JointRole::ALL.len()],
+}
+
+impl HumanJointRoles {
+    /// Find the joint of each role among the joints of a skeleton.
+    pub(crate) fn resolve(map: &'static JointRoleMap, skeleton: &HumanSkeleton) -> Self {
+        let joints = JointRole::ALL.map(|role| {
+            let index = map.joint_index(role, &skeleton.names)?;
+            skeleton.joints.get(index).copied()
+        });
+        Self {
+            root: skeleton.root,
+            generation: skeleton.generation,
+            map,
+            joints,
+        }
+    }
+    /// The joint of a role, or `None` when the rig has no joint for it.
+    pub fn get(&self, role: JointRole) -> Option<Entity> {
+        self.joints[role.index()]
+    }
+    /// The roles that the rig has no joint for.
+    pub fn missing(&self) -> impl Iterator<Item = JointRole> + '_ {
+        JointRole::ALL
+            .into_iter()
+            .filter(|role| self.joints[role.index()].is_none())
+    }
+    /// The map that gave the roles.
+    pub fn map(&self) -> &'static JointRoleMap {
+        self.map
+    }
+}
+
+/// Why a [`HumanSocket`] is not attached to a joint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HumanSocketMissing {
+    /// The actor has no skeleton: it is not ready, its recipe has no rig, or it is gone.
+    Skeleton,
+    /// The socket asks for this role, and the rig has no joint for it.
+    Role(JointRole),
+    /// The socket asks for a joint by name, and the rig has no joint of that name.
+    Joint,
+}
+
 /// What the plugin knows about the joint of a [`HumanSocket`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum HumanSocketBinding {
@@ -193,21 +249,34 @@ pub enum HumanSocketBinding {
 /// times [`grip`](Self::grip). The item can have any parent, or none. Its `Transform` is
 /// written in the space of that parent.
 ///
-/// The plugin finds the joint by name in the current [`HumanSkeleton`] of the actor. After a
+/// A socket names its joint in one of two ways:
+/// - By role, with [`HumanSocket::at_role`], [`right_hand`](Self::right_hand) and
+///   [`left_hand`](Self::left_hand). The role map of the rig gives the joint, so the same code
+///   holds an item on every rig. A role socket has an empty [`joint_name`](Self::joint_name).
+/// - By joint name, with [`HumanSocket::new`]. A `joint_name` that is not empty always wins,
+///   also on a socket that was made with a role, so a host can write it to take another joint.
+///
+/// The plugin finds the joint in the current [`HumanSkeleton`] of the actor. After a
 /// rebuild it finds it again, in the same frame. While the item has no joint, it stays alive,
-/// keeps its `Transform` and reports [`HumanSocketBinding::Unbound`].
-/// That happens before the human is ready, for a recipe without a rig, for a rig without that joint
-/// name, and after the actor is despawned. An item that is a child of the actor goes with the actor.
+/// keeps its `Transform` and reports [`HumanSocketBinding::Unbound`]. [`HumanSocket::missing`]
+/// tells why: before the human is ready, for a recipe without a rig and after the actor is
+/// despawned there is no skeleton; a role or a name that the rig lacks is reported with it.
+/// An item that is a child of the actor goes with the actor.
 #[derive(Component, Clone, Debug)]
 #[require(Transform)]
 pub struct HumanSocket {
     /// The root entity of the human that carries the item.
     pub actor: Entity,
-    /// The joint, by a name of [`HumanSkeleton::names`], for example `hand_r`.
+    /// The joint, by a name of [`HumanSkeleton::names`], for example `hand_r`. When it is
+    /// empty, the socket uses [`role`](Self::role).
     pub joint_name: String,
+    /// The role of the joint. It is used while `joint_name` is empty.
+    pub role: Option<JointRole>,
     /// The frame of the item in the space of the joint.
     pub grip: Transform,
     binding: HumanSocketBinding,
+    /// Why the item has no joint. `None` while it is bound.
+    missing: Option<HumanSocketMissing>,
     /// The index of the joint name in the skeleton of the actor that was bound last.
     resolved: Option<(Entity, usize)>,
 }
@@ -218,22 +287,37 @@ impl HumanSocket {
         Self {
             actor,
             joint_name: joint_name.into(),
+            role: None,
             grip,
             binding: HumanSocketBinding::Unbound,
+            missing: Some(HumanSocketMissing::Skeleton),
             resolved: None,
         }
     }
-    /// An item in the right hand (`hand_r`).
-    pub fn right_hand(actor: Entity, grip: Transform) -> Self {
-        Self::new(actor, "hand_r", grip)
+    /// An item at the joint of `role` of `actor`, on any rig that has the role.
+    pub fn at_role(actor: Entity, role: JointRole, grip: Transform) -> Self {
+        Self {
+            role: Some(role),
+            ..Self::new(actor, String::new(), grip)
+        }
     }
-    /// An item in the left hand (`hand_l`).
+    /// An item in the right hand ([`JointRole::RightHand`]).
+    pub fn right_hand(actor: Entity, grip: Transform) -> Self {
+        Self::at_role(actor, JointRole::RightHand, grip)
+    }
+    /// An item in the left hand ([`JointRole::LeftHand`]).
     pub fn left_hand(actor: Entity, grip: Transform) -> Self {
-        Self::new(actor, "hand_l", grip)
+        Self::at_role(actor, JointRole::LeftHand, grip)
     }
     /// Whether the item is attached to a joint now.
     pub fn binding(&self) -> HumanSocketBinding {
         self.binding
+    }
+    /// Why the item is not attached, or `None` while it is attached. A role that the rig
+    /// has no joint for gives [`HumanSocketMissing::Role`], so the host can tell it from an
+    /// actor that is not ready.
+    pub fn missing(&self) -> Option<HumanSocketMissing> {
+        self.missing
     }
     /// The joint entity that the item follows, if it is attached.
     pub fn joint(&self) -> Option<Entity> {
@@ -242,32 +326,53 @@ impl HumanSocket {
             HumanSocketBinding::Unbound => None,
         }
     }
+    /// The reason that a socket without a joint reports. A socket that asks for nothing
+    /// by name names its role.
+    pub(crate) fn missing_joint(&self) -> HumanSocketMissing {
+        match self.role {
+            Some(role) if self.joint_name.is_empty() => HumanSocketMissing::Role(role),
+            _ => HumanSocketMissing::Joint,
+        }
+    }
+    /// The joint name of the socket in a rig with this role map: the name of the socket,
+    /// or the name that the map gives to its role.
+    fn target_name<'a>(&'a self, map: &JointRoleMap) -> Option<&'a str> {
+        if !self.joint_name.is_empty() {
+            return Some(&self.joint_name);
+        }
+        map.joint_name(self.role?)
+    }
     /// Find the joint in the skeleton of the actor. The result of the last call is kept
     /// while the actor, the skeleton generation and the joint name stay the same.
     pub(crate) fn resolve(
         &self,
         skeleton: Option<&HumanSkeleton>,
-    ) -> (HumanSocketBinding, Option<(Entity, usize)>) {
+        map: &JointRoleMap,
+    ) -> (
+        HumanSocketBinding,
+        Option<(Entity, usize)>,
+        Option<HumanSocketMissing>,
+    ) {
+        let unbound = |missing| (HumanSocketBinding::Unbound, None, Some(missing));
         let Some(skeleton) = skeleton else {
-            return (HumanSocketBinding::Unbound, None);
+            return unbound(HumanSocketMissing::Skeleton);
+        };
+        let Some(name) = self.target_name(map) else {
+            return unbound(self.missing_joint());
         };
         let kept = match (self.binding, self.resolved) {
             (HumanSocketBinding::Bound { generation, .. }, Some((actor, index)))
                 if generation == skeleton.generation
                     && actor == self.actor
-                    && skeleton.names.get(index) == Some(&self.joint_name) =>
+                    && skeleton.names.get(index).map(String::as_str) == Some(name) =>
             {
                 Some(index)
             }
             _ => None,
         };
-        let Some(index) = kept.or_else(|| {
-            skeleton
-                .names
-                .iter()
-                .position(|name| *name == self.joint_name)
-        }) else {
-            return (HumanSocketBinding::Unbound, None);
+        let Some(index) = kept.or_else(|| skeleton.names.iter().position(|joint| joint == name))
+        else {
+            return unbound(self.missing_joint());
         };
         match skeleton.joints.get(index) {
             Some(joint) => (
@@ -276,8 +381,9 @@ impl HumanSocket {
                     generation: skeleton.generation,
                 },
                 Some((self.actor, index)),
+                None,
             ),
-            None => (HumanSocketBinding::Unbound, None),
+            None => unbound(self.missing_joint()),
         }
     }
     /// Record the result of [`Self::resolve`]. Nothing is written when nothing changed, so a
@@ -286,10 +392,12 @@ impl HumanSocket {
         this: &mut Mut<Self>,
         binding: HumanSocketBinding,
         resolved: Option<(Entity, usize)>,
+        missing: Option<HumanSocketMissing>,
     ) {
-        if this.binding != binding || this.resolved != resolved {
+        if this.binding != binding || this.resolved != resolved || this.missing != missing {
             this.binding = binding;
             this.resolved = resolved;
+            this.missing = missing;
         }
     }
 }

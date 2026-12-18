@@ -230,8 +230,8 @@ let grip = Transform::from_xyz(0.0, 0.02, 0.05).with_rotation(Quat::from_rotatio
 commands.spawn((Sword, HumanSocket::right_hand(actor, grip), ChildOf(actor)));
 ```
 
-`actor` is the root entity of the human. `right_hand` binds the joint `hand_r` and `left_hand` binds
-`hand_l`. `HumanSocket::new(actor, "name", grip)` binds any name of `HumanSkeleton::names`.
+`actor` is the root entity of the human. `right_hand` and `left_hand` bind by role (see "Joint roles" below), and
+`HumanSocket::new(actor, "name", grip)` binds any name of `HumanSkeleton::names`.
 The grip is the frame of the item in the space of the joint, in meters. The item is where
 the joint is, moved and turned by the grip.
 
@@ -256,6 +256,72 @@ of an old joint to the joint of the same name in the new skeleton and keeps its 
 A child of an old joint that has no counterpart, a child of a body part, and any child after a rebuild
 without a rig move to the root and keep their place in the world. Use `HumanSocket` for items that must
 follow a joint: it keeps the grip and works from the first frame after the rebuild.
+
+### Joint roles
+
+A role names a place on the body, not a joint of one rig. `JointRole` has `Head`, `Chest`, `Pelvis`,
+`LeftShoulder`, `RightShoulder`, `LeftHand`, `RightHand`, `LeftFoot` and `RightFoot`. A `JointRoleMap`
+(in `human_core::rig`) gives the joint name of each role for one rig, as plain data. The UAL1 map, `UAL1_ROLES`,
+is the only one today: `Head` is `Head`, `Chest` is `spine_03`, `Pelvis` is `pelvis`, the shoulders are
+`upperarm_l` and `upperarm_r`, the hands are `hand_l` and `hand_r`, and the feet are `foot_l` and `foot_r`.
+A second rig supplies its own map and may leave a role out.
+
+Each generation of a rigged human has a `HumanJointRoles` component on the root. The plugin replaces it with the
+skeleton, in the same frame. `get(role)` returns the joint entity of the current generation, or `None` when the rig
+has no joint for the role. `missing()` lists the roles that the rig lacks and `map()` gives the map that was used.
+
+### Hold an item by role
+
+`HumanSocket::at_role(actor, role, grip)` binds the joint of a role. `right_hand` and `left_hand` are
+`at_role` with `RightHand` and `LeftHand`. The same code and the same grip hold an item on a tall and a short body,
+and on any rig that has the role:
+
+```rust,ignore
+commands.spawn((Torch, HumanSocket::at_role(actor, JointRole::LeftHand, grip)));
+```
+
+A `joint_name` that is not empty wins over the role, so writing `socket.joint_name` takes another joint.
+An item whose role or joint is missing stays alive and keeps its `Transform`, as above, and reports
+`HumanSocketBinding::Unbound`. `HumanSocket::missing()` tells the reason: `HumanSocketMissing::Skeleton`
+(the actor is not ready, has no rig, or is gone), `HumanSocketMissing::Role(role)` (the rig has no joint for the role)
+or `HumanSocketMissing::Joint` (the rig has no joint of that name). It is `None` while the item is attached.
+
+### Fitted dimensions
+
+Every ready human has `HumanDimensions` on the root, with and without `render`. The plugin measures the fitted body
+alone: clothes, hair and items never change it, so a dressed and an undressed human have the same values.
+All positions are in the space of the root, in metres, +Y up, for the rest pose.
+
+- `foot` is the point of the rest body on the ground: the lowest visible body vertex (the same height as
+  `HumanActive::visible_min_y`), under the middle of the feet. With the feet origin, `foot.y` is 0.
+- `eye_height` is the height of the eyes above `foot`. It comes from the centres of the eye helpers of the model, which
+  the eye parts are built on, so it follows the fitted face and does not depend on whether the recipe turns the eyes on.
+  `eye_source` says so (`EyeSource::Anchors`). A model without eye helpers uses the eye joints of the rig
+  (`Joints`), and a body without either uses a part of the stature (`Stature`). `eye_point()` is the eyes in the space of the root.
+- `bounds` is the box of the visible body, without helper, ground, shoe and hair vertices. The rest pose has the arms out,
+  so the box is as wide as the arm span. `height()` is its height.
+- `capsule` is a default collider that stands on `foot`: `radius` is half the shoulder width, `height` is the total height
+  of the body, and `center` is the middle. The cylinder between the half spheres is `cylinder_length()` long. It is `None`
+  when the rig has no shoulder joints.
+
+`HumanFittedDimensions` holds the values as measured. The plugin replaces both components on every rebuild.
+
+**The game owns collision.** The plugin proposes these values. It never builds a collider, never moves the root and
+never reads a collider back. To use your own sizes, put `HumanDimensionsOverride` on the root. Each `Some` field replaces
+the fitted value, and each `None` field keeps following the body:
+
+```rust,ignore
+commands.entity(actor).insert(HumanDimensionsOverride {
+    capsule_radius: Some(0.3),   // the game wants a wider collider
+    eye_height: Some(1.55),      // for a camera
+    ..default()
+});
+```
+
+The plugin never writes or removes the override, so it survives a rebuild. After a rebuild the non-overridden values
+are those of the new body. A change or a removal of the override updates `HumanDimensions` in the next `PostUpdate`.
+The capsule always stands on the effective `foot`; set `capsule_radius` and `capsule_height` together on a
+body without shoulder joints. A value that is not finite, or a capsule size that is not positive, is ignored.
 
 ### Game characters (optional)
 

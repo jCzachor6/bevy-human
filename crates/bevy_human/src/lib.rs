@@ -9,6 +9,7 @@ pub use cloth::{
     HumanHairWind, HumanSimulationSettings, HumanSoftBody, HumanSoftBodyPlugin,
     HumanSoftBodyStatus,
 };
+mod dimensions;
 mod game;
 mod lifecycle;
 mod playback;
@@ -22,13 +23,14 @@ mod surfaces;
 pub use assets::HumanRecipeAsset;
 use bevy::{asset::AssetApp, prelude::*};
 pub use components::*;
+pub use dimensions::{HumanDimensions, HumanDimensionsOverride, HumanFittedDimensions};
 pub use game::{
     COURSE_MIN_SPEED, HumanCharacter, HumanCharacterKind, HumanFacing, HumanGamePlugin,
     HumanGameSet, HumanMotion, HumanMotionSettings, HumanMotionState,
 };
 pub use human_assets::PackageManifest;
 pub use human_core;
-pub use human_core::{HumanError, HumanRecipe};
+pub use human_core::{HumanError, HumanRecipe, rig::JointRole};
 /// The painter of the eyes, eyelashes and eyebrows. A game that does not use the
 /// `ips` feature gives its own painter with `human_face::set_painter`.
 pub use human_face;
@@ -77,6 +79,7 @@ impl Plugin for HumanPlugin {
                     .chain()
                     .before(bevy::transform::TransformSystems::Propagate),
             )
+            .add_systems(PostUpdate, dimensions::refresh)
             .add_systems(
                 PostUpdate,
                 (
@@ -125,11 +128,13 @@ impl Plugin for HumanPlugin {
 pub mod prelude {
     pub use crate::{
         HumanActive, HumanAnimation, HumanBuildState, HumanCharacter, HumanCharacterKind,
-        HumanCpuSkin, HumanDiagnostics, HumanFacialPose, HumanFacing, HumanFailed, HumanGamePlugin,
-        HumanGameSet, HumanHiddenParts, HumanInspection, HumanJoint, HumanMotion,
+        HumanCpuSkin, HumanDiagnostics, HumanDimensions, HumanDimensionsOverride, HumanFacialPose,
+        HumanFacing, HumanFailed, HumanFittedDimensions, HumanGamePlugin, HumanGameSet,
+        HumanHiddenParts, HumanInspection, HumanJoint, HumanJointRoles, HumanMotion,
         HumanMotionSettings, HumanMotionState, HumanOwned, HumanPackageRegistry, HumanPart,
         HumanPlaybackSet, HumanPlugin, HumanReady, HumanRecipeAsset, HumanRequest, HumanRootMotion,
         HumanSet, HumanSkeleton, HumanSkinning, HumanSocket, HumanSocketBinding,
+        HumanSocketMissing, JointRole,
     };
     #[cfg(feature = "tinynedo")]
     pub use crate::{
