@@ -1,4 +1,18 @@
 //! Request intake and one-generation commits. Workers never borrow the world.
+//!
+//! Each root with a request has one small state machine, kept in `HumanRuntime`.
+//! The root shows at most one installed generation and waits for at most one pending
+//! generation, whose task runs on a worker. `collect` compares the request of the root
+//! with both on every update, and `commit` installs a finished result only while the
+//! generation of that result is still the pending one.
+//!
+//! - A request that differs from the pending one cancels it, even if the new request
+//!   cannot be resolved yet. A request that equals the installed one cancels it as well
+//!   and keeps the installed generation.
+//! - A root without a request cancels its pending generation. The installed one stays.
+//! - A failed request is not tried again until the host submits it again.
+//!
+//! A cancelled task cannot stop, so it runs to its end and its result is dropped.
 use crate::{
     HumanActive, HumanBuildState, HumanDiagnostics, HumanFailed, HumanReady, HumanRequest,
     assets::HumanRecipeAsset,
@@ -21,24 +35,103 @@ pub enum HumanSet {
     Commit,
 }
 
+/// The input of one generation: the recipe and, for an asset, which asset it came from.
 #[derive(Clone, PartialEq)]
 enum Fingerprint {
     Inline(HumanRecipe),
     Asset(AssetId<HumanRecipeAsset>, HumanRecipe),
 }
 
+impl Fingerprint {
+    fn recipe(&self) -> &HumanRecipe {
+        match self {
+            Self::Inline(recipe) | Self::Asset(_, recipe) => recipe,
+        }
+    }
+
+    /// Whether the request asks for this input. An asset that changed on disk is still the
+    /// requested asset: its new recipe makes a new fingerprint, not another request.
+    fn is_requested_by(&self, request: &HumanRequest) -> bool {
+        match (self, request) {
+            (Self::Inline(recipe), HumanRequest::Recipe(requested)) => recipe == &**requested,
+            (Self::Asset(id, _), HumanRequest::Asset(handle)) => *id == handle.id(),
+            _ => false,
+        }
+    }
+}
+
+/// The generation whose task runs.
+struct Pending {
+    generation: u64,
+    fingerprint: Fingerprint,
+}
+
+/// The generation that the root shows. The warnings come back if a later request fails or
+/// is cancelled, because the diagnostics of the root describe the latest request.
+struct Installed {
+    generation: u64,
+    fingerprint: Fingerprint,
+    warnings: Vec<String>,
+}
+
+/// Why the latest attempt of a root failed. The root does not try again until the host
+/// submits the request again, except after `NoRegistry`, which made no attempt.
+enum Failure {
+    /// The app has no `HumanPackageRegistry`. A registry that appears later starts the build.
+    NoRegistry,
+    /// The recipe asset did not load. The message tells why.
+    Load {
+        asset: AssetId<HumanRecipeAsset>,
+        message: String,
+    },
+    /// The build or the installation of this input failed.
+    Build(Box<Fingerprint>),
+}
+
+impl Failure {
+    /// Whether the failure is about this request, so that a repeat of it needs no new report.
+    fn concerns(&self, request: &HumanRequest) -> bool {
+        match (self, request) {
+            (Self::NoRegistry, _) => true,
+            (Self::Load { asset, .. }, HumanRequest::Asset(handle)) => *asset == handle.id(),
+            (Self::Build(fingerprint), request) => fingerprint.is_requested_by(request),
+            _ => false,
+        }
+    }
+}
+
+/// The state of one root.
 #[derive(Component, Default)]
 struct HumanRuntime {
+    /// The number of the latest generation. Every build and every failed load takes the
+    /// next number, so a number is never reused and a late result cannot match a new one.
     generation: u64,
-    fingerprint: Option<Fingerprint>,
-    settled: Option<u64>,
-    failure_key: Option<String>,
+    /// The generation whose result may still be installed. Replacing or removing the
+    /// request clears it, and so does an installation or a failure.
+    pending: Option<Pending>,
+    /// The generation that is shown. It stays until a newer one is installed.
+    installed: Option<Installed>,
+    /// The latest attempt, if it failed and nothing newer was started or shown since.
+    failed: Option<Failure>,
+}
+
+impl HumanRuntime {
+    fn next_generation(&mut self) -> u64 {
+        self.generation = self.generation.saturating_add(1);
+        self.generation
+    }
 }
 
 enum Resolution {
     Waiting,
     Ready(Box<Fingerprint>),
     Failed(HumanError),
+}
+
+/// A request that the host wrote, and whether it wrote it since the last update.
+struct Submitted {
+    request: HumanRequest,
+    resubmitted: bool,
 }
 
 struct Job {
@@ -53,47 +146,21 @@ pub(crate) struct BuildJobs {
 }
 
 pub fn collect(world: &mut World) {
-    let Some(registry) = world.get_resource::<HumanPackageRegistry>().cloned() else {
-        let pending = query_entities(world);
-        for entity in pending {
-            let generation = ensure_runtime(world, entity);
-            let settled = world
-                .get::<HumanRuntime>(entity)
-                .and_then(|runtime| runtime.settled);
-            if settled == Some(generation) && generation > 0 {
-                continue;
-            }
-            let next = generation.max(1);
-            if let Some(mut runtime) = world.get_mut::<HumanRuntime>(entity) {
-                runtime.generation = next;
-            }
-            fail(
-                world,
-                entity,
-                next,
-                HumanError::new(
-                    ErrorCode::HumanInfrastructure,
-                    "",
-                    "install HumanPackageRegistry before requesting a human",
-                ),
-            );
-        }
-        return;
-    };
+    let registry = world.get_resource::<HumanPackageRegistry>().cloned();
     let server = world.resource::<AssetServer>().clone();
-    let requests = query_requests(world);
-    for (entity, request) in requests {
+    for (entity, submitted) in query_roots(world) {
+        let Some(Submitted {
+            request,
+            resubmitted,
+        }) = submitted
+        else {
+            release(world, entity);
+            continue;
+        };
         ensure_runtime(world, entity);
-        match resolve(world, &server, &request) {
-            Resolution::Waiting => {
-                if world.get::<HumanActive>(entity).is_none() {
-                    world.entity_mut(entity).insert(HumanBuildState::Loading);
-                }
-            }
-            Resolution::Failed(error) => settle_failure(world, entity, error),
-            Resolution::Ready(fingerprint) => {
-                start_if_needed(world, &registry, entity, *fingerprint)
-            }
+        match &registry {
+            Some(registry) => accept(world, &server, registry, entity, &request, resubmitted),
+            None => refuse_without_registry(world, entity, &request),
         }
     }
     refresh_in_flight(world);
@@ -118,20 +185,26 @@ pub fn commit(world: &mut World) {
     refresh_in_flight(world);
 }
 
-fn query_entities(world: &mut World) -> Vec<Entity> {
-    let mut query = world.query_filtered::<Entity, With<HumanRequest>>();
-    query.iter(world).collect()
-}
-
-fn query_requests(world: &mut World) -> Vec<(Entity, HumanRequest)> {
-    let mut query = world.query::<(Entity, &HumanRequest)>();
+/// Every root: the entities that have a request, and the entities that had one. The
+/// second kind has no request now, and its pending generation is obsolete.
+fn query_roots(world: &mut World) -> Vec<(Entity, Option<Submitted>)> {
+    let mut query = world.query_filtered::<
+        (Entity, Option<Ref<HumanRequest>>),
+        Or<(With<HumanRequest>, With<HumanRuntime>)>,
+    >();
     query
         .iter(world)
-        .map(|(entity, request)| (entity, request.clone()))
+        .map(|(entity, request)| {
+            let submitted = request.map(|request| Submitted {
+                resubmitted: request.is_changed(),
+                request: HumanRequest::clone(&request),
+            });
+            (entity, submitted)
+        })
         .collect()
 }
 
-fn ensure_runtime(world: &mut World, entity: Entity) -> u64 {
+fn ensure_runtime(world: &mut World, entity: Entity) {
     if world.get::<HumanRuntime>(entity).is_none() {
         world.entity_mut(entity).insert((
             HumanRuntime::default(),
@@ -139,10 +212,6 @@ fn ensure_runtime(world: &mut World, entity: Entity) -> u64 {
             HumanDiagnostics::default(),
         ));
     }
-    world
-        .get::<HumanRuntime>(entity)
-        .map(|runtime| runtime.generation)
-        .unwrap_or(0)
 }
 
 fn resolve(world: &World, server: &AssetServer, request: &HumanRequest) -> Resolution {
@@ -179,79 +248,273 @@ fn resolve(world: &World, server: &AssetServer, request: &HumanRequest) -> Resol
     }
 }
 
-fn settle_failure(world: &mut World, entity: Entity, error: HumanError) {
-    let key = error.to_string();
-    let same = world.get::<HumanRuntime>(entity).is_some_and(|runtime| {
-        runtime.failure_key.as_deref() == Some(key.as_str())
-            && runtime.settled == Some(runtime.generation)
+/// Compare the request of the root with its generations and start, keep or cancel work.
+fn accept(
+    world: &mut World,
+    server: &AssetServer,
+    registry: &HumanPackageRegistry,
+    entity: Entity,
+    request: &HumanRequest,
+    resubmitted: bool,
+) {
+    match resolve(world, server, request) {
+        Resolution::Waiting => wait(world, entity, request),
+        Resolution::Failed(error) => refuse(world, server, entity, request, error, resubmitted),
+        Resolution::Ready(fingerprint) => {
+            decide(world, registry, entity, *fingerprint, resubmitted)
+        }
+    }
+}
+
+/// The recipe of the request is known and can be built.
+fn decide(
+    world: &mut World,
+    registry: &HumanPackageRegistry,
+    entity: Entity,
+    fingerprint: Fingerprint,
+    resubmitted: bool,
+) {
+    let Some(runtime) = world.get::<HumanRuntime>(entity) else {
+        return;
+    };
+    if let Some(pending) = &runtime.pending
+        && pending.fingerprint == fingerprint
+    {
+        return;
+    }
+    let installed = runtime
+        .installed
+        .as_ref()
+        .is_some_and(|installed| installed.fingerprint == fingerprint);
+    let failed = !installed
+        && matches!(&runtime.failed, Some(Failure::Build(failed)) if **failed == fingerprint);
+    // Whatever is pending was made for another request.
+    cancel_pending(world, entity);
+    if installed {
+        // A request that equals the installed one needs no build, also when it was
+        // submitted again. Only the cloth of the root starts over.
+        show_installed(world, entity);
+        #[cfg(feature = "tinynedo")]
+        if resubmitted && let Some(mut epoch) = world.get_mut::<crate::cloth::ClothEpoch>(entity) {
+            epoch.0 = epoch.0.wrapping_add(1);
+        }
+    } else if !failed || resubmitted {
+        start(world, registry, entity, fingerprint);
+    }
+}
+
+/// The recipe asset of the request has not loaded yet. Work for any other request is
+/// obsolete already. The installed generation stays until the asset is built.
+fn wait(world: &mut World, entity: Entity, request: &HumanRequest) {
+    let Some(runtime) = world.get::<HumanRuntime>(entity) else {
+        return;
+    };
+    if runtime
+        .pending
+        .as_ref()
+        .is_some_and(|pending| pending.fingerprint.is_requested_by(request))
+    {
+        return;
+    }
+    let installed = runtime
+        .installed
+        .as_ref()
+        .is_some_and(|installed| installed.fingerprint.is_requested_by(request));
+    cancel_pending(world, entity);
+    if installed {
+        show_installed(world, entity);
+        return;
+    }
+    // Another load of the file can start while the failure is recorded. Its result counts anew.
+    forget_failure(world, entity);
+    if !matches!(
+        world.get::<HumanBuildState>(entity),
+        Some(HumanBuildState::Loading)
+    ) {
+        world.entity_mut(entity).insert(HumanBuildState::Loading);
+    }
+}
+
+/// The recipe asset of the request failed to load. Submitting the request again loads the
+/// file again, once, and waits for the new result.
+fn refuse(
+    world: &mut World,
+    server: &AssetServer,
+    entity: Entity,
+    request: &HumanRequest,
+    error: HumanError,
+    resubmitted: bool,
+) {
+    let HumanRequest::Asset(handle) = request else {
+        return;
+    };
+    let message = error.to_string();
+    let known = world
+        .get::<HumanRuntime>(entity)
+        .and_then(|runtime| match &runtime.failed {
+            Some(Failure::Load {
+                asset,
+                message: reported,
+            }) if *asset == handle.id() => Some(*reported == message),
+            _ => None,
+        });
+    cancel_pending(world, entity);
+    match known {
+        Some(_) if resubmitted => {
+            reload(server, handle);
+            forget_failure(world, entity);
+            world.entity_mut(entity).insert(HumanBuildState::Loading);
+        }
+        Some(true) => {}
+        _ => {
+            let generation = next_generation(world, entity);
+            let failure = Failure::Load {
+                asset: handle.id(),
+                message,
+            };
+            fail(world, entity, generation, error, failure);
+        }
+    }
+}
+
+/// Load the file of a recipe asset again. `reload` would leave the old failure in place
+/// until the new load ends, but `load` of a failed asset starts it and says `Loading` at once.
+fn reload(server: &AssetServer, handle: &Handle<HumanRecipeAsset>) {
+    if let Some(path) = handle.path() {
+        drop(server.load::<HumanRecipeAsset>(path.clone()));
+    }
+}
+
+/// The app has no registry. A root that builds its request, shows it or has failed with it
+/// is left as it is. Any other request fails once, and a registry that appears later builds it.
+fn refuse_without_registry(world: &mut World, entity: Entity, request: &HumanRequest) {
+    let handled = world.get::<HumanRuntime>(entity).is_some_and(|runtime| {
+        runtime
+            .failed
+            .as_ref()
+            .is_some_and(|failure| failure.concerns(request))
+            || runtime
+                .pending
+                .as_ref()
+                .is_some_and(|pending| pending.fingerprint.is_requested_by(request))
+            || runtime
+                .installed
+                .as_ref()
+                .is_some_and(|installed| installed.fingerprint.is_requested_by(request))
     });
-    if same {
+    if handled {
+        return;
+    }
+    cancel_pending(world, entity);
+    let generation = next_generation(world, entity);
+    fail(
+        world,
+        entity,
+        generation,
+        HumanError::new(
+            ErrorCode::HumanInfrastructure,
+            "",
+            "install HumanPackageRegistry before requesting a human",
+        ),
+        Failure::NoRegistry,
+    );
+}
+
+/// The root has no request. Pending work is obsolete, and the installed generation stays.
+fn release(world: &mut World, entity: Entity) {
+    cancel_pending(world, entity);
+    let installed = world
+        .get::<HumanRuntime>(entity)
+        .is_some_and(|runtime| runtime.installed.is_some());
+    if installed {
+        show_installed(world, entity);
+    } else {
+        show_pending(world, entity);
+    }
+}
+
+fn cancel_pending(world: &mut World, entity: Entity) {
+    if let Some(mut runtime) = world.get_mut::<HumanRuntime>(entity)
+        && runtime.pending.is_some()
+    {
+        runtime.pending = None;
+    }
+}
+
+fn forget_failure(world: &mut World, entity: Entity) {
+    if let Some(mut runtime) = world.get_mut::<HumanRuntime>(entity)
+        && runtime.failed.is_some()
+    {
+        runtime.failed = None;
+    }
+}
+
+fn next_generation(world: &mut World, entity: Entity) -> u64 {
+    world
+        .get_mut::<HumanRuntime>(entity)
+        .map_or(1, |mut runtime| runtime.next_generation())
+}
+
+/// Show the installed generation as the current one, with the diagnostics it had.
+fn show_installed(world: &mut World, entity: Entity) {
+    forget_failure(world, entity);
+    if matches!(
+        world.get::<HumanBuildState>(entity),
+        Some(HumanBuildState::Ready)
+    ) {
+        return;
+    }
+    let Some((generation, warnings)) = world
+        .get::<HumanRuntime>(entity)
+        .and_then(|runtime| runtime.installed.as_ref())
+        .map(|installed| (installed.generation, installed.warnings.clone()))
+    else {
+        return;
+    };
+    world.entity_mut(entity).insert(HumanBuildState::Ready);
+    if let Some(mut diagnostics) = world.get_mut::<HumanDiagnostics>(entity) {
+        diagnostics.errors.clear();
+        diagnostics.warnings = warnings;
+        diagnostics.generation = generation;
+    }
+}
+
+/// A root without a request and without a generation has nothing to show.
+fn show_pending(world: &mut World, entity: Entity) {
+    forget_failure(world, entity);
+    if matches!(
+        world.get::<HumanBuildState>(entity),
+        Some(HumanBuildState::Pending)
+    ) {
         return;
     }
     let generation = world
         .get::<HumanRuntime>(entity)
-        .map(|runtime| runtime.generation.saturating_add(1))
-        .unwrap_or(1);
-    if let Some(mut runtime) = world.get_mut::<HumanRuntime>(entity) {
-        runtime.generation = generation;
-        runtime.fingerprint = None;
-        runtime.failure_key = Some(key);
-    }
-    fail(world, entity, generation, error);
+        .map_or(0, |runtime| runtime.generation);
+    world.entity_mut(entity).insert((
+        HumanBuildState::Pending,
+        HumanDiagnostics {
+            generation,
+            ..default()
+        },
+    ));
 }
 
-fn start_if_needed(
+/// Start a build of the input as a new generation. This also accepts a retry. If no build
+/// slot is free, the next update tries again.
+fn start(
     world: &mut World,
     registry: &HumanPackageRegistry,
     entity: Entity,
     fingerprint: Fingerprint,
 ) {
-    let changed = world
-        .get::<HumanRuntime>(entity)
-        .is_none_or(|runtime| runtime.fingerprint.as_ref() != Some(&fingerprint));
-    if changed {
-        let generation = world
-            .get::<HumanRuntime>(entity)
-            .map(|runtime| runtime.generation.saturating_add(1))
-            .unwrap_or(1);
-        if let Some(mut runtime) = world.get_mut::<HumanRuntime>(entity) {
-            runtime.generation = generation;
-            runtime.fingerprint = Some(fingerprint.clone());
-            runtime.settled = None;
-            runtime.failure_key = None;
-        }
-    }
-    let Some(generation) = world
-        .get::<HumanRuntime>(entity)
-        .map(|runtime| runtime.generation)
-    else {
-        return;
-    };
-    let settled = world
-        .get::<HumanRuntime>(entity)
-        .and_then(|runtime| runtime.settled);
-    if settled == Some(generation) {
-        // A successful resubmission of the installed recipe reuses its generation.
-        #[cfg(feature = "tinynedo")]
-        if !changed
-            && world
-                .get::<HumanActive>(entity)
-                .is_some_and(|active| active.generation == generation)
-            && world
-                .entity(entity)
-                .get_ref::<HumanRequest>()
-                .is_some_and(|request| request.is_changed())
-            && let Some(mut epoch) = world.get_mut::<crate::cloth::ClothEpoch>(entity)
-        {
-            epoch.0 = epoch.0.wrapping_add(1);
-        }
-        return;
-    }
+    forget_failure(world, entity);
     // Obsolete jobs still hold buffers until they finish. Count them in the bound.
     if world.resource::<BuildJobs>().jobs.len() >= MAX_ACTIVE_BUILDS {
         world.entity_mut(entity).insert(HumanBuildState::Loading);
         return;
     }
+    let generation = next_generation(world, entity);
     let Some(pool) = AsyncComputeTaskPool::try_get() else {
         fail(
             world,
@@ -262,12 +525,11 @@ fn start_if_needed(
                 "",
                 "AsyncComputeTaskPool is not initialized",
             ),
+            Failure::Build(Box::new(fingerprint)),
         );
         return;
     };
-    let recipe = match fingerprint {
-        Fingerprint::Inline(recipe) | Fingerprint::Asset(_, recipe) => recipe,
-    };
+    let recipe = fingerprint.recipe().clone();
     let registry = registry.clone();
     let task = pool.spawn(async move { registry.build(recipe.validate()?) });
     world.resource_mut::<BuildJobs>().jobs.push(Job {
@@ -276,9 +538,21 @@ fn start_if_needed(
         task,
     });
     if let Some(mut runtime) = world.get_mut::<HumanRuntime>(entity) {
-        runtime.settled = Some(generation);
+        runtime.pending = Some(Pending {
+            generation,
+            fingerprint,
+        });
     }
     world.entity_mut(entity).insert(HumanBuildState::Building);
+}
+
+/// Take the pending generation if `generation` is that one. A result of any other
+/// generation, or of a root that no longer exists, is obsolete.
+fn take_pending(world: &mut World, entity: Entity, generation: u64) -> Option<Pending> {
+    world
+        .get_mut::<HumanRuntime>(entity)?
+        .pending
+        .take_if(|pending| pending.generation == generation)
 }
 
 fn apply(
@@ -287,22 +561,44 @@ fn apply(
     generation: u64,
     result: human_core::HumanResult<BuiltBody>,
 ) {
-    let current = world
-        .get::<HumanRuntime>(entity)
-        .map(|runtime| runtime.generation);
-    if current != Some(generation) {
+    let Some(pending) = take_pending(world, entity, generation) else {
+        return;
+    };
+    // The host can write the request after the intake of this update. The next update
+    // decides what happens then; this result is not what the root asks for.
+    let requested = world
+        .get::<HumanRequest>(entity)
+        .is_some_and(|request| pending.fingerprint.is_requested_by(request));
+    if !requested {
         return;
     }
+    let result = result.and_then(|body| install_body(world, entity, generation, body));
     match result {
-        Ok(body) => match install_body(world, entity, generation, body) {
-            Ok(()) => {}
-            Err(error) => fail(world, entity, generation, error),
-        },
-        Err(error) => fail(world, entity, generation, error),
+        Ok(()) => {
+            let warnings = world
+                .get::<HumanDiagnostics>(entity)
+                .map(|diagnostics| diagnostics.warnings.clone())
+                .unwrap_or_default();
+            if let Some(mut runtime) = world.get_mut::<HumanRuntime>(entity) {
+                runtime.failed = None;
+                runtime.installed = Some(Installed {
+                    generation,
+                    fingerprint: pending.fingerprint,
+                    warnings,
+                });
+            }
+        }
+        Err(error) => fail(
+            world,
+            entity,
+            generation,
+            error,
+            Failure::Build(Box::new(pending.fingerprint)),
+        ),
     }
 }
 
-fn fail(world: &mut World, entity: Entity, generation: u64, error: HumanError) {
+fn fail(world: &mut World, entity: Entity, generation: u64, error: HumanError, failure: Failure) {
     let previous = world.get::<HumanActive>(entity).is_some();
     world.entity_mut(entity).insert((
         HumanBuildState::Failed(error.clone()),
@@ -314,7 +610,7 @@ fn fail(world: &mut World, entity: Entity, generation: u64, error: HumanError) {
         },
     ));
     if let Some(mut runtime) = world.get_mut::<HumanRuntime>(entity) {
-        runtime.settled = Some(generation);
+        runtime.failed = Some(failure);
     }
     world
         .resource_mut::<Messages<HumanFailed>>()
@@ -325,21 +621,19 @@ fn fail(world: &mut World, entity: Entity, generation: u64, error: HumanError) {
         });
 }
 
-fn job_pairs(world: &World) -> Vec<(Entity, u64)> {
-    world
+/// Count the tasks of each root that have not finished. A task that was cancelled counts
+/// until it ends, whether or not the root still has a request.
+fn refresh_in_flight(world: &mut World) {
+    let roots: Vec<Entity> = world
         .resource::<BuildJobs>()
         .jobs
         .iter()
-        .map(|job| (job.entity, job.generation))
-        .collect()
-}
-
-fn refresh_in_flight(world: &mut World) {
-    let pairs = job_pairs(world);
-    let entities = query_entities(world);
-    for entity in entities {
-        let in_flight = pairs.iter().filter(|(root, _)| *root == entity).count();
-        if let Some(mut diagnostics) = world.get_mut::<HumanDiagnostics>(entity) {
+        .map(|job| job.entity)
+        .collect();
+    let mut query = world.query_filtered::<(Entity, &mut HumanDiagnostics), With<HumanRuntime>>();
+    for (entity, mut diagnostics) in query.iter_mut(world) {
+        let in_flight = roots.iter().filter(|root| **root == entity).count();
+        if diagnostics.in_flight != in_flight {
             diagnostics.in_flight = in_flight;
         }
     }

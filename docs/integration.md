@@ -94,6 +94,20 @@ Move, rotate, or parent the root as an ordinary entity. Despawn the root to remo
 To change the body or the clothes, insert a new `HumanRequest` on the same root.
 The previous human stays visible until the new one is ready. If the build fails, the previous human stays.
 
+The latest request wins. A new request that differs from the one in progress cancels that build at once,
+even while the file of a new recipe asset still loads. The result of the cancelled build is dropped:
+it sends no `HumanReady` and no `HumanFailed`. While the new recipe loads, the state is `Loading`.
+A request that equals the installed human cancels the build and keeps the human, without a new generation.
+To cancel a build without a replacement, remove `HumanRequest` and keep the entity.
+The installed human stays and the state is `Ready`, or `Pending` if nothing is installed.
+A request that you add later is a new request. A build cannot stop midway, so a cancelled build runs to its end.
+Until then it counts in `HumanDiagnostics::in_flight` and in the limit of two builds.
+
+A request that failed is not tried again by itself. To retry, submit the request again: insert it,
+or take it mutably, even with an equal value. The retry is a new generation. If a recipe file did not load,
+the plugin loads the file again. Submitting the request of a human that is installed or that is building builds nothing.
+A request that found no `HumanPackageRegistry` made no attempt, so a registry that you insert later starts its build.
+
 A new skin takes about a second of CPU time to paint (see [performance](performance.md)). The registry keeps the
 skins of the most recent humans (320 MiB, four skins), so a new request with the same skin values does not paint again:
 for example new clothes or a new clip. To keep more skins, or none:

@@ -8,6 +8,26 @@ use human_core::{
 };
 use std::{collections::BTreeSet, sync::Arc};
 
+/// What a root asks for: a recipe asset or a recipe value. The plugin builds the human on a
+/// task and installs it when it is ready. The previous human stays until then.
+///
+/// The latest request is the only one that counts:
+/// - Writing a request that differs from the one in progress cancels that build, even while
+///   the new recipe asset still loads. The result of the cancelled build is dropped: it
+///   installs nothing and sends neither [`HumanReady`] nor [`HumanFailed`]. A request that
+///   equals the installed human cancels the build and keeps the human.
+/// - Removing `HumanRequest` from a root that stays cancels the build in the same way.
+///   The installed human stays, and the plugin does not despawn it. Despawn the root for that.
+///   A request that is added later is a new request.
+/// - A request that failed is not tried again. To retry, write it again: insert it, or take
+///   it mutably, even with an equal value. A retry is a new generation. If the recipe asset
+///   did not load, the plugin loads its file again. Writing the request of an installed
+///   human, or of a build in progress, builds nothing. The one exception is a request that
+///   found no [`HumanPackageRegistry`](crate::HumanPackageRegistry): no attempt was made,
+///   and a registry that is inserted later starts the build.
+///
+/// A build cannot stop midway. A cancelled build runs to its end, counts in
+/// [`HumanDiagnostics::in_flight`] and in the limit of two builds, and then its result is dropped.
 #[derive(Component, Clone, Debug)]
 #[require(Transform)]
 pub enum HumanRequest {
@@ -24,15 +44,28 @@ impl HumanRequest {
     }
 }
 
+/// What the plugin does for the request of a root now. Read it on the root.
 #[derive(Component, Clone, Debug)]
 pub enum HumanBuildState {
+    /// The root has no request and no installed human. This is the state after the request
+    /// was removed. A root with a request is never `Pending`.
     Pending,
+    /// The request waits. Its recipe asset has not loaded, or all build slots are taken.
+    /// The installed human, if any, stays.
     Loading,
+    /// A build of the request runs. The installed human, if any, stays.
     Building,
+    /// The installed human is what the request asks for. A root whose request was removed
+    /// is `Ready` too, if a human is installed.
     Ready,
+    /// The latest attempt failed. The installed human, if any, stays. The plugin does not
+    /// try the request again until the host writes it again.
     Failed(HumanError),
 }
 
+/// Emitted once when the latest attempt for a root fails. A build that was cancelled by a
+/// new request, a removed request or a despawned root sends nothing. Write the request
+/// again to retry.
 #[derive(Message, Clone, Debug)]
 pub struct HumanFailed {
     pub entity: Entity,
@@ -42,6 +75,7 @@ pub struct HumanFailed {
 
 /// Emitted after a generation is installed. With the `render` feature its surfaces can be drawn.
 /// Without it the generation has its skeleton and drivers but no surfaces.
+/// Only the build that the request of the root still asks for sends it. A cancelled build does not.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct HumanReady {
     pub entity: Entity,
@@ -276,7 +310,11 @@ pub struct HumanSkinning {
     pub attachment_skin_vertices: usize,
 }
 
-/// Errors for the latest request. `in_flight` counts builds that have not been committed or discarded.
+/// Errors for the latest request.
+///
+/// `in_flight` counts the builds of the root that have not finished. It includes a build that
+/// was cancelled by a new request or by a removed request, until that build ends and its
+/// result is dropped, so a root can be `Ready` with `in_flight` above zero.
 #[derive(Component, Clone, Debug, Default)]
 pub struct HumanDiagnostics {
     pub errors: Vec<HumanError>,
