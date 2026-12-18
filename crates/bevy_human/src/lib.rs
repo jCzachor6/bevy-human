@@ -92,6 +92,11 @@ impl Plugin for HumanPlugin {
             app.add_systems(
                 PostUpdate,
                 skin::update_cpu_skins.after(bevy::transform::TransformSystems::Propagate),
+            )
+            .add_systems(
+                PostUpdate,
+                lifecycle::apply_hidden_parts
+                    .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
             );
         }
     }
@@ -100,7 +105,7 @@ impl Plugin for HumanPlugin {
 pub mod prelude {
     pub use crate::{
         HumanActive, HumanAnimation, HumanBuildState, HumanCpuSkin, HumanDiagnostics,
-        HumanFacialPose, HumanFailed, HumanInspection, HumanJoint, HumanOwned,
+        HumanFacialPose, HumanFailed, HumanHiddenParts, HumanInspection, HumanJoint, HumanOwned,
         HumanPackageRegistry, HumanPart, HumanPlaybackSet, HumanPlugin, HumanReady,
         HumanRecipeAsset, HumanRequest, HumanRootMotion, HumanSet, HumanSkeleton, HumanSkinning,
     };

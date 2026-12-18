@@ -520,6 +520,10 @@ fn install_skeleton(world: &mut World, entity: Entity, generation: u64, plan: &P
                 Transform::from_matrix(local.matrix()),
             ))
             .id();
+        // Bevy stops propagating at an entity without a `Visibility`, so a joint needs one
+        // to pass a hidden root or parent on to the items under it.
+        #[cfg(feature = "render")]
+        world.entity_mut(joint).insert(Visibility::Inherited);
         joints.push(joint);
     }
     world.entity_mut(entity).insert(crate::HumanSkeleton {
@@ -746,6 +750,15 @@ fn install_surfaces(
         } else {
             crate::HumanPart::Attachment(generated.attachments[index - 1].asset.clone())
         };
+        // A part inherits the visibility of the root unless the root keeps it hidden.
+        let visibility = if world
+            .get::<crate::HumanHiddenParts>(entity)
+            .is_some_and(|hidden| hidden.is_hidden(&part))
+        {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
         let mesh_entity = world
             .spawn((
                 ChildOf(entity),
@@ -757,7 +770,7 @@ fn install_surfaces(
                 Transform::default(),
                 Mesh3d(mesh),
                 MeshMaterial3d(material),
-                Visibility::Visible,
+                visibility,
             ))
             .id();
         if transmits {
@@ -820,15 +833,44 @@ fn install_surfaces(
     warnings
 }
 
-/// Show the root and hand the cloth of the recipe to the host, after the previous
-/// generation has gone.
+/// Hand the cloth of the recipe to the host, after the previous generation has gone. The
+/// root inherits the visibility of its parent unless the host has set one.
 #[cfg(feature = "render")]
 fn finish_render(world: &mut World, entity: Entity, render: &RenderParts) {
     if world.get::<Visibility>(entity).is_none() {
-        world.entity_mut(entity).insert(Visibility::Visible);
+        world.entity_mut(entity).insert(Visibility::Inherited);
     }
     #[cfg(feature = "tinynedo")]
     crate::cloth::install(world, entity, render.profile, render.physics);
     #[cfg(not(feature = "tinynedo"))]
     let _ = render;
+}
+
+/// Set the visibility of the parts of each root whose `HumanHiddenParts` changed or was
+/// removed. Runs before the visibility propagation, so a change shows in the same frame.
+#[cfg(feature = "render")]
+pub(crate) fn apply_hidden_parts(
+    changed: Query<Entity, Changed<crate::HumanHiddenParts>>,
+    mut removed: RemovedComponents<crate::HumanHiddenParts>,
+    hidden: Query<&crate::HumanHiddenParts>,
+    mut parts: Query<(&crate::HumanOwned, &crate::HumanPart, &mut Visibility)>,
+) {
+    let mut roots: Vec<Entity> = changed.iter().collect();
+    roots.extend(removed.read());
+    if roots.is_empty() {
+        return;
+    }
+    for (owned, part, mut visibility) in &mut parts {
+        if !roots.contains(&owned.root) {
+            continue;
+        }
+        let is_hidden = hidden
+            .get(owned.root)
+            .is_ok_and(|hidden| hidden.is_hidden(part));
+        visibility.set_if_neq(if is_hidden {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        });
+    }
 }

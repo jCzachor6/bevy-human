@@ -6,7 +6,7 @@ use human_core::{
     recipe::RootMotion,
     rig::{FittedRig, Influence, LocalTransform},
 };
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 #[derive(Component, Clone, Debug)]
 #[require(Transform)]
@@ -70,10 +70,44 @@ pub struct HumanOwned {
 }
 
 /// Role of an instance-owned surface. Only a build with the `render` feature creates surfaces.
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum HumanPart {
     Body,
     Attachment(human_core::AssetId),
+}
+
+/// Parts of a human that the host keeps hidden. Put it on the root. It survives rebuilds:
+/// each new generation hides the same parts.
+///
+/// The visibility policy is this:
+/// - Hiding the root hides every part and every item under a joint, whatever this set holds.
+/// - Showing the root leaves the parts in this set hidden.
+/// - A `Visibility` written directly on a part entity lasts only until the next rebuild.
+///   Use this component for a choice that must last.
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+pub struct HumanHiddenParts(BTreeSet<HumanPart>);
+
+impl HumanHiddenParts {
+    /// The given parts are hidden. Parts that are not listed stay visible.
+    pub fn new(parts: impl IntoIterator<Item = HumanPart>) -> Self {
+        Self(parts.into_iter().collect())
+    }
+    /// Hide one part. Hiding a part that is already hidden changes nothing.
+    pub fn hide(&mut self, part: HumanPart) {
+        self.0.insert(part);
+    }
+    /// Show one part again. Showing a part that is not hidden changes nothing.
+    pub fn show(&mut self, part: &HumanPart) {
+        self.0.remove(part);
+    }
+    /// Whether the part is hidden by this set.
+    pub fn is_hidden(&self, part: &HumanPart) -> bool {
+        self.0.contains(part)
+    }
+    /// The hidden parts, in order.
+    pub fn iter(&self) -> impl Iterator<Item = &HumanPart> {
+        self.0.iter()
+    }
 }
 
 /// Immutable rest data for inspection and later rig fitting. Helpers are not production surfaces.
@@ -249,4 +283,33 @@ pub struct HumanDiagnostics {
     pub warnings: Vec<String>,
     pub generation: u64,
     pub in_flight: usize,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hidden_parts_hide_show_and_list_in_order() {
+        let hair =
+            HumanPart::Attachment(human_core::AssetId::new("human.wardrobe/hair/short").unwrap());
+        let shoes = HumanPart::Attachment(
+            human_core::AssetId::new("human.wardrobe/clothes/shoes").unwrap(),
+        );
+        let mut hidden = HumanHiddenParts::new([hair.clone()]);
+        assert!(hidden.is_hidden(&hair));
+        assert!(!hidden.is_hidden(&HumanPart::Body));
+
+        hidden.hide(HumanPart::Body);
+        hidden.hide(shoes.clone());
+        hidden.hide(shoes.clone());
+        assert_eq!(hidden.iter().count(), 3);
+        assert_eq!(hidden.iter().next(), Some(&HumanPart::Body));
+
+        hidden.show(&shoes);
+        hidden.show(&shoes);
+        assert!(!hidden.is_hidden(&shoes));
+        assert_eq!(hidden, HumanHiddenParts::new([HumanPart::Body, hair]));
+        assert_eq!(HumanHiddenParts::default().iter().count(), 0);
+    }
 }

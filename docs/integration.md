@@ -86,6 +86,7 @@ one mesh entity for each surface (`HumanPart`) and one entity for each joint (`H
 | `HumanRootMotion` | Root displacement of the last frame for the `extract` policy. |
 | `HumanDiagnostics` | Errors and warnings of the latest request. |
 | `HumanInspection` | The generated data: rest geometry, fitted rig, weights. |
+| `HumanHiddenParts` | Parts that stay hidden through rebuilds and when the root is shown again. Hiding the root hides every part. |
 
 The messages `HumanReady` and `HumanFailed` report each result.
 The human stands on the origin of the root, in meters, with `+Y` up, and faces `+Z`.
