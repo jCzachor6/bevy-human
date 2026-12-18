@@ -128,7 +128,9 @@ fn attach(skeletons: Query<&HumanSkeleton, Added<HumanSkeleton>>, mut commands: 
 }
 ```
 
-A rebuild makes new joint entities. Run such a system again when `HumanSkeleton` changes.
+A rebuild makes new joint entities, and a human that you change during play is rebuilt (see
+[Change clothes during play](#change-clothes-during-play)). Run such a system again when `HumanSkeleton` changes.
+For an item that follows a joint, use a `HumanSocket` instead: it needs no such system.
 
 ## 5. Animation
 
@@ -210,8 +212,14 @@ or it loses motion or applies a step twice. The steps of all frames since the or
   `reset_root_motion` does not: the pose stays.
 - A host that moves the character by itself, for example a teleport, writes the `Transform`
   and then calls `reset_root_motion`. The cloth and the hair start again from the pose, as after a seek.
-- A rebuild installs a new `HumanAnimation` and `HumanRootMotion` that start at zero. The controller keeps
-  its transform. The first steps are the identity or one frame of motion. The frame of the install can drop one frame of motion.
+- A rebuild installs a new `HumanAnimation` and `HumanRootMotion`. If the new recipe plays the same clip as the
+  installed one (the same `animation` section) on a compatible rig, the new playback goes on from the clip time,
+  the speed and the pause of the old one, and the root motion baseline restarts at that time: `delta` restarts at the
+  time and `step` is one frame of motion, never the offset since the start. A recipe that plays another clip, another
+  start time, speed or policy, or a rig with other joints, starts as the recipe says, at its own time. The controller
+  keeps its transform. The first steps are the identity or one frame of motion. The frame of the install can drop one
+  frame of motion. An actor that the game layer drives keeps its clock and its playback through a rebuild: see
+  [Change clothes during play](#change-clothes-during-play).
 - Writing `playback.time` or `playback.root_motion` is no reset, and the next `step` holds that jump.
   Use `seek` and `set_root_motion`.
 - The plugin updates `HumanRootMotion` only while the root has a `HumanAnimation`. Remove both together.
@@ -303,7 +311,7 @@ commands.entity(actor).remove::<HumanHostPose>(); // the character stands up aga
 - **A rebuild while you own the pose** keeps `HumanHostPose` and makes new joints, which show the pose of the build until
   you write them. Find the joints in each frame through `HumanSkeleton` or `HumanJointRoles`, never through entities that
   you kept. The new skeleton appears in `HumanSet::Commit`, in `Update`: a system in `HumanPlaybackSet::Corrections`, or
-  in `Update` after `HumanSet::Commit`, writes the new joints in the frame of the rebuild. A plain actor gets a new `HumanAnimation`, whose time stands at the time of the recipe until you give the pose back.
+  in `Update` after `HumanSet::Commit`, writes the new joints in the frame of the rebuild. A plain actor gets a new `HumanAnimation`, which stands at the clip time that the old one had (the same clip on a compatible rig) or at the time of the recipe (another clip) until you give the pose back. A game actor keeps its clock, its phase and its actions, and fades from your last pose to the pose of the game layer over the new joints when you give the pose back.
 
 ### Hold an item
 
@@ -326,8 +334,10 @@ as the hand, also when your system corrected the hand in `Corrections` or `Ik`. 
 the plugin writes the `Transform` in the space of the parent. Do not write the `Transform` of the item yourself.
 Change `grip` to move the item in the hand.
 
-A rebuild makes new joints. The plugin finds the joint again by its name in the same frame as the new skeleton
-appears, so the item stays in the same hand and keeps its entity.
+A rebuild makes new joints. The plugin finds the joint again by its name in `HumanSet::Commit`, in the frame in
+which the new skeleton appears and before it despawns the old joints, so the item stays in the same hand and keeps
+its entity. From that point on, in the same frame, no socket names a despawned joint: a system that runs after
+`HumanSet::Commit` reads a joint of the new skeleton from `HumanSocket::joint()`.
 
 While the item has no joint, it stays alive and keeps its last `Transform`. This happens before the human is
 ready, for a recipe without a rig, for a rig without that joint name, and after the human is despawned.
@@ -678,6 +688,62 @@ Each event is sent once. These rules hold for a long step as for many short ones
 runs every frame reads each event once: either in `PostUpdate` after `HumanGameSet::Actions` (the same frame), or in `Update`
 (the next frame). A system in `FixedUpdate` may not run in a frame and so lose events; collect them in an `Update` system if
 you need them there. The plugin delivers the events in `HumanGameSet::Actions`, before the pose is written.
+
+### Change clothes during play
+
+Insert a new `HumanRequest` on the same root, as in [recipes](#3-recipes): a recipe with another garment, a tint
+or other hair. This is the whole call. The previous human stays visible while the new one builds, and the new one
+replaces it in `HumanSet::Commit`, in one frame.
+
+```rust,ignore
+// The recipe that the root asks for now: `HumanRequest::Recipe(recipe)`. A request from an asset
+// has no recipe in the component; keep your own copy of the recipe, or build it again.
+fn change_clothes(mut actors: Query<&mut HumanRequest, With<Player>>) -> Result {
+    for mut request in &mut actors {
+        let HumanRequest::Recipe(recipe) = &*request else { continue };
+        let mut recipe = (**recipe).clone();
+        let tunic = recipe
+            .attachments
+            .iter_mut()
+            .find(|attachment| attachment.asset.as_str() == "human.wardrobe/clothes/tunic")
+            .ok_or("the recipe has no tunic")?;
+        tunic.enabled = false;                    // take the tunic off
+        // or tint it:
+        // tunic.material = Some(AssetId::new("human.wardrobe/materials/trousers")?);
+        *request = HumanRequest::from_recipe(recipe);
+    }
+    Ok(())
+}
+```
+
+- **What goes on.** The root, its `Transform`, the actor, and every item with a `HumanSocket` (same entity, same hand,
+  same grip) stay. A game actor keeps its `HumanClock`, `HumanMotionPlayback` (the phase, the weights and the fades),
+  `HumanLocomotion`, `HumanActions` (the running actions and their instances and markers), `HumanHostPose`,
+  `HumanDimensionsOverride`, `HumanMotionSet` and `HumanActionSet`. The clips of the sets are made again for the new
+  skeleton, and the old ones play until the new ones are ready, so the pose has no gap. The fitted dimensions come from
+  the body alone, so a change of clothes, hair or tint leaves `HumanDimensions` as it was. A plain actor keeps the time, the speed
+  and the pause of its clip, and the root motion restarts at that time (see [Move a character with
+  `extract`](#move-a-character-with-extract)).
+- **Compatible rigs.** The rigs are compatible when the joints have the same names in the same order
+  (`HumanSkeleton::is_compatible_with`). Every change of clothes, hair, tint or skin of the same body model is
+  compatible. A host reads the result from `HumanActive::rig_change` on the root, when it handles `HumanReady`:
+  `Compatible`, `Initial` (the first generation, or the one before had no rig) or `Incompatible` (other joints, or no
+  rig now). The message `HumanReady { entity, generation }` is the same as for the first build. After an
+  `Incompatible` rebuild the sockets that name a joint that the rig lacks have no joint, see `HumanSocketMissing`, and a
+  plain actor starts its clip from its recipe. A recipe without a rig leaves a game actor standing: the clock and the
+  actions go on and send their events without a pose, the phase of the walk stays, and the items keep their last
+  transform until a rig is back.
+- **When it fails.** A request that cannot be built (a missing asset, for example) sends `HumanFailed { previous_generation_active: true }`
+  and changes nothing: the last valid outfit stays with its joints, surfaces, `HumanActive`, `HumanInspection`, items and
+  game state, and the actor keeps moving. `HumanBuildState::Failed` on such a root is no stopped actor. A failed
+  attempt can use a generation number, so the generations of the installed outfits are not consecutive: compare them,
+  do not count them. Submit a valid request that differs from the installed one to continue; a request equal to the
+  installed one builds nothing.
+- **What the host does.** Never keep a joint entity across a change of clothes: a rebuild makes new ones and despawns
+  the old ones. Resolve a joint by its role (`HumanJointRoles::get`) or by its name (`HumanSkeleton`) in each frame, or
+  when `HumanReady` arrives. Hold items with `HumanSocket`, not as children of a joint. A component that you added to the
+  root stays; a `HumanAnimation` that you inserted on a root whose recipe has no animation is removed by the rebuild, so
+  insert it again when `HumanReady` arrives.
 
 ### Optional shirt simulation
 

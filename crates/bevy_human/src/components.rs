@@ -58,24 +58,40 @@ pub enum HumanBuildState {
     /// The installed human is what the request asks for. A root whose request was removed
     /// is `Ready` too, if a human is installed.
     Ready,
-    /// The latest attempt failed. The installed human, if any, stays. The plugin does not
-    /// try the request again until the host writes it again.
+    /// The latest attempt failed. The plugin does not try the request again until the host
+    /// writes it again.
+    ///
+    /// The installed human, if any, stays and is the last valid outfit: its joints, its
+    /// surfaces, [`HumanActive`], [`HumanInspection`], its items with a [`HumanSocket`] and
+    /// the state of the game layer all go on, and the actor is still drawn and still moves. So
+    /// `Failed` with a [`HumanActive`] on the root is no stopped actor. [`HumanFailed`] reports
+    /// it with `previous_generation_active` set. A request that is valid and differs from the one
+    /// that failed starts a new build, and the request of the installed human shows it again as
+    /// `Ready`.
     Failed(HumanError),
 }
 
 /// Emitted once when the latest attempt for a root fails. A build that was cancelled by a
 /// new request, a removed request or a despawned root sends nothing. Write the request
 /// again to retry.
+///
+/// A failed change of the outfit leaves the last valid one in place: with
+/// `previous_generation_active` the root still shows its previous generation, with all its
+/// state, and nothing of it was replaced. See [`HumanBuildState::Failed`].
 #[derive(Message, Clone, Debug)]
 pub struct HumanFailed {
     pub entity: Entity,
     pub error: HumanError,
+    /// Whether the root has a generation installed, which then stays: [`HumanActive`] is on the root.
     pub previous_generation_active: bool,
 }
 
 /// Emitted after a generation is installed. With the `render` feature its surfaces can be drawn.
 /// Without it the generation has its skeleton and drivers but no surfaces.
 /// Only the build that the request of the root still asks for sends it. A cancelled build does not.
+///
+/// The root already has the components of the generation when a system reads this message, so
+/// [`HumanActive::rig_change`] tells whether the joints of the generation before it carry on.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct HumanReady {
     pub entity: Entity,
@@ -94,6 +110,42 @@ pub struct HumanActive {
     pub rest_bounds: human_core::geometry::Bounds,
     pub visible_min_y: f32,
     pub position_digest: human_core::ContentDigest,
+    /// How the joints of this generation relate to those of the generation that it replaced.
+    pub rig_change: HumanRigChange,
+}
+
+/// How the rig of a new generation relates to the rig of the generation that it replaced, see
+/// [`HumanActive::rig_change`].
+///
+/// A rebuild always makes new joint entities. The rigs are [`Compatible`](Self::Compatible)
+/// when the joints have the same names in the same order ([`HumanSkeleton::is_compatible_with`]):
+/// then everything that follows a joint by its role or its name goes on, the actor keeps its
+/// playback and its game state and the items of its sockets stay in their hands. An outfit,
+/// hair or tint changes no joint, so each such change of a rigged human is compatible.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HumanRigChange {
+    /// The root had no skeleton before this generation: it is the first generation, or the
+    /// one before it had no rig. There is no joint of an earlier generation to keep.
+    #[default]
+    Initial,
+    /// The joints have the same names in the same order. The plugin keeps what it can of the
+    /// actor: the clip time of a plain actor, the sockets, and all game state.
+    Compatible,
+    /// The rig has other joints than the one before it, or it has no joint at all. Sockets
+    /// that name a joint that the new rig lacks have no joint ([`HumanSocketMissing`]), and
+    /// a plain actor starts its clip as its recipe says.
+    Incompatible,
+}
+
+impl HumanRigChange {
+    /// The change from the skeleton of a generation to the skeleton of the next one.
+    pub(crate) fn between(before: Option<&HumanSkeleton>, after: Option<&HumanSkeleton>) -> Self {
+        match (before, after) {
+            (None, _) => Self::Initial,
+            (Some(before), Some(after)) if before.is_compatible_with(after) => Self::Compatible,
+            _ => Self::Incompatible,
+        }
+    }
 }
 
 /// Marks every entity the plugin creates for one human root.
@@ -164,6 +216,16 @@ pub struct HumanSkeleton {
     pub inverse_binds: Arc<Vec<Mat4>>,
     pub canonical_joints: usize,
     pub signature: human_core::ContentDigest,
+}
+
+impl HumanSkeleton {
+    /// Whether `other` has the same joints: the same names in the same order. The entities and
+    /// the generation are not compared, and neither is the fit, so a new body of the same rig is
+    /// compatible. A rebuild with a compatible skeleton keeps the state that follows the joints
+    /// by role or by name, see [`HumanRigChange`].
+    pub fn is_compatible_with(&self, other: &HumanSkeleton) -> bool {
+        self.names == other.names
+    }
 }
 
 /// Marks one fitted joint entity. Hosts can animate these transforms directly.
@@ -256,8 +318,11 @@ pub enum HumanSocketBinding {
 /// - By joint name, with [`HumanSocket::new`]. A `joint_name` that is not empty always wins,
 ///   also on a socket that was made with a role, so a host can write it to take another joint.
 ///
-/// The plugin finds the joint in the current [`HumanSkeleton`] of the actor. After a
-/// rebuild it finds it again, in the same frame. While the item has no joint, it stays alive,
+/// The plugin finds the joint in the current [`HumanSkeleton`] of the actor. A rebuild binds
+/// the item to the joint of the new skeleton in [`HumanSet::Commit`](crate::HumanSet), before the
+/// joints of the previous generation are despawned, so from the commit on the binding names a
+/// joint of the new skeleton and never a despawned one. The placement of the item in the pose
+/// stays in `PostUpdate` of the same frame. While the item has no joint, it stays alive,
 /// keeps its `Transform` and reports [`HumanSocketBinding::Unbound`]. [`HumanSocket::missing`]
 /// tells why: before the human is ready, for a recipe without a rig and after the actor is
 /// despawned there is no skeleton; a role or a name that the rig lacks is reported with it.
@@ -482,6 +547,23 @@ impl HumanAnimation {
         self.playback.set_clip(&clip);
         self.clip = clip;
     }
+    /// Continue the playback of `previous` when it plays the same stored clip: the time, the
+    /// speed and the paused state stay, and the motion baseline starts at that time, as after
+    /// [`Self::seek`], so the next step is one frame of motion and no jump. The looping and the
+    /// policy of the root motion stay as they are. Returns whether it did; a different clip
+    /// leaves the playback as it is. A rebuild calls it for a compatible rig, see
+    /// [`HumanRigChange`].
+    pub(crate) fn continue_from(&mut self, previous: &HumanAnimation) -> bool {
+        let (before, now) = (&previous.clip, &self.clip);
+        if before.id != now.id || before.source_digest != now.source_digest {
+            return false;
+        }
+        self.playback.speed = previous.playback.speed;
+        self.playback.paused = previous.playback.paused;
+        let clip = Arc::clone(&self.clip);
+        self.playback.seek_in(&clip, previous.playback.time);
+        true
+    }
     pub fn advance(&mut self, delta_seconds: f32) -> PlaybackSample {
         self.playback.advance(&self.clip, delta_seconds)
     }
@@ -622,6 +704,136 @@ pub struct HumanDiagnostics {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use human_core::{AssetId, ContentDigest, animation::ClipVariant};
+
+    fn skeleton(names: &[&str], generation: u64) -> HumanSkeleton {
+        HumanSkeleton {
+            root: Entity::PLACEHOLDER,
+            generation,
+            names: names.iter().map(|name| name.to_string()).collect(),
+            joints: vec![Entity::PLACEHOLDER; names.len()],
+            inverse_binds: Arc::new(Vec::new()),
+            canonical_joints: names.len(),
+            signature: ContentDigest::of(&generation.to_le_bytes()),
+        }
+    }
+
+    #[test]
+    fn skeletons_with_the_same_names_in_the_same_order_are_compatible() {
+        let rig = skeleton(&["root", "pelvis", "hand_r", "brow_l"], 1);
+        // Another generation, other entities and another fit are the same rig.
+        let mut again = skeleton(&["root", "pelvis", "hand_r", "brow_l"], 7);
+        again.joints = vec![Entity::from_raw_u32(9).unwrap(); 4];
+        assert!(rig.is_compatible_with(&again) && again.is_compatible_with(&rig));
+        assert!(rig.is_compatible_with(&rig));
+        // Another order, a joint more, a joint less and another name are other rigs.
+        for other in [
+            skeleton(&["root", "hand_r", "pelvis", "brow_l"], 2),
+            skeleton(&["root", "pelvis", "hand_r", "brow_l", "jaw"], 2),
+            skeleton(&["root", "pelvis", "hand_r"], 2),
+            skeleton(&["root", "pelvis", "hand_r", "brow_r"], 2),
+            skeleton(&[], 2),
+        ] {
+            assert!(!rig.is_compatible_with(&other) && !other.is_compatible_with(&rig));
+        }
+    }
+
+    #[test]
+    fn the_rig_change_of_a_rebuild_tells_what_the_host_can_keep() {
+        let rig = skeleton(&["root", "pelvis"], 1);
+        let same = skeleton(&["root", "pelvis"], 2);
+        let other = skeleton(&["root", "pelvis", "jaw"], 2);
+        let change = HumanRigChange::between;
+        // The first generation, and a generation after one without a rig, have nothing to keep.
+        assert_eq!(change(None, Some(&rig)), HumanRigChange::Initial);
+        assert_eq!(change(None, None), HumanRigChange::Initial);
+        assert_eq!(HumanRigChange::default(), HumanRigChange::Initial);
+        assert_eq!(change(Some(&rig), Some(&same)), HumanRigChange::Compatible);
+        assert_eq!(
+            change(Some(&rig), Some(&other)),
+            HumanRigChange::Incompatible
+        );
+        // A recipe that loses its rig is no compatible change.
+        assert_eq!(change(Some(&rig), None), HumanRigChange::Incompatible);
+    }
+
+    /// A clip of two seconds whose root goes forward by a metre in each second.
+    fn forward(source: &[u8]) -> Arc<AdaptedClip> {
+        let samples = [0.0, 2.0]
+            .map(|time| {
+                let mut local = vec![LocalTransform::default(); 2];
+                local[0].translation = Vec3::new(0.0, 0.0, time);
+                local
+            })
+            .to_vec();
+        Arc::new(AdaptedClip {
+            id: AssetId::new("test.core/animations/root_motion/Forward").unwrap(),
+            source_name: "Forward".into(),
+            variant: ClipVariant::RootMotion,
+            source_digest: ContentDigest::of(source),
+            rig_signature: ContentDigest::of(b"rig"),
+            adapter_version: 1,
+            duration: 2.0,
+            times: vec![0.0, 2.0],
+            samples,
+            rest_root: LocalTransform::default(),
+        })
+    }
+
+    fn walking(clip: Arc<AdaptedClip>, time: f32, speed: f32) -> HumanAnimation {
+        let playback = ClipPlayback::new(time, speed, true, false, RootMotion::Extract);
+        HumanAnimation::new(Entity::PLACEHOLDER, Vec::new(), clip, playback, Vec::new())
+    }
+
+    #[test]
+    fn an_animation_goes_on_from_the_time_of_the_playback_that_it_replaces() {
+        let mut old = walking(forward(b"walk"), 0.0, 1.5);
+        old.set_speed(2.0);
+        old.advance(0.25);
+        assert!((old.playback.time - 0.5).abs() < 1e-6);
+        // The same stored clip, adapted again: a new `Arc`, a start time of the recipe.
+        let mut next = walking(forward(b"walk"), 0.0, 1.0);
+        assert!(next.continue_from(&old));
+        assert!((next.playback.time - 0.5).abs() < 1e-6);
+        assert_eq!(next.playback.speed, 2.0);
+        assert!(!next.playback.paused);
+        assert!(next.playback.looping);
+        assert_eq!(next.playback.root_motion, RootMotion::Extract);
+        // The baseline starts at the kept time: one frame of motion, and no offset of 0.5 m.
+        let sample = next.advance(0.1);
+        let (offset, step) = (sample.root_motion.unwrap(), sample.step.unwrap());
+        assert!((offset.translation.z - 0.2).abs() < 1e-5, "{offset:?}");
+        assert!((step.translation.z - 0.2).abs() < 1e-5, "{step:?}");
+    }
+
+    #[test]
+    fn a_paused_playback_stays_paused_at_its_time() {
+        let mut old = walking(forward(b"walk"), 1.25, 1.0);
+        old.set_paused(true);
+        let mut next = walking(forward(b"walk"), 0.0, 1.0);
+        assert!(next.continue_from(&old));
+        assert!(next.playback.paused);
+        let sample = next.advance(0.5);
+        assert!((next.playback.time - 1.25).abs() < 1e-6);
+        assert!(sample.step.unwrap().is_identity());
+        assert!(sample.root_motion.unwrap().is_identity());
+    }
+
+    #[test]
+    fn another_clip_does_not_continue() {
+        let old = walking(forward(b"walk"), 1.0, 2.0);
+        // The same id and another stored clip, for example from another revision of a package.
+        let mut other = walking(forward(b"another source"), 0.25, 1.0);
+        assert!(!other.continue_from(&old));
+        assert_eq!(other.playback.time, 0.25);
+        assert_eq!(other.playback.speed, 1.0);
+        // Another id.
+        let mut run = forward(b"walk");
+        Arc::make_mut(&mut run).id = AssetId::new("test.core/animations/root_motion/Run").unwrap();
+        let mut run = walking(run, 0.25, 1.0);
+        assert!(!run.continue_from(&old));
+        assert_eq!(run.playback.time, 0.25);
+    }
 
     #[test]
     fn hidden_parts_hide_show_and_list_in_order() {

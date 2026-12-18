@@ -188,8 +188,8 @@ pub mod prelude {
         HumanJoint, HumanJointRoles, HumanLocomotion, HumanMotion, HumanMotionClip,
         HumanMotionClips, HumanMotionPlayback, HumanMotionSet, HumanMotionSettings,
         HumanMotionState, HumanOwned, HumanPackageRegistry, HumanPart, HumanPlayInstance,
-        HumanPlaybackSet, HumanPlugin, HumanReady, HumanRecipeAsset, HumanRequest, HumanRootMotion,
-        HumanSet, HumanSkeleton, HumanSkinning, HumanSocket, HumanSocketBinding,
+        HumanPlaybackSet, HumanPlugin, HumanReady, HumanRecipeAsset, HumanRequest, HumanRigChange,
+        HumanRootMotion, HumanSet, HumanSkeleton, HumanSkinning, HumanSocket, HumanSocketBinding,
         HumanSocketMissing, JointRole, LocomotionRole,
     };
     #[cfg(feature = "tinynedo")]

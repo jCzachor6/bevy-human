@@ -572,7 +572,9 @@ fn apply(
     if !requested {
         return;
     }
-    let result = result.and_then(|body| install_body(world, entity, generation, body));
+    let keep_animation = keeps_animation(world, entity, &pending.fingerprint);
+    let result =
+        result.and_then(|body| install_body(world, entity, generation, body, keep_animation));
     match result {
         Ok(()) => {
             let warnings = world
@@ -596,6 +598,18 @@ fn apply(
             Failure::Build(Box::new(pending.fingerprint)),
         ),
     }
+}
+
+/// Whether the new recipe asks for the same animation as the installed one: the same clip,
+/// start time, speed, loop and root motion. Then the clip that plays keeps its time, speed and
+/// paused state through the rebuild. A recipe that changes any of these starts its clip as it says.
+fn keeps_animation(world: &World, entity: Entity, next: &Fingerprint) -> bool {
+    world
+        .get::<HumanRuntime>(entity)
+        .and_then(|runtime| runtime.installed.as_ref())
+        .is_some_and(|installed| {
+            installed.fingerprint.recipe().pose.animation == next.recipe().pose.animation
+        })
 }
 
 fn fail(world: &mut World, entity: Entity, generation: u64, error: HumanError, failure: Failure) {
@@ -667,12 +681,19 @@ struct RenderParts {
 }
 
 /// Install one complete generation. Every step that can fail runs before the first
-/// change of the world, so an error leaves the previous generation fully in place.
+/// change of the world, so an error leaves the previous generation fully in place: its joints,
+/// surfaces, `HumanActive`, `HumanInspection`, sockets and the game state of the root.
+///
+/// The steps run in this order, so that no system sees a socket that names a despawned joint:
+/// the new skeleton, the sockets of the root bound to it, the children of the host moved to it,
+/// the surfaces, then the despawn of the previous generation. `keep_animation` says that the
+/// recipe plays the same animation as the one before, so a clip that plays goes on.
 fn install_body(
     world: &mut World,
     entity: Entity,
     generation: u64,
     body: BuiltBody,
+    keep_animation: bool,
 ) -> human_core::HumanResult<()> {
     #[cfg(feature = "render")]
     if body.surfaces.len() != body.generated.attachments.len() + 1 {
@@ -708,7 +729,9 @@ fn install_body(
     };
     let previous = owned_entities(world, entity);
     let orphans = host_children(world, entity, &previous);
-    install_skeleton(world, entity, generation, &plan);
+    let rig_change = install_skeleton(world, entity, generation, &plan, keep_animation);
+    // The previous joints are still alive here. Bind the items to the new ones before they go.
+    crate::sockets::rebind_sockets(world, entity);
     keep_host_children(world, entity, orphans);
     #[cfg(feature = "render")]
     let mut warnings = install_surfaces(world, entity, generation, &plan, &mut render);
@@ -732,7 +755,7 @@ fn install_body(
             plan.skin_stats.gpu4_max_discarded_weight, plan.skin_stats.gpu4_total_discarded_weight
         ));
     }
-    commit_ready(world, entity, generation, plan, warnings);
+    commit_ready(world, entity, generation, plan, warnings, rig_change);
     Ok(())
 }
 
@@ -861,17 +884,31 @@ fn world_transform(world: &World, entity: Entity) -> Option<GlobalTransform> {
 
 /// Replace the skeleton, the pose and the drivers of the root. A rebuild can remove a rig,
 /// clip, or face layer, so no driver whose joint list belongs to the old skeleton stays.
-fn install_skeleton(world: &mut World, entity: Entity, generation: u64, plan: &Plan) {
+///
+/// A recipe that plays the same clip as the one before (`keep_animation`) on a compatible rig
+/// continues it: the new `HumanAnimation` takes the time, the speed and the paused state of the
+/// old one, and its root motion starts at that time. Returns how the new rig relates to the old.
+fn install_skeleton(
+    world: &mut World,
+    entity: Entity,
+    generation: u64,
+    plan: &Plan,
+    keep_animation: bool,
+) -> crate::HumanRigChange {
     let generated = &plan.generated;
-    world.entity_mut(entity).remove::<(
-        crate::HumanAnimation,
-        crate::HumanFacialPose,
-        crate::HumanRootMotion,
-        crate::HumanSkeleton,
-        crate::HumanJointRoles,
-    )>();
+    let (before, animation) = {
+        let mut root = world.entity_mut(entity);
+        let before = root.take::<crate::HumanSkeleton>();
+        let animation = root.take::<crate::HumanAnimation>();
+        root.remove::<(
+            crate::HumanFacialPose,
+            crate::HumanRootMotion,
+            crate::HumanJointRoles,
+        )>();
+        (before, animation)
+    };
     let Some(rig) = generated.rig.as_ref() else {
-        return;
+        return crate::HumanRigChange::between(before.as_ref(), None);
     };
     let mut joints = Vec::with_capacity(rig.bones.len());
     for (index, bone) in rig.bones.iter().enumerate() {
@@ -915,24 +952,36 @@ fn install_skeleton(world: &mut World, entity: Entity, generation: u64, plan: &P
         canonical_joints: rig.canonical_joints,
         signature: rig.signature,
     };
+    let rig_change = crate::HumanRigChange::between(before.as_ref(), Some(&skeleton));
     let roles = crate::HumanJointRoles::resolve(rig.roles(), &skeleton);
     world.entity_mut(entity).insert((skeleton, roles));
-    if let Some(animation) = plan.animation.clone() {
+    if let Some(clip) = plan.animation.clone() {
         let base_local = generated
             .pose
             .as_ref()
             .map(|pose| pose.base_local.clone())
             .unwrap_or_else(|| rig.bones.iter().map(|bone| bone.rest_local).collect());
-        world.entity_mut(entity).insert((
-            crate::HumanAnimation::new(
-                entity,
-                joints.clone(),
-                animation,
-                plan.playback.clone().unwrap_or_default(),
-                base_local,
-            ),
-            crate::HumanRootMotion::default(),
-        ));
+        let mut next = crate::HumanAnimation::new(
+            entity,
+            joints.clone(),
+            clip,
+            plan.playback.clone().unwrap_or_default(),
+            base_local,
+        );
+        if keep_animation
+            && rig_change == crate::HumanRigChange::Compatible
+            && let Some(previous) = animation.as_ref()
+        {
+            next.continue_from(previous);
+        }
+        world
+            .entity_mut(entity)
+            .insert((next, crate::HumanRootMotion::default()));
+    } else if world.get::<crate::HumanGameDriven>(entity).is_some() {
+        // The game layer writes an identity root motion for the actor that it drives.
+        world
+            .entity_mut(entity)
+            .insert(crate::HumanRootMotion::default());
     }
     if let Some(pose) = generated.pose.as_ref()
         && !pose.face.mask.is_empty()
@@ -943,6 +992,7 @@ fn install_skeleton(world: &mut World, entity: Entity, generation: u64, plan: &P
             pose.face.clone(),
         ));
     }
+    rig_change
 }
 
 /// Mark the generation as the one shown and report it. The counts come from the
@@ -953,6 +1003,7 @@ fn commit_ready(
     generation: u64,
     plan: Plan,
     mut warnings: Vec<String>,
+    rig_change: crate::HumanRigChange,
 ) {
     let Plan {
         generated,
@@ -990,6 +1041,7 @@ fn commit_ready(
             rest_bounds: generated.rest_bounds,
             visible_min_y,
             position_digest: logical_position_digest(&generated.logical_positions),
+            rig_change,
         },
         HumanDiagnostics {
             errors: Vec::new(),

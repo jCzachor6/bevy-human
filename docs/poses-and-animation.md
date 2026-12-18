@@ -138,7 +138,9 @@ transforms.
 Each human root has its own `HumanAnimation` component and joint list.
 Two humans can therefore use different clips, times, speeds, proportions, and face values.
 When a rebuild removes a clip, face layer, or rig, the plugin removes its previous runtime
-components before it installs the replacement skeleton.
+components before it installs the replacement skeleton. When the new recipe plays the same clip
+as the installed one on a compatible rig, the new `HumanAnimation` goes on from the time, the speed
+and the pause of the old one (see [integration](integration.md#change-clothes-during-play)).
 
 Only the canonical 65 joints are animated. Supplementary bones remain at their body-pose base
 and are then updated by `HumanFacialPose`. CPU-full meshes update after transform propagation;
@@ -160,8 +162,8 @@ be played with any of these policies:
   controller. The steps of all frames since the origin compose to `delta`.
 
 The preview applies an extracted delta to the preview host once and resets that host when
-another policy is selected. Seeking, clip changes, policy changes, and rebuilds reset the
-motion baseline. So does `HumanAnimation::reset_root_motion`, which is for a host teleport:
+another policy is selected. Seeking, clip changes, policy changes, and rebuilds restart the
+motion baseline (a rebuild restarts it at the clip time that it keeps, or at the time of its recipe). So does `HumanAnimation::reset_root_motion`, which is for a host teleport:
 it restarts the offset at the current time and leaves the clip time and the pose. After each
 of these the next `step` is measured from the new baseline, and a reset never puts the old
 offset into a step. A paused playback gives an identity `step` and keeps `delta`.

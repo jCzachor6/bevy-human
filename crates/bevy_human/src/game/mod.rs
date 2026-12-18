@@ -11,6 +11,8 @@ mod clock;
 mod locomotion;
 mod motion;
 #[cfg(test)]
+mod outfit_tests;
+#[cfg(test)]
 mod owner_tests;
 mod playback;
 mod prepare;
