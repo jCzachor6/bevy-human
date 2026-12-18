@@ -25,12 +25,16 @@ use bevy::{asset::AssetApp, prelude::*};
 pub use components::*;
 pub use dimensions::{HumanDimensions, HumanDimensionsOverride, HumanFittedDimensions};
 pub use game::{
-    COURSE_MIN_SPEED, CROSSFADE_SECONDS, DEFAULT_RUN_SPEED, DEFAULT_SPRINT_SPEED,
-    DEFAULT_WALK_SPEED, Gaits, HumanCharacter, HumanCharacterKind, HumanClock, HumanClockMode,
-    HumanFacing, HumanGameDriven, HumanGamePlugin, HumanGameSet, HumanLocomotion, HumanMotion,
-    HumanMotionClip, HumanMotionClips, HumanMotionPlayback, HumanMotionProblem,
-    HumanMotionProblemKind, HumanMotionSet, HumanMotionSettings, HumanMotionState, JUMP_MIN_SPEED,
-    LAND_MOVING_MIN, LocomotionInput, LocomotionMachine, LocomotionRole, OneShots,
+    COURSE_MIN_SPEED, CROSSFADE_SECONDS, DEFAULT_FADE_IN, DEFAULT_FADE_OUT, DEFAULT_RUN_SPEED,
+    DEFAULT_SPRINT_SPEED, DEFAULT_WALK_SPEED, Gaits, HumanAction, HumanActionCancel,
+    HumanActionClips, HumanActionMarker, HumanActionMask, HumanActionPlaying, HumanActionProblem,
+    HumanActionProblemKind, HumanActionSet, HumanActions, HumanAnimationEvent,
+    HumanAnimationEventKind, HumanCharacter, HumanCharacterKind, HumanClock, HumanClockMode,
+    HumanFacing, HumanFoot, HumanGameDriven, HumanGamePlugin, HumanGameSet, HumanLocomotion,
+    HumanMotion, HumanMotionClip, HumanMotionClips, HumanMotionPlayback, HumanMotionProblem,
+    HumanMotionProblemKind, HumanMotionSet, HumanMotionSettings, HumanMotionState,
+    HumanPlayInstance, JUMP_MIN_SPEED, LAND_MOVING_MIN, LocomotionInput, LocomotionMachine,
+    LocomotionRole, OneShots,
 };
 pub use human_assets::PackageManifest;
 pub use human_core;
@@ -131,16 +135,18 @@ impl Plugin for HumanPlugin {
 
 pub mod prelude {
     pub use crate::{
-        HumanActive, HumanAnimation, HumanBuildState, HumanCharacter, HumanCharacterKind,
-        HumanClock, HumanClockMode, HumanCpuSkin, HumanDiagnostics, HumanDimensions,
-        HumanDimensionsOverride, HumanFacialPose, HumanFacing, HumanFailed, HumanFittedDimensions,
-        HumanGameDriven, HumanGamePlugin, HumanGameSet, HumanHiddenParts, HumanInspection,
-        HumanJoint, HumanJointRoles, HumanLocomotion, HumanMotion, HumanMotionClip,
-        HumanMotionClips, HumanMotionPlayback, HumanMotionSet, HumanMotionSettings,
-        HumanMotionState, HumanOwned, HumanPackageRegistry, HumanPart, HumanPlaybackSet,
-        HumanPlugin, HumanReady, HumanRecipeAsset, HumanRequest, HumanRootMotion, HumanSet,
-        HumanSkeleton, HumanSkinning, HumanSocket, HumanSocketBinding, HumanSocketMissing,
-        JointRole, LocomotionRole,
+        HumanAction, HumanActionCancel, HumanActionClips, HumanActionMask, HumanActionSet,
+        HumanActions, HumanActive, HumanAnimation, HumanAnimationEvent, HumanAnimationEventKind,
+        HumanBuildState, HumanCharacter, HumanCharacterKind, HumanClock, HumanClockMode,
+        HumanCpuSkin, HumanDiagnostics, HumanDimensions, HumanDimensionsOverride, HumanFacialPose,
+        HumanFacing, HumanFailed, HumanFittedDimensions, HumanFoot, HumanGameDriven,
+        HumanGamePlugin, HumanGameSet, HumanHiddenParts, HumanInspection, HumanJoint,
+        HumanJointRoles, HumanLocomotion, HumanMotion, HumanMotionClip, HumanMotionClips,
+        HumanMotionPlayback, HumanMotionSet, HumanMotionSettings, HumanMotionState, HumanOwned,
+        HumanPackageRegistry, HumanPart, HumanPlayInstance, HumanPlaybackSet, HumanPlugin,
+        HumanReady, HumanRecipeAsset, HumanRequest, HumanRootMotion, HumanSet, HumanSkeleton,
+        HumanSkinning, HumanSocket, HumanSocketBinding, HumanSocketMissing, JointRole,
+        LocomotionRole,
     };
     #[cfg(feature = "tinynedo")]
     pub use crate::{

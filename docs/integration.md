@@ -365,8 +365,10 @@ fn report(mut actors: Query<(&Controller, &mut HumanMotion)>) {
 - The systems run in `PostUpdate`, in `HumanGameSet`, before `HumanPlaybackSet::Animation`. So they read the intent
   after all your `Update` systems, and everything runs before the transforms propagate. Write `HumanMotion` in `Update`
   or earlier; a system that reads `HumanMotionState` runs after `HumanGameSet::Motion`. The variants run in this order:
-  `Clock` (the tick of each actor), `Motion` (the derived state), `Prepare` (the clips of the motion set),
-  `Locomotion` (the role, the weights of the clips, the phase and the fades) and `Pose` (the joints).
+  `Clock` (the tick of each actor), `Motion` (the derived state), `Prepare` (the clips of the motion set and of the
+  action set), `Locomotion` (the role, the weights of the clips, the phase and the fades), `Actions` (the requests, the
+  time and the events of the actions, and the foot contacts) and `Pose` (the joints, with the actions layered over the
+  locomotion).
 - The game owns movement, collision, input and AI. The plugin never moves the root. Its components stay on the root through a rebuild.
 - Until the clips of a motion set are ready, an opted-in actor still plays the clip of its recipe through `HumanAnimation`.
 
@@ -476,6 +478,120 @@ commands.spawn((
   joint of every clip over its place, so the pose never carries the body forward. `HumanRootMotion` of a driven actor is
   always the identity, and the plugin never writes the root `Transform`. Move the root with your own controller.
   The gait speeds and the leads are read-only information for your controller and your animation choices.
+
+#### Actions and animation events
+
+An action is a clip that plays over the locomotion of an actor with a mask, and that has named markers.
+`HumanActionSet` is host data on the root that defines the actions of an actor by name. Inserting it brings a
+`HumanActions`, the state that plays them, and the foot contacts of any actor with a motion set use the same state.
+The actor needs a motion set with at least one ready clip: actions layer over its pose.
+
+```rust,ignore
+commands.spawn((
+    HumanRequest::from_asset(assets.load("humans/guard.human.json")),
+    HumanCharacter::npc(),
+    HumanMotionSet::ual(),
+    HumanActionSet::new().with(
+        HumanAction::ual("attack", "Sword_Attack") // in_place/Sword_Attack of the UAL package
+            .with_marker("hit", 0.4),               // a name and a time in the clip, in seconds
+    ),
+));
+
+// In `Update` or earlier:
+fn attack(mut guards: Query<&mut HumanActions, With<Guard>>) {
+    for mut actions in &mut guards {
+        let instance = actions.play("attack"); // unique for this actor; keep it to tell the events apart
+    }
+}
+
+// After the game set (or in `Update`, where it reads the events of the last frame):
+fn read(mut events: MessageReader<HumanAnimationEvent>) {
+    for event in events.read() {
+        match &event.kind {
+            HumanAnimationEventKind::Marker { marker, .. } if &**marker == "hit" => { /* hurt */ }
+            HumanAnimationEventKind::Completed { .. } => {}
+            HumanAnimationEventKind::Cancelled { reason, .. } => { /* never a hit after this */ }
+            HumanAnimationEventKind::Contact(foot) => { /* a footstep */ }
+            _ => {}
+        }
+    }
+}
+app.add_systems(PostUpdate, read.after(HumanGameSet::Actions));
+```
+
+- **Definition.** A `HumanAction` has a unique `name`, a `clip` (use an `in_place` clip: the game moves the actor), a
+  `mask`, `fade_in` and `fade_out` in seconds (defaults 0.1 and 0.2), a `rate` (seconds of the clip for each second of
+  the clock), `looping`, and `markers`: a name and a time in seconds of the clip, before the rate. The packs hold no
+  markers: they are your data. `HumanAction::ual(name, "Sword_Attack")` takes a clip of the UAL package, and
+  `HumanActionSet::ual()` lists Sword_Attack (`sword_attack`), Sword_Attack_Standing, Punch_Jab (`punch`), Hit_Chest
+  and Interact without markers; change one with `get_mut` or `with`. A marker must lie in `0..=duration` of a clip
+  that plays once, and in `0..duration` of a looping one. Another marker is listed in `HumanActionClips::problems()` and
+  never delivered; a marker at the end of a clip is delivered just before its completion.
+- **Preparation.** The plugin prepares the clips of the set on the `AsyncComputeTaskPool`, as it does for the motion set:
+  it adapts each clip to the body of the actor with `HumanPackageRegistry::adapted_clip`, which caches, and derives the
+  masks. It starts when the set appears or changes and when a rebuild gives the skeleton a new generation. The result is
+  `HumanActionClips`, with the generation that it was made for. The previous clips stay in use until the new ones are
+  ready. An action whose clip the pinned package does not have, or whose rate is not a positive number, is not ready.
+  `HumanActionClips::is_ready(name)` tells it, and `problems()` says why.
+- **Play, interrupt, cancel.** `HumanActions::play(name)` returns a `HumanPlayInstance`. It is unique for the actor,
+  starts at 1 and grows with each play; two actors can have the same number, so tell an event by its actor and its instance.
+  `interrupt()` ends the action that plays, and `cancel(instance)` ends that play when it is the one that plays. Playing
+  another action ends the one that plays too. Each request is queued and done in the next tick of the clock of the actor,
+  in the order in which you made it, before any time passes: a clock that does not advance leaves the requests queued, and
+  an action that you interrupt cannot deliver a marker from that tick on. `current()` gives the instance, the action
+  and the seconds that it has played; `is_playing(instance)`, `last_instance()` and `pending()` read the rest.
+- **When the clip is not ready.** A play does not wait. When the tick that starts it finds that the action cannot play, it
+  refuses it: the instance gets `Cancelled` with the reason `NotReady` (the action is in the set, but its clip is not
+  prepared yet, failed to prepare, or the actor is not driven by the game layer) or `Unknown` (no such action). The action that
+  played before goes on. Check `HumanActionClips::is_ready` first when it matters. A game that needs the attack anyway
+  can apply its effect without the marker.
+- **Masks.** `HumanActionMask::UpperBody` (the default) moves the spine from `spine_01` up and everything on it: the arms,
+  the hands, the neck and the head. The legs, the pelvis and the root keep following the locomotion and its foot sync. The
+  mask is derived from the hierarchy and the roles of the rig, not from a list of indices: its first joint is the child of the
+  pelvis role joint on the way to the chest role joint (`JointRoleMap::upper_body_mask`, and `FittedRig::upper_body_mask`).
+  A rig whose roles give no spine cannot play an upper-body action. `HumanActionMask::WholeBody` moves every canonical joint;
+  its root joint keeps its place over the actor, as in the locomotion clips, so no action moves the body.
+- **Layering.** In `HumanGameSet::Pose` the plugin layers the action over the pose of the locomotion: a joint inside the
+  mask blends from the locomotion to the clip by the weight of the action, and a joint outside it is the locomotion, bit for
+  bit. The weight rises over `fade_in`, and for a clip that plays once falls over `fade_out` before its end. An action that
+  is interrupted keeps playing for display and goes out over its `fade_out` from the weight that it had; only the last
+  interrupted action fades out. The display changes no state. The time of an action advances only in a tick of the clock of
+  the actor, by `delta_secs()` times the rate.
+- **State.** `HumanActions` is plain game state: the instance, the name and the time of the action that plays, the one that
+  goes out, the last instance number and the cursor of the foot contacts. It holds no clip, and the install never touches it.
+  A rebuild keeps the running action, its time and its instance, and the action finds the clips of the new body by its name
+  once they are ready. An action that leaves the set, or whose actor loses its motion set, ends with `Cancelled` and the reason `Removed`.
+
+`HumanAnimationEvent { actor, instance, tick, kind }` is a Bevy `Message`, like `HumanReady`. The plugin registers it.
+
+- `Contact(HumanFoot)` is a foot that comes down. It has the instance `HumanPlayInstance::LOCOMOTION` (0). The left foot is
+  down at the phase 0 of the clock and the right foot at 0.5, see [the clock](#the-clock-of-an-actor). It is sent only while the
+  moving clips have at least `CONTACT_MIN_WEIGHT` (0.5, in `human_core::locomotion`) together in the pose, so not while the
+  actor stands, jumps or falls, and not in the first part of a change from idle to a walk. A contact that the weight suppresses is gone:
+  it is not delivered later.
+- `Marker { action, marker }` is a marker that the action played over.
+- `Completed { action }` is the end of a clip that plays once. A looping action never completes.
+- `Cancelled { action, reason }` is any other end: `Interrupted`, `Replaced`, `Unknown`, `NotReady` or `Removed`.
+
+Each event is sent once. These rules hold for a long step as for many short ones:
+
+- A step covers `[before, after)` of the clip time, or of the unwrapped phase for the contacts. A marker exactly at the end
+  of one step belongs to the next one. The last step of a clip that plays once is closed, so a marker at its end is delivered
+  with it and before `Completed`. The math is in `human_core::markers`.
+- A step that crosses several markers sends them in the order of the clip. A loop that wraps, or a step that spans many
+  cycles, sends a marker once for each crossing (at most 64 for a marker in one step).
+- A tick that merges several host steps sends all its events with the final `HumanClock::tick()`.
+- Each play ends with exactly one `Completed` or `Cancelled` and sends no marker after it. An action that you interrupt
+  before its hit sends `Cancelled` and never the hit, even when the time of the hit passes. Despawning the actor sends nothing.
+- A phase that starts again (a set that replaces the shown moving clip) is not a crossing: the cursor of the contacts goes
+  to the next start of a cycle and sends nothing, and the left foot at 0 comes down when the phase moves on from it.
+  A clock that you replaced, whose phase is no longer where the cursor is, makes the cursor follow it without events.
+- The events of one tick come in this order: the contacts, then what the requests did, then the markers and the completion.
+
+**Read the events once.** Bevy keeps a message for two frames, and each `MessageReader` has its own cursor. A system that
+runs every frame reads each event once: either in `PostUpdate` after `HumanGameSet::Actions` (the same frame), or in `Update`
+(the next frame). A system in `FixedUpdate` may not run in a frame and so lose events; collect them in an `Update` system if
+you need them there. The plugin delivers the events in `HumanGameSet::Actions`, before the pose is written.
 
 ### Optional shirt simulation
 

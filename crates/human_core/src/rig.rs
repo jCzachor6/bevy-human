@@ -209,6 +209,55 @@ impl JointRoleMap {
         let wanted = self.joint_name(role)?;
         names.iter().position(|name| name.as_ref() == wanted)
     }
+
+    /// The weight of each joint in an upper-body layer: 1 for the spine from its first joint up
+    /// and everything that hangs on it (arms, hands, fingers, neck and head), 0 for the rest.
+    ///
+    /// It follows the hierarchy and the roles, not joint names or indices. The first joint of the
+    /// spine is the child of the [`JointRole::Pelvis`] joint on the way to the
+    /// [`JointRole::Chest`] joint. The thighs are children of the pelvis too, but they are not on
+    /// that way, so the legs stay in the lower body. `parents` holds the parent of each joint in
+    /// the order of `names`. The result is `None` when the rig has no pelvis or no chest, or when
+    /// the chest does not hang below the pelvis.
+    pub fn upper_body_mask<S: AsRef<str>>(
+        &self,
+        names: &[S],
+        parents: &[Option<u32>],
+    ) -> Option<Vec<f32>> {
+        let count = names.len().min(parents.len());
+        let pelvis = self.joint_index(JointRole::Pelvis, &names[..count])?;
+        let chest = self.joint_index(JointRole::Chest, &names[..count])?;
+        if pelvis == chest {
+            return None;
+        }
+        let parent = |joint: usize| parents[joint].map(|parent| parent as usize);
+        let mut spine = chest;
+        for _ in 0..count {
+            match parent(spine) {
+                Some(above) if above == pelvis => break,
+                Some(above) if above < count => spine = above,
+                _ => return None,
+            }
+        }
+        if parent(spine) != Some(pelvis) {
+            return None;
+        }
+        Some(
+            (0..count)
+                .map(|joint| {
+                    let mut at = Some(joint);
+                    for _ in 0..count {
+                        match at {
+                            Some(found) if found == spine => return 1.0,
+                            Some(found) => at = parent(found).filter(|above| *above < count),
+                            None => break,
+                        }
+                    }
+                    0.0
+                })
+                .collect(),
+        )
+    }
 }
 
 /// The roles of the canonical UAL1 skeleton. `Chest` is the last spine joint, `spine_03`.
@@ -397,6 +446,18 @@ impl FittedRig {
     /// returns its own map here.
     pub fn roles(&self) -> &'static JointRoleMap {
         &UAL1_ROLES
+    }
+    /// The weight of each canonical joint in an upper-body layer, see
+    /// [`JointRoleMap::upper_body_mask`]. It is `None` when the roles of the rig do not give a
+    /// spine.
+    pub fn upper_body_mask(&self) -> Option<Vec<f32>> {
+        let bones = &self.bones[..self.canonical_joints.min(self.bones.len())];
+        let names = bones
+            .iter()
+            .map(|bone| bone.name.as_str())
+            .collect::<Vec<_>>();
+        let parents = bones.iter().map(|bone| bone.parent).collect::<Vec<_>>();
+        self.roles().upper_body_mask(&names, &parents)
     }
     /// The fitted rest position of the joint with this name, in human-local mesh space.
     pub fn rest_point(&self, name: &str) -> Option<Vec3> {

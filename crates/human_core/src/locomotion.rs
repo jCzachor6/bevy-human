@@ -13,6 +13,14 @@ pub const QUICKEST_CYCLES: f32 = 2.5;
 /// A weight below this counts as zero. A clip with less is not shown, and the moving clips do not
 /// advance the phase when they have less than this together.
 pub const MIN_WEIGHT: f32 = 1e-3;
+/// The phase at which the left foot comes down. Every moving clip is sampled so that this holds.
+pub const LEFT_FOOT_PHASE: f32 = 0.0;
+/// The phase at which the right foot comes down: about half a cycle after the left foot in the
+/// moving clips. The plugin uses this value for all of them.
+pub const RIGHT_FOOT_PHASE: f32 = 0.5;
+/// The weight that the moving clips must have together in the pose for the foot contacts of the
+/// phase to count. Below it the actor still mostly stands, and its feet do not step on the ground.
+pub const CONTACT_MIN_WEIGHT: f32 = 0.5;
 /// A blended stride shorter than this, in metres, does not advance the phase.
 const MIN_STRIDE: f32 = 1e-4;
 

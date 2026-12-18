@@ -390,6 +390,44 @@ pub fn blend_poses(
         .collect()
 }
 
+/// Layers the pose `over` on the pose `base`, joint by joint. A joint has the weight
+/// `mask[joint] * weight`, each limited to `0..=1`: with a weight of 0 the joint of `base` stays
+/// as it is, bit for bit; with 1 it becomes the joint of `over`; between them the translation and
+/// the scale are interpolated linearly and the rotation by the shortest arc. A joint without a
+/// mask value or without a joint in `over` stays as it is. A weight that is not a number leaves
+/// the joint alone.
+pub fn layer_masked(
+    base: &mut [LocalTransform],
+    over: &[LocalTransform],
+    mask: &[f32],
+    weight: f32,
+) {
+    let weight = if weight.is_finite() {
+        weight.clamp(0.0, 1.0)
+    } else {
+        return;
+    };
+    for ((joint, over), mask) in base.iter_mut().zip(over).zip(mask) {
+        let share = if mask.is_finite() {
+            mask.clamp(0.0, 1.0) * weight
+        } else {
+            0.0
+        };
+        if share <= 0.0 {
+            continue;
+        }
+        *joint = if share >= 1.0 {
+            *over
+        } else {
+            LocalTransform {
+                translation: joint.translation.lerp(over.translation, share),
+                rotation: joint.rotation.slerp(over.rotation, share).normalize(),
+                scale: joint.scale.lerp(over.scale, share),
+            }
+        };
+    }
+}
+
 /// Adapt one source clip to the fitted canonical rig.
 pub fn adapt_clip(
     profile: &Ual1Profile,

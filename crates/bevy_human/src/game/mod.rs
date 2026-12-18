@@ -1,6 +1,11 @@
 //! The optional game layer. [`HumanGamePlugin`] adds game systems for the roots that carry a
 //! [`HumanCharacter`]. A root without it, and an app without the plugin, behave as with
 //! [`HumanPlugin`](crate::HumanPlugin) alone.
+mod action;
+mod action_prepare;
+#[cfg(test)]
+mod action_tests;
+mod actions;
 mod character;
 mod clock;
 mod locomotion;
@@ -11,6 +16,15 @@ mod set;
 #[cfg(test)]
 mod tests;
 
+pub use action::{
+    DEFAULT_FADE_IN, DEFAULT_FADE_OUT, HumanAction, HumanActionMarker, HumanActionMask,
+    HumanActionSet,
+};
+pub use action_prepare::{HumanActionClips, HumanActionProblem, HumanActionProblemKind};
+pub use actions::{
+    HumanActionCancel, HumanActionPlaying, HumanActions, HumanAnimationEvent,
+    HumanAnimationEventKind, HumanFoot, HumanPlayInstance,
+};
 pub use character::{HumanCharacter, HumanCharacterKind, HumanMotionSettings};
 pub use clock::{HumanClock, HumanClockMode};
 pub use locomotion::{
@@ -37,13 +51,17 @@ use bevy::prelude::*;
 ///    Everything runs before the transforms propagate.
 ///
 /// The variants run in this order, one after the other: `Clock`, `Motion`, `Prepare`,
-/// `Locomotion`, `Pose`. `Clock` starts the tick of each actor. `Motion` and `Locomotion` are the
-/// simulation: they change an actor only in a frame in which its [`HumanClock`] advanced, by the
-/// step of that clock. `Pose` is the display: it writes the joints from the state of the last tick
-/// in every frame and changes no state.
+/// `Locomotion`, `Actions`, `Pose`. `Clock` starts the tick of each actor. `Motion`, `Locomotion`
+/// and `Actions` are the simulation: they change an actor only in a frame in which its
+/// [`HumanClock`] advanced, by the step of that clock. `Pose` is the display: it writes the joints
+/// from the state of the last tick in every frame, layers the actions over the locomotion and
+/// changes no state.
 ///
 /// A system of the host that must see the derived state of this frame runs after
-/// [`HumanGameSet::Motion`]. A system that writes the intent runs in `Update` or earlier.
+/// [`HumanGameSet::Motion`]. A system that writes the intent runs in `Update` or earlier. A
+/// system that reads the [`HumanAnimationEvent`]s of this frame, with a `MessageReader`, runs
+/// after [`HumanGameSet::Actions`]; one in `Update` reads them in the next frame. A system that
+/// plays an action runs in `Update` or earlier too: the plugin starts it in `Actions`.
 /// Later game systems join this set as new variants and order themselves inside it.
 #[derive(SystemSet, Debug, Hash, PartialEq, Eq, Clone, Copy)]
 #[non_exhaustive]
@@ -60,8 +78,12 @@ pub enum HumanGameSet {
     /// Maps the motion to a [`HumanLocomotion`] role and steps the [`HumanMotionPlayback`] of
     /// the actor: the weights of its clips, the shared phase and the fades.
     Locomotion,
-    /// Writes the canonical joints of each driven actor from its [`HumanMotionPlayback`], and an
-    /// identity [`HumanRootMotion`](crate::HumanRootMotion).
+    /// Delivers the foot contacts of the shared phase and runs the [`HumanActions`] of each
+    /// actor: the requests of the host, the time of the action that plays, its markers and its
+    /// completion or cancellation. It sends the [`HumanAnimationEvent`]s.
+    Actions,
+    /// Writes the canonical joints of each driven actor from its [`HumanMotionPlayback`] with its
+    /// actions layered over it, and an identity [`HumanRootMotion`](crate::HumanRootMotion).
     Pose,
 }
 
@@ -87,11 +109,13 @@ impl Plugin for HumanGamePlugin {
                 HumanGameSet::Motion,
                 HumanGameSet::Prepare,
                 HumanGameSet::Locomotion,
+                HumanGameSet::Actions,
                 HumanGameSet::Pose,
             )
                 .chain()
                 .before(HumanPlaybackSet::Animation),
         )
+        .add_message::<HumanAnimationEvent>()
         .add_systems(
             PostUpdate,
             (
@@ -101,12 +125,18 @@ impl Plugin for HumanGamePlugin {
                     prepare::finish_preparation,
                     prepare::start_preparation,
                     prepare::update_ownership,
+                    action_prepare::finish_action_preparation,
+                    action_prepare::start_action_preparation,
+                    action_prepare::release_actions,
                 )
                     .chain()
                     .in_set(HumanGameSet::Prepare),
                 (locomotion::update_locomotion, playback::step_motion)
                     .chain()
                     .in_set(HumanGameSet::Locomotion),
+                (actions::emit_contacts, actions::step_actions)
+                    .chain()
+                    .in_set(HumanGameSet::Actions),
                 playback::show_motion.in_set(HumanGameSet::Pose),
             ),
         );

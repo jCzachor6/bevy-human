@@ -2,7 +2,7 @@
 use bevy::prelude::*;
 use human_core::AssetId;
 
-use super::{locomotion::HumanLocomotion, playback::HumanMotionPlayback};
+use super::{actions::HumanActions, locomotion::HumanLocomotion, playback::HumanMotionPlayback};
 
 /// What an actor does with its body while it moves. A role is filled with a clip by a
 /// [`HumanMotionSet`]. The roles that a set leaves empty fall back to others, see
@@ -150,9 +150,10 @@ impl HumanMotionClip {
 ///
 /// The plugin prepares the clips for the body of the actor on a task, and keeps the result in
 /// a [`HumanMotionClips`](crate::HumanMotionClips). Change the set to prepare it again.
-/// Inserting the set brings a [`HumanLocomotion`] and a [`HumanMotionPlayback`].
+/// Inserting the set brings a [`HumanLocomotion`], a [`HumanMotionPlayback`] and the
+/// [`HumanActions`](crate::HumanActions) that carry the foot contacts and the actions.
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-#[require(HumanLocomotion, HumanMotionPlayback)]
+#[require(HumanLocomotion, HumanMotionPlayback, HumanActions)]
 pub struct HumanMotionSet {
     clips: [Option<HumanMotionClip>; LocomotionRole::ALL.len()],
 }

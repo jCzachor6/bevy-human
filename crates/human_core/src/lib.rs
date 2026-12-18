@@ -11,6 +11,7 @@ pub mod face;
 pub mod geometry;
 pub mod ids;
 pub mod locomotion;
+pub mod markers;
 pub mod recipe;
 pub mod rig;
 pub mod skin;

@@ -7,6 +7,8 @@
 //! canonical joints. It never changes the state, so showing a pose twice, or not at all, changes
 //! no result of the simulation.
 use super::{
+    action_prepare::HumanActionClips,
+    actions::HumanActions,
     clock::HumanClock,
     locomotion::{DEFAULT_SPRINT_SPEED, HumanLocomotion},
     motion::HumanMotionState,
@@ -81,6 +83,17 @@ pub(crate) struct GroundMotion {
     pub course: f32,
 }
 
+/// How the phase of the moving clips moved in the last tick. The plugin reads it for the foot
+/// contacts: the crossing of a contact is a move of the phase and not a change of its value, since
+/// a phase that wraps once and one that wraps twice end at the same value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PhaseMove {
+    /// The cycles that the phase ran in the tick, not wrapped.
+    pub cycles: f64,
+    /// Whether the phase started again before it ran: it was put back to 0, which crosses nothing.
+    pub reset: bool,
+}
+
 /// A pose that the pose leaves over [`CROSSFADE_SECONDS`].
 #[derive(Clone, Debug)]
 struct Fade {
@@ -117,6 +130,9 @@ pub struct HumanMotionPlayback {
     times: [f32; ROLES],
     /// The phase of the last tick.
     phase: f32,
+    /// How the phase moved in the last tick, or `None` when it did not run: in the air, on a land
+    /// and in a tick that did not play a clip.
+    moved: Option<PhaseMove>,
     fade: Option<Fade>,
 }
 
@@ -131,6 +147,7 @@ impl Default for HumanMotionPlayback {
             blending: false,
             times: [0.0; ROLES],
             phase: 0.0,
+            moved: None,
             fade: None,
         }
     }
@@ -176,6 +193,23 @@ impl HumanMotionPlayback {
     /// Whether the pose fades from an earlier pose.
     pub fn fading(&self) -> bool {
         self.fade.is_some()
+    }
+
+    /// The weight of the moving clips together in the pose of the last tick, before a fade: 1
+    /// while the actor walks or runs, 0 while it stands or is in the air. The foot contacts count
+    /// from [`CONTACT_MIN_WEIGHT`](human_core::locomotion::CONTACT_MIN_WEIGHT).
+    pub fn moving_weight(&self) -> f32 {
+        LocomotionRole::ALL
+            .into_iter()
+            .filter(|role| role.moving())
+            .map(|role| self.weight(role))
+            .sum()
+    }
+
+    /// Takes how the phase moved in the last tick, so that each move is read once: the foot
+    /// contacts of a move are delivered once, and a tick that plays no clip leaves no move behind.
+    pub(crate) fn take_move(&mut self) -> Option<PhaseMove> {
+        self.moved.take()
     }
 
     /// Starts a fade from `pose`, the pose that the joints show, and forgets the earlier state.
@@ -227,9 +261,11 @@ impl HumanMotionPlayback {
             });
         }
         self.bind(clips);
+        let mut reset = false;
         for role in LocomotionRole::ALL {
             if role.moving() && shown[role.index()] {
                 *phase = 0.0;
+                reset = true;
             } else if !role.moving() && replaced[role.index()] {
                 self.times[role.index()] = 0.0;
             }
@@ -238,8 +274,9 @@ impl HumanMotionPlayback {
             self.previous = self.current;
             self.current = Some(role);
         }
+        self.moved = None;
         match source {
-            Source::Ground => self.step_ground(phase, motion, clips, dt, discrete),
+            Source::Ground => self.step_ground(phase, motion, clips, dt, discrete, reset),
             Source::Clip(playing) => {
                 self.blending = false;
                 let index = playing.index();
@@ -271,6 +308,7 @@ impl HumanMotionPlayback {
         clips: &HumanMotionClips,
         dt: f32,
         snap: bool,
+        reset: bool,
     ) {
         let target = ground_weights(clips, motion);
         if snap || self.weights.iter().all(|weight| *weight == 0.0) {
@@ -290,7 +328,16 @@ impl HumanMotionPlayback {
                 })
             })
             .collect::<Vec<_>>();
-        *phase = advance_phase(*phase, phase_rate(motion.speed, &gaits), dt);
+        let rate = phase_rate(motion.speed, &gaits);
+        *phase = advance_phase(*phase, rate, dt);
+        self.moved = Some(PhaseMove {
+            cycles: if rate > 0.0 && dt > 0.0 {
+                f64::from(rate) * f64::from(dt)
+            } else {
+                0.0
+            },
+            reset,
+        });
         let idle = LocomotionRole::Idle.index();
         if self.weights[idle] >= MIN_WEIGHT
             && let Some(clip) = clips.clip(LocomotionRole::Idle)
@@ -524,7 +571,7 @@ fn ground_weights(clips: &HumanMotionClips, motion: GroundMotion) -> [f32; ROLES
 
 /// The pose of a clip at a time, with the root kept over its place at the start of the clip:
 /// the game moves the actor, so a display clip never does.
-fn in_place(clip: &AdaptedClip, time: f32) -> Vec<LocalTransform> {
+pub(super) fn in_place(clip: &AdaptedClip, time: f32) -> Vec<LocalTransform> {
     let mut local = clip.sample(time).local;
     if local.is_empty() {
         local = vec![LocalTransform::default(); UAL1_JOINT_COUNT];
@@ -538,7 +585,7 @@ fn in_place(clip: &AdaptedClip, time: f32) -> Vec<LocalTransform> {
 }
 
 /// A smooth step from 0 to 1, flat at both ends.
-fn smooth(share: f32) -> f32 {
+pub(super) fn smooth(share: f32) -> f32 {
     let share = if share.is_finite() {
         share.clamp(0.0, 1.0)
     } else {
@@ -607,11 +654,14 @@ type Shown = (
     &'static HumanSkeleton,
     &'static HumanMotionPlayback,
     Option<&'static mut HumanRootMotion>,
+    Option<&'static HumanActions>,
+    Option<&'static HumanActionClips>,
 );
 
 /// The display step: writes the canonical joints of each driven actor from the state of its last
 /// tick, in every frame, and an identity [`HumanRootMotion`]. The joints are the only ones that
-/// `update_animations` would write; it skips these actors.
+/// `update_animations` would write; it skips these actors. The actions of the actor are layered
+/// over the pose of its locomotion, with their masks, before the joints are written.
 ///
 /// The display clips are in place and the game moves the actor, so the root motion has no offset
 /// and no step: the plugin adds no movement of its own.
@@ -619,15 +669,18 @@ pub(super) fn show_motion(
     mut actors: Query<Shown, With<HumanGameDriven>>,
     mut transforms: Query<&mut Transform>,
 ) {
-    for (clips, skeleton, playback, root_motion) in &mut actors {
+    for (clips, skeleton, playback, root_motion, actions, action_clips) in &mut actors {
         if let Some(mut root_motion) = root_motion
             && (!root_motion.delta.is_identity() || !root_motion.step.is_identity())
         {
             *root_motion = HumanRootMotion::default();
         }
-        let Some(pose) = playback.pose(clips) else {
+        let Some(mut pose) = playback.pose(clips) else {
             continue;
         };
+        if let (Some(actions), Some(action_clips)) = (actions, action_clips) {
+            actions.layer(&mut pose, action_clips);
+        }
         let count = pose.len().min(skeleton.joints.len()).min(UAL1_JOINT_COUNT);
         for index in 0..count {
             if let Ok(mut transform) = transforms.get_mut(skeleton.joints[index]) {
