@@ -9,6 +9,7 @@ pub use cloth::{
     HumanHairWind, HumanSimulationSettings, HumanSoftBody, HumanSoftBodyPlugin,
     HumanSoftBodyStatus,
 };
+mod game;
 mod lifecycle;
 mod playback;
 mod registry;
@@ -21,6 +22,10 @@ mod surfaces;
 pub use assets::HumanRecipeAsset;
 use bevy::{asset::AssetApp, prelude::*};
 pub use components::*;
+pub use game::{
+    COURSE_MIN_SPEED, HumanCharacter, HumanCharacterKind, HumanFacing, HumanGamePlugin,
+    HumanGameSet, HumanMotion, HumanMotionSettings, HumanMotionState,
+};
 pub use human_assets::PackageManifest;
 pub use human_core;
 pub use human_core::{HumanError, HumanRecipe};
@@ -119,11 +124,12 @@ impl Plugin for HumanPlugin {
 
 pub mod prelude {
     pub use crate::{
-        HumanActive, HumanAnimation, HumanBuildState, HumanCpuSkin, HumanDiagnostics,
-        HumanFacialPose, HumanFailed, HumanHiddenParts, HumanInspection, HumanJoint, HumanOwned,
-        HumanPackageRegistry, HumanPart, HumanPlaybackSet, HumanPlugin, HumanReady,
-        HumanRecipeAsset, HumanRequest, HumanRootMotion, HumanSet, HumanSkeleton, HumanSkinning,
-        HumanSocket, HumanSocketBinding,
+        HumanActive, HumanAnimation, HumanBuildState, HumanCharacter, HumanCharacterKind,
+        HumanCpuSkin, HumanDiagnostics, HumanFacialPose, HumanFacing, HumanFailed, HumanGamePlugin,
+        HumanGameSet, HumanHiddenParts, HumanInspection, HumanJoint, HumanMotion,
+        HumanMotionSettings, HumanMotionState, HumanOwned, HumanPackageRegistry, HumanPart,
+        HumanPlaybackSet, HumanPlugin, HumanReady, HumanRecipeAsset, HumanRequest, HumanRootMotion,
+        HumanSet, HumanSkeleton, HumanSkinning, HumanSocket, HumanSocketBinding,
     };
     #[cfg(feature = "tinynedo")]
     pub use crate::{

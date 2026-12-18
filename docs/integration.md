@@ -257,6 +257,49 @@ A child of an old joint that has no counterpart, a child of a body part, and any
 without a rig move to the root and keep their place in the world. Use `HumanSocket` for items that must
 follow a joint: it keeps the grip and works from the first frame after the rebuild.
 
+### Game characters (optional)
+
+`HumanGamePlugin` is a plugin on top of `HumanPlugin`, not a cargo feature. Add it after `HumanPlugin`:
+it panics at startup when `HumanPlugin` is missing. It works with and without `render`.
+Its systems act only on roots that have a `HumanCharacter`. A root without it, and an app without the plugin,
+behave as before: the recipe clip plays through `HumanAnimation`, and `set_clip`, `seek`, `set_speed` and
+`set_root_motion` keep working.
+
+```rust,ignore
+app.add_plugins((DefaultPlugins, HumanPlugin, HumanGamePlugin));
+
+commands.spawn((Guard, HumanRequest::from_asset(assets.load("humans/guard.human.json")), HumanCharacter::npc()));
+commands.spawn((Hero, HumanRequest::from_asset(assets.load("humans/hero.human.json")), HumanCharacter::player()));
+
+// Every frame, in `Update` or earlier, from the controller of the game:
+fn report(mut actors: Query<(&Controller, &mut HumanMotion)>) {
+    for (controller, mut motion) in &mut actors {
+        motion.velocity = controller.velocity; // world space, m/s, +Y up
+        motion.grounded = controller.on_ground;
+    }
+}
+```
+
+- `HumanCharacter::player()` and `HumanCharacter::npc()` are presets. `kind` is a label that you can read.
+  The library never branches on it. Each difference is a value in `HumanCharacter::motion`
+  (`HumanMotionSettings`) that the preset fills in and that you can override, for example
+  `HumanCharacter::npc().with_motion(HumanMotionSettings { response: 0.1, ..HumanMotionSettings::NPC })`.
+  `response` is the time constant in seconds with which the derived velocity follows your intent: 0.08 for a player and 0.25 for an NPC.
+  `airborne_after` is the time in seconds that the intent must stay off the ground before the actor counts as airborne.
+- `HumanMotion` is your intent, on the root. It has the world velocity `velocity` (the ground is `x` and `z`, the vertical speed is `y`),
+  `grounded` and `facing`. `HumanFacing::Root` faces where the root `Transform` faces (+Z of the human), and
+  `HumanFacing::Direction` faces a world direction. `HumanCharacter` adds a default `HumanMotion` if you spawn none.
+- `HumanMotionState` is the read-only result. The plugin writes it every frame for roots with a `HumanCharacter`:
+  `speed` (m/s, over the ground), `course` (degrees to the left of the facing: 0 forward, 90 left, -90 right, 180 back),
+  `vertical_speed`, `grounded`, `airtime`, and the flags `just_left_ground` and `just_landed`, which are true for one frame.
+  Speed and course come from the velocity after smoothing. The course keeps its last value while the speed is below
+  `COURSE_MIN_SPEED` (0.2 m/s). A later part of the game layer maps this state to idle, walk, run, strafe, jump, fall and land.
+- The systems run in `PostUpdate`, in `HumanGameSet`, before `HumanPlaybackSet::Animation`. So they read the intent
+  after all your `Update` systems, and everything runs before the transforms propagate. Write `HumanMotion` in `Update`
+  or earlier; a system that reads `HumanMotionState` runs after `HumanGameSet::Motion`.
+- The game owns movement, collision, input and AI. The plugin never moves the root. Its components stay on the root through a rebuild.
+- Until a motion set exists, an opted-in actor still plays the clip of its recipe through `HumanAnimation`.
+
 ### Optional shirt simulation
 
 Enable the `tinynedo` feature in the dependency from section 1. The crate includes the tinyNeDO v3 shaders and model weights.
