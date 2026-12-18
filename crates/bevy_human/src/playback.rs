@@ -1,19 +1,38 @@
 //! Independent native playback and facial-layer application.
-use crate::{HumanAnimation, HumanFacialPose, HumanGameDriven, HumanRootMotion};
+use crate::{HumanAnimation, HumanFacialPose, HumanGameDriven, HumanHostPose, HumanRootMotion};
 use bevy::prelude::*;
-use human_core::rig::UAL1_JOINT_COUNT;
+use human_core::{animation::RootMotionDelta, rig::UAL1_JOINT_COUNT};
 
 /// Plays the clip of each `HumanAnimation`. A root that the game layer drives
 /// ([`HumanGameDriven`]) is skipped: the game layer is then the one writer of its joints and of
 /// its `HumanRootMotion`.
+///
+/// While the host owns the pose ([`HumanHostPose`]), the clip time stands and no joint is
+/// written. The step of the root motion is then the identity and the offset stays, so the frame
+/// in which the host gives the pose back moves by one frame of the clip and does not jump.
+///
+/// Every joint of the clip is written in every frame in which the host does not own the pose,
+/// also on a pause, so a correction
+/// that a host applies after this system starts from the clip again in each frame.
 pub(crate) fn update_animations(
     time: Res<Time>,
-    mut animations: Query<(Entity, &mut HumanAnimation), Without<HumanGameDriven>>,
+    mut animations: Query<
+        (Entity, &mut HumanAnimation, Has<HumanHostPose>),
+        Without<HumanGameDriven>,
+    >,
     mut roots: Query<&mut HumanRootMotion>,
     mut transforms: Query<&mut Transform>,
 ) {
     let delta = time.delta_secs();
-    for (entity, mut animation) in &mut animations {
+    for (entity, mut animation, hosted) in &mut animations {
+        if hosted {
+            if let Ok(mut value) = roots.get_mut(entity)
+                && value.step != RootMotionDelta::default()
+            {
+                value.step = RootMotionDelta::default();
+            }
+            continue;
+        }
         let sample = animation.advance(delta);
         if let Ok(mut value) = roots.get_mut(entity) {
             // One advance per frame: `step` is the motion of this frame only.

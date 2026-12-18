@@ -217,10 +217,93 @@ or it loses motion or applies a step twice. The steps of all frames since the or
 - The plugin updates `HumanRootMotion` only while the root has a `HumanAnimation`. Remove both together.
 
 `HumanPlugin` does not blend clips. The optional game layer blends its locomotion clips, see
-[Game characters](#game-characters-optional). For other blending, ragdolls, or inverse kinematics, your game can write the
-`Transform` of the joint entities after `HumanPlaybackSet::Animation`, or remove `HumanAnimation` and
-drive the joints itself. The joint names and order are those of the UAL1 skeleton, so clips and tools
-made for that skeleton apply.
+[Game characters](#game-characters-optional). For other blending, ragdolls, or inverse kinematics, correct the joints
+in the sets below, or take the whole pose with `HumanHostPose`. The joint names and order are those of the UAL1 skeleton,
+so clips and tools made for that skeleton apply.
+
+### The order of the pose in a frame
+
+The pose of a human is made in `PostUpdate`, in this order. Each step reads what the steps before it wrote in the same frame.
+
+| Step | Set | What runs there |
+| --- | --- | --- |
+| 1 | `HumanGameSet` (with `HumanGamePlugin`) | `Clock`, `Motion`, `Prepare`, `Locomotion`, `Actions`, `Pose`: the tick, the locomotion, the actions and their events, and the joints of each actor that the game layer drives. |
+| 2 | `HumanPlaybackSet::Animation` | The clip of each `HumanAnimation` that the game layer does not drive, and `HumanRootMotion`. |
+| 3 | `HumanPlaybackSet::Face` | The joints of the face. |
+| 4 | `HumanPlaybackSet::Corrections` | Your changes to the pose: an aim offset, a lean, a hit reaction. |
+| 5 | `HumanPlaybackSet::Ik` | Your inverse kinematics: a hand on a target, a foot on the ground. |
+| 6 | `HumanPlaybackSet::Sockets` | The items with a `HumanSocket` follow their joints. |
+| 7 | `TransformSystems::Propagate` (Bevy) | Every joint, item and child of an item gets its `GlobalTransform`. |
+| 8 | `HumanPlaybackSet::Skinning` | The CPU-skinned meshes (`cpu_full`) take the pose. |
+
+Steps 2 to 6 run one after the other before the propagation, and step 8 after it. `HumanPlaybackSet::Skinning` is
+configured with and without the `render` feature, so your systems can order against it in both builds; without `render`
+it is empty.
+
+The plugin puts no system in `Corrections` and `Ik`. They are slots for the systems of your game. **There is no IK solver
+in the library**: `Ik` is a slot only, and the solver is yours. A system there reads the joints with `TransformHelper` (the
+`GlobalTransform` of this frame does not exist yet) and writes the local `Transform` of joints:
+
+```rust,ignore
+fn reach(
+    hands: Query<(&HumanJointRoles, &HandTarget)>,
+    parents: Query<&ChildOf>,
+    mut transforms: ParamSet<(TransformHelper, Query<&mut Transform>)>,
+) {
+    for (roles, target) in &hands {
+        let Some(hand) = roles.get(JointRole::RightHand) else { continue };
+        let Ok(arm) = parents.get(hand) else { continue };
+        let Ok(arm) = transforms.p0().compute_global_transform(arm.parent()) else { continue };
+        // Your solver here. This one only moves the hand onto the target.
+        let local = arm.affine().inverse().transform_point3(target.0);
+        if let Ok(mut transform) = transforms.p1().get_mut(hand) {
+            transform.translation = local;
+        }
+    }
+}
+app.add_systems(PostUpdate, reach.in_set(HumanPlaybackSet::Ik));
+```
+
+The item in that hand, and every child of the item, such as a light, follow the corrected hand in the same frame.
+
+- **A correction of a canonical joint never adds up.** The clips and the game layer write each of the 65 canonical joints
+  again in every frame, also on a pause and on a clock that does not advance. So a correction that turns such a joint by a
+  fixed amount gives the pose of the frame turned by that amount, not that amount once more in each frame. A joint that
+  nothing writes in every frame keeps what you wrote last: set it, do not add to it. These are the joints of a rigged human
+  without a clip, and the joints of the face and the other supplementary joints, which the face layer writes only when the
+  facial pose changes.
+- **A correction is for some joints.** To take all canonical joints, use `HumanHostPose`.
+
+### Take the pose over
+
+Put `HumanHostPose` on the root to drive the 65 canonical joints from your own animation graph or a ragdoll, and remove
+it to give the pose back. The plugin never inserts or removes it, so it stays on the root through a rebuild.
+
+```rust,ignore
+commands.entity(actor).insert(HumanHostPose);    // the ragdoll starts
+commands.entity(actor).remove::<HumanHostPose>(); // the character stands up again
+```
+
+- While the root has it, no system of the plugin writes a canonical joint. Write them yourself before
+  `HumanPlaybackSet::Sockets`, in `Update` or in `HumanPlaybackSet::Corrections`, so that the items follow. A joint keeps
+  what you wrote last. The face layer still writes the joints of the face when the facial pose changes.
+- It covers the whole actor. There is no mask of joints: to change some joints and keep the others, use a correction.
+- **An actor that plays a clip** (`HumanAnimation`, no game layer): the clip time stands while you own the pose, as on a
+  pause. `HumanRootMotion::step` is the identity and `delta` stays. When you give the pose back, the clip goes on from the
+  time where it stood: the first `step` is one frame of motion and no jump. The joints show the clip again in that frame,
+  without a fade. Pose the joints close to the clip, or seek the clip, before you give the pose back.
+- **An actor that the game layer drives** (`HumanGameDriven`): the actor stays driven and its simulation goes on. The clock
+  ticks, the phase runs, the locomotion follows `HumanMotion`, the actions play, and the markers and foot contacts arrive
+  as without you. Call `HumanActions::interrupt()` if you want no action events. When you give the pose back, the whole
+  pose, with the actions, fades from the pose that the joints show then (your last pose) to the pose of the game layer, in
+  `CROSSFADE_SECONDS` (0.15 s) of the clock of the actor. Nothing starts again: the phase, the weights, the running action,
+  its instance and its time are those that ran on. `HumanMotionPlayback::returning()` tells that the fade runs. The fade
+  advances with the ticks of the clock, so a clock that does not advance holds your last pose. Taking the pose again during
+  the fade ends the fade.
+- **A rebuild while you own the pose** keeps `HumanHostPose` and makes new joints, which show the pose of the build until
+  you write them. Find the joints in each frame through `HumanSkeleton` or `HumanJointRoles`, never through entities that
+  you kept. The new skeleton appears in `HumanSet::Commit`, in `Update`: a system in `HumanPlaybackSet::Corrections`, or
+  in `Update` after `HumanSet::Commit`, writes the new joints in the frame of the rebuild. A plain actor gets a new `HumanAnimation`, whose time stands at the time of the recipe until you give the pose back.
 
 ### Hold an item
 
@@ -237,11 +320,11 @@ The grip is the frame of the item in the space of the joint, in meters. The item
 the joint is, moved and turned by the grip.
 
 The plugin sets the `Transform` of the item every frame in `PostUpdate`, in the set `HumanPlaybackSet::Sockets`.
-That set runs after `HumanPlaybackSet::Animation` and `HumanPlaybackSet::Face` and before Bevy transform propagation.
-So the item and its children move in the same frame as the hand. The item can have any parent, or none:
+That set runs after `Animation`, `Face`, `Corrections` and `Ik` and before Bevy transform propagation
+(see [the order of the pose](#the-order-of-the-pose-in-a-frame)). So the item and its children move in the same frame
+as the hand, also when your system corrected the hand in `Corrections` or `Ik`. The item can have any parent, or none:
 the plugin writes the `Transform` in the space of the parent. Do not write the `Transform` of the item yourself.
-Change `grip` to move the item in the hand. A correction of a joint that must reach the item
-runs before `HumanPlaybackSet::Sockets`.
+Change `grip` to move the item in the hand.
 
 A rebuild makes new joints. The plugin finds the joint again by its name in the same frame as the new skeleton
 appears, so the item stays in the same hand and keeps its entity.
@@ -362,7 +445,8 @@ fn report(mut actors: Query<(&Controller, &mut HumanMotion)>) {
   and `just_landed`, which are true for one tick. Speed and course come from the velocity after smoothing. The course keeps
   its last value while the speed is below `COURSE_MIN_SPEED` (0.2 m/s). A [motion set](#motion-sets) maps this state to
   idle, walk, run, strafe, jump, fall and land.
-- The systems run in `PostUpdate`, in `HumanGameSet`, before `HumanPlaybackSet::Animation`. So they read the intent
+- The systems run in `PostUpdate`, in `HumanGameSet`, before `HumanPlaybackSet::Animation` (see
+  [the order of the pose](#the-order-of-the-pose-in-a-frame)). So they read the intent
   after all your `Update` systems, and everything runs before the transforms propagate. Write `HumanMotion` in `Update`
   or earlier; a system that reads `HumanMotionState` runs after `HumanGameSet::Motion`. The variants run in this order:
   `Clock` (the tick of each actor), `Motion` (the derived state), `Prepare` (the clips of the motion set and of the
@@ -405,8 +489,9 @@ app.add_systems(FixedUpdate, step_humans);
   its `HumanMotion` says. A flag such as `just_landed` keeps its value too, so a system that counts events checks
   `advanced()`.
 - Advancing the clock is the simulation. Showing the pose is separate: in `HumanGameSet::Pose` the plugin writes the
-  joints from the state of the last tick, in every frame, and changes no state. So showing a pose twice, or not at all,
-  changes no result of the simulation.
+  joints from the state of the last tick, in every frame, and changes no state of the simulation. So showing a pose twice,
+  or not at all, changes no result of the simulation. It only notes when you [take the pose over](#take-the-pose-over) or
+  give it back.
 - Each actor has its own clock. One actor on a paused clock does not change another one.
 
 #### Motion sets
@@ -474,6 +559,7 @@ commands.spawn((
 - While an actor has a ready clip, it has the marker `HumanGameDriven`: the game layer writes its 65 canonical joints and
   `HumanRootMotion`, and `HumanPlaybackSet::Animation` skips the actor. Its recipe `HumanAnimation` stays on the root and stands
   still. The face layer is not affected. Removing the set, `HumanCharacter` or all ready clips gives the actor back to its recipe clip.
+  To drive the joints yourself for a while, do not remove anything: [take the pose over](#take-the-pose-over) with `HumanHostPose`.
 - **No duplicate movement: the game moves the actor.** The display clips are `in_place`, and the plugin keeps the root
   joint of every clip over its place, so the pose never carries the body forward. `HumanRootMotion` of a driven actor is
   always the identity, and the plugin never writes the root `Transform`. Move the root with your own controller.

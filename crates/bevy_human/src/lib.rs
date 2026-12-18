@@ -45,14 +45,52 @@ pub use human_face;
 pub use lifecycle::HumanSet;
 pub use registry::HumanPackageRegistry;
 
-/// Post-update ordering for native animation and facial layers.
+/// The order in which the pose of a human is made in each frame, in `PostUpdate`.
+///
+/// The sets run in the order of the variants. `Animation`, `Face`, `Corrections`, `Ik` and
+/// `Sockets` run one after the other before the transforms propagate
+/// (`TransformSystems::Propagate`), and `Skinning` runs after it. The game layer, when you add it,
+/// runs its [`HumanGameSet`] before `Animation`. So in one frame:
+///
+/// 1. [`HumanGameSet`]: the clock, the motion, the locomotion, the actions and the pose of each
+///    actor that the game layer drives.
+/// 2. `Animation`: the clip of each [`HumanAnimation`] that the game layer does not drive.
+/// 3. `Face`: the joints of the face.
+/// 4. `Corrections`: your changes to the pose that the clips made.
+/// 5. `Ik`: your inverse kinematics.
+/// 6. `Sockets`: the items with a [`HumanSocket`] follow their joints.
+/// 7. The transforms propagate: every joint, item and child of an item gets its
+///    `GlobalTransform`.
+/// 8. `Skinning`: the CPU-skinned meshes take the pose.
+///
+/// The plugin puts no system in `Corrections` and `Ik`: they are places for the systems of your
+/// game. A system there reads the joints that the clips wrote in this frame and writes the local
+/// `Transform` of joints. The clips and the game layer write each of the 65 canonical joints again
+/// in every frame, so a correction of a canonical joint applies to the pose of this frame and
+/// never adds up over frames. The joints of the face and the other supplementary joints are
+/// written only when the facial pose changes: set them, do not add to them. To take all
+/// canonical joints over, for an animation graph or a ragdoll, use [`HumanHostPose`].
 #[derive(SystemSet, Debug, Hash, PartialEq, Eq, Clone)]
 pub enum HumanPlaybackSet {
+    /// Plays the clip of each [`HumanAnimation`] and writes [`HumanRootMotion`].
     Animation,
+    /// Applies the facial layer of each [`HumanFacialPose`] to the joints of the face.
     Face,
-    /// Places the items with a [`HumanSocket`]. It runs after `Face` and before the transforms
-    /// propagate. Order a correction of a joint before it to let the item follow the joint.
+    /// The place for the corrections of the host: a system here changes the local `Transform`
+    /// of joints after the clips and the face wrote them. The plugin puts nothing here.
+    Corrections,
+    /// The place for inverse kinematics after the corrections, for example a hand that reaches a
+    /// target or a foot on the ground. The plugin puts nothing here and has no solver of its own.
+    /// A system here can read the world transforms of the pose with `TransformHelper`.
+    Ik,
+    /// Places the items with a [`HumanSocket`]. It runs after `Ik` and before the transforms
+    /// propagate, so an item follows a joint that any earlier set wrote in the same frame.
     Sockets,
+    /// Writes the vertices of the CPU-skinned meshes ([`HumanCpuSkin`]) from the propagated
+    /// joints, after `TransformSystems::Propagate`. It is configured with and without the
+    /// `render` feature, so that your systems can order against it in both builds; without
+    /// `render` it is empty.
+    Skinning,
 }
 
 #[derive(Default)]
@@ -82,10 +120,16 @@ impl Plugin for HumanPlugin {
                 (
                     HumanPlaybackSet::Animation,
                     HumanPlaybackSet::Face,
+                    HumanPlaybackSet::Corrections,
+                    HumanPlaybackSet::Ik,
                     HumanPlaybackSet::Sockets,
                 )
                     .chain()
                     .before(bevy::transform::TransformSystems::Propagate),
+            )
+            .configure_sets(
+                PostUpdate,
+                HumanPlaybackSet::Skinning.after(bevy::transform::TransformSystems::Propagate),
             )
             .add_systems(PostUpdate, dimensions::refresh)
             .add_systems(
@@ -122,7 +166,7 @@ impl Plugin for HumanPlugin {
             }
             app.add_systems(
                 PostUpdate,
-                skin::update_cpu_skins.after(bevy::transform::TransformSystems::Propagate),
+                skin::update_cpu_skins.in_set(HumanPlaybackSet::Skinning),
             )
             .add_systems(
                 PostUpdate,
@@ -140,13 +184,13 @@ pub mod prelude {
         HumanBuildState, HumanCharacter, HumanCharacterKind, HumanClock, HumanClockMode,
         HumanCpuSkin, HumanDiagnostics, HumanDimensions, HumanDimensionsOverride, HumanFacialPose,
         HumanFacing, HumanFailed, HumanFittedDimensions, HumanFoot, HumanGameDriven,
-        HumanGamePlugin, HumanGameSet, HumanHiddenParts, HumanInspection, HumanJoint,
-        HumanJointRoles, HumanLocomotion, HumanMotion, HumanMotionClip, HumanMotionClips,
-        HumanMotionPlayback, HumanMotionSet, HumanMotionSettings, HumanMotionState, HumanOwned,
-        HumanPackageRegistry, HumanPart, HumanPlayInstance, HumanPlaybackSet, HumanPlugin,
-        HumanReady, HumanRecipeAsset, HumanRequest, HumanRootMotion, HumanSet, HumanSkeleton,
-        HumanSkinning, HumanSocket, HumanSocketBinding, HumanSocketMissing, JointRole,
-        LocomotionRole,
+        HumanGamePlugin, HumanGameSet, HumanHiddenParts, HumanHostPose, HumanInspection,
+        HumanJoint, HumanJointRoles, HumanLocomotion, HumanMotion, HumanMotionClip,
+        HumanMotionClips, HumanMotionPlayback, HumanMotionSet, HumanMotionSettings,
+        HumanMotionState, HumanOwned, HumanPackageRegistry, HumanPart, HumanPlayInstance,
+        HumanPlaybackSet, HumanPlugin, HumanReady, HumanRecipeAsset, HumanRequest, HumanRootMotion,
+        HumanSet, HumanSkeleton, HumanSkinning, HumanSocket, HumanSocketBinding,
+        HumanSocketMissing, JointRole, LocomotionRole,
     };
     #[cfg(feature = "tinynedo")]
     pub use crate::{

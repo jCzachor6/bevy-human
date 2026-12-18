@@ -10,6 +10,8 @@ mod character;
 mod clock;
 mod locomotion;
 mod motion;
+#[cfg(test)]
+mod owner_tests;
 mod playback;
 mod prepare;
 mod set;
@@ -47,15 +49,18 @@ use bevy::prelude::*;
 ///    [`HumanClock::advance`] there too.
 /// 2. `PostUpdate`: the game systems run in this set, in the order of its variants. They read
 ///    the intent after all `Update` systems of the host.
-/// 3. `PostUpdate`: [`HumanPlaybackSet::Animation`], `Face` and `Sockets` run after this set.
-///    Everything runs before the transforms propagate.
+/// 3. `PostUpdate`: the sets of [`HumanPlaybackSet`] run after this set: `Animation`, `Face`,
+///    `Corrections`, `Ik` and `Sockets` before the transforms propagate, and `Skinning` after.
+///    A correction of the host in `Corrections` or `Ik` applies to the pose that `Pose` wrote.
 ///
 /// The variants run in this order, one after the other: `Clock`, `Motion`, `Prepare`,
 /// `Locomotion`, `Actions`, `Pose`. `Clock` starts the tick of each actor. `Motion`, `Locomotion`
 /// and `Actions` are the simulation: they change an actor only in a frame in which its
 /// [`HumanClock`] advanced, by the step of that clock. `Pose` is the display: it writes the joints
-/// from the state of the last tick in every frame, layers the actions over the locomotion and
-/// changes no state.
+/// from the state of the last tick in every frame and layers the actions over the locomotion. It
+/// changes no state of the simulation; it only notes when the host takes the pose or gives it
+/// back ([`HumanHostPose`](crate::HumanHostPose)), and keeps the last pose of the host for the
+/// fade back.
 ///
 /// A system of the host that must see the derived state of this frame runs after
 /// [`HumanGameSet::Motion`]. A system that writes the intent runs in `Update` or earlier. A
@@ -83,7 +88,9 @@ pub enum HumanGameSet {
     /// completion or cancellation. It sends the [`HumanAnimationEvent`]s.
     Actions,
     /// Writes the canonical joints of each driven actor from its [`HumanMotionPlayback`] with its
-    /// actions layered over it, and an identity [`HumanRootMotion`](crate::HumanRootMotion).
+    /// actions layered over it, and an identity [`HumanRootMotion`](crate::HumanRootMotion). An
+    /// actor whose pose the host owns ([`HumanHostPose`](crate::HumanHostPose)) gets no joint,
+    /// and fades back in when the host gives the pose back.
     Pose,
 }
 
@@ -137,7 +144,9 @@ impl Plugin for HumanGamePlugin {
                 (actions::emit_contacts, actions::step_actions)
                     .chain()
                     .in_set(HumanGameSet::Actions),
-                playback::show_motion.in_set(HumanGameSet::Pose),
+                (playback::follow_host, playback::show_motion)
+                    .chain()
+                    .in_set(HumanGameSet::Pose),
             ),
         );
     }

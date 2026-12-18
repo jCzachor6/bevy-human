@@ -15,7 +15,7 @@ use super::{
     prepare::HumanMotionClips,
     set::LocomotionRole,
 };
-use crate::{HumanRootMotion, HumanSkeleton};
+use crate::{HumanHostPose, HumanRootMotion, HumanSkeleton};
 use bevy::prelude::*;
 use human_core::{
     animation::{AdaptedClip, blend_poses, blend_weighted, clip_time},
@@ -45,8 +45,9 @@ pub const CROSSFADE_SECONDS: f32 = 0.15;
 /// playing its recipe clip until then. The face layer is not affected: it writes the
 /// supplementary joints only.
 ///
-/// This marker is the first form of the pose ownership of a root. A later part of the game layer
-/// replaces it with an owner that the host can take over.
+/// The host can take the pose over without removing this marker: with
+/// [`HumanHostPose`](crate::HumanHostPose) on the root, the game layer runs on and writes no
+/// joint, and it fades back in when the host gives the pose back.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HumanGameDriven;
 
@@ -134,6 +135,11 @@ pub struct HumanMotionPlayback {
     /// and in a tick that did not play a clip.
     moved: Option<PhaseMove>,
     fade: Option<Fade>,
+    /// The pose that the host showed last, which the whole pose, with the actions, leaves after
+    /// the host gave the pose back.
+    returning: Option<Fade>,
+    /// Whether the host owned the pose at the last display.
+    hosted: bool,
 }
 
 impl Default for HumanMotionPlayback {
@@ -149,6 +155,8 @@ impl Default for HumanMotionPlayback {
             phase: 0.0,
             moved: None,
             fade: None,
+            returning: None,
+            hosted: false,
         }
     }
 }
@@ -190,9 +198,15 @@ impl HumanMotionPlayback {
         self.phase
     }
 
-    /// Whether the pose fades from an earlier pose.
+    /// Whether the pose fades from an earlier pose: after a change of the clips, or after the
+    /// host gave the pose back.
     pub fn fading(&self) -> bool {
-        self.fade.is_some()
+        self.fade.is_some() || self.returning.is_some()
+    }
+
+    /// Whether the pose fades from the pose of the host, after the host gave it back.
+    pub fn returning(&self) -> bool {
+        self.returning.is_some()
     }
 
     /// The weight of the moving clips together in the pose of the last tick, before a fade: 1
@@ -291,13 +305,48 @@ impl HumanMotionPlayback {
             }
         }
         self.source = Some(source);
-        if let Some(fade) = &mut self.fade {
-            fade.elapsed += dt;
-            if fade.elapsed >= CROSSFADE_SECONDS {
-                self.fade = None;
+        for fade in [&mut self.fade, &mut self.returning] {
+            if let Some(going) = fade {
+                going.elapsed += dt;
+                if going.elapsed >= CROSSFADE_SECONDS {
+                    *fade = None;
+                }
             }
         }
         self.phase = *phase;
+    }
+
+    /// Follows the ownership of the pose at a display. While the host owns it, nothing fades
+    /// from it. When the host gives it back, the whole pose fades from `shown`, the pose that the
+    /// joints show then, over [`CROSSFADE_SECONDS`] of the ticks that follow. Nothing else of the
+    /// state changes: the phase, the weights, the times and the fades of the clips go on.
+    pub(crate) fn follow_host(
+        &mut self,
+        hosted: bool,
+        shown: impl FnOnce() -> Vec<LocalTransform>,
+    ) {
+        if hosted {
+            self.hosted = true;
+            self.returning = None;
+        } else if self.hosted {
+            self.hosted = false;
+            let pose = shown();
+            self.returning = (!pose.is_empty()).then(|| Fade {
+                pose: pose.into(),
+                elapsed: 0.0,
+            });
+        }
+    }
+
+    /// Fades the whole pose, with the actions layered over it, from the pose of the host when the
+    /// host gave the pose back. It changes nothing.
+    pub(crate) fn finish(&self, pose: Vec<LocalTransform>) -> Vec<LocalTransform> {
+        match &self.returning {
+            Some(fade) if fade.pose.len() == pose.len() => {
+                blend_poses(&fade.pose, &pose, smooth(fade.elapsed / CROSSFADE_SECONDS))
+            }
+            _ => pose,
+        }
     }
 
     /// The ground part of a tick: the weights, the phase and the times.
@@ -648,6 +697,23 @@ fn shown_pose(skeleton: &HumanSkeleton, transforms: &Query<&Transform>) -> Vec<L
         .unwrap_or_default()
 }
 
+/// Follows the ownership of the pose of each driven actor before its display: an actor that the
+/// host gives back fades from the pose that its joints show, the last pose of the host. It runs
+/// in every frame, whether the clock advanced or not.
+pub(super) fn follow_host(
+    mut actors: Query<
+        (&HumanSkeleton, &mut HumanMotionPlayback, Has<HumanHostPose>),
+        With<HumanGameDriven>,
+    >,
+    transforms: Query<&Transform>,
+) {
+    for (skeleton, mut playback, hosted) in &mut actors {
+        if playback.hosted != hosted {
+            playback.follow_host(hosted, || shown_pose(skeleton, &transforms));
+        }
+    }
+}
+
 /// The data that the display needs of a driven actor.
 type Shown = (
     &'static HumanMotionClips,
@@ -656,6 +722,7 @@ type Shown = (
     Option<&'static mut HumanRootMotion>,
     Option<&'static HumanActions>,
     Option<&'static HumanActionClips>,
+    Has<HumanHostPose>,
 );
 
 /// The display step: writes the canonical joints of each driven actor from the state of its last
@@ -665,15 +732,24 @@ type Shown = (
 ///
 /// The display clips are in place and the game moves the actor, so the root motion has no offset
 /// and no step: the plugin adds no movement of its own.
+///
+/// An actor whose pose the host owns ([`HumanHostPose`]) gets the root motion and no joint. After
+/// the host gave the pose back, the whole pose fades from the last pose of the host.
+///
+/// Every joint is written in every frame in which it differs, so a correction that the host
+/// applies in a later set starts from the pose of the game layer again in each frame.
 pub(super) fn show_motion(
     mut actors: Query<Shown, With<HumanGameDriven>>,
     mut transforms: Query<&mut Transform>,
 ) {
-    for (clips, skeleton, playback, root_motion, actions, action_clips) in &mut actors {
+    for (clips, skeleton, playback, root_motion, actions, action_clips, hosted) in &mut actors {
         if let Some(mut root_motion) = root_motion
             && (!root_motion.delta.is_identity() || !root_motion.step.is_identity())
         {
             *root_motion = HumanRootMotion::default();
+        }
+        if hosted {
+            continue;
         }
         let Some(mut pose) = playback.pose(clips) else {
             continue;
@@ -681,6 +757,7 @@ pub(super) fn show_motion(
         if let (Some(actions), Some(action_clips)) = (actions, action_clips) {
             actions.layer(&mut pose, action_clips);
         }
+        let pose = playback.finish(pose);
         let count = pose.len().min(skeleton.joints.len()).min(UAL1_JOINT_COUNT);
         for index in 0..count {
             if let Ok(mut transform) = transforms.get_mut(skeleton.joints[index]) {

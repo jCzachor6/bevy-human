@@ -506,12 +506,47 @@ impl HumanAnimation {
 ///
 /// The plugin refreshes both values only for a root that has a [`HumanAnimation`], or that the
 /// game layer drives ([`HumanGameDriven`](crate::HumanGameDriven)); the game layer writes the
-/// identity for its in-place clips. Remove this component together with the animation.
+/// identity for its in-place clips. While the host owns the pose ([`HumanHostPose`]), `step` is
+/// the identity and `delta` stays. Remove this component together with the animation.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct HumanRootMotion {
     pub delta: RootMotionDelta,
     pub step: RootMotionDelta,
 }
+
+/// The host owns the pose of the actor: put it on the root while your game writes the 65
+/// canonical joints itself, for example from its own animation graph or a ragdoll, and remove it
+/// to give the pose back. The plugin never inserts, changes or removes it, so it stays on the
+/// root through a rebuild.
+///
+/// While the root has it, no system of the plugin writes a canonical joint: the clip of
+/// [`HumanAnimation`] does not play, and the game layer does not show its pose. A joint keeps
+/// what you wrote last. Write the joints before [`HumanPlaybackSet::Sockets`](crate::HumanPlaybackSet),
+/// in `Update` or in `HumanPlaybackSet::Corrections`, so that the items of the sockets follow
+/// them in the same frame. Find the joints with [`HumanSkeleton`] or [`HumanJointRoles`] in each
+/// frame: a rebuild makes new joints, which show the pose of the build until you write them. They
+/// appear in [`HumanSet::Commit`](crate::HumanSet), so a system in `Corrections` writes them in
+/// the frame of the rebuild. The face layer still writes the joints of the face when the facial
+/// pose changes.
+///
+/// - **An actor that plays a clip** ([`HumanAnimation`]): the clip time stands while the host owns
+///   the pose, as on a pause. [`HumanRootMotion::step`] is the identity and `delta` stays. When the
+///   host gives the pose back, the clip goes on from the time where it stood, so the first step is
+///   one frame of motion and no jump. The joints show the clip again in that frame, without a
+///   fade.
+/// - **An actor that the game layer drives** ([`HumanGameDriven`](crate::HumanGameDriven)): the
+///   simulation goes on. Its clock ticks, the phase runs, the locomotion follows the motion, the
+///   actions play and the markers and foot contacts arrive, as without the host; call
+///   [`HumanActions::interrupt`](crate::HumanActions::interrupt) for silence. When the host gives
+///   the pose back, the pose fades from the last pose that the joints showed to the pose of the
+///   game layer in [`CROSSFADE_SECONDS`](crate::CROSSFADE_SECONDS) of the clock of the actor. The
+///   phase, the weights, the action and its time are those that ran on: nothing starts again.
+///
+/// It covers all canonical joints. To change some joints and keep the others, do not take the
+/// pose: correct the joints in [`HumanPlaybackSet::Corrections`](crate::HumanPlaybackSet) or
+/// [`HumanPlaybackSet::Ik`](crate::HumanPlaybackSet) instead.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HumanHostPose;
 
 /// Runtime face layer. It rewrites only supplementary bones named by face controls.
 #[derive(Component, Clone, Debug)]
