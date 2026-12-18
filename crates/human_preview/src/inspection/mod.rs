@@ -186,11 +186,11 @@ pub fn controls(
                             .is_some_and(|selected| selected != id.as_str()))
             }
         };
-        *visibility = if hide {
+        visibility.set_if_neq(if hide {
             Visibility::Hidden
         } else {
-            Visibility::Visible
-        };
+            Visibility::Inherited
+        });
     }
 }
 
