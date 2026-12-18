@@ -504,8 +504,9 @@ impl HumanAnimation {
 /// change, a policy change, [`HumanAnimation::reset_root_motion`] or a rebuild both values restart
 /// from the new baseline, and no frame carries the old offset as a step.
 ///
-/// The plugin refreshes both values only for a root that has a [`HumanAnimation`]. Remove this
-/// component together with the animation.
+/// The plugin refreshes both values only for a root that has a [`HumanAnimation`], or that the
+/// game layer drives ([`HumanGameDriven`](crate::HumanGameDriven)); the game layer writes the
+/// identity for its in-place clips. Remove this component together with the animation.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct HumanRootMotion {
     pub delta: RootMotionDelta,

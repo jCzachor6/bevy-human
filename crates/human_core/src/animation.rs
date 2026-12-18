@@ -207,6 +207,48 @@ impl AdaptedClip {
     pub fn duration(&self) -> f32 {
         self.duration
     }
+
+    /// The distance in metres that the root joint covers over the ground in one cycle: the
+    /// planar offset (`x` and `z`) from the pose at the start to the pose at the end. A clip
+    /// of the `in_place` family has no such offset, so this is for a `root_motion` clip.
+    pub fn cycle_distance(&self) -> f32 {
+        let start = self.root_at(0.0).translation;
+        let end = self.root_at(self.duration).translation;
+        Vec3::new(end.x - start.x, 0.0, end.z - start.z).length()
+    }
+
+    /// The gait speed in m/s: the distance of one cycle divided by the duration. It is `None`
+    /// for a clip that does not move the root over the ground (below 1 mm per cycle), and for
+    /// a clip without a duration. Measure it on the `root_motion` clip of a gait, adapted to the
+    /// body that walks, so a long-legged body has a faster gait than a short one.
+    pub fn gait_speed(&self) -> Option<f32> {
+        let distance = self.cycle_distance();
+        (self.duration > 1e-6 && distance.is_finite() && distance > 1e-3)
+            .then(|| distance / self.duration)
+    }
+}
+
+/// Blend two poses of canonical joints: the translation and the scale are interpolated linearly
+/// and the rotation by the shortest arc. A `weight` of 0 gives `from` and a weight of 1 gives
+/// `to`; the weight is limited to `0..=1`. The result has the joints that both poses have.
+pub fn blend_poses(
+    from: &[LocalTransform],
+    to: &[LocalTransform],
+    weight: f32,
+) -> Vec<LocalTransform> {
+    let weight = if weight.is_finite() {
+        weight.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    from.iter()
+        .zip(to)
+        .map(|(a, b)| LocalTransform {
+            translation: a.translation.lerp(b.translation, weight),
+            rotation: a.rotation.slerp(b.rotation, weight).normalize(),
+            scale: a.scale.lerp(b.scale, weight),
+        })
+        .collect()
 }
 
 /// Adapt one source clip to the fitted canonical rig.

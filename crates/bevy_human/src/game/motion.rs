@@ -64,7 +64,8 @@ impl HumanMotion {
 
 /// The motion that the plugin derives from [`HumanMotion`] and the root transform, in the
 /// frame of the actor. Only the plugin writes it, for a root with a [`HumanCharacter`].
-/// A later part of the game layer maps it to the clips.
+/// A [`HumanMotionSet`](crate::HumanMotionSet) maps it to the clips, see
+/// [`HumanLocomotion`](crate::HumanLocomotion).
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct HumanMotionState {
     /// The planar velocity in world space in m/s, smoothed by

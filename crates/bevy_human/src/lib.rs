@@ -25,8 +25,12 @@ use bevy::{asset::AssetApp, prelude::*};
 pub use components::*;
 pub use dimensions::{HumanDimensions, HumanDimensionsOverride, HumanFittedDimensions};
 pub use game::{
-    COURSE_MIN_SPEED, HumanCharacter, HumanCharacterKind, HumanFacing, HumanGamePlugin,
-    HumanGameSet, HumanMotion, HumanMotionSettings, HumanMotionState,
+    COURSE_MIN_SPEED, CROSSFADE_SECONDS, DEFAULT_RUN_SPEED, DEFAULT_SPRINT_SPEED,
+    DEFAULT_WALK_SPEED, Gaits, HumanCharacter, HumanCharacterKind, HumanFacing, HumanGameDriven,
+    HumanGamePlugin, HumanGameSet, HumanLocomotion, HumanMotion, HumanMotionClip, HumanMotionClips,
+    HumanMotionPlayback, HumanMotionProblem, HumanMotionProblemKind, HumanMotionSet,
+    HumanMotionSettings, HumanMotionState, JUMP_MIN_SPEED, LAND_MOVING_MIN, LocomotionInput,
+    LocomotionMachine, LocomotionRole, OneShots,
 };
 pub use human_assets::PackageManifest;
 pub use human_core;
@@ -129,12 +133,13 @@ pub mod prelude {
     pub use crate::{
         HumanActive, HumanAnimation, HumanBuildState, HumanCharacter, HumanCharacterKind,
         HumanCpuSkin, HumanDiagnostics, HumanDimensions, HumanDimensionsOverride, HumanFacialPose,
-        HumanFacing, HumanFailed, HumanFittedDimensions, HumanGamePlugin, HumanGameSet,
-        HumanHiddenParts, HumanInspection, HumanJoint, HumanJointRoles, HumanMotion,
-        HumanMotionSettings, HumanMotionState, HumanOwned, HumanPackageRegistry, HumanPart,
-        HumanPlaybackSet, HumanPlugin, HumanReady, HumanRecipeAsset, HumanRequest, HumanRootMotion,
-        HumanSet, HumanSkeleton, HumanSkinning, HumanSocket, HumanSocketBinding,
-        HumanSocketMissing, JointRole,
+        HumanFacing, HumanFailed, HumanFittedDimensions, HumanGameDriven, HumanGamePlugin,
+        HumanGameSet, HumanHiddenParts, HumanInspection, HumanJoint, HumanJointRoles,
+        HumanLocomotion, HumanMotion, HumanMotionClip, HumanMotionClips, HumanMotionPlayback,
+        HumanMotionSet, HumanMotionSettings, HumanMotionState, HumanOwned, HumanPackageRegistry,
+        HumanPart, HumanPlaybackSet, HumanPlugin, HumanReady, HumanRecipeAsset, HumanRequest,
+        HumanRootMotion, HumanSet, HumanSkeleton, HumanSkinning, HumanSocket, HumanSocketBinding,
+        HumanSocketMissing, JointRole, LocomotionRole,
     };
     #[cfg(feature = "tinynedo")]
     pub use crate::{

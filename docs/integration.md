@@ -359,12 +359,58 @@ fn report(mut actors: Query<(&Controller, &mut HumanMotion)>) {
   `speed` (m/s, over the ground), `course` (degrees to the left of the facing: 0 forward, 90 left, -90 right, 180 back),
   `vertical_speed`, `grounded`, `airtime`, and the flags `just_left_ground` and `just_landed`, which are true for one frame.
   Speed and course come from the velocity after smoothing. The course keeps its last value while the speed is below
-  `COURSE_MIN_SPEED` (0.2 m/s). A later part of the game layer maps this state to idle, walk, run, strafe, jump, fall and land.
+  `COURSE_MIN_SPEED` (0.2 m/s). A [motion set](#motion-sets) maps this state to idle, walk, run, strafe, jump, fall and land.
 - The systems run in `PostUpdate`, in `HumanGameSet`, before `HumanPlaybackSet::Animation`. So they read the intent
   after all your `Update` systems, and everything runs before the transforms propagate. Write `HumanMotion` in `Update`
-  or earlier; a system that reads `HumanMotionState` runs after `HumanGameSet::Motion`.
+  or earlier; a system that reads `HumanMotionState` runs after `HumanGameSet::Motion`. The variants run in this order:
+  `Motion` (the derived state), `Prepare` (the clips of the motion set) and `Locomotion` (the role, the cursors and the joints).
 - The game owns movement, collision, input and AI. The plugin never moves the root. Its components stay on the root through a rebuild.
-- Until a motion set exists, an opted-in actor still plays the clip of its recipe through `HumanAnimation`.
+- Until the clips of a motion set are ready, an opted-in actor still plays the clip of its recipe through `HumanAnimation`.
+
+#### Motion sets
+
+`HumanMotionSet` is data on the root that names a clip for each locomotion role: idle, walk, run, sprint, strafe left,
+strafe right, back, jump, fall and land. A role may stay empty. `HumanMotionSet::ual()` fills it with the `in_place`
+UAL clips (Idle_Loop, Walk_Loop, Jog_Fwd_Loop, Sprint_Loop, Jog_Left_Loop, Jog_Right_Loop, Jog_Bwd_Loop, Jump_Start,
+Jump_Loop and Jump_Land). Build your own with `HumanMotionSet::new().with(role, HumanMotionClip::measured(clip, speed_clip))`.
+A moving role can name a `speed_clip`, the `root_motion` clip of the same gait, for the speed that the actor needs.
+
+```rust,ignore
+commands.spawn((
+    HumanRequest::from_asset(assets.load("humans/guard.human.json")),
+    HumanCharacter::npc(),
+    HumanMotionSet::ual(),
+));
+```
+
+- The plugin prepares the clips on the `AsyncComputeTaskPool`: it adapts each clip to the body of the actor with
+  `HumanPackageRegistry::adapted_clip`, which reads the package on a cache miss, and measures the gait speed of each
+  `speed_clip` (the distance per cycle over the ground, divided by the duration, on this body).
+  It starts when the set appears or changes and when a rebuild gives the skeleton a new generation.
+  The result is `HumanMotionClips`, with the generation that it was made for. The set, `HumanMotionClips` and the cursors
+  stay on the root through a rebuild. The previous clips keep playing until the new ones are ready.
+- A role is absent when the set leaves it empty or the pinned package does not have its clip. An absent role never stops the actor.
+  `HumanMotionClips::problems()` lists the reason of each (`Empty`, `Clip(error)`, or `Speed(error)` for a role that plays
+  without a measured speed), and `missing()` lists the roles that have no clip. A role that failed is prepared again when the set
+  changes or the skeleton gets a new generation.
+- The actor plays the first role with a clip in a fixed chain (`LocomotionRole::fallback`): run goes to walk and idle; sprint
+  to run, walk and idle; walk to run and idle; strafe left, strafe right and back to walk, run and idle; jump to fall and idle;
+  fall to jump and idle; land to idle; idle to walk. When no chain has a clip, the first role with a clip in the order
+  of `LocomotionRole::ALL` plays. `HumanLocomotion::wanted` is what the movement asks for, and `HumanLocomotion::playing` is what plays.
+- The mapping is a state machine (`LocomotionMachine`) on `HumanMotionState`. On the ground the speed chooses idle, walk, run
+  or sprint. The limits are the middle between the measured gait speeds (a gait that is not measured has
+  `DEFAULT_WALK_SPEED`, `DEFAULT_RUN_SPEED` or `DEFAULT_SPRINT_SPEED`), a quarter of the walk speed for stopping, and a band of
+  10 percent around each limit so that the role does not flicker. The course chooses a strafe (60 to 120 degrees to the left or
+  the right) or the back (over 120 degrees), with a band of 15 degrees. Leaving the ground with a rise of more than
+  `JUMP_MIN_SPEED` is a jump: the jump clip plays once, then the actor falls. Leaving it in another way is a fall.
+  Reaching the ground plays the land clip once, which ends early when the actor moves on (after at least `LAND_MOVING_MIN`), and then the ground role follows.
+  A jump or a land role without a clip is skipped.
+- Each actor has its own cursor (`HumanMotionPlayback`) for each role, so two actors never share a time. A change of role
+  crossfades the two poses in `CROSSFADE_SECONDS`. Two looping roles keep their phase over the change; a jump or a land starts at its beginning.
+- While an actor has a ready clip, it has the marker `HumanGameDriven`: the game layer writes its 65 canonical joints and
+  `HumanRootMotion` (the clips are in place, so `delta` and `step` are the identity), and `HumanPlaybackSet::Animation` skips
+  the actor. Its recipe `HumanAnimation` stays on the root and stands still. The face layer is not affected.
+  Removing the set, `HumanCharacter` or all ready clips gives the actor back to its recipe clip.
 
 ### Optional shirt simulation
 

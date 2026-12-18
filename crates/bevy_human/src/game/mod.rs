@@ -2,10 +2,21 @@
 //! [`HumanCharacter`]. A root without it, and an app without the plugin, behave as with
 //! [`HumanPlugin`](crate::HumanPlugin) alone.
 mod character;
+mod locomotion;
 mod motion;
+mod playback;
+mod prepare;
+mod set;
 
 pub use character::{HumanCharacter, HumanCharacterKind, HumanMotionSettings};
+pub use locomotion::{
+    DEFAULT_RUN_SPEED, DEFAULT_SPRINT_SPEED, DEFAULT_WALK_SPEED, Gaits, HumanLocomotion,
+    JUMP_MIN_SPEED, LAND_MOVING_MIN, LocomotionInput, LocomotionMachine, OneShots,
+};
 pub use motion::{COURSE_MIN_SPEED, HumanFacing, HumanMotion, HumanMotionState};
+pub use playback::{CROSSFADE_SECONDS, HumanGameDriven, HumanMotionPlayback};
+pub use prepare::{HumanMotionClips, HumanMotionProblem, HumanMotionProblemKind};
+pub use set::{HumanMotionClip, HumanMotionSet, LocomotionRole};
 
 use crate::{HumanPlaybackSet, HumanPlugin};
 use bevy::prelude::*;
@@ -20,6 +31,8 @@ use bevy::prelude::*;
 /// 3. `PostUpdate`: [`HumanPlaybackSet::Animation`], `Face` and `Sockets` run after this set.
 ///    Everything runs before the transforms propagate.
 ///
+/// The variants run in this order, one after the other: `Motion`, `Prepare`, `Locomotion`.
+///
 /// A system of the host that must see the derived state of this frame runs after
 /// [`HumanGameSet::Motion`]. A system that writes the intent runs in `Update` or earlier.
 /// Later game systems join this set as new variants and order themselves inside it.
@@ -28,6 +41,13 @@ use bevy::prelude::*;
 pub enum HumanGameSet {
     /// Derives the [`HumanMotionState`] of each opted-in root from its [`HumanMotion`].
     Motion,
+    /// Prepares the clips of each [`HumanMotionSet`] on a task, installs the finished
+    /// [`HumanMotionClips`] and gives a root with a ready clip to the game layer
+    /// ([`HumanGameDriven`]).
+    Prepare,
+    /// Maps the motion to a [`HumanLocomotion`] role, switches the clips of the actor and
+    /// writes its canonical joints and its [`HumanRootMotion`](crate::HumanRootMotion).
+    Locomotion,
 }
 
 /// Adds the game layer on top of [`HumanPlugin`](crate::HumanPlugin). Add the low-level plugin
@@ -47,11 +67,29 @@ impl Plugin for HumanGamePlugin {
         );
         app.configure_sets(
             PostUpdate,
-            HumanGameSet::Motion.before(HumanPlaybackSet::Animation),
+            (
+                HumanGameSet::Motion,
+                HumanGameSet::Prepare,
+                HumanGameSet::Locomotion,
+            )
+                .chain()
+                .before(HumanPlaybackSet::Animation),
         )
         .add_systems(
             PostUpdate,
-            motion::update_motion_state.in_set(HumanGameSet::Motion),
+            (
+                motion::update_motion_state.in_set(HumanGameSet::Motion),
+                (
+                    prepare::finish_preparation,
+                    prepare::start_preparation,
+                    prepare::update_ownership,
+                )
+                    .chain()
+                    .in_set(HumanGameSet::Prepare),
+                (locomotion::update_locomotion, playback::play_motion)
+                    .chain()
+                    .in_set(HumanGameSet::Locomotion),
+            ),
         );
     }
 }

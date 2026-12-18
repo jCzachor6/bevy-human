@@ -44,7 +44,8 @@ impl HumanMotionSettings {
 /// Spawn it with a preset on the root that has the [`HumanRequest`](crate::HumanRequest).
 /// It brings a [`HumanMotion`] and a [`HumanMotionState`] with their defaults. Write
 /// your own `HumanMotion` every frame. The character keeps playing the clip of its recipe
-/// through [`HumanAnimation`](crate::HumanAnimation) until a later part of the game layer drives it.
+/// through [`HumanAnimation`](crate::HumanAnimation) until the clips of its
+/// [`HumanMotionSet`](crate::HumanMotionSet) are ready; the game layer then drives it.
 ///
 /// The component belongs to the game: a rebuild of the human never touches it.
 #[derive(Component, Clone, Debug, PartialEq)]

@@ -1,11 +1,14 @@
 //! Independent native playback and facial-layer application.
-use crate::{HumanAnimation, HumanFacialPose, HumanRootMotion};
+use crate::{HumanAnimation, HumanFacialPose, HumanGameDriven, HumanRootMotion};
 use bevy::prelude::*;
 use human_core::rig::UAL1_JOINT_COUNT;
 
+/// Plays the clip of each `HumanAnimation`. A root that the game layer drives
+/// ([`HumanGameDriven`]) is skipped: the game layer is then the one writer of its joints and of
+/// its `HumanRootMotion`.
 pub(crate) fn update_animations(
     time: Res<Time>,
-    mut animations: Query<(Entity, &mut HumanAnimation)>,
+    mut animations: Query<(Entity, &mut HumanAnimation), Without<HumanGameDriven>>,
     mut roots: Query<&mut HumanRootMotion>,
     mut transforms: Query<&mut Transform>,
 ) {
