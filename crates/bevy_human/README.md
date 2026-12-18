@@ -38,6 +38,12 @@ the packages are then in `assets/packs`. The `.sha256` file next to the ZIP give
 cargo run --release -p bevy_human --example view_human -- assets/humans/dressed-walk.human.json assets/packs
 ```
 
+To play the same recipe as a player and an NPC in a small scene, add `--play`. Tab swaps the two, E equips a prop, C changes the outfit and F attacks:
+
+```sh
+cargo run --release -p bevy_human --example view_human -- --play assets/humans/dressed-walk.human.json assets/packs
+```
+
 ### 3. Use the plugin in your game
 
 For the shirt, Jelly, and hair simulation, enable the `tinynedo` feature. See [features](#features).

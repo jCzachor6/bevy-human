@@ -1,4 +1,11 @@
 //! Headless S1 API probe. The triangle is diagnostic geometry, not a generated human.
+//!
+//! With a package folder as argument, the probe goes on with the game path: a player and an NPC
+//! that walk, hold an item, and change their outfit, through the same code as `view_human --play`.
+//!
+//! ```sh
+//! cargo run --locked -p bevy_human --no-default-features --features animation --example minimal_host -- assets/packs
+//! ```
 use bevy::{
     asset::{AssetApp, RenderAssetUsages},
     mesh::{
@@ -8,9 +15,12 @@ use bevy::{
     prelude::*,
     tasks::{AsyncComputeTaskPool, Task},
 };
-use bevy_human::{HumanPlugin, HumanRecipeAsset};
+use bevy_human::{HumanPlugin, HumanRecipe, HumanRecipeAsset, HumanRigChange};
 use futures_lite::future;
 use std::time::{Duration, Instant};
+
+#[path = "support/game.rs"]
+mod game;
 
 #[derive(Message)]
 struct ProbeComplete;
@@ -143,4 +153,65 @@ fn main() {
         );
         std::thread::sleep(Duration::from_millis(2));
     }
+
+    if let Some(package_root) = std::env::args().nth(1) {
+        game_probe(&package_root);
+    }
+}
+
+/// The game path on the real packages: the same motion and equipment code for both actors.
+fn game_probe(package_root: &str) {
+    let recipe_path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/humans/dressed-walk.human.json"
+    );
+    let recipe = HumanRecipe::from_json(&std::fs::read_to_string(recipe_path).unwrap())
+        .expect("the recipe is valid")
+        .into_recipe();
+    let report = game::run_probe(std::path::Path::new(package_root), recipe)
+        .unwrap_or_else(|error| panic!("game probe failed: {error}"));
+    println!(
+        "game probe: player ticks {}, npc ticks {}, generation {} -> {}, rig change {:?}, props on hands {}, npc generation unchanged {}, largest phase jump {:.3}, swapped {}, driven after swap {}, ticks after swap {} and {}, largest phase jump after swap {:.3}",
+        report.player_ticks,
+        report.npc_ticks,
+        report.player_generation_before,
+        report.player_generation_after,
+        report.rig_change,
+        report.props_on_hands,
+        report.npc_generation_unchanged,
+        report.largest_phase_jump,
+        report.swapped,
+        report.driven_after_swap,
+        report.ticks_after_swap.0,
+        report.ticks_after_swap.1,
+        report.largest_phase_jump_after_swap,
+    );
+    assert!(report.props_on_hands, "a prop is not in the right hand");
+    assert!(
+        report.npc_generation_unchanged,
+        "the outfit change rebuilt the NPC"
+    );
+    assert_eq!(report.rig_change, HumanRigChange::Compatible);
+    assert!(
+        report.largest_phase_jump < 0.2,
+        "the walk phase jumped by {}",
+        report.largest_phase_jump
+    );
+    assert!(report.player_ticks > 100 && report.npc_ticks > 100);
+    assert!(report.swapped, "the controllers did not swap");
+    assert!(
+        report.driven_after_swap,
+        "an actor is not driven after the swap"
+    );
+    assert!(
+        report.ticks_after_swap.0 >= 59 && report.ticks_after_swap.1 >= 59,
+        "the clocks stopped after the swap: {:?}",
+        report.ticks_after_swap
+    );
+    assert!(
+        report.largest_phase_jump_after_swap < 0.2,
+        "the walk phase jumped by {} after the swap",
+        report.largest_phase_jump_after_swap
+    );
+    println!("game host verified: one motion and equipment path for the player and the NPC.");
 }

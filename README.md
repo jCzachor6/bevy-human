@@ -44,6 +44,12 @@ the packages are then in `assets/packs`. The `.sha256` file next to the ZIP give
 cargo run --release -p bevy_human --example view_human -- assets/humans/dressed-walk.human.json assets/packs
 ```
 
+To play the same recipe as a player and an NPC in a small scene, add `--play`. Tab swaps the two, E equips a prop, C changes the outfit and F attacks:
+
+```sh
+cargo run --release -p bevy_human --example view_human -- --play assets/humans/dressed-walk.human.json assets/packs
+```
+
 ### 3. Use the plugin in your game
 
 For the shirt, Jelly, and hair simulation, enable the [`tinynedo` feature](docs/integration.md#optional-shirt-simulation).
@@ -191,6 +197,12 @@ The S1 probe checks compound recipe loading, shared math types, mesh and skin as
 buffered messages, an asynchronous task, and an animation graph.
 Its triangle is diagnostic geometry. It does not represent a generated human.
 The example exits after the checks. It needs no window, render device, Python, or source asset checkout.
+
+With a package folder as argument, the probe also runs the game path for a player and an NPC on the real packages:
+
+```sh
+cargo run --locked -p bevy_human --no-default-features --features animation --example minimal_host -- assets/packs
+```
 
 Generate the schema and canonical JSON:
 

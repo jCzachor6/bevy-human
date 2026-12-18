@@ -745,6 +745,40 @@ fn change_clothes(mut actors: Query<&mut HumanRequest, With<Player>>) -> Result 
   root stays; a `HumanAnimation` that you inserted on a root whose recipe has no animation is removed by the rebuild, so
   insert it again when `HumanReady` arrives.
 
+### Playable reference scene
+
+The examples show one complete game path. Run it with a window:
+
+```sh
+cargo run -p bevy_human --example view_human -- --play assets/humans/dressed-walk.human.json assets/packs
+```
+
+- W, A, S and D, or the arrows, move. Shift runs and Space jumps.
+- Tab swaps the player and the NPC. Each one keeps its own clock, motion and pose.
+- E equips or unequips a prop in the right hand of the player.
+- C changes the outfit of the player while it moves. The NPC is not rebuilt.
+- F plays the sword attack of the player.
+
+The headless probe runs the same path without a window. With a package folder it also checks the result:
+
+```sh
+cargo run --locked -p bevy_human --no-default-features --features animation --example minimal_host -- assets/packs
+```
+
+It checks that both props are in the right hands, that the outfit change keeps the rig compatible and the NPC
+generation, that the walk phase does not jump, and that both clocks tick.
+
+Both actors go through the same code, in `crates/bevy_human/examples/support/game.rs`:
+
+- `steer` writes the intent of each actor: the keyboard for the player and a script for the NPC.
+- `move_actors` calls `drive` for every actor. `drive` writes `HumanMotion` and moves the root. The game moves
+  the root, not the plugin.
+- `equip` and `unequip` hold an item with a `HumanSocket` in the right hand, and `change_outfit` edits a copy of the
+  recipe and inserts a new `HumanRequest`.
+
+The code finds joints only through `JointRole::RightHand` with `HumanJointRoles::get` and through `HumanSocket`.
+It never reads the children of the root, a joint by index or a joint by name.
+
 ### Optional shirt simulation
 
 Enable the `tinynedo` feature in the dependency from section 1. The crate includes the tinyNeDO v3 shaders and model weights.
