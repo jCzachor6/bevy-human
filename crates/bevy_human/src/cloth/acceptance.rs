@@ -329,10 +329,18 @@ fn dressed_walk_render_and_playback_lifecycle() {
     let profile = &inputs.iter().find(|f| f.key.0 == a).unwrap().topology;
     let nodes = profile.graph.offsets.len() - 1;
     // Keep only the moving patch and its immediate pinned boundary in the scale pool.
-    assert_eq!(profile.simulated, 2105);
-    assert_eq!(profile.rest.len() - profile.simulated, 0);
-    assert_eq!(profile.pinned[..nodes].iter().filter(|&&p| !p).count(), 685);
-    assert_eq!(nodes, 754);
+    assert_eq!(profile.simulated, 4820);
+    assert_eq!(profile.rest.len(), profile.simulated);
+    let active: std::collections::BTreeSet<_> = profile
+        .faces
+        .iter()
+        .filter(|f| f.iter().any(|&v| !profile.pinned[v as usize]))
+        .flatten()
+        .copied()
+        .collect();
+    assert!(active.iter().copied().eq(0..nodes as u32));
+    assert!(profile.pinned[..nodes].contains(&true));
+    assert!(profile.pinned[..nodes].contains(&false));
     assert!(profile.pinned[nodes..].iter().all(|&p| p));
     for (i, &[a, b]) in profile.contact_edges.iter().enumerate() {
         let moving = !profile.pinned[a as usize] || !profile.pinned[b as usize];

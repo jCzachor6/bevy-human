@@ -1,41 +1,29 @@
-// Undyed natural cloth tunic: a 1024x1024 texture that fills the canvas. The
-// generator maps its tunic mesh onto the whole image, so the program paints no
-// garment outline.
-//
-// Features: the natural tone with a fine warp and weft weave, worn lighter patches
-// that grow with `wear`, subtle vertical fold shading, and the weave as relief.
-// Variety: low
-//
-// Inputs: `tint` forces the cloth colour (transparent rolls one in the `tint`
-// stream), `wear` from 0 to 1 (default 0) grows the worn patches. Outputs:
-// `relief`, a normal map of the weave and folds. The folds roll in the `folds`
-// stream; the height layer replays it, so the relief folds meet the shaded ones.
-// The noise seeds are `worn` and `grain`.
+// Washed plum linen. Map the skirt hem to row 796.
 import clothes from "materials.ips"
 
 asset TunicWeave {
   size 1024x1024
   input color tint = #00000000
-  input f32 wear = 0.0
+  input f32 wear = 0.23
   output normal relief
 
   const distribution typical = gaussian(mean = 0.5, sigma = 0.18)
 
   draw {
     stream.push(seed.initial().fork("tint"))
-    rolled = #a89a80 to #d0c2a4 with typical
+    rolled = #502f39 to #68434d with typical
     stream.pop()
     base = rolled
     if (tint.a != 0) {
       base = color.set_a(tint, 255)
     }
-    m = clothes.ClothNatural(base = base)
+    m = clothes.ClothPlum(base = base)
     wear01 = clamp(wear, 0.0, 1.0)
 
     rect(0, 0, 1024, 1024, m.base)
     // The weave: light warp strips over dark weft strips, 8 pixels to a thread.
     for i in 0..128 {
-      rect(float(i) * 8.0, 0, 4, 1024, color.set_a(m.highlight, 24))
+      rect(float(i) * 8.0, 0, 4, 1024, color.set_a(m.highlight, 17))
       rect(0, float(i) * 8.0, 1024, 4, color.set_a(m.shadow, 24))
     }
 
@@ -57,7 +45,22 @@ asset TunicWeave {
 
     // A faint irregular grain over the weave.
     grain = noise.mask({0, 0}, {1024, 1024}, noise.mode_value, {0.3, 0.3}, 0.5, seed.initial().fork("grain"), octaves = 1, softness = 0.45, comparison = noise.above, warp_amount = 0.0)
-    surface.paint(grain, color.set_a(m.highlight, 14), blend = surface.source_over)
+    surface.paint(grain, color.set_a(m.highlight, 11), blend = surface.source_over)
+
+    // A flat seam joins the two back pieces.
+    rect(254, 0, 4, 786, color.set_a(m.deep, 155))
+    rect(258, 0, 2, 786, color.set_a(m.highlight, 85))
+    rect(0, 781, 1024, 25, color.set_a(m.deep, 112))
+    rect(0, 782, 1024, 2, color.set_a(m.shadow, 205))
+    for i in 0..96 {
+      rect(float(i) * 10.66, 786, 6, 1.8, color.set_a(m.highlight, 185))
+    }
+    // Edging, recesses, cords, fittings and thread. See generators.rs.
+    rect(0, 819, 1024, 205, #50313c)
+    rect(0, 860, 1024, 164, #301e27)
+    rect(0, 901, 1024, 123, #a37d5c)
+    rect(0, 942, 1024, 82, #927252)
+    rect(0, 983, 1024, 41, #a87370)
 
     layer height(alpha = surface.source_over) {
       rect(0, 0, 1024, 1024, #808080)
@@ -79,9 +82,10 @@ asset TunicWeave {
         }
       }
       stream.pop()
+      rect(0, 819, 1024, 205, #808080)
     }
     layer directions(encoding = surface.normal) {
-      surface.paint(height.normal(1.6))
+      surface.paint(height.normal(1.0))
     }
     relief = directions
   }

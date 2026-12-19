@@ -1,0 +1,16 @@
+{
+  "id": "human.wardrobe/materials/shoes",
+  "color_srgba": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "roughness": 0.55,
+  "metallic": 0.0,
+  "double_sided": true,
+  "alpha_blend": false,
+  "color_texture": "textures/904f0d33cbd50716a3fd5b48552ab5ad1504cc81600b95426249b95101d52381.png",
+  "normal_texture": "textures/96a9ce56875766537329a3872e4c9c7205119f2278da058f29ec20d431414e7f.png",
+  "diagnostics": []
+}

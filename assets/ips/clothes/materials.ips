@@ -6,7 +6,7 @@
 // `worn` (rubbed, faded or scuffed cloth), `deep` or `edge` (the darkest tone).
 
 material WoolGrey {
-  base = #596067 to #7e838b with gaussian(mean = 0.5, sigma = 0.18)
+  base = #798592 to #9aa5b2 with gaussian(mean = 0.5, sigma = 0.18)
   // Folds and the underside of a drape.
   shadow = color.mix(base, #30343b, 0.38)
   // The top of a fold.
@@ -17,7 +17,7 @@ material WoolGrey {
 }
 
 material LeatherBrown {
-  base = #6b4526 to #8f6238 with gaussian(mean = 0.5, sigma = 0.18)
+  base = #774b33 to #9d6947 with gaussian(mean = 0.5, sigma = 0.18)
   shadow = color.mix(base, #2f1c0e, 0.42)
   highlight = color.mix(base, #cf9f68, 0.38)
   // Lighter where the finish is worn away.
@@ -25,20 +25,20 @@ material LeatherBrown {
   edge = #38220f
 }
 
-material ClothNatural {
-  base = #ac9d7c to #cfc09e with gaussian(mean = 0.5, sigma = 0.18)
-  shadow = color.mix(base, #77694a, 0.34)
-  highlight = color.mix(base, #efe3c6, 0.42)
-  // Paler where the undyed cloth has worn thin.
-  worn = color.mix(base, #e6d9bc, 0.55)
-  deep = color.mix(base, #6b5f45, 0.4)
+material ClothPlum {
+  base = #502f39 to #68434d with gaussian(mean = 0.5, sigma = 0.18)
+  shadow = color.mix(base, #2e1d29, 0.34)
+  highlight = color.mix(base, #c69499, 0.42)
+  // Paler where the dyed cloth has worn thin.
+  worn = color.mix(base, #b48280, 0.55)
+  deep = color.mix(base, #392532, 0.4)
 }
 
 material LeatherDark {
-  base = #3e2817 to #5d3d22 with gaussian(mean = 0.5, sigma = 0.18)
-  shadow = color.mix(base, #201106, 0.45)
-  highlight = color.mix(base, #96683d, 0.4)
-  worn = color.mix(base, #7d5a38, 0.4)
+  base = #222125 to #383537 with gaussian(mean = 0.5, sigma = 0.18)
+  shadow = color.mix(base, #100e11, 0.45)
+  highlight = color.mix(base, #686260, 0.4)
+  worn = color.mix(base, #655e57, 0.4)
   // The cut edge of the strap.
-  edge = #170c04
+  edge = #151316
 }

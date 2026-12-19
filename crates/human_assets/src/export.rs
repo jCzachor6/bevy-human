@@ -140,6 +140,7 @@ pub struct HairMaterial {
 
 impl HairMaterial {
     fn selected(id: &str, revision: &str) -> Option<Self> {
+        use human_core::profile::hm08::WARDROBE_REVISION;
         use std::f32::consts::FRAC_PI_2;
         // The long and ponytail textures run along V. The plait has a
         // rotated UV layout. Broaden the specular lobe across the fibres.
@@ -151,8 +152,8 @@ impl HairMaterial {
             ("human.hair/materials/braid", "system-20240414-hm08-v2") => {
                 (0.60, 0.22, 0.52, FRAC_PI_2)
             }
-            ("human.wardrobe/materials/hair-short", "generated-hm08-v1") => (0.66, 0.20, 0.32, 0.),
-            ("human.wardrobe/materials/hair-afro", "generated-hm08-v1") => (0.82, 0.14, 0., 0.),
+            ("human.wardrobe/materials/hair-short", WARDROBE_REVISION) => (0.66, 0.20, 0.32, 0.),
+            ("human.wardrobe/materials/hair-afro", WARDROBE_REVISION) => (0.82, 0.14, 0., 0.),
             _ => return None,
         };
         Some(Self {
@@ -517,7 +518,7 @@ mod tests {
     #[test]
     fn hair_finish_only_applies_to_the_selected_material_revisions() {
         let hair = "system-20240414-hm08-v2";
-        let wardrobe = "generated-hm08-v1";
+        let wardrobe = human_core::profile::hm08::WARDROBE_REVISION;
         for (id, revision) in [
             ("human.hair/materials/long", hair),
             ("human.hair/materials/ponytail", hair),

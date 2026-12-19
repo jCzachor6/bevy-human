@@ -1,0 +1,16 @@
+{
+  "id": "human.wardrobe/materials/belt",
+  "color_srgba": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "roughness": 0.6,
+  "metallic": 0.0,
+  "double_sided": true,
+  "alpha_blend": false,
+  "color_texture": "textures/6417996fcaa9ed2e4ed8f56e6bfd1d5ca3cd466b90c13321304a365af62240b9.png",
+  "normal_texture": "textures/58105538dcd8a5c2a8d66655c9ebf52286e8b5d46627e4aee24c7b8559ef46d1.png",
+  "diagnostics": []
+}

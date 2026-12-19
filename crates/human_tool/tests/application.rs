@@ -448,7 +448,7 @@ fn a_release_0_recipe_loses_its_face_slots_and_gets_the_new_package_revisions() 
             "/surface/material: removed; the `skin` section paints the skin",
             "/packages/0/id: mh2.core -> human.core",
             "/packages/0/revision: 4f00e666-hm08-v1 -> hm08-v1",
-            "/packages/1/revision: system-20240414-hm08-v1 -> generated-hm08-v1",
+            "/packages/1/revision: system-20240414-hm08-v1 -> generated-hm08-v2",
             "/model: mh2.core/models/hm08 -> human.core/models/hm08",
         ]
     );
@@ -519,7 +519,7 @@ fn a_release_0_2_recipe_loses_its_teeth_tongue_and_skin_image() {
             "/surface/material: removed; the `skin` section paints the skin",
             "/packages/0/id: mh2.core -> human.core",
             "/packages/0/revision: 4f00e666-hm08-v2 -> hm08-v1",
-            "/packages/1/revision: system-20240414-hm08-v2 -> generated-hm08-v1",
+            "/packages/1/revision: system-20240414-hm08-v2 -> generated-hm08-v2",
             "/model: mh2.core/models/hm08 -> human.core/models/hm08",
         ]
     );
@@ -605,7 +605,7 @@ fn a_release_0_5_recipe_gets_the_own_core_package_and_the_new_revisions() {
             [
                 "/packages/0/id: mh2.core -> human.core",
                 "/packages/0/revision: 4f00e666-hm08-v2 -> hm08-v1",
-                "/packages/1/revision: system-20240414-hm08-v3 -> generated-hm08-v1",
+                "/packages/1/revision: system-20240414-hm08-v3 -> generated-hm08-v2",
                 "/packages/2/revision: system-20240414-hm08-v1 -> system-20240414-hm08-v2",
                 "/packages/3/revision: desktop-ual1-v2 -> desktop-ual1-v3",
                 "/model: mh2.core/models/hm08 -> human.core/models/hm08",

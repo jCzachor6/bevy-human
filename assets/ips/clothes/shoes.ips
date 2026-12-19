@@ -1,17 +1,4 @@
-// Brown leather shoes: a 1024x1024 texture that fills the canvas. The generator
-// maps its shoe mesh onto the whole image (planar UVs), so the sole is the lower
-// part of the canvas, from v = 0.72 down.
-//
-// Features: the brown tone with a gradient, fine cell pores, two seam lines with
-// sparse stitch dashes below the first seam, and sole tread blocks as relief in
-// the lower part. The tread blocks repeat every 64 pixels, so the pattern tiles
-// horizontally.
-// Variety: low
-//
-// Inputs: `tint` forces the leather colour (transparent rolls one in the `tint`
-// stream). Outputs: `relief`, a normal map of the pores, seams and tread. The
-// other rolls are in the streams `seams` (the seam rows) and in the noise seeds
-// `pores` and `tread`.
+// Russet leather boots. U runs round the leg, with the tongue at U = 0.5.
 import clothes from "materials.ips"
 
 asset ShoeLeather {
@@ -23,7 +10,7 @@ asset ShoeLeather {
 
   draw {
     stream.push(seed.initial().fork("tint"))
-    rolled = #6e4525 to #96683a with typical
+    rolled = #774b33 to #9d6947 with typical
     stream.pop()
     base = rolled
     if (tint.a != 0) {
@@ -31,57 +18,43 @@ asset ShoeLeather {
     }
     m = clothes.LeatherBrown(base = base)
 
-    // A gradient down the canvas: shaded at the top, lighter toward the sole.
-    for i in 0..16 {
-      t = float(i) / 15.0
-      band = color.mix(color.mix(m.base, m.shadow, 0.35), m.base, min(t * 2.0, 1.0))
-      if (t > 0.5) {
-        band = color.mix(m.base, color.mix(m.base, m.highlight, 0.3), (t - 0.5) * 2.0)
+    rect(0, 0, 1024, 1024, m.base)
+    scuffs = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.014, 0.017}, 0.09, seed.initial().fork("patina"), octaves = 4, softness = 0.46, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(scuffs, color.set_a(m.highlight, 136), blend = surface.source_over)
+    pores = noise.mask({0, 0}, {1024, 1024}, noise.mode_cell, {0.21, 0.21}, 0.29, seed.initial().fork("pores"), octaves = 1, softness = 0.16, comparison = noise.below, warp_amount = 0.0)
+    surface.paint(pores, color.set_a(m.shadow, 38), blend = surface.source_over)
+    // Burnish the tongue, backstay and lower edge.
+    rect(440, 62, 144, 720, color.set_a(m.shadow, 133))
+    rect(0, 743, 1024, 51, color.set_a(m.shadow, 94))
+    for i in 0..2 {
+      x = float(i) * 969.0
+      rect(x, 63, 55, 693, color.set_a(m.worn, 110))
+      y = 31.0 + float(i)*15.0
+      rect(0, y, 1024, 2, color.set_a(m.edge, 133))
+      for j in 0..64 {
+        rect(float(j)*16.0, y + 3.0, 10, 2, color.set_a(m.highlight, 220))
+        rect(27.0 + 969.0*float(i), 65.0+float(j)*10.5, 2, 6, color.set_a(m.edge, 172))
+        rect(428.0+float(i)*166.0, 65.0+float(j)*10.5, 2, 6, color.set_a(m.highlight, 198))
       }
-      rect(0, i * 64, 1024, 64, band)
     }
-    // The sole band and its top edge.
-    rect(0, 737, 1024, 287, color.mix(m.base, m.shadow, 0.5))
-    rect(0, 733, 1024, 4, color.set_a(m.highlight, 150))
-
-    // Fine pores of the leather grain, over the upper only.
-    pores = noise.mask({0, 0}, {1024, 737}, noise.mode_cell, {0.06, 0.06}, 0.28, seed.initial().fork("pores"), octaves = 1, softness = 0.12, comparison = noise.below, warp_amount = 0.0)
-    surface.paint(pores, color.set_a(m.shadow, 52), blend = surface.source_over)
-
-    stream.push(seed.initial().fork("seams"))
-    seamA = 286.0 + lerp(-20.0, 20.0, 0.0 to 1.0 with typical)
-    seamB = 512.0 + lerp(-24.0, 24.0, 0.0 to 1.0 with typical)
-    sagA = -10.0 to 10.0
-    sagB = -12.0 to 12.0
-    stream.pop()
-
-    // The two seams, and sparse stitches below the first one.
-    curve({30.0, seamA}, {512.0, seamA + sagA}, {994.0, seamA - sagA * 0.4}, 3.0, color.set_a(m.shadow, 130))
-    curve({30.0, seamB}, {512.0, seamB + sagB}, {994.0, seamB - sagB * 0.4}, 3.0, color.set_a(m.shadow, 110))
-    for i in 0..24 {
-      fx = 48.0 + float(i) * 40.0
-      t = (fx - 30.0) / 964.0
-      fy = (1.0 - t) * (1.0 - t) * seamA + 2.0 * (1.0 - t) * t * (seamA + sagA) + t * t * (seamA - sagA * 0.4) + 13.0
-      line(fx, fy, fx + 15.0, fy, 2, color.set_a(m.highlight, 175))
-    }
+    // Edging, recesses, cords, fittings and thread. See generators.rs.
+    rect(0, 819, 1024, 205, #543322)
+    rect(0, 860, 1024, 164, #35261e)
+    rect(0, 901, 1024, 123, #967051)
+    rect(0, 942, 1024, 82, #6a4b2d)
+    rect(0, 983, 1024, 41, #c9946a)
 
     layer height(alpha = surface.source_over) {
       rect(0, 0, 1024, 1024, #808080)
-      surface.paint(pores, #767676)
-      curve({30.0, seamA}, {512.0, seamA + sagA}, {994.0, seamA - sagA * 0.4}, 4.0, #545454)
-      curve({30.0, seamB}, {512.0, seamB + sagB}, {994.0, seamB - sagB * 0.4}, 4.0, #5a5a5a)
-      // The sole bed, the tread blocks and noise to break their regularity.
-      rect(0, 737, 1024, 287, #4d4d4d)
-      for row in 0..3 {
-        for col in 0..16 {
-          rect(float(col) * 64.0 + 9.0, 755.0 + float(row) * 82.0, 46.0, 60.0, #a8a8a8)
-        }
-      }
-      tread = noise.mask({0, 737}, {1024, 287}, noise.mode_value, {0.05, 0.075}, 0.5, seed.initial().fork("tread"), octaves = 1, softness = 0.08, comparison = noise.above, warp_amount = 0.0)
-      surface.paint(tread, color.set_a(#6a6a6a, 150))
+      surface.paint(scuffs, #888888)
+      surface.paint(pores, #757575)
+      rect(0, 31, 1024, 2, #656565)
+      rect(0, 46, 1024, 2, #656565)
+      rect(440, 62, 144, 720, color.set_a(#545454, 48))
+      rect(0, 819, 1024, 205, #808080)
     }
     layer directions(encoding = surface.normal) {
-      surface.paint(height.normal(2.0))
+      surface.paint(height.normal(1.7))
     }
     relief = directions
   }

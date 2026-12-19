@@ -1,13 +1,13 @@
 {
   "id": "human.wardrobe/materials/buckle",
   "color_srgba": [
-    0.65,
-    0.66,
-    0.68,
+    0.72,
+    0.72,
+    0.7,
     1.0
   ],
-  "roughness": 0.35,
-  "metallic": 1.0,
+  "roughness": 0.38,
+  "metallic": 0.48,
   "double_sided": false,
   "alpha_blend": false,
   "color_texture": null,

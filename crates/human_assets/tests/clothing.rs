@@ -451,15 +451,12 @@ fn transfer_oracle_casual_suit() {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and human.wardrobe/generated-hm08-v1"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and human.wardrobe/generated-hm08-v2"]
 fn generated_wardrobe_generates() {
     let root = PathBuf::from(
         std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"),
     );
-    let generated_dir = root.join("human.wardrobe/generated-hm08-v1");
-    if !generated_dir.exists() {
-        return;
-    }
+    let generated_dir = root.join("human.wardrobe/generated-hm08-v2");
     let packages = vec![
         ValidatedPackage::open(
             &root.join("human.core/hm08-v1/manifest.human.pack.json"),
@@ -480,12 +477,29 @@ fn generated_wardrobe_generates() {
         HumanRecipe::from_json(include_str!("../../../assets/humans/dressed.human.json"))
             .unwrap()
             .into_recipe();
-    for pin in &mut recipe.packages {
-        if pin.id.as_str() == "human.wardrobe" {
-            pin.revision = "generated-hm08-v1".to_string();
+    let cloth_names = ["trousers", "tunic", "belt", "buckle", "shoes"];
+    let base = &body_model.base;
+    for garment in human_clothes::generators::walking_outfit(base).unwrap() {
+        let id = format!("human.wardrobe/clothes/{}", garment.name)
+            .parse()
+            .unwrap();
+        let packed = packages[1]
+            .load_attachment(&id, base.digest, base.logical_positions.len())
+            .unwrap();
+        assert_eq!(packed.z_depth, garment.z_depth);
+        assert_eq!(packed.delete_vertices, garment.fitted.delete_vertices);
+        assert_eq!(packed.references.len(), garment.mesh.positions.len());
+        for (binding, position) in packed.references.iter().zip(garment.mesh.positions) {
+            assert!(binding.weights.iter().all(|&w| w >= 0.));
+            let anchor: Vec3 = binding
+                .vertices
+                .iter()
+                .zip(binding.weights)
+                .map(|(&id, w)| base.logical_positions[id as usize] * w)
+                .sum();
+            assert!((anchor + binding.offset).distance(position) < 1e-5, "{id}");
         }
     }
-    let cloth_names = ["trousers", "tunic", "belt", "buckle", "shoes"];
     recipe.attachments = cloth_names
         .iter()
         .map(|name| Attachment {
@@ -527,6 +541,13 @@ fn generated_wardrobe_generates() {
     }
     for part in &generated.attachments {
         assert_surface_finite(&part.geometry);
+        if part.asset.as_str() == human_core::profile::hm08::TUNIC {
+            // tinyNeDO requires non-degenerate triangles, including pinned trim.
+            for &[a, b, c] in part.geometry.indices.as_chunks::<3>().0 {
+                let [a, b, c] = [a, b, c].map(|i| part.geometry.positions[i as usize]);
+                assert!((b - a).cross(c - a).length() > 1e-12);
+            }
+        }
     }
     assert!(!generated.masked_body_indices.is_empty());
     assert!(

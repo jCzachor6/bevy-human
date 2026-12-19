@@ -1,14 +1,4 @@
-// Dark brown leather belt strap: a 512x256 texture that fills the canvas. The
-// generator maps its belt mesh onto the whole image, with the length of the strap
-// along the canvas width.
-//
-// Features: the dark tone with a gradient along the length, darker cut edges at
-// the top and bottom, fine pores and thin cracks, and the same as relief.
-// Variety: low
-//
-// Inputs: `tint` forces the leather colour (transparent rolls one in the `tint`
-// stream). Outputs: `relief`, a normal map. The noise seeds are `pores` and
-// `cracks`.
+// Charcoal leather strap with burnished, bevelled edges.
 import clothes from "materials.ips"
 
 asset BeltLeather {
@@ -20,7 +10,7 @@ asset BeltLeather {
 
   draw {
     stream.push(seed.initial().fork("tint"))
-    rolled = #402a18 to #66452a with typical
+    rolled = #222125 to #383537 with typical
     stream.pop()
     base = rolled
     if (tint.a != 0) {
@@ -34,26 +24,34 @@ asset BeltLeather {
       rect(float(i) * 32.0, 0, 32, 256, color.mix(color.mix(m.base, m.shadow, 0.4), color.mix(m.base, m.highlight, 0.35), t))
     }
     // The darker cut edges, with a worn highlight inside them.
-    rect(0, 0, 512, 15, color.set_a(m.edge, 200))
-    rect(0, 241, 512, 15, color.set_a(m.edge, 200))
-    rect(0, 15, 512, 3, color.set_a(m.highlight, 110))
-    rect(0, 238, 512, 3, color.set_a(m.highlight, 110))
+    rect(0, 0, 512, 10, color.set_a(m.edge, 200))
+    rect(0, 191, 512, 10, color.set_a(m.edge, 200))
+    rect(0, 10, 512, 3, color.set_a(m.highlight, 110))
+    rect(0, 188, 512, 3, color.set_a(m.highlight, 110))
 
     // Pores and thin cracks of the leather.
     pores = noise.mask({0, 0}, {512, 256}, noise.mode_value, {0.16, 0.16}, 0.66, seed.initial().fork("pores"), octaves = 1, softness = 0.18, comparison = noise.above, warp_amount = 0.0)
     surface.paint(pores, color.set_a(m.shadow, 48), blend = surface.source_over)
-    cracks = noise.mask({0, 0}, {512, 256}, noise.mode_ridge, {0.045, 0.045}, 0.82, seed.initial().fork("cracks"), octaves = 2, softness = 0.05, comparison = noise.above, warp_amount = 0.0)
-    surface.paint(cracks, color.set_a(m.edge, 70), blend = surface.source_over)
+    cracks = noise.mask({0, 0}, {512, 256}, noise.mode_ridge, {0.045, 0.011}, 0.82, seed.initial().fork("cracks"), octaves = 2, softness = 0.05, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(cracks, color.set_a(m.edge, 42), blend = surface.source_over)
+
+    // Edging, recesses, cords, fittings and thread. See generators.rs.
+    rect(0, 205, 512, 51, #272329)
+    rect(0, 215, 512, 41, #110e11)
+    rect(0, 225, 512, 31, #534741)
+    rect(0, 236, 512, 20, #999584)
+    rect(0, 246, 512, 10, #79716a)
 
     layer height(alpha = surface.source_over) {
       rect(0, 0, 512, 256, #808080)
-      rect(0, 13, 512, 3, #585858)
-      rect(0, 240, 512, 3, #585858)
+      rect(0, 9, 512, 3, #585858)
+      rect(0, 190, 512, 3, #585858)
       surface.paint(pores, #747474)
       surface.paint(cracks, #505050)
+      rect(0, 205, 512, 51, #808080)
     }
     layer directions(encoding = surface.normal) {
-      surface.paint(height.normal(2.0))
+      surface.paint(height.normal(1.0))
     }
     relief = directions
   }

@@ -5,7 +5,7 @@ use crate::{HumanRecipe, recipe::AttachmentSlot};
 
 pub const MODEL: &str = "human.core/models/hm08";
 pub const TUNIC: &str = "human.wardrobe/clothes/tunic";
-pub const WARDROBE_REVISION: &str = "generated-hm08-v1";
+pub const WARDROBE_REVISION: &str = "generated-hm08-v2";
 pub const BELT: &str = "belt";
 pub const BODY: &str = "body";
 pub const UPPER_TEETH: &str = "helper-upper-teeth";

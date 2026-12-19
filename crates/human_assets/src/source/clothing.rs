@@ -208,7 +208,7 @@ fn default_materials(
         "shoes" => ([1.0, 1.0, 1.0, 1.0], 0.55, 0.0),
         "tunic" => ([1.0, 1.0, 1.0, 1.0], 0.85, 0.0),
         "belt" => ([1.0, 1.0, 1.0, 1.0], 0.6, 0.0),
-        "buckle" => ([0.65, 0.66, 0.68, 1.0], 0.35, 1.0),
+        "buckle" => ([0.72, 0.72, 0.70, 1.0], 0.38, 0.48),
         _ => ([1.0, 1.0, 1.0, 1.0], 0.9, 0.0),
     };
     let (color_texture, normal_texture) = if garment == "buckle" {
@@ -221,7 +221,7 @@ fn default_materials(
         color_srgba,
         roughness,
         metallic,
-        double_sided: false,
+        double_sided: garment != "buckle",
         alpha_blend: false,
         color_texture,
         normal_texture,
@@ -468,36 +468,7 @@ pub fn build_generated_wardrobe(
     };
     let package = wardrobe_package.as_str().to_string();
 
-    let trousers_mesh = human_clothes::generators::trousers(
-        &base,
-        &human_clothes::generators::TrousersOptions::default(),
-    )
-    .map_err(from_human)?;
-    let shoes_mesh = human_clothes::generators::shoes(
-        &base,
-        &human_clothes::generators::ShoesOptions::default(),
-    )
-    .map_err(from_human)?;
-    let (tunic_mesh, _belt_ids) = human_clothes::generators::tunic(
-        &base,
-        &human_clothes::generators::TunicOptions::default(),
-    )
-    .map_err(from_human)?;
-    let belt_mesh =
-        human_clothes::generators::belt(&base, &human_clothes::generators::BeltOptions::default())
-            .map_err(from_human)?;
-    let buckle_mesh = human_clothes::generators::buckle(
-        &base,
-        &human_clothes::generators::BuckleOptions::default(),
-    )
-    .map_err(from_human)?;
-    let garment_meshes: Vec<(&str, ClothingMesh, &str, i32)> = vec![
-        ("trousers", trousers_mesh, "Leg", 40),
-        ("shoes", shoes_mesh, "Foot", 80),
-        ("tunic", tunic_mesh, "Torso", 50),
-        ("belt", belt_mesh, "Torso", 60),
-        ("buckle", buckle_mesh, "Body", 70),
-    ];
+    let garments = human_clothes::generators::walking_outfit(&base).map_err(from_human)?;
 
     // Paint each garment program once at seed 1. The images go to the pack under
     // their content digest; the runtime never runs these programs.
@@ -536,13 +507,18 @@ pub fn build_generated_wardrobe(
     }
 
     let mut prepared: Vec<PreparedGarment> = Vec::new();
-    for (name, mesh, dimension, z_depth) in &garment_meshes {
+    for human_clothes::generators::Garment {
+        name,
+        mesh,
+        fitted,
+        z_depth,
+    } in &garments
+    {
         let asset_id = AssetId::new(format!("{package}/clothes/{name}")).map_err(from_human)?;
         let material_id =
             AssetId::new(format!("{package}/materials/{name}")).map_err(from_human)?;
-        let fitted = human_clothes::fit_clothing(&base, mesh, dimension).map_err(from_human)?;
         let attachment =
-            imported_attachment(&asset_id, &base, mesh, &fitted, &material_id, *z_depth)?;
+            imported_attachment(&asset_id, &base, mesh, fitted, &material_id, *z_depth)?;
         let (color_texture, normal_texture) = texture_paths
             .get(&**name)
             .map(|(color, normal)| (Some(color.clone()), Some(normal.clone())))
@@ -776,7 +752,7 @@ pub fn build_generated_wardrobe(
         });
     }
     let provenance = Provenance {
-        importer: "human_clothes 0.5.0".to_string(),
+        importer: format!("human_clothes {}", env!("CARGO_PKG_VERSION")),
         source_revision: Some(core.manifest.revision.clone()),
         inputs,
         coordinate_policy: "meters, RH +Y up, +Z human forward; source_units_to_meters=1"

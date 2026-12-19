@@ -1,15 +1,4 @@
-// Grey wool trousers: a 1024x1024 texture that fills the canvas. The generator maps
-// its trouser mesh onto the whole image, so the program paints no garment outline.
-//
-// Features: the grey tone with fbm mottling, vertical drape shading, darker worn
-// bands at soft random rows, and wrinkle ridges as relief.
-// Variety: low
-//
-// Inputs: `tint` forces the wool colour (transparent rolls one in the `tint` stream),
-// `wear` from 0 to 1 (default 0) deepens the worn bands.
-// Outputs: `relief`, a normal map of the wrinkles. The other rolls are in the
-// streams `drape` (the fold bands), `bands` (the worn bands), `mottle` and
-// `wrinkles` (the noise seeds), and `creases` (the relief creases).
+// Blue-grey wool. The waist seam sits directly under the gathers.
 import clothes from "materials.ips"
 
 asset TrousersWool {
@@ -22,7 +11,7 @@ asset TrousersWool {
 
   draw {
     stream.push(seed.initial().fork("tint"))
-    rolled = #5b6067 to #82868d with typical
+    rolled = #798592 to #9aa5b2 with typical
     stream.pop()
     base = rolled
     if (tint.a != 0) {
@@ -59,6 +48,17 @@ asset TrousersWool {
     stream.pop()
 
     // Wrinkle ridges, stretched along the drape, as relief.
+    rect(0, 108, 1024, 5, color.set_a(m.deep, 145))
+    for i in 0..80 {
+      rect(float(i)*12.8, 103, 8, 2, color.set_a(m.highlight, 190))
+    }
+    // Edging, recesses, cords, fittings and thread. See generators.rs.
+    rect(0, 819, 1024, 205, #505865)
+    rect(0, 860, 1024, 164, #404450)
+    rect(0, 901, 1024, 123, #656e79)
+    rect(0, 942, 1024, 82, #434852)
+    rect(0, 983, 1024, 41, #b7bfca)
+
     layer height(alpha = surface.source_over) {
       rect(0, 0, 1024, 1024, #808080)
       wrinkles = noise.mask({0, 0}, {1024, 1024}, noise.mode_ridge, {0.02, 0.004}, 0.42, seed.initial().fork("wrinkles"), octaves = 2, softness = 0.38, comparison = noise.above, warp_amount = 0.0)
@@ -69,6 +69,7 @@ asset TrousersWool {
         curve({x, 60.0}, {x + (-14.0 to 14.0), 512.0}, {x + (-20.0 to 20.0), 964.0}, 2.0, #5c5c5c)
       }
       stream.pop()
+      rect(0, 819, 1024, 205, #808080)
     }
     layer directions(encoding = surface.normal) {
       surface.paint(height.normal(2.2))

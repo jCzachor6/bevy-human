@@ -3,7 +3,7 @@
   "id": "walker",
   "packages": [
     { "id": "human.core", "revision": "hm08-v1" },
-    { "id": "human.wardrobe", "revision": "generated-hm08-v1" },
+    { "id": "human.wardrobe", "revision": "generated-hm08-v2" },
     { "id": "ual.core", "revision": "desktop-ual1-v3" }
   ],
   "model": "human.core/models/hm08",

@@ -29,29 +29,6 @@ pub(crate) struct Submesh {
     pub(crate) polygons: Vec<Polygon>,
 }
 
-/// Returns one UV coordinate for each submesh vertex.
-///
-/// The coordinate comes from the first corner that refers to the vertex.
-/// A vertex without a corner receives the zero coordinate.
-/// The result holds one entry for each position.
-pub(crate) fn expanded_vertex_uvs(submesh: &Submesh) -> Vec<Vec2> {
-    let mut uvs = vec![Vec2::ZERO; submesh.positions.len()];
-    let mut seen = vec![false; submesh.positions.len()];
-    for polygon in &submesh.polygons {
-        for corner in &polygon.corners {
-            let vertex = corner.logical_vertex as usize;
-            if vertex < uvs.len()
-                && !seen[vertex]
-                && let Some(uv) = submesh.uvs.get(corner.uv as usize)
-            {
-                uvs[vertex] = *uv;
-                seen[vertex] = true;
-            }
-        }
-    }
-    uvs
-}
-
 /// Extracts one vertex group of the reference body as a submesh.
 ///
 /// The vertices keep ascending source order and receive local indices from zero.
@@ -215,21 +192,6 @@ pub(crate) fn smooth_normals(positions: &[Vec3], polygons: &[Polygon]) -> HumanR
         normals.push(*normal / length);
     }
     Ok(normals)
-}
-
-/// Moves each position along its normal by the clearance.
-///
-/// A missing normal leaves the position unchanged.
-/// The clearance is in metres.
-pub(crate) fn offset_positions(positions: &[Vec3], normals: &[Vec3], clearance: f32) -> Vec<Vec3> {
-    positions
-        .iter()
-        .enumerate()
-        .map(|(index, position)| match normals.get(index) {
-            Some(normal) => *position + *normal * clearance,
-            None => *position,
-        })
-        .collect()
 }
 
 /// One point of a polygon while clipping runs.
@@ -470,34 +432,6 @@ impl MeshBuilder {
                 .collect(),
             group: group.to_string(),
         });
-    }
-
-    /// Starts a builder from a submesh and expands the UV slice per vertex.
-    ///
-    /// Each vertex keeps the UV coordinate of its first corner.
-    /// Each corner then refers to the UV coordinate of its own vertex.
-    /// The render groups of the submesh polygons stay unchanged.
-    pub(crate) fn from_submesh(submesh: &Submesh) -> Self {
-        let polygons = submesh
-            .polygons
-            .iter()
-            .map(|polygon| Polygon {
-                corners: polygon
-                    .corners
-                    .iter()
-                    .map(|corner| Corner {
-                        logical_vertex: corner.logical_vertex,
-                        uv: corner.logical_vertex,
-                    })
-                    .collect(),
-                group: polygon.group.clone(),
-            })
-            .collect();
-        Self {
-            positions: submesh.positions.clone(),
-            uvs: expanded_vertex_uvs(submesh),
-            polygons,
-        }
     }
 
     /// Finishes the builder into a clothing mesh with the given vertex groups.

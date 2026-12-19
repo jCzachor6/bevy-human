@@ -33,7 +33,19 @@ The import read only asset data. It executed no source application code.
 | `proxies/male-generic` | `male_generic`, 13,652 logical vertices |
 
 The extension has 7 attachments, 1 proxy, and 7 materials. It depends on the exact core revision.
-Its revision is `generated-hm08-v1`. Earlier revisions held the CC0 casual-suit and outer-coat; the generated garments replace them. The revision `-v2` also had teeth, a tongue, and a textured skin. The revision `-v3` was made for the `mh2.core` base of the releases before 0.6.
+The example recipes use `generated-hm08-v2`. This revision adds a plum tunic with a laced neck and side vents,
+blue-grey trousers with a drawstring, and tall brown boots. The belt and its metal fittings use separate attachments.
+Use `clothes/shoes` for the boots. All five clothing IDs stay the same.
+Update the wardrobe revision in existing recipes to `generated-hm08-v2`.
+
+To build a new copy, use an empty output path. The source wardrobe supplies the hair and the proxy.
+
+```sh
+cargo run --locked --release -p human_tool -- build-wardrobe \
+  --package assets/packs/human.core/hm08-v1/manifest.human.pack.json \
+  --source-wardrobe assets/packs/human.wardrobe/generated-hm08-v2/manifest.human.pack.json \
+  --revision generated-hm08-v2 --output target/wardrobe/generated-hm08-v2
+```
 
 The eyes, the eyelashes, the eyebrows, the teeth, and the tongue are not fitted assets. No package contains them.
 The `face` section of a recipe builds them on the body; see [face parts](face.md).
@@ -95,7 +107,7 @@ Process the outermost layer first, then accumulate its logical delete mask.
 - Zero affine slots do not affect visibility. Negative nonzero slots do.
 - Disabled attachments add no surface and no mask. Their declared catalog references must still be valid.
 
-The complete 19,158-vertex logical base remains available after masks and proxy selection.
+The complete 18,958-vertex logical base remains available after masks and proxy selection.
 `geometry.proxy` replaces only the rendered body. Attachments continue to fit to the original deformed base.
 The body surface uses the selected body material, also when a proxy is active.
 Normals retain the complete surface context at mask boundaries.
@@ -103,7 +115,8 @@ Normals retain the complete surface context at mask boundaries.
 Its complete helper surface is never installed as the production body triangles.
 
 Masks are explicit asset data. This stage does not simulate cloth collision or infer masks for arbitrary stacked clothes.
-The layer example places the casual suit before the coat at their equal depth. The coat masks the inner garment through helper references.
+In the layer example, the tunic hides the trouser waistband. The boots hide the lower cuffs.
+Disable the tunic, belt, and buckle to see the drawstring. Disable the boots to see the full trouser legs.
 
 ## Material profile
 
@@ -176,13 +189,13 @@ The checked corpus contains these recipes. Values are normalized geometry contro
 
 | Recipe | Selected change |
 | --- | --- |
-| `dressed.human.json` | Native default body; two fitted attachments, the five face parts, and the painted skin |
+| `dressed.human.json` | Default body with five garments, short hair, face parts, and painted skin |
 | `dressed-short.human.json` | Height `0.2`, gender `0`, proportions `0.35`, weight `0.35` |
 | `dressed-tall.human.json` | Height `0.8`, gender `1`, proportions `0.6`, weight `0.4` |
 | `dressed-heavy.human.json` | Weight `0.8`, muscle `0.6`, gender `1`; afro hair |
 | `dressed-long-arms.human.json` | Both arm length details `0.6`, gender `1` |
 | `dressed-proxy.human.json` | Render the fitted `male-generic` proxy |
-| `dressed-layers.human.json` | Add the second garment and exercise equal-depth order |
+| `dressed-layers.human.json` | Check the overlap between the trousers, tunic, belt, and boots |
 
 These are selected rest-fit cases. They do not qualify every combination of controls or animated clothing.
 Use the isolated part and reference views when adding another asset.

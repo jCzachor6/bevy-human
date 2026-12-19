@@ -216,7 +216,7 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
     );
     let registry = HumanPackageRegistry::from_manifests([
         root.join("human.core/hm08-v1/manifest.human.pack.json"),
-        root.join("human.wardrobe/generated-hm08-v1/manifest.human.pack.json"),
+        root.join("human.wardrobe/generated-hm08-v2/manifest.human.pack.json"),
     ])
     .unwrap();
     let mut app = App::new();

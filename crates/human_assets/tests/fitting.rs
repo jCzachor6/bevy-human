@@ -54,7 +54,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         )
         .unwrap(),
         ValidatedPackage::open(
-            &root.join("human.wardrobe/generated-hm08-v1/manifest.human.pack.json"),
+            &root.join("human.wardrobe/generated-hm08-v2/manifest.human.pack.json"),
             &PackageLimits::default(),
         )
         .unwrap(),

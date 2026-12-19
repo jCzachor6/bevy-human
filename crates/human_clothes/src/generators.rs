@@ -1,19 +1,287 @@
-//! Garment generators built from the hm08 helper ranges.
-//!
-//! Each generator starts from a helper group of the reference body.
-//! Each result uses fitting groups that exist in the reference body.
-//! Each result passes `validate_clothing_mesh` before it returns.
-//! All positions are in metres in the reference-body space.
+//! The belted hm08 walking outfit. Patterns are in metres in the rest space of
+//! the hm08 helpers. All small parts use the same material as their parent.
+mod belt;
+mod boots;
+mod options;
+mod trousers;
+mod tunic;
 
-use crate::fitting::validate_clothing_mesh;
-use crate::generate::{
-    MeshBuilder, Submesh, boundary_loops, clip_y, expanded_vertex_uvs, extract_group,
-    offset_positions, smooth_normals,
+pub use options::{BeltOptions, BuckleOptions, ShoesOptions, TrousersOptions, TunicOptions};
+
+use crate::{
+    ClothingMesh, FittedClothing,
+    fitting::{fit_at, validate_clothing_mesh},
+    generate::{MeshBuilder, Submesh, boundary_loops, clip_y, extract_group, smooth_normals},
 };
-use crate::mesh::ClothingMesh;
-use human_core::geometry::BaseModel;
-use human_core::{ErrorCode, HumanError, HumanResult, Vec2, Vec3};
-use std::collections::{BTreeMap, BTreeSet};
+use human_core::{ErrorCode, HumanError, HumanResult, Vec2, Vec3, geometry::BaseModel};
+use std::{
+    collections::BTreeMap,
+    f32::consts::{PI, TAU},
+};
+
+const WAIST: f32 = 0.165;
+const TIGHTS: &str = "helper-tights";
+const SKIRT: &str = "helper-skirt";
+
+// The upper 80 percent of each atlas holds the fabric or leather.
+// Five narrow horizontal strips supply the trims, recesses, cords, fittings and seams.
+const EDGE: f32 = 0.82;
+const DARK: f32 = 0.86;
+const CORD: f32 = 0.90;
+const METAL: f32 = 0.94;
+const THREAD: f32 = 0.98;
+
+fn smooth(a: f32, b: f32, v: f32) -> f32 {
+    let x = ((v - a) / (b - a)).clamp(0., 1.);
+    x * x * (3. - 2. * x)
+}
+
+fn ridge(x: f32, width: f32) -> f32 {
+    (-(x / width).powi(2)).exp()
+}
+
+fn fraction(i: usize, n: usize) -> f32 {
+    i as f32 / n as f32
+}
+
+fn trim(u: f32, v: f32, swatch: f32) -> Vec2 {
+    Vec2::new(0.05 + 0.9 * u, swatch + (v - 0.5) * 0.018)
+}
+
+fn error(message: &str) -> HumanError {
+    HumanError::new(ErrorCode::HumanGeometry, "/clothing/outfit", message)
+}
+
+/// One independently wearable and rigged part of the outfit.
+pub struct Garment {
+    pub name: &'static str,
+    pub mesh: ClothingMesh,
+    pub fitted: FittedClothing,
+    pub z_depth: i32,
+}
+
+/// Generate the five parts together so they use the same waist and boot openings.
+pub fn walking_outfit(reference: &BaseModel) -> HumanResult<Vec<Garment>> {
+    let tights = extract_group(reference, TIGHTS)?;
+    let skirt = extract_group(reference, SKIRT)?;
+    let ground = body_min_y(reference)?;
+    if skirt.positions.is_empty() || !(-0.85..-0.78).contains(&ground) {
+        return Err(error("the walking outfit requires the hm08 reference body"));
+    }
+    let parts = [
+        (
+            trousers::make(&tights, &TrousersOptions::default())?,
+            "Leg",
+            40,
+        ),
+        (boots::make(ground), "Foot", 80),
+        (tunic::make(&tights, &TunicOptions::default())?, "Torso", 50),
+        (belt::strap(), "Torso", 60),
+        (belt::hardware(), "Torso", 70),
+    ];
+    parts
+        .into_iter()
+        .map(|(draft, dimension, depth)| draft.fit(reference, dimension, depth))
+        .collect()
+}
+
+struct Draft {
+    name: &'static str,
+    mesh: MeshBuilder,
+    anchors: Vec<Vec3>,
+    groups: BTreeMap<String, Vec<u32>>,
+    helper: &'static str,
+}
+
+impl Draft {
+    fn new(name: &'static str) -> Self {
+        Self {
+            name,
+            mesh: MeshBuilder::new(),
+            anchors: Vec::new(),
+            groups: BTreeMap::new(),
+            helper: TIGHTS,
+        }
+    }
+
+    fn into_mesh(self, reference: &BaseModel) -> HumanResult<ClothingMesh> {
+        let mesh = self.mesh.finish(self.groups);
+        validate_clothing_mesh(reference, &mesh)?;
+        Ok(mesh)
+    }
+
+    fn fit(self, reference: &BaseModel, dimension: &str, z_depth: i32) -> HumanResult<Garment> {
+        let mesh = self.mesh.finish(self.groups);
+        let mut fitted = fit_at(reference, &mesh, dimension, Some(&self.anchors))?;
+        // A toe or knee can move through the outer shell in a deep bend. Hide the
+        // enclosed body and the lower trouser cuff inside each boot. Keep hands free.
+        for group in ["body", TIGHTS] {
+            for &id in &reference.groups[group] {
+                let p = reference.logical_positions[id as usize];
+                let inside = match (self.name, group) {
+                    ("shoes", "body") => p.y < boots::RIM - 0.012,
+                    ("shoes", TIGHTS) => p.y < boots::RIM - 0.004,
+                    // Cover the waistband and its knot only while the tunic is worn.
+                    // Keep the thighs under the vents visible from the side.
+                    ("tunic", TIGHTS) => (-0.188..0.195).contains(&p.y) && p.x.abs() < 0.27,
+                    ("tunic", "body") => p.x.abs() > 0.095 && p.y > 0.455 && p.y < 0.59,
+                    ("trousers", "body") => p.y < 0.118 && p.y > -0.635 && p.x.abs() < 0.31,
+                    _ => false,
+                };
+                if inside {
+                    fitted.delete_vertices.push(id);
+                }
+            }
+        }
+        fitted.delete_vertices.sort_unstable();
+        fitted.delete_vertices.dedup();
+        Ok(Garment {
+            name: self.name,
+            mesh,
+            fitted,
+            z_depth,
+        })
+    }
+
+    fn point(&mut self, p: Vec3, uv: Vec2, anchor: Vec3) -> u32 {
+        let i = self.mesh.add_vertex(p, uv);
+        self.anchors.push(anchor);
+        self.groups.entry(self.helper.into()).or_default().push(i);
+        i
+    }
+
+    fn vertex(&mut self, p: Vec3, uv: Vec2) -> u32 {
+        self.point(p, uv, p)
+    }
+
+    /// The belt tail and the front panel move with the same skirt helper.
+    /// Anchor inside the folds so a pleat cannot jump to the opposite thigh.
+    fn panel_anchor(p: Vec3) -> Vec3 {
+        let below = smooth(0.145, -0.170, p.y);
+        let x = p.x * (0.95 - 0.1 * below);
+        let z = 0.148 - 0.017 * below - (1.7 - 1.4 * below) * x * x;
+        Vec3::new(x, p.y, z)
+    }
+
+    /// Join two rings or two open rows. The order follows the outside of the fabric.
+    fn join(&mut self, a: &[u32], b: &[u32], closed: bool, group: &str) {
+        debug_assert_eq!(a.len(), b.len());
+        for i in 0..a.len() - usize::from(!closed) {
+            let j = (i + 1) % a.len();
+            self.mesh.add_quad(a[i], b[i], b[j], a[j], group);
+        }
+    }
+
+    /// A grid with one row per station along a pattern.
+    fn grid(
+        &mut self,
+        height: usize,
+        width: usize,
+        closed: bool,
+        mut sample: impl FnMut(usize, usize) -> (Vec3, Vec2),
+    ) {
+        let mut last = Vec::new();
+        for row in 0..=height {
+            let ids: Vec<_> = (0..width + usize::from(!closed))
+                .map(|col| {
+                    let (p, uv) = sample(row, col);
+                    self.vertex(p, uv)
+                })
+                .collect();
+            if row > 0 {
+                self.join(&last, &ids, closed, self.name);
+            }
+            last = ids;
+        }
+    }
+
+    /// Transport a small circular cross section along the cord. Keep the
+    /// centre as the fitting anchor for every vertex in one ring.
+    fn cord(&mut self, path: &[Vec3], radius: f32, swatch: f32, closed: bool) {
+        const SIDES: usize = 6;
+        let n = path.len();
+        let mut axis = (path[1] - path[0]).normalize().any_orthonormal_vector();
+        let mut rings = Vec::with_capacity(n);
+        for (i, &p) in path.iter().enumerate() {
+            let prev = if closed {
+                (i + n - 1) % n
+            } else {
+                i.saturating_sub(1)
+            };
+            let next = if closed {
+                (i + 1) % n
+            } else {
+                (i + 1).min(n - 1)
+            };
+            let dir = (path[next] - path[prev]).normalize();
+            axis = (axis - dir * axis.dot(dir))
+                .try_normalize()
+                .unwrap_or_else(|| dir.any_orthonormal_vector());
+            let side = axis.cross(dir);
+            let ring: Vec<_> = (0..SIDES)
+                .map(|j| {
+                    let f = fraction(j, SIDES);
+                    let (s, c) = (TAU * f).sin_cos();
+                    self.point(
+                        p + (axis * c + side * s) * radius,
+                        trim(fraction(i, n), f, swatch),
+                        p,
+                    )
+                })
+                .collect();
+            rings.push(ring);
+        }
+        for i in 0..n - usize::from(!closed) {
+            self.join(&rings[i], &rings[(i + 1) % n], true, self.name);
+        }
+    }
+
+    fn eyelet(&mut self, at: Vec3, right: Vec3, up: Vec3, radius: f32, swatch: f32) {
+        let ring: Vec<_> = (0..10)
+            .map(|i| {
+                let (s, c) = (TAU * fraction(i, 10)).sin_cos();
+                at + (right * c + up * s) * radius
+            })
+            .collect();
+        self.cord(&ring, radius * 0.36, swatch, true);
+    }
+}
+
+/// A tied drawstring, with two teardrop loops and weighted tips.
+fn bow(draft: &mut Draft, knot: Vec3, size: f32, radius: f32) {
+    for sign in [-1., 1.] {
+        let path: Vec<_> = (0..=16)
+            .map(|i| {
+                let f = fraction(i, 16);
+                let d = (f * PI).sin();
+                knot + Vec3::new(
+                    sign * (0.50 * d + 0.19 * (TAU * f).sin()),
+                    -d * (0.78 + sign * 0.06),
+                    d * 0.14 + 0.06 * (TAU * f).sin(),
+                ) * size
+            })
+            .collect();
+        draft.cord(&path, radius, CORD, false);
+        let tail: Vec<_> = (0..=8)
+            .map(|i| {
+                let f = fraction(i, 8);
+                knot + Vec3::new(
+                    sign * (0.28 * f + 0.035 * (5. * f).sin()),
+                    -f * (1.38 + sign * 0.08),
+                    0.02 + 0.16 * f,
+                ) * size
+            })
+            .collect();
+        draft.cord(&tail, radius, CORD, false);
+        draft.cord(&tail[7..], radius * 1.25, EDGE, false);
+    }
+    draft.cord(
+        &[knot - Vec3::Y * radius * 1.8, knot + Vec3::Y * radius * 1.8],
+        radius * 2.0,
+        CORD,
+        false,
+    );
+}
 
 /// Returns a geometry error for a generator.
 fn geometry_error(pointer: impl Into<String>, message: impl Into<String>) -> HumanError {
@@ -61,74 +329,7 @@ fn body_min_y(reference: &BaseModel) -> HumanResult<f32> {
     Ok(minimum)
 }
 
-/// Returns a group map that holds the first `count` builder vertices under one name.
-fn single_group(name: &str, count: usize) -> BTreeMap<String, Vec<u32>> {
-    let mut groups = BTreeMap::new();
-    groups.insert(name.to_string(), (0..count as u32).collect());
-    groups
-}
-
-/// Appends one source polygon to a builder at a vertex offset.
-///
-/// Only triangles and quads are valid source polygons.
-fn append_polygon(
-    builder: &mut MeshBuilder,
-    vertices: &[u32],
-    offset: u32,
-    group: &str,
-    pointer: &str,
-) -> HumanResult<()> {
-    match vertices {
-        [a, b, c] => builder.add_tri(*a + offset, *b + offset, *c + offset, group),
-        [a, b, c, d] => builder.add_quad(*a + offset, *b + offset, *c + offset, *d + offset, group),
-        _ => {
-            return Err(geometry_error(
-                pointer,
-                "source polygon must have three or four corners",
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// Options for the trousers generator.
-///
-/// Heights and lengths are in metres in the reference-body space.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TrousersOptions {
-    /// The waist height of the top cut in metres.
-    pub waist_y: f32,
-    /// The ankle height of the bottom cut in metres.
-    pub ankle_y: f32,
-    /// The clearance from the tights surface in metres.
-    pub clearance: f32,
-    /// The length of each cuff strip in metres.
-    pub cuff_drop: f32,
-    /// The radius of the drawstring tube in metres.
-    pub drawstring_radius: f32,
-}
-
-impl Default for TrousersOptions {
-    /// Returns the default trousers options.
-    fn default() -> Self {
-        Self {
-            waist_y: 0.12,
-            ankle_y: -0.66,
-            clearance: 0.006,
-            cuff_drop: 0.025,
-            drawstring_radius: 0.004,
-        }
-    }
-}
-
-/// Generates trousers from the tights helper group.
-///
-/// The tights clip between the waist and the ankle and take the clearance offset.
-/// A waistband strip rises from the top boundary loop.
-/// A drawstring tube runs around the middle of the waistband.
-/// Cuff strips extend the remaining boundary loops downward.
-/// Every vertex belongs to the `helper-tights` fitting group.
-/// Every polygon carries the `trousers` render group.
+/// Cut the trousers from the pelvis and both legs of the hm08 helper.
 pub fn trousers(reference: &BaseModel, opts: &TrousersOptions) -> HumanResult<ClothingMesh> {
     check_options(
         &[
@@ -138,312 +339,35 @@ pub fn trousers(reference: &BaseModel, opts: &TrousersOptions) -> HumanResult<Cl
             opts.cuff_drop,
             opts.drawstring_radius,
         ],
-        "/generators/trousers/options",
-        "trousers options must be finite",
+        "/generators/trousers",
+        "invalid trouser dimensions",
     )?;
-    let tights = extract_group(reference, "helper-tights")?;
-    let below_waist = clip_y(&tights, false, opts.waist_y, false);
-    let clipped = clip_y(&below_waist, true, opts.ankle_y, false);
-    if clipped.positions.is_empty() || clipped.polygons.is_empty() {
-        return Err(geometry_error(
-            "/generators/trousers",
-            "trousers clipping produced no surface",
-        ));
-    }
-    let normals = smooth_normals(&clipped.positions, &clipped.polygons)?;
-    let body = Submesh {
-        positions: offset_positions(&clipped.positions, &normals, opts.clearance),
-        uvs: clipped.uvs.clone(),
-        polygons: clipped.polygons.clone(),
-    };
-    let body_uvs = expanded_vertex_uvs(&body);
-    let loops = boundary_loops(&body.positions, &body.polygons)?;
-    if loops.is_empty() {
-        return Err(geometry_error(
-            "/generators/trousers",
-            "trousers clipping produced no boundary loop",
-        ));
-    }
-    let mut top_index = 0usize;
-    let mut top_mean_y = f32::NEG_INFINITY;
-    for (index, loop_vertices) in loops.iter().enumerate() {
-        let mean_y = loop_vertices
-            .iter()
-            .map(|&vertex| body.positions[vertex as usize].y)
-            .sum::<f32>()
-            / loop_vertices.len() as f32;
-        if mean_y > top_mean_y {
-            top_mean_y = mean_y;
-            top_index = index;
-        }
-    }
-    let top_loop = loops[top_index].clone();
-    let mut builder = MeshBuilder::from_submesh(&body);
-    for polygon in &mut builder.polygons {
-        polygon.group = "trousers".to_string();
-    }
-    let waistband_top: Vec<u32> = top_loop
-        .iter()
-        .map(|&vertex| {
-            let position = body.positions[vertex as usize];
-            let raised = position + Vec3::new(0.0, 0.03, 0.0) + normals[vertex as usize] * 0.004;
-            builder.add_vertex(raised, body_uvs[vertex as usize])
-        })
-        .collect();
-    for index in 0..top_loop.len() {
-        let next = (index + 1) % top_loop.len();
-        builder.add_quad(
-            top_loop[index],
-            top_loop[next],
-            waistband_top[next],
-            waistband_top[index],
-            "trousers",
-        );
-    }
-    let mut axis = Vec3::ZERO;
-    for &vertex in &top_loop {
-        axis += body.positions[vertex as usize];
-    }
-    axis /= top_loop.len() as f32;
-    let mut rings: Vec<[u32; 6]> = Vec::with_capacity(top_loop.len());
-    for (index, &vertex) in top_loop.iter().enumerate() {
-        let base = body.positions[vertex as usize];
-        let center = base + normals[vertex as usize] * 0.007 + Vec3::new(0.0, 0.015, 0.0);
-        let radial_raw = Vec3::new(base.x - axis.x, 0.0, base.z - axis.z);
-        let radial = if radial_raw.length() > 1e-9 {
-            radial_raw / radial_raw.length()
-        } else {
-            Vec3::X
-        };
-        let mut ring = [0u32; 6];
-        for (side, slot) in ring.iter_mut().enumerate() {
-            let angle = side as f32 * std::f32::consts::TAU / 6.0;
-            let offset = (radial * angle.cos() + Vec3::Y * angle.sin()) * opts.drawstring_radius;
-            let uv = Vec2::new(index as f32 / top_loop.len() as f32, side as f32 / 6.0);
-            *slot = builder.add_vertex(center + offset, uv);
-        }
-        rings.push(ring);
-    }
-    for index in 0..rings.len() {
-        let next = (index + 1) % rings.len();
-        for side in 0..6 {
-            let next_side = (side + 1) % 6;
-            builder.add_quad(
-                rings[index][side],
-                rings[next][side],
-                rings[next][next_side],
-                rings[index][next_side],
-                "trousers",
-            );
-        }
-    }
-    for (index, loop_vertices) in loops.iter().enumerate() {
-        if index == top_index {
-            continue;
-        }
-        let mut centroid = Vec3::ZERO;
-        for &vertex in loop_vertices {
-            centroid += body.positions[vertex as usize];
-        }
-        centroid /= loop_vertices.len() as f32;
-        let mut cuff: Vec<u32> = Vec::with_capacity(loop_vertices.len());
-        for &vertex in loop_vertices {
-            let position = body.positions[vertex as usize];
-            let lowered = Vec3::new(
-                centroid.x + (position.x - centroid.x) * 0.99,
-                position.y - opts.cuff_drop,
-                centroid.z + (position.z - centroid.z) * 0.99,
-            );
-            cuff.push(builder.add_vertex(lowered, body_uvs[vertex as usize]));
-        }
-        for index in 0..loop_vertices.len() {
-            let next = (index + 1) % loop_vertices.len();
-            builder.add_quad(
-                loop_vertices[index],
-                loop_vertices[next],
-                cuff[next],
-                cuff[index],
-                "trousers",
-            );
-        }
-    }
-    let count = builder.positions.len();
-    let mesh = builder.finish(single_group("helper-tights", count));
-    validate_clothing_mesh(reference, &mesh)?;
-    Ok(mesh)
+    trousers::make(&extract_group(reference, TIGHTS)?, opts)?.into_mesh(reference)
 }
 
-/// Options for the shoes generator.
-///
-/// Lengths are in metres in the reference-body space.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ShoesOptions {
-    /// The clearance from the tights surface in metres.
-    pub clearance: f32,
-    /// The ankle height of the top cut in metres.
-    pub ankle_y: f32,
-    /// The extra thickness below bottom-facing vertices in metres.
-    pub sole_thickness: f32,
-}
-
-impl Default for ShoesOptions {
-    /// Returns the default shoes options.
-    fn default() -> Self {
-        Self {
-            clearance: 0.004,
-            ankle_y: -0.66,
-            sole_thickness: 0.012,
-        }
-    }
-}
-
-/// Generates shoes from the lower part of the tights helper group.
-///
-/// The tights clip below the ankle and take the clearance offset.
-/// Bottom-facing vertices additionally move down by the sole thickness.
-/// Each foot then grounds on the lowest body vertex.
-/// UV coordinates remap planar per foot into the left or right shoe region.
-/// Every vertex belongs to the `helper-tights` fitting group.
-/// Every polygon carries the `shoes` render group.
+/// Make a pair of tall boots. Keep the tread on the reference ground plane.
 pub fn shoes(reference: &BaseModel, opts: &ShoesOptions) -> HumanResult<ClothingMesh> {
     check_options(
-        &[opts.clearance, opts.ankle_y, opts.sole_thickness],
-        "/generators/shoes/options",
-        "shoes options must be finite",
+        &[opts.ankle_y, opts.sole_thickness, opts.clearance],
+        "/generators/shoes",
+        "invalid boot dimensions",
     )?;
-    let tights = extract_group(reference, "helper-tights")?;
-    let clipped = clip_y(&tights, false, opts.ankle_y, false);
-    if clipped.positions.is_empty() || clipped.polygons.is_empty() {
-        return Err(geometry_error(
-            "/generators/shoes",
-            "shoes clipping produced no surface",
-        ));
+    let ground = body_min_y(reference)?;
+    let mut draft = boots::make(ground);
+    let base = ShoesOptions::default();
+    for p in &mut draft.mesh.positions {
+        let below_knee = smooth(-0.74, boots::RIM, p.y);
+        let heel = smooth(ground, ground + base.sole_thickness, p.y);
+        let width = (opts.clearance - base.clearance) * heel;
+        p.x += (p.x.abs() - (0.223 - 0.049 * below_knee)) * p.x.signum() * width / 0.06;
+        p.z += (p.z - 0.04 * (1. - below_knee)) * width / 0.07;
+        p.y += (opts.ankle_y - base.ankle_y) * below_knee
+            + (opts.sole_thickness - base.sole_thickness) * heel * (1. - below_knee);
     }
-    let normals = smooth_normals(&clipped.positions, &clipped.polygons)?;
-    let mut positions = offset_positions(&clipped.positions, &normals, opts.clearance);
-    for (index, normal) in normals.iter().enumerate() {
-        if normal.y < -0.5 {
-            positions[index].y -= opts.sole_thickness;
-        }
-    }
-    let sole_y = body_min_y(reference)?;
-    for left_side in [true, false] {
-        let mut side_min_y = f32::INFINITY;
-        for position in &positions {
-            if (position.x < 0.0) == left_side {
-                side_min_y = side_min_y.min(position.y);
-            }
-        }
-        if !side_min_y.is_finite() {
-            continue;
-        }
-        let shift = sole_y - side_min_y;
-        for position in positions.iter_mut() {
-            if (position.x < 0.0) == left_side {
-                position.y += shift;
-            }
-        }
-    }
-    if positions.iter().any(|position| !position.is_finite()) {
-        return Err(geometry_error(
-            "/generators/shoes",
-            "shoe positions must be finite",
-        ));
-    }
-    let mut bounds: [[f32; 4]; 2] = [
-        [
-            f32::INFINITY,
-            f32::NEG_INFINITY,
-            f32::INFINITY,
-            f32::NEG_INFINITY,
-        ],
-        [
-            f32::INFINITY,
-            f32::NEG_INFINITY,
-            f32::INFINITY,
-            f32::NEG_INFINITY,
-        ],
-    ];
-    for position in &positions {
-        let side = if position.x < 0.0 { 0 } else { 1 };
-        bounds[side][0] = bounds[side][0].min(position.x);
-        bounds[side][1] = bounds[side][1].max(position.x);
-        bounds[side][2] = bounds[side][2].min(position.z);
-        bounds[side][3] = bounds[side][3].max(position.z);
-    }
-    let fraction = |value: f32, minimum: f32, maximum: f32| {
-        if maximum - minimum > 1e-9 {
-            (value - minimum) / (maximum - minimum)
-        } else {
-            0.5
-        }
-    };
-    let mut builder = MeshBuilder::new();
-    for (index, position) in positions.iter().enumerate() {
-        let left = position.x < 0.0;
-        let side = if left { 0 } else { 1 };
-        let [min_x, max_x, min_z, max_z] = bounds[side];
-        let base_u = if left { 0.05 } else { 0.55 };
-        let u = base_u + 0.40 * fraction(position.x, min_x, max_x);
-        let fraction_z = fraction(position.z, min_z, max_z);
-        let v = if normals[index].y < -0.35 {
-            0.05 + 0.20 * fraction_z
-        } else {
-            0.35 + 0.60 * fraction_z
-        };
-        builder.add_vertex(*position, Vec2::new(u, v));
-    }
-    for polygon in &clipped.polygons {
-        let vertices: Vec<u32> = polygon
-            .corners
-            .iter()
-            .map(|corner| corner.logical_vertex)
-            .collect();
-        append_polygon(&mut builder, &vertices, 0, "shoes", "/generators/shoes")?;
-    }
-    let count = builder.positions.len();
-    let mesh = builder.finish(single_group("helper-tights", count));
-    validate_clothing_mesh(reference, &mesh)?;
-    Ok(mesh)
+    draft.into_mesh(reference)
 }
 
-/// Options for the tunic generator.
-///
-/// Heights and lengths are in metres in the reference-body space.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TunicOptions {
-    /// The waist height of the top cut in metres.
-    pub waist_y: f32,
-    /// The clearance of the top from the tights surface in metres.
-    pub clearance: f32,
-    /// The radial flare factor at the skirt hem.
-    pub skirt_flare: f32,
-    /// The clearance of the skirt from its helper surface in metres.
-    pub skirt_clearance: f32,
-    /// The half height of the belt band around the waist in metres.
-    pub belt_half_height: f32,
-}
-
-impl Default for TunicOptions {
-    /// Returns the default tunic options.
-    fn default() -> Self {
-        Self {
-            waist_y: 0.12,
-            clearance: 0.006,
-            skirt_flare: 1.22,
-            skirt_clearance: 0.008,
-            belt_half_height: 0.025,
-        }
-    }
-}
-
-/// Generates a tunic from the tights and skirt helper groups.
-///
-/// The top clips the tights at the waist and takes the clearance offset.
-/// The bottom scales the skirt radially toward the hem and takes its clearance offset.
-/// Polygons fully inside the belt band carry the `belt` render group.
-/// All other polygons carry the `tunic` render group.
-/// The result also returns the sorted vertex indices of the belt polygons.
+/// Generate the laced top and vented panels. Return the belt vertices in index order.
 pub fn tunic(reference: &BaseModel, opts: &TunicOptions) -> HumanResult<(ClothingMesh, Vec<u32>)> {
     check_options(
         &[
@@ -453,324 +377,57 @@ pub fn tunic(reference: &BaseModel, opts: &TunicOptions) -> HumanResult<(Clothin
             opts.skirt_clearance,
             opts.belt_half_height,
         ],
-        "/generators/tunic/options",
-        "tunic options must be finite",
+        "/generators/tunic",
+        "invalid tunic dimensions",
     )?;
-    let tights = extract_group(reference, "helper-tights")?;
-    let top_clipped = clip_y(&tights, true, opts.waist_y, false);
-    if top_clipped.positions.is_empty() || top_clipped.polygons.is_empty() {
-        return Err(geometry_error(
-            "/generators/tunic",
-            "tunic top clipping produced no surface",
-        ));
-    }
-    let top_normals = smooth_normals(&top_clipped.positions, &top_clipped.polygons)?;
-    let top = Submesh {
-        positions: offset_positions(&top_clipped.positions, &top_normals, opts.clearance),
-        uvs: top_clipped.uvs.clone(),
-        polygons: top_clipped.polygons.clone(),
-    };
-    let skirt = extract_group(reference, "helper-skirt")?;
-    if skirt.positions.is_empty() {
-        return Err(geometry_error(
-            "/generators/tunic",
-            "skirt helper group must be nonempty",
-        ));
-    }
-    let mut axis_sum = Vec3::ZERO;
-    let mut axis_count = 0usize;
-    for position in &skirt.positions {
-        if position.y > 0.10 {
-            axis_sum += *position;
-            axis_count += 1;
-        }
-    }
-    if axis_count == 0 {
-        for position in &skirt.positions {
-            axis_sum += *position;
-            axis_count += 1;
-        }
-    }
-    let axis = axis_sum / axis_count as f32;
-    let hem_y = skirt
-        .positions
+    let mesh = tunic::make(&extract_group(reference, TIGHTS)?, opts)?.into_mesh(reference)?;
+    let mut belt: Vec<_> = mesh
+        .polygons
         .iter()
-        .map(|position| position.y)
-        .fold(f32::INFINITY, f32::min);
-    let hem_span = opts.waist_y - hem_y;
-    let scaled: Vec<Vec3> = skirt
-        .positions
-        .iter()
-        .map(|position| {
-            let factor = if hem_span > 1e-6 {
-                1.0 + (opts.skirt_flare - 1.0)
-                    * ((opts.waist_y - position.y) / hem_span).clamp(0.0, 1.0)
-            } else {
-                opts.skirt_flare
-            };
-            Vec3::new(
-                axis.x + (position.x - axis.x) * factor,
-                position.y,
-                axis.z + (position.z - axis.z) * factor,
-            )
-        })
+        .filter(|p| p.group == "belt")
+        .flat_map(|p| p.corners.iter().map(|c| c.logical_vertex))
         .collect();
-    let skirt_normals = smooth_normals(&scaled, &skirt.polygons)?;
-    let skirt_positions = offset_positions(&scaled, &skirt_normals, opts.skirt_clearance);
-    let mut builder = MeshBuilder::from_submesh(&top);
-    let top_positions = builder.positions.clone();
-    let mut belt_vertices: BTreeSet<u32> = BTreeSet::new();
-    for polygon in &mut builder.polygons {
-        let is_belt = polygon.corners.iter().all(|corner| {
-            (top_positions[corner.logical_vertex as usize].y - opts.waist_y).abs()
-                <= opts.belt_half_height
-        });
-        if is_belt {
-            polygon.group = "belt".to_string();
-            for corner in &polygon.corners {
-                belt_vertices.insert(corner.logical_vertex);
-            }
-        } else {
-            polygon.group = "tunic".to_string();
-        }
-    }
-    let top_count = builder.positions.len() as u32;
-    let skirt_uvs = expanded_vertex_uvs(&skirt);
-    for (position, uv) in skirt_positions.iter().zip(skirt_uvs.iter()) {
-        builder.add_vertex(*position, *uv);
-    }
-    for polygon in &skirt.polygons {
-        let vertices: Vec<u32> = polygon
-            .corners
-            .iter()
-            .map(|corner| corner.logical_vertex)
-            .collect();
-        append_polygon(
-            &mut builder,
-            &vertices,
-            top_count,
-            "tunic",
-            "/generators/tunic",
-        )?;
-    }
-    let mut groups: BTreeMap<String, Vec<u32>> = BTreeMap::new();
-    groups.insert("helper-tights".to_string(), (0..top_count).collect());
-    let total_count = builder.positions.len() as u32;
-    groups.insert(
-        "helper-skirt".to_string(),
-        (top_count..total_count).collect(),
-    );
-    let mesh = builder.finish(groups);
-    validate_clothing_mesh(reference, &mesh)?;
-    let belt_ids: Vec<u32> = belt_vertices.into_iter().collect();
-    Ok((mesh, belt_ids))
+    belt.sort_unstable();
+    belt.dedup();
+    Ok((mesh, belt))
 }
 
-/// Options for the belt generator.
-///
-/// Heights and lengths are in metres in the reference-body space.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BeltOptions {
-    /// The waist height of the belt centre in metres.
-    pub waist_y: f32,
-    /// The half height of the belt band in metres.
-    pub half_height: f32,
-    /// The clearance from the tights surface in metres.
-    pub clearance: f32,
-}
-
-impl Default for BeltOptions {
-    /// Returns the default belt options.
-    fn default() -> Self {
-        Self {
-            waist_y: 0.12,
-            half_height: 0.028,
-            clearance: 0.012,
-        }
-    }
-}
-
-/// Generates a belt band from the tights helper group.
-///
-/// The tights clip to the band around the waist and take the clearance offset.
-/// Every vertex belongs to the `helper-tights` fitting group.
-/// Every polygon carries the `belt` render group.
+/// Generate the leather strap, keeper, and hanging end.
 pub fn belt(reference: &BaseModel, opts: &BeltOptions) -> HumanResult<ClothingMesh> {
     check_options(
         &[opts.waist_y, opts.half_height, opts.clearance],
-        "/generators/belt/options",
-        "belt options must be finite",
+        "/generators/belt",
+        "invalid belt dimensions",
     )?;
-    let tights = extract_group(reference, "helper-tights")?;
-    let above_lower = clip_y(&tights, true, opts.waist_y - opts.half_height, false);
-    let clipped = clip_y(&above_lower, false, opts.waist_y + opts.half_height, false);
-    if clipped.positions.is_empty() || clipped.polygons.is_empty() {
-        return Err(geometry_error(
-            "/generators/belt",
-            "belt clipping produced no surface",
-        ));
+    let mut draft = belt::strap();
+    let base = BeltOptions::default();
+    for p in &mut draft.mesh.positions {
+        let dy = (p.y - WAIST).clamp(-base.half_height, base.half_height);
+        p.y += opts.waist_y - WAIST + dy * (opts.half_height / base.half_height - 1.);
+        let out = Vec3::new(p.x, 0., p.z - 0.045).normalize_or_zero();
+        *p += out * (opts.clearance - base.clearance);
     }
-    let normals = smooth_normals(&clipped.positions, &clipped.polygons)?;
-    let body = Submesh {
-        positions: offset_positions(&clipped.positions, &normals, opts.clearance),
-        uvs: clipped.uvs.clone(),
-        polygons: clipped.polygons.clone(),
-    };
-    let mut builder = MeshBuilder::from_submesh(&body);
-    for polygon in &mut builder.polygons {
-        polygon.group = "belt".to_string();
-    }
-    let count = builder.positions.len();
-    let mesh = builder.finish(single_group("helper-tights", count));
-    validate_clothing_mesh(reference, &mesh)?;
-    Ok(mesh)
+    draft.into_mesh(reference)
 }
 
-/// Options for the buckle generator.
-///
-/// Heights and lengths are in metres in the reference-body space.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BuckleOptions {
-    /// The waist height of the buckle centre in metres.
-    pub waist_y: f32,
-    /// The width of the buckle box in metres.
-    pub width: f32,
-    /// The height of the buckle box in metres.
-    pub height: f32,
-    /// The depth of the buckle box in metres.
-    pub depth: f32,
-    /// The lift from the front tights surface in metres.
-    pub lift: f32,
-}
-
-impl Default for BuckleOptions {
-    /// Returns the default buckle options.
-    fn default() -> Self {
-        Self {
-            waist_y: 0.12,
-            width: 0.07,
-            height: 0.045,
-            depth: 0.008,
-            lift: 0.016,
-        }
-    }
-}
-
-/// Generates a buckle box at the front of the waist.
-///
-/// The front offset comes from the highest tights surface near the waist.
-/// Each box face owns four vertices.
+/// Generate the buckle frame, prong, and rear ring.
 pub fn buckle(reference: &BaseModel, opts: &BuckleOptions) -> HumanResult<ClothingMesh> {
     check_options(
         &[opts.waist_y, opts.width, opts.height, opts.depth, opts.lift],
-        "/generators/buckle/options",
-        "buckle options must be finite",
+        "/generators/buckle",
+        "invalid buckle dimensions",
     )?;
-    let pointer = human_core::error::pointer_child("/generators/groups", "helper-tights");
-    let Some(tights) = reference.groups.get("helper-tights") else {
-        return Err(geometry_error(
-            pointer,
-            "reference group 'helper-tights' is missing",
-        ));
-    };
-    let mut front_z = f32::NEG_INFINITY;
-    for &vertex in tights {
-        let Some(position) = reference.logical_positions.get(vertex as usize) else {
-            return Err(geometry_error(
-                pointer,
-                "reference group 'helper-tights' vertex index is outside the reference body",
-            ));
-        };
-        if !position.is_finite() {
-            return Err(geometry_error(
-                pointer,
-                "reference group 'helper-tights' position must be finite",
-            ));
+    let mut draft = belt::hardware();
+    let base = BuckleOptions::default();
+    for p in &mut draft.mesh.positions {
+        if p.z > 0. {
+            p.x *= opts.width / base.width;
+            p.y += (p.y - WAIST) * (opts.height / base.height - 1.);
+            p.z += (p.z - belt::FRAME.z) * (opts.depth / base.depth - 1.) + (opts.lift - base.lift);
         }
-        if (position.y - opts.waist_y).abs() <= 0.03 {
-            front_z = front_z.max(position.z);
-        }
+        p.y += opts.waist_y - WAIST;
     }
-    if !front_z.is_finite() {
-        return Err(geometry_error(
-            "/generators/buckle",
-            "no tights vertices near the waist front",
-        ));
-    }
-    let center = Vec3::new(0.0, opts.waist_y, front_z + opts.lift);
-    let half_width = opts.width / 2.0;
-    let half_height = opts.height / 2.0;
-    let half_depth = opts.depth / 2.0;
-    type BuckleFace = ([(f32, f32, f32); 4], [(f32, f32); 4]);
-    let faces: [BuckleFace; 6] = [
-        (
-            [
-                (-half_width, -half_height, half_depth),
-                (half_width, -half_height, half_depth),
-                (half_width, half_height, half_depth),
-                (-half_width, half_height, half_depth),
-            ],
-            [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
-        ),
-        (
-            [
-                (half_width, -half_height, -half_depth),
-                (-half_width, -half_height, -half_depth),
-                (-half_width, half_height, -half_depth),
-                (half_width, half_height, -half_depth),
-            ],
-            [(0.0, 0.0); 4],
-        ),
-        (
-            [
-                (half_width, -half_height, half_depth),
-                (half_width, -half_height, -half_depth),
-                (half_width, half_height, -half_depth),
-                (half_width, half_height, half_depth),
-            ],
-            [(0.0, 0.0); 4],
-        ),
-        (
-            [
-                (-half_width, -half_height, -half_depth),
-                (-half_width, -half_height, half_depth),
-                (-half_width, half_height, half_depth),
-                (-half_width, half_height, -half_depth),
-            ],
-            [(0.0, 0.0); 4],
-        ),
-        (
-            [
-                (-half_width, half_height, half_depth),
-                (half_width, half_height, half_depth),
-                (half_width, half_height, -half_depth),
-                (-half_width, half_height, -half_depth),
-            ],
-            [(0.0, 0.0); 4],
-        ),
-        (
-            [
-                (-half_width, -half_height, -half_depth),
-                (half_width, -half_height, -half_depth),
-                (half_width, -half_height, half_depth),
-                (-half_width, -half_height, half_depth),
-            ],
-            [(0.0, 0.0); 4],
-        ),
-    ];
-    let mut builder = MeshBuilder::new();
-    for (corners, uvs) in &faces {
-        let mut ids = [0u32; 4];
-        for (slot, (corner, uv)) in ids.iter_mut().zip(corners.iter().zip(uvs.iter())) {
-            let position = center + Vec3::new(corner.0, corner.1, corner.2);
-            *slot = builder.add_vertex(position, Vec2::new(uv.0, uv.1));
-        }
-        builder.add_quad(ids[0], ids[1], ids[2], ids[3], "buckle");
-    }
-    let count = builder.positions.len();
-    let mesh = builder.finish(single_group("body", count));
-    validate_clothing_mesh(reference, &mesh)?;
-    Ok(mesh)
+    draft.into_mesh(reference)
 }
 
 #[cfg(test)]
@@ -886,34 +543,10 @@ mod tests {
         }
     }
 
-    /// Checks the trousers against the synthetic tights cylinder.
     #[test]
-    fn trousers_fit_the_fixture() {
-        let reference = fixture();
-        let opts = TrousersOptions::default();
-        let mesh = trousers(&reference, &opts).expect("trousers should generate");
-        validate_clothing_mesh(&reference, &mesh).expect("trousers should validate");
-        assert!(
-            mesh.positions
-                .iter()
-                .any(|position| (position.y - opts.waist_y).abs() < 0.02)
-        );
-        assert!(
-            mesh.positions
-                .iter()
-                .any(|position| (position.y - opts.ankle_y).abs() < 0.02)
-        );
-        assert!(
-            mesh.positions
-                .iter()
-                .all(|position| position.y >= opts.ankle_y - opts.cuff_drop - 0.01)
-        );
-        assert_eq!(mesh.groups["helper-tights"].len(), mesh.positions.len());
-        assert!(
-            mesh.polygons
-                .iter()
-                .all(|polygon| polygon.group == "trousers")
-        );
+    fn trousers_require_two_leg_openings() {
+        let err = trousers(&fixture(), &TrousersOptions::default()).unwrap_err();
+        assert!(err.message.contains("two leg openings"));
     }
 
     /// Checks the shoe sole height against the body sole height.
@@ -951,36 +584,24 @@ mod tests {
         assert_eq!(grouped, mesh.positions.len());
     }
 
-    /// Checks the belt band and the buckle box against the fixture.
     #[test]
-    fn belt_and_buckle_validate() {
+    fn belt_has_a_hanging_end_and_an_open_frame() {
         let reference = fixture();
-        let belt_opts = BeltOptions::default();
-        let belt_mesh = belt(&reference, &belt_opts).expect("belt should generate");
-        validate_clothing_mesh(&reference, &belt_mesh).expect("belt should validate");
-        assert!(belt_mesh.positions.iter().all(
-            |position| (position.y - belt_opts.waist_y).abs() <= belt_opts.half_height + 0.002
-        ));
-        let buckle_mesh =
-            buckle(&reference, &BuckleOptions::default()).expect("buckle should generate");
-        validate_clothing_mesh(&reference, &buckle_mesh).expect("buckle should validate");
-        assert_eq!(buckle_mesh.positions.len(), 24);
-        assert_eq!(buckle_mesh.polygons.len(), 6);
+        let strap = belt(&reference, &BeltOptions::default()).unwrap();
         assert!(
-            buckle_mesh
-                .polygons
+            strap
+                .positions
                 .iter()
-                .all(|polygon| polygon.group == "buckle")
+                .any(|p| p.y < WAIST - 0.2 && p.z > 0.15)
         );
-        let front = &buckle_mesh.polygons[0];
-        let front_uvs: Vec<Vec2> = front
-            .corners
-            .iter()
-            .map(|corner| buckle_mesh.uvs[corner.uv as usize])
-            .collect();
-        assert_eq!(front_uvs[0], Vec2::new(0.0, 0.0));
-        assert_eq!(front_uvs[1], Vec2::new(1.0, 0.0));
-        assert_eq!(front_uvs[2], Vec2::new(1.0, 1.0));
-        assert_eq!(front_uvs[3], Vec2::new(0.0, 1.0));
+        let hardware = buckle(&reference, &BuckleOptions::default()).unwrap();
+        assert!(hardware.positions.iter().any(|p| p.z < 0.));
+        assert!(hardware.positions.iter().any(|p| p.z > 0.15));
+        assert!(
+            hardware
+                .positions
+                .iter()
+                .all(|p| p.distance(belt::FRAME + Vec3::new(0.012, 0., 0.)) > 0.01)
+        );
     }
 }

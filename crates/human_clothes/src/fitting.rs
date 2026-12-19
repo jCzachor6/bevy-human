@@ -961,6 +961,48 @@ pub fn fit_clothing(
     clothing: &ClothingMesh,
     dimension: &str,
 ) -> HumanResult<FittedClothing> {
+    fit_at(reference, clothing, dimension, None)
+}
+
+/// A point outside the projected triangle uses its closest edge. This keeps
+/// joint weights convex for the loose fabric and hardware of the walking set.
+fn edge_weights(points: [Vec3; 3], anchor: Vec3) -> [f32; 3] {
+    let mut distance = f32::INFINITY;
+    let mut weights = [0.; 3];
+    for (i, j) in [(0, 1), (1, 2), (2, 0)] {
+        let edge = points[j] - points[i];
+        let t = ((anchor - points[i]).dot(edge) / edge.length_squared()).clamp(0., 1.);
+        let d = anchor.distance_squared(points[i] + edge * t);
+        if d < distance {
+            distance = d;
+            weights = [0.; 3];
+            weights[i] = 1. - t;
+            weights[j] = t;
+        }
+    }
+    weights
+}
+
+/// Generated details use anchors on the helper surface. Each cross section
+/// follows one point and retains its offset from that point. With no anchors,
+/// preserve the original MakeClothes fit, including extrapolation.
+pub(crate) fn fit_at(
+    reference: &BaseModel,
+    clothing: &ClothingMesh,
+    dimension: &str,
+    anchors: Option<&[Vec3]>,
+) -> HumanResult<FittedClothing> {
+    let surface_fit = anchors.is_some();
+    let anchors = anchors.unwrap_or(&clothing.positions);
+    if surface_fit
+        && (anchors.len() != clothing.positions.len() || anchors.iter().any(|p| !p.is_finite()))
+    {
+        return Err(HumanError::new(
+            ErrorCode::HumanGeometry,
+            "/clothing/anchors",
+            "invalid fitting anchors",
+        ));
+    }
     validate_clothing_mesh(reference, clothing)?;
     validate_reference(reference)?;
     let count = clothing.positions.len();
@@ -1037,7 +1079,7 @@ pub fn fit_clothing(
             None => &[],
         };
         for &vertex in vertices {
-            let query = clothing.positions[vertex as usize];
+            let query = anchors[vertex as usize];
             let nearest = nearest_three(&grid, &reference.logical_positions, query);
             if nearest.len() < 3 {
                 return Err(HumanError::new(
@@ -1103,7 +1145,7 @@ pub fn fit_clothing(
     }
     let mut bindings: Vec<FittedVertex> = Vec::with_capacity(count);
     for vertex in 0..count {
-        let binding = if kinds[vertex] == VertexKind::Exact {
+        let mut binding = if kinds[vertex] == VertexKind::Exact {
             let Some(id) = exact_ids[vertex] else {
                 return Err(HumanError::new(
                     ErrorCode::HumanGeometry,
@@ -1122,13 +1164,18 @@ pub fn fit_clothing(
             let a = reference_position(reference, a_id, &pointer)?;
             let b = reference_position(reference, b_id, &pointer)?;
             let c = reference_position(reference, c_id, &pointer)?;
-            let (weights, offset) = plane_weights(a, b, c, clothing.positions[vertex], &pointer)?;
+            let (mut weights, mut offset) = plane_weights(a, b, c, anchors[vertex], &pointer)?;
+            if surface_fit && weights.iter().any(|&w| w < 0.) {
+                weights = edge_weights([a, b, c], anchors[vertex]);
+                offset = anchors[vertex] - (a * weights[0] + b * weights[1] + c * weights[2]);
+            }
             FittedVertex {
                 vertices: triples[vertex],
                 weights,
                 offset,
             }
         };
+        binding.offset += clothing.positions[vertex] - anchors[vertex];
         bindings.push(binding);
     }
     let pairs = dimension_scales(dimension)?;
@@ -1226,6 +1273,30 @@ mod tests {
             polygons: vec![polygon(&[0, 1, 2, 3], "torso")],
             groups: BTreeMap::from([("torso".to_string(), vec![0, 1, 2, 3])]),
         }
+    }
+
+    #[test]
+    fn shared_outfit_anchor_preserves_shape_and_stays_on_the_helper() {
+        let body = quad_reference();
+        let clothing = quad_clothing(Vec3::new(-0.2, 0.1, 0.01));
+        let anchors = [Vec3::new(-0.1, 0.8, 0.05); 4];
+        let fit = fit_at(&body, &clothing, "Body", Some(&anchors)).unwrap();
+        for (binding, position) in fit.bindings.iter().zip(&clothing.positions) {
+            assert_eq!(binding.vertices, fit.bindings[0].vertices);
+            assert_eq!(binding.weights, fit.bindings[0].weights);
+            assert!(binding.weights.iter().all(|&w| w >= 0.));
+            let rest: Vec3 = binding
+                .vertices
+                .iter()
+                .zip(binding.weights)
+                .map(|(&id, w)| body.logical_positions[id as usize] * w)
+                .sum();
+            assert!(rest.distance(Vec3::new(0., 0.8, 0.)) < 1e-6);
+            assert!((rest + binding.offset).distance(*position) < 1e-6);
+        }
+        assert!(fit_at(&body, &clothing, "Body", Some(&anchors[..2])).is_err());
+        let imported = fit_clothing(&body, &clothing, "Body").unwrap();
+        assert!(imported.bindings[0].weights.iter().any(|&w| w < 0.));
     }
 
     #[test]

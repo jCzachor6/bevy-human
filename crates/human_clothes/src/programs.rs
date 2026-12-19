@@ -27,12 +27,12 @@ pub const TROUSERS_PROGRAM: GarmentProgram = GarmentProgram {
     name: "trousers",
     bytes: TROUSERS,
 };
-/// The texture program of the shoes (brown leather).
+/// The texture program of the boots (brown leather).
 pub const SHOES_PROGRAM: GarmentProgram = GarmentProgram {
     name: "shoes",
     bytes: SHOES,
 };
-/// The texture program of the tunic (natural weave).
+/// The texture program of the tunic (plum linen).
 pub const TUNIC_PROGRAM: GarmentProgram = GarmentProgram {
     name: "tunic",
     bytes: TUNIC,

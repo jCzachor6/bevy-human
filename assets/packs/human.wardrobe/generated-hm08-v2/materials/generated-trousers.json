@@ -1,0 +1,16 @@
+{
+  "id": "human.wardrobe/materials/trousers",
+  "color_srgba": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "roughness": 0.9,
+  "metallic": 0.0,
+  "double_sided": true,
+  "alpha_blend": false,
+  "color_texture": "textures/d76394d5eea8c8d52a678ba92cbd43f24d5bbf8b38c02a5d352c408fb8b8f24f.png",
+  "normal_texture": "textures/9b481704ad069959badbca9d4707be104962814ce6faf7f858ab1bc6aefc9f80.png",
+  "diagnostics": []
+}

@@ -1,0 +1,16 @@
+{
+  "id": "human.wardrobe/materials/tunic",
+  "color_srgba": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "roughness": 0.85,
+  "metallic": 0.0,
+  "double_sided": true,
+  "alpha_blend": false,
+  "color_texture": "textures/1ba0e00c5637a4f2384c4fc57b9f2a59b8ce66b4dd744ad10a1f7d045cd494ba.png",
+  "normal_texture": "textures/7361b905db161e5906d89d1a6108c6c2e555c214e33d844377f7845527d715dc.png",
+  "diagnostics": []
+}
