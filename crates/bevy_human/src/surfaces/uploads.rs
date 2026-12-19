@@ -409,7 +409,7 @@ impl Uploads {
         let mut warnings = Vec::new();
         #[cfg(feature = "tinynedo")]
         let pose_tangents = (body.profile.eligible
-            || (body.cloth_profile
+            || (body.simulation.cloth
                 && generated
                     .attachments
                     .iter()
@@ -566,12 +566,14 @@ impl Uploads {
                 && let HumanPart::Attachment(id) = &part
             {
                 let asset = id.as_str();
-                if let Some(kind) = body.hair_profile
+                if let Some(kind) = body.simulation.hair
                     && asset == kind.asset()
                 {
-                    world.entity_mut(entity).insert(kind);
+                    world
+                        .entity_mut(entity)
+                        .insert(crate::cloth::HairKind(kind));
                 }
-                if body.cloth_profile && asset == crate::cloth::TUNIC {
+                if body.simulation.cloth && asset == crate::cloth::TUNIC {
                     world.entity_mut(entity).insert(crate::cloth::Tunic);
                 }
             }

@@ -1,7 +1,15 @@
 //! Independent native playback and facial-layer application.
 use crate::{HumanAnimation, HumanFacialPose, HumanGameDriven, HumanHostPose, HumanRootMotion};
 use bevy::prelude::*;
-use human_core::{animation::RootMotionDelta, rig::UAL1_JOINT_COUNT};
+use human_core::animation::RootMotionDelta;
+
+type NativeAnimation = (
+    Entity,
+    &'static mut HumanAnimation,
+    Option<&'static crate::HumanSkeleton>,
+    Has<HumanHostPose>,
+    Has<crate::game::RestoredPlayback>,
+);
 
 /// Plays the clip of each `HumanAnimation`. A root that the game layer drives
 /// ([`HumanGameDriven`]) is skipped: the game layer is then the one writer of its joints and of
@@ -16,16 +24,13 @@ use human_core::{animation::RootMotionDelta, rig::UAL1_JOINT_COUNT};
 /// that a host applies after this system starts from the clip again in each frame.
 pub(crate) fn update_animations(
     time: Res<Time>,
-    mut animations: Query<
-        (Entity, &mut HumanAnimation, Has<HumanHostPose>),
-        Without<HumanGameDriven>,
-    >,
+    mut animations: Query<NativeAnimation, Without<HumanGameDriven>>,
     mut roots: Query<&mut HumanRootMotion>,
     #[cfg(feature = "render")] mut displays: Query<&mut crate::lod::pose::Display>,
     mut transforms: Query<&mut Transform>,
 ) {
-    let delta = time.delta_secs();
-    for (entity, mut animation, hosted) in &mut animations {
+    for (entity, mut animation, skeleton, hosted, restored) in &mut animations {
+        let delta = if restored { 0.0 } else { time.delta_secs() };
         if hosted {
             if let Ok(mut value) = roots.get_mut(entity)
                 && value.step != RootMotionDelta::default()
@@ -57,7 +62,7 @@ pub(crate) fn update_animations(
             .local
             .len()
             .min(animation.joints.len())
-            .min(UAL1_JOINT_COUNT);
+            .min(skeleton.map_or(usize::MAX, |s| s.canonical_joints));
         for index in 0..count {
             if let Ok(mut transform) = transforms.get_mut(animation.joints[index]) {
                 transform.set_if_neq(Transform::from_matrix(sample.local[index].matrix()));

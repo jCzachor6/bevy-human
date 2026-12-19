@@ -1,7 +1,7 @@
 use crate::{
     AssetError, AssetResult, codec,
     data::*,
-    path::{inside, read_bounded, read_json, relative_path},
+    path::{PackageSource, relative_path},
 };
 use human_core::{
     AssetId, ContentDigest, PackageId,
@@ -201,17 +201,34 @@ pub struct ValidatedPackage {
     pub manifest: PackageManifest,
     pub catalog: HumanCatalog,
     root: PathBuf,
+    source: PackageSource,
     limits: PackageLimits,
 }
 impl ValidatedPackage {
     pub fn open(manifest_path: &Path, limits: &PackageLimits) -> AssetResult<Self> {
-        limits.validate()?;
-        let manifest_path = manifest_path.canonicalize()?;
-        let root = manifest_path
+        let manifest = manifest_path.canonicalize()?;
+        let root = manifest
             .parent()
-            .ok_or_else(|| AssetError::data("manifest", "missing package root"))?
-            .to_path_buf();
-        let manifest: PackageManifest = read_json(&manifest_path, limits.json_bytes)?;
+            .ok_or_else(|| AssetError::data("manifest", "missing package root"))?;
+        let name = manifest
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| AssetError::data("manifest", "invalid manifest name"))?;
+        Self::open_from(&PackageSource::disk(root)?, name, limits)
+    }
+
+    /// Open a manifest relative to a disk or host root. Use the same source and
+    /// validation for initial inspection and all later reads.
+    pub fn open_from(
+        source: &PackageSource,
+        path: &str,
+        limits: &PackageLimits,
+    ) -> AssetResult<Self> {
+        limits.validate()?;
+        let (source, root, name) = source.at_manifest(path)?;
+        let manifest: PackageManifest =
+            serde_json::from_slice(&source.read(&name, limits.json_bytes)?)
+                .map_err(|error| AssetError::data(path, error))?;
         if !(1..=FORMAT_MAJOR).contains(&manifest.format_major)
             || manifest.generation_profile != "human-default"
             || manifest.revision.is_empty()
@@ -269,7 +286,7 @@ impl ValidatedPackage {
                 .iter()
                 .find(|e| e.path == relative)
                 .ok_or_else(|| AssetError::data(relative, "payload is not in the manifest"))?;
-            let bytes = read_bounded(&inside(&root, relative)?, limits.file_bytes)?;
+            let bytes = source.read(relative, limits.file_bytes)?;
             if bytes.len() as u64 != entry.bytes || ContentDigest::of(&bytes) != entry.digest {
                 return Err(AssetError::new(
                     "HUMAN_PACKAGE_CHECKSUM",
@@ -412,13 +429,14 @@ impl ValidatedPackage {
             manifest,
             catalog,
             root,
+            source,
             limits: limits.clone(),
         };
         package.validate_payloads()?;
         Ok(package)
     }
 
-    /// The folder of the package: the folder of its manifest.
+    /// The manifest directory. For a host source this is a virtual prefix.
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -430,7 +448,7 @@ impl ValidatedPackage {
             .iter()
             .find(|e| e.path == path)
             .ok_or_else(|| AssetError::data(path, "unlisted payload"))?;
-        let bytes = read_bounded(&inside(&self.root, path)?, self.limits.file_bytes)?;
+        let bytes = self.source.read(path, self.limits.file_bytes)?;
         if bytes.len() as u64 != entry.bytes || ContentDigest::of(&bytes) != entry.digest {
             return Err(AssetError::new(
                 "HUMAN_PACKAGE_CHECKSUM",
@@ -1189,14 +1207,22 @@ pub fn packages_for_recipe(
     recipe: &human_core::recipe::ValidatedRecipe,
     limits: &PackageLimits,
 ) -> AssetResult<Vec<ValidatedPackage>> {
+    packages_from_source(&PackageSource::disk(root)?, recipe, limits)
+}
+
+/// Load exactly the revisions in the recipe. A host need not enumerate a directory.
+pub fn packages_from_source(
+    source: &PackageSource,
+    recipe: &human_core::recipe::ValidatedRecipe,
+    limits: &PackageLimits,
+) -> AssetResult<Vec<ValidatedPackage>> {
     recipe
         .recipe()
         .packages
         .iter()
         .map(|pin| {
             let relative = format!("{}/{}/manifest.human.pack.json", pin.id, pin.revision);
-            let manifest = inside(root, &relative)?;
-            let package = ValidatedPackage::open(&manifest, limits)?;
+            let package = ValidatedPackage::open_from(source, &relative, limits)?;
             if package.manifest.id != pin.id || package.manifest.revision != pin.revision {
                 return Err(AssetError::data(
                     &relative,

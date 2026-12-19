@@ -11,14 +11,10 @@ use super::{
 use crate::{Vec2, geometry::BaseModel};
 use std::collections::BTreeMap;
 
-/// The island of the head in the table.
-pub(super) const HEAD: usize = 1;
+pub(super) use crate::profile::hm08::layout::{HEAD_ISLAND as HEAD, MARGIN};
 
 /// Texture coordinates with their new places in the skin image, in pixels.
 pub(super) type Moved = Vec<(u32, Vec2)>;
-
-/// The canvas of a part has this number of pixels around its window of the head.
-pub(super) const MARGIN: f32 = 4.0;
 
 /// One part that moves out of the head island.
 pub(super) struct Part {

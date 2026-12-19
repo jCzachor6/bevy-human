@@ -21,26 +21,11 @@ use crate::{
     geometry::{BaseModel, Corner},
 };
 
-/// The number of polygon rings around the eye opening that an island has. The ring 0
-/// is the edge of the lids; the upper lid folds at the rings 7 and 8.
-pub const RINGS: usize = 10;
-/// The number of polygons in a ring.
-const AROUND: usize = 28;
-/// The border of each eye opening in the head island of `hm08` is in these boxes of the
-/// skin image: left, top, right, bottom.
-const OPENING: [[f32; 4]; 2] = [
-    [1700.0, 1095.0, 1740.0, 1160.0],
-    [1700.0, 956.9, 1740.0, 1021.9],
-];
-/// The border of the opening of the right eye in its island.
-const OPENING_MOVED: [f32; 4] = [130.0, 75.0, 240.0, 110.0];
-/// The ring whose length gives the place of a corner along a lid.
-const LENGTH_RING: usize = 4;
-/// The number of islands that a model has before the eyes move: the islands of `hm08`
-/// and the island of the lips.
-const BEFORE: usize = 10;
-/// The island of the right eye in the table.
-pub(super) const RIGHT_ISLAND: usize = 10;
+pub(super) use crate::profile::hm08::layout::eyes::RIGHT_ISLAND;
+pub use crate::profile::hm08::layout::eyes::RINGS;
+use crate::profile::hm08::layout::eyes::{
+    AROUND, BEFORE, CORNER, LENGTH_RING, OPENING, OPENING_MOVED, ZOOM,
+};
 
 /// How far a vertex is to the outer side of the face and up: the outer corner of an eye
 /// is the vertex of its opening with the largest key. Both eyes have the same keys at
@@ -90,8 +75,8 @@ fn grid(
 /// The eyelids as a part with larger islands: the rings around each eye opening.
 pub(super) const PART: Part = Part {
     region: Region::Lids,
-    corner: Vec2::new(572.0, 381.0),
-    zoom: 3.0,
+    corner: CORNER,
+    zoom: ZOOM,
     before: BEFORE,
     grids: |model, found, head| {
         Ok(vec![

@@ -1145,7 +1145,7 @@ fn apply_units(
 }
 
 /// Independent per-instance playback with explicit root-motion policy.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ClipPlayback {
     pub time: f32,
     pub speed: f32,
@@ -1165,7 +1165,7 @@ pub struct ClipPlayback {
 
 /// An `extract` offset with its translation in double precision. A walk that loops for hours
 /// adds large cycle sums, and the difference of two such sums in single precision is coarse.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct ReportedOffset {
     translation: DVec3,
     rotation: Quat,

@@ -15,25 +15,13 @@ use super::{
     mesh::{Grid, IslandEdges, RegionMesh, Strip, ordered, point, rings},
     side,
 };
-use crate::{
-    Vec2,
-    geometry::{BaseModel, Corner},
-};
+use crate::geometry::{BaseModel, Corner};
 
-/// The number of polygon rings around the mouth opening that the island has.
-pub const RINGS: usize = 9;
-/// The number of polygons in a ring.
-const AROUND: usize = 38;
-/// The place of the centre line at the lower lip. The place 0 is the centre line at the
-/// upper lip, and the places between them are the right half.
-const HALF: usize = AROUND / 2;
-/// The border of the mouth opening in the head island of `hm08` is in this box of the
-/// skin image: left, top, right, bottom.
-const OPENING: [f32; 4] = [1845.0, 1010.0, 1880.0, 1105.0];
-/// The same border in the island of the lips.
-const OPENING_MOVED: [f32; 4] = [1628.0, 115.0, 1948.0, 245.0];
-/// The ring whose length gives the place of a corner along a lip.
-const LENGTH_RING: usize = 5;
+pub(super) use crate::profile::hm08::layout::lips::ISLAND;
+pub use crate::profile::hm08::layout::lips::RINGS;
+use crate::profile::hm08::layout::lips::{
+    AROUND, CORNER, HALF, LENGTH_RING, OPENING, OPENING_MOVED, ZOOM,
+};
 
 /// Find the grid around the mouth opening in the polygons of one island. The place 0 is
 /// on the centre line of the body at the upper lip; the places go over the right corner of
@@ -72,9 +60,9 @@ fn grid(
 /// The lips as a part with a larger island: the first rings around the mouth opening.
 pub(super) const PART: Part = Part {
     region: Region::Lips,
-    corner: Vec2::new(634.28, 511.5),
-    zoom: 4.0,
-    before: 9,
+    corner: CORNER,
+    zoom: ZOOM,
+    before: ISLAND,
     grids: |model, found, head| Ok(vec![grid(model, found, head, OPENING)?]),
     moved,
     polygons: RINGS * AROUND,
@@ -95,9 +83,6 @@ fn moved(model: &BaseModel, grids: &[Grid], ring: usize, place: usize) -> Option
     let fits = at.x >= MARGIN && at.y >= MARGIN && at.y <= height as f32 - MARGIN;
     fits.then(|| vec![(ring[place].uv, side(Region::Lips, mirrored).image_point(at))])
 }
-
-/// The island of the lips in the table.
-pub(super) const ISLAND: usize = 9;
 
 /// The mesh of the island of the lips, for the program of the lips, with its corners in
 /// pixels of the skin image. `island` is the index of the island of the lips among the

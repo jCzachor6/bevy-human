@@ -6,7 +6,7 @@ use crate::{
     requests::{BuildRequest, ClipSelection, ExportRequest},
 };
 use human_assets::{
-    codec::baked::{BAKED_ARTIFACT_VERSION, encode_baked},
+    codec::baked::{PREBUILT_VERSION, encode_prebuilt},
     export::{body_material, glb::write_glb},
 };
 use human_core::{
@@ -36,12 +36,12 @@ pub fn bake(
     resolver: &impl HumanResolver,
 ) -> ToolResult<Artifact<BakeReport>> {
     let prepared = super::prepare(request, recipes, resolver)?;
-    let (_, human) = build_export(&prepared)?;
-    let bytes = encode_baked(&human)?;
+    let (generated, human) = build_export(&prepared)?;
+    let bytes = encode_prebuilt(&prepared.human, &generated, &human)?;
     let lists = || human.meshes.iter().flat_map(|mesh| &mesh.weights);
     let report = BakeReport {
         recipe: request.recipe.clone(),
-        artifact_version: BAKED_ARTIFACT_VERSION,
+        artifact_version: PREBUILT_VERSION,
         bytes: bytes.len(),
         build_key: human.identity.build_key,
         meshes: human.meshes.len(),

@@ -13,7 +13,7 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task},
 };
 use futures_lite::future;
-use human_core::{animation::AdaptedClip, rig::UAL1_JOINT_COUNT};
+use human_core::animation::AdaptedClip;
 use std::sync::Arc;
 
 /// Why an action of a set has no clip to play, or why a part of it is not used.
@@ -138,10 +138,19 @@ impl HumanActionClips {
         Self {
             generation,
             set,
+            whole: vec![
+                1.0;
+                prepared
+                    .clips
+                    .iter()
+                    .flatten()
+                    .find_map(|c| c.samples.first().map(Vec::len))
+                    .unwrap_or_default()
+            ]
+            .into(),
             clips: prepared.clips,
             marker_times: prepared.marker_times,
             upper: prepared.upper,
-            whole: vec![1.0; UAL1_JOINT_COUNT].into(),
             problems: prepared.problems,
         }
     }

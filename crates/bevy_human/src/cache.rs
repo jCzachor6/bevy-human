@@ -29,6 +29,10 @@ impl<K: Ord + Clone, V> Cache<K, V> {
         }
     }
 
+    pub fn empty(&self) -> Self {
+        Self::new(self.limit)
+    }
+
     fn lock(&self) -> MutexGuard<'_, State<K, V>> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }

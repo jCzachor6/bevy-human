@@ -23,92 +23,107 @@ use human_core::{
 };
 use std::collections::BTreeMap;
 
-pub fn body_assets(model: &ImportedModel, targets: &ImportedTargets) -> AssetResult<BodyAssets> {
-    if model.base.digest != targets.base_digest {
-        return Err(AssetError::data(
-            &model.base.id,
-            "targets were built for a different base mesh",
-        ));
+/// Render and inspection data shared by live builds and verified runtime bakes.
+/// Loading it does not read the target program.
+#[derive(Clone, Debug)]
+pub struct BodyTopology {
+    digest: human_core::ContentDigest,
+    pub render: RenderSurface,
+    pub ranges: Vec<VertexRange>,
+    pub visible_indices: Vec<u32>,
+}
+
+impl BodyTopology {
+    pub fn digest(&self) -> human_core::ContentDigest {
+        self.digest
     }
-    let mut uvs = Vec::with_capacity(model.render.render_uvs.len());
-    for uv in &model.render.render_uvs {
-        let Some(value) = model.base.uvs.get(*uv as usize).copied() else {
-            return Err(AssetError::data(
-                &model.base.id,
-                "render UV is out of range",
-            ));
-        };
-        uvs.push(value);
-    }
-    let program = DeformationProgram {
-        details: targets
-            .controls
-            .details
+
+    pub fn from_model(model: &ImportedModel) -> AssetResult<Self> {
+        let ranges = model
+            .metadata
+            .geometry_ranges
             .iter()
-            .map(|(id, detail)| {
-                (
-                    id.clone(),
-                    DetailBinding {
-                        negative: detail.negative.clone(),
-                        positive: detail.positive.clone(),
-                    },
-                )
+            .map(|(name, span)| VertexRange {
+                name: name.clone(),
+                start: span[0],
+                end: span[1],
             })
-            .collect(),
-        components: targets
-            .controls
-            .components
-            .iter()
-            .map(|(name, component)| {
-                (
-                    name.clone(),
-                    MacroComponentSpec {
-                        body_field: component.body_field.clone(),
-                        values: component.values.clone(),
-                        knots: component.knots.clone(),
-                    },
-                )
-            })
-            .collect(),
-        groups: targets
-            .controls
-            .groups
-            .iter()
-            .map(|group| MacroGroupSpec {
-                name: group.name.clone(),
-                components: group.components.clone(),
-                entries: group
-                    .entries
-                    .iter()
-                    .map(|entry| MacroLink {
-                        indices: entry.components.clone(),
-                        target: entry.target.clone(),
-                    })
-                    .collect(),
-            })
-            .collect(),
-    };
-    let ranges = model
-        .metadata
-        .geometry_ranges
-        .iter()
-        .map(|(name, span)| VertexRange {
-            name: name.clone(),
-            start: span[0],
-            end: span[1],
+            .collect();
+        Ok(Self {
+            digest: model.base.digest,
+            render: render_surface(model)?,
+            ranges,
+            visible_indices: crate::geometry::visible_indices(model),
         })
-        .collect();
-    Ok(BodyAssets {
-        targets: targets.targets.clone(),
-        program,
-        render: RenderSurface {
-            render_to_logical: model.render.render_to_logical.clone(),
-            uvs,
-            indices: model.render.indices.clone(),
-        },
-        ranges,
-        visible_indices: Some(crate::geometry::visible_indices(model)),
-    })
+    }
+
+    pub fn with_targets(self, targets: &ImportedTargets) -> AssetResult<BodyAssets> {
+        if self.digest != targets.base_digest {
+            return Err(AssetError::data(
+                "targets",
+                "targets were built for a different base mesh",
+            ));
+        }
+        let program = DeformationProgram {
+            details: targets
+                .controls
+                .details
+                .iter()
+                .map(|(id, detail)| {
+                    (
+                        id.clone(),
+                        DetailBinding {
+                            negative: detail.negative.clone(),
+                            positive: detail.positive.clone(),
+                        },
+                    )
+                })
+                .collect(),
+            components: targets
+                .controls
+                .components
+                .iter()
+                .map(|(name, component)| {
+                    (
+                        name.clone(),
+                        MacroComponentSpec {
+                            body_field: component.body_field.clone(),
+                            values: component.values.clone(),
+                            knots: component.knots.clone(),
+                        },
+                    )
+                })
+                .collect(),
+            groups: targets
+                .controls
+                .groups
+                .iter()
+                .map(|group| MacroGroupSpec {
+                    name: group.name.clone(),
+                    components: group.components.clone(),
+                    entries: group
+                        .entries
+                        .iter()
+                        .map(|entry| MacroLink {
+                            indices: entry.components.clone(),
+                            target: entry.target.clone(),
+                        })
+                        .collect(),
+                })
+                .collect(),
+        };
+        Ok(BodyAssets {
+            targets: targets.targets.clone(),
+            program,
+            render: self.render,
+            ranges: self.ranges,
+            visible_indices: Some(self.visible_indices),
+        })
+    }
+}
+
+pub fn body_assets(model: &ImportedModel, targets: &ImportedTargets) -> AssetResult<BodyAssets> {
+    BodyTopology::from_model(model)?.with_targets(targets)
 }
 
 pub fn attachment_definition(
@@ -173,6 +188,20 @@ pub fn rig_assets(
     let Some(selected) = recipe.recipe().rig.as_ref() else {
         return Ok(None);
     };
+    let target = human_core::profile::RigProfile::for_asset(&selected.asset);
+    let pose = &recipe.recipe().pose;
+    if !target.ual_clips
+        && (pose.animation.is_some()
+            || !pose.body_units.is_empty()
+            || !pose.face_units.is_empty()
+            || pose.expression.is_some())
+    {
+        return Err(AssetError::new(
+            "HUMAN_UNSUPPORTED_FEATURE",
+            &selected.asset,
+            "the selected rig has no UAL clip or pose adapter",
+        ));
+    }
     let rig_package = packages
         .iter()
         .find(|package| package.catalog.rigs.contains_key(&selected.asset))

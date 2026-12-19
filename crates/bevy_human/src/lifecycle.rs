@@ -90,10 +90,20 @@ struct Pending {
 /// The generation that the root shows. The warnings come back if a later request fails or
 /// is cancelled, because the diagnostics of the root describe the latest request.
 struct Installed {
+    sources: Arc<[human_core::export::SourceLock]>,
     generation: u64,
     fingerprint: Fingerprint,
     warnings: Vec<String>,
     variant: Arc<crate::registry::Variant>,
+}
+
+/// Use only committed inputs, including while a replacement is pending or failed.
+pub(crate) fn installed(
+    world: &World,
+    root: Entity,
+) -> Option<(&HumanRecipe, &[human_core::export::SourceLock])> {
+    let current = world.get::<HumanRuntime>(root)?.installed.as_ref()?;
+    Some((current.fingerprint.recipe(), &current.sources))
 }
 
 /// Why the latest attempt of a root failed. The root does not try again until the host
@@ -508,10 +518,10 @@ fn apply(
             #[cfg(feature = "render")]
             std::mem::take(&mut sub.uploads),
         );
-        body.variant.clone()
+        (body.variant.clone(), body.sources.clone())
     });
     match result {
-        Ok(variant) => {
+        Ok((variant, sources)) => {
             let warnings = world
                 .get::<HumanDiagnostics>(entity)
                 .map(|diagnostics| diagnostics.warnings.clone())
@@ -519,6 +529,7 @@ fn apply(
             if let Some(mut runtime) = world.get_mut::<HumanRuntime>(entity) {
                 runtime.failed = None;
                 runtime.installed = Some(Installed {
+                    sources,
                     generation,
                     fingerprint: pending.fingerprint,
                     warnings,
@@ -655,7 +666,7 @@ fn install_body(
         world
             .entity_mut(entity)
             .insert(crate::cloth::SolverGeneration(generation));
-        crate::cloth::install(world, entity, body.profile, body.physics);
+        crate::cloth::install(world, entity, body.profile, body.simulation, body.physics);
     }
     warnings.extend(
         variant
@@ -972,6 +983,11 @@ fn commit_ready(
             .map(|part| part.geometry.indices.len())
             .sum::<usize>())
         / 3;
+    if let Some(reason) = &variant.rebuild_reason {
+        warnings.push(format!(
+            "prebuilt variant rejected, rebuilt from pinned packages: {reason}"
+        ));
+    }
     warnings.sort();
     warnings.dedup();
     if world
@@ -982,6 +998,7 @@ fn commit_ready(
     }
     world.entity_mut(entity).insert((
         HumanBuildState::Ready,
+        variant.source,
         HumanActive {
             generation,
             build_key: generated.build_key,

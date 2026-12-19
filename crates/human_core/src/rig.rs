@@ -1,9 +1,12 @@
+pub use crate::profile::ual1::{
+    UAL1_JOINT_COUNT, UAL1_JOINT_NAMES, UAL1_JOINT_PARENTS, UAL1_ROLES, canonical_pose_source,
+    source_bone_target,
+};
+use crate::profile::{RigProfile, ual1::canonical_landmark_names};
 use crate::{AssetId, ContentDigest, ErrorCode, HumanError, HumanResult, geometry::RenderGeometry};
 use glam::{Mat4, Quat, Vec3};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The canonical UAL1 skin order. Do not sort or rename these joints.
-pub const UAL1_JOINT_COUNT: usize = 65;
 /// Bevy's PBR skin storage supports 256 joints.
 pub const MAX_GPU_JOINTS: usize = 256;
 /// Accepted roundoff for normalized skin weights.
@@ -11,145 +14,11 @@ pub const SKIN_WEIGHT_TOLERANCE: f32 = 1e-6;
 /// Negative transferred weights at or above this magnitude are roundoff.
 pub const TRANSFER_NEGATIVE_TOLERANCE: f32 = 1e-6;
 
-pub const UAL1_JOINT_NAMES: [&str; UAL1_JOINT_COUNT] = [
-    "root",
-    "pelvis",
-    "spine_01",
-    "spine_02",
-    "spine_03",
-    "neck_01",
-    "Head",
-    "clavicle_l",
-    "upperarm_l",
-    "lowerarm_l",
-    "hand_l",
-    "index_01_l",
-    "index_02_l",
-    "index_03_l",
-    "index_04_leaf_l",
-    "middle_01_l",
-    "middle_02_l",
-    "middle_03_l",
-    "middle_04_leaf_l",
-    "pinky_01_l",
-    "pinky_02_l",
-    "pinky_03_l",
-    "pinky_04_leaf_l",
-    "ring_01_l",
-    "ring_02_l",
-    "ring_03_l",
-    "ring_04_leaf_l",
-    "thumb_01_l",
-    "thumb_02_l",
-    "thumb_03_l",
-    "thumb_04_leaf_l",
-    "clavicle_r",
-    "upperarm_r",
-    "lowerarm_r",
-    "hand_r",
-    "index_01_r",
-    "index_02_r",
-    "index_03_r",
-    "index_04_leaf_r",
-    "middle_01_r",
-    "middle_02_r",
-    "middle_03_r",
-    "middle_04_leaf_r",
-    "pinky_01_r",
-    "pinky_02_r",
-    "pinky_03_r",
-    "pinky_04_leaf_r",
-    "ring_01_r",
-    "ring_02_r",
-    "ring_03_r",
-    "ring_04_leaf_r",
-    "thumb_01_r",
-    "thumb_02_r",
-    "thumb_03_r",
-    "thumb_04_leaf_r",
-    "thigh_l",
-    "calf_l",
-    "foot_l",
-    "ball_l",
-    "ball_leaf_l",
-    "thigh_r",
-    "calf_r",
-    "foot_r",
-    "ball_r",
-    "ball_leaf_r",
-];
-
-pub const UAL1_JOINT_PARENTS: [Option<u32>; UAL1_JOINT_COUNT] = [
-    None,
-    Some(0),
-    Some(1),
-    Some(2),
-    Some(3),
-    Some(4),
-    Some(5),
-    Some(4),
-    Some(7),
-    Some(8),
-    Some(9),
-    Some(10),
-    Some(11),
-    Some(12),
-    Some(13),
-    Some(10),
-    Some(15),
-    Some(16),
-    Some(17),
-    Some(10),
-    Some(19),
-    Some(20),
-    Some(21),
-    Some(10),
-    Some(23),
-    Some(24),
-    Some(25),
-    Some(10),
-    Some(27),
-    Some(28),
-    Some(29),
-    Some(4),
-    Some(31),
-    Some(32),
-    Some(33),
-    Some(34),
-    Some(35),
-    Some(36),
-    Some(37),
-    Some(34),
-    Some(39),
-    Some(40),
-    Some(41),
-    Some(34),
-    Some(43),
-    Some(44),
-    Some(45),
-    Some(34),
-    Some(47),
-    Some(48),
-    Some(49),
-    Some(34),
-    Some(51),
-    Some(52),
-    Some(53),
-    Some(1),
-    Some(55),
-    Some(56),
-    Some(57),
-    Some(58),
-    Some(1),
-    Some(60),
-    Some(61),
-    Some(62),
-    Some(63),
-];
-
 /// A place on a body that a game binds items and measurements to. A role does not depend on
 /// the joint names of a rig: a [`JointRoleMap`] names the joint of each role for one rig.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum JointRole {
     Head,
     /// The upper torso, where a pack, a quiver or a harness sits.
@@ -260,24 +129,7 @@ impl JointRoleMap {
     }
 }
 
-/// The roles of the canonical UAL1 skeleton. `Chest` is the last spine joint, `spine_03`.
-pub const UAL1_ROLES: JointRoleMap = JointRoleMap {
-    id: "ual1",
-    roles: &[
-        (JointRole::Head, "Head"),
-        (JointRole::Chest, "spine_03"),
-        (JointRole::Pelvis, "pelvis"),
-        (JointRole::LeftShoulder, "upperarm_l"),
-        (JointRole::RightShoulder, "upperarm_r"),
-        (JointRole::LeftHand, "hand_l"),
-        (JointRole::RightHand, "hand_r"),
-        (JointRole::LeftFoot, "foot_l"),
-        (JointRole::RightFoot, "foot_r"),
-    ],
-    eyes: Some(["eye.L", "eye.R"]),
-};
-
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LocalTransform {
     pub translation: Vec3,
     pub rotation: Quat,
@@ -442,10 +294,15 @@ pub struct FittedRig {
 }
 
 impl FittedRig {
-    /// The roles of this rig. Every fitted rig is a UAL1 rig today. A second rig profile
-    /// returns its own map here.
+    pub fn profile(&self) -> &'static RigProfile {
+        RigProfile::for_asset(&self.id)
+    }
     pub fn roles(&self) -> &'static JointRoleMap {
-        &UAL1_ROLES
+        self.profile().roles
+    }
+    pub fn role_index(&self, role: JointRole) -> Option<usize> {
+        let name = self.roles().joint_name(role)?;
+        self.bones.iter().position(|b| b.name == name)
     }
     /// The weight of each canonical joint in an upper-body layer, see
     /// [`JointRoleMap::upper_body_mask`]. It is `None` when the roles of the rig do not give a
@@ -485,8 +342,10 @@ impl FittedRig {
         }
     }
     pub fn validate(&self, vertex_count: usize) -> HumanResult<()> {
+        let profile = self.profile();
         if self.bones.len() < self.canonical_joints
-            || self.canonical_joints != UAL1_JOINT_COUNT
+            || self.canonical_joints != profile.names.len()
+            || (!profile.supplementary && self.bones.len() != self.canonical_joints)
             || self.rest_globals.len() != self.bones.len()
             || self.inverse_binds.len() != self.bones.len()
             || self.source_to_target.is_empty()
@@ -500,11 +359,12 @@ impl FittedRig {
             weights: self.weights.clone(),
         };
         definition.validate(vertex_count)?;
-        for (index, name) in UAL1_JOINT_NAMES.iter().enumerate() {
-            if self.bones[index].name != *name
-                || self.bones[index].parent != UAL1_JOINT_PARENTS[index]
+        for (index, name) in profile.names.iter().enumerate() {
+            if self.bones[index].name != *name || self.bones[index].parent != profile.parents[index]
             {
-                return Err(rig_error("canonical UAL1 joint names or parents changed"));
+                return Err(rig_error(
+                    "joint names or parents differ from the rig profile",
+                ));
             }
         }
         let mut computed = Vec::with_capacity(self.bones.len());
@@ -579,126 +439,8 @@ impl FittedRig {
     }
 }
 
-/// One source bone resolves to a canonical UAL target when its name belongs to the reviewed map.
-/// Unmapped facial and deformation bones become supplementary target bones after the 65 UAL slots.
-pub fn source_bone_target(name: &str) -> Option<String> {
-    match name {
-        "root" | "pelvis.L" | "pelvis.R" => return Some("pelvis".into()),
-        "spine05" | "spine04" => return Some("spine_01".into()),
-        "spine03" => return Some("spine_02".into()),
-        "spine02" | "spine01" => return Some("spine_03".into()),
-        "neck01" | "neck02" | "neck03" => return Some("neck_01".into()),
-        "head" => return Some("Head".into()),
-        _ => {}
-    }
-    let (base, side) = if let Some(base) = name.strip_suffix(".L") {
-        (base, "l")
-    } else {
-        (name.strip_suffix(".R")?, "r")
-    };
-    match base {
-        "clavicle" => return Some(format!("clavicle_{side}")),
-        "shoulder01" | "upperarm01" | "upperarm02" => {
-            return Some(format!("upperarm_{side}"));
-        }
-        "lowerarm01" | "lowerarm02" => return Some(format!("lowerarm_{side}")),
-        "wrist" | "metacarpal1" | "metacarpal2" | "metacarpal3" | "metacarpal4" => {
-            return Some(format!("hand_{side}"));
-        }
-        "upperleg01" | "upperleg02" => return Some(format!("thigh_{side}")),
-        "lowerleg01" | "lowerleg02" => return Some(format!("calf_{side}")),
-        "foot" => return Some(format!("foot_{side}")),
-        _ => {}
-    }
-    if let Some((finger, segment)) = base.rsplit_once('-')
-        && let Ok(segment) = segment.parse::<u32>()
-        && (1..=3).contains(&segment)
-        && let Some(chain) = match finger {
-            "finger1" => Some("thumb"),
-            "finger2" => Some("index"),
-            "finger3" => Some("middle"),
-            "finger4" => Some("ring"),
-            "finger5" => Some("pinky"),
-            _ => None,
-        }
-    {
-        return Some(format!("{chain}_{segment:02}_{side}"));
-    }
-    if base.starts_with("toe") {
-        return Some(format!("ball_{side}"));
-    }
-    None
-}
-
-/// The source bone whose posed orientation a canonical joint takes.
-///
-/// It is the source bone that starts at the fitted position of the joint. The
-/// rotations of the other source bones in a collapsed group go to the next
-/// joint in the chain. `root` and the leaf joints have no source bone.
-pub fn canonical_pose_source(name: &str) -> Option<String> {
-    match name {
-        "pelvis" => return Some("root".into()),
-        "spine_01" => return Some("spine05".into()),
-        "spine_02" => return Some("spine03".into()),
-        "spine_03" => return Some("spine02".into()),
-        _ => {}
-    }
-    let landmark = canonical_landmark_names(name)?.into_iter().next()?;
-    landmark.strip_suffix("____head").map(str::to_string)
-}
-
 fn rig_error(message: impl Into<String>) -> HumanError {
     HumanError::new(ErrorCode::HumanRig, "/rig", message)
-}
-
-fn canonical_landmark_names(name: &str) -> Option<Vec<String>> {
-    match name {
-        "root" => return None,
-        "pelvis" => {
-            return Some(vec!["pelvis.L____head".into(), "pelvis.R____head".into()]);
-        }
-        "spine_01" | "spine_02" | "spine_03" => return None,
-        "neck_01" => return Some(vec!["neck01____head".into()]),
-        "Head" => return Some(vec!["head____head".into()]),
-        _ => {}
-    }
-    let (base, side) = if let Some(base) = name.strip_suffix("_l") {
-        (base, "L")
-    } else {
-        (name.strip_suffix("_r")?, "R")
-    };
-    let landmark = match base {
-        "clavicle" => format!("clavicle.{side}____head"),
-        "upperarm" => format!("upperarm01.{side}____head"),
-        "lowerarm" => format!("lowerarm01.{side}____head"),
-        "hand" => format!("wrist.{side}____head"),
-        "thigh" => format!("upperleg01.{side}____head"),
-        "calf" => format!("lowerleg01.{side}____head"),
-        "foot" => format!("foot.{side}____head"),
-        "ball" => format!("toe1-1.{side}____head"),
-        "ball_leaf" => format!("toe1-2.{side}____tail"),
-        _ => {
-            let (chain, segment) = if let Some(rest) = base.strip_prefix("index_") {
-                ("finger2", rest)
-            } else if let Some(rest) = base.strip_prefix("middle_") {
-                ("finger3", rest)
-            } else if let Some(rest) = base.strip_prefix("ring_") {
-                ("finger4", rest)
-            } else if let Some(rest) = base.strip_prefix("pinky_") {
-                ("finger5", rest)
-            } else {
-                ("finger1", base.strip_prefix("thumb_")?)
-            };
-            match segment {
-                "01" => format!("{chain}-1.{side}____head"),
-                "02" => format!("{chain}-2.{side}____head"),
-                "03" => format!("{chain}-3.{side}____head"),
-                "04_leaf" => format!("{chain}-3.{side}____tail"),
-                _ => return None,
-            }
-        }
-    };
-    Some(vec![landmark])
 }
 
 fn average_landmark(names: &[String], landmarks: &BTreeMap<String, Vec3>) -> HumanResult<Vec3> {
@@ -912,7 +654,7 @@ fn fit_signature(
     ContentDigest::of(&bytes)
 }
 
-/// Fit the canonical UAL1 hierarchy to this deformed rest body.
+/// Fit the UAL1 source to this body and map it to the selected target hierarchy.
 pub fn fit_ual1_rig(
     assets: &RigAssets,
     positions: &[Vec3],
@@ -959,16 +701,17 @@ pub fn fit_ual1_rig(
             target_positions[index] = average_landmark(&names, &landmarks)?;
         }
     }
-    target_positions[0] = Vec3::ZERO;
-    let source_axis = source_positions[5] - source_positions[1];
+    use crate::profile::ual1::{NECK_INDEX, PELVIS_INDEX};
+    let source_axis = source_positions[NECK_INDEX] - source_positions[PELVIS_INDEX];
     if source_axis.length_squared() <= 1e-12 {
         return Err(rig_error("source spine has no usable axis"));
     }
-    for index in 2..=4 {
-        let share = (source_positions[index] - source_positions[1]).dot(source_axis)
+    for index in PELVIS_INDEX + 1..NECK_INDEX {
+        let share = (source_positions[index] - source_positions[PELVIS_INDEX]).dot(source_axis)
             / source_axis.length_squared();
         let share = share.clamp(0.0, 1.0);
-        target_positions[index] = target_positions[1].lerp(target_positions[5], share);
+        target_positions[index] =
+            target_positions[PELVIS_INDEX].lerp(target_positions[NECK_INDEX], share);
     }
     if target_positions
         .iter()
@@ -1142,7 +885,7 @@ pub fn fit_ual1_rig(
         }
         rest_globals.push(global);
     }
-    let inverse_binds = rest_globals
+    let mut inverse_binds = rest_globals
         .iter()
         .map(|matrix| {
             if matrix.determinant().abs() < 1e-10 {
@@ -1167,6 +910,58 @@ pub fn fit_ual1_rig(
         }
         weights.push(normalize_weights(mapped, vertex, bones.len())?);
     }
+    let profile = RigProfile::for_asset(&assets.id);
+    if let Some(projection) = profile.projection {
+        let indices: Vec<_> = projection
+            .iter()
+            .map(|name| {
+                UAL1_JOINT_NAMES
+                    .iter()
+                    .position(|n| n == name)
+                    .ok_or_else(|| rig_error("unknown source joint in rig profile"))
+            })
+            .collect::<HumanResult<_>>()?;
+        let mut remap = vec![0; bones.len()];
+        for (i, bone) in bones.iter().enumerate() {
+            remap[i] = indices
+                .iter()
+                .position(|j| *j == i)
+                .map(|index| index as u32)
+                .unwrap_or_else(|| bone.parent.map_or(0, |parent| remap[parent as usize]));
+        }
+        let compact = indices
+            .iter()
+            .enumerate()
+            .map(|(i, &source)| {
+                let parent = profile.parents[i];
+                let local = parent.map_or(Mat4::IDENTITY, |p| inverse_binds[indices[p as usize]])
+                    * rest_globals[source];
+                let (scale, rotation, translation) = local.to_scale_rotation_translation();
+                BoneDefinition {
+                    name: profile.names[i].into(),
+                    parent,
+                    rest_local: LocalTransform {
+                        translation,
+                        rotation: rotation.normalize(),
+                        scale,
+                    },
+                    landmark_vertices: bones[source].landmark_vertices.clone(),
+                }
+            })
+            .collect();
+        bones = compact;
+        rest_globals = indices.iter().map(|&i| rest_globals[i]).collect();
+        inverse_binds = indices.iter().map(|&i| inverse_binds[i]).collect();
+        for target in &mut source_to_target {
+            *target = remap[*target as usize];
+        }
+        for (vertex, list) in weights.iter_mut().enumerate() {
+            for influence in &mut *list {
+                influence.bone = remap[influence.bone as usize];
+            }
+            *list = merge_weights(std::mem::take(list), vertex)?;
+        }
+    }
     let signature = fit_signature(assets, body_digest, &bones, &inverse_binds, &weights);
     let rig = FittedRig {
         id: assets.id.clone(),
@@ -1175,7 +970,7 @@ pub fn fit_ual1_rig(
         rest_globals,
         inverse_binds,
         weights,
-        canonical_joints: UAL1_JOINT_COUNT,
+        canonical_joints: profile.names.len(),
         source_to_target,
     };
     rig.validate(positions.len())?;

@@ -790,9 +790,25 @@ pub fn deform_recipe(
             }
         }
     }
-    let mut body = assemble_render(&positions, &assets.render)?;
+    body_from_positions(
+        positions,
+        &assets.render,
+        assets.visible_indices.as_deref(),
+        build_key,
+    )
+}
+
+/// Reconstruct the inspection and base render surfaces from fitted logical
+/// positions. Prebuilt characters skip the deformation program.
+pub(crate) fn body_from_positions(
+    positions: Vec<Vec3>,
+    render: &RenderSurface,
+    visible_indices: Option<&[u32]>,
+    build_key: ContentDigest,
+) -> HumanResult<crate::build::GeneratedHuman> {
+    let mut body = assemble_render(&positions, render)?;
     let base_surface = std::sync::Arc::new(body.clone());
-    if let Some(indices) = &assets.visible_indices {
+    if let Some(indices) = visible_indices {
         if !indices.len().is_multiple_of(3)
             || indices.iter().any(|i| *i as usize >= body.positions.len())
         {
@@ -802,7 +818,7 @@ pub fn deform_recipe(
                 "invalid visible body triangles",
             ));
         }
-        body.indices.clone_from(indices);
+        body.indices = indices.to_vec();
     }
     let rest_bounds = Bounds::from_positions(&positions)?;
     Ok(crate::build::GeneratedHuman {

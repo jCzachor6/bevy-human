@@ -12,7 +12,9 @@ pub const DEFAULT_FADE_IN: f32 = 0.1;
 pub const DEFAULT_FADE_OUT: f32 = 0.2;
 
 /// Which joints an action moves.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum HumanActionMask {
     /// The spine from its first joint up, and everything on it: the arms, the hands and the
     /// head. The legs, the pelvis and the root keep following the locomotion. The mask comes
@@ -28,7 +30,7 @@ pub enum HumanActionMask {
 /// A named place in the clip of an action, in seconds of the clip. The plugin delivers it as a
 /// [`HumanAnimationEventKind::Marker`](crate::HumanAnimationEventKind::Marker) when the action
 /// plays over it. It is host data: the packs hold no markers.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HumanActionMarker {
     pub name: Arc<str>,
     /// The time in the clip in seconds, before the rate. It must be in `0..=duration` for a clip
@@ -39,7 +41,7 @@ pub struct HumanActionMarker {
 
 /// One action: a clip that plays over the locomotion of an actor with a mask, and the markers
 /// in it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HumanAction {
     /// The name that the host plays the action by. The names of a set are unique.
     pub name: Arc<str>,
@@ -144,7 +146,7 @@ fn sound(seconds: f32) -> f64 {
 ///
 /// The plugin prepares the clips for the body of the actor on a task, and keeps the result in a
 /// [`HumanActionClips`](crate::HumanActionClips). Change the set to prepare it again.
-#[derive(Component, Clone, Debug, Default, PartialEq)]
+#[derive(Component, Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[require(HumanActions)]
 pub struct HumanActionSet {
     actions: Vec<HumanAction>,

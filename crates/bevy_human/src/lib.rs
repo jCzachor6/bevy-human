@@ -7,8 +7,8 @@ pub mod components;
 #[cfg(feature = "tinynedo")]
 pub use cloth::{
     HumanCloth, HumanClothPlugin, HumanClothStatus, HumanHair, HumanHairPlugin, HumanHairStatus,
-    HumanHairWind, HumanSimulationSettings, HumanSoftBody, HumanSoftBodyPlugin,
-    HumanSoftBodyStatus,
+    HumanHairWind, HumanSimulationReset, HumanSimulationSettings, HumanSimulationSupport,
+    HumanSoftBody, HumanSoftBodyPlugin, HumanSoftBodyStatus,
 };
 mod dimensions;
 mod game;
@@ -35,13 +35,13 @@ pub use game::{
     HumanActionClips, HumanActionMarker, HumanActionMask, HumanActionPlaying, HumanActionProblem,
     HumanActionProblemKind, HumanActionSet, HumanActions, HumanAnimationEvent,
     HumanAnimationEventKind, HumanCharacter, HumanCharacterKind, HumanClock, HumanClockMode,
-    HumanFacing, HumanFoot, HumanGameDriven, HumanGamePlugin, HumanGameSet, HumanLocomotion,
-    HumanMotion, HumanMotionClip, HumanMotionClips, HumanMotionPlayback, HumanMotionProblem,
-    HumanMotionProblemKind, HumanMotionSet, HumanMotionSettings, HumanMotionState,
-    HumanPlayInstance, JUMP_MIN_SPEED, LAND_MOVING_MIN, LocomotionInput, LocomotionMachine,
-    LocomotionRole, OneShots,
+    HumanFacing, HumanFoot, HumanGameDriven, HumanGameId, HumanGamePlugin, HumanGameSet,
+    HumanLocomotion, HumanMotion, HumanMotionClip, HumanMotionClips, HumanMotionPlayback,
+    HumanMotionProblem, HumanMotionProblemKind, HumanMotionSet, HumanMotionSettings,
+    HumanMotionState, HumanPlayInstance, HumanRestoreFailed, HumanRestoring, HumanSnapshot,
+    JUMP_MIN_SPEED, LAND_MOVING_MIN, LocomotionInput, LocomotionMachine, LocomotionRole, OneShots,
 };
-pub use human_assets::PackageManifest;
+pub use human_assets::{PackageLimits, PackageManifest, PackageSource};
 pub use human_core;
 pub use human_core::{HumanError, HumanRecipe, rig::JointRole};
 /// The painter of the eyes, eyelashes and eyebrows. A game that does not use the
@@ -70,7 +70,7 @@ pub use registry::HumanPackageRegistry;
 ///
 /// The plugin puts no system in `Corrections` and `Ik`: they are places for the systems of your
 /// game. A system there reads the joints that the clips wrote in this frame and writes the local
-/// `Transform` of joints. The clips and the game layer write each of the 65 canonical joints again
+/// `Transform` of joints. The clips and the game layer write each canonical joint again
 /// in every frame, so a correction of a canonical joint applies to the pose of this frame and
 /// never adds up over frames. The joints of the face and the other supplementary joints are
 /// written only when the facial pose changes: set them, do not add to them. To take all
@@ -218,24 +218,26 @@ pub mod prelude {
     pub use crate::{
         HumanAction, HumanActionCancel, HumanActionClips, HumanActionMask, HumanActionSet,
         HumanActions, HumanActive, HumanAnimation, HumanAnimationEvent, HumanAnimationEventKind,
-        HumanBuildFocus, HumanBuildState, HumanCameraCut, HumanCharacter, HumanCharacterKind,
-        HumanClock, HumanClockMode, HumanCpuSkin, HumanDiagnostics, HumanDimensions,
-        HumanDimensionsOverride, HumanFacialPose, HumanFacing, HumanFailed, HumanFittedDimensions,
-        HumanFoot, HumanGameDriven, HumanGamePlugin, HumanGameSet, HumanHiddenParts, HumanHostPose,
-        HumanInspection, HumanJoint, HumanJointRoles, HumanLocomotion, HumanLod, HumanLodLevel,
-        HumanLodSettings, HumanLodShadows, HumanLodState, HumanLodView, HumanMeshRequired,
-        HumanMotion, HumanMotionClip, HumanMotionClips, HumanMotionPlayback, HumanMotionSet,
+        HumanBuildFocus, HumanBuildSource, HumanBuildState, HumanCameraCut, HumanCharacter,
+        HumanCharacterKind, HumanClock, HumanClockMode, HumanCpuSkin, HumanDiagnostics,
+        HumanDimensions, HumanDimensionsOverride, HumanFacialPose, HumanFacing, HumanFailed,
+        HumanFittedDimensions, HumanFoot, HumanGameDriven, HumanGameId, HumanGamePlugin,
+        HumanGameSet, HumanHiddenParts, HumanHostPose, HumanInspection, HumanJoint,
+        HumanJointRoles, HumanLocomotion, HumanLod, HumanLodLevel, HumanLodSettings,
+        HumanLodShadows, HumanLodState, HumanLodView, HumanMeshRequired, HumanMotion,
+        HumanMotionClip, HumanMotionClips, HumanMotionPlayback, HumanMotionSet,
         HumanMotionSettings, HumanMotionState, HumanOwned, HumanPackageRegistry, HumanPart,
         HumanPlayInstance, HumanPlaybackSet, HumanPlugin, HumanReady, HumanRecipeAsset,
-        HumanRequest, HumanResourceLimits, HumanRigChange, HumanRootMotion, HumanSet,
-        HumanShadowProxy, HumanSkeleton, HumanSkinning, HumanSocket, HumanSocketBinding,
-        HumanSocketMissing, JointRole, LocomotionRole,
+        HumanRequest, HumanResourceLimits, HumanRestoreFailed, HumanRestoring, HumanRigChange,
+        HumanRootMotion, HumanSet, HumanShadowProxy, HumanSkeleton, HumanSkinning, HumanSnapshot,
+        HumanSocket, HumanSocketBinding, HumanSocketMissing, JointRole, LocomotionRole,
+        PackageLimits, PackageSource,
     };
     #[cfg(feature = "tinynedo")]
     pub use crate::{
         HumanCloth, HumanClothPlugin, HumanClothStatus, HumanHair, HumanHairPlugin,
-        HumanHairStatus, HumanHairWind, HumanSimulationSettings, HumanSoftBody,
-        HumanSoftBodyPlugin, HumanSoftBodyStatus,
+        HumanHairStatus, HumanHairWind, HumanSimulationReset, HumanSimulationSettings,
+        HumanSimulationSupport, HumanSoftBody, HumanSoftBodyPlugin, HumanSoftBodyStatus,
     };
     pub use human_core::{HumanError, HumanRecipe, recipe::ValidatedRecipe};
 }

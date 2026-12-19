@@ -115,7 +115,7 @@ pub fn next_cycle_start(position: f64, period: f64) -> f64 {
 ///
 /// A move starts where the last one ended, with the same number, so the moves leave no gap and no
 /// overlap. [`Self::jump_to`] and [`Self::restart`] move the place without a crossing.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MarkerCursor {
     position: f64,
 }

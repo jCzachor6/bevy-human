@@ -7,7 +7,9 @@ use super::{actions::HumanActions, locomotion::HumanLocomotion, playback::HumanM
 /// What an actor does with its body while it moves. A role is filled with a clip by a
 /// [`HumanMotionSet`]. The roles that a set leaves empty fall back to others, see
 /// [`LocomotionRole::fallback`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub enum LocomotionRole {
     /// Standing still.
     Idle,
@@ -117,7 +119,7 @@ impl LocomotionRole {
 }
 
 /// The clip of one role, and the clip that measures how fast the role moves.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct HumanMotionClip {
     /// The clip that the actor shows. Use an `in_place` clip: the game moves the root.
     pub clip: AssetId,
@@ -152,7 +154,7 @@ impl HumanMotionClip {
 /// a [`HumanMotionClips`](crate::HumanMotionClips). Change the set to prepare it again.
 /// Inserting the set brings a [`HumanLocomotion`], a [`HumanMotionPlayback`] and the
 /// [`HumanActions`](crate::HumanActions) that carry the foot contacts and the actions.
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[require(HumanLocomotion, HumanMotionPlayback, HumanActions)]
 pub struct HumanMotionSet {
     clips: [Option<HumanMotionClip>; LocomotionRole::ALL.len()],

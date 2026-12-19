@@ -16,10 +16,7 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task},
 };
 use futures_lite::future;
-use human_core::{
-    animation::AdaptedClip,
-    rig::{JointRole, UAL1_JOINT_NAMES, UAL1_ROLES},
-};
+use human_core::{animation::AdaptedClip, rig::JointRole};
 use std::sync::Arc;
 
 const ROLES: usize = LocomotionRole::ALL.len();
@@ -73,7 +70,12 @@ impl HumanMotionClips {
         speeds: [Option<f32>; ROLES],
         problems: Vec<HumanMotionProblem>,
     ) -> Self {
-        let leads = leads_of(&clips);
+        let leads = leads_of(
+            &clips,
+            human_core::profile::UAL1
+                .roles
+                .joint_index(JointRole::LeftFoot, human_core::profile::UAL1.names),
+        );
         Self {
             generation,
             set,
@@ -174,8 +176,7 @@ struct Prepared {
 }
 
 /// The lead of the clip of each moving role, see [`HumanMotionClips::lead`].
-fn leads_of(clips: &[Option<Arc<AdaptedClip>>; ROLES]) -> [f32; ROLES] {
-    let left = UAL1_ROLES.joint_index(JointRole::LeftFoot, &UAL1_JOINT_NAMES);
+fn leads_of(clips: &[Option<Arc<AdaptedClip>>; ROLES], left: Option<usize>) -> [f32; ROLES] {
     LocomotionRole::ALL.map(|role| match (&clips[role.index()], left) {
         (Some(clip), Some(left)) if role.moving() => clip.contact_phase(left).unwrap_or(0.0),
         _ => 0.0,
@@ -226,7 +227,14 @@ fn prepare(
             Err(error) => problem(HumanMotionProblemKind::Speed(error)),
         }
     }
-    prepared.leads = leads_of(&prepared.clips);
+    prepared.leads = leads_of(
+        &prepared.clips,
+        human
+            .generated
+            .rig
+            .as_ref()
+            .and_then(|r| r.role_index(JointRole::LeftFoot)),
+    );
     prepared
 }
 

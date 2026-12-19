@@ -99,6 +99,15 @@ pub struct HumanReady {
     pub generation: u64,
 }
 
+/// Origin of the installed rest geometry. A stale or missing runtime bake
+/// triggers normal generation from the same package locks.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HumanBuildSource {
+    Generated,
+    Prebuilt,
+    Rebuilt,
+}
+
 /// The generation currently installed on a root. It stays in place while a newer build runs or fails.
 /// The counts come from the generated geometry, whether or not surfaces exist.
 #[derive(Component, Clone, Debug)]
@@ -207,7 +216,7 @@ pub struct HumanInspection {
     pub packages: std::sync::Arc<[human_core::recipe::PackagePin]>,
 }
 
-/// The canonical first 65 joint entities, followed by supplementary face/deformation joints.
+/// The canonical joints of the selected profile, then any supplementary joints.
 #[derive(Component, Clone, Debug)]
 pub struct HumanSkeleton {
     pub root: Entity,
@@ -242,7 +251,7 @@ pub struct HumanJoint {
 /// frame as the skeleton, so an entity that it names is a joint of the current generation.
 /// A root without a rig has none.
 ///
-/// The roles come from a [`JointRoleMap`]. Every rig has the UAL1 map today. A role that the rig
+/// The roles come from a [`JointRoleMap`]. A role that the rig
 /// lacks has no entity: [`Self::get`] returns `None` and [`Self::missing`] lists it.
 #[derive(Component, Clone, Debug)]
 pub struct HumanJointRoles {
@@ -254,7 +263,7 @@ pub struct HumanJointRoles {
 
 impl HumanJointRoles {
     /// Find the joint of each role among the joints of a skeleton.
-    pub(crate) fn resolve(map: &'static JointRoleMap, skeleton: &HumanSkeleton) -> Self {
+    pub fn resolve(map: &'static JointRoleMap, skeleton: &HumanSkeleton) -> Self {
         let joints = JointRole::ALL.map(|role| {
             let index = map.joint_index(role, &skeleton.names)?;
             skeleton.joints.get(index).copied()
@@ -468,7 +477,7 @@ impl HumanSocket {
     }
 }
 
-/// Independent per-instance clip playback. Only the first 65 joints are animated.
+/// Independent per-instance clip playback. The clip drives only the canonical joints.
 #[derive(Component, Clone, Debug)]
 pub struct HumanAnimation {
     pub skeleton: Entity,

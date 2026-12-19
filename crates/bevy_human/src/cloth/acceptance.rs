@@ -727,13 +727,13 @@ fn recipe_reload_preserves_host_settings_and_removes_recipe_markers() {
     physics.hair.stiffness = 1.3;
     physics.cloth.enabled = true;
     physics.breasts.damping = 1.5;
-    install(&mut world, root, profile, physics);
+    install(&mut world, root, profile, default(), physics);
     assert_eq!(world.get::<HumanSoftBody>(root).unwrap().damping, 1.5);
     assert_eq!(world.get::<HumanHair>(root).unwrap().stiffness, 1.3);
     physics.hair.stiffness = 1.1;
     assert!(world.get::<HumanCloth>(root).is_some());
     physics.breasts.damping = 0.5;
-    install(&mut world, root, profile, physics);
+    install(&mut world, root, profile, default(), physics);
     assert_eq!(world.get::<HumanSoftBody>(root).unwrap().damping, 0.5);
     let custom = HumanSoftBody {
         stiffness: 1.25,
@@ -741,7 +741,7 @@ fn recipe_reload_preserves_host_settings_and_removes_recipe_markers() {
     };
     assert_eq!(world.get::<HumanHair>(root).unwrap().stiffness, 1.1);
     world.entity_mut(root).insert(custom);
-    install(&mut world, root, profile, default());
+    install(&mut world, root, profile, default(), default());
     assert_eq!(world.get::<HumanSoftBody>(root), Some(&custom));
     assert!(world.get::<HumanHair>(root).is_none());
     world.entity_mut(root).insert(HumanHair::default());
@@ -750,9 +750,73 @@ fn recipe_reload_preserves_host_settings_and_removes_recipe_markers() {
         .entity_mut(root)
         .remove::<HumanSoftBody>()
         .insert(HumanCloth);
-    install(&mut world, root, profile, physics);
-    install(&mut world, root, profile, default());
+    install(&mut world, root, profile, default(), physics);
+    install(&mut world, root, profile, default(), default());
     assert!(world.get::<HumanSoftBody>(root).is_none());
     assert_eq!(world.get::<HumanHair>(root), Some(&HumanHair::default()));
     assert!(world.get::<HumanCloth>(root).is_some());
+}
+
+#[test]
+fn g5_solver_support_and_teleports_are_per_actor() {
+    use human_core::{
+        profile::hm08::{Hair, Simulation},
+        recipe::Skinning,
+    };
+    let parts = SupportedParts(Simulation {
+        cloth: false,
+        jelly: true,
+        hair: Some(Hair::Short),
+    });
+    let skin = crate::HumanSkinning {
+        mode: Some(Skinning::CpuFull),
+        ..default()
+    };
+    let support = HumanSimulationSupport::resolve(&parts, true, &skin, Mat4::IDENTITY);
+    assert!(support.jelly.is_ok() && support.cloth.is_err() && support.hair.is_ok());
+    assert!(
+        HumanSimulationSupport::resolve(&parts, false, &skin, Mat4::IDENTITY)
+            .hair
+            .is_err()
+    );
+    assert!(
+        HumanSimulationSupport::resolve(&parts, true, &skin, Mat4::from_scale(Vec3::splat(2.)))
+            .jelly
+            .is_err()
+    );
+    let gpu = crate::HumanSkinning {
+        mode: Some(Skinning::Gpu4),
+        ..default()
+    };
+    assert!(
+        HumanSimulationSupport::resolve(&parts, true, &gpu, Mat4::IDENTITY)
+            .hair
+            .is_err()
+    );
+    let mut app = App::new();
+    app.insert_resource(RenderAvailable(true))
+        .add_systems(Update, resolve_support);
+    let actor = app
+        .world_mut()
+        .spawn((
+            parts,
+            skin,
+            GlobalTransform::IDENTITY,
+            ClothEpoch::default(),
+        ))
+        .id();
+    app.update();
+    let epoch = |app: &App| app.world().get::<ClothEpoch>(actor).unwrap().0;
+    let initial = epoch(&app);
+    app.world_mut()
+        .entity_mut(actor)
+        .insert(GlobalTransform::from_xyz(3., 0., 0.));
+    app.update();
+    assert_eq!(epoch(&app), initial + 1);
+    app.world_mut()
+        .entity_mut(actor)
+        .insert(HumanSimulationReset);
+    app.update();
+    app.update();
+    assert_eq!(epoch(&app), initial + 2);
 }

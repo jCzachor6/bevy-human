@@ -946,6 +946,7 @@ dependencies = [
  "human_core",
  "human_face",
  "miniz_oxide 0.9.1",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
  "wgpu",

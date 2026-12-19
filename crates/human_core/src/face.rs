@@ -205,8 +205,7 @@ fn error(message: impl Into<String>) -> HumanError {
     HumanError::new(ErrorCode::HumanIncompatibleAsset, "/face", message)
 }
 
-/// Right is the side of negative X.
-const SIDES: [(&str, f32); 2] = [("r", -1.0), ("l", 1.0)];
+use crate::profile::hm08::{LASHES, LOWER_TEETH, SIDES, TONGUE, UPPER_TEETH};
 
 #[derive(Default)]
 struct Surface {
@@ -283,17 +282,13 @@ impl Surface {
     }
 }
 
-const UPPER_TEETH: &str = "helper-upper-teeth";
-const LOWER_TEETH: &str = "helper-lower-teeth";
-const TONGUE: &str = "helper-tongue";
-
 /// True when the model has the anchors of this face part.
 pub fn supported(model: &BaseModel, kind: FaceKind) -> bool {
     let has = |name: &str| model.groups.contains_key(name);
     match kind {
-        FaceKind::Eyes | FaceKind::Lashes | FaceKind::Eyebrows => SIDES
-            .iter()
-            .all(|(side, _)| has(&format!("helper-{side}-eye"))),
+        FaceKind::Eyes | FaceKind::Lashes | FaceKind::Eyebrows => {
+            SIDES.iter().all(|(side, _)| has(side))
+        }
         FaceKind::Teeth => has(UPPER_TEETH) && has(LOWER_TEETH),
         FaceKind::Tongue => has(TONGUE),
     }
@@ -388,11 +383,11 @@ fn group<'a>(model: &'a BaseModel, name: &str) -> HumanResult<&'a [u32]> {
 /// parts a recipe turns on.
 pub fn eye_anchors(model: &BaseModel, positions: &[Vec3]) -> Option<[Vec3; 2]> {
     let centre = |side: &str| {
-        let helper = model.groups.get(&format!("helper-{side}-eye"))?;
+        let helper = model.groups.get(side)?;
         let in_mesh = |index: &u32| (*index as usize) < positions.len();
         (!helper.is_empty() && helper.iter().all(in_mesh)).then(|| mean(positions, helper))
     };
-    Some([centre("l")?, centre("r")?])
+    Some([centre(SIDES[1].0)?, centre(SIDES[0].0)?])
 }
 
 fn mean(positions: &[Vec3], vertices: &[u32]) -> Vec3 {
@@ -414,7 +409,7 @@ fn eyes(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
     const SEGMENTS: usize = EYE_SEGMENTS;
     let mut surface = Surface::default();
     for (side, sign) in SIDES {
-        let helper = group(model, &format!("helper-{side}-eye"))?;
+        let helper = group(model, side)?;
         let center = mean(positions, helper);
         let radius = helper
             .iter()
@@ -579,11 +574,11 @@ fn grid(model: &BaseModel, name: &str) -> HumanResult<Vec<Vec<u32>>> {
 fn lashes(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
     let rest = &model.logical_positions;
     let mut surface = Surface::default();
-    for (side, _) in SIDES {
-        let eye = mean(rest, group(model, &format!("helper-{side}-eye"))?);
+    for ((side, _), groups) in SIDES.into_iter().zip(LASHES) {
+        let eye = mean(rest, group(model, side)?);
         let mut strips = Vec::new();
-        for strip in 1..=2 {
-            let mut rows = grid(model, &format!("helper-{side}-eyelashes-{strip}"))?;
+        for strip in groups {
+            let mut rows = grid(model, strip)?;
             // Columns run along the lid: there are more of them than rows.
             if rows.len() > rows[0].len() {
                 rows = (0..rows[0].len())

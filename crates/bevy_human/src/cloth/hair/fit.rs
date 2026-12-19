@@ -400,19 +400,9 @@ impl Fit {
             return Err("hair multipliers must be in 0.5..=2".into());
         }
         let mut joints = [0; 9];
-        for (i, name) in [
-            "Head",
-            "neck_01",
-            "spine_03",
-            "upperarm_l",
-            "lowerarm_l",
-            "hand_l",
-            "upperarm_r",
-            "lowerarm_r",
-            "hand_r",
-        ]
-        .into_iter()
-        .enumerate()
+        for (i, name) in human_core::profile::ual1::HAIR_JOINTS
+            .into_iter()
+            .enumerate()
         {
             joints[i] = rig
                 .bones
@@ -420,13 +410,7 @@ impl Fit {
                 .position(|b| b.name == name)
                 .ok_or_else(|| format!("missing {name}"))?;
         }
-        let count = match kind {
-            Kind::Long => 3239,
-            Kind::Short => 2984,
-            Kind::Ponytail => 3718,
-            Kind::Braid => 4493,
-            Kind::Afro => 2196,
-        };
+        let count = kind.logical_vertices();
         let map = &g.render_to_logical;
         if map.len() != g.positions.len()
             || map.len() != g.uvs.len()

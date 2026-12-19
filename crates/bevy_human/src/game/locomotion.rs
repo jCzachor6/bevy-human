@@ -116,7 +116,7 @@ impl From<&HumanMotionState> for LocomotionInput {
 }
 
 /// Where the course points, with the band that keeps it from changing at the limit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Sector {
     Front,
     Side,
@@ -145,7 +145,7 @@ impl Sector {
 
 /// The state machine from movement to [`LocomotionRole`]. It remembers the gait, the sector
 /// and the time in the role, which gives the hysteresis. It is plain data.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LocomotionMachine {
     role: LocomotionRole,
     /// 0 stands, 1 walks, 2 runs, 3 sprints.
@@ -169,6 +169,10 @@ impl Default for LocomotionMachine {
 }
 
 impl LocomotionMachine {
+    pub(super) fn valid(&self) -> bool {
+        self.level <= 3 && self.elapsed >= 0.
+    }
+
     /// The role that the last step chose.
     pub fn role(&self) -> LocomotionRole {
         self.role
@@ -289,7 +293,7 @@ impl LocomotionMachine {
 /// The locomotion of an actor with a [`HumanMotionSet`](crate::HumanMotionSet): what the movement
 /// asks for and what plays. The plugin writes it and the host reads it. It runs once the
 /// clips of the set are ready, once per tick of the [`HumanClock`] of the actor.
-#[derive(Component, Clone, Debug, PartialEq)]
+#[derive(Component, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HumanLocomotion {
     /// The role that the movement asks for.
     pub wanted: LocomotionRole,

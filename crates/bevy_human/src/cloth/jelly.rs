@@ -201,9 +201,10 @@ impl Jelly {
                 .position(|b| b.name == name)
                 .ok_or_else(|| format!("missing {name}"))
         };
-        let sides = [bone("breast.L")?, bone("breast.R")?];
+        let [left, right] = human_core::profile::ual1::BREASTS;
+        let sides = [bone(left)?, bone(right)?];
         let mut result = Self {
-            chest: bone("spine_03")?,
+            chest: bone(human_core::profile::ual1::CHEST)?,
             damping: 28. * settings.damping,
             body_len: human.body.positions.len(),
             ..default()

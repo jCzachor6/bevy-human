@@ -432,6 +432,13 @@ pub fn resolve_material(
 
 /// Read the notice texts of the selected packages. A built human carries them.
 pub fn notices(packages: &[ValidatedPackage]) -> AssetResult<Vec<ExportNotice>> {
+    notices_from(packages)
+}
+
+/// Read the checked notice files from a selection of shared packages.
+pub fn notices_from<'a>(
+    packages: impl IntoIterator<Item = &'a ValidatedPackage>,
+) -> AssetResult<Vec<ExportNotice>> {
     let mut result = Vec::new();
     for package in packages {
         for payload in &package.manifest.payloads {

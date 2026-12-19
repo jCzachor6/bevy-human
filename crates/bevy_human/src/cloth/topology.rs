@@ -188,10 +188,10 @@ impl Topology {
         if let Some(jelly) = jelly {
             jelly.fit_tunic(&mut rest, &mut pinned, &faces, belt_top_y);
         }
+        let [hips, lower, middle] = human_core::profile::ual1::TORSO;
         let capsules = [
-            Capsule::fit(rig, body, "pelvis", "spine_01").ok_or("cannot fit pelvis capsule")?,
-            Capsule::fit(rig, body, "spine_01", "spine_02")
-                .ok_or("cannot fit lower torso capsule")?,
+            Capsule::fit(rig, body, hips, lower).ok_or("cannot fit pelvis capsule")?,
+            Capsule::fit(rig, body, lower, middle).ok_or("cannot fit lower torso capsule")?,
         ];
         Self::build(
             count,

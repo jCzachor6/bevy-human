@@ -13,9 +13,14 @@ use std::collections::BTreeSet;
 /// Serialization version of a baked human file.
 pub const BAKED_ARTIFACT_VERSION: u32 = 1;
 const WEIGHT_SUM_TOLERANCE: f32 = 1e-4;
-const TAGS: [[u8; 4]; 10] = [
+mod prebuilt;
+use prebuilt::GameData;
+pub use prebuilt::{
+    PREBUILT_VERSION, PrebuiltDependencies, decode_prebuilt, encode_prebuilt, prebuilt_dependencies,
+};
+const TAGS: [[u8; 4]; 13] = [
     *b"META", *b"POSI", *b"NORM", *b"TEXC", *b"TRIS", *b"WOFF", *b"WIDX", *b"WGHT", *b"IBND",
-    *b"JLOC",
+    *b"JLOC", *b"GAME", *b"LOGI", *b"HASH",
 ];
 
 #[derive(Serialize, Deserialize)]
@@ -65,22 +70,33 @@ fn transform_floats(values: &[LocalTransform]) -> impl Iterator<Item = f32> + '_
 }
 
 pub fn encode_baked(human: &ExportHuman) -> AssetResult<Vec<u8>> {
+    encode_native(human, None)
+}
+
+fn encode_native(human: &ExportHuman, game: Option<&GameData>) -> AssetResult<Vec<u8>> {
     let mut offsets = vec![0u32];
     let mut bones = Vec::new();
     let mut weights = Vec::new();
-    for mesh in &human.meshes {
-        for influences in &mesh.weights {
-            for influence in influences {
-                bones.push(influence.bone);
-                weights.push(influence.weight);
-            }
-            offsets.push(u32::try_from(bones.len()).map_err(|_| AssetError::limit("weights"))?);
+    for influences in human
+        .meshes
+        .iter()
+        .flat_map(|mesh| &mesh.weights)
+        .chain(game.into_iter().flat_map(|data| &data.weights))
+    {
+        for influence in influences {
+            bones.push(influence.bone);
+            weights.push(influence.weight);
         }
+        offsets.push(u32::try_from(bones.len()).map_err(|_| AssetError::limit("weights"))?);
     }
     let count = |n: usize| u32::try_from(n).map_err(|_| AssetError::limit("baked mesh"));
     let metadata = Metadata {
         artifact: "bevy-human-baked".into(),
-        artifact_version: BAKED_ARTIFACT_VERSION,
+        artifact_version: if game.is_some() {
+            PREBUILT_VERSION
+        } else {
+            BAKED_ARTIFACT_VERSION
+        },
         identity: human.identity.clone(),
         meshes: human
             .meshes
@@ -147,7 +163,27 @@ pub fn encode_baked(human: &ExportHuman) -> AssetResult<Vec<u8>> {
             ),
         ]);
     }
-    let bytes = encode(sections)?;
+    if let Some(data) = game {
+        sections.push(json_section(*b"GAME", data)?);
+        sections.push(floats_section(
+            *b"LOGI",
+            VEC3,
+            data.positions.iter().flat_map(|p| p.to_array()),
+        ));
+        sections.push(Section {
+            tag: *b"HASH",
+            format: BYTES,
+            count: 32,
+            bytes: vec![0; 32],
+            required: true,
+        });
+    }
+    let mut bytes = encode(sections)?;
+    if game.is_some() {
+        let end = bytes.len() - 32;
+        let (payload, hash) = bytes.split_at_mut(end);
+        hash.copy_from_slice(&ContentDigest::of(payload).0);
+    }
     // Do not write a file that this build cannot read again.
     decode_baked(&bytes, &PackageLimits::default())?;
     Ok(bytes)
@@ -174,11 +210,47 @@ fn transforms(values: &[f32]) -> AssetResult<Vec<LocalTransform>> {
 
 /// Decode and check a baked human. Every index and weight is checked before use.
 pub fn decode_baked(bytes: &[u8], limits: &PackageLimits) -> AssetResult<ExportHuman> {
+    let (mut human, game) = decode_native(bytes, limits)?;
+    if game.is_some() {
+        human.compact_meshes()?;
+    }
+    Ok(human)
+}
+
+fn decode_native(
+    bytes: &[u8],
+    limits: &PackageLimits,
+) -> AssetResult<(ExportHuman, Option<GameData>)> {
     let c = Container::decode(bytes, &TAGS, limits)?;
     let m: Metadata = json_from(&c, *b"META", limits)?;
-    if m.artifact != "bevy-human-baked" || m.artifact_version != BAKED_ARTIFACT_VERSION {
+    if m.artifact != "bevy-human-baked"
+        || !matches!(
+            m.artifact_version,
+            BAKED_ARTIFACT_VERSION | PREBUILT_VERSION
+        )
+    {
         return Err(invalid("unsupported baked artifact version"));
     }
+    let mut game = if m.artifact_version == PREBUILT_VERSION {
+        let hash = c.get(*b"HASH", BYTES)?.bytes;
+        if hash.len() != 32
+            || !std::ptr::eq(hash, &bytes[bytes.len() - 32..])
+            || hash != ContentDigest::of(&bytes[..bytes.len() - 32]).0
+        {
+            return Err(invalid("prebuilt checksum mismatch"));
+        }
+        let mut data: GameData = json_from(&c, *b"GAME", limits)?;
+        let positions = read_f32(c.get(*b"LOGI", VEC3)?, limits.vertices * 3)?;
+        data.positions = positions
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|&v| Vec3::from_array(v))
+            .collect();
+        Some(data)
+    } else {
+        None
+    };
     if m.meshes.is_empty() || m.meshes.len() > limits.files {
         return Err(invalid("invalid mesh count"));
     }
@@ -228,17 +300,18 @@ pub fn decode_baked(bytes: &[u8], limits: &PackageLimits) -> AssetResult<ExportH
             return Err(invalid("rig sections do not match the joint count"));
         }
         let locals = transforms(&locals)?;
-        let offsets = read_u32(c.get(*b"WOFF", U32)?, vertices + 1)?;
+        let weighted = vertices + game.as_ref().map_or(0, |d| d.positions.len());
+        let offsets = read_u32(c.get(*b"WOFF", U32)?, weighted + 1)?;
         let bones = read_u32(c.get(*b"WIDX", U32)?, limits.influences)?;
         let weights = read_f32(c.get(*b"WGHT", F32)?, limits.influences)?;
-        if offsets.len() != vertices + 1
+        if offsets.len() != weighted + 1
             || offsets[0] != 0
-            || offsets[vertices] as usize != bones.len()
+            || offsets[weighted] as usize != bones.len()
             || bones.len() != weights.len()
         {
             return Err(invalid("invalid weight offsets"));
         }
-        let mut lists = Vec::with_capacity(vertices);
+        let mut lists = Vec::with_capacity(weighted);
         for pair in offsets.windows(2) {
             let (start, end) = (pair[0] as usize, pair[1] as usize);
             if start >= end || end > bones.len() || end - start > joints {
@@ -336,10 +409,16 @@ pub fn decode_baked(bytes: &[u8], limits: &PackageLimits) -> AssetResult<ExportH
     {
         return Err(invalid("bounds are not finite and ordered"));
     }
-    Ok(ExportHuman {
-        identity: m.identity,
-        meshes,
-        rig,
-        bounds: m.bounds,
-    })
+    if let (Some(data), Some(weights)) = (&mut game, influences) {
+        data.weights = weights.collect();
+    }
+    Ok((
+        ExportHuman {
+            identity: m.identity,
+            meshes,
+            rig,
+            bounds: m.bounds,
+        },
+        game,
+    ))
 }

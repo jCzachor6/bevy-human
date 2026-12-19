@@ -25,7 +25,7 @@ The plugin adds the Bevy features that it needs. Your game selects the window an
 
 ## 2. Asset packages
 
-The plugin reads native packages from a folder on disk. The folder is not a Bevy asset source.
+The plugin reads native packages from a disk folder or a byte source that the game supplies.
 The repository holds the packages in `assets/packs` (see the [README](../README.md#quick-start)).
 Each release also has them in `bevy-human-packs-<version>.zip`; use the ZIP of the version of the crate.
 Copy or link the folder into your game, or extract the ZIP into the `assets` folder of your game:
@@ -45,8 +45,50 @@ app.add_plugins(HumanPlugin)
 ```
 
 Add `HumanPlugin` after the Bevy `AssetPlugin` (it is part of `DefaultPlugins`).
-`from_package_root` reads and checks all manifests one time. It is a blocking call; do it at startup.
-Use `from_manifests` to select the packages explicitly.
+`from_package_root` reads and checks all manifests at startup. This call blocks the caller.
+Use `from_manifests` to select disk manifests explicitly.
+
+### Shipped content
+
+Use an absolute path from the game installation. `PackageSource::disk` resolves the root once.
+Later reads use that root even if the working directory changes. For an archive, supply a
+thread-safe callback that returns `human_assets::AssetResult<Vec<u8>>`. Limit each read to the
+specified byte count, including decompression. The registry also checks the returned size.
+
+```rust,ignore
+let recipe = HumanRecipe::from_json(recipe_json)?;
+let limits = PackageLimits::default();
+let source = PackageSource::disk(install_dir.join("assets/packs"))?;
+// For an archive, use this source instead.
+// let source = PackageSource::from_reader(move |path, limit| archive.read(path, limit));
+let registry = HumanPackageRegistry::for_recipe(&source, &recipe, &limits)?;
+let notices = registry.notices(&recipe)?;
+app.insert_resource(registry);
+```
+
+`for_recipe` selects only the package IDs and revisions in the recipe. For several recipes,
+use `HumanPackageRegistry::from_source(&source, manifest_paths, &limits)`. Supply paths relative
+to the source root with `/` as the separator. Both sources check paths, payload sizes and checksums.
+Keep all notice files in the package. `source_locks(&recipe)` returns the selected revisions and digests.
+
+### Prebuilt characters
+
+Register a [runtime bake](exports.md#native-baked-file) before you insert the registry.
+The bake and the packages can use different sources.
+
+```rust,ignore
+let builds = PackageSource::disk(install_dir.join("characters"))?;
+let registry = registry.with_prebuilt(&recipe, builds, "guard.human.baked", &limits)?;
+app.insert_resource(registry);
+```
+
+Submit the usual `HumanRequest`. On a cache miss the worker checks the bake against the pinned
+packages, render variant, materials, brow atlas and clip. Keep the packages available for validation,
+textures, clip adaptation and live builds. A valid bake skips target loading and rig fitting.
+Read `HumanBuildSource` on the ready root. `Prebuilt` means the worker loaded the bake.
+`Generated` means it built the actor from the recipe. `Rebuilt` means it rejected the bake and
+used the pinned inputs. Read `HumanDiagnostics.warnings` for the reason. If a required input is
+unavailable, loading fails.
 
 ## 3. Recipes
 
@@ -81,7 +123,7 @@ one mesh entity for each surface (`HumanPart`) and one entity for each joint (`H
 | --- | --- |
 | `HumanBuildState` | `Pending`, `Loading`, `Building`, `Ready`, or `Failed`. |
 | `HumanActive` | The generation that is shown, with bounds and counts. |
-| `HumanSkeleton` | Joint entities and names. The first 65 joints are the UAL1 joints. |
+| `HumanSkeleton` | Joint entities and names. The first `canonical_joints` entries belong to the selected rig profile. |
 | `HumanAnimation` | Clip playback. Present when the human plays a clip. |
 | `HumanRootMotion` | Root motion for the `extract` policy: `delta` is the offset from the playback origin, `step` is the motion of the last frame. |
 | `HumanDiagnostics` | Errors and warnings of the latest request. |
@@ -286,8 +328,7 @@ or it loses motion or applies a step twice. The steps of all frames since the or
 
 `HumanPlugin` does not blend clips. The optional game layer blends its locomotion clips, see
 [Game characters](#game-characters-optional). For other blending, ragdolls, or inverse kinematics, correct the joints
-in the sets below, or take the whole pose with `HumanHostPose`. The joint names and order are those of the UAL1 skeleton,
-so clips and tools made for that skeleton apply.
+in the sets below, or take the whole pose with `HumanHostPose`. Use clips and tools that match the selected skeleton.
 
 ### The order of the pose in a frame
 
@@ -334,7 +375,7 @@ app.add_systems(PostUpdate, reach.in_set(HumanPlaybackSet::Ik));
 
 The item in that hand, and every child of the item, such as a light, follow the corrected hand in the same frame.
 
-- **A correction of a canonical joint never adds up.** The clips and the game layer write each of the 65 canonical joints
+- **A correction of a canonical joint never adds up.** The clips and the game layer write each canonical joint
   again in every frame, also on a pause and on a clock that does not advance. So a correction that turns such a joint by a
   fixed amount gives the pose of the frame turned by that amount, not that amount once more in each frame. A joint that
   nothing writes in every frame keeps what you wrote last: set it, do not add to it. These are the joints of a rigged human
@@ -344,7 +385,7 @@ The item in that hand, and every child of the item, such as a light, follow the 
 
 ### Take the pose over
 
-Put `HumanHostPose` on the root to drive the 65 canonical joints from your own animation graph or a ragdoll, and remove
+Put `HumanHostPose` on the root to drive the canonical joints from your own animation graph or a ragdoll, and remove
 it to give the pose back. The plugin never inserts or removes it, so it stays on the root through a rebuild.
 
 ```rust,ignore
@@ -415,10 +456,13 @@ follow a joint: it keeps the grip and works from the first frame after the rebui
 
 A role names a place on the body, not a joint of one rig. `JointRole` has `Head`, `Chest`, `Pelvis`,
 `LeftShoulder`, `RightShoulder`, `LeftHand`, `RightHand`, `LeftFoot` and `RightFoot`. A `JointRoleMap`
-(in `human_core::rig`) gives the joint name of each role for one rig, as plain data. The UAL1 map, `UAL1_ROLES`,
-is the only one today: `Head` is `Head`, `Chest` is `spine_03`, `Pelvis` is `pelvis`, the shoulders are
-`upperarm_l` and `upperarm_r`, the hands are `hand_l` and `hand_r`, and the feet are `foot_l` and `foot_r`.
-A second rig supplies its own map and may leave a role out.
+(in `human_core::rig`) gives the joint name of each role for one rig. `human_core::profile::UAL1` has 65
+canonical joints and can have additional face joints. The `COMPACT` fixture has eight joints.
+It puts the right hand (`grip.R`) before the left hand (`grip.L`) and has no shoulders or face joints.
+Use `RigProfile::for_names` to identify a known skeleton or `HumanJointRoles::resolve` with its role map.
+The compact target uses a UAL source with a rig ID that ends in `/rigs/compact`. It keeps the mapped
+joints and assigns the other weights to their nearest retained ancestors. The sample packs supply UAL1.
+The compact fixture requires a host pose for animation. It has no UAL clip adapter.
 
 Each generation of a rigged human has a `HumanJointRoles` component on the root. The plugin replaces it with the
 skeleton, in the same frame. `get(role)` returns the joint entity of the current generation, or `None` when the rig
@@ -626,7 +670,7 @@ commands.spawn((
   that the pose shows starts the phase again.
 - Each actor has its own `HumanMotionPlayback`, so two actors never share a time. It holds the state of the last tick:
   `time(role)`, `weight(role)`, `phase()`, `current()` and `leaving()`.
-- While an actor has a ready clip, it has the marker `HumanGameDriven`: the game layer writes its 65 canonical joints and
+- While an actor has a ready clip, it has the marker `HumanGameDriven`. The game layer writes its canonical joints and
   `HumanRootMotion`, and `HumanPlaybackSet::Animation` skips the actor. Its recipe `HumanAnimation` stays on the root and stands
   still. The face layer is not affected. Removing the set, `HumanCharacter` or all ready clips gives the actor back to its recipe clip.
   To drive the joints yourself for a while, do not remove anything: [take the pose over](#take-the-pose-over) with `HumanHostPose`.
@@ -805,6 +849,36 @@ fn change_clothes(mut actors: Query<&mut HumanRequest, With<Player>>) -> Result 
   root stays; a `HumanAnimation` that you inserted on a root whose recipe has no animation is removed by the rebuild, so
   insert it again when `HumanReady` arrives.
 
+### Save, late join and rollback
+
+Install `HumanPlugin`, `HumanGamePlugin` and a package registry in each world. Give each
+`HumanCharacter` and each item that you want to save a unique, stable `HumanGameId`.
+Use `HumanSocket` for equipment. Leave local camera sockets without a game ID.
+
+```rust,ignore
+world.entity_mut(actor).insert(HumanGameId("guard-7".into()));
+world.entity_mut(sword).insert(HumanGameId("sword-7".into()));
+// Capture after the game systems finish a tick.
+let save = HumanSnapshot::capture(world, actor)?;
+let bytes = serde_json::to_vec(&save)?;
+
+let restored: HumanSnapshot = serde_json::from_slice(&bytes)?;
+let root = restored.restore(receiving_world)?;
+```
+
+The snapshot stores the installed recipe and source digests, local transform, equipment grips,
+motion and action state, clock tick, playheads and event cursors. The receiver checks the pins before
+it changes the actor. It reuses entities by game ID and resolves local joints and clips. If an item
+is missing, it creates an entity for the ID and socket. The host supplies the item visuals and
+game logic. An item removed by rollback stays alive and loses its socket.
+
+Wait until `HumanRestoring` is absent and check `HumanRestoreFailed` before advancing the actor.
+The clock stops during preparation. The next tick resumes at the saved event cursor.
+For rollback, discard events from the abandoned timeline in the host event queue.
+Camera, detail level, asset handles and solver state stay local. `restore` keeps the installed
+skinning and physics choices on an existing actor. A new actor uses the defaults.
+Use `restore_with(world, skinning, physics)` to select them explicitly.
+
 ### Whole-character detail
 
 With the `render` feature, `HumanGamePlugin` selects a visual level for each root with `HumanCharacter`.
@@ -898,6 +972,20 @@ Both actors go through the same code, in `crates/bevy_human/examples/support/gam
 
 The code finds joints only through `JointRole::RightHand` with `HumanJointRoles::get` and through `HumanSocket`.
 It never reads the children of the root, a joint by index or a joint by name.
+
+### Simulation support and teleports
+
+With `tinynedo` and a simulation plugin, read `HumanSimulationSupport` after transform propagation.
+The `cloth`, `jelly` and `hair` fields each give a result and a reason if the solver cannot run.
+All three require a render device, `cpu_full` skinning, unit world scale and the supported hm08 body
+with UAL1 and no proxy. Cloth also requires the supported tunic. Jelly requires an adult body.
+Hair requires a supported attachment and package revision. An unsupported part keeps its fitted
+skinned mesh. The other parts can still simulate. Read the solver status for GPU errors or sleep.
+
+Insert `HumanSimulationReset` on the root when the game teleports it or replaces its pose abruptly.
+The plugin consumes the marker once and starts eligible solvers from the current pose.
+A root displacement of more than 1 m in one frame, a change in support or a generation swap also
+resets simulation.
 
 ### Optional shirt simulation
 

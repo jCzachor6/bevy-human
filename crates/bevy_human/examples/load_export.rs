@@ -6,6 +6,8 @@
 //!
 //! Usage: `load_export <file.glb> <recipe.json> <package-root> [--baked <file>]
 //! [--root-motion in_place|preserve|extract]`
+//! Or use `load_export --prebuilt <file.baked> <recipe.json> <package-root>`
+//! to install a runtime bake through the game registry.
 use bevy::{
     animation::AnimationPlugin,
     asset::{AssetPlugin, LoadState},
@@ -204,16 +206,83 @@ fn skinned_meshes(world: &mut World) -> Vec<(String, Vec<Vec3>)> {
     result
 }
 
+fn load_prebuilt(
+    file: &Path,
+    recipe: &Path,
+    root: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use bevy_human::prelude::*;
+
+    let limits = PackageLimits::default();
+    let bytes = human_assets::path::read_bounded(recipe, limits.json_bytes)?;
+    let checked = HumanRecipe::from_json(std::str::from_utf8(&bytes)?)?;
+    let path = std::path::absolute(file)?;
+    let registry =
+        HumanPackageRegistry::for_recipe(&PackageSource::disk(root)?, &checked, &limits)?
+            .with_prebuilt(
+                &checked,
+                PackageSource::disk(path.parent().ok_or("missing bake directory")?)?,
+                path.file_name()
+                    .and_then(|n| n.to_str())
+                    .ok_or("invalid bake name")?,
+                &limits,
+            )?;
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        bevy::transform::TransformPlugin,
+        AssetPlugin::default(),
+        HumanPlugin,
+    ))
+    .insert_resource(registry);
+    let actor = app
+        .world_mut()
+        .spawn(HumanRequest::from_recipe(checked.into_recipe()))
+        .id();
+    wait(&mut app, "prebuilt load", |world| {
+        match world.get::<HumanBuildState>(actor) {
+            Some(HumanBuildState::Ready) => Ok(true),
+            Some(HumanBuildState::Failed(e)) => Err(e.to_string()),
+            _ => Ok(false),
+        }
+    });
+    let source = app
+        .world()
+        .get::<HumanBuildSource>(actor)
+        .ok_or("missing source")?;
+    println!("{} {source:?}", file.display());
+    if *source == HumanBuildSource::Rebuilt
+        && let Some(report) = app.world().get::<HumanDiagnostics>(actor)
+        && let Some(reason) = report.warnings.iter().find(|w| w.starts_with("prebuilt "))
+    {
+        eprintln!("{reason}");
+    }
+    Ok(())
+}
+
 fn main() -> ExitCode {
-    let mut arguments = std::env::args().skip(1);
+    let mut arguments = std::env::args().skip(1).peekable();
+    let prebuilt = arguments.next_if(|flag| flag == "--prebuilt").is_some();
     let (Some(glb), Some(recipe), Some(root)) =
         (arguments.next(), arguments.next(), arguments.next())
     else {
         eprintln!(
-            "usage: load_export <file.glb> <recipe.json> <package-root> [--baked <file>] [--root-motion <policy>]"
+            "usage: load_export <file.glb> <recipe.json> <package-root> [--baked <file>] [--root-motion <policy>]\n       load_export --prebuilt <file.baked> <recipe.json> <package-root>"
         );
         return ExitCode::from(2);
     };
+    if prebuilt {
+        if arguments.next().is_some() {
+            return ExitCode::from(2);
+        }
+        return match load_prebuilt(Path::new(&glb), Path::new(&recipe), Path::new(&root)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let mut baked = None;
     let mut forced = None;
     while let Some(flag) = arguments.next() {

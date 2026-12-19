@@ -15,6 +15,8 @@ use glam::Mat2;
 
 /// Width and height of the texture that the mesh addresses, in pixels.
 pub const ATLAS: (u32, u32) = (1024, 512);
+/// Increment when patch placement or the mapping of an atlas tile changes.
+pub const ATLAS_VERSION: u32 = 1;
 const MAX_CLUSTERS: usize = 64;
 const FINE_HAIRS: usize = 16;
 
@@ -91,6 +93,19 @@ impl BrowShape {
         }
         mesh.close();
         mesh
+    }
+
+    /// Exact vertex order and winding of both L0 brows. A prebuilt mesh with
+    /// an older atlas must be rebuilt even when its material ID did not change.
+    pub fn matches_atlas(self, uvs: &[Vec2], indices: &[u32]) -> bool {
+        self.detail_indices(DetailLevel::L0, uvs.len())
+            .is_ok_and(|expected| expected == indices)
+            && (0..2)
+                .flat_map(|_| {
+                    self.patches()
+                        .flat_map(|patch| patch.vertices().map(|vertex| vertex.atlas))
+                })
+                .eq(uvs.iter().copied())
     }
 
     pub(crate) fn detail_indices(
@@ -320,11 +335,15 @@ impl Skin {
         sign: f32,
     ) -> HumanResult<Self> {
         let rest = &model.logical_positions;
-        let eye = mean(rest, group(model, &format!("helper-{side}-eye"))?);
+        let eye = mean(rest, group(model, side)?);
         let local = |i: usize| Vec2::new(sign * rest[i].x, rest[i].y - eye.y) * 1000.0;
         let mut normals = vec![Vec3::ZERO; positions.len()];
         let mut triangles = Vec::new();
-        for polygon in model.polygons.iter().filter(|p| p.group == "body") {
+        for polygon in model
+            .polygons
+            .iter()
+            .filter(|p| p.group == crate::profile::hm08::BODY)
+        {
             let corner = |k: usize| polygon.corners[k].logical_vertex as usize;
             if !(0..polygon.corners.len()).any(|k| {
                 let i = corner(k);

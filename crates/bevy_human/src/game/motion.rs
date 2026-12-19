@@ -10,7 +10,7 @@ use bevy::prelude::*;
 pub const COURSE_MIN_SPEED: f32 = 0.2;
 
 /// Where the actor faces.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum HumanFacing {
     /// The facing of the root: its `Transform` rotation turns +Z, the forward of the human.
     #[default]
@@ -25,7 +25,7 @@ pub enum HumanFacing {
 ///
 /// The plugin only reads it. For a root with a [`HumanCharacter`] it derives the
 /// [`HumanMotionState`]. The game still moves the root and owns collision.
-#[derive(Component, Clone, Copy, Debug, PartialEq)]
+#[derive(Component, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HumanMotion {
     /// The velocity of the actor in world space, in m/s, with +Y up. The motion over the ground
     /// is `x` and `z`; `y` is the vertical speed.
@@ -70,7 +70,7 @@ impl HumanMotion {
 /// tick of its [`HumanClock`].
 /// A [`HumanMotionSet`](crate::HumanMotionSet) maps it to the clips, see
 /// [`HumanLocomotion`](crate::HumanLocomotion).
-#[derive(Component, Clone, Copy, Debug, PartialEq)]
+#[derive(Component, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HumanMotionState {
     /// The planar velocity in world space in m/s, smoothed by
     /// [`HumanMotionSettings::response`]. Its `y` is zero.

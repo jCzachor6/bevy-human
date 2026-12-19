@@ -1,6 +1,6 @@
 use super::*;
 use crate::{AssetError, AssetResult, PackageLimits, data::*};
-use human_core::{ContentDigest, Mat4, Quat, Vec3};
+use human_core::{ContentDigest, Mat4, Quat, Vec3, profile::UAL1};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -237,8 +237,8 @@ pub fn decode_ual_rig(bytes: &[u8], limits: &PackageLimits) -> AssetResult<UalRi
 pub fn validate_ual_rig(rig: &UalRig, limits: &PackageLimits) -> AssetResult<()> {
     if rig.nodes.is_empty()
         || rig.nodes.len() > limits.joints * 4
-        || rig.joint_nodes.len() != 65
-        || rig.inverse_binds.len() != 65
+        || rig.joint_nodes.len() != UAL1.names.len()
+        || rig.inverse_binds.len() != UAL1.names.len()
     {
         return Err(AssetError::data(
             "UAL rig",
@@ -260,9 +260,11 @@ pub fn validate_ual_rig(rig: &UalRig, limits: &PackageLimits) -> AssetResult<()>
             return Err(AssetError::data("UAL rig", "duplicate joint node or name"));
         }
     }
-    if rig.nodes[rig.joint_nodes[0] as usize].name != "root"
-        || rig.nodes[rig.joint_nodes[1] as usize].name != "pelvis"
-        || rig.nodes[rig.joint_nodes[6] as usize].name != "Head"
+    if rig
+        .joint_nodes
+        .iter()
+        .zip(UAL1.names)
+        .any(|(&node, &name)| rig.nodes[node as usize].name != name)
     {
         return Err(AssetError::data(
             "UAL rig",

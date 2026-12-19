@@ -30,7 +30,19 @@ const PHASE_SYNC: f64 = 1e-3;
 /// every event of the play carries. The numbers of an actor are unique, start at 1 and grow with
 /// each play. The locomotion of the actor, the base layer under the actions, is the instance
 /// [`Self::LOCOMOTION`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct HumanPlayInstance(pub u64);
 
 impl HumanPlayInstance {
@@ -108,7 +120,7 @@ pub struct HumanAnimationEvent {
 }
 
 /// What the host asked for, in the order in which it asked.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Command {
     Play {
         instance: HumanPlayInstance,
@@ -119,7 +131,7 @@ enum Command {
 }
 
 /// The action that plays on the actor: its name and how far it has played.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Running {
     instance: HumanPlayInstance,
     action: Arc<str>,
@@ -130,7 +142,7 @@ struct Running {
 
 /// An action that was interrupted and goes out. It plays on to show the fade, delivers no
 /// marker and ends without an event.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Leaving {
     action: Arc<str>,
     time: f64,
@@ -166,7 +178,7 @@ pub struct HumanActionPlaying {
 ///
 /// The state holds the names and the numbers of the plays and no clip. The install never touches
 /// it, so a rebuild keeps the running action, its time and its instance.
-#[derive(Component, Clone, Debug, Default, PartialEq)]
+#[derive(Component, Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HumanActions {
     /// The instance that the last play got.
     last: u64,
@@ -178,6 +190,24 @@ pub struct HumanActions {
 }
 
 impl HumanActions {
+    pub(super) fn valid_for_restore(&self) -> bool {
+        let valid_time = |time: f64| time.is_finite() && time >= 0.;
+        let valid_instance = |play: HumanPlayInstance| (1..=self.last).contains(&play.0);
+        self.last < u64::MAX
+            && valid_time(self.contacts.position())
+            && self
+                .current
+                .as_ref()
+                .is_none_or(|a| valid_instance(a.instance) && valid_time(a.time.position()))
+            && self.leaving.as_ref().is_none_or(|a| {
+                valid_time(a.time) && valid_time(a.age) && (0.0..=1.0).contains(&a.from)
+            })
+            && self.queue.iter().all(|command| match command {
+                Command::Play { instance, .. } => valid_instance(*instance),
+                _ => true,
+            })
+    }
+
     /// Plays the action of this name on the next tick and returns the instance of the play. The
     /// action that plays is interrupted when the new one starts. Use the instance to tell the
     /// events of this play from the others.

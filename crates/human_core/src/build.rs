@@ -331,41 +331,8 @@ pub fn generate_reusing(
     }
     if let Some(old) = previous.filter(|old| old.keys.pose == keys.pose) {
         generated.pose = old.generated.pose.clone();
-    } else if let Some(fitted) = &generated.rig {
-        let body_values = recipe
-            .pose
-            .body_units
-            .iter()
-            .map(|(id, value)| (id.clone(), *value as f32))
-            .collect::<std::collections::BTreeMap<_, _>>();
-        let face_values = recipe
-            .pose
-            .face_units
-            .iter()
-            .map(|(id, value)| (id.clone(), *value as f32))
-            .collect::<std::collections::BTreeMap<_, _>>();
-        let expression = request.expression.as_ref().map(|expression| {
-            (
-                expression.as_ref(),
-                recipe.pose.expression.as_ref().map_or(0.0, |e| e.weight) as f32,
-            )
-        });
-        let face_values = layered_face_values(&face_values, expression);
-        let has_pose = !body_values.is_empty() || !face_values.is_empty();
-        if has_pose || request.expression.is_some() {
-            let library = request.pose.as_deref().ok_or_else(|| {
-                HumanError::new(
-                    ErrorCode::HumanMissingAsset,
-                    "/pose",
-                    "native pose unit data was not resolved for the selected rig",
-                )
-            })?;
-            library.validate(fitted)?;
-            if let Some(expression) = request.expression.as_ref() {
-                expression.validate(library)?;
-            }
-            generated.pose = Some(evaluate_pose(fitted, library, &body_values, &face_values)?);
-        }
+    } else {
+        apply_pose(request, &mut generated)?;
     }
     generated.clip = request.clip.clone();
     // The face parts are built in code on the fitted body. A model without the anchors
@@ -553,6 +520,131 @@ pub fn generate_reusing(
         fits,
         coverage_diagnostics,
     })
+}
+
+fn apply_pose(request: &ResolvedHuman, generated: &mut GeneratedHuman) -> HumanResult<()> {
+    let recipe = request.recipe.recipe();
+    if let Some(fitted) = &generated.rig {
+        let body_values = recipe
+            .pose
+            .body_units
+            .iter()
+            .map(|(id, value)| (id.clone(), *value as f32))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let face_values = recipe
+            .pose
+            .face_units
+            .iter()
+            .map(|(id, value)| (id.clone(), *value as f32))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let expression = request.expression.as_ref().map(|expression| {
+            (
+                expression.as_ref(),
+                recipe.pose.expression.as_ref().map_or(0.0, |e| e.weight) as f32,
+            )
+        });
+        let face_values = layered_face_values(&face_values, expression);
+        let has_pose = !body_values.is_empty() || !face_values.is_empty();
+        if has_pose || request.expression.is_some() {
+            let library = request.pose.as_deref().ok_or_else(|| {
+                HumanError::new(
+                    ErrorCode::HumanMissingAsset,
+                    "/pose",
+                    "native pose unit data was not resolved for the selected rig",
+                )
+            })?;
+            library.validate(fitted)?;
+            if let Some(expression) = request.expression.as_ref() {
+                expression.validate(library)?;
+            }
+            generated.pose = Some(evaluate_pose(fitted, library, &body_values, &face_values)?);
+        }
+    }
+    Ok(())
+}
+
+/// Checked native streams, in authored order. Re-resolve the initial pose and
+/// selected clip against local sources when the streams enter the runtime.
+pub struct PrebuiltGeometry {
+    pub positions: Vec<glam::Vec3>,
+    pub body: RenderGeometry,
+    pub body_weights: Vec<Vec<Influence>>,
+    pub parts: Vec<GeneratedPart>,
+    pub masked: Vec<u32>,
+    pub rig: Option<FittedRig>,
+    pub diagnostics: Vec<HumanError>,
+}
+
+impl GenerationProducts {
+    /// Recover the same editable base and inspection data as a live build.
+    /// A later outfit edit regenerates missing unmasked fits on demand.
+    pub fn from_prebuilt(
+        request: &ResolvedHuman,
+        geometry: PrebuiltGeometry,
+        render: &crate::deform::RenderSurface,
+        visible_indices: &[u32],
+    ) -> HumanResult<Self> {
+        let PrebuiltGeometry {
+            positions,
+            body,
+            body_weights,
+            parts,
+            masked,
+            rig,
+            diagnostics,
+        } = geometry;
+        let invalid = |why| HumanError::new(ErrorCode::HumanIncompatibleAsset, "/prebuilt", why);
+        if positions.len() != request.model.logical_positions.len() {
+            return Err(invalid("logical vertex count changed"));
+        }
+        let base = Arc::new(crate::deform::body_from_positions(
+            positions,
+            render,
+            Some(visible_indices),
+            request.build_key,
+        )?);
+        if !masked.len().is_multiple_of(3)
+            || masked
+                .iter()
+                .any(|&v| v as usize >= base.body.positions.len())
+        {
+            return Err(invalid("invalid hidden body triangles"));
+        }
+        let mut generated = (*base).clone();
+        if let Some(rig) = &rig {
+            rig.validate(generated.logical_positions.len())?;
+            if request
+                .recipe
+                .recipe()
+                .rig
+                .as_ref()
+                .is_some_and(|r| r.skinning == Skinning::Gpu4)
+            {
+                crate::rig::validate_gpu_capacity(rig.bones.len())?;
+            }
+            for matrix in &rig.rest_globals {
+                let joint = matrix.transform_point3(glam::Vec3::ZERO);
+                generated.rest_bounds.min = generated.rest_bounds.min.min(joint);
+                generated.rest_bounds.max = generated.rest_bounds.max.max(joint);
+            }
+        }
+        generated.body = body;
+        generated.body_weights = body_weights;
+        generated.attachments = parts;
+        generated.masked_body_indices = masked;
+        generated.rig = rig;
+        generated.clip = request.clip.clone();
+        generated.diagnostics = diagnostics;
+        apply_pose(request, &mut generated)?;
+        include_in_bounds(&mut generated);
+        Ok(Self {
+            keys: request.product_keys()?,
+            generated: Arc::new(generated),
+            base,
+            fits: BTreeMap::new(),
+            coverage_diagnostics: Vec::new(),
+        })
+    }
 }
 
 /// Include fitted surfaces in culling bounds, also when a proxy replaces the body.

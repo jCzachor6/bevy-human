@@ -28,8 +28,11 @@ use std::{
 
 /// The package name of the materials that the painted skin makes. No package holds them.
 pub const PACKAGE: &str = "human.skin";
-/// Width and height of the skin image, in pixels.
-pub const SIZE: u32 = 2048;
+pub use crate::profile::hm08::layout::{PLACEMENTS, SIZE};
+use crate::profile::hm08::{
+    BODY,
+    layout::{self, BOX_TOLERANCE, FOOT_ISLAND, HAND_ISLAND, HEAD_ISLAND, ISLANDS},
+};
 /// Each island owns this number of pixels around it. A renderer that reads between
 /// pixels at a border of an island thus reads skin.
 pub const BLEED: u32 = 8;
@@ -120,16 +123,7 @@ impl Region {
     /// Width and height of the canvas, in pixels. A canvas has the pixels of its island
     /// in the skin image and a margin of 4 pixels.
     pub fn size(self) -> (u32, u32) {
-        match self {
-            Self::Head => (690, 730),
-            Self::Body => (766, 1720),
-            Self::Hand => (403, 389),
-            Self::Foot => (352, 336),
-            Self::Mouth => (175, 264),
-            Self::Socket => (142, 184),
-            Self::Lips => (225, 347),
-            Self::Lids => (279, 201),
-        }
+        layout::canvas_size(self)
     }
 }
 
@@ -336,7 +330,13 @@ pub struct Placement {
     y: (i32, i32),
 }
 
-const fn place(region: Region, left: bool, swap: bool, x: (i32, i32), y: (i32, i32)) -> Placement {
+pub(crate) const fn place(
+    region: Region,
+    left: bool,
+    swap: bool,
+    x: (i32, i32),
+    y: (i32, i32),
+) -> Placement {
     Placement {
         region,
         left,
@@ -345,30 +345,6 @@ const fn place(region: Region, left: bool, swap: bool, x: (i32, i32), y: (i32, i
         y,
     }
 }
-
-/// The placements of the base model `hm08`. `Layout::owners` has indices into this table.
-pub const PLACEMENTS: [Placement; 16] = [
-    place(Region::Body, false, false, (-14, 1), (-49, 1)),
-    place(Region::Body, true, false, (1544, -1), (-49, 1)),
-    // The head island lies on its side: the top of the head is at its left end, and the
-    // right half of the head is its lower half.
-    place(Region::Head, false, true, (1747, -1), (-1309, 1)),
-    place(Region::Head, true, true, (-369, 1), (-1309, 1)),
-    place(Region::Hand, false, false, (-736, 1), (-1640, 1)),
-    place(Region::Hand, true, false, (1566, -1), (-1641, 1)),
-    place(Region::Foot, false, false, (-44, 1), (-1697, 1)),
-    place(Region::Foot, true, false, (753, -1), (-1697, 1)),
-    place(Region::Mouth, false, false, (-1547, 1), (-1764, 1)),
-    place(Region::Mouth, true, false, (1895, -1), (-1764, 1)),
-    place(Region::Socket, false, false, (-20, 1), (-747, 1)),
-    place(Region::Socket, true, false, (313, -1), (-747, 1)),
-    // The lips and the eyelids, which `remap` moves to islands of their own: the
-    // centre line of the lips is the column 1788.
-    place(Region::Lips, false, false, (-1563, 1), (-5, 1)),
-    place(Region::Lips, true, false, (2012, -1), (-5, 1)),
-    place(Region::Lids, false, false, (-37, 1), (-1, 1)),
-    place(Region::Lids, true, false, (1513, -1), (0, 1)),
-];
 
 /// The placement of one side of a region.
 fn side(region: Region, left: bool) -> &'static Placement {
@@ -440,27 +416,6 @@ impl Placement {
     }
 }
 
-/// One island of the base model `hm08`: its box in the skin image (smallest x and y,
-/// largest x and y, in pixels) and its region. An island has the right side, the left
-/// side, or both: the side of a polygon is the side of the body that has its middle.
-const ISLANDS: [([f32; 4], Region); 12] = [
-    ([18.86, 53.54, 1539.79, 1764.60], Region::Body),
-    ([1313.28, 373.49, 2034.72, 1743.47], Region::Head),
-    ([740.16, 1644.89, 1134.87, 2024.37], Region::Hand),
-    ([1167.92, 1645.89, 1562.63, 2025.36], Region::Hand),
-    ([48.08, 1701.30, 391.37, 2028.32], Region::Foot),
-    ([406.22, 1701.30, 749.51, 2028.32], Region::Foot),
-    ([1551.63, 1768.57, 1891.82, 2023.70], Region::Mouth),
-    ([24.18, 751.91, 157.33, 926.94], Region::Socket),
-    ([176.42, 751.91, 309.57, 926.94], Region::Socket),
-    // The lips, which `remap` moves out of the head island.
-    ([1567.36, 10.20, 2008.64, 347.24], Region::Lips),
-    // The eyelids of the right eye and of the left eye, which `remap` moves out of
-    // the head island.
-    ([42.42, 5.10, 311.11, 197.43], Region::Lids),
-    ([1239.89, 4.10, 1508.58, 196.43], Region::Lids),
-];
-
 /// The placement of a polygon of an island of a region. The side of a polygon is the
 /// side of the body that has its middle: the right side of the body is at negative x.
 fn placement_of(model: &BaseModel, polygon: &Polygon, region: Region) -> &'static Placement {
@@ -471,10 +426,6 @@ fn placement_of(model: &BaseModel, polygon: &Polygon, region: Region) -> &'stati
         .sum();
     side(region, middle > 0.0)
 }
-
-/// An island of a model matches an island of the table when each side of its box is
-/// nearer than this, in pixels.
-const BOX_TOLERANCE: f32 = 0.75;
 
 /// The box of each texture island that the body of a model must have for the painted
 /// skin, in pixels of the skin image: left, top, right, bottom. These are the islands
@@ -499,7 +450,7 @@ pub struct Layout {
 /// coordinates of its body polygons.
 fn layout_key(model: &BaseModel) -> ContentDigest {
     let mut bytes = Vec::new();
-    for polygon in model.polygons.iter().filter(|p| p.group == "body") {
+    for polygon in model.polygons.iter().filter(|p| p.group == BODY) {
         bytes.push(polygon.corners.len() as u8);
         for corner in &polygon.corners {
             bytes.extend(corner.uv.to_le_bytes());
@@ -529,7 +480,7 @@ fn islands(model: &BaseModel) -> Islands {
         }
         node
     }
-    let body = |index: &usize| model.polygons[*index].group == "body";
+    let body = |index: &usize| model.polygons[*index].group == BODY;
     for polygon in (0..model.polygons.len()).filter(body) {
         let corners = &model.polygons[polygon].corners;
         let first = root(&mut parent, corners[0].uv);
@@ -924,12 +875,6 @@ fn seams(
         .filter(|seam| seam.weight > 0)
         .collect()
 }
-
-/// The indices in the table of the head island, the island of the right hand, and the
-/// island of the right foot.
-const HEAD_ISLAND: usize = 1;
-const HAND_ISLAND: usize = 2;
-const FOOT_ISLAND: usize = 4;
 
 /// The place in the head island of a point of an island that has a part of the head at
 /// a larger size, in pixels of the skin image; `None` for a point of another island. An

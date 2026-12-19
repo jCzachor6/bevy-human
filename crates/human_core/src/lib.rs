@@ -13,6 +13,7 @@ pub mod ids;
 pub mod locomotion;
 pub mod lod;
 pub mod markers;
+pub mod profile;
 pub mod recipe;
 pub mod rig;
 pub mod skin;

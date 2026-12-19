@@ -2,7 +2,8 @@
 use crate::cache::Cache;
 use bevy::prelude::Resource;
 use human_assets::{
-    AssetError, PackageLimits, ValidatedPackage, body_assets,
+    AssetError, PackageLimits, PackageSource, ValidatedPackage,
+    generate::BodyTopology,
     package::{ClipIdentity, merge_catalogs},
 };
 use human_core::{
@@ -20,17 +21,63 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-#[derive(Clone)]
 struct CachedModel {
+    package: Arc<ValidatedPackage>,
     base: Arc<BaseModel>,
-    assets: Arc<human_core::deform::BodyAssets>,
+    topology: BodyTopology,
+    assets: Mutex<Option<Arc<human_core::deform::BodyAssets>>>,
+}
+
+impl CachedModel {
+    /// Defer target decoding until generation is actually needed.
+    fn for_generation(&self) -> HumanResult<Arc<human_core::deform::BodyAssets>> {
+        let mut slot = self.assets.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(assets) = &*slot {
+            return Ok(assets.clone());
+        }
+        let targets = self
+            .package
+            .load_targets(&self.base.id)
+            .map_err(human_error)?;
+        let assets = Arc::new(
+            self.topology
+                .clone()
+                .with_targets(&targets)
+                .map_err(human_error)?,
+        );
+        *slot = Some(assets.clone());
+        Ok(assets)
+    }
 }
 
 #[derive(Clone)]
+struct Prebuilt {
+    source: PackageSource,
+    path: String,
+    limits: PackageLimits,
+}
+
+impl Prebuilt {
+    fn load(
+        &self,
+        resolved: &ResolvedHuman,
+        topology: &BodyTopology,
+    ) -> human_assets::AssetResult<GenerationProducts> {
+        let bytes = self.source.read(&self.path, self.limits.file_bytes)?;
+        human_assets::codec::baked::decode_prebuilt(&bytes, &self.limits, resolved, topology)
+    }
+}
+
+// The geometry key omits paint. A registered bake must also pass its own
+// dependency checks, even when an actor with different paint is already live.
+type VariantKey = (ContentDigest, Option<ContentDigest>);
+
+#[derive(Clone)]
 struct RegistryInner {
+    prebuilt: BTreeMap<ContentDigest, Prebuilt>,
     packages: Vec<Arc<ValidatedPackage>>,
     cache: Arc<Cache<(AssetId, ContentDigest), CachedModel>>,
-    variants: Arc<Cache<ContentDigest, Variant>>,
+    variants: Arc<Cache<VariantKey, Variant>>,
     clips: Arc<Mutex<ClipCache>>,
     /// The source file digest of the source rig of each clip namespace of a package, by the
     /// content digest of the package. A package of this digest never changes, so an entry
@@ -153,6 +200,7 @@ impl HumanPackageRegistry {
     /// that the `human_tool` import commands write. The folder is read once.
     pub fn from_package_root(root: impl AsRef<Path>) -> HumanResult<Self> {
         let root = root.as_ref();
+        let source = PackageSource::disk(root).map_err(human_error)?;
         let failure = |message: String| HumanError::new(ErrorCode::HumanMissingAsset, "", message);
         let mut found = Vec::new();
         let packages = std::fs::read_dir(root)
@@ -164,7 +212,12 @@ impl HumanPackageRegistry {
             for revision in revisions.flatten() {
                 let manifest = revision.path().join("manifest.human.pack.json");
                 if manifest.is_file() {
-                    found.push(manifest);
+                    let relative = manifest
+                        .strip_prefix(root)
+                        .map_err(|_| failure("manifest outside package root".into()))?
+                        .to_str()
+                        .ok_or_else(|| failure("invalid package path".into()))?;
+                    found.push(relative.replace(std::path::MAIN_SEPARATOR, "/"));
                 }
             }
         }
@@ -175,14 +228,47 @@ impl HumanPackageRegistry {
                 root.display()
             )));
         }
-        Self::from_manifests(found)
+        Self::from_source(&source, found, &PackageLimits::default())
+    }
+
+    /// Select manifest paths in a shipped archive, virtual file system or explicit disk root.
+    pub fn from_source(
+        source: &PackageSource,
+        manifests: impl IntoIterator<Item = impl AsRef<str>>,
+        limits: &PackageLimits,
+    ) -> HumanResult<Self> {
+        Self::collect_packages(
+            manifests
+                .into_iter()
+                .map(|path| ValidatedPackage::open_from(source, path.as_ref(), limits)),
+        )
+    }
+
+    /// Select only the packages that a recipe pins, without directory discovery.
+    pub fn for_recipe(
+        source: &PackageSource,
+        recipe: &ValidatedRecipe,
+        limits: &PackageLimits,
+    ) -> HumanResult<Self> {
+        let packages = human_assets::package::packages_from_source(source, recipe, limits)
+            .map_err(human_error)?;
+        Self::collect_packages(packages.into_iter().map(Ok))
     }
 
     pub fn from_manifests<P: AsRef<Path>>(paths: impl IntoIterator<Item = P>) -> HumanResult<Self> {
+        Self::collect_packages(
+            paths
+                .into_iter()
+                .map(|path| ValidatedPackage::open(path.as_ref(), &PackageLimits::default())),
+        )
+    }
+
+    fn collect_packages(
+        input: impl IntoIterator<Item = human_assets::AssetResult<ValidatedPackage>>,
+    ) -> HumanResult<Self> {
         let mut packages = Vec::new();
-        for path in paths {
-            let package = ValidatedPackage::open(path.as_ref(), &PackageLimits::default())
-                .map_err(human_error)?;
+        for package in input {
+            let package = package.map_err(human_error)?;
             if let Some(existing) = packages.iter().find(|existing: &&ValidatedPackage| {
                 existing.manifest.id == package.manifest.id
                     && existing.manifest.revision == package.manifest.revision
@@ -201,6 +287,7 @@ impl HumanPackageRegistry {
         }
         Ok(Self {
             inner: RegistryInner {
+                prebuilt: BTreeMap::new(),
                 packages: packages.into_iter().map(Arc::new).collect(),
                 cache: Arc::new(Cache::new(4)),
                 variants: Arc::new(Cache::new(8)),
@@ -210,6 +297,33 @@ impl HumanPackageRegistry {
                 skins: Arc::new(human_face::skin::SkinCache::new(SKIN_CACHE_BYTES)),
             },
         })
+    }
+
+    /// Register a runtime bake for this recipe. The worker checks dependencies
+    /// on a cache miss. An absent, corrupt or stale file falls back to the
+    /// pinned source build and records the reason in HumanDiagnostics.
+    pub fn with_prebuilt(
+        mut self,
+        recipe: &ValidatedRecipe,
+        source: PackageSource,
+        path: impl Into<String>,
+        limits: &PackageLimits,
+    ) -> HumanResult<Self> {
+        let path = path.into();
+        human_assets::path::relative_path(&path).map_err(human_error)?;
+        limits.validate().map_err(human_error)?;
+        self.selected(recipe)?;
+        let key = prebuilt_key(recipe)?;
+        self.inner.prebuilt.insert(
+            key,
+            Prebuilt {
+                source,
+                path,
+                limits: limits.clone(),
+            },
+        );
+        self.inner.variants = Arc::new(self.inner.variants.empty());
+        Ok(self)
     }
 
     /// Keep up to this many recent rest builds and source models. Zero releases
@@ -267,6 +381,14 @@ impl HumanPackageRegistry {
             human.generated.rig.as_ref().ok_or_else(|| {
                 HumanError::new(ErrorCode::HumanRig, "/rig", "the human has no rig")
             })?;
+        if !rig.profile().ual_clips {
+            return Err(HumanError::new(
+                ErrorCode::HumanUnsupportedFeature,
+                "/rig",
+                "no UAL clip adapter for this rig",
+            )
+            .with_asset(&rig.id));
+        }
         let pinned = self.pinned(&human.packages)?;
         let selection = self.clip_selection(&pinned, rig, clip)?;
         if let Some(hit) = self.cached_clip(&selection.key) {
@@ -286,6 +408,36 @@ impl HumanPackageRegistry {
         })()
         .map_err(human_error)?;
         self.adapted(selection.key, &source.0, rig, &source.1)
+    }
+
+    /// Full text of the notice files in the packages pinned by this recipe.
+    pub fn notices(
+        &self,
+        recipe: &ValidatedRecipe,
+    ) -> HumanResult<Vec<human_core::export::ExportNotice>> {
+        let selected = self.selected(recipe)?;
+        human_assets::export::notices_from(selected.iter().map(Arc::as_ref)).map_err(human_error)
+    }
+
+    /// Exact identities in deterministic order for saves and prebuilt dependencies.
+    pub fn source_locks(
+        &self,
+        recipe: &ValidatedRecipe,
+    ) -> HumanResult<Vec<human_core::export::SourceLock>> {
+        let mut locks: Vec<_> = self
+            .selected(recipe)?
+            .into_iter()
+            .map(|package| {
+                let m = &package.manifest;
+                human_core::export::SourceLock {
+                    package: m.id.clone(),
+                    revision: m.revision.clone(),
+                    digest: m.content_digest,
+                }
+            })
+            .collect();
+        locks.sort_by(|a, b| a.package.cmp(&b.package));
+        Ok(locks)
     }
 
     pub(crate) fn build(
@@ -321,10 +473,17 @@ impl HumanPackageRegistry {
             cached.base.clone(),
             &Capabilities::rigged_generation(),
         )?;
-        resolved.body = Some(cached.assets.clone());
         let keys = resolved.product_keys()?;
         check_cancelled(cancelled)?;
-        let variant = self.inner.variants.get_or_build(keys.variant, || {
+        let prebuilt = if self.inner.prebuilt.is_empty() {
+            None
+        } else {
+            self.inner
+                .prebuilt
+                .get_key_value(&prebuilt_key(&resolved.recipe)?)
+        };
+        let variant_key = (keys.variant, prebuilt.map(|(key, _)| *key));
+        let variant = self.inner.variants.get_or_build(variant_key, || {
             let previous = self.inner.variants.best(|old| {
                 let prior = &old.products.keys;
                 (
@@ -347,19 +506,23 @@ impl HumanPackageRegistry {
                 &keys,
                 previous.as_deref(),
                 skinning,
+                prebuilt.map(|(_, bake)| bake),
             )
         })?;
         check_cancelled(cancelled)?;
         let generated = &variant.products.generated;
         let animation = match (generated.rig.as_ref(), generated.clip.as_deref()) {
             (Some(rig), Some(clip)) => {
-                let key = self.clip_selection(&selected, rig, &clip.id)?.key;
-                let profile = &variant
-                    .rig
-                    .as_ref()
-                    .expect("fitted rig has a source")
-                    .profile;
-                Some(self.adapted(key, profile, rig, clip)?)
+                let selection = self.clip_selection(&selected, rig, &clip.id)?;
+                if let Some(hit) = self.cached_clip(&selection.key) {
+                    Some(hit)
+                } else if let Some(source) = &variant.rig {
+                    Some(self.adapted(selection.key, &source.profile, rig, clip)?)
+                } else {
+                    let profile = human_assets::generate::rig_profile(&selection.rig_package)
+                        .map_err(human_error)?;
+                    Some(self.adapted(selection.key, &profile, rig, clip)?)
+                }
             }
             _ => None,
         };
@@ -403,33 +566,25 @@ impl HumanPackageRegistry {
         )?;
         #[cfg(feature = "tinynedo")]
         let config = resolved.recipe.recipe();
+        #[cfg(feature = "tinynedo")]
+        let support = human_core::profile::hm08::Simulation::resolve(config);
         Ok(BuiltBody {
             #[cfg(feature = "tinynedo")]
             physics: config.physics,
             #[cfg(feature = "tinynedo")]
-            hair_profile: crate::cloth::HairKind::resolve(config),
+            simulation: support,
             #[cfg(feature = "tinynedo")]
             profile: crate::cloth::Profile {
                 firmness: config.body.breast_firmness as f32,
-                eligible: config.model.as_str() == "human.core/models/hm08"
-                    && config.geometry.proxy.is_none()
-                    && config.body.age >= 0.5
-                    && config
-                        .packages
-                        .iter()
-                        .any(|p| p.id.as_str() == "human.core" && p.revision == "hm08-v1"),
+                eligible: support.jelly,
             },
-            #[cfg(feature = "tinynedo")]
-            cloth_profile: resolved.recipe.recipe().packages.iter().any(|p| {
-                p.id.as_str() == "human.wardrobe"
-                    && p.revision.as_str() == crate::cloth::WARDROBE_REVISION
-            }),
             variant,
             skinning,
             animation,
             playback,
             #[cfg(feature = "render")]
             surfaces,
+            sources: self.source_locks(&resolved.recipe)?.into(),
             packages: resolved.recipe.recipe().packages.as_slice().into(),
         })
     }
@@ -565,16 +720,20 @@ impl HumanPackageRegistry {
             .collect()
     }
 
-    fn cached(&self, package: &ValidatedPackage, id: &AssetId) -> HumanResult<Arc<CachedModel>> {
+    fn cached(
+        &self,
+        package: &Arc<ValidatedPackage>,
+        id: &AssetId,
+    ) -> HumanResult<Arc<CachedModel>> {
         self.inner
             .cache
             .get_or_build((id.clone(), package.manifest.content_digest), || {
                 let imported = package.load_model(id).map_err(human_error)?;
-                let targets = package.load_targets(id).map_err(human_error)?;
-                let assets = body_assets(&imported, &targets).map_err(human_error)?;
                 Ok(CachedModel {
+                    topology: BodyTopology::from_model(&imported).map_err(human_error)?,
                     base: Arc::new(imported.base),
-                    assets: Arc::new(assets),
+                    package: package.clone(),
+                    assets: Mutex::default(),
                 })
             })
     }
@@ -583,6 +742,8 @@ impl HumanPackageRegistry {
 /// Products shared by actors whose initial pose and rest build match. Playback,
 /// physics and the editable material factors are outside this snapshot.
 pub(crate) struct Variant {
+    pub source: crate::HumanBuildSource,
+    pub rebuild_reason: Option<String>,
     pub products: GenerationProducts,
     rig: Option<Arc<human_core::rig::RigAssets>>,
     pub inverse_binds: Arc<Vec<human_core::Mat4>>,
@@ -593,6 +754,16 @@ pub(crate) struct Variant {
     pub outfit: Arc<human_core::attachment::OutfitAssets>,
 }
 
+fn prebuilt_key(recipe: &ValidatedRecipe) -> HumanResult<ContentDigest> {
+    let mut r = recipe.recipe().clone();
+    r.id.clear();
+    r.metadata.clear();
+    r.physics = Default::default();
+    Ok(ContentDigest::of(
+        r.validate()?.canonical_json()?.as_bytes(),
+    ))
+}
+
 fn build_variant(
     resolved: &mut ResolvedHuman,
     packages: &[ValidatedPackage],
@@ -600,6 +771,7 @@ fn build_variant(
     keys: &ProductKeys,
     previous: Option<&Variant>,
     skinning: Option<Skinning>,
+    prebuilt: Option<&Prebuilt>,
 ) -> HumanResult<Variant> {
     let recipe = &resolved.recipe;
     let same_rig = previous.filter(|old| old.products.keys.rig == keys.rig);
@@ -619,14 +791,8 @@ fn build_variant(
         ),
     };
     resolved.outfit = Some(outfit.clone());
-    resolved.rig = match same_rig {
-        Some(old) => old.rig.clone(),
-        None => human_assets::generate::rig_assets(packages, recipe, &cached.base)
-            .map_err(human_error)?
-            .map(Arc::new),
-    };
     let pose = &recipe.recipe().pose;
-    if same_rig.is_none_or(|old| old.products.keys.pose != keys.pose)
+    if (prebuilt.is_some() || same_rig.is_none_or(|old| old.products.keys.pose != keys.pose))
         && (!pose.body_units.is_empty() || !pose.face_units.is_empty() || pose.expression.is_some())
     {
         resolved.pose = human_assets::generate::pose_library(packages, recipe, &cached.base)
@@ -642,7 +808,26 @@ fn build_variant(
             .map_err(human_error)?
             .map(Arc::new),
     };
-    let products = generate_reusing(resolved, previous.map(|old| &old.products))?;
+    use crate::HumanBuildSource;
+    let (products, source, rebuild_reason) = match prebuilt
+        .map(|p| p.load(resolved, &cached.topology))
+    {
+        Some(Ok(products)) => (products, HumanBuildSource::Prebuilt, None),
+        rejected => {
+            resolved.body = Some(cached.for_generation()?);
+            resolved.rig = match same_rig {
+                Some(old) => old.rig.clone(),
+                None => human_assets::generate::rig_assets(packages, recipe, &cached.base)
+                    .map_err(human_error)?
+                    .map(Arc::new),
+            };
+            let products = generate_reusing(resolved, previous.map(|old| &old.products))?;
+            match rejected {
+                Some(Err(error)) => (products, HumanBuildSource::Rebuilt, Some(error.to_string())),
+                _ => (products, HumanBuildSource::Generated, None),
+            }
+        }
+    };
     let generated = &products.generated;
     let (visible_min_y, dimensions, position_digest, inverse_binds) = match same_rig {
         Some(old) => (
@@ -654,7 +839,7 @@ fn build_variant(
         None => {
             let positions = &generated.logical_positions;
             let visible = &cached.base.visible_body_vertices;
-            let ranges = &cached.assets.ranges;
+            let ranges = &cached.topology.ranges;
             let mut landmarks = generated
                 .rig
                 .as_ref()
@@ -682,6 +867,8 @@ fn build_variant(
         None => crate::lifecycle::skin_statistics(generated, skinning)?,
     };
     Ok(Variant {
+        source,
+        rebuild_reason,
         products,
         rig: resolved.rig.clone(),
         inverse_binds,
@@ -697,17 +884,16 @@ fn build_variant(
 pub(crate) struct BuiltBody {
     pub variant: Arc<Variant>,
     #[cfg(feature = "tinynedo")]
-    pub cloth_profile: bool,
+    pub simulation: human_core::profile::hm08::Simulation,
     #[cfg(feature = "tinynedo")]
     pub profile: crate::cloth::Profile,
     #[cfg(feature = "tinynedo")]
     pub physics: human_core::recipe::Physics,
-    #[cfg(feature = "tinynedo")]
-    pub hair_profile: Option<crate::cloth::HairKind>,
     pub skinning: Option<Skinning>,
     pub animation: Option<Arc<AdaptedClip>>,
     pub playback: Option<human_core::animation::ClipPlayback>,
     /// The package pins of the recipe that gave this body.
+    pub sources: Arc<[human_core::export::SourceLock]>,
     pub packages: Arc<[PackagePin]>,
     #[cfg(feature = "render")]
     pub surfaces: crate::surfaces::Prepared,

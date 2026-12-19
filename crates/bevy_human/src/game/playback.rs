@@ -17,13 +17,15 @@ use super::{
 };
 use crate::{HumanHostPose, HumanRootMotion, HumanSkeleton};
 use bevy::prelude::*;
+#[cfg(test)]
+use human_core::rig::UAL1_JOINT_COUNT;
 use human_core::{
     animation::{AdaptedClip, blend_poses, blend_weighted, clip_time},
     locomotion::{
         CourseShares, MIN_WEIGHT, MovingGait, advance_phase, approach_weights, phase_rate,
         phase_time, speed_weights,
     },
-    rig::{LocalTransform, UAL1_JOINT_COUNT},
+    rig::LocalTransform,
 };
 use std::sync::Arc;
 
@@ -52,7 +54,7 @@ pub const CROSSFADE_SECONDS: f32 = 0.15;
 pub struct HumanGameDriven;
 
 /// What the pose of an actor shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Source {
     /// The blend of the gaits around the speed and the ways around the course.
     Ground,
@@ -96,7 +98,7 @@ pub(crate) struct PhaseMove {
 }
 
 /// A pose that the pose leaves over [`CROSSFADE_SECONDS`].
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Fade {
     pose: Arc<[LocalTransform]>,
     elapsed: f32,
@@ -116,9 +118,10 @@ struct Fade {
 /// last pose.
 ///
 /// The plugin writes it once per tick; the host reads it.
-#[derive(Component, Clone, Debug)]
+#[derive(Component, Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct HumanMotionPlayback {
     /// The clip that each role was last bound to.
+    #[serde(skip)]
     bound: [Option<Arc<AdaptedClip>>; ROLES],
     current: Option<LocomotionRole>,
     previous: Option<LocomotionRole>,
@@ -133,12 +136,15 @@ pub struct HumanMotionPlayback {
     phase: f32,
     /// How the phase moved in the last tick, or `None` when it did not run: in the air, on a land
     /// and in a tick that did not play a clip.
+    #[serde(skip)]
     moved: Option<PhaseMove>,
     fade: Option<Fade>,
     /// The pose that the host showed last, which the whole pose, with the actions, leaves after
     /// the host gave the pose back.
+    #[serde(skip)]
     returning: Option<Fade>,
     /// Whether the host owned the pose at the last display.
+    #[serde(skip)]
     hosted: bool,
 }
 
@@ -429,8 +435,29 @@ impl HumanMotionPlayback {
         })
     }
 
+    pub(super) fn valid_for_restore(&self) -> bool {
+        (0.0..1.0).contains(&self.phase)
+            && self.times.iter().all(|t| t.is_finite() && *t >= 0.)
+            && self.weights.iter().all(|w| w.is_finite())
+            && self.fade.as_ref().is_none_or(|fade| {
+                fade.elapsed.is_finite()
+                    && fade.elapsed >= 0.
+                    && fade.pose.iter().all(|joint| joint.is_valid())
+            })
+    }
+
+    pub(super) fn portable(&self) -> Self {
+        Self {
+            bound: Default::default(),
+            moved: None,
+            returning: None,
+            hosted: false,
+            ..self.clone()
+        }
+    }
+
     /// Binds each role to the clip that it has now.
-    fn bind(&mut self, clips: &HumanMotionClips) {
+    pub(super) fn bind(&mut self, clips: &HumanMotionClips) {
         for role in LocomotionRole::ALL {
             let index = role.index();
             match (self.bound[index].as_ref(), clips.clip(role)) {
@@ -622,9 +649,6 @@ fn ground_weights(clips: &HumanMotionClips, motion: GroundMotion) -> [f32; ROLES
 /// the game moves the actor, so a display clip never does.
 pub(super) fn in_place(clip: &AdaptedClip, time: f32) -> Vec<LocalTransform> {
     let mut local = clip.sample(time).local;
-    if local.is_empty() {
-        local = vec![LocalTransform::default(); UAL1_JOINT_COUNT];
-    }
     let start = clip.root_at(0.0).translation;
     if let Some(root) = local.first_mut() {
         root.translation.x = start.x;
@@ -681,10 +705,10 @@ pub(super) fn step_motion(mut actors: Query<Stepping>, transforms: Query<&Transf
 
 /// The local transforms that the canonical joints show, or nothing when one is missing.
 fn shown_pose(skeleton: &HumanSkeleton, transforms: &Query<&Transform>) -> Vec<LocalTransform> {
-    if skeleton.joints.len() < UAL1_JOINT_COUNT {
+    if skeleton.joints.len() < skeleton.canonical_joints {
         return Vec::new();
     }
-    skeleton.joints[..UAL1_JOINT_COUNT]
+    skeleton.joints[..skeleton.canonical_joints]
         .iter()
         .map(|joint| {
             transforms.get(*joint).ok().map(|transform| LocalTransform {
@@ -778,7 +802,10 @@ pub(super) fn show_motion(
         let Some(pose) = pose else {
             continue;
         };
-        let count = pose.len().min(skeleton.joints.len()).min(UAL1_JOINT_COUNT);
+        let count = pose
+            .len()
+            .min(skeleton.joints.len())
+            .min(skeleton.canonical_joints);
         for index in 0..count {
             if let Ok(mut transform) = transforms.get_mut(skeleton.joints[index]) {
                 transform.set_if_neq(Transform::from_matrix(pose[index].matrix()));

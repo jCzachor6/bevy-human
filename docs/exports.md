@@ -16,12 +16,13 @@ A notice of a package must be UTF-8 text.
 
 ## Shared build result
 
-Both outputs use the same build result, `human_core::export::ExportHuman`:
+Both outputs use `human_core::export::ExportHuman`. The runtime bake also stores fitted geometry.
 
 - The body mesh is first. The attachments follow in draw order. The face parts come last: eyes, lashes, eyebrows,
   teeth, tongue.
 - A proxy body replaces the body mesh. Its skin weights come through its fitting references.
-- Each mesh has only the vertices that a visible triangle uses. Helper and masked vertices are removed.
+- The compact export keeps only vertices that a visible triangle uses. The runtime bake keeps
+  the original vertex maps and hidden triangles for subsequent builds.
 - With a rig, each vertex has its complete normalized influences.
 - The identity has the canonical recipe, the build key, the model digest, the source lock,
   the rig signature, the animation adapter version, and the notice texts of the selected packages.
@@ -36,8 +37,9 @@ cargo run --locked -p human_tool -- bake assets/humans/dressed-walk.human.json \
 ```
 
 The file uses the `HUMANPK` container of the [package format](package-format.md).
-Its artifact version is `1`. This version is separate from the release, the recipe schema,
-the package format, and a package revision.
+`human_tool bake` writes runtime artifact version `2`. This version is separate from the release,
+the recipe schema, the package format and a package revision. Runtime files retain the original
+vertex order for detail levels and simulation.
 
 | Section | Format | Content |
 | --- | --- | --- |
@@ -46,16 +48,20 @@ the package format, and a package revision.
 | `NORM` | vec3 | Normals. |
 | `TEXC` | vec2 | Texture coordinates with the image origin at the top left. |
 | `TRIS` | u32 | Triangle indices. Each index is relative to its own mesh. |
-| `WOFF` | u32 | Start of the influences of each vertex, and one final end value. |
+| `WOFF` | u32 | Start of the influences of each render vertex, then each logical body vertex, and one final end value. |
 | `WIDX` | u32 | Joint index of each influence. |
 | `WGHT` | f32 | Weight of each influence. |
 | `IBND` | mat4 | Inverse bind matrix of each joint, column-major. |
 | `JLOC` | f32 | Ten values for each joint: translation, rotation `xyzw`, scale. The rest transforms of all joints come first, then the initial pose transforms. |
+| `GAME` | UTF-8 JSON | Variant key, material keys, brow atlas size and version, clip dependency, vertex maps, hidden triangles, rig landmarks, source joint map and diagnostics. |
+| `LOGI` | vec3 | Fitted logical body positions, including helpers. |
+| `HASH` | 32 bytes | SHA-256 digest of all preceding bytes. |
 
 `WOFF`, `WIDX`, `WGHT`, `IBND`, and `JLOC` are present only when the recipe has a rig.
 A file does not contain textures. The mesh table names each material by its asset ID.
 The brow mesh includes the base, hair clusters, and fine hairs. All three use the same atlas.
-To use the new atlas with a human baked with the earlier brow mesh, bake the recipe again.
+The loader checks the atlas dimensions and version, image key, brow UVs and triangle order.
+If the mesh uses an earlier atlas, the registry rebuilds the actor from its pinned sources.
 A face part has the material ID `human.face/materials/<part>`, and the painted skin has the material ID
 `human.skin/materials/body`. No package holds these IDs. `human_assets::export::resolve_material` paints their images
 from the `face` and `skin` sections of the canonical recipe in the identity. Painting the skin takes about a second
@@ -63,8 +69,22 @@ of CPU time and needs a painter (the feature `ips`, or `human_face::set_painter`
 
 `decode_baked` applies the package limits and checks each index, weight, parent, and transform.
 The weights of a vertex must sum to 1 within `1e-4`. A joint must come after its parent.
-`encode_baked` decodes its own result before it returns it.
-A baked file contains no animation clips. Clips are adapted at load time from the pinned package.
+`decode_baked` reads versions 1 and 2 as compact exports. `encode_baked` still writes version 1
+for portable meshes. Version 1 has no runtime sections or logical body weights.
+Use `encode_prebuilt` for runtime builds. Use `prebuilt_dependencies` to inspect the material,
+atlas and clip keys. A clip dependency gives the asset ID, package digest and animation adapter
+version. The loader adapts the clip from the pinned package at load time.
+
+Use the [game registry](integration.md#prebuilt-characters) to load a runtime bake.
+The following command prints `Prebuilt` for a valid file. If the file is absent, damaged or stale
+and the pinned inputs are available, it prints `Rebuilt` and the reason.
+
+```sh
+cargo run --locked -p bevy_human --example load_export -- --prebuilt dressed-walk.human.baked \
+  assets/humans/dressed-walk.human.json assets/packs
+```
+
+The static and rigged GLB paths use the compact export and require no runtime bake.
 
 ## GLB
 

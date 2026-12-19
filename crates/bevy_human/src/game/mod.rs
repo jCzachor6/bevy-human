@@ -17,6 +17,9 @@ mod owner_tests;
 mod playback;
 mod prepare;
 mod set;
+mod snapshot;
+pub(crate) use snapshot::RestoredPlayback;
+pub use snapshot::{HumanGameId, HumanRestoreFailed, HumanRestoring, HumanSnapshot};
 #[cfg(test)]
 mod tests;
 
@@ -128,6 +131,7 @@ impl Plugin for HumanGamePlugin {
                 .before(HumanPlaybackSet::Animation),
         )
         .add_message::<HumanAnimationEvent>()
+        .add_systems(Last, snapshot::clear_restored)
         .add_systems(
             PostUpdate,
             (
@@ -146,7 +150,11 @@ impl Plugin for HumanGamePlugin {
                 (locomotion::update_locomotion, playback::step_motion)
                     .chain()
                     .in_set(HumanGameSet::Locomotion),
-                (actions::emit_contacts, actions::step_actions)
+                (
+                    actions::emit_contacts,
+                    actions::step_actions,
+                    snapshot::finish_restores.run_if(any_with_component::<HumanRestoring>),
+                )
                     .chain()
                     .in_set(HumanGameSet::Actions),
                 (playback::follow_host, playback::show_motion)

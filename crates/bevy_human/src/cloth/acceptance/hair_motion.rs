@@ -114,7 +114,7 @@ fn drawn(app: &App) -> Vec<Vec3> {
     let f = &app.world().resource::<Frames>().hair[0];
     let (stride, off, words) = render_vertices(app, &f.mesh);
     assert_eq!(words.len(), stride * f.fit.vertices.len());
-    if f.fit.kind != HairKind::Afro {
+    if f.fit.kind != human_core::profile::hm08::Hair::Afro {
         assert_eq!(off.len(), 4, "anisotropic hair needs tangents");
     }
     let mut logical = vec![Vec3::NAN; f.fit.logical.len()];
@@ -163,7 +163,7 @@ fn drawn(app: &App) -> Vec<Vec3> {
         logical[l] = p;
     }
     assert!(seams > 0);
-    if f.fit.kind == HairKind::Short {
+    if f.fit.kind == human_core::profile::hm08::Hair::Short {
         assert!(scalp > 0 && scalp < skinned.len());
     }
     logical
@@ -513,14 +513,14 @@ fn contacts_are_one_way_and_hair_can_be_disabled_independently() {
     wait_hair(&mut app, a);
     assert_eq!(
         app.world().resource::<Frames>().hair[0].fit.kind,
-        HairKind::Afro
+        human_core::profile::hm08::Hair::Afro
     );
     drawn(&app);
     let world = app.world_mut();
     let surface = world
         .query::<(Entity, &HairKind)>()
         .iter(world)
-        .find(|(_, k)| **k == HairKind::Afro)
+        .find(|(_, k)| k.0 == human_core::profile::hm08::Hair::Afro)
         .unwrap()
         .0;
     let lighting = |world: &World| {
@@ -700,21 +700,27 @@ fn hair_runs_alone_responds_to_wind_and_settles() {
 #[test]
 fn profiles_require_the_exact_model_hair_slot_and_revision() {
     for (name, kind) in [
-        ("long", HairKind::Long),
-        ("short", HairKind::Short),
-        ("ponytail", HairKind::Ponytail),
-        ("braid", HairKind::Braid),
-        ("afro", HairKind::Afro),
+        ("long", human_core::profile::hm08::Hair::Long),
+        ("short", human_core::profile::hm08::Hair::Short),
+        ("ponytail", human_core::profile::hm08::Hair::Ponytail),
+        ("braid", human_core::profile::hm08::Hair::Braid),
+        ("afro", human_core::profile::hm08::Hair::Afro),
     ] {
         let mut r = recipe(name);
-        assert_eq!(HairKind::resolve(&r), Some(kind));
+        assert_eq!(
+            human_core::profile::hm08::Simulation::resolve(&r).hair,
+            Some(kind)
+        );
         let hair = r
             .attachments
             .iter()
             .position(|a| a.slot == human_core::recipe::AttachmentSlot::Hair)
             .unwrap();
         r.attachments[hair].enabled = false;
-        assert_eq!(HairKind::resolve(&r), None);
+        assert_eq!(
+            human_core::profile::hm08::Simulation::resolve(&r).hair,
+            None
+        );
         r.attachments[hair].enabled = true;
         r.packages
             .iter_mut()
@@ -722,10 +728,16 @@ fn profiles_require_the_exact_model_hair_slot_and_revision() {
             .unwrap()
             .revision
             .push_str("-other");
-        assert_eq!(HairKind::resolve(&r), None);
+        assert_eq!(
+            human_core::profile::hm08::Simulation::resolve(&r).hair,
+            None
+        );
         let mut r = recipe(name);
         r.geometry.proxy = Some("human.wardrobe/proxies/male-generic".parse().unwrap());
-        assert_eq!(HairKind::resolve(&r), None);
+        assert_eq!(
+            human_core::profile::hm08::Simulation::resolve(&r).hair,
+            None
+        );
     }
 }
 

@@ -4,7 +4,9 @@ use super::character::HumanCharacter;
 use bevy::prelude::*;
 
 /// Who advances a [`HumanClock`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum HumanClockMode {
     /// The plugin adds the delta of `Time` once per frame, in [`HumanGameSet::Clock`](crate::HumanGameSet).
     #[default]
@@ -29,16 +31,20 @@ pub enum HumanClockMode {
 /// tick of its own advances the clock once per frame.
 ///
 /// The clock is game state: a rebuild of the human never touches it.
-#[derive(Component, Clone, Debug, PartialEq)]
+#[derive(Component, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HumanClock {
     /// Who advances the clock. Change it at any time; time that is already given stays.
     pub mode: HumanClockMode,
     tick: u64,
     time: f64,
     phase: f32,
+    #[serde(skip)]
     delta: f32,
+    #[serde(skip)]
     advanced: bool,
+    #[serde(skip)]
     pending: f64,
+    #[serde(skip)]
     pending_steps: u64,
 }
 
@@ -115,6 +121,15 @@ impl HumanClock {
         self.pending
     }
 
+    pub(super) fn settled(&self) -> Self {
+        Self {
+            tick: self.tick,
+            time: self.time,
+            phase: self.phase,
+            ..Self::new(self.mode)
+        }
+    }
+
     /// Starts the tick of this frame: takes the given time, and the delta of `Time` in the
     /// [`HumanClockMode::Frame`] mode. A frame without time is no tick.
     pub(crate) fn begin(&mut self, frame: f32) {
@@ -143,11 +158,16 @@ impl HumanClock {
 /// Starts the tick of each opted-in actor.
 pub(super) fn advance_clocks(
     time: Res<Time>,
-    mut clocks: Query<&mut HumanClock, With<HumanCharacter>>,
+    mut clocks: Query<(&mut HumanClock, Has<super::HumanRestoring>), With<HumanCharacter>>,
 ) {
     let frame = time.delta_secs();
-    for mut clock in &mut clocks {
-        clock.begin(frame);
+    for (mut clock, loading) in &mut clocks {
+        if loading {
+            clock.advanced = false;
+            clock.delta = 0.;
+        } else {
+            clock.begin(frame);
+        }
     }
 }
 

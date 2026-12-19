@@ -62,6 +62,8 @@ debug = ["bevy/bevy_gizmos"]
 
 [dependencies]
 bevy.workspace = true
+serde = { workspace = true, features = ["rc"] }
+serde_json.workspace = true
 miniz_oxide = { version = "0.9.1", optional = true }
 wgpu = { version = "30.0.2", default-features = false, features = ["wgsl"], optional = true }
 bytemuck = { version = "1.25", optional = true }
@@ -87,7 +89,6 @@ bevy = { workspace = true, features = [
     "bevy_winit",
     "x11",
 ] }
-serde_json.workspace = true
 
 [lints]
 workspace = true

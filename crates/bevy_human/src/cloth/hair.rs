@@ -1,6 +1,6 @@
 //! Optional secondary motion on fitted MakeHuman hair attachments.
 use super::*;
-use human_core::recipe::{AttachmentSlot, HumanRecipe};
+pub(super) use human_core::profile::hm08::Hair as Kind;
 
 mod fit;
 pub(super) use fit::Fit;
@@ -51,64 +51,7 @@ impl Plugin for HumanHairPlugin {
 }
 
 #[derive(Component, Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Kind {
-    Long,
-    Short,
-    Ponytail,
-    Braid,
-    Afro,
-}
-
-impl Kind {
-    pub(crate) fn asset(self) -> &'static str {
-        match self {
-            Self::Long => "human.hair/hair/long",
-            Self::Short => "human.wardrobe/hair/short",
-            Self::Ponytail => "human.hair/hair/ponytail",
-            Self::Braid => "human.hair/hair/braid",
-            Self::Afro => "human.wardrobe/hair/afro",
-        }
-    }
-
-    pub(crate) fn resolve(recipe: &HumanRecipe) -> Option<Self> {
-        let pinned = |id: &str, rev: &str| {
-            recipe
-                .packages
-                .iter()
-                .any(|p| p.id.as_str() == id && p.revision == rev)
-        };
-        if recipe.model.as_str() != "human.core/models/hm08"
-            || recipe.geometry.proxy.is_some()
-            || !pinned("human.core", "hm08-v1")
-        {
-            return None;
-        }
-        let attachment = recipe
-            .attachments
-            .iter()
-            .find(|a| a.enabled && a.slot == AttachmentSlot::Hair)?;
-        [
-            Self::Long,
-            Self::Short,
-            Self::Ponytail,
-            Self::Braid,
-            Self::Afro,
-        ]
-        .into_iter()
-        .find(|k| {
-            k.asset() == attachment.asset.as_str()
-                && if k.flowing() {
-                    pinned("human.hair", "system-20240414-hm08-v2")
-                } else {
-                    pinned("human.wardrobe", WARDROBE_REVISION)
-                }
-        })
-    }
-
-    pub(super) fn flowing(self) -> bool {
-        matches!(self, Self::Long | Self::Ponytail | Self::Braid)
-    }
-}
+pub(crate) struct HairKind(pub Kind);
 
 type Key = (Entity, u64, [u32; 2], Option<super::Key>);
 
@@ -153,6 +96,7 @@ type Roots<'w, 's> = Query<
         Option<&'static SolverGeneration>,
         &'static HumanInspection,
         &'static ClothEpoch,
+        &'static HumanSimulationSupport,
         Option<&'static HumanAnimation>,
         Option<&'static HumanSkeleton>,
         &'static HumanHair,
@@ -169,7 +113,7 @@ type Attachments<'w, 's> = Query<
         &'static Mesh3d,
         &'static GlobalTransform,
         Option<&'static HumanCpuSkin>,
-        &'static Kind,
+        &'static HairKind,
     ),
 >;
 
@@ -192,8 +136,19 @@ pub(super) fn collect(
     let previous = std::mem::take(&mut frames.hair);
     let mut live = HashSet::new();
     let mut reports = feedback.0.lock().unwrap();
-    for (entity, active, solver, human, epoch, anim, skeleton, settings, mut status, simulation) in
-        &mut roots
+    for (
+        entity,
+        active,
+        solver,
+        human,
+        epoch,
+        support,
+        anim,
+        skeleton,
+        settings,
+        mut status,
+        simulation,
+    ) in &mut roots
     {
         let simulation = simulation.copied().unwrap_or_default();
         if !simulation.enabled || displays.get(entity).is_ok_and(|d| d.suspended()) {
@@ -206,7 +161,7 @@ pub(super) fn collect(
         let coupled = frames.inputs.iter().find(|f| {
             f.key.0 == entity
                 && f.key.1 == solver_generation
-                && attachment.is_some_and(|(.., k)| k.flowing())
+                && attachment.is_some_and(|(.., k)| k.0.flowing())
         });
         let key = (
             entity,
@@ -223,10 +178,11 @@ pub(super) fn collect(
             if !available.0 {
                 return Err("Bevy render device is unavailable".into());
             }
+            support.hair?;
             if let Some(HumanHairStatus::Skinned(reason)) = last {
                 return Err(reason.clone());
             }
-            let (_, mesh, transform, skin, &kind) =
+            let (_, mesh, transform, skin, &HairKind(kind)) =
                 attachment.ok_or("requires hm08 and a supported hair attachment revision")?;
             let geometry = &skin.ok_or("requires cpu_full hair skinning")?.rest_geometry;
             let skeleton = skeleton.ok_or("requires a fitted UAL1 skeleton")?;
@@ -234,7 +190,7 @@ pub(super) fn collect(
                 .generated
                 .rig
                 .as_ref()
-                .filter(|r| r.id.as_str() == "ual.core/rigs/ual1")
+                .filter(|r| r.id.as_str() == ual1::RIG)
                 .ok_or("requires ual.core/rigs/ual1")?;
             let space = Space::new(transform, simulation.local_space, skeleton, &joints)?;
             if !wind.0.is_finite() {

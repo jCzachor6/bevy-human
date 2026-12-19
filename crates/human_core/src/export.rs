@@ -273,6 +273,28 @@ fn export_rig(rig: &FittedRig, generated: &GeneratedHuman) -> ExportRig {
 }
 
 impl ExportHuman {
+    /// Remove helper vertices from a prebuilt render stream. Use the same
+    /// first-index order as the portable export.
+    pub fn compact_meshes(&mut self) -> HumanResult<()> {
+        for mesh in &mut self.meshes {
+            let geometry = RenderGeometry {
+                positions: std::mem::take(&mut mesh.positions),
+                normals: std::mem::take(&mut mesh.normals),
+                uvs: std::mem::take(&mut mesh.uvs),
+                indices: std::mem::take(&mut mesh.indices),
+                render_to_logical: Vec::new(),
+            };
+            *mesh = compact(
+                mesh.name.clone(),
+                mesh.asset.clone(),
+                mesh.material.clone(),
+                &geometry,
+                &mesh.weights,
+            )?;
+        }
+        Ok(())
+    }
+
     /// Apply the initial pose to the vertices and remove the rig.
     /// The complete weights are used, not a reduced set.
     pub fn into_static(mut self) -> HumanResult<Self> {

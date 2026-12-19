@@ -17,3 +17,4 @@ pub mod source;
 pub use error::{AssetError, AssetResult};
 pub use generate::body_assets;
 pub use package::{PackageLimits, PackageManifest, PayloadEntry, ValidatedPackage};
+pub use path::PackageSource;

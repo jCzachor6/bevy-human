@@ -1,7 +1,7 @@
 //! tinyNeDO v3 simulation for hair, hm08 Jelly, and the tunic.
 mod gpu;
 mod hair;
-pub(crate) use hair::Kind as HairKind;
+pub(crate) use hair::HairKind;
 pub use hair::{HumanHair, HumanHairPlugin, HumanHairStatus, HumanHairWind};
 mod jelly;
 pub(crate) use jelly::Profile;
@@ -33,8 +33,11 @@ use std::{
 };
 use topology::Topology;
 
-pub(crate) const TUNIC: &str = "human.wardrobe/clothes/tunic";
-pub(crate) const WARDROBE_REVISION: &str = "generated-hm08-v1";
+pub(crate) use human_core::profile::hm08::TUNIC;
+use human_core::profile::{
+    hm08::{BELT, WARDROBE_REVISION},
+    ual1,
+};
 
 #[derive(Component)]
 pub(crate) struct Tunic;
@@ -83,10 +86,7 @@ impl Space {
     ) -> Result<Self, String> {
         let world = transform.to_matrix();
         let linear = Mat3::from_mat4(world);
-        if !world.is_finite()
-            || !(linear.transpose() * linear).abs_diff_eq(Mat3::IDENTITY, 1e-4)
-            || linear.determinant() < 0.
-        {
+        if !unit_scale(world) {
             return Err("requires a world scale of 1".into());
         }
         if !local {
@@ -101,7 +101,7 @@ impl Space {
         let chest = skeleton
             .names
             .iter()
-            .position(|name| name == "spine_03")
+            .position(|name| name == ual1::CHEST)
             .and_then(|i| skeleton.joints.get(i))
             .and_then(|id| joints.get(*id).ok())
             .ok_or("missing chest transform")?
@@ -123,7 +123,98 @@ impl Space {
 pub struct HumanCloth;
 
 #[derive(Component, Default)]
-pub(crate) struct ClothEpoch(pub u64);
+pub(crate) struct ClothEpoch(pub u64, Option<Vec3>);
+
+/// Insert on the root for a teleport or a discontinuous host pose. Consumed
+/// once after transform propagation. All solvers start at the current pose.
+#[derive(Component, Default)]
+pub struct HumanSimulationReset;
+
+/// Asset and device eligibility for each optional solver. Runtime errors and
+/// sleep are reported separately by the status components.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub struct HumanSimulationSupport {
+    pub cloth: Result<(), &'static str>,
+    pub jelly: Result<(), &'static str>,
+    pub hair: Result<(), &'static str>,
+}
+
+#[derive(Component)]
+struct SupportedParts(human_core::profile::hm08::Simulation);
+
+fn unit_scale(world: Mat4) -> bool {
+    let linear = Mat3::from_mat4(world);
+    world.is_finite()
+        && (linear.transpose() * linear).abs_diff_eq(Mat3::IDENTITY, 1e-4)
+        && linear.determinant() > 0.
+}
+
+impl HumanSimulationSupport {
+    fn resolve(
+        parts: &SupportedParts,
+        device: bool,
+        skin: &crate::HumanSkinning,
+        world: Mat4,
+    ) -> Self {
+        let common = if !device {
+            Err("Bevy render device is unavailable")
+        } else if skin.mode != Some(human_core::recipe::Skinning::CpuFull) {
+            Err("requires cpu_full skinning")
+        } else if !unit_scale(world) {
+            Err("requires a world scale of 1")
+        } else {
+            Ok(())
+        };
+        let supported = |yes: bool, reason| common.and(yes.then_some(()).ok_or(reason));
+        Self {
+            cloth: supported(parts.0.cloth, "requires hm08 and a supported tunic"),
+            jelly: supported(
+                parts.0.jelly,
+                "requires the adult hm08 body without a proxy",
+            ),
+            hair: supported(
+                parts.0.hair.is_some(),
+                "requires hm08 and a supported hair attachment revision",
+            ),
+        }
+    }
+}
+
+type SimulationRoot<'a> = (
+    Entity,
+    &'a GlobalTransform,
+    &'a SupportedParts,
+    &'a crate::HumanSkinning,
+    Option<&'a mut ClothEpoch>,
+    Has<HumanSimulationReset>,
+    Option<&'a HumanSimulationSupport>,
+);
+
+fn resolve_support(
+    mut commands: Commands,
+    device: Res<RenderAvailable>,
+    mut roots: Query<SimulationRoot>,
+) {
+    for (entity, transform, parts, skin, epoch, reset, old) in &mut roots {
+        let support = HumanSimulationSupport::resolve(parts, device.0, skin, transform.to_matrix());
+        if old != Some(&support) {
+            commands.entity(entity).insert(support);
+        }
+        if let Some(mut epoch) = epoch {
+            let at = transform.translation();
+            let jumped = epoch
+                .1
+                .replace(at)
+                .is_some_and(|last| at.distance_squared(last) > 1.);
+            if reset || jumped || old != Some(&support) {
+                epoch.0 = epoch.0.wrapping_add(1);
+            }
+        }
+        if reset {
+            commands.entity(entity).remove::<HumanSimulationReset>();
+        }
+    }
+}
 
 /// Render feedback for the active human generation.
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
@@ -183,6 +274,7 @@ pub(crate) fn install(
     world: &mut World,
     entity: Entity,
     profile: Profile,
+    support: human_core::profile::hm08::Simulation,
     physics: human_core::recipe::Physics,
 ) {
     if !world.contains_resource::<RenderAvailable>() {
@@ -220,7 +312,7 @@ pub(crate) fn install(
         root.insert(marker);
         next.hair = Some(marker);
     }
-    root.insert((profile, next));
+    root.insert((profile, SupportedParts(support), next));
 }
 
 type Key = (Entity, u64, bool, Option<[u32; 2]>);
@@ -282,12 +374,19 @@ fn install_runtime(app: &mut App) {
     } else {
         false
     };
-    app.insert_resource(RenderAvailable(available)).add_systems(
-        PostUpdate,
-        (remove_inactive_status, collect, hair::collect)
-            .chain()
-            .after(crate::skin::update_cpu_skins),
-    );
+    app.insert_resource(RenderAvailable(available))
+        .add_systems(
+            PostUpdate,
+            resolve_support
+                .after(bevy::transform::TransformSystems::Propagate)
+                .before(crate::skin::update_cpu_skins),
+        )
+        .add_systems(
+            PostUpdate,
+            (remove_inactive_status, collect, hair::collect)
+                .chain()
+                .after(crate::skin::update_cpu_skins),
+        );
     if available {
         app.add_plugins(ExtractResourcePlugin::<Frames>::default());
         app.sub_app_mut(RenderApp)
@@ -355,6 +454,7 @@ type MarkedRoot<'w, 's> = Query<
         Has<HumanCloth>,
         Option<&'static HumanSoftBody>,
         &'static Profile,
+        &'static HumanSimulationSupport,
         Option<&'static HumanSimulationSettings>,
     ),
     PhysicsRoot,
@@ -402,12 +502,26 @@ fn collect(
         cloth,
         soft,
         profile,
+        support,
         settings,
     ) in &mut roots
     {
         let settings = settings.copied().unwrap_or_default();
         if !settings.enabled || displays.get(entity).is_ok_and(|d| d.suspended()) {
             status.set_if_neq(HumanClothStatus::Waiting);
+            continue;
+        }
+        // The two surfaces share a solver only when both qualify.
+        let requested_cloth = cloth;
+        let cloth = cloth && support.cloth.is_ok();
+        let soft = soft.filter(|_| support.jelly.is_ok());
+        if !cloth && soft.is_none() {
+            let reason = if requested_cloth {
+                support.cloth
+            } else {
+                support.jelly
+            };
+            status.set_if_neq(HumanClothStatus::Skinned(reason.unwrap_err().into()));
             continue;
         }
         let key = (
@@ -448,7 +562,7 @@ fn collect(
                 .generated
                 .rig
                 .as_ref()
-                .filter(|r| r.id.as_str() == "ual.core/rigs/ual1")
+                .filter(|r| r.id.as_str() == ual1::RIG)
                 .ok_or("requires ual.core/rigs/ual1")?;
             let space = Space::new(transform, settings.local_space, skeleton, &joints)?;
             let topology = cache
@@ -466,7 +580,7 @@ fn collect(
                             .attachments
                             .values()
                             .find(|d| d.id.as_str() == TUNIC)
-                            .and_then(|d| d.mesh.groups.get("belt"))
+                            .and_then(|d| d.mesh.groups.get(BELT))
                             .ok_or("tunic has no belt group")?
                             .clone(),
                         None => Vec::new(),
@@ -805,6 +919,7 @@ type SolverMarkers = (
     Has<HumanCloth>,
     Has<HumanSoftBody>,
     Has<HumanHair>,
+    &'static HumanSimulationSupport,
     Option<&'static HumanSimulationSettings>,
 );
 
@@ -825,8 +940,9 @@ impl SolverNeeds<'_, '_> {
         }
         self.roots
             .get(root)
-            .is_ok_and(|(cloth, soft, _, settings)| {
-                (cloth || soft) && settings.is_none_or(|s| s.enabled)
+            .is_ok_and(|(cloth, soft, _, support, settings)| {
+                ((cloth && support.cloth.is_ok()) || (soft && support.jelly.is_ok()))
+                    && settings.is_none_or(|s| s.enabled)
             })
     }
 
@@ -837,12 +953,15 @@ impl SolverNeeds<'_, '_> {
         if !self.available.as_ref().is_some_and(|a| a.0) {
             return false;
         }
-        let Ok((cloth, soft, hair, settings)) = self.roots.get(root) else {
+        let Ok((cloth, soft, hair, support, settings)) = self.roots.get(root) else {
             return false;
         };
         if settings.is_some_and(|s| !s.enabled) {
             return false;
         }
+        let cloth = cloth && support.cloth.is_ok();
+        let soft = soft && support.jelly.is_ok();
+        let hair = hair && support.hair.is_ok();
         self.parts.get(surface).is_ok_and(|(part, tunic, strands)| {
             ((soft || hair) && *part == crate::HumanPart::Body)
                 || ((cloth || hair) && tunic)

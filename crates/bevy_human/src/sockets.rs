@@ -1,12 +1,22 @@
 //! Placement of game items at the joints of a human.
 use crate::{HumanJointRoles, HumanSkeleton, HumanSocket, HumanSocketBinding};
 use bevy::{prelude::*, transform::helper::TransformHelper};
-use human_core::rig::{JointRoleMap, UAL1_ROLES};
+use human_core::{
+    profile::RigProfile,
+    rig::{JointRoleMap, UAL1_ROLES},
+};
 
-/// The roles of an actor. A skeleton without installed roles, for example one that a test
-/// builds, has the UAL1 roles.
-fn role_map(roles: Option<&HumanJointRoles>) -> &'static JointRoleMap {
-    roles.map_or(&UAL1_ROLES, HumanJointRoles::map)
+/// Installed profiles have priority. Recognize a host's compact skeleton as
+/// well as legacy partial UAL skeletons that have no role component.
+fn role_map(
+    skeleton: Option<&HumanSkeleton>,
+    roles: Option<&HumanJointRoles>,
+) -> &'static JointRoleMap {
+    roles
+        .filter(|r| skeleton.is_some_and(|s| s.generation == r.generation && s.root == r.root))
+        .map(HumanJointRoles::map)
+        .or_else(|| RigProfile::for_names(&skeleton?.names).map(|p| p.roles))
+        .unwrap_or(&UAL1_ROLES)
 }
 
 /// Bind every item of `actor` to the joint that its socket names in the skeleton that the actor
@@ -16,7 +26,7 @@ fn role_map(roles: Option<&HumanJointRoles>) -> &'static JointRoleMap {
 /// placement of the items in the pose of each frame.
 pub(crate) fn rebind_sockets(world: &mut World, actor: Entity) {
     let skeleton = world.get::<HumanSkeleton>(actor).cloned();
-    let map = role_map(world.get::<HumanJointRoles>(actor));
+    let map = role_map(skeleton.as_ref(), world.get::<HumanJointRoles>(actor));
     let mut sockets = world.query::<&mut HumanSocket>();
     for mut socket in sockets.iter_mut(world) {
         if socket.actor != actor {
@@ -37,7 +47,7 @@ pub(crate) fn place_sockets(
 ) {
     for (item, mut socket, parent) in &mut sockets {
         let actor = skeletons.get(socket.actor).ok();
-        let map = role_map(actor.and_then(|(_, roles)| roles));
+        let map = role_map(actor.map(|(s, _)| s), actor.and_then(|(_, roles)| roles));
         let (binding, resolved, missing) = socket.resolve(actor.map(|(skeleton, _)| skeleton), map);
         let local = match binding {
             HumanSocketBinding::Bound { joint, .. } => {
@@ -114,6 +124,39 @@ mod tests {
 
     fn socket(world: &World, item: Entity) -> HumanSocket {
         world.get::<HumanSocket>(item).unwrap().clone()
+    }
+
+    #[test]
+    fn g5_compact_skeleton_rebinds_by_role_and_reports_absent_shoulders() {
+        use human_core::profile::{COMPACT, UAL1};
+        let mut world = World::new();
+        let actor = world.spawn_empty().id();
+        let item = world
+            .spawn(HumanSocket::right_hand(actor, Transform::IDENTITY))
+            .id();
+        let strap = world
+            .spawn(HumanSocket::at_role(
+                actor,
+                JointRole::LeftShoulder,
+                Transform::IDENTITY,
+            ))
+            .id();
+        for (generation, profile) in [(1, &UAL1), (2, &COMPACT)] {
+            let joints = install(&mut world, actor, generation, profile.names);
+            let skeleton = world.get::<HumanSkeleton>(actor).unwrap();
+            let found = RigProfile::for_names(&skeleton.names).unwrap();
+            let roles = HumanJointRoles::resolve(found.roles, skeleton);
+            let hand = roles.get(JointRole::RightHand).unwrap();
+            assert!(joints.contains(&hand));
+            world.entity_mut(actor).insert(roles);
+            rebind_sockets(&mut world, actor);
+            assert_eq!(socket(&world, item).joint(), Some(hand));
+            assert_eq!(
+                socket(&world, strap).missing(),
+                (generation == 2).then_some(HumanSocketMissing::Role(JointRole::LeftShoulder))
+            );
+        }
+        assert!(COMPACT.roles.eyes.is_none());
     }
 
     #[test]

@@ -22,6 +22,12 @@ pub(crate) struct Display {
 }
 
 impl Display {
+    pub(crate) fn invalidate(&mut self) {
+        self.previous.clear();
+        self.current.clear();
+        self.sample = true;
+    }
+
     #[cfg(feature = "tinynedo")]
     pub fn suspended(&self) -> bool {
         self.level != Level::L0 || self.hidden
