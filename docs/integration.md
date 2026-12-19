@@ -4,9 +4,8 @@ This page shows how to add generated humans to a game that uses Bevy 0.20.
 
 ## 1. Dependency
 
-The source tree targets 0.6.0. Use the [standalone example setup](#run-outside-the-repository)
-to work from source. For a windowed game with the published crate, select the same release
-as your package archive.
+For a windowed game with the published crate, select the same release as your package archive.
+Use the [standalone example setup](#run-outside-the-repository) to work from source.
 
 ```toml
 [dependencies]
@@ -58,7 +57,7 @@ Copy the same [game.toml](../crates/bevy_human/examples/game.toml) to `Cargo.tom
 Rust files to `examples/` and the complete `common` folder to `examples/common/`.
 Omit the local patch and the package copy. Download the matching ZIP and digest from
 [Releases](https://github.com/jCzachor6/bevy-human/releases) into the new game folder.
-For version 0.6.0, use the following commands when the release files are available.
+For version 0.6.0, use the following commands.
 
 ```sh
 shasum -a 256 -c bevy-human-packs-0.6.0.zip.sha256
@@ -1124,7 +1123,7 @@ For a marked human in the supported outfit, the CPU transforms the fitted body t
 
 ### Simulation on a moving character
 
-The development version includes `HumanSimulationSettings`. Add it to the human root with the simulation markers or a recipe that enables physics.
+Add `HumanSimulationSettings` to the human root with the simulation markers or a recipe that enables physics.
 The settings apply to the shirt, Jelly and hair together.
 
 ```rust,ignore

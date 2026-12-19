@@ -58,8 +58,7 @@ into the game’s `assets` folder. This puts the manifests below `assets/packs`.
 and the package notices. The packages use CC0 1.0 and include animations from the
 [Universal Animation Library](https://quaternius.com).
 
-When the 0.6.0 crate is available, use these dependencies for a windowed game.
-For a source build, set the `bevy_human` path to `crates/bevy_human` in your checkout.
+Use these dependencies for a windowed game.
 
 ```toml
 [dependencies]
@@ -103,7 +102,9 @@ Release `0.5.0` changes the schema: it adds the optional [`physics` section](sch
 for Jelly on the hm08 chest, two-way contact with the tunic, and five simulated hairstyles.
 It adds the `human.hair` package. Recipes from `0.3.x` and `0.4.x` need no conversion and keep their defaults.
 
-The 0.6.0 workspace uses package format 2, the `human.core` package and new skin and brow layouts.
+Release `0.6.0` uses package format 2, the `human.core` package and new skin and brow layouts.
+It keeps the JSON schema and changes the semantic contract: the brow seed also selects the brow mesh,
+and the painted skin adds material maps and the inputs `lip_fullness`, `lip_gloss`, `lid_shade` and `under_eye`.
 [Convert older recipes and rebuild derived assets](docs/exports.md#upgrade-to-06) before you switch packages.
 
 ## Run

@@ -54,8 +54,7 @@ into the game’s `assets` folder. This puts the manifests below `assets/packs`.
 and the package notices. The packages use CC0 1.0 and include animations from the
 [Universal Animation Library](https://quaternius.com).
 
-When the 0.6.0 crate is available, use these dependencies for a windowed game.
-For a source build, set the `bevy_human` path to `crates/bevy_human` in your checkout.
+Use these dependencies for a windowed game.
 
 ```toml
 [dependencies]
