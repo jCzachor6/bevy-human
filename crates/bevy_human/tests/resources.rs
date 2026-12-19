@@ -275,6 +275,57 @@ fn positions(world: &World, part: Entity) -> &[[f32; 3]] {
     p
 }
 
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with hm08 and UAL"]
+fn authored_mesh_survives_crowd_recolouring() {
+    let mut app = app();
+    app.add_plugins(HumanGamePlugin);
+    let mut recipe = recipe(Skinning::Gpu4);
+    recipe.face.eyebrows.enabled = false;
+    let original = app
+        .world_mut()
+        .spawn(HumanRequest::from_recipe(recipe.clone()))
+        .id();
+    let crowd = |recipe| {
+        (
+            HumanRequest::from_recipe(recipe),
+            HumanCharacter::npc(),
+            HumanLod::Fixed(HumanLodLevel::L3),
+        )
+    };
+    let a = app.world_mut().spawn(crowd(recipe.clone())).id();
+    recipe.surface.tint_srgba[0] = 0.25;
+    let b = app.world_mut().spawn(crowd(recipe)).id();
+    ready(&mut app, &[original, a, b], 1);
+    let world = app.world();
+    let body = part(world, original, HumanPart::Body);
+    let authored = &world
+        .get::<HumanInspection>(original)
+        .unwrap()
+        .generated
+        .body;
+    assert!(
+        positions(world, body)
+            .iter()
+            .copied()
+            .eq(authored.positions.iter().map(|p| p.to_array()))
+    );
+    for root in [a, b] {
+        assert_eq!(
+            world.get::<HumanLodState>(root).unwrap().active,
+            HumanLodLevel::L3
+        );
+    }
+    let a = part(world, a, HumanPart::Body);
+    let b = part(world, b, HumanPart::Body);
+    assert_ne!(world.get::<Mesh3d>(body), world.get::<Mesh3d>(a));
+    assert_eq!(world.get::<Mesh3d>(a), world.get::<Mesh3d>(b));
+    assert_ne!(
+        material(world, a).base_color_texture,
+        material(world, b).base_color_texture
+    );
+}
+
 #[derive(Component)]
 struct TestView;
 

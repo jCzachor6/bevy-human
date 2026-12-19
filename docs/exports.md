@@ -80,7 +80,7 @@ The following command prints `Prebuilt` for a valid file. If the file is absent,
 and the pinned inputs are available, it prints `Rebuilt` and the reason.
 
 ```sh
-cargo run --locked -p bevy_human --example load_export -- --prebuilt dressed-walk.human.baked \
+cargo run --locked -p bevy_human --features example-gltf --example load_export -- --prebuilt dressed-walk.human.baked \
   assets/humans/dressed-walk.human.json assets/packs
 ```
 
@@ -184,12 +184,81 @@ each clip with Bevy's animation player. It compares joint and skinned vertex pos
 live build of the same recipe. With `--baked`, it also compares a decoded baked file.
 
 ```sh
-cargo run --locked -p bevy_human --example load_export -- dressed-walk.glb \
+cargo run --locked -p bevy_human --features example-gltf --example load_export -- dressed-walk.glb \
   assets/humans/dressed-walk.human.json assets/packs --baked dressed-walk.human.baked
 ```
 
 The limit is `1e-4` m. The exit code is 1 when a comparison fails.
 If the GLB was written with `--root-motion`, give the same argument to `load_export`.
+
+## Upgrade to 0.6
+
+Keep current 0.6 recipes as they are. The game components, detail levels and cache versions add
+no recipe fields and change no recipe defaults. A root with only `HumanRequest` keeps native clip
+playback and authored detail. Opt in to the [game layer](integration.md#game-characters-optional)
+per actor. To use it at the authored detail, add `HumanLod::Fixed(HumanLodLevel::L0)`.
+
+### Files and appearance
+
+1. Keep the original file and its source release. For a 0.1 to 0.5 recipe, run
+   [convert-recipe](#recipe-conversion-between-releases) once. For example, use
+   `human_tool convert-recipe guard.human.json --from 0.5.0 --output guard-06.human.json`.
+   Inspect the change report. The converter changes package references only in pin and asset
+   fields. A label or game metadata can contain the old package name.
+2. Install the matching [package archive](asset-packages.md#release-archive).
+   For private packages, the reader accepts wire formats 1 and 2. Use
+   [repack](asset-packages.md#rewrite-in-the-current-format) to write format 2 under a new
+   revision. Update dependent locks and recipe pins together. A rewrite preserves the
+   package content model. It cannot fit an old garment to a different body topology.
+3. Review the appearance once at L0. The 0.6 wardrobe, skin layout and procedural brows differ
+   from 0.5. Keep the original seeds and explicit inputs. The brow seed now affects geometry.
+   Set `face.eyebrows.inputs.arch` and `thickness` to control the shape. Use `tint` for colour.
+   Rebuild the meshes and textures together if a skin or brow UV layout changed.
+   Keep the earlier generator and packages or a self-contained GLB for an exact earlier look.
+4. GLB and portable baked exports use the authored L0 surfaces regardless of camera distance.
+   The compact export drops unused vertices. It keeps both origin choices, metres, +Y up and
+   +Z forward. Keep using `decode_baked` for version 1 or 2 and `encode_baked` for version 1.
+   To load a character in the runtime registry, run [bake](#native-baked-file) again to get
+   version 2. A version 1 file has no runtime dependency table.
+5. For a game save, serialize [HumanSnapshot](integration.md#save-late-join-and-rollback)
+   version 1. This file is separate from recipes and baked files. Restore with the same package
+   digests. If you have an older game-specific save, load its actor and items, assign stable
+   game IDs and capture a snapshot after the actor is ready.
+
+A recipe has no version field. Check the [release boundary](../schemas/human.contract.md#release-boundary)
+before you change a field, default or interpretation. Compare the schema and contract with the previous
+tag using `human_tool check-schema-release`. For 0.x, a contract change needs a higher minor version.
+
+### Rust hosts
+
+| Code that needs an update | Change |
+| --- | --- |
+| A literal or pattern for `HumanActive` or `HumanInspection` | Read the installed components after `HumanReady`. Include `rig_change` on `HumanActive` and the recipe pins in `HumanInspection.packages`. Use `..` in patterns that do not need them. Rebind items by role after a rig change. |
+| A literal for `HumanRootMotion` or `human_core::animation::PlaybackSample` | Use `HumanRootMotion::default()` for a new accumulator. The new `step` starts at identity. For a sample, supply `Some(step)` only for extraction. Keep applying `delta` or `root_motion` to a fixed origin, or apply each [step](integration.md#move-a-character-with-extract) once. |
+| An exhaustive match on `HumanPlaybackSet` | Handle `Corrections`, `Ik`, `Sockets` and `Skinning`. Run pose edits before sockets and CPU skinning after transform propagation. |
+| Code that edits a shared mesh or image | Keep host geometry separate. Use [edit_human_image](integration.md#change-one-appearance) for a private texture. Use `HumanMeshRequired` for a CPU surface that the game reads off camera. |
+| Code that assumes 65 joints on any rig | Use the skeleton's `canonical_joints` count and `HumanJointRoles::get`. The UAL1 constants and helpers remain available in `human_core::rig`. |
+| A custom painter | Replace `PaintJob.work_limit` with host limits. Read `mesh` and `size` on the job. Return `Painted.maps` with the program outputs. Use `MaterialMaps` on `FaceImage` and `SkinImage` and `PaintedMaps` on `ResolvedMaterial`. |
+| Skin layout tools | Handle `Region::Lips` and `Region::Lids`. Iterate over `PLACEMENTS` and `island_boxes()` without fixed array lengths. Use `Placement::canvas_point` and `image_point` for coordinate conversion. Use `Layout::paint` and `Layout::reduced` for the mesh regions. |
+| Package builders | Supply `GeometryMetadata.removed_source_vertices` with the removed inclusive ranges, or an empty vector. Supply `ImportedTargets.grid` with the source grid, or `None` for floating-point deltas. Use the checked packages in place of the old MakeHuman importers. |
+| Example commands | Enable `example-window` for `view_human`, `starter` and `crowd`. Enable `example-gltf` for `load_export`. Keep the defaults off for [server](integration.md#run-outside-the-repository). |
+
+### Derived caches
+
+Discard unversioned derived caches when you upgrade. Keep the source recipes and packages.
+Use `ResolvedHuman::product_keys()` for fitted products and `face::image_key` or `skin::image_key`
+for procedural images. The recipe digest alone cannot identify a cached product.
+
+- `human_core::build::GEOMETRY_CACHE_VERSION` versions the fitted body and the dependent rig,
+  surfaces and variant. `human_core::lod::REDUCTION_VERSION` covers the reduction rules and UV tiles.
+- `human_core::build::PAINT_CACHE_VERSION` versions the image keys and render maps. The keys
+  also use the effective inputs and program or package digest. Changing only a colour can
+  replace a crowd atlas while the mesh stays shared. A change to the fit can affect projected
+  facial marks, so the atlas also checks the geometry key.
+- Runtime bakes store the derived variant and material keys. An earlier version 2 bake with
+  stale keys triggers a live rebuild if the pinned packages are present. Regenerate the file
+  to avoid that work on later loads. A cache version change does not change the recipe schema,
+  L0 export identity or file format number.
 
 ## Recipe conversion between releases
 

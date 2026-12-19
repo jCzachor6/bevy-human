@@ -121,42 +121,10 @@ pub fn npc_intent(npc: &mut NpcControl, dt: f32) -> Intent {
     }
 }
 
-/// The intent of the keyboard: W, S, A and D or the arrows move, Shift runs and Space jumps.
-pub fn keyboard_intent(keys: &ButtonInput<KeyCode>) -> Intent {
-    let mut direction = Vec2::ZERO;
-    if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
-        direction.y += 1.0;
-    }
-    if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) {
-        direction.y -= 1.0;
-    }
-    if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) {
-        direction.x += 1.0;
-    }
-    if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) {
-        direction.x -= 1.0;
-    }
-    Intent {
-        direction,
-        run: keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight),
-        jump: keys.just_pressed(KeyCode::Space),
-    }
-}
-
-/// Writes the intent of each controlled actor. A player without keys keeps the intent that
-/// the host or a probe gave it.
-pub fn steer(
-    mut actors: Query<(&mut Controlled, Option<&mut NpcControl>, Has<PlayerControl>)>,
-    keys: Option<Res<ButtonInput<KeyCode>>>,
-    time: Res<Time>,
-) {
-    let dt = time.delta_secs();
-    for (mut controlled, npc, is_player) in &mut actors {
-        if let Some(mut npc) = npc {
-            controlled.intent = npc_intent(&mut npc, dt);
-        } else if is_player && let Some(keys) = keys.as_deref() {
-            controlled.intent = keyboard_intent(keys);
-        }
+/// Keep the player input under host control in both the scene and the headless probe.
+pub fn steer_npcs(mut actors: Query<(&mut Controlled, &mut NpcControl)>, time: Res<Time>) {
+    for (mut controlled, mut npc) in &mut actors {
+        controlled.intent = npc_intent(&mut npc, time.delta_secs());
     }
 }
 
@@ -328,7 +296,7 @@ pub fn run_probe(package_root: &Path, recipe: HumanRecipe) -> Result<ProbeReport
     .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
         1.0 / 60.0,
     )))
-    .add_systems(Update, (steer, move_actors).chain());
+    .add_systems(Update, (steer_npcs, move_actors).chain());
 
     let (player, npc) = with_commands(app.world_mut(), |commands| {
         (

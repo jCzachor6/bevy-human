@@ -459,6 +459,7 @@ impl ValidatedRecipe {
             }
         }
         let text = canonical(&(
+            crate::build::GEOMETRY_CACHE_VERSION,
             &r.model,
             model.digest,
             source,

@@ -1,0 +1,25 @@
+# Copy this file to Cargo.toml in an empty game folder.
+[package]
+name = "walking-game"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+publish = false
+
+[dependencies]
+bevy = { version = "0.20.1", default-features = false, features = ["std", "async_executor", "multi_threaded", "bevy_asset"] }
+bevy_human = { version = "=0.6.0", default-features = false }
+
+[features]
+client = ["bevy_human/example-window", "bevy_human/ips"]
+
+[[example]]
+name = "starter"
+required-features = ["client"]
+
+[[example]]
+name = "crowd"
+required-features = ["client"]
+
+[[example]]
+name = "server"

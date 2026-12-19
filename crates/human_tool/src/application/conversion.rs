@@ -163,7 +163,7 @@ fn convert(text: &str, line: &Line) -> ToolResult<(String, Vec<String>)> {
         }
     }
     for (old, new) in &renamed {
-        rename_assets(&mut document, String::new(), old, new, &mut changes);
+        rename_assets(&mut document, old, new, &mut changes);
     }
     let recipe = serde_json::to_string_pretty(&document)?;
     // The result must be a valid recipe of this release.
@@ -171,36 +171,37 @@ fn convert(text: &str, line: &Line) -> ToolResult<(String, Vec<String>)> {
     Ok((recipe, changes))
 }
 
-/// Gives every asset ID of a renamed package the new package ID: a string value that
-/// starts with `old` (the old ID and a slash) starts with `new` after the change.
+/// Rewrite only the asset references of the source contract. A display label or
+/// a value in game metadata can start with the same package name.
 fn rename_assets(
-    value: &mut serde_json::Value,
-    pointer: String,
+    document: &mut serde_json::Value,
     old: &str,
     new: &str,
     changes: &mut Vec<String>,
 ) {
-    match value {
-        serde_json::Value::String(text) => {
-            if let Some(rest) = text.strip_prefix(old) {
-                let renamed = format!("{new}{rest}");
-                changes.push(format!("{pointer}: {text} -> {renamed}"));
-                *text = renamed;
-            }
+    let count = document["attachments"].as_array().map_or(0, Vec::len);
+    let mut rename = |pointer: &str| {
+        if let Some(serde_json::Value::String(text)) = document.pointer_mut(pointer)
+            && let Some(rest) = text.strip_prefix(old)
+        {
+            let renamed = format!("{new}{rest}");
+            changes.push(format!("{pointer}: {text} -> {renamed}"));
+            *text = renamed;
         }
-        serde_json::Value::Array(items) => {
-            for (index, item) in items.iter_mut().enumerate() {
-                rename_assets(item, format!("{pointer}/{index}"), old, new, changes);
-            }
-        }
-        serde_json::Value::Object(map) => {
-            for (key, item) in map.iter_mut() {
-                // A JSON pointer escapes `~` as `~0` and `/` as `~1`.
-                let key = key.replace('~', "~0").replace('/', "~1");
-                rename_assets(item, format!("{pointer}/{key}"), old, new, changes);
-            }
-        }
-        _ => {}
+    };
+    for i in 0..count {
+        rename(&format!("/attachments/{i}/asset"));
+        rename(&format!("/attachments/{i}/material"));
+    }
+    for pointer in [
+        "/geometry/proxy",
+        "/model",
+        "/pose/animation/asset",
+        "/pose/expression/asset",
+        "/rig/asset",
+        "/surface/material",
+    ] {
+        rename(pointer);
     }
 }
 

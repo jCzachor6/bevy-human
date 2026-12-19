@@ -1,0 +1,27 @@
+{
+  "format": "bevy-human",
+  "id": "walker",
+  "packages": [
+    { "id": "human.core", "revision": "hm08-v1" },
+    { "id": "human.wardrobe", "revision": "generated-hm08-v1" },
+    { "id": "ual.core", "revision": "desktop-ual1-v3" }
+  ],
+  "model": "human.core/models/hm08",
+  "face": { "seed": 27 },
+  "attachments": [
+    { "slot": "clothes", "asset": "human.wardrobe/clothes/tunic" },
+    { "slot": "clothes", "asset": "human.wardrobe/clothes/trousers" },
+    { "slot": "clothes", "asset": "human.wardrobe/clothes/shoes" },
+    { "slot": "clothes", "asset": "human.wardrobe/clothes/belt" },
+    { "slot": "clothes", "asset": "human.wardrobe/clothes/buckle" },
+    { "slot": "hair", "asset": "human.wardrobe/hair/short" }
+  ],
+  "rig": { "asset": "ual.core/rigs/ual1", "skinning": "gpu4" },
+  "pose": {
+    "animation": {
+      "asset": "ual.core/animations/in_place/Walk_Loop",
+      "loop": true,
+      "root_motion": "in_place"
+    }
+  }
+}

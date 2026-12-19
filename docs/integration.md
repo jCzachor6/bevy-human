@@ -4,9 +4,14 @@ This page shows how to add generated humans to a game that uses Bevy 0.20.
 
 ## 1. Dependency
 
+The source tree targets 0.6.0. Use the [standalone example setup](#run-outside-the-repository)
+to work from source. For a windowed game with the published crate, select the same release
+as your package archive.
+
 ```toml
 [dependencies]
-bevy_human = "0.5.0"
+bevy = "0.20.1"
+bevy_human = "=0.6.0"
 ```
 
 `bevy_human` uses the `bevy` and `glam` versions of your game: Bevy `0.20.1` or later in the `0.20` series, glam `0.33`.
@@ -15,19 +20,111 @@ It needs Rust 1.97.1 or later and builds on stable and nightly toolchains. The c
 | Feature | Default | Function |
 | --- | --- | --- |
 | `render` | yes | Meshes, materials, textures, and skins. A server can disable it and keep the joints. |
-| `ips` | yes | Paints the face parts and the skin with the Infinite Props runtime. The runtime is C++ with the MPL-2.0 license, and Cargo compiles it with the C++ compiler of your system. Without this feature, your game supplies the painter. See [face parts](face.md#build-conditions). |
+| `ips` | yes | Paints the face parts and the skin with the Infinite Props runtime. The runtime is C++ with the MPL-2.0 license, and Cargo compiles it with the C++ compiler of your system. A client without this feature supplies a painter. A server with rendering disabled needs no painter. See [face parts](face.md#build-conditions). |
 | `animation` | no | Enables `bevy/bevy_animation`. Clip playback of the plugin does not need it. |
 | `tinynedo` | no | Enables GPU simulation of hm08 Jelly, the tunic, and hair. Includes `render`. |
 | `material-maps` | no | Shows the specular reflection, the clear coat, the light through thin parts, and the direction of the hair highlights from the painted material maps. It enables the Bevy features `pbr_specular_textures`, `pbr_multi_layer_material_textures`, `pbr_transmission_textures`, and `pbr_anisotropy_texture`. These add textures to each `StandardMaterial` of the app, and an older GPU can go over its limit of textures. Without this feature the plugin shows only the roughness and the ambient occlusion of the maps. Includes `render`. |
+| `example-window` | no | Adds `render`, logging, a window and keyboard input to the client examples. |
+| `example-gltf` | no | Adds `render`, glTF and scene support for the export loader. |
 | `debug` | no | Enables `bevy/bevy_gizmos`. |
 
 The plugin adds the Bevy features that it needs. Your game selects the window and renderer features.
+
+### Run outside the repository
+
+The three [game examples](../crates/bevy_human/examples) use only Bevy and `bevy_human`.
+Each one includes [walker.human.json](../crates/bevy_human/examples/common/walker.human.json)
+at compile time. This recipe selects `gpu4`, the UAL1 rig, a walking clip, short hair and a complete outfit.
+You do not need a recipe from the preview or an asset server path for the JSON.
+
+Start in the root of the source tree. These commands create an independent Cargo project in a
+temporary folder. They select this checkout of the plugin and copy the matching asset packages.
+
+```sh
+plugin="$PWD/crates/bevy_human"
+src="$plugin/examples"
+game="$(mktemp -d)"
+mkdir -p "$game/examples" "$game/assets"
+cp "$src/game.toml" "$game/Cargo.toml"
+cp "$src/starter.rs" "$src/crowd.rs" "$src/server.rs" "$game/examples/"
+cp -R "$src/common" "$game/examples/"
+cp -R assets/packs assets/LICENSE-ASSETS.md "$game/assets/"
+printf '\n[patch.crates-io]\nbevy_human = { path = "%s" }\n' "$plugin" >> "$game/Cargo.toml"
+cd "$game"
+```
+
+For a release build, use the `examples` directory of the unpacked `bevy_human` crate.
+Copy the same [game.toml](../crates/bevy_human/examples/game.toml) to `Cargo.toml`, the three
+Rust files to `examples/` and the complete `common` folder to `examples/common/`.
+Omit the local patch and the package copy. Download the matching ZIP and digest from
+[Releases](https://github.com/jCzachor6/bevy-human/releases) into the new game folder.
+For version 0.6.0, use the following commands when the release files are available.
+
+```sh
+shasum -a 256 -c bevy-human-packs-0.6.0.zip.sha256
+mkdir -p assets
+unzip bevy-human-packs-0.6.0.zip -d assets
+```
+
+Use the same commands for the examples in either game folder. You can replace `assets/packs`
+with an absolute path. Close each window before you start the next command.
+
+```sh
+cargo run --features client --example starter -- assets/packs
+cargo run --features client --example crowd -- assets/packs
+cargo run --no-default-features --example server -- assets/packs
+```
+
+| Example | Dependencies and features | Expected result |
+| --- | --- | --- |
+| [starter](../crates/bevy_human/examples/starter.rs) | `client` enables `bevy_human/example-window` and `bevy_human/ips`. | A dressed player walks with a baton. Hold Shift to run or Space to stand. Press C to change the tunic. |
+| [crowd](../crates/bevy_human/examples/crowd.rs) | The same `client` feature. | Seventeen actors share one appearance. Press Down to move back and Up to move closer. Read the active L0 to L3 counts in the window title. |
+| [server](../crates/bevy_human/examples/server.rs) | Both dependencies have defaults off. Bevy uses `std`, `async_executor`, `multi_threaded` and `bevy_asset`. | A second world restores the player at tick 60 and Z = 1.40 m. The program exits. |
+
+In the plugin workspace, use `-p bevy_human --features example-window` for the clients.
+The plugin defaults already include `ips`. The external manifest defines `client` only in the game.
+Build the server in a separate Cargo invocation. A combined build can enable client features
+on a shared dependency. The server uses `MinimalPlugins`, `TransformPlugin` and `AssetPlugin`.
+It needs no window, render device, C++ painter or Bevy animation graph.
+
+### Move and equip the player
+
+1. Install `HumanPlugin` after the Bevy plugins. Install `HumanGamePlugin` next.
+   Insert the registry from [the recipe loader](../crates/bevy_human/examples/common/mod.rs).
+2. Put the request, `HumanCharacter::player()` and `HumanMotionSet::ual()` on the same root.
+   In `Update`, turn the root, set `HumanMotion.velocity` in metres per second and apply
+   `velocity * time.delta_secs()` to its translation. Set `grounded` from your controller.
+   The starter stays on the ground. It uses in-place clips. For an extracted clip, apply the
+   [motion step](#move-a-character-with-extract) once instead of moving the root twice.
+3. Spawn the baton with `HumanSocket::right_hand(player, grip)`. The grip is a transform
+   in hand space. Keep the item on its own entity. See [joint roles](#joint-roles).
+4. On C, the starter mutates the tunic material in the inline `HumanRequest`. Change it only on
+   the key press. For an asset request, edit a copy and [submit it on the same root](#change-clothes-during-play).
+   The game keeps the clock and the socket. Read `HumanReady` or `HumanFailed` for the result.
+5. The starter fixes L0. The crowd uses `HumanLod::Automatic`. Move the camera and let the
+   plugin select by projected height. Read `HumanLodState.active` after `HumanSet::Commit`.
+   [Exclude a secondary camera](#whole-character-detail) with `HumanLodView::Exclude`.
+
+For a server step, set the intent, move the root, call `HumanClock::advance(dt)` on a manual
+clock and call `app.update()` once. The server waits for the walk clip before the first step.
+It [saves and restores](#save-late-join-and-rollback) the actor by game ID.
+
+### Recover from a failed setup or change
+
+| Symptom | Action |
+| --- | --- |
+| A package or revision is missing | Pass the folder that contains `human.core`, `human.wardrobe` and `ual.core`. Check the three pins in the walking recipe against the manifest paths below. Restore the matching ZIP if a checksum fails. Recreate the registry and submit the request again. |
+| The actor has no attached item or no walk | Wait for `HumanReady`. Check `HumanSocket::missing()` and `HumanJointRoles::missing()`. Hide an unbound item or choose a supported role. For `HumanMotionClips::problems()`, check the clip IDs, rig and animation package. The supplied motion set needs UAL1. |
+| A solver is absent or asleep | Enable `tinynedo` and add the plugin for that part. Check [simulation support](#simulation-support-and-teleports) and the part status. Use L0, `cpu_full`, a supported outfit and unit scale. Keep the skinned mesh if the device or profile cannot run the solver. |
+| The request reports an incompatible model, rig or garment | Read `HumanFailed.error`. Match the garment and rig to the body topology. [Convert older recipes](exports.md#recipe-conversion-between-releases) with their source release. If `previous_generation_active` is true, keep that actor and correct the request on its root. |
+| A runtime bake or snapshot is stale | Check `HumanBuildSource` and `HumanDiagnostics.warnings` for a bake fallback. Rebuild the bake with the selected packages. For a failed restore, supply the saved package revisions and digests before you retry. |
+| The client reports a missing painter | Enable `ips` and install a C++ compiler, or register a [custom painter](face.md#build-conditions) before the first build. |
 
 ## 2. Asset packages
 
 The plugin reads native packages from a disk folder or a byte source that the game supplies.
 The repository holds the packages in `assets/packs` (see the [README](../README.md#quick-start)).
-Each release also has them in `bevy-human-packs-<version>.zip`; use the ZIP of the version of the crate.
+Use the release archive `bevy-human-packs-<version>.zip` that matches the crate.
 Copy or link the folder into your game, or extract the ZIP into the `assets` folder of your game:
 
 ```text
@@ -843,8 +940,7 @@ fn change_clothes(mut actors: Query<&mut HumanRequest, With<Player>>) -> Result 
   attempt can use a generation number, so the generations of the installed outfits are not consecutive: compare them,
   do not count them. Submit a valid request that differs from the installed one to continue; a request equal to the
   installed one builds nothing.
-- **What the host does.** Never keep a joint entity across a change of clothes: a rebuild makes new ones and despawns
-  the old ones. Resolve a joint by its role (`HumanJointRoles::get`) or by its name (`HumanSkeleton`) in each frame, or
+- **What the host does.** A rebuild can replace joint entities. Do not retain them across an outfit change. Resolve a joint by its role (`HumanJointRoles::get`) or by its name (`HumanSkeleton`) in each frame, or
   when `HumanReady` arrives. Hold items with `HumanSocket`, not as children of a joint. A component that you added to the
   root stays; a `HumanAnimation` that you inserted on a root whose recipe has no animation is removed by the rebuild, so
   insert it again when `HumanReady` arrives.
@@ -944,7 +1040,7 @@ single-run commands keep L0.
 The examples show one complete game path. Run it with a window:
 
 ```sh
-cargo run -p bevy_human --example view_human -- --play assets/humans/dressed-walk.human.json assets/packs
+cargo run -p bevy_human --features example-window --example view_human -- --play assets/humans/dressed-walk.human.json assets/packs
 ```
 
 - W, A, S and D, or the arrows, move. Shift runs and Space jumps.
@@ -964,7 +1060,7 @@ generation, that the walk phase does not jump, and that both clocks tick.
 
 Both actors go through the same code, in `crates/bevy_human/examples/support/game.rs`:
 
-- `steer` writes the intent of each actor: the keyboard for the player and a script for the NPC.
+- `steer_player` in `view_human.rs` reads the keyboard. `steer_npcs` runs the NPC script.
 - `move_actors` calls `drive` for every actor. `drive` writes `HumanMotion` and moves the root. The game moves
   the root, not the plugin.
 - `equip` and `unequip` hold an item with a `HumanSocket` in the right hand, and `change_outfit` edits a copy of the
@@ -993,7 +1089,7 @@ Enable the `tinynedo` feature in the dependency from section 1. The crate includ
 
 ```toml
 [dependencies]
-bevy_human = { version = "0.5.0", features = ["tinynedo"] }
+bevy_human = { version = "=0.6.0", features = ["tinynedo"] }
 ```
 
 Add the cloth plugin after `DefaultPlugins` and `HumanPlugin`. Add the marker to each human that needs cloth.

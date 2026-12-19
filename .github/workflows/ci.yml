@@ -24,6 +24,17 @@ jobs:
       - name: Install Bevy system libraries
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
       - run: cargo fmt --all --check
+      # Use separate Cargo invocations so workspace feature unification cannot hide a dependency.
+      - name: Build the starter and crowd
+        run: cargo build --locked -p bevy_human --features example-window --example starter --example crowd
+      - name: Build the server without a renderer or painter
+        run: |
+          cargo tree --locked -p bevy_human --no-default-features --prefix none > "$RUNNER_TEMP/server-deps.txt"
+          if grep -E '^(bevy_render|bevy_pbr|bevy_winit|infinite_props) ' "$RUNNER_TEMP/server-deps.txt"; then
+            echo "Unexpected client dependency in the server build."
+            exit 1
+          fi
+          cargo build --locked -p bevy_human --no-default-features --example server
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --locked --workspace
       # The tests of the real packages read assets/packs. The GPU tests of tinynedo stay out.

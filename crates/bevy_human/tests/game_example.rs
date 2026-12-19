@@ -148,6 +148,9 @@ fn contains_word(text: &str, word: &str) -> bool {
 #[test]
 fn the_examples_never_read_generated_children_or_bone_indices() {
     let sources = [
+        ("starter.rs", include_str!("../examples/starter.rs")),
+        ("crowd.rs", include_str!("../examples/crowd.rs")),
+        ("server.rs", include_str!("../examples/server.rs")),
         (
             "support/game.rs",
             include_str!("../examples/support/game.rs"),

@@ -21,74 +21,57 @@ writes a native baked file and GLB, and converts recipes of earlier releases.
 
 ## Quick start
 
-### 1. Get the asset packages
-
-The repository holds the body, wardrobe, hair, and animation packages in `assets/packs`.
-The crates do not include these packages. The build needs a C++ compiler for the default feature `ips`;
-see [face parts](docs/face.md#build-conditions).
+Use Rust 1.97.1 or later and Bevy 0.20.1. The window examples need a GPU for rendering
+and a C++ compiler for the built-in painter. The server needs neither. For the 0.6.0 source
+build, clone the repository or run the Cargo commands in your existing checkout.
 
 ```sh
 git clone https://github.com/jCzachor6/bevy-human
 cd bevy-human
+cargo run --locked -p bevy_human --features example-window --example starter -- assets/packs
 ```
 
-The packages are CC0 1.0; see [asset licenses](assets/LICENSE-ASSETS.md).
-The animation package is made from the Universal Animation Library of [Quaternius](https://quaternius.com).
-A crate from crates.io has no packages. Download `bevy-human-packs-<version>.zip` of the same version from the
-[releases](https://github.com/jCzachor6/bevy-human/releases) and extract it into the `assets` folder of your game:
-the packages are then in `assets/packs`. The `.sha256` file next to the ZIP gives its SHA-256 digest.
-
-### 2. See a human
+A dressed player walks in a circle with a baton in the right hand. Hold **Shift** to run.
+Hold **Space** to stand. Press **C** to change the tunic material while the player moves.
 
 ```sh
-cargo run --release -p bevy_human --example view_human -- assets/humans/dressed-walk.human.json assets/packs
+cargo run --locked -p bevy_human --features example-window --example crowd -- assets/packs
+cargo run --locked -p bevy_human --no-default-features --example server -- assets/packs
 ```
 
-To play the same recipe as a player and an NPC in a small scene, add `--play`. Tab swaps the two, E equips a prop, C changes the outfit and F attacks:
+- In the crowd, press **Down** to move back and **Up** to move closer.
+  The window title shows the number of actors at each active detail level.
+- The server steps the player 60 times and restores the saved actor in a second world.
+  It prints the tick and the distance along the Z axis, then exits.
 
-```sh
-cargo run --release -p bevy_human --example view_human -- --play assets/humans/dressed-walk.human.json assets/packs
-```
+All three [examples](crates/bevy_human/examples) include the same [walking recipe](crates/bevy_human/examples/common/walker.human.json).
+They read only the package folder from disk. The source tree has the packages in `assets/packs`.
+The crate includes the examples and recipe. It does not include the packages.
 
-### 3. Use the plugin in your game
+### Use the examples in a game
 
-For the shirt, Jelly, and hair simulation, enable the [`tinynedo` feature](docs/integration.md#optional-shirt-simulation).
+Follow [Run outside the repository](docs/integration.md#run-outside-the-repository) to copy the
+examples and their Cargo manifest into an empty folder. For a published crate, get the matching
+`bevy-human-packs-<version>.zip` and its SHA-256 file from the
+[release](https://github.com/jCzachor6/bevy-human/releases). Check the digest and extract the ZIP
+into the game’s `assets` folder. This puts the manifests below `assets/packs`. Keep `LICENSE-ASSETS.md`
+and the package notices. The packages use CC0 1.0 and include animations from the
+[Universal Animation Library](https://quaternius.com).
+
+When the 0.6.0 crate is available, use these dependencies for a windowed game.
+For a source build, set the `bevy_human` path to `crates/bevy_human` in your checkout.
 
 ```toml
 [dependencies]
 bevy = "0.20.1"
-bevy_human = "0.5.0"
+bevy_human = "=0.6.0"
 ```
 
-```rust,no_run
-use bevy::prelude::*;
-use bevy_human::prelude::*;
-
-fn main() {
-    App::new()
-        .add_plugins((DefaultPlugins, HumanPlugin))
-        // Read the package folder one time. The path is relative to the working directory.
-        .insert_resource(HumanPackageRegistry::from_package_root("assets/packs").unwrap())
-        .add_systems(Startup, setup)
-        .run();
-}
-
-fn setup(mut commands: Commands, assets: Res<AssetServer>) {
-    // `assets/humans/dressed-walk.human.json` in the Bevy asset folder.
-    commands.spawn((
-        HumanRequest::from_asset(assets.load("humans/dressed-walk.human.json")),
-        Transform::from_xyz(0.0, 0.0, 0.0),
-    ));
-}
-```
-
-The human is a child hierarchy of the entity with `HumanRequest`. It stands on the origin of that entity,
-uses meters, has `+Y` up, and faces `+Z`. Move the entity to move the human.
-`HumanReady` and `HumanFailed` messages report the result. Replace the `HumanRequest` to rebuild the human;
-the previous human stays until the new one is ready.
-See [integration](docs/integration.md) for animation control, root motion, and feature flags.
-See [face parts](docs/face.md) for the eyes, the eyelashes, the eyebrows, the teeth, and the tongue,
-and [painted skin](docs/skin.md) for the skin of the body.
+Add `HumanPlugin` and then `HumanGamePlugin` after the Bevy plugins.
+Install a `HumanPackageRegistry` and spawn a `HumanRequest` with `HumanCharacter::player()` and
+`HumanMotionSet::ual()`. The game moves the root and supplies the same velocity to `HumanMotion`.
+See [the starter systems](docs/integration.md#move-and-equip-the-player) and
+[the migration guide](docs/exports.md#upgrade-to-06).
 
 ## Workspace
 
@@ -97,7 +80,7 @@ and [painted skin](docs/skin.md) for the skin of the body.
 | `human_core` | Recipe schema, validation, body generation, affine fitting, layer masks, proxy geometry, the meshes of the face parts, fitted UAL1 rig, inverse binds, weight transfer, CPU/GPU skinning math, native pose layers, UAL clip adaptation, and root-motion playback. No Bevy or I/O runtime. |
 | `human_face` | The images of the face parts and the painted skin of the body. It runs the compiled Infinite Props programs of `human_core` with a seed and the recipe inputs, and puts the images of the skin regions into one skin image. No Bevy or I/O runtime. |
 | `human_assets` | Explicit binary codecs, checked package loading, catalog composition, landmark/pose/UAL rig resolution, animation clip loading, the baked human codec, material resolution for build outputs, a feature-gated GLB writer, and the feature-gated package writer, package rewrite, and UAL import. |
-| `bevy_human` | `HumanPlugin` installs a complete generated human with instance-owned meshes and materials, joint entities, `SkinnedMesh` GPU4 surfaces, or CPU-full updating surfaces, plus independent per-instance clip and facial-layer playback. Failed reloads retain the last valid generation. |
+| `bevy_human` | `HumanPlugin` installs a complete generated human with shared immutable resources, private edits, joint entities, `SkinnedMesh` GPU4 surfaces, or CPU-full updating surfaces, plus independent per-instance clip and facial-layer playback. Failed reloads retain the last valid generation. |
 | `human_tool` | UAL import, package rewrite, package validation, catalog output, recipe validation, headless body generation, native pose and all-240-clip reports, schemas, canonical JSON, baked and GLB output, and recipe conversion. |
 | `human_preview` | One generated human, orbit camera, JSON reload, animation playback controls, screenshots with reports, and surface/mask/reference inspection. |
 
@@ -119,6 +102,9 @@ Release `0.4.0` adds tinyNeDO v3. It uses the same Human JSON schema and asset p
 Release `0.5.0` changes the schema: it adds the optional [`physics` section](schemas/human.contract.md#runtime-physics)
 for Jelly on the hm08 chest, two-way contact with the tunic, and five simulated hairstyles.
 It adds the `human.hair` package. Recipes from `0.3.x` and `0.4.x` need no conversion and keep their defaults.
+
+The 0.6.0 workspace uses package format 2, the `human.core` package and new skin and brow layouts.
+[Convert older recipes and rebuild derived assets](docs/exports.md#upgrade-to-06) before you switch packages.
 
 ## Run
 
@@ -297,7 +283,7 @@ Write build outputs and convert a recipe of an earlier release:
 ```sh
 cargo run --locked -p human_tool -- bake assets/humans/dressed-walk.human.json --package-root assets/packs --output dressed-walk.human.baked
 cargo run --locked -p human_tool -- export-glb assets/humans/dressed-walk.human.json --package-root assets/packs --output dressed-walk.glb
-cargo run --locked -p bevy_human --example load_export -- dressed-walk.glb assets/humans/dressed-walk.human.json assets/packs --baked dressed-walk.human.baked
+cargo run --locked -p bevy_human --features example-gltf --example load_export -- dressed-walk.glb assets/humans/dressed-walk.human.json assets/packs --baked dressed-walk.human.baked
 cargo run --locked -p human_tool -- convert-recipe old.human.json --from 0.1.1 --output new.human.json
 ```
 

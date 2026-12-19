@@ -213,25 +213,31 @@ impl Builder<'_> {
         groups
     }
 
-    // Ordered inputs determine the tile layout. Geometry, the paint source
-    // and surface overrides all matter for the portrait projected into the atlas.
-    fn identity(&self, group: &[usize], atlas: bool) -> ContentDigest {
+    // Ordered fits determine the UV tiles. Recolouring a tile keeps the same mesh.
+    fn geometry_key(&self, group: &[usize], atlas: bool) -> ContentDigest {
         let mut bytes = REDUCTION_VERSION.to_le_bytes().to_vec();
         bytes.extend([self.spec.level as u8, atlas as u8]);
         for &i in group {
             let input = &self.inputs[i];
             bytes.extend(input.fit.0);
             bytes.extend(input.indices.0);
-            if atlas {
-                bytes.extend(input.paint.source.0);
-                bytes.extend(ContentDigest::of(input.paint.id.as_str().as_bytes()).0);
-                if let Some(o) = &input.overrides {
-                    for v in o.tint_srgba {
-                        bytes.extend(v.to_le_bytes());
-                    }
-                    for v in [o.roughness, o.metallic] {
-                        bytes.extend(v.unwrap_or(-1.).to_le_bytes());
-                    }
+        }
+        ContentDigest::of(&bytes)
+    }
+
+    // The projected facial marks depend on the fit as well as the source pixels.
+    fn atlas_key(&self, group: &[usize], geometry: ContentDigest) -> ContentDigest {
+        let mut bytes = geometry.0.to_vec();
+        for &i in group {
+            let input = &self.inputs[i];
+            bytes.extend(input.paint.source.0);
+            bytes.extend(ContentDigest::of(input.paint.id.as_str().as_bytes()).0);
+            if let Some(o) = &input.overrides {
+                for v in o.tint_srgba {
+                    bytes.extend(v.to_le_bytes());
+                }
+                for v in [o.roughness, o.metallic] {
+                    bytes.extend(v.unwrap_or(-1.).to_le_bytes());
                 }
             }
         }
@@ -242,11 +248,11 @@ impl Builder<'_> {
         let level = self.spec.level;
         let first = &self.inputs[group[0]];
         let atlas = level == Level::L3 && group[0] == 0 && !proxy;
-        let identity = self.identity(group, atlas);
+        let identity = self.geometry_key(group, atlas);
         let mut paint_key = first.paint.clone();
         paint_key.level = level;
         if atlas {
-            paint_key.source = identity;
+            paint_key.source = self.atlas_key(group, identity);
         }
         let paint = if proxy {
             Arc::new(atlas::plain(&first.archive.material))

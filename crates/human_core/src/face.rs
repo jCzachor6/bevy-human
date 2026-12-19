@@ -122,8 +122,13 @@ pub fn image_key(kind: FaceKind, face: &Face) -> HumanResult<ContentDigest> {
             );
         }
     }
-    let text =
-        crate::recipe::canonical(&(kind.name(), program_digest(kind), kind.seed(face), inputs))?;
+    let text = crate::recipe::canonical(&(
+        crate::build::PAINT_CACHE_VERSION,
+        kind.name(),
+        program_digest(kind),
+        kind.seed(face),
+        inputs,
+    ))?;
     Ok(ContentDigest::of(text.as_bytes()))
 }
 

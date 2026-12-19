@@ -152,6 +152,7 @@ impl Default for RenderCache {
 /// sampler and the map slots that are present in this build of the renderer.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct PaintKey {
+    version: u32,
     level: Level,
     id: AssetId,
     source: ContentDigest,
@@ -374,6 +375,7 @@ pub(crate) fn prepare(
         };
         let maps = ImagePolicy::maps(mipmaps, hair.is_some());
         let key = PaintKey {
+            version: human_core::build::PAINT_CACHE_VERSION,
             level: Level::L0,
             id: id.clone(),
             source,

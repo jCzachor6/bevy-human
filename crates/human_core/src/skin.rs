@@ -307,6 +307,7 @@ pub fn image_key(
         })
         .collect();
     let text = crate::recipe::canonical(&(
+        crate::build::PAINT_CACHE_VERSION,
         programs_digest(),
         layout.key(),
         base,

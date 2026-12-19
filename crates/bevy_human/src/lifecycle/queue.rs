@@ -138,14 +138,10 @@ struct Job {
 
 impl Job {
     fn still_needed(&mut self) -> bool {
-        if !self.subscribers.is_empty() || matches!(self.stage, Stage::Running(_)) {
-            return true;
-        }
+        let needed = !self.subscribers.is_empty() || matches!(self.stage, Stage::Running(_));
         #[cfg(feature = "render")]
-        if self.initial.finishing() {
-            return true;
-        }
-        false
+        let needed = needed || self.initial.finishing();
+        needed
     }
 }
 

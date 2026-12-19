@@ -1,7 +1,7 @@
 //! One generated human in a window: the smallest complete host.
 //!
 //! ```sh
-//! cargo run -p bevy_human --example view_human -- \
+//! cargo run -p bevy_human --features example-window --example view_human -- \
 //!     assets/humans/dressed-walk.human.json assets/packs
 //! ```
 //!
@@ -9,7 +9,7 @@
 //! the same motion and equipment code of the game layer, in `support/game.rs`:
 //!
 //! ```sh
-//! cargo run -p bevy_human --example view_human -- --play \
+//! cargo run -p bevy_human --features example-window --example view_human -- --play \
 //!     assets/humans/dressed-walk.human.json assets/packs
 //! ```
 //!
@@ -105,7 +105,7 @@ fn run_play(recipe: HumanRecipe, registry: HumanPackageRegistry) {
         .add_systems(
             Update,
             (
-                (game::steer, game::move_actors).chain(),
+                (steer_player, game::steer_npcs, game::move_actors).chain(),
                 controls,
                 equip_prop,
                 follow_camera,
@@ -113,6 +113,34 @@ fn run_play(recipe: HumanRecipe, registry: HumanPackageRegistry) {
         )
         .add_systems(Update, report)
         .run();
+}
+
+/// The intent of the keyboard: W, S, A and D or the arrows move, Shift runs and Space jumps.
+fn steer_player(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut players: Query<&mut game::Controlled, With<PlayerControl>>,
+) {
+    let mut direction = Vec2::ZERO;
+    if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
+        direction.y += 1.0;
+    }
+    if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) {
+        direction.y -= 1.0;
+    }
+    if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) {
+        direction.x += 1.0;
+    }
+    if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) {
+        direction.x -= 1.0;
+    }
+    let intent = game::Intent {
+        direction,
+        run: keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight),
+        jump: keys.just_pressed(KeyCode::Space),
+    };
+    for mut player in &mut players {
+        player.intent = intent;
+    }
 }
 
 /// The prop of each actor that holds one, keyed by the actor.

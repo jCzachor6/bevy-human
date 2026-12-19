@@ -16,6 +16,13 @@ pub use products::ProductKeys;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+/// Bump when a fitted body, its rig or its surfaces change for the same inputs.
+/// This versions derived products only. Keep the recipe and export identity stable.
+pub const GEOMETRY_CACHE_VERSION: u32 = 1;
+
+/// Bump when image processing changes independently of the embedded paint programs.
+pub const PAINT_CACHE_VERSION: u32 = 1;
+
 /// Immutable, validated identity inputs. Source buffers are attached by the S2 resolver.
 #[derive(Clone, Debug)]
 pub struct ResolvedHuman {

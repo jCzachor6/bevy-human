@@ -579,7 +579,8 @@ fn a_release_0_2_recipe_loses_its_teeth_tongue_and_skin_image() {
 
 #[test]
 fn a_release_0_5_recipe_gets_the_own_core_package_and_the_new_revisions() {
-    const OLD: &str = r#"{"format":"bevy-human","id":"old","packages":[
+    const OLD: &str = r#"{"format":"bevy-human","id":"mh2.core/guard",
+        "metadata":{"source":{"asset":"mh2.core/original"}},"packages":[
         {"id":"mh2.core","revision":"4f00e666-hm08-v2"},
         {"id":"human.wardrobe","revision":"system-20240414-hm08-v3"},
         {"id":"human.hair","revision":"system-20240414-hm08-v1"},
@@ -615,6 +616,8 @@ fn a_release_0_5_recipe_gets_the_own_core_package_and_the_new_revisions() {
         let recipe = HumanRecipe::from_json(&report.recipe)
             .unwrap()
             .into_recipe();
+        assert_eq!(recipe.id, "mh2.core/guard");
+        assert_eq!(recipe.metadata["source"]["asset"], "mh2.core/original");
         assert_eq!(recipe.attachments[0].asset.as_str(), "human.hair/hair/long");
         assert_eq!(recipe.rig.unwrap().asset.as_str(), "ual.core/rigs/ual1");
     }
