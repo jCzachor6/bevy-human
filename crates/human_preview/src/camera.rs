@@ -130,7 +130,9 @@ pub(crate) fn orbit(
             orbit.focus += (-right * motion.delta.x + up * motion.delta.y) * distance * 0.0015;
         }
         if scroll.delta.y != 0.0 {
-            orbit.distance = (orbit.distance - scroll.delta.y * 0.10).clamp(0.12, 12.0);
+            // Use larger steps outside portrait range so the orbit can reach L3.
+            let step = (orbit.distance * 0.08).max(0.10);
+            orbit.distance = (orbit.distance - scroll.delta.y * step).clamp(0.12, 80.0);
         }
         if input.just_pressed(KeyCode::Digit1) {
             orbit.yaw = 0.0;

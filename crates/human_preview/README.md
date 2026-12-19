@@ -8,6 +8,10 @@ human_preview --human dressed-walk.human.json --package-root assets/packs
 ```
 
 `F5` reloads the recipe file. `--watch` reloads after each change. `--screenshot <file>` writes the view and exits.
+In the interactive window, press `L` to cycle through L0, L1, L2, L3 and automatic selection.
+Press `0` to return to automatic selection. Use the wheel to change distance. Press `5` for a face view.
+The status shows the projected height and the requested and active levels. Screenshots keep L0.
+
 Animation keys: `Space` play/pause, `Left`/`Right` seek, `Home` reset, `O` root-motion policy,
 `[`/`]` speed, `K` skeleton.
 

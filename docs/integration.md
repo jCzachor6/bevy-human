@@ -136,7 +136,7 @@ app.insert_resource(registry);
 ```
 
 - One upload adds one image, mesh, inverse bind asset or material to Bevy. Reuse of a handle costs no upload.
-  The limit applies to new builds. It excludes pose updates and the renderer's internal transfers.
+  The limit applies to new builds and detail changes. It excludes pose updates and the renderer's internal transfers.
   Set a scheduling limit to zero to pause that stage.
 - The byte limits cover resident image data with mip levels and mesh vertex, index and inverse bind buffers.
   The mesh limit includes the CPU template and each writable copy. The plugin releases idle buffers in order of last use.
@@ -804,6 +804,66 @@ fn change_clothes(mut actors: Query<&mut HumanRequest, With<Player>>) -> Result 
   when `HumanReady` arrives. Hold items with `HumanSocket`, not as children of a joint. A component that you added to the
   root stays; a `HumanAnimation` that you inserted on a root whose recipe has no animation is removed by the rebuild, so
   insert it again when `HumanReady` arrives.
+
+### Whole-character detail
+
+With the `render` feature, `HumanGamePlugin` selects a visual level for each root with `HumanCharacter`.
+The default is `HumanLod::Automatic`. Roots without the game layer and exported files keep the authored level.
+Read `HumanLodState` after `HumanSet::Commit`. Its `requested` and `active` fields can differ while a worker
+prepares the next level. The `projected_height` field gives the height in physical pixels of the selected viewport.
+
+| Level | Initial height | Visual set | Display samples |
+| --- | --- | --- | --- |
+| L0 | 650 px or more | Authored surfaces and maps, eligible cloth, hair and soft body simulation | Each frame |
+| L1 | 240 to below 650 px | Reduced body and outfit, outer hair cards, fewer brow clusters, skin up to 1024 px | 30 Hz |
+| L2 | 90 to below 240 px | Coarser surfaces, curved brow strips, packed maps, skin up to 512 px and a shadow proxy | 15 Hz |
+| L3 | Below 90 px | Merged opaque surfaces, hair silhouette and a 256 px atlas with facial marks | 8 Hz |
+
+```rust,ignore
+use bevy_human::prelude::*;
+
+commands.entity(actor).insert(HumanLod::Fixed(HumanLodLevel::L1));
+commands.entity(actor).insert(HumanLod::Automatic);
+commands.entity(minimap).insert(HumanLodView::Exclude);
+commands.entity(reflection).insert(HumanLodView::Finest(HumanLodLevel::L2));
+commands.entity(camera).insert(HumanCameraCut);
+```
+
+The selector uses the fitted rest height, world transform, projection and viewport of each active camera.
+It takes the finest eligible level across the views. Put `RenderLayers` on the root to select camera layers
+for the actor. A view outside the body bounds cannot force a change. With no eligible view the actor keeps
+its request. A new actor without a view starts at L0 unless you select a fixed level.
+
+The default upgrade threshold is 115% of the boundary. The height must stay below 85% for 0.25 s
+before a downgrade. Near a boundary the plugin prepares the adjacent level. On a camera cut, insert
+or replace `HumanCameraCut` on the camera to request the destination immediately. The first view and a
+large change in projected size also use the nominal thresholds. Set `HumanLodSettings` to change the
+boundaries, hysteresis, delay, prefetch or display rates. A rate of zero gives the full display rate.
+
+- The first build can start at L3. A change of level uses the fitted and masked surfaces and a lossless
+  copy of the source maps. It does not submit a recipe, run the painter or send a second `HumanReady`.
+  The logical body, fitted dimensions and `HumanInspection` stay at the authored resolution.
+  `HumanActive` gives the current draw counts and rest bounds. These counts exclude the shadow proxy.
+- Preparation and uploads use the [resource limits](#resource-reuse-and-limits). The old set stays visible
+  through the last upload. A failed replacement sets `HumanLodState::problem`. Change the limits or select
+  another level to retry. Allow space for both sets. The CPU source maps and the temporary worker data
+  are separate from the resident render buffers. A private pixel edit applies to its level and texture layout.
+- Use `HumanHiddenParts` for first-person masks. Add it before the first build, even if it is empty, to
+  keep garments separate for immediate changes. If you add it later, the plugin separates merged garments
+  on the next visual commit. The body mask takes effect immediately.
+- Set `HumanLodShadows` on the root. `Automatic` uses the full set at L0, omits small face casters at L1,
+  uses a skinned `HumanShadowProxy` at L2 and omits shadows at L3. Select `Geometry`, `Proxy` or `Disabled`
+  to override it. The proxy casts the complete silhouette independently of first-person part masks.
+  Hiding the root hides the proxy too.
+- The display interpolates between staggered samples. The clock, root motion, action events and collision
+  inputs stay on the host tick. A socket or `HumanMeshRequired` keeps the pose current. A visual change
+  keeps the same joints, playhead and socket bindings. Secondary motion stops at reduced detail and
+  resumes from the current skinned pose at L0.
+
+In the interactive preview, press **L** to cycle through the four fixed levels and automatic selection.
+Press **0** for automatic selection and **5** for a close view of the face. The status shows the requested
+and active levels. Use the wheel to move from the face to the crowd view and back. Screenshot and
+single-run commands keep L0.
 
 ### Playable reference scene
 

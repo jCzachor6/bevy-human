@@ -1,6 +1,8 @@
 //! Worker-side preparation. No world assets change until every surface is ready.
+mod detail;
 mod uploads;
 use crate::cache::Cache;
+use crate::{HumanLodLevel as Level, HumanPart};
 use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
 use bevy::{
     asset::RenderAssetUsages,
@@ -9,6 +11,7 @@ use bevy::{
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
+pub(crate) use detail::{Spec, prepare_level};
 use human_assets::{
     data::NativeMaterial,
     export::{Materials, TextureImage, body_material},
@@ -25,7 +28,7 @@ use human_face::MapKind;
 use std::{collections::BTreeSet, sync::Arc};
 use uploads::Upload;
 pub use uploads::edit_human_image;
-pub(crate) use uploads::{Residency, Uploads, trim};
+pub(crate) use uploads::{Binding, Residency, Uploads, retire, trim};
 
 /// Add each smaller level of an RGBA8 image after its pixels: a level has half the
 /// width and half the height of the level before it, and each of its pixels is the mean
@@ -128,6 +131,7 @@ fn srgb_tables() -> &'static ([f32; 256], Vec<u8>) {
 #[derive(Resource, Clone)]
 pub(crate) struct RenderCache {
     paints: Arc<Cache<PaintKey, Paint>>,
+    archives: Option<Arc<Cache<PaintKey, detail::Archive>>>,
     meshes: Arc<Cache<MeshKey, RestMesh>>,
     binds: Arc<Cache<ContentDigest, Upload<SkinnedMeshInverseBindposes>>>,
 }
@@ -136,6 +140,7 @@ impl Default for RenderCache {
     fn default() -> Self {
         Self {
             paints: Arc::new(Cache::new(0)),
+            archives: None,
             meshes: Arc::new(Cache::new(0)),
             binds: Arc::new(Cache::new(0)),
         }
@@ -147,6 +152,7 @@ impl Default for RenderCache {
 /// sampler and the map slots that are present in this build of the renderer.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct PaintKey {
+    level: Level,
     id: AssetId,
     source: ContentDigest,
     body: bool,
@@ -176,6 +182,8 @@ impl ImagePolicy {
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct MeshKey {
+    level: Level,
+    version: u32,
     fit: ContentDigest,
     indices: ContentDigest,
     gpu: bool,
@@ -185,6 +193,9 @@ struct MeshKey {
 }
 
 struct RestMesh {
+    vertices: usize,
+    triangles: usize,
+    bounds: Option<human_core::geometry::Bounds>,
     buffer: MeshBuffer,
     bytes: usize,
 }
@@ -209,6 +220,9 @@ struct Paint {
 
 #[derive(Clone)]
 struct PreparedSurface {
+    paint_key: Option<PaintKey>,
+    part: HumanPart,
+    proxy: bool,
     mesh: Arc<RestMesh>,
     paint: Arc<Paint>,
     overrides: Option<Surface>,
@@ -216,6 +230,8 @@ struct PreparedSurface {
 
 #[derive(Clone)]
 pub(crate) struct Prepared {
+    source: Option<Arc<detail::Source>>,
+    pub spec: Spec,
     surfaces: Vec<PreparedSurface>,
     binds: Option<Arc<Upload<SkinnedMeshInverseBindposes>>>,
 }
@@ -310,6 +326,7 @@ pub(crate) fn prepare(
         None
     };
     let recipe = materials.human.recipe.recipe();
+    let mut inputs = Vec::new();
     let body_id = body_material(materials.human);
     for index in 0..=generated.attachments.len() {
         crate::registry::check_cancelled(cancelled)?;
@@ -357,15 +374,33 @@ pub(crate) fn prepare(
         };
         let maps = ImagePolicy::maps(mipmaps, hair.is_some());
         let key = PaintKey {
+            level: Level::L0,
             id: id.clone(),
             source,
             body,
             maps,
         };
-        let paint = cache
-            .paints
-            .get_or_build(key, || paint(materials, id, body, hair, maps, budget))?;
-        // Charge hits as well, so cache state never changes the per-recipe bound.
+        let build_paint = || paint(materials, id, body, hair, maps, budget);
+        let part = if body {
+            HumanPart::Body
+        } else {
+            HumanPart::Attachment(generated.attachments[index - 1].asset.clone())
+        };
+        let overrides = body.then(|| recipe.surface.clone());
+        if let Some(archives) = &cache.archives {
+            // An actor can change level after this job has released its recipe
+            // and package inputs. Keep a lossless, handle-free source for it.
+            let archive =
+                archives.get_or_build(key.clone(), || detail::Archive::new(build_paint()?))?;
+            budget = budget
+                .checked_sub(archive.decode_cost)
+                .ok_or_else(over_budget)?;
+            inputs.push(detail::Input::new(
+                part, key, fit, geometry, archive, overrides, recipe,
+            ));
+            continue;
+        }
+        let paint = cache.paints.get_or_build(key, build_paint)?;
         budget = budget
             .checked_sub(paint.decode_cost)
             .ok_or_else(over_budget)?;
@@ -384,6 +419,8 @@ pub(crate) fn prepare(
         );
         let cpu = skinning == Some(Skinning::CpuFull);
         let key = MeshKey {
+            level: Level::L0,
+            version: human_core::lod::REDUCTION_VERSION,
             fit,
             indices,
             gpu,
@@ -395,12 +432,21 @@ pub(crate) fn prepare(
             prepare_mesh(id, geometry, weights, skinning, volume, tangents)
         })?;
         surfaces.push(PreparedSurface {
+            paint_key: None,
+            part,
+            proxy: false,
             mesh,
             paint,
-            overrides: body.then(|| recipe.surface.clone()),
+            overrides,
         });
     }
-    Ok(Prepared { surfaces, binds })
+    let source = (!inputs.is_empty()).then(|| Arc::new(detail::Source(inputs)));
+    Ok(Prepared {
+        surfaces,
+        binds,
+        source,
+        spec: Spec::default(),
+    })
 }
 
 fn over_budget() -> HumanError {
@@ -652,7 +698,19 @@ fn prepare_mesh(
     } else {
         MeshBuffer::Shared(Upload::new(mesh))
     };
-    Ok(RestMesh { buffer, bytes })
+    Ok(RestMesh {
+        vertices: geometry.positions.len(),
+        triangles: geometry.indices.len() / 3,
+        bounds: if geometry.positions.is_empty() {
+            None
+        } else {
+            Some(human_core::geometry::Bounds::from_positions(
+                &geometry.positions,
+            )?)
+        },
+        buffer,
+        bytes,
+    })
 }
 
 /// A degenerate UV triangle can get a fallback tangent from MikkTSpace.

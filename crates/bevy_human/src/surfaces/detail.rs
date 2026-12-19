@@ -1,0 +1,418 @@
+//! Prepare a whole visual set from the fitted rest products and the maps of
+//! this generation. There is deliberately no recipe resolver or painter here.
+mod archive;
+mod atlas;
+use super::*;
+use crate::{HumanHiddenParts, HumanLodShadows, registry::BuiltBody};
+pub(super) use archive::Archive;
+use human_core::{
+    build::GeneratedHuman,
+    face::eyebrows::BrowShape,
+    geometry::Bounds,
+    lod::{REDUCTION_VERSION, ReducedSurface, SurfaceKind, reduce},
+    recipe::AttachmentSlot,
+};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Spec {
+    pub level: Level,
+    pub proxy: bool,
+    pub split: bool,
+    hidden: Vec<HumanPart>,
+}
+
+impl Spec {
+    pub fn new(world: &World, root: Entity, level: Level) -> Self {
+        let mask = world.get::<HumanHiddenParts>(root);
+        let proxy = match world
+            .get::<HumanLodShadows>(root)
+            .copied()
+            .unwrap_or_default()
+        {
+            HumanLodShadows::Automatic => level == Level::L2,
+            HumanLodShadows::Proxy => true,
+            _ => false,
+        };
+        let hidden = if level == Level::L3 {
+            mask.into_iter().flat_map(|m| m.iter().cloned()).collect()
+        } else {
+            Vec::new()
+        };
+        Self {
+            level,
+            proxy,
+            split: mask.is_some() && level != Level::L0,
+            hidden,
+        }
+    }
+}
+
+pub(super) struct Source(pub Vec<Input>);
+
+pub(super) struct Input {
+    part: HumanPart,
+    paint: PaintKey,
+    fit: ContentDigest,
+    indices: ContentDigest,
+    archive: Arc<Archive>,
+    overrides: Option<Surface>,
+    kind: SurfaceKind,
+}
+
+impl Input {
+    pub(super) fn new(
+        part: HumanPart,
+        paint: PaintKey,
+        fit: ContentDigest,
+        geometry: &RenderGeometry,
+        archive: Arc<Archive>,
+        overrides: Option<Surface>,
+        recipe: &human_core::HumanRecipe,
+    ) -> Self {
+        let kind = match &part {
+            HumanPart::Body => SurfaceKind::Body,
+            HumanPart::Attachment(id) => match FaceKind::from_material(&paint.id) {
+                Some(FaceKind::Eyebrows) => SurfaceKind::Brows(BrowShape::from_face(&recipe.face)),
+                Some(kind) => SurfaceKind::Face(kind),
+                None if recipe
+                    .attachments
+                    .iter()
+                    .any(|a| a.enabled && a.asset == *id && a.slot == AttachmentSlot::Hair) =>
+                {
+                    SurfaceKind::Hair
+                }
+                None => SurfaceKind::Garment,
+            },
+        };
+        let indices = ContentDigest::of(
+            &geometry
+                .indices
+                .iter()
+                .flat_map(|i| i.to_le_bytes())
+                .collect::<Vec<_>>(),
+        );
+        Self {
+            part,
+            paint,
+            fit,
+            indices,
+            archive,
+            overrides,
+            kind,
+        }
+    }
+
+    fn opaque(&self) -> bool {
+        let m = &self.archive.material;
+        !m.alpha_blend
+            && m.alpha_cutoff.is_none()
+            && m.color_srgba[3] >= 1.
+            && self
+                .overrides
+                .as_ref()
+                .is_none_or(|o| o.tint_srgba[3] >= 1.)
+            && !matches!(self.kind, SurfaceKind::Hair)
+    }
+}
+
+impl RenderCache {
+    pub(crate) fn enable_detail(&mut self) {
+        self.archives = Some(Arc::new(Cache::new(0)));
+    }
+}
+
+impl Prepared {
+    pub fn has_source(&self) -> bool {
+        self.source.is_some()
+    }
+
+    pub fn source_only(&self) -> Self {
+        Self {
+            source: self.source.clone(),
+            binds: self.binds.clone(),
+            spec: Spec::default(),
+            surfaces: Vec::new(),
+        }
+    }
+
+    pub fn counts(&self) -> (usize, usize, Option<Bounds>) {
+        let mut vertices = 0;
+        let mut triangles = 0;
+        let mut bounds: Option<Bounds> = None;
+        for surface in self.surfaces.iter().filter(|s| !s.proxy) {
+            vertices += surface.mesh.vertices;
+            triangles += surface.mesh.triangles;
+            if let Some(b) = surface.mesh.bounds {
+                bounds = Some(bounds.map_or(b, |a| Bounds {
+                    min: a.min.min(b.min),
+                    max: a.max.max(b.max),
+                }));
+            }
+        }
+        (vertices, triangles, bounds)
+    }
+}
+
+struct Builder<'a> {
+    inputs: &'a [Input],
+    generated: &'a GeneratedHuman,
+    cache: &'a RenderCache,
+    skinning: Option<Skinning>,
+    spec: &'a Spec,
+}
+
+impl Builder<'_> {
+    fn original(&self, i: usize) -> (&RenderGeometry, &[Vec<Influence>]) {
+        if i == 0 {
+            (&self.generated.body, &self.generated.body_weights)
+        } else {
+            let a = &self.generated.attachments[i - 1];
+            (&a.geometry, &a.skin_weights)
+        }
+    }
+
+    fn reduced(&self, i: usize) -> HumanResult<ReducedSurface> {
+        let (g, w) = self.original(i);
+        reduce(g, w, self.inputs[i].kind, self.spec.level)
+    }
+
+    fn groups(&self) -> Vec<Vec<usize>> {
+        let mut groups: Vec<Vec<usize>> = Vec::new();
+        for (i, input) in self.inputs.iter().enumerate() {
+            if self.spec.level == Level::L3 {
+                match input.kind {
+                    SurfaceKind::Face(_) | SurfaceKind::Brows(_) => {
+                        if !self.spec.hidden.contains(&input.part) {
+                            groups[0].push(i);
+                        }
+                        continue;
+                    }
+                    SurfaceKind::Garment
+                        if !self.spec.split && input.opaque() && self.inputs[0].opaque() =>
+                    {
+                        groups[0].push(i);
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            if self.spec.level != Level::L0
+                && !self.spec.split
+                && input.opaque()
+                && matches!(input.kind, SurfaceKind::Garment)
+                && let Some(same) = groups.iter_mut().find(|group| {
+                    let first = &self.inputs[group[0]];
+                    matches!(first.kind, SurfaceKind::Garment) && first.paint == input.paint
+                })
+            {
+                same.push(i);
+            } else {
+                groups.push(vec![i]);
+            }
+        }
+        groups
+    }
+
+    // Ordered inputs determine the tile layout. Geometry, the paint source
+    // and surface overrides all matter for the portrait projected into the atlas.
+    fn identity(&self, group: &[usize], atlas: bool) -> ContentDigest {
+        let mut bytes = REDUCTION_VERSION.to_le_bytes().to_vec();
+        bytes.extend([self.spec.level as u8, atlas as u8]);
+        for &i in group {
+            let input = &self.inputs[i];
+            bytes.extend(input.fit.0);
+            bytes.extend(input.indices.0);
+            if atlas {
+                bytes.extend(input.paint.source.0);
+                bytes.extend(ContentDigest::of(input.paint.id.as_str().as_bytes()).0);
+                if let Some(o) = &input.overrides {
+                    for v in o.tint_srgba {
+                        bytes.extend(v.to_le_bytes());
+                    }
+                    for v in [o.roughness, o.metallic] {
+                        bytes.extend(v.unwrap_or(-1.).to_le_bytes());
+                    }
+                }
+            }
+        }
+        ContentDigest::of(&bytes)
+    }
+
+    fn surface(&self, group: &[usize], proxy: bool) -> HumanResult<PreparedSurface> {
+        let level = self.spec.level;
+        let first = &self.inputs[group[0]];
+        let atlas = level == Level::L3 && group[0] == 0 && !proxy;
+        let identity = self.identity(group, atlas);
+        let mut paint_key = first.paint.clone();
+        paint_key.level = level;
+        if atlas {
+            paint_key.source = identity;
+        }
+        let paint = if proxy {
+            Arc::new(atlas::plain(&first.archive.material))
+        } else {
+            self.cache.paints.get_or_build(paint_key.clone(), || {
+                if atlas {
+                    atlas::paint(self, group)
+                } else {
+                    first.archive.restore(level, first.kind)
+                }
+            })?
+        };
+        let tangents = paint.material.normal_texture.is_some()
+            || paint.hair.is_some_and(|h| h.anisotropy > 0.)
+            || paint.kinds.contains(&MapKind::Anisotropy);
+        let volume = paint.hair.is_some_and(|h| h.volume);
+        let key = MeshKey {
+            fit: if proxy {
+                ContentDigest::of(b"joint-shadow-boxes")
+            } else {
+                first.fit
+            },
+            indices: identity,
+            gpu: self.skinning == Some(Skinning::Gpu4),
+            cpu: self.skinning == Some(Skinning::CpuFull),
+            tangents,
+            volume,
+            level,
+            version: REDUCTION_VERSION,
+        };
+        let mesh = self.cache.meshes.get_or_build(key, || {
+            let build = |g: &RenderGeometry, w: &[Vec<Influence>]| {
+                prepare_mesh(&first.paint.id, g, w, self.skinning, volume, tangents)
+            };
+            if level == Level::L0 && !proxy {
+                let (g, w) = self.original(group[0]);
+                return build(g, w);
+            }
+            let reduced = if proxy {
+                self.shadow(group)
+            } else if atlas {
+                atlas::geometry(self, group)?
+            } else {
+                let mut joined = self.reduced(group[0])?;
+                for &i in &group[1..] {
+                    joined.append(self.reduced(i)?);
+                }
+                joined
+            };
+            build(&reduced.geometry, &reduced.weights)
+        })?;
+        Ok(PreparedSurface {
+            paint_key: (!proxy).then_some(paint_key),
+            mesh,
+            paint,
+            part: first.part.clone(),
+            proxy,
+            overrides: if atlas || proxy {
+                None
+            } else {
+                first.overrides.clone()
+            },
+        })
+    }
+
+    /// Enclose referenced rest points by dominant joint. Each box follows one
+    /// bone, so the proxy uses the active skeleton without a second solver.
+    fn shadow(&self, group: &[usize]) -> ReducedSurface {
+        let mut boxes = std::collections::BTreeMap::<u32, Bounds>::new();
+        for &i in group {
+            let (g, w) = self.original(i);
+            for &id in &g.indices {
+                let p = g.positions[id as usize];
+                let joint = w
+                    .get(id as usize)
+                    .and_then(|list| list.iter().max_by(|a, b| a.weight.total_cmp(&b.weight)))
+                    .map_or(0, |v| v.bone);
+                let b = boxes.entry(joint).or_insert(Bounds { min: p, max: p });
+                b.min = b.min.min(p);
+                b.max = b.max.max(p);
+            }
+        }
+        let mut out = ReducedSurface::default();
+        for (bone, b) in boxes {
+            let half = ((b.max - b.min) * 0.46).max(Vec3::splat(0.005));
+            let center = (b.max + b.min) * 0.5;
+            let g = &mut out.geometry;
+            let first = g.positions.len() as u32;
+            for k in 0..8 {
+                let sign = |mask| if k & mask == 0 { -1. } else { 1. };
+                let normal = Vec3::new(sign(1), sign(2), sign(4));
+                g.positions.push(center + normal * half);
+                g.normals.push(normal.normalize());
+                g.uvs.push(Vec2::ZERO);
+                g.render_to_logical.push(first + k as u32);
+                if self.skinning.is_some() {
+                    out.weights.push(vec![Influence { bone, weight: 1. }]);
+                }
+            }
+            for [a, b, c, d] in [
+                [0, 2, 3, 1],
+                [4, 5, 7, 6],
+                [0, 1, 5, 4],
+                [2, 6, 7, 3],
+                [0, 4, 6, 2],
+                [1, 3, 7, 5],
+            ] {
+                g.indices.extend([a, b, c, a, c, d].map(|i| first + i));
+            }
+        }
+        out
+    }
+}
+
+pub(crate) fn prepare_level(
+    body: &BuiltBody,
+    cache: &RenderCache,
+    spec: Spec,
+) -> HumanResult<Prepared> {
+    let source = body
+        .surfaces
+        .source
+        .as_ref()
+        .ok_or_else(|| error("missing detail inputs"))?;
+    let builder = Builder {
+        inputs: &source.0,
+        generated: &body.variant.products.generated,
+        cache,
+        skinning: body.skinning,
+        spec: &spec,
+    };
+    let mut surfaces = Vec::new();
+    for group in builder.groups() {
+        if spec.level != Level::L0
+            && group
+                .iter()
+                .all(|&i| builder.original(i).0.indices.is_empty())
+        {
+            continue;
+        }
+        surfaces.push(builder.surface(&group, false)?);
+    }
+    if spec.proxy {
+        // The camera mask can remove hands or the whole body in first person.
+        // The light still sees the complete actor through its own proxy.
+        let shadow: Vec<_> = source
+            .0
+            .iter()
+            .enumerate()
+            .filter_map(|(i, input)| {
+                (!matches!(input.kind, SurfaceKind::Face(_) | SurfaceKind::Brows(_))
+                    && !builder.original(i).0.indices.is_empty())
+                .then_some(i)
+            })
+            .collect();
+        if !shadow.is_empty() {
+            surfaces.push(builder.surface(&shadow, true)?);
+        }
+    }
+    if surfaces.is_empty() {
+        return Err(error("no visible triangles for this detail level"));
+    }
+    Ok(Prepared {
+        source: Some(source.clone()),
+        surfaces,
+        binds: body.surfaces.binds.clone(),
+        spec,
+    })
+}

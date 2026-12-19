@@ -38,6 +38,7 @@ default = ["render", "ips"]
 ips = ["human_assets/ips", "human_face/ips"]
 render = [
     "bevy/png",
+    "dep:miniz_oxide",
     "bevy/bevy_pbr",
     # Bevy 0.20 also gates the tangent frame for untextured anisotropy here.
     "bevy/pbr_anisotropy_texture",
@@ -61,6 +62,7 @@ debug = ["bevy/bevy_gizmos"]
 
 [dependencies]
 bevy.workspace = true
+miniz_oxide = { version = "0.9.1", optional = true }
 wgpu = { version = "30.0.2", default-features = false, features = ["wgsl"], optional = true }
 bytemuck = { version = "1.25", optional = true }
 human_core.workspace = true

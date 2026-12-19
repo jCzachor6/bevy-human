@@ -176,6 +176,7 @@ type Attachments<'w, 's> = Query<
 #[allow(clippy::too_many_arguments)]
 pub(super) fn collect(
     mut frames: ResMut<Frames>,
+    displays: Query<&crate::lod::pose::Display>,
     available: Res<RenderAvailable>,
     feedback: Res<Feedback>,
     time: Res<Time>,
@@ -195,7 +196,7 @@ pub(super) fn collect(
         &mut roots
     {
         let simulation = simulation.copied().unwrap_or_default();
-        if !simulation.enabled {
+        if !simulation.enabled || displays.get(entity).is_ok_and(|d| d.suspended()) {
             status.set_if_neq(HumanHairStatus::Waiting);
             continue;
         }

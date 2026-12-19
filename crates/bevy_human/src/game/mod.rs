@@ -111,6 +111,9 @@ impl Plugin for HumanGamePlugin {
             app.is_plugin_added::<HumanPlugin>(),
             "HUMAN_INFRASTRUCTURE: add HumanPlugin before HumanGamePlugin"
         );
+        app.init_resource::<crate::HumanLodSettings>();
+        #[cfg(feature = "render")]
+        crate::lod::install(app);
         app.configure_sets(
             PostUpdate,
             (

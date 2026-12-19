@@ -21,6 +21,7 @@ pub(crate) fn update_animations(
         Without<HumanGameDriven>,
     >,
     mut roots: Query<&mut HumanRootMotion>,
+    #[cfg(feature = "render")] mut displays: Query<&mut crate::lod::pose::Display>,
     mut transforms: Query<&mut Transform>,
 ) {
     let delta = time.delta_secs();
@@ -33,7 +34,20 @@ pub(crate) fn update_animations(
             }
             continue;
         }
+        #[cfg(not(feature = "render"))]
         let sample = animation.advance(delta);
+        #[cfg(feature = "render")]
+        let sample = if let Ok(mut display) = displays.get_mut(entity) {
+            let animation = &mut *animation;
+            let mut sample =
+                animation
+                    .playback
+                    .advance_display(&animation.clip, delta, display.sample);
+            sample.local = display.pose(sample.local);
+            sample
+        } else {
+            animation.advance(delta)
+        };
         if let Ok(mut value) = roots.get_mut(entity) {
             // One advance per frame: `step` is the motion of this frame only.
             value.delta = sample.root_motion.unwrap_or_default();

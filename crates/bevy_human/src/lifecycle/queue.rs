@@ -112,6 +112,8 @@ pub(crate) struct Subscriber {
     age: u64,
     #[cfg(feature = "render")]
     pub uploads: crate::surfaces::Uploads,
+    #[cfg(feature = "render")]
+    target: crate::lod::Target,
 }
 
 type ResultBody = human_core::HumanResult<Box<BuiltBody>>;
@@ -129,7 +131,22 @@ struct Job {
     // Keep diagnostics for a cancelled actor only while its worker is still running.
     running: BTreeSet<Entity>,
     stage: Stage,
+    #[cfg(feature = "render")]
+    initial: crate::lod::Initial,
     cancelled: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Job {
+    fn still_needed(&mut self) -> bool {
+        if !self.subscribers.is_empty() || matches!(self.stage, Stage::Running(_)) {
+            return true;
+        }
+        #[cfg(feature = "render")]
+        if self.initial.finishing() {
+            return true;
+        }
+        false
+    }
 }
 
 #[derive(Resource, Default)]
@@ -176,6 +193,8 @@ pub(super) fn enqueue(
             subscribers: Vec::new(),
             running: BTreeSet::new(),
             stage: Stage::Waiting,
+            #[cfg(feature = "render")]
+            initial: default(),
             cancelled: default(),
         });
         jobs.jobs.last_mut().unwrap()
@@ -186,6 +205,8 @@ pub(super) fn enqueue(
         age: 0,
         #[cfg(feature = "render")]
         uploads: default(),
+        #[cfg(feature = "render")]
+        target: default(),
     });
     let state = if matches!(job.stage, Stage::Waiting) {
         HumanBuildState::Loading
@@ -242,7 +263,7 @@ pub(super) fn dispatch(world: &mut World) {
             sub.age = sub.age.saturating_add(1);
         }
     }
-    jobs.retain(|job| !job.subscribers.is_empty() || matches!(job.stage, Stage::Running(_)));
+    jobs.retain_mut(Job::still_needed);
     if jobs.len() > 1 || jobs.first().is_some_and(|job| job.subscribers.len() > 1) {
         let foci = foci(world);
         let rank = |sub: &Subscriber| {
@@ -264,6 +285,8 @@ pub(super) fn dispatch(world: &mut World) {
         .iter()
         .filter(|job| !matches!(job.stage, Stage::Waiting))
         .count();
+    #[cfg(feature = "render")]
+    let occupied = occupied + crate::lod::occupied(world);
     let slots = world
         .resource::<HumanResourceLimits>()
         .max_active_builds
@@ -307,6 +330,13 @@ pub(super) fn dispatch(world: &mut World) {
 
 pub(crate) fn commit(world: &mut World) {
     if world.resource::<BuildJobs>().jobs.is_empty() {
+        #[cfg(feature = "render")]
+        {
+            let limits = *world.resource::<HumanResourceLimits>();
+            let (mut uploads, mut commits) =
+                (limits.max_uploads_per_frame, limits.max_commits_per_frame);
+            crate::lod::update(world, limits.max_active_builds, &mut uploads, &mut commits);
+        }
         return;
     }
     let limits = *world.resource::<HumanResourceLimits>();
@@ -347,6 +377,26 @@ pub(crate) fn commit(world: &mut World) {
             }
             let result = result.as_deref().map_err(Clone::clone);
             #[cfg(feature = "render")]
+            let prepared;
+            #[cfg(feature = "render")]
+            let result = match result {
+                Ok(body) if body.surfaces.has_source() => match job.initial.prepare(
+                    world,
+                    sub.root,
+                    &mut sub.target,
+                    &mut sub.uploads,
+                    body,
+                ) {
+                    Ok(Some(value)) => {
+                        prepared = value;
+                        Ok(&prepared)
+                    }
+                    Ok(None) => return true,
+                    Err(error) => Err(error),
+                },
+                result => result,
+            };
+            #[cfg(feature = "render")]
             let result = match result {
                 Ok(body) => match sub.uploads.advance(world, sub.root, body, &mut budget) {
                     Ok(false) => return true,
@@ -360,9 +410,13 @@ pub(crate) fn commit(world: &mut World) {
             false
         });
     }
-    jobs.retain(|job| !job.subscribers.is_empty() || matches!(job.stage, Stage::Running(_)));
+    jobs.retain_mut(Job::still_needed);
+    #[cfg(feature = "render")]
+    let slots = limits.max_active_builds.saturating_sub(jobs.len());
     world.resource_mut::<BuildJobs>().jobs = jobs;
     refresh(world);
+    #[cfg(feature = "render")]
+    crate::lod::update(world, slots, &mut budget, &mut commits);
 }
 
 fn refresh(world: &mut World) {

@@ -5,7 +5,8 @@ use crate::{
 };
 use bevy::prelude::*;
 use bevy_human::{
-    HumanBuildState, HumanFailed,
+    HumanBuildState, HumanCharacter, HumanFailed, HumanLod, HumanLodLevel, HumanLodState,
+    HumanRequest,
     human_core::recipe::{RootMotion, Skinning},
 };
 
@@ -25,11 +26,42 @@ type PhysicsQuery<'w, 's> = Query<
     With<bevy_human::HumanRequest>,
 >;
 
+pub(crate) fn lod_controls(
+    mut commands: Commands,
+    keys: Res<ButtonInput<KeyCode>>,
+    roots: Query<(Entity, Option<&HumanLod>), With<HumanRequest>>,
+) {
+    use HumanLodLevel::*;
+    for (root, mode) in &roots {
+        if mode.is_none() {
+            commands
+                .entity(root)
+                .insert((HumanCharacter::npc(), HumanLod::Automatic));
+        }
+        let next = if keys.just_pressed(KeyCode::Digit0) {
+            HumanLod::Automatic
+        } else if keys.just_pressed(KeyCode::KeyL) {
+            match mode.copied().unwrap_or_default() {
+                HumanLod::Automatic => HumanLod::Fixed(L0),
+                HumanLod::Fixed(L0) => HumanLod::Fixed(L1),
+                HumanLod::Fixed(L1) => HumanLod::Fixed(L2),
+                HumanLod::Fixed(L2) => HumanLod::Fixed(L3),
+                HumanLod::Fixed(L3) => HumanLod::Automatic,
+            }
+        } else {
+            continue;
+        };
+        commands.entity(root).insert(next);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn status(
     cfg: Res<PreviewConfig>,
     session: Res<Session>,
     inspection: Res<InspectionSettings>,
     human: PreviewHumanQuery,
+    lod: Query<(&HumanLod, Option<&HumanLodState>)>,
     #[cfg(feature = "tinynedo")] physics: PhysicsQuery,
     mut failures: MessageReader<HumanFailed>,
     mut text: Query<&mut Text, With<StatusText>>,
@@ -106,10 +138,39 @@ pub(crate) fn status(
         inspection.mode,
         inspection.selected.as_deref().unwrap_or("all surfaces")
     );
+    let label = match lod.iter().next() {
+        Some((mode, Some(state))) => {
+            let mode = if *mode == HumanLod::Automatic {
+                "auto"
+            } else {
+                "locked"
+            };
+            let height = state
+                .projected_height
+                .map(|p| format!(" {p:.0} px"))
+                .unwrap_or_default();
+            let issue = state
+                .problem
+                .as_ref()
+                .map(|e| format!("  {e}"))
+                .unwrap_or_default();
+            format!(
+                "{label}\nLOD {mode}{height}  requested {:?}  active {:?}  L cycle  0 auto{issue}",
+                state.requested, state.active
+            )
+        }
+        _ => label,
+    };
     #[cfg(feature = "tinynedo")]
     let (cloth, shirt, jelly, hair) = physics.iter().next().unwrap_or_default();
     #[cfg(feature = "tinynedo")]
+    let suspended = lod
+        .iter()
+        .next()
+        .is_some_and(|(_, s)| s.is_some_and(|s| s.active != HumanLodLevel::L0));
+    #[cfg(feature = "tinynedo")]
     let label = match cloth {
+        Some(_) if suspended => format!("{label}\ntinyNeDO v3: suspended at reduced detail"),
         Some(bevy_human::HumanClothStatus::Waiting) => {
             format!("{label}\ntinyNeDO v3: waiting for the renderer")
         }
@@ -128,6 +189,7 @@ pub(crate) fn status(
     };
     #[cfg(feature = "tinynedo")]
     let label = match hair {
+        Some(_) if suspended => format!("{label}\nhair: skinned at reduced detail"),
         Some(bevy_human::HumanHairStatus::Waiting) => {
             format!("{label}\nhair: waiting for the renderer")
         }

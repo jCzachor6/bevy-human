@@ -375,6 +375,7 @@ type Surfaces<'w, 's> = Query<
 #[allow(clippy::too_many_arguments)]
 fn collect(
     mut frames: ResMut<Frames>,
+    displays: Query<&crate::lod::pose::Display>,
     available: Res<RenderAvailable>,
     feedback: Res<Feedback>,
     time: Res<Time>,
@@ -405,7 +406,7 @@ fn collect(
     ) in &mut roots
     {
         let settings = settings.copied().unwrap_or_default();
-        if !settings.enabled {
+        if !settings.enabled || displays.get(entity).is_ok_and(|d| d.suspended()) {
             status.set_if_neq(HumanClothStatus::Waiting);
             continue;
         }
@@ -813,11 +814,15 @@ type SolverMarkers = (
 pub(crate) struct SolverNeeds<'w, 's> {
     available: Option<Res<'w, RenderAvailable>>,
     roots: Query<'w, 's, SolverMarkers>,
+    displays: Query<'w, 's, &'static crate::lod::pose::Display>,
     parts: Query<'w, 's, (&'static crate::HumanPart, Has<Tunic>, Has<HairKind>)>,
 }
 
 impl SolverNeeds<'_, '_> {
     pub fn physics(&self, root: Entity) -> bool {
+        if self.displays.get(root).is_ok_and(|d| d.suspended()) {
+            return false;
+        }
         self.roots
             .get(root)
             .is_ok_and(|(cloth, soft, _, settings)| {
@@ -826,6 +831,9 @@ impl SolverNeeds<'_, '_> {
     }
 
     pub fn requires(&self, root: Entity, surface: Entity) -> bool {
+        if self.displays.get(root).is_ok_and(|d| d.suspended()) {
+            return false;
+        }
         if !self.available.as_ref().is_some_and(|a| a.0) {
             return false;
         }

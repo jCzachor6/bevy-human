@@ -23,6 +23,13 @@ impl<T: Asset> Upload<T> {
         }
     }
 
+    pub(super) fn into_buffer(self) -> T {
+        self.pending
+            .into_inner()
+            .unwrap_or_else(|e| e.into_inner())
+            .expect("unpublished worker image")
+    }
+
     fn advance(&self, world: &mut World, budget: &mut usize) -> bool {
         if self.handle.get().is_some() {
             return true;
@@ -165,10 +172,15 @@ pub(crate) fn trim(
 
 #[derive(Clone)]
 struct PrivateImage {
-    source: bevy::asset::AssetId<Image>,
+    slot: usize,
     handle: Handle<Image>,
     _allocation: Allocation,
 }
+
+// Only explicitly edited pixels survive a trip to another detail level.
+// A slot is stable even if Bevy gives the restored source a new asset ID.
+#[derive(Component, Default)]
+struct SavedEdits(std::collections::BTreeMap<(HumanPart, PaintKey), Vec<PrivateImage>>);
 
 #[derive(Component, Clone)]
 pub(crate) struct Binding {
@@ -177,6 +189,41 @@ pub(crate) struct Binding {
     binds: Option<Arc<Upload<SkinnedMeshInverseBindposes>>>,
     cpu: Option<Allocation>,
     edits: Vec<PrivateImage>,
+}
+
+/// Make inactive detail buffers eligible for immediate release after the swap.
+/// Live actors and still staged sets keep their own strong references.
+pub(crate) fn retire(world: &mut World, entity: Entity) {
+    let Some(binding) = world.get::<Binding>(entity) else {
+        return;
+    };
+    let mesh = Allocation::shared(&binding.surface.mesh, 0);
+    let paint = Allocation::shared(&binding.surface.paint, 0);
+    if !binding.edits.is_empty()
+        && let Some(key) = &binding.surface.paint_key
+    {
+        let root = world.get::<HumanOwned>(entity).unwrap().root;
+        let key = (binding.surface.part.clone(), key.clone());
+        let edits = binding.edits.clone();
+        world
+            .entity_mut(root)
+            .entry::<SavedEdits>()
+            .or_default()
+            .into_mut()
+            .0
+            .insert(key, edits);
+    }
+    let mut pools = world.resource_mut::<Residency>();
+    for entry in &mut pools.meshes.entries {
+        if entry.same(&mesh) {
+            entry.cacheable = false;
+        }
+    }
+    for entry in &mut pools.images.entries {
+        if entry.same(&paint) {
+            entry.cacheable = false;
+        }
+    }
 }
 
 struct PartUpload {
@@ -199,13 +246,8 @@ impl Uploads {
 
     fn reserve(&mut self, world: &mut World, root: Entity, body: &BuiltBody) -> HumanResult<()> {
         let prepared = &body.surfaces;
-        let generated = &body.variant.products.generated;
-        if prepared.surfaces.len() != generated.attachments.len() + 1 {
-            return Err(HumanError::new(
-                ErrorCode::HumanInfrastructure,
-                "",
-                "prepared surface count differs",
-            ));
+        if prepared.surfaces.is_empty() {
+            return Err(error("the visual set is incomplete"));
         }
         let mut images = Vec::new();
         let mut meshes = Vec::new();
@@ -215,18 +257,15 @@ impl Uploads {
                 body.variant.inverse_binds.len() * size_of::<Mat4>(),
             ));
         }
-        for (index, surface) in prepared.surfaces.iter().enumerate() {
-            let part = if index == 0 {
-                HumanPart::Body
-            } else {
-                HumanPart::Attachment(generated.attachments[index - 1].asset.clone())
-            };
+        for surface in &prepared.surfaces {
+            let part = surface.part.clone();
             let old = world
                 .get::<Children>(root)
                 .into_iter()
                 .flatten()
                 .find_map(|&child| {
-                    if world.get::<HumanPart>(child)? != &part
+                    if surface.proxy
+                        || world.get::<HumanPart>(child)? != &part
                         || world.get::<HumanOwned>(child)?.root != root
                         || self.keeps(child)
                     {
@@ -245,6 +284,14 @@ impl Uploads {
                 .map(|m| m.0.clone());
             let edits = same_paint
                 .map(|(_, old)| old.edits.clone())
+                .or_else(|| {
+                    let key = surface.paint_key.as_ref()?;
+                    world
+                        .get::<SavedEdits>(root)?
+                        .0
+                        .get(&(part.clone(), key.clone()))
+                        .cloned()
+                })
                 .unwrap_or_default();
             images.push(Allocation::shared(&surface.paint, surface.paint.bytes));
             meshes.push(Allocation::shared(&surface.mesh, surface.mesh.bytes));
@@ -353,6 +400,12 @@ impl Uploads {
             .get::<crate::HumanSkeleton>(root)
             .map(|s| s.joints.clone())
             .unwrap_or_default();
+        if world
+            .get::<crate::HumanActive>(root)
+            .is_some_and(|old| old.generation != generation)
+        {
+            world.entity_mut(root).remove::<SavedEdits>();
+        }
         let mut warnings = Vec::new();
         #[cfg(feature = "tinynedo")]
         let pose_tangents = (body.profile.eligible
@@ -362,7 +415,7 @@ impl Uploads {
                     .iter()
                     .any(|a| a.asset.as_str() == crate::cloth::TUNIC)))
             && crate::cloth::live_renderer(world);
-        for (_index, staged) in self.parts.into_iter().enumerate() {
+        for staged in self.parts {
             let PartUpload {
                 part,
                 keep,
@@ -391,13 +444,27 @@ impl Uploads {
                 .get(&material)
                 .is_some_and(|m| m.diffuse_transmission > 0.);
             let owned = HumanOwned { root, generation };
+            let old = world
+                .get::<Children>(root)
+                .into_iter()
+                .flatten()
+                .copied()
+                .find(|&child| {
+                    world.get::<HumanPart>(child) == Some(&part)
+                        && world
+                            .get::<HumanOwned>(child)
+                            .is_some_and(|o| o.root == root)
+                });
+            let required =
+                old.is_some_and(|child| world.get::<crate::HumanMeshRequired>(child).is_some());
             let entity = if let Some(entity) = keep {
                 world.entity_mut(entity).insert(owned);
                 entity
             } else {
-                let visibility = if world
-                    .get::<crate::HumanHiddenParts>(root)
-                    .is_some_and(|hidden| hidden.is_hidden(&part))
+                let visibility = if !surface.proxy
+                    && world
+                        .get::<crate::HumanHiddenParts>(root)
+                        .is_some_and(|hidden| hidden.is_hidden(&part))
                 {
                     Visibility::Hidden
                 } else {
@@ -407,13 +474,32 @@ impl Uploads {
                     .spawn((
                         ChildOf(root),
                         owned,
-                        part,
                         Transform::default(),
                         Mesh3d(mesh.unwrap()),
                         visibility,
                     ))
                     .id()
             };
+            if surface.proxy {
+                // Bevy lights query Mesh3d directly. An empty visibility class
+                // keeps this caster out of the main camera's draw lists.
+                world.entity_mut(entity).insert((
+                    crate::HumanShadowProxy,
+                    bevy::camera::visibility::VisibilityClass::default(),
+                ));
+            } else if keep.is_none() {
+                world.entity_mut(entity).insert(part.clone());
+                if required {
+                    world.entity_mut(entity).insert(crate::HumanMeshRequired);
+                }
+            }
+            if body.surfaces.has_source()
+                && let Some(layers) = world
+                    .get::<bevy::camera::visibility::RenderLayers>(root)
+                    .cloned()
+            {
+                world.entity_mut(entity).insert(layers);
+            }
             if world
                 .get::<MeshMaterial3d<StandardMaterial>>(entity)
                 .is_none_or(|m| m.0 != material)
@@ -463,7 +549,7 @@ impl Uploads {
                 }
                 let tangents = paint.hair.is_some() || paint.kinds.contains(&MapKind::Anisotropy);
                 #[cfg(feature = "tinynedo")]
-                let tangents = tangents || (_index == 0 && pose_tangents);
+                let tangents = tangents || (part == HumanPart::Body && pose_tangents);
                 if tangents
                     && world.get::<crate::skin::FittedTangents>(entity).is_none()
                     && let Some(VertexAttributeValues::Float32x4(rest)) =
@@ -475,8 +561,11 @@ impl Uploads {
                 }
             }
             #[cfg(feature = "tinynedo")]
-            if _index > 0 {
-                let asset = generated.attachments[_index - 1].asset.as_str();
+            if !surface.proxy
+                && body.surfaces.spec.level == Level::L0
+                && let HumanPart::Attachment(id) = &part
+            {
+                let asset = id.as_str();
                 if let Some(kind) = body.hair_profile
                     && asset == kind.asset()
                 {
@@ -503,13 +592,13 @@ fn material(binding: &Binding) -> StandardMaterial {
         coat,
         thickness,
         anisotropy,
-    ] = paint.images.each_ref().map(|image| {
-        let handle = image.as_ref()?.handle();
+    ] = std::array::from_fn(|slot| {
+        let handle = paint.images[slot].as_ref()?.handle();
         Some(
             binding
                 .edits
                 .iter()
-                .find(|edit| edit.source == handle.id())
+                .find(|edit| edit.slot == slot)
                 .map_or(handle, |edit| edit.handle.clone()),
         )
     });
@@ -636,6 +725,17 @@ pub fn edit_human_image(
     let handle = if private {
         source.clone()
     } else {
+        let slot = binding
+            .surface
+            .paint
+            .images
+            .iter()
+            .position(|image| {
+                image
+                    .as_ref()
+                    .is_some_and(|image| image.handle() == *source)
+            })
+            .unwrap_or(usize::MAX);
         let allocation = Allocation::private(bytes);
         let limit = world.resource::<HumanResourceLimits>().image_bytes;
         world.resource_mut::<Residency>().images.reserve(
@@ -660,7 +760,7 @@ pub fn edit_human_image(
             .unwrap()
             .edits
             .push(PrivateImage {
-                source: source.id(),
+                slot,
                 handle: handle.clone(),
                 _allocation: allocation,
             });

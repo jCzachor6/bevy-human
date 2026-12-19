@@ -162,46 +162,61 @@ pub struct AdaptedClip {
 }
 
 impl AdaptedClip {
-    pub fn sample(&self, time: f32) -> ClipSample {
-        let time = time.clamp(0.0, self.duration);
-        let local = if self.times.is_empty() {
-            Vec::new()
-        } else if time <= self.times[0] {
-            self.samples[0].clone()
-        } else if time >= *self.times.last().unwrap() {
-            self.samples[self.samples.len() - 1].clone()
-        } else {
-            let upper = self
-                .times
-                .partition_point(|candidate| *candidate <= time)
-                .min(self.times.len() - 1);
-            let lower = upper.saturating_sub(1);
-            let start = self.times[lower];
-            let end = self.times[upper];
-            let factor = if end > start {
+    fn interval(&self, time: f32) -> Option<(usize, usize, f32)> {
+        let time = time.clamp(0., self.duration);
+        if self.times.is_empty() {
+            return None;
+        }
+        if time <= self.times[0] {
+            return Some((0, 0, 0.));
+        }
+        if time >= *self.times.last().unwrap() {
+            let last = self.samples.len() - 1;
+            return Some((last, last, 0.));
+        }
+        let upper = self
+            .times
+            .partition_point(|candidate| *candidate <= time)
+            .min(self.times.len() - 1);
+        let lower = upper.saturating_sub(1);
+        let start = self.times[lower];
+        let end = self.times[upper];
+        Some((
+            lower,
+            upper,
+            if end > start {
                 (time - start) / (end - start)
             } else {
-                0.0
-            };
-            self.samples[lower]
-                .iter()
-                .zip(&self.samples[upper])
-                .map(|(a, b)| LocalTransform {
-                    translation: a.translation.lerp(b.translation, factor),
-                    rotation: a.rotation.slerp(b.rotation, factor).normalize(),
-                    scale: a.scale.lerp(b.scale, factor),
-                })
-                .collect()
+                0.
+            },
+        ))
+    }
+
+    pub fn sample(&self, time: f32) -> ClipSample {
+        let local = match self.interval(time) {
+            None => Vec::new(),
+            Some((a, b, _)) if a == b => self.samples[a].clone(),
+            Some((a, b, t)) => blend_poses(&self.samples[a], &self.samples[b], t),
         };
         ClipSample { local }
     }
 
+    /// Sample only the root. A motion step need not evaluate the display pose.
     pub fn root_at(&self, time: f32) -> LocalTransform {
-        self.sample(time)
-            .local
-            .first()
-            .copied()
-            .unwrap_or(self.rest_root)
+        let Some((a, b, t)) = self.interval(time) else {
+            return self.rest_root;
+        };
+        let Some((&left, &right)) = self.samples[a].first().zip(self.samples[b].first()) else {
+            return self.rest_root;
+        };
+        if a == b {
+            return left;
+        }
+        LocalTransform {
+            translation: left.translation.lerp(right.translation, t),
+            rotation: left.rotation.slerp(right.rotation, t).normalize(),
+            scale: left.scale.lerp(right.scale, t),
+        }
     }
 
     pub fn duration(&self) -> f32 {
@@ -1297,6 +1312,17 @@ impl ClipPlayback {
     /// directly is no reset, and the step then holds that jump. Use [`Self::seek`] and
     /// [`Self::set_root_motion`] instead.
     pub fn advance(&mut self, clip: &AdaptedClip, delta_seconds: f32) -> PlaybackSample {
+        self.advance_display(clip, delta_seconds, true)
+    }
+
+    /// Advance the playhead and root offset once. A skipped display sample
+    /// leaves the local pose empty and still reports the complete motion step.
+    pub fn advance_display(
+        &mut self,
+        clip: &AdaptedClip,
+        delta_seconds: f32,
+        display: bool,
+    ) -> PlaybackSample {
         // The recipe permits very large times and speeds. Use arithmetic with a
         // constant cost: a subtraction loop does not end when the step is smaller
         // than the precision of the time.
@@ -1325,7 +1351,7 @@ impl ClipPlayback {
                 self.time = time.min(duration) as f32;
             }
         }
-        let (mut sample, offset) = self.evaluate(clip);
+        let (mut sample, offset) = self.evaluate_display(clip, display);
         if let Some(offset) = offset {
             // A pause moves nothing, so a time written by the host is no step either.
             sample.step = Some(if self.paused {
@@ -1349,8 +1375,20 @@ impl ClipPlayback {
 
     /// The sample without a step, and the exact offset for `extract`.
     fn evaluate(&self, clip: &AdaptedClip) -> (PlaybackSample, Option<ReportedOffset>) {
-        let mut sample = clip.sample(self.time);
-        if sample.local.is_empty() {
+        self.evaluate_display(clip, true)
+    }
+
+    fn evaluate_display(
+        &self,
+        clip: &AdaptedClip,
+        display: bool,
+    ) -> (PlaybackSample, Option<ReportedOffset>) {
+        let mut sample = if display {
+            clip.sample(self.time)
+        } else {
+            ClipSample { local: Vec::new() }
+        };
+        if display && sample.local.is_empty() {
             sample.local = vec![LocalTransform::default(); UAL1_JOINT_COUNT];
         }
         let start = clip.root_at(self.baseline_time);

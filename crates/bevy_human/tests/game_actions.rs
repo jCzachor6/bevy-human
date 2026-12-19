@@ -376,3 +376,75 @@ fn play(app: &mut App, actor: Entity) -> HumanPlayInstance {
         .unwrap()
         .play("attack")
 }
+
+#[test]
+#[cfg(feature = "render")]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with hm08 and UAL"]
+fn hidden_l3_action_finishes_once_before_a_portrait_cut() {
+    use bevy_human::{
+        HumanLod,
+        HumanLodLevel::{L0, L3},
+        HumanLodState,
+    };
+    let mut app = test_app();
+    let HumanRequest::Recipe(mut recipe) = request() else {
+        unreachable!()
+    };
+    recipe.surface.material = Some("human.core/materials/skin-default".parse().unwrap());
+    let actor = app
+        .world_mut()
+        .spawn((
+            HumanRequest::Recipe(recipe),
+            HumanCharacter::npc(),
+            HumanLod::Fixed(L3),
+            HumanMotionSet::ual(),
+            HumanActionSet::new()
+                .with(HumanAction::ual("attack", "Sword_Attack").with_marker("hit", HIT)),
+        ))
+        .id();
+    let start = Instant::now();
+    while !prepared(&app, actor) {
+        app.update();
+        assert!(app.world().resource::<Log>().failed.is_empty());
+        assert!(start.elapsed() < Duration::from_secs(90));
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(app.world().get::<HumanLodState>(actor).unwrap().active, L3);
+    let joints = app
+        .world()
+        .get::<HumanSkeleton>(actor)
+        .unwrap()
+        .joints
+        .clone();
+    let instance = play(&mut app, actor);
+    app.world_mut().entity_mut(actor).insert(Visibility::Hidden);
+    for _ in 0..600 {
+        app.update();
+        if events_of(&app, actor, instance).len() == 2 {
+            break;
+        }
+    }
+    let heard = events_of(&app, actor, instance);
+    assert_eq!(heard.len(), 2);
+    assert!(matches!(
+        heard[0].kind,
+        HumanAnimationEventKind::Marker { .. }
+    ));
+    assert!(matches!(
+        heard[1].kind,
+        HumanAnimationEventKind::Completed { .. }
+    ));
+    app.world_mut()
+        .entity_mut(actor)
+        .insert((Visibility::Inherited, HumanLod::Fixed(L0)));
+    while app.world().get::<HumanLodState>(actor).unwrap().active != L0 {
+        app.update();
+        assert!(start.elapsed() < Duration::from_secs(120));
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(
+        app.world().get::<HumanSkeleton>(actor).unwrap().joints,
+        joints
+    );
+    assert_eq!(events_of(&app, actor, instance).len(), 2);
+}

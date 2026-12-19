@@ -716,6 +716,7 @@ pub(super) fn follow_host(
 
 /// The data that the display needs of a driven actor.
 type Shown = (
+    Entity,
     &'static HumanMotionClips,
     &'static HumanSkeleton,
     &'static HumanMotionPlayback,
@@ -740,9 +741,12 @@ type Shown = (
 /// applies in a later set starts from the pose of the game layer again in each frame.
 pub(super) fn show_motion(
     mut actors: Query<Shown, With<HumanGameDriven>>,
+    #[cfg(feature = "render")] mut displays: Query<&mut crate::lod::pose::Display>,
     mut transforms: Query<&mut Transform>,
 ) {
-    for (clips, skeleton, playback, root_motion, actions, action_clips, hosted) in &mut actors {
+    for (_entity, clips, skeleton, playback, root_motion, actions, action_clips, hosted) in
+        &mut actors
+    {
         if let Some(mut root_motion) = root_motion
             && (!root_motion.delta.is_identity() || !root_motion.step.is_identity())
         {
@@ -751,13 +755,29 @@ pub(super) fn show_motion(
         if hosted {
             continue;
         }
-        let Some(mut pose) = playback.pose(clips) else {
+        let sample = || {
+            let mut pose = playback.pose(clips)?;
+            if let (Some(actions), Some(action_clips)) = (actions, action_clips) {
+                actions.layer(&mut pose, action_clips);
+            }
+            Some(playback.finish(pose))
+        };
+        #[cfg(feature = "render")]
+        let pose = if let Ok(mut display) = displays.get_mut(_entity) {
+            let next = if display.sample {
+                sample().unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            Some(display.pose(next))
+        } else {
+            sample()
+        };
+        #[cfg(not(feature = "render"))]
+        let pose = sample();
+        let Some(pose) = pose else {
             continue;
         };
-        if let (Some(actions), Some(action_clips)) = (actions, action_clips) {
-            actions.layer(&mut pose, action_clips);
-        }
-        let pose = playback.finish(pose);
         let count = pose.len().min(skeleton.joints.len()).min(UAL1_JOINT_COUNT);
         for index in 0..count {
             if let Ok(mut transform) = transforms.get_mut(skeleton.joints[index]) {

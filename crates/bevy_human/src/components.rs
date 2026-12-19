@@ -866,3 +866,76 @@ mod tests {
         assert_eq!(HumanHiddenParts::default().iter().count(), 0);
     }
 }
+
+pub use human_core::lod::DetailLevel as HumanLodLevel;
+
+/// Visual detail of a game actor. Remove this component to use automatic selection.
+/// A root without a HumanCharacter or an app without HumanGamePlugin stays at L0.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HumanLod {
+    #[default]
+    Automatic,
+    Fixed(HumanLodLevel),
+}
+
+/// On a camera, exclude the view or cap the detail it can request. Other views
+/// can still ask for a finer level. Cameras without this component are unrestricted.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HumanLodView {
+    Exclude,
+    Finest(HumanLodLevel),
+}
+
+/// Insert or replace this marker on a camera to bypass hysteresis for one frame.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct HumanCameraCut;
+
+/// The shadow policy belongs to the host. Automatic uses full geometry at L0,
+/// omits small face casters at L1, uses a proxy at L2 and omits shadows at L3.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HumanLodShadows {
+    #[default]
+    Automatic,
+    Geometry,
+    Proxy,
+    Disabled,
+}
+
+/// A skinned mesh used only by the light visibility passes.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct HumanShadowProxy;
+
+/// Read the installed detail independently of the recipe generation and playhead.
+#[derive(Component, Clone, Debug, Default, PartialEq)]
+pub struct HumanLodState {
+    pub requested: HumanLodLevel,
+    pub active: HumanLodLevel,
+    /// Projected body height in physical pixels of the winning view.
+    pub projected_height: Option<f32>,
+    /// A rejected replacement leaves the current surfaces in place.
+    pub problem: Option<HumanError>,
+}
+
+/// Global settings for automatic detail. Boundaries are in descending order,
+/// between L0 and L1, L1 and L2, then L2 and L3.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct HumanLodSettings {
+    pub boundaries: [f32; 3],
+    pub hysteresis: f32,
+    pub downgrade_seconds: f32,
+    pub prefetch: bool,
+    /// Sampling rates for L1, L2 and L3. Zero selects the full display rate.
+    pub pose_hz: [f32; 3],
+}
+
+impl Default for HumanLodSettings {
+    fn default() -> Self {
+        Self {
+            boundaries: [650., 240., 90.],
+            hysteresis: 0.15,
+            downgrade_seconds: 0.25,
+            prefetch: true,
+            pose_hz: [30., 15., 8.],
+        }
+    }
+}

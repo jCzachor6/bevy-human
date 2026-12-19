@@ -13,6 +13,8 @@ pub use cloth::{
 mod dimensions;
 mod game;
 mod lifecycle;
+#[cfg(feature = "render")]
+mod lod;
 mod playback;
 mod registry;
 #[cfg(feature = "render")]
@@ -216,17 +218,18 @@ pub mod prelude {
     pub use crate::{
         HumanAction, HumanActionCancel, HumanActionClips, HumanActionMask, HumanActionSet,
         HumanActions, HumanActive, HumanAnimation, HumanAnimationEvent, HumanAnimationEventKind,
-        HumanBuildFocus, HumanBuildState, HumanCharacter, HumanCharacterKind, HumanClock,
-        HumanClockMode, HumanCpuSkin, HumanDiagnostics, HumanDimensions, HumanDimensionsOverride,
-        HumanFacialPose, HumanFacing, HumanFailed, HumanFittedDimensions, HumanFoot,
-        HumanGameDriven, HumanGamePlugin, HumanGameSet, HumanHiddenParts, HumanHostPose,
-        HumanInspection, HumanJoint, HumanJointRoles, HumanLocomotion, HumanMeshRequired,
+        HumanBuildFocus, HumanBuildState, HumanCameraCut, HumanCharacter, HumanCharacterKind,
+        HumanClock, HumanClockMode, HumanCpuSkin, HumanDiagnostics, HumanDimensions,
+        HumanDimensionsOverride, HumanFacialPose, HumanFacing, HumanFailed, HumanFittedDimensions,
+        HumanFoot, HumanGameDriven, HumanGamePlugin, HumanGameSet, HumanHiddenParts, HumanHostPose,
+        HumanInspection, HumanJoint, HumanJointRoles, HumanLocomotion, HumanLod, HumanLodLevel,
+        HumanLodSettings, HumanLodShadows, HumanLodState, HumanLodView, HumanMeshRequired,
         HumanMotion, HumanMotionClip, HumanMotionClips, HumanMotionPlayback, HumanMotionSet,
         HumanMotionSettings, HumanMotionState, HumanOwned, HumanPackageRegistry, HumanPart,
         HumanPlayInstance, HumanPlaybackSet, HumanPlugin, HumanReady, HumanRecipeAsset,
         HumanRequest, HumanResourceLimits, HumanRigChange, HumanRootMotion, HumanSet,
-        HumanSkeleton, HumanSkinning, HumanSocket, HumanSocketBinding, HumanSocketMissing,
-        JointRole, LocomotionRole,
+        HumanShadowProxy, HumanSkeleton, HumanSkinning, HumanSocket, HumanSocketBinding,
+        HumanSocketMissing, JointRole, LocomotionRole,
     };
     #[cfg(feature = "tinynedo")]
     pub use crate::{

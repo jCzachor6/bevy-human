@@ -405,9 +405,13 @@ fn mean(positions: &[Vec3], vertices: &[u32]) -> Vec3 {
 
 /// One sphere for each eye, with more rings at the front. The image centre is on the
 /// gaze axis.
+const EYE_RINGS: usize = 12;
+pub(crate) const EYE_SEGMENTS: usize = 20;
+pub(crate) const EYE_VERTICES: usize = (EYE_RINGS - 1) * EYE_SEGMENTS + 2;
+
 fn eyes(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
-    const RINGS: usize = 12;
-    const SEGMENTS: usize = 20;
+    const RINGS: usize = EYE_RINGS;
+    const SEGMENTS: usize = EYE_SEGMENTS;
     let mut surface = Surface::default();
     for (side, sign) in SIDES {
         let helper = group(model, &format!("helper-{side}-eye"))?;

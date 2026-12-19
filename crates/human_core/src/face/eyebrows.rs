@@ -6,6 +6,7 @@ use crate::{
     ContentDigest, HumanResult, Vec2, Vec3,
     build::GeneratedPart,
     geometry::BaseModel,
+    lod::DetailLevel,
     recipe::{Face, FaceInput},
     rig::{Influence, merge_weights},
     skin::mesh::RegionMesh,
@@ -70,10 +71,16 @@ impl BrowShape {
 
     /// The same triangles and UVs as the render mesh, once for both sides.
     pub fn region_mesh(self) -> RegionMesh {
+        self.region_mesh_at(DetailLevel::L0)
+    }
+
+    /// The reduced draws sample the same tiles as the original Infinite Props
+    /// program. Indices stay in the original patch grid until compaction.
+    pub fn region_mesh_at(self, level: DetailLevel) -> RegionMesh {
         let mut mesh = RegionMesh::default();
         for patch in self.patches() {
             let vertices: Vec<_> = patch.vertices().collect();
-            for triangle in patch.triangles() {
+            for triangle in patch.triangles_at(level) {
                 let corners = triangle.map(|index| vertices[index as usize]);
                 mesh.push(
                     patch.region(),
@@ -84,6 +91,32 @@ impl BrowShape {
         }
         mesh.close();
         mesh
+    }
+
+    pub(crate) fn detail_indices(
+        self,
+        level: DetailLevel,
+        vertices: usize,
+    ) -> HumanResult<Vec<u32>> {
+        let mut indices = Vec::new();
+        let mut first = 0;
+        for side in 0..2 {
+            let start = indices.len();
+            for patch in self.patches() {
+                let (columns, rows) = patch.grid();
+                indices.extend(patch.triangles_at(level).flatten().map(|i| first + i));
+                first += (columns + 1) * (rows + 1);
+            }
+            if side == 1 {
+                flip(&mut indices, start);
+            }
+        }
+        if first as usize != vertices {
+            return Err(error(
+                "the fitted brow and the atlas have different patch counts",
+            ));
+        }
+        Ok(indices)
     }
 
     // Work in millimetres on the front projection of the rest head. The temple
@@ -242,14 +275,27 @@ impl Patch {
     }
 
     fn triangles(self) -> impl Iterator<Item = [u32; 3]> {
+        self.triangles_at(DetailLevel::L0)
+    }
+
+    fn triangles_at(self, level: DetailLevel) -> impl Iterator<Item = [u32; 3]> {
         let (columns, rows) = self.grid();
-        (0..columns).flat_map(move |x| {
-            (0..rows).flat_map(move |y| {
-                let a = x * (rows + 1) + y;
-                let b = a + rows + 1;
-                [[a, b, b + 1], [a, b + 1, a + 1]]
+        let (dx, dy) = match (level, self) {
+            (DetailLevel::L0, _) => (1, 1),
+            (DetailLevel::L1, Self::Roots) => (2, 2),
+            (DetailLevel::L1, Self::Cluster(i)) if i % 2 == 0 => (2, 1),
+            (DetailLevel::L2, Self::Roots) => (4, 5),
+            _ => (0, 1),
+        };
+        (0..if dx == 0 { 0 } else { columns })
+            .step_by(dx.max(1) as usize)
+            .flat_map(move |x| {
+                (0..rows).step_by(dy as usize).flat_map(move |y| {
+                    let a = x * (rows + 1) + y;
+                    let b = a + dx * (rows + 1);
+                    [[a, b, b + dy], [a, b + dy, a + dy]]
+                })
             })
-        })
     }
 }
 

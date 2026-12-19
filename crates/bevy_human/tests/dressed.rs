@@ -491,3 +491,240 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
         0
     );
 }
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with hm08, wardrobe and UAL"]
+fn whole_character_lod_keeps_the_walking_actor() {
+    use HumanLodLevel::*;
+    use bevy::{camera::Viewport, time::TimeUpdateStrategy};
+    use bevy_human::prelude::*;
+    let packs = PathBuf::from(std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").unwrap());
+    let registry = HumanPackageRegistry::from_package_root(packs).unwrap();
+    let mut recipe = HumanRecipe::from_json(include_str!(
+        "../../../assets/humans/dressed-walk.human.json"
+    ))
+    .unwrap()
+    .into_recipe();
+    recipe.surface.material = Some("human.core/materials/skin-default".parse().unwrap());
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        bevy::transform::TransformPlugin,
+        AssetPlugin::default(),
+        HumanPlugin,
+        HumanGamePlugin,
+    ))
+    .insert_resource(registry)
+    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
+        1. / 60.,
+    )))
+    .insert_resource(HumanResourceLimits {
+        max_uploads_per_frame: 3,
+        ..default()
+    });
+    let camera = app
+        .world_mut()
+        .spawn((
+            Camera3d::default(),
+            Camera {
+                viewport: Some(Viewport {
+                    physical_size: UVec2::new(720, 900),
+                    ..default()
+                }),
+                ..default()
+            },
+            Transform::from_xyz(0., 0.9, 45.),
+        ))
+        .id();
+    let root = app
+        .world_mut()
+        .spawn((
+            HumanRequest::from_recipe(recipe.clone()),
+            HumanCharacter::npc(),
+            Transform::default(),
+        ))
+        .id();
+    let mut gpu_recipe = recipe.clone();
+    gpu_recipe.rig.as_mut().unwrap().skinning = bevy_human::human_core::recipe::Skinning::Gpu4;
+    let gpu = app
+        .world_mut()
+        .spawn((
+            HumanRequest::from_recipe(gpu_recipe),
+            HumanCharacter::npc(),
+            HumanLod::Fixed(L1),
+            Transform::default(),
+        ))
+        .id();
+    let legacy = app
+        .world_mut()
+        .spawn((HumanRequest::from_recipe(recipe), Transform::default()))
+        .id();
+    pump(&mut app, &[root, legacy, gpu]);
+    assert_ready(&app, gpu);
+    assert_eq!(app.world().get::<HumanLodState>(gpu).unwrap().active, L1);
+    for (entity, _, _, _) in parts(&mut app, gpu) {
+        assert!(
+            app.world()
+                .get::<bevy::mesh::skinning::SkinnedMesh>(entity)
+                .is_some()
+        );
+        assert!(app.world().get::<HumanCpuSkin>(entity).is_none());
+    }
+    assert_ready(&app, root);
+    assert_ready(&app, legacy);
+    assert!(app.world().get::<HumanLodState>(legacy).is_none());
+    assert_eq!(app.world().get::<HumanLodState>(root).unwrap().active, L3);
+    let crowd = parts(&mut app, root);
+    assert!(crowd.len() < parts(&mut app, legacy).len());
+    assert!(!crowd.iter().any(|(_,part,..)|matches!(part,HumanPart::Attachment(id) if id.as_str().starts_with("human.face/"))));
+    let mat = body_material(&mut app, root);
+    let image = app
+        .world()
+        .resource::<Assets<StandardMaterial>>()
+        .get(mat)
+        .unwrap()
+        .base_color_texture
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        app.world()
+            .resource::<Assets<Image>>()
+            .get(image)
+            .unwrap()
+            .width(),
+        256
+    );
+    let body = crowd.iter().find(|p| p.1 == HumanPart::Body).unwrap().0;
+    let image = image.clone();
+    let local = edit_human_image(app.world_mut(), body, &image, |pixels| pixels[0] = 91).unwrap();
+    let skeleton = app.world().get::<HumanSkeleton>(root).unwrap().clone();
+    let clock = app
+        .world()
+        .get::<HumanAnimation>(root)
+        .unwrap()
+        .playback
+        .time;
+    let item = app
+        .world_mut()
+        .spawn((
+            HumanSocket::right_hand(root, Transform::default()),
+            Transform::default(),
+        ))
+        .id();
+    let mut last = app.world().get::<HumanActive>(root).unwrap().triangles;
+    let mesh_limit = app.world().resource::<HumanResourceLimits>().mesh_bytes;
+    app.world_mut()
+        .resource_mut::<HumanResourceLimits>()
+        .mesh_bytes = 0;
+    app.world_mut().entity_mut(root).insert(HumanLod::Fixed(L2));
+    let started = Instant::now();
+    loop {
+        app.update();
+        let state = app.world().get::<HumanLodState>(root).unwrap();
+        assert_eq!(state.active, L3);
+        if state.problem.is_some() {
+            break;
+        }
+        assert!(started.elapsed() < Duration::from_secs(60), "{state:?}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    app.world_mut()
+        .resource_mut::<HumanResourceLimits>()
+        .mesh_bytes = mesh_limit;
+    for level in [L2, L1, L0] {
+        if level == L0 {
+            app.world_mut()
+                .entity_mut(camera)
+                .insert((HumanCameraCut, Transform::from_xyz(0., 0.9, 1.5)));
+            app.world_mut().entity_mut(root).insert(HumanLod::Automatic);
+        } else {
+            app.world_mut()
+                .entity_mut(root)
+                .insert(HumanLod::Fixed(level));
+        }
+        let started = Instant::now();
+        loop {
+            app.update();
+            let state = app.world().get::<HumanLodState>(root).unwrap();
+            assert!(state.problem.is_none(), "{state:?}");
+            assert_eq!(state.requested, level);
+            let active = app.world().get::<HumanActive>(root).unwrap();
+            assert_eq!(active.generation, skeleton.generation);
+            assert_eq!(
+                app.world().get::<HumanSkeleton>(root).unwrap().joints,
+                skeleton.joints
+            );
+            assert!(
+                app.world()
+                    .get::<HumanSocket>(item)
+                    .unwrap()
+                    .joint()
+                    .is_some()
+            );
+            if state.active == level {
+                assert!(
+                    active.triangles > last,
+                    "{level:?} {} <= {last}",
+                    active.triangles
+                );
+                eprintln!("{level:?} {} triangles (previous {last})", active.triangles);
+                last = active.triangles;
+                break;
+            }
+            assert_eq!(active.triangles, last);
+            assert!(started.elapsed() < Duration::from_secs(60), "{state:?}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let proxy = app
+            .world()
+            .get::<Children>(root)
+            .unwrap()
+            .iter()
+            .any(|child| app.world().get::<HumanShadowProxy>(child).is_some());
+        assert_eq!(proxy, level == L2);
+        for (entity, _, _, _) in parts(&mut app, root) {
+            let skin = app.world().get::<HumanCpuSkin>(entity).unwrap();
+            assert_eq!(skin.weights.len(), skin.rest_geometry.positions.len());
+            if level != L0 {
+                let mut used = vec![false; skin.weights.len()];
+                for &i in &skin.rest_geometry.indices {
+                    used[i as usize] = true;
+                }
+                assert!(used.into_iter().all(|used| used));
+            }
+        }
+    }
+    assert_eq!(
+        last,
+        app.world().get::<HumanActive>(legacy).unwrap().triangles
+    );
+    assert_ne!(
+        app.world()
+            .get::<HumanAnimation>(root)
+            .unwrap()
+            .playback
+            .time,
+        clock
+    );
+    app.world_mut()
+        .entity_mut(camera)
+        .insert((HumanCameraCut, Transform::from_xyz(0., 0.9, 45.)));
+    let started = Instant::now();
+    loop {
+        app.update();
+        let state = app.world().get::<HumanLodState>(root).unwrap();
+        assert!(state.problem.is_none(), "{state:?}");
+        if state.active == L3 {
+            break;
+        }
+        assert!(started.elapsed() < Duration::from_secs(60), "{state:?}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let mat = body_material(&mut app, root);
+    let restored = app
+        .world()
+        .resource::<Assets<StandardMaterial>>()
+        .get(mat)
+        .unwrap();
+    assert_eq!(restored.base_color_texture.as_ref(), Some(&local));
+}

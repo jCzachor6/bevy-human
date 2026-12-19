@@ -673,6 +673,10 @@ fn install_body(
         ));
     }
     commit_ready(world, entity, generation, body, warnings, rig_change);
+    #[cfg(feature = "render")]
+    if body.surfaces.has_source() {
+        crate::lod::remember(world, entity, generation, body);
+    }
 }
 
 /// Count the weights the GPU path drops and the error of the bind pose. Run this on the worker.
@@ -787,7 +791,7 @@ fn keep_host_children(world: &mut World, root: Entity, children: Vec<HostChild>)
 
 /// The world transform of an entity, from the local transforms of it and its ancestors. The
 /// stored `GlobalTransform` can be one frame old.
-fn world_transform(world: &World, entity: Entity) -> Option<GlobalTransform> {
+pub(crate) fn world_transform(world: &World, entity: Entity) -> Option<GlobalTransform> {
     let mut global = GlobalTransform::from(*world.get::<Transform>(entity)?);
     let mut current = entity;
     while let Some(parent) = world.get::<ChildOf>(current) {
@@ -1033,5 +1037,40 @@ pub(crate) fn apply_hidden_parts(
         } else {
             Visibility::Inherited
         });
+    }
+}
+
+/// Replacing visuals must never touch a joint, a socket binding or a pose driver.
+#[cfg(feature = "render")]
+pub(crate) fn swap_visuals(
+    world: &mut World,
+    root: Entity,
+    generation: u64,
+    body: &BuiltBody,
+    uploads: crate::surfaces::Uploads,
+) {
+    let previous: Vec<_> = world
+        .get::<Children>(root)
+        .into_iter()
+        .flatten()
+        .copied()
+        .filter(|&child| {
+            world.get::<crate::surfaces::Binding>(child).is_some()
+                && world
+                    .get::<crate::HumanOwned>(child)
+                    .is_some_and(|o| o.root == root && o.generation == generation)
+                && !uploads.keeps(child)
+        })
+        .collect();
+    let orphans = host_children(world, root, &previous);
+    keep_host_children(world, root, orphans);
+    #[cfg(feature = "tinynedo")]
+    if let Some(mut epoch) = world.get_mut::<crate::cloth::ClothEpoch>(root) {
+        epoch.0 = epoch.0.wrapping_add(1);
+    }
+    uploads.install(world, root, generation, body);
+    for child in previous {
+        crate::surfaces::retire(world, child);
+        let _ = world.try_despawn(child);
     }
 }

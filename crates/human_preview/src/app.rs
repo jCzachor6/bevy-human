@@ -192,6 +192,10 @@ fn build_app(
     )
     .add_plugins(HumanPlugin)
     .add_plugins(PreviewPlugin);
+    if show_window && !cli.once {
+        app.add_plugins(bevy_human::HumanGamePlugin)
+            .add_systems(Update, status::lod_controls.before(HumanSet::Collect));
+    }
     #[cfg(feature = "tinynedo")]
     {
         app.add_plugins((
