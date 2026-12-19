@@ -3,8 +3,11 @@
 //! motion math and the source of the examples without packages.
 #[path = "../examples/support/game.rs"]
 mod game;
+#[path = "../examples/support/probe.rs"]
+mod probe;
 
 use bevy::prelude::{Transform, Vec2, Vec3};
+use bevy_human::human_core::recipe::Skinning;
 use bevy_human::{HumanFacing, HumanMotion, HumanRecipe, HumanRigChange};
 use game::{Intent, Kinematics, NpcControl, drive, npc_intent};
 use std::path::PathBuf;
@@ -24,7 +27,7 @@ fn the_player_and_the_npc_share_one_motion_and_equipment_path() {
     let recipe = HumanRecipe::from_json(&std::fs::read_to_string(RECIPE).unwrap())
         .expect("the recipe is valid")
         .into_recipe();
-    let report = game::run_probe(&root, game::gpu4(recipe))
+    let report = probe::run_probe(&root, gpu4(recipe))
         .unwrap_or_else(|error| panic!("the game probe failed: {error}"));
 
     assert!(report.props_on_hands, "a prop is not in the right hand");
@@ -55,6 +58,14 @@ fn the_player_and_the_npc_share_one_motion_and_equipment_path() {
         "the walk phase jumped by {} after the swap",
         report.largest_phase_jump_after_swap
     );
+}
+
+/// The skinning that the probe test uses to keep many updates cheap.
+fn gpu4(mut recipe: HumanRecipe) -> HumanRecipe {
+    if let Some(rig) = recipe.rig.as_mut() {
+        rig.skinning = Skinning::Gpu4;
+    }
+    recipe
 }
 
 /// Steps one actor with `drive` for `frames` frames and returns its transform.
@@ -154,6 +165,10 @@ fn the_examples_never_read_generated_children_or_bone_indices() {
         (
             "support/game.rs",
             include_str!("../examples/support/game.rs"),
+        ),
+        (
+            "support/probe.rs",
+            include_str!("../examples/support/probe.rs"),
         ),
         ("view_human.rs", include_str!("../examples/view_human.rs")),
         (

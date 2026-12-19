@@ -3,8 +3,8 @@ use super::*;
 
 pub(super) fn make(tights: &Submesh, opts: &TunicOptions) -> HumanResult<Draft> {
     let mut draft = Draft::new("tunic");
-    let above = clip_y(tights, true, opts.waist_y - 0.0123, false);
-    let blouse = clip_y(&above, false, 0.5783, false);
+    let above = clip_y(tights, true, opts.waist_y - 0.0123);
+    let blouse = clip_y(&above, false, 0.5783);
     let normals = smooth_normals(&blouse.positions, &blouse.polygons)?;
     for (&p, &n) in blouse.positions.iter().zip(&normals) {
         let x = p.x.abs();

@@ -21,6 +21,8 @@ use std::time::{Duration, Instant};
 
 #[path = "support/game.rs"]
 mod game;
+#[path = "support/probe.rs"]
+mod probe;
 
 #[derive(Message)]
 struct ProbeComplete;
@@ -168,7 +170,7 @@ fn game_probe(package_root: &str) {
     let recipe = HumanRecipe::from_json(&std::fs::read_to_string(recipe_path).unwrap())
         .expect("the recipe is valid")
         .into_recipe();
-    let report = game::run_probe(std::path::Path::new(package_root), recipe)
+    let report = probe::run_probe(std::path::Path::new(package_root), recipe)
         .unwrap_or_else(|error| panic!("game probe failed: {error}"));
     println!(
         "game probe: player ticks {}, npc ticks {}, generation {} -> {}, rig change {:?}, props on hands {}, npc generation unchanged {}, largest phase jump {:.3}, swapped {}, driven after swap {}, ticks after swap {} and {}, largest phase jump after swap {:.3}",

@@ -246,12 +246,7 @@ fn clip_intersection(previous: &ClipPoint, current: &ClipPoint, cut: f32) -> Cli
 /// Uncut vertices deduplicate by exact source vertex.
 /// Cut vertices deduplicate by their sorted edge pair.
 /// The output polygons are triangles.
-pub(crate) fn clip_y(
-    mesh: &Submesh,
-    keep_at_or_above: bool,
-    y: f32,
-    _uvs_from_positions: bool,
-) -> Submesh {
+pub(crate) fn clip_y(mesh: &Submesh, keep_at_or_above: bool, y: f32) -> Submesh {
     let within = |value: f32| {
         if keep_at_or_above {
             value >= y

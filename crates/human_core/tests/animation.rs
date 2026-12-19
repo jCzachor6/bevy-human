@@ -89,20 +89,17 @@ fn chain_profile(scale: f32) -> Ual1Profile {
 fn clip_for(profile: &Ual1Profile, dynamic_root: bool) -> SourceClip {
     let mut tracks = Vec::new();
     for (index, rest) in profile.source_rest_local.iter().enumerate() {
-        let (values, dynamic) = if dynamic_root && index == 0 {
-            (vec![0.0, 0.0, 0.0, 0.35, 0.0, 0.0], true)
+        let values = if dynamic_root && index == 0 {
+            vec![0.0, 0.0, 0.0, 0.35, 0.0, 0.0]
         } else {
-            (
-                vec![
-                    rest.translation.x,
-                    rest.translation.y,
-                    rest.translation.z,
-                    rest.translation.x,
-                    rest.translation.y,
-                    rest.translation.z,
-                ],
-                false,
-            )
+            vec![
+                rest.translation.x,
+                rest.translation.y,
+                rest.translation.z,
+                rest.translation.x,
+                rest.translation.y,
+                rest.translation.z,
+            ]
         };
         tracks.push(SourceTrack {
             joint: index,
@@ -121,7 +118,6 @@ fn clip_for(profile: &Ual1Profile, dynamic_root: bool) -> SourceClip {
             times: vec![0.0, 1.0],
             values: rotation,
         });
-        let _ = dynamic;
     }
     SourceClip {
         id: asset("ual.core/animations/in_place/Test"),

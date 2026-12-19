@@ -17,7 +17,6 @@ glb-input = ["dep:gltf"]
 
 [dependencies]
 human_core.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 gltf = { version = "1.4.1", default-features = false, features = ["utils", "names"], optional = true }
 

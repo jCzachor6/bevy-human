@@ -2999,7 +2999,6 @@ version = "0.6.0"
 dependencies = [
  "gltf",
  "human_core",
- "serde",
  "serde_json",
 ]
 
@@ -3033,7 +3032,6 @@ dependencies = [
  "bevy",
  "bevy_human",
  "clap",
- "human_assets",
  "serde",
  "serde_json",
 ]

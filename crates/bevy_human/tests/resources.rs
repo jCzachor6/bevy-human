@@ -1,21 +1,18 @@
 //! Exercise sharing, staged replacement and first-frame visibility with the real packages.
 #![cfg(feature = "render")]
 
+#[cfg(feature = "ips")]
+use bevy::mesh::skinning::SkinnedMesh;
 use bevy::{
     asset::AssetPlugin,
     camera::visibility::{SetViewVisibility, VisibilityPlugin, VisibilitySystems},
-    mesh::{VertexAttributeValues, skinning::SkinnedMesh},
+    mesh::VertexAttributeValues,
     prelude::*,
     time::TimeUpdateStrategy,
 };
-use bevy_human::{
-    human_core::{
-        ErrorCode,
-        face::FaceKind,
-        recipe::{FaceInput, Skinning},
-    },
-    prelude::*,
-};
+#[cfg(feature = "ips")]
+use bevy_human::human_core::{ErrorCode, face::FaceKind, recipe::FaceInput};
+use bevy_human::{human_core::recipe::Skinning, prelude::*};
 use std::{
     path::PathBuf,
     sync::Arc,

@@ -447,7 +447,6 @@ fn transfer_oracle_casual_suit() {
         candidate_set.len(),
         oracle_set.len()
     );
-    let _ = symdiff;
 }
 
 #[test]

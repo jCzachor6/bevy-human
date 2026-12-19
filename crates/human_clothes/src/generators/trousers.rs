@@ -7,12 +7,7 @@ pub(super) fn make(tights: &Submesh, opts: &TrousersOptions) -> HumanResult<Draf
         return Err(error("invalid trouser pattern"));
     }
     let mut draft = Draft::new("trousers");
-    let seat = clip_y(
-        &clip_y(tights, true, -0.142, false),
-        false,
-        opts.waist_y,
-        false,
-    );
+    let seat = clip_y(&clip_y(tights, true, -0.142), false, opts.waist_y);
     let normals = smooth_normals(&seat.positions, &seat.polygons)?;
     for (&p, &n) in seat.positions.iter().zip(&normals) {
         let gather = (p.x * 142. + p.z * 67. + p.y * 14.).cos() * smooth(-0.02, opts.waist_y, p.y);

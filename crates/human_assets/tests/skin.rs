@@ -6,7 +6,7 @@ use human_core::{
     AssetId, Capabilities, HumanRecipe, Vec2,
     build::{ResolvedHuman, generate},
     skin::{
-        BLEED, Layout, NO_OWNER, PLACEMENTS, Region, SIZE, guide_triangles, layout,
+        Layout, NO_OWNER, PLACEMENTS, Region, SIZE, guide_triangles, layout,
         paint::{CHART, Side},
     },
 };
@@ -213,7 +213,6 @@ fn the_layout_owns_each_pixel_of_the_real_body_and_both_sides_agree() {
             assert!(point.y > 3.0 && point.y < height as f32 - 3.0, "{region:?}");
         }
     }
-    let _ = BLEED;
 }
 
 #[test]

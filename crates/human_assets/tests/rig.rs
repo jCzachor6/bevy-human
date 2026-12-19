@@ -77,8 +77,7 @@ fn pose_with_joint_rotation(
     let descendants = descendant_set(rig, joint);
     let mut pose = rig.rest_globals.clone();
     let rest = rig.rest_globals[joint];
-    let (scale, rest_rotation, translation) = rest.to_scale_rotation_translation();
-    let _ = scale;
+    let (_, rest_rotation, translation) = rest.to_scale_rotation_translation();
     pose[joint] = Mat4::from_rotation_translation(rotation * rest_rotation, translation);
     for index in joint + 1..rig.bones.len() {
         if descendants.contains(&index)

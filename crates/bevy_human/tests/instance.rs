@@ -189,14 +189,6 @@ fn assert_ready_body(app: &mut App, entity: Entity, transform: Transform) {
         material.metallic_roughness_texture
     );
     assert!(!material.flip_normal_map_y);
-    let mut textures = vec![
-        (&material.base_color_texture, TextureFormat::Rgba8UnormSrgb),
-        (&material.normal_map_texture, TextureFormat::Rgba8Unorm),
-        (
-            &material.metallic_roughness_texture,
-            TextureFormat::Rgba8Unorm,
-        ),
-    ];
     // The wet lips, and the light through the ears, the nose and the fingers.
     #[cfg(feature = "material-maps")]
     {
@@ -215,9 +207,19 @@ fn assert_ready_body(app: &mut App, entity: Entity, transform: Transform) {
                 .get::<bevy::light::TransmittedShadowReceiver>(child)
                 .is_some()
         );
-        textures.push((&material.clearcoat_texture, TextureFormat::Rgba8Unorm));
-        textures.push((&material.thickness_texture, TextureFormat::Rgba8Unorm));
     }
+    let textures = [
+        (&material.base_color_texture, TextureFormat::Rgba8UnormSrgb),
+        (&material.normal_map_texture, TextureFormat::Rgba8Unorm),
+        (
+            &material.metallic_roughness_texture,
+            TextureFormat::Rgba8Unorm,
+        ),
+        #[cfg(feature = "material-maps")]
+        (&material.clearcoat_texture, TextureFormat::Rgba8Unorm),
+        #[cfg(feature = "material-maps")]
+        (&material.thickness_texture, TextureFormat::Rgba8Unorm),
+    ];
     let images = app.world().resource::<Assets<Image>>();
     for (texture, format) in textures {
         let image = images

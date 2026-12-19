@@ -452,7 +452,7 @@ fn cpu_full_mesh_deforms_during_animation_and_returns_on_seek() {
     let recipe = tailored(base, "ual.core/animations/in_place/Walk_Loop", None, None);
     let root = spawn_recipe(&mut app, &recipe, Vec3::ZERO);
     pump(&mut app, root);
-    let skeleton = app.world().get::<HumanSkeleton>(root).unwrap().clone();
+    assert!(app.world().get::<HumanSkeleton>(root).is_some());
     let body = {
         let mut query = app.world_mut().query::<(Entity, &HumanOwned, &HumanPart)>();
         query
@@ -504,7 +504,6 @@ fn cpu_full_mesh_deforms_during_animation_and_returns_on_seek() {
         "CPU-full mesh did not return to the clip start pose"
     );
     assert!(app.world().get::<HumanActive>(root).is_some());
-    let _ = skeleton;
 }
 
 #[test]
