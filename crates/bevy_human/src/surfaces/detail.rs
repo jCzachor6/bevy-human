@@ -55,10 +55,12 @@ pub(super) struct Input {
     indices: ContentDigest,
     archive: Arc<Archive>,
     overrides: Option<Surface>,
+    look: Option<bevy_human_hair::HairLook>,
     kind: SurfaceKind,
 }
 
 impl Input {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         part: HumanPart,
         paint: PaintKey,
@@ -66,6 +68,7 @@ impl Input {
         geometry: &RenderGeometry,
         archive: Arc<Archive>,
         overrides: Option<Surface>,
+        look: Option<bevy_human_hair::HairLook>,
         recipe: &human_core::HumanRecipe,
     ) -> Self {
         let kind = match &part {
@@ -97,6 +100,7 @@ impl Input {
             indices,
             archive,
             overrides,
+            look,
             kind,
         }
     }
@@ -270,8 +274,11 @@ impl Builder<'_> {
                 }
             })?
         };
-        let tangents =
-            paint.material.normal_texture.is_some() || paint.kinds.contains(&MapKind::Anisotropy);
+        let hair = paint.hair.as_ref().filter(|_| !proxy);
+        let hair = hair.map(|hair| &**hair.atlas());
+        let tangents = hair.is_some()
+            || paint.material.normal_texture.is_some()
+            || paint.kinds.contains(&MapKind::Anisotropy);
         let key = MeshKey {
             fit: if proxy {
                 ContentDigest::of(b"joint-shadow-boxes")
@@ -287,7 +294,7 @@ impl Builder<'_> {
         };
         let mesh = self.cache.meshes.get_or_build(key, || {
             let build = |g: &RenderGeometry, w: &[Vec<Influence>]| {
-                prepare_mesh(&first.paint.id, g, w, self.skinning, tangents)
+                prepare_mesh(&first.paint.id, g, w, self.skinning, tangents, hair)
             };
             if level == Level::L0 && !proxy {
                 let (g, w) = self.original(group[0]);
@@ -317,6 +324,7 @@ impl Builder<'_> {
             } else {
                 first.overrides.clone()
             },
+            look: if proxy { None } else { first.look },
         })
     }
 

@@ -59,6 +59,8 @@ pub(crate) fn status(
     cfg: Res<PreviewConfig>,
     session: Res<Session>,
     inspection: Res<InspectionSettings>,
+    hair_view: Option<Res<bevy_human::bevy_human_hair::HairView>>,
+    samples: Query<&bevy::render::view::Msaa, With<Camera3d>>,
     human: PreviewHumanQuery,
     lod: Query<(&HumanLod, Option<&HumanLodState>)>,
     #[cfg(feature = "tinynedo")] physics: PhysicsQuery,
@@ -132,10 +134,12 @@ pub(crate) fn status(
         }
     };
     let label = format!(
-        "{}\n{state}\n{detail}\n{:?}  {}\nF5 reload  1-4 views  5 face  F frame  W edges  N normals\nB bounds  M masks  R refs  H helpers  K skeleton  Tab part\nSpace play/pause  Left/Right seek  Home reset  O root motion\n[ ] speed  I isolate  A attachments  Esc exit",
+        "{}\n{state}\n{detail}\n{:?}  {}\nhair {}  samples {}\nF5 reload  1-4 views  5 face  F frame  W edges  N normals\nB bounds  M masks  R refs  H helpers  K skeleton  Tab part\nG hair guides  V hair view  X samples\nSpace play/pause  Left/Right seek  Home reset  O root motion\n[ ] speed  I isolate  A attachments  Esc exit",
         cfg.path.display(),
         inspection.mode,
-        inspection.selected.as_deref().unwrap_or("all surfaces")
+        inspection.selected.as_deref().unwrap_or("all surfaces"),
+        hair_view.as_deref().copied().unwrap_or_default().name(),
+        samples.iter().next().map_or(1, |m| m.samples()),
     );
     let label = match lod.iter().next() {
         Some((mode, Some(state))) => {

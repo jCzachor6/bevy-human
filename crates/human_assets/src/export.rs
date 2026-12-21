@@ -216,6 +216,7 @@ pub fn linear_to_srgb(x: f32) -> f32 {
 /// A host can use the same material with checked images without enabling ips.
 pub fn hair_material(
     spec: &bevy_human_hair::HairSpec,
+    face: &human_core::recipe::Face,
     atlas: &bevy_human_hair::FiberAtlas,
 ) -> ResolvedMaterial {
     use bevy_human_hair::FiberMap;
@@ -228,7 +229,13 @@ pub fn hair_material(
             pixels: Arc::new(pixels),
         },
     };
-    let color = texture("fibers", atlas.tinted(spec));
+    // The colour the hair material gives the fibers, without the variation between strips
+    // and toward the roots that it adds in the shader.
+    let look = bevy_human_hair::HairLook::new(spec, face);
+    let color = texture(
+        "fibers",
+        look.paint(&bevy_human_hair::FiberImages::shared(atlas)),
+    );
     let maps = MaterialMaps::pack(
         (width * height) as usize,
         &[
@@ -404,7 +411,11 @@ pub fn resolve_material(
             .ok_or_else(|| AssetError::data(id, "missing hair spec"))?;
         let atlas = bevy_human_hair::ips::atlas(spec.seed)
             .map_err(|e| AssetError::data(id, e.to_string()))?;
-        return Ok(hair_material(&spec, &atlas));
+        return Ok(hair_material(
+            &spec,
+            &materials.human.recipe.recipe().face,
+            &atlas,
+        ));
     }
     if let Some(kind) = FaceKind::from_material(id) {
         return face_material(kind, &materials.human.recipe.recipe().face);

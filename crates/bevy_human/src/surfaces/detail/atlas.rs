@@ -92,6 +92,7 @@ pub(super) fn plain(source: &NativeMaterial) -> Paint {
         kinds: BTreeSet::new(),
         bytes: 0,
         decode_cost: 0,
+        hair: None,
     }
 }
 

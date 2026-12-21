@@ -28,6 +28,9 @@ The `face` and `mouth` views keep the 45° lens. The three detail views keep the
 Use `--light-yaw -40` to turn the lights and `--yaw 30` to turn the camera.
 
 Use `--lighting game` for the starter example's light, shadows and tone mapping.
+Use `--lighting rim` for a back light with shadows, a weak key light and a dim fill.
+Use `--hair-view color|opacity|tangent|roughness|shadow` or press **V** to inspect the
+hair material, and `--msaa 1` or **X** to turn multisampling off.
 The camera and background stay in the preview. To compare with the default game materials,
 build the preview with `--no-default-features`. The usual preview build enables `material-maps`.
 The JSON file beside a screenshot records the lighting, light angle, level, material maps,

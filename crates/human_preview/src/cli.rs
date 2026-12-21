@@ -27,6 +27,13 @@ pub(crate) struct Cli {
     /// Show one labeled guide in the hair inspection view.
     #[arg(long)]
     pub hair_guide: Option<u32>,
+    /// What the hair material shows: the lit hair, or one of its inspection views.
+    /// V cycles the views.
+    #[arg(long, value_enum, default_value_t = HairViewArg::Shaded)]
+    pub hair_view: HairViewArg,
+    /// Samples per pixel: 1 turns multisampling off. X switches between 1 and 4.
+    #[arg(long, default_value_t = 4, value_parser = samples)]
+    pub msaa: u32,
     /// Full fitting asset ID for the references or normals view. Tab cycles selected assets.
     #[arg(long)]
     pub part: Option<String>,
@@ -89,6 +96,14 @@ pub(crate) struct Cli {
     pub pitch: Option<f32>,
 }
 
+/// Samples per pixel: 1, 2, 4 or 8.
+fn samples(text: &str) -> Result<u32, String> {
+    match text.trim().parse::<u32>() {
+        Ok(n @ (1 | 2 | 4 | 8)) => Ok(n),
+        _ => Err("give 1, 2, 4 or 8 samples".into()),
+    }
+}
+
 /// A point as `x,y,z`.
 fn point(text: &str) -> Result<[f32; 3], String> {
     let values: Vec<f32> = text
@@ -126,12 +141,40 @@ impl From<RootMotionArg> for RootMotion {
     }
 }
 
+/// The views of the hair material, as `bevy_human_hair::HairView` names them.
+#[derive(Clone, Copy, Debug, ValueEnum, PartialEq, Eq)]
+pub(crate) enum HairViewArg {
+    Shaded,
+    Color,
+    Opacity,
+    Tangent,
+    Roughness,
+    Shadow,
+}
+
+impl From<HairViewArg> for bevy_human::bevy_human_hair::HairView {
+    fn from(value: HairViewArg) -> Self {
+        use bevy_human::bevy_human_hair::HairView;
+        match value {
+            HairViewArg::Shaded => HairView::Shaded,
+            HairViewArg::Color => HairView::Color,
+            HairViewArg::Opacity => HairView::Opacity,
+            HairViewArg::Tangent => HairView::Tangent,
+            HairViewArg::Roughness => HairView::Roughness,
+            HairViewArg::Shadow => HairView::Shadow,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, ValueEnum, PartialEq, Eq)]
 pub(crate) enum Lighting {
     /// Original inspection lights. Use for comparisons with earlier screenshots.
     Reference,
     /// Soft front fill and a rim light for the head.
     Portrait,
+    /// A strong light from behind and above the head with shadow maps, a weak key light
+    /// from the front and a dim fill. Thin edges of hair glow against it.
+    Rim,
     /// The starter example's directional light, with shadow maps.
     Game,
 }

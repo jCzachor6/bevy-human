@@ -263,37 +263,6 @@ impl FiberAtlas {
         })
     }
 
-    /// Resolve a neutral strand atlas to a masked sRGB texture. The pigment
-    /// threshold comes from the same stroke for the entire length of a fiber.
-    pub fn tinted(&self, spec: &crate::HairSpec) -> Vec<u8> {
-        let family = [
-            [67, 45, 33],
-            [92, 59, 38],
-            [53, 39, 34],
-            [130, 88, 54],
-            [157, 118, 77],
-            [46, 35, 30],
-        ];
-        let tint = spec
-            .tint
-            .unwrap_or(family[(spec.seed.rotate_right(11) as usize) % family.len()]);
-        let mut pixels = self.map(FiberMap::Color).to_vec();
-        for (color, rank) in pixels
-            .chunks_exact_mut(4)
-            .zip(self.map(FiberMap::Occlusion).chunks_exact(4))
-        {
-            let dye = if (rank[1] as f32 + 0.5) < spec.gray * 256.0 {
-                [203, 197, 186]
-            } else {
-                tint
-            };
-            for c in 0..3 {
-                color[c] = (u16::from(color[c]) * u16::from(dye[c]) / 190).min(255) as u8;
-            }
-        }
-        pixels
-    }
-
     pub fn size(&self) -> (u32, u32) {
         (self.width, self.height)
     }

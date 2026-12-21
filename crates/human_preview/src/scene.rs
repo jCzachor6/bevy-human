@@ -78,6 +78,15 @@ pub(crate) fn setup(
             light(Vec3::new(3.0, 5.0, 4.0), Vec3::ZERO, 9_000., true);
             AmbientLight::default()
         }
+        Lighting::Rim => {
+            // A strong light behind and above the head, which the head shadows, a weak
+            // key light and a dim fill. Only thin edges catch the light from behind.
+            let aim = Vec3::Y * 1.45;
+            light(Vec3::new(-0.9, 2.0, -2.7), aim, 5_200., true);
+            light(Vec3::new(2.4, 2.0, 3.0), aim, 2_400., false);
+            light(Vec3::new(-2.6, 0.6, 2.2), aim, 600., false);
+            ambient(80.)
+        }
     };
     let mut orbit = match cfg.view {
         View::Front => Orbit {
@@ -209,6 +218,7 @@ pub(crate) fn setup(
             ..default()
         }),
         render_target,
+        bevy::render::view::Msaa::from_samples(cfg.msaa),
         bevy::core_pipeline::tonemapping::Tonemapping::Reinhard,
         fill,
         orbit_transform(&orbit),
@@ -229,6 +239,34 @@ pub(crate) fn setup(
             ..default()
         },
     ));
+}
+
+/// V cycles the views of the hair material. X switches the camera between one and four
+/// samples per pixel.
+pub(crate) fn hair_controls(
+    input: Res<ButtonInput<KeyCode>>,
+    view: Option<ResMut<bevy_human::bevy_human_hair::HairView>>,
+    mut cameras: Query<&mut bevy::render::view::Msaa, With<Camera3d>>,
+) {
+    use bevy_human::bevy_human_hair::HairView;
+    if input.just_pressed(KeyCode::KeyV)
+        && let Some(mut view) = view
+    {
+        let next = HairView::ALL
+            .iter()
+            .position(|v| *v == *view)
+            .map_or(0, |i| (i + 1) % HairView::ALL.len());
+        *view = HairView::ALL[next];
+    }
+    if input.just_pressed(KeyCode::KeyX) {
+        for mut msaa in &mut cameras {
+            *msaa = if *msaa == bevy::render::view::Msaa::Off {
+                bevy::render::view::Msaa::Sample4
+            } else {
+                bevy::render::view::Msaa::Off
+            };
+        }
+    }
 }
 
 fn ground_mesh() -> Mesh {

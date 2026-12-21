@@ -52,6 +52,10 @@ pub struct CaptureReport {
     pub light_yaw: f32,
     pub lod: String,
     pub material_maps: bool,
+    /// Samples per pixel of the camera.
+    pub msaa: u32,
+    /// The view of the hair material.
+    pub hair_view: String,
     pub gaze_target: Option<[f32; 3]>,
     pub blink_seed: Option<u32>,
     pub mode: String,

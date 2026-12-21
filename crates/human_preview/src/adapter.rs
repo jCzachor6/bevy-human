@@ -44,11 +44,13 @@ pub struct Session {
 pub(crate) struct CaptureTarget(pub Handle<Image>);
 
 #[derive(SystemParam)]
-pub(crate) struct CaptureDetails<'w> {
+pub(crate) struct CaptureDetails<'w, 's> {
     pub inspection: Res<'w, InspectionSettings>,
     pub registry: Res<'w, HumanPackageRegistry>,
     pub adapter: Option<Res<'w, bevy::render::renderer::RenderAdapterInfo>>,
     pub target: Option<Res<'w, CaptureTarget>>,
+    pub hair_view: Option<Res<'w, bevy_human::bevy_human_hair::HairView>>,
+    pub samples: Query<'w, 's, &'static bevy::render::view::Msaa, With<Camera3d>>,
 }
 
 /// Collects per-frame facts, drives the state machine, and executes actions.
@@ -522,6 +524,14 @@ fn write_capture_report(
         light_yaw: cfg.light_yaw,
         lod: format!("{:?}", lod.map(|state| state.active).unwrap_or_default()),
         material_maps: cfg!(feature = "material-maps"),
+        msaa: details.samples.iter().next().map_or(1, |m| m.samples()),
+        hair_view: details
+            .hair_view
+            .as_deref()
+            .copied()
+            .unwrap_or_default()
+            .name()
+            .into(),
         gaze_target: cfg.gaze_target,
         blink_seed: cfg.blink_seed,
         mode: format!("{:?}", details.inspection.mode),

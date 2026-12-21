@@ -6,8 +6,12 @@
 //! [`HairBuild`] that one shape on one body, rig and proxy shares. A [`HairFrame`] carries
 //! the per-actor input of the motion.
 //!
-//! Features: `ips` runs the embedded programs. `render` adds the Bevy plugin.
-//! `motion` enables the motion integration flag and needs `render`.
+//! [`FiberImages`] prepares the atlas for a renderer, [`strand_attributes`] recovers the
+//! per-vertex values of the hair material from any hair surface, fresh or baked, and
+//! [`HairLook`] gives the colour of the fibers.
+//!
+//! Features: `ips` runs the embedded programs. `render` adds the Bevy plugin and the
+//! hair material. `motion` enables the motion integration flag and needs `render`.
 //!
 //! See [`STYLES`] for the styles with an embedded layout.
 
@@ -18,10 +22,13 @@ pub mod frame;
 #[cfg(feature = "ips")]
 pub mod ips;
 pub mod layout;
+pub mod look;
+pub mod maps;
 #[cfg(feature = "render")]
-mod render;
+pub mod render;
 mod ribbons;
 pub mod scalp;
+pub mod strips;
 
 pub use build::{
     GuideBinding, HairBuild, HairGuide, HairLayer, HairSurface, asset, fit, image_key, material,
@@ -32,9 +39,12 @@ pub use human_core::{
     recipe::{Hair, HairStyle},
 };
 pub use layout::{FiberAtlas, FiberMap, Guide, GuideLayout, Knot};
+pub use look::HairLook;
+pub use maps::FiberImages;
 #[cfg(feature = "render")]
-pub use render::{HairPlugin, HairRenderer};
+pub use render::{HairMaterial, HairPlugin, HairRenderer, HairView};
 pub use scalp::{ScalpInput, ScalpLandmarks};
+pub use strips::{StrandAttributes, strand_attributes};
 
 use human_core::{ContentDigest, ErrorCode, HumanError};
 use std::sync::OnceLock;

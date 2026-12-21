@@ -1,8 +1,8 @@
 # Scalp hair
 
 Use `loose_waves` with the hm08 model. A static portrait needs no rig. With a rig, the
-hair follows the head. The current material uses a two-sided alpha mask. It has no
-independent hair motion.
+hair follows the head. The hair material of `bevy_human_hair` shades the strips.
+There is no independent hair motion yet.
 
 ## Inspect the two portraits
 
@@ -98,6 +98,80 @@ normal, roughness, ambient occlusion and anisotropy maps. The scalar output
 `rank` uses the specular output slot. The reader packs it into the green channel
 of the occlusion image. Red retains occlusion. The material uses the rank to
 select gray fibers before it applies the tint. A pigment edit keeps the geometry.
+
+## Material
+
+`HairMaterial` replaces the standard material on the hair surface. It uses the
+directional, point and spot lights, the ambient light, the shadow maps, exposure, fog and
+tone mapping of the Bevy view. It does not read environment maps, irradiance volumes or
+rectangular lights. It does not need the face `material-maps` feature.
+
+- Each fiber has a narrow white reflection, a broader reflection in the color of the
+  hair, and a little transmitted light at thin edges against the light. Roughness,
+  cuticle tilt and shine vary between groups of strips, small locks and fibers. Where a
+  pixel holds fibers with different directions or tilts, the reflection widens instead
+  of flickering.
+- The atlas direction passes through the fitted frame of each strip: U across the strip,
+  V from the root to the tip. Both faces use the frame of the front face.
+- `strand_attributes` recovers the frame, the distance from the root and a group value
+  from the surface alone, so a baked human shades like a fresh build. It also fits a
+  shell to the roots: a sphere that continues as a vertical cylinder below its center.
+  The vertex color holds the shell normal in the frame of the vertex, so it follows
+  skinning, and the light that reaches the vertex through the hair above it. A map of the
+  shell with cells of 4 mm holds the height of the outer hair within 6 mm of each cell.
+  Half of the light remains 6 mm below that height.
+- Strips lie at an angle to the hair around them, often by more than a reflection is
+  wide. `strand_attributes` turns the frame of each strip toward the direction of the hair
+  within 12 mm, so a highlight crosses the strips. A strip that lies across the hair around
+  it keeps its direction and loses most of its shine. The length of the shell normal holds
+  this value.
+- A directional light with shadows gives a soft shadow near the outer hair and a strong
+  one deep in the hair, at the roots and under overlapping locks. The default bias of a
+  Bevy shadow map is 2 cm, more than the hair is deep, so every light also fades with the
+  depth below the outer hair: faster at an angle, and faster in dark hair than in light
+  hair. Light from inside the shell fades. The same bias lets light through thin hair to
+  the skin below it.
+
+Color: the tint of the recipe; without one, the tint of the brows; without that, a
+color of the brow palette rolled from the brow seed. The hair never changes the brows or
+the lashes. Each fiber keeps one value of the atlas along its whole length. The material
+adds a gentle gradient from the root to the tip, spreads the variation of dark hair so it
+keeps visible fibers, and keeps light hair below 0.8 linear. The GLB bakes the same color
+into its texture, without the variation between strips.
+
+Gray fibers: a fiber is gray when its rank is below `gray` × 256. The average rank of
+several fibers is not the rank of any of them, so the maps hold two values for each fiber,
+`r` and `4 r (1 - r)`. Their averages give the mean and the variance of the ranks in a
+sample, and from these the share of gray fibers in it. The share of the recipe stays the
+same at every distance. Do not compare or hash a filtered rank.
+
+Coverage: every pass cuts the strips at 0.5. With MSAA the color pass uses alpha to
+coverage and the depth pass writes only fully covered pixels. The renderer copies each
+tile to its own layer of a texture array, so no level samples a neighbouring tile. Edge
+colors are dilated inside each tile before the levels are built, and the levels keep the
+share of covered texels, so the mask stays stable without MSAA.
+
+- The hair thins out over the last centimeter toward its edge, on the forehead and along
+  the face. Small locks taper off one after another, and with MSAA the last strands are
+  partly transparent. `strand_attributes` finds the edge on the map of the shell. A gap of
+  up to 16 mm between two parts of the hair, such as the part, is not an edge. More light
+  reaches the strips near the edge, because less hair lies above them.
+- The second texture coordinates hold four values for each vertex: the group of the strip
+  with the distance from its root, and the tile with a value that rises toward the edge
+  of the hair. `strips::Strand` packs and unpacks them, and the depth and shadow passes read them
+  too.
+- In the outer hair, fibers leave the scalp up to 5 mm from the root of their strip and
+  the outer fibers of a lock end at different distances from its side. The hair below is
+  closed, so the scalp does not show through.
+- A single strand is 0.25 mm wide, less than a pixel from most distances. The color pass
+  turns its strip to the viewer, makes it at least 1.1 pixels wide and lowers its coverage
+  by the same ratio. Without MSAA it draws the same share of the strands instead, each as
+  a whole line. Single strands are in no depth or shadow pass.
+
+Inspect the material with `--hair-view shaded|color|opacity|tangent|roughness|shadow`
+or press **V** to cycle the views. The opacity view shows in red where the strips are
+cut. Use `--msaa 1` or press **X** to compare single-sample rendering, and
+`--lighting rim` for a back light. The capture sidecar records `msaa` and `hair_view`.
 
 ## Build and use the programs
 

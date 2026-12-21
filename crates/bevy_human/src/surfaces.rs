@@ -1,5 +1,6 @@
 //! Worker-side preparation. No world assets change until every surface is ready.
 mod detail;
+mod hair;
 mod uploads;
 use crate::cache::Cache;
 use crate::{HumanLodLevel as Level, HumanPart};
@@ -213,6 +214,9 @@ struct Paint {
     kinds: BTreeSet<MapKind>,
     bytes: usize,
     decode_cost: usize,
+    /// The fiber images of a hair surface. Its material is a hair material, and
+    /// `images` is empty.
+    hair: Option<hair::HairPaint>,
 }
 
 #[derive(Clone)]
@@ -223,6 +227,8 @@ struct PreparedSurface {
     mesh: Arc<RestMesh>,
     paint: Arc<Paint>,
     overrides: Option<Surface>,
+    /// The colour of the hair, for a surface with a hair paint.
+    look: Option<bevy_human_hair::HairLook>,
 }
 
 #[derive(Clone)]
@@ -358,14 +364,11 @@ pub(crate) fn prepare(
             || hair
             || *id == FaceKind::Eyebrows.material()
             || *id == FaceKind::Lashes.material();
-        let source = if hair {
-            bevy_human_hair::image_key(
-                &materials
-                    .human
-                    .recipe
-                    .hair()
-                    .ok_or_else(|| error("hair needs a recipe"))?,
-            )
+        // The images of the hair depend only on its atlas. A recolour shares them.
+        let hair_atlas = hair.then(|| hair::atlas(materials)).transpose()?;
+        let look = hair.then(|| hair::look(materials)).transpose()?;
+        let source = if let Some(atlas) = &hair_atlas {
+            atlas.key()
         } else if let Some(kind) = FaceKind::from_material(id) {
             human_core::face::image_key(kind, &recipe.face)?
         } else if *id == human_core::skin::material() {
@@ -390,7 +393,10 @@ pub(crate) fn prepare(
             body,
             maps,
         };
-        let build_paint = || paint(materials, id, body, maps, budget);
+        let build_paint = || match &hair_atlas {
+            Some(atlas) => Ok(hair::paint(atlas)),
+            None => paint(materials, id, body, maps, budget),
+        };
         let part = if body {
             HumanPart::Body
         } else if hair {
@@ -408,7 +414,7 @@ pub(crate) fn prepare(
                 .checked_sub(archive.decode_cost)
                 .ok_or_else(over_budget)?;
             inputs.push(detail::Input::new(
-                part, key, fit, geometry, archive, overrides, recipe,
+                part, key, fit, geometry, archive, overrides, look, recipe,
             ));
             continue;
         }
@@ -417,8 +423,9 @@ pub(crate) fn prepare(
             .checked_sub(paint.decode_cost)
             .ok_or_else(over_budget)?;
         crate::registry::check_cancelled(cancelled)?;
-        let tangents =
-            paint.material.normal_texture.is_some() || paint.kinds.contains(&MapKind::Anisotropy);
+        let tangents = paint.hair.is_some()
+            || paint.material.normal_texture.is_some()
+            || paint.kinds.contains(&MapKind::Anisotropy);
         // Coverage can change a subset of the surfaces. Only their index streams differ.
         let indices = ContentDigest::of(
             &geometry
@@ -438,7 +445,8 @@ pub(crate) fn prepare(
             tangents,
         };
         let mesh = cache.meshes.get_or_build(key, || {
-            prepare_mesh(id, geometry, weights, skinning, tangents)
+            let atlas = paint.hair.as_ref().map(|hair| &**hair.atlas());
+            prepare_mesh(id, geometry, weights, skinning, tangents, atlas)
         })?;
         surfaces.push(PreparedSurface {
             paint_key: None,
@@ -447,6 +455,7 @@ pub(crate) fn prepare(
             mesh,
             paint,
             overrides,
+            look,
         });
     }
     let source = (!inputs.is_empty()).then(|| Arc::new(detail::Source(inputs)));
@@ -599,6 +608,7 @@ fn paint(
         images: images.map(|img| img.map(Upload::new)),
         bytes,
         decode_cost: initial_budget - remaining,
+        hair: None,
     })
 }
 
@@ -608,7 +618,15 @@ fn prepare_mesh(
     weights: &[Vec<Influence>],
     skinning: Option<Skinning>,
     tangents: bool,
+    hair: Option<&bevy_human_hair::FiberImages>,
 ) -> HumanResult<RestMesh> {
+    // The hair shades with the frame of the hair around each strip, normals included.
+    let strands = hair.map(|atlas| bevy_human_hair::strand_attributes(geometry, atlas));
+    let turned = strands.as_ref().map(|strands| RenderGeometry {
+        normals: strands.normals.clone(),
+        ..geometry.clone()
+    });
+    let geometry = turned.as_ref().unwrap_or(geometry);
     let mut mesh = Mesh::new(
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
@@ -651,8 +669,11 @@ fn prepare_mesh(
         mesh.generate_skinned_mesh_bounds()
             .map_err(|e| error(format!("cannot generate skinned bounds for {id}: {e}")))?;
     }
-    // A normal map and an anisotropy map need the directions of the UV axes.
-    if tangents && !geometry.indices.is_empty() {
+    // The hair material reads the fitted frame and the strand values of each strip.
+    if let Some(strands) = strands {
+        hair::add_strand_attributes(&mut mesh, strands);
+    } else if tangents && !geometry.indices.is_empty() {
+        // A normal map and an anisotropy map need the directions of the UV axes.
         generate_tangents(&mut mesh, normals)
             .map_err(|e| error(format!("cannot generate UV tangents for {id}: {e}")))?;
         if let Some(bevy::mesh::VertexAttributeValues::Float32x4(values)) =

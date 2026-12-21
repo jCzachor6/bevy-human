@@ -5,8 +5,8 @@ where the guides grow on a scalp chart, the path of each guide, and the strand m
 builder fits the guides to the head of a generated body. Bevy draws the result.
 
 Release 0.7 is in progress. Use `loose_waves` for static and skinned humans.
-The other style names give a diagnostic at `/hair`. Independent hair motion and the
-final hair shader are still in development.
+The other style names give a diagnostic at `/hair`. Independent hair motion is still
+in development.
 
 ## Recipe
 
@@ -34,7 +34,7 @@ The optional `hair` object of a recipe selects the hair. Without it the scalp is
 | `length` | `1` | 0.7 to 1.3 |
 | `density` | `1` | 0.6 to 1.4 |
 | `curl` | The curl of the style: 0.35, 0.20, 0.25, 0.30, or 0.85 in the order above | 0 to 1 |
-| `tint` | A colour that the generator picks | `#rrggbb` |
+| `tint` | The tint of the brows, or a color of the brow palette from the brow seed | `#rrggbb` |
 | `gray` | `0` | 0 to 1, the fraction of gray strands |
 | `motion` | `false` | Moving hair. It requires a rig. |
 
@@ -48,7 +48,7 @@ with another body topology fails with `HUMAN_INCOMPATIBLE_ASSET` at `/hair`.
 | --- | --- |
 | None | The builder and its data. It needs no engine, window, or C++ compiler. |
 | `ips` | Runs the embedded programs with the Infinite Props runtime (C++, MPL-2.0). Without it, the host gives the guide layout and the fiber atlas. |
-| `render` | The Bevy plugin `HairPlugin`. The first style uses a masked material. |
+| `render` | The Bevy plugin `HairPlugin` and the hair material `HairMaterial`, with its inspection views (`HairView`). |
 | `motion` | Requests motion support. Enables `render`. The current mesh follows the rig. |
 
 `bevy_human` installs `HairPlugin` with its `render` feature, and its feature `hair-motion`

@@ -31,6 +31,8 @@ pub(crate) struct PreviewConfig {
     pub blink_seed: Option<u32>,
     /// The turn of the light about the vertical axis, in degrees.
     pub light_yaw: f32,
+    /// Samples per pixel of the camera.
+    pub msaa: u32,
     /// A camera that the command line sets: these values replace the values of the view.
     pub focus: Option<Vec3>,
     pub distance: Option<f32>,
@@ -72,7 +74,8 @@ impl Plugin for PreviewPlugin {
                     .after(HumanPlaybackSet::Face)
                     .before(bevy::transform::TransformSystems::Propagate),
             )
-            .add_systems(Update, (inspection::controls, inspection::draw).chain());
+            .add_systems(Update, (inspection::controls, inspection::draw).chain())
+            .add_systems(Update, scene::hair_controls);
     }
 }
 
@@ -135,6 +138,7 @@ fn build_app(
         gaze_target: cli.gaze_target,
         blink_seed: cli.blink_seed,
         light_yaw: cli.light_yaw,
+        msaa: cli.msaa,
         focus: cli.focus.map(Vec3::from_array),
         distance: cli.distance,
         yaw: cli.yaw,
@@ -184,6 +188,7 @@ fn build_app(
         ..default()
     })
     .insert_resource(ModeRegistry::new())
+    .insert_resource(bevy_human::bevy_human_hair::HairView::from(cli.hair_view))
     .insert_resource(registry)
     .add_plugins(
         plugins

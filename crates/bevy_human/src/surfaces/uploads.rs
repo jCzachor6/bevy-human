@@ -3,6 +3,7 @@
 use super::*;
 use crate::{HumanOwned, HumanPart, HumanResourceLimits, registry::BuiltBody};
 use bevy::{mesh::skinning::SkinnedMesh, render::render_resource::Face};
+use bevy_human_hair::HairMaterial;
 use std::{
     any::Any,
     collections::VecDeque,
@@ -30,7 +31,7 @@ impl<T: Asset> Upload<T> {
             .expect("unpublished worker image")
     }
 
-    fn advance(&self, world: &mut World, budget: &mut usize) -> bool {
+    pub(super) fn advance(&self, world: &mut World, budget: &mut usize) -> bool {
         if self.handle.get().is_some() {
             return true;
         }
@@ -50,7 +51,7 @@ impl<T: Asset> Upload<T> {
         true
     }
 
-    fn handle(&self) -> Handle<T> {
+    pub(super) fn handle(&self) -> Handle<T> {
         self.handle
             .get()
             .expect("upload completed before installation")
@@ -226,12 +227,32 @@ pub(crate) fn retire(world: &mut World, entity: Entity) {
     }
 }
 
+/// The material of a surface: a standard material, or the hair material.
+#[derive(Clone, PartialEq)]
+enum SurfaceMaterial {
+    Standard(Handle<StandardMaterial>),
+    Hair(Handle<HairMaterial>),
+}
+
+impl SurfaceMaterial {
+    fn of(world: &World, entity: Entity) -> Option<Self> {
+        world
+            .get::<MeshMaterial3d<StandardMaterial>>(entity)
+            .map(|m| Self::Standard(m.0.clone()))
+            .or_else(|| {
+                world
+                    .get::<MeshMaterial3d<HairMaterial>>(entity)
+                    .map(|m| Self::Hair(m.0.clone()))
+            })
+    }
+}
+
 struct PartUpload {
     part: HumanPart,
     keep: Option<Entity>,
     binding: Binding,
     mesh: Option<Handle<Mesh>>,
-    material: Option<Handle<StandardMaterial>>,
+    material: Option<SurfaceMaterial>,
 }
 
 #[derive(Default)]
@@ -277,11 +298,11 @@ impl Uploads {
                 .filter(|(_, old)| Arc::ptr_eq(&old.surface.mesh, &surface.mesh))
                 .filter(|(child, _)| world.get::<Mesh3d>(*child).is_some());
             let same_paint = old.filter(|(_, old)| Arc::ptr_eq(&old.surface.paint, &surface.paint));
-            let same_material =
-                same_paint.filter(|(_, old)| old.surface.overrides == surface.overrides);
-            let material = same_material
-                .and_then(|(child, _)| world.get::<MeshMaterial3d<StandardMaterial>>(child))
-                .map(|m| m.0.clone());
+            // A recolour of the hair shares the images but not the material.
+            let same_material = same_paint.filter(|(_, old)| {
+                old.surface.overrides == surface.overrides && old.surface.look == surface.look
+            });
+            let material = same_material.and_then(|(child, _)| SurfaceMaterial::of(world, child));
             let edits = same_paint
                 .map(|(_, old)| old.edits.clone())
                 .or_else(|| {
@@ -356,15 +377,31 @@ impl Uploads {
                         return Ok(false);
                     }
                 }
+                if let Some(hair) = &surface.paint.hair
+                    && !hair.advance(world, budget)
+                {
+                    return Ok(false);
+                }
                 if *budget == 0 {
                     return Ok(false);
                 }
                 *budget -= 1;
-                part.material = Some(
-                    world
-                        .resource_mut::<Assets<StandardMaterial>>()
-                        .add(material(&part.binding)),
-                );
+                part.material = Some(match &surface.paint.hair {
+                    Some(hair) => {
+                        let look = surface
+                            .look
+                            .ok_or_else(|| error("the hair surface has no colour"))?;
+                        let material = hair.material(world, look);
+                        SurfaceMaterial::Hair(
+                            world.resource_mut::<Assets<HairMaterial>>().add(material),
+                        )
+                    }
+                    None => SurfaceMaterial::Standard(
+                        world
+                            .resource_mut::<Assets<StandardMaterial>>()
+                            .add(material(&part.binding)),
+                    ),
+                });
             }
             if part.mesh.is_none() {
                 part.mesh = Some(match &surface.mesh.buffer {
@@ -439,10 +476,13 @@ impl Uploads {
                     .map(|message| format!("{}: {message}", paint.material.id)),
             );
             let material = material.unwrap();
-            let transmits = world
-                .resource::<Assets<StandardMaterial>>()
-                .get(&material)
-                .is_some_and(|m| m.diffuse_transmission > 0.);
+            let transmits = match &material {
+                SurfaceMaterial::Standard(handle) => world
+                    .resource::<Assets<StandardMaterial>>()
+                    .get(handle)
+                    .is_some_and(|m| m.diffuse_transmission > 0.),
+                SurfaceMaterial::Hair(_) => false,
+            };
             let owned = HumanOwned { root, generation };
             let old = world
                 .get::<Children>(root)
@@ -500,11 +540,21 @@ impl Uploads {
             {
                 world.entity_mut(entity).insert(layers);
             }
-            if world
-                .get::<MeshMaterial3d<StandardMaterial>>(entity)
-                .is_none_or(|m| m.0 != material)
-            {
-                world.entity_mut(entity).insert(MeshMaterial3d(material));
+            if SurfaceMaterial::of(world, entity).as_ref() != Some(&material) {
+                match material {
+                    SurfaceMaterial::Standard(material) => {
+                        world
+                            .entity_mut(entity)
+                            .remove::<MeshMaterial3d<HairMaterial>>()
+                            .insert(MeshMaterial3d(material));
+                    }
+                    SurfaceMaterial::Hair(material) => {
+                        world
+                            .entity_mut(entity)
+                            .remove::<MeshMaterial3d<StandardMaterial>>()
+                            .insert(MeshMaterial3d(material));
+                    }
+                }
                 if transmits {
                     world
                         .entity_mut(entity)
@@ -547,7 +597,8 @@ impl Uploads {
                         rest_geometry: geometry.clone(),
                     });
                 }
-                let tangents = paint.kinds.contains(&MapKind::Anisotropy);
+                // The hair keeps its fitted frame; the pose turns it with the skin.
+                let tangents = paint.hair.is_some() || paint.kinds.contains(&MapKind::Anisotropy);
                 #[cfg(feature = "tinynedo")]
                 let tangents = tangents || (part == HumanPart::Body && pose_tangents);
                 if tangents
@@ -659,6 +710,9 @@ pub fn edit_human_image(
         .get::<Binding>(part)
         .ok_or_else(|| error("expected a generated surface"))?;
     let private = binding.edits.iter().any(|edit| edit.handle == *source);
+    if binding.surface.paint.hair.is_some() {
+        return Err(error("the hair material has no editable images"));
+    }
     let material = world
         .get::<MeshMaterial3d<StandardMaterial>>(part)
         .and_then(|m| world.resource::<Assets<StandardMaterial>>().get(&m.0))
