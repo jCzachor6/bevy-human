@@ -145,6 +145,13 @@ pub(super) fn simplify(
     }
     let g = &mut surface.geometry;
     let weights = &mut surface.weights;
+    let close_skin = level != DetailLevel::L3 && matches!(kind, SurfaceKind::Hm08Body);
+    let protected = close_skin.then(|| {
+        g.uvs
+            .iter()
+            .map(|&uv| crate::profile::hm08::layout::contact_island(uv, level == DetailLevel::L1))
+            .collect::<Vec<_>>()
+    });
     let target = ((g.indices.len() / 3) as f32 * fraction) as usize;
     for _ in 0..24 {
         let mut remaining = g.indices.len() / 3;
@@ -154,6 +161,9 @@ pub(super) fn simplify(
         let rings = Rings::new(g);
         let mut candidates = Vec::with_capacity(rings.edges.len());
         for &(mut a, mut b) in &rings.edges {
+            if protected.as_ref().is_some_and(|fixed| fixed[a] || fixed[b]) {
+                continue;
+            }
             if rings.locked[b] {
                 std::mem::swap(&mut a, &mut b);
             }
@@ -200,6 +210,9 @@ pub(super) fn simplify(
             remap[b] = a as u32;
             if !rings.locked[a] {
                 g.positions[a] = (g.positions[a] + g.positions[b]) * 0.5;
+                if close_skin {
+                    g.normals[a] = (g.normals[a] + g.normals[b]).normalize_or(g.normals[a]);
+                }
                 g.uvs[a] = (g.uvs[a] + g.uvs[b]) * 0.5;
                 if !weights.is_empty() {
                     let influences = weights[a].iter().chain(&weights[b]).copied().collect();

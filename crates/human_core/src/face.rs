@@ -1,15 +1,16 @@
 //! Eyes, eyelashes, eyebrows, teeth and tongue built in code on the fitted body.
 //!
-//! The brow uses a mesh atlas. Each other image shows the part on the right side of the
-//! character, seen from the front: its right edge is at the nose. Each part is built
-//! on the right side with that image and again on the left side with the mirror image.
-//! Each side is built on its own anchors, so a face that is not symmetric keeps its
-//! shape. The base model supplies only anchors: the eye helper spheres give the place
-//! and size of the eyes, the lash helper strips give the lid lines, the skin above
-//! the eye carries the brow, the two teeth helper strips give the dental arches, and
-//! the tongue helper gives the tongue.
+//! Brows and lashes share the atlas layout for curved hair strips. The other
+//! images show the right half of the character from the front, with the nose
+//! at the right edge. Each side has separate anchors to preserve asymmetry.
+//! The eye helpers give the center and radius of each eye. The lash strips
+//! follow the lids. The brows follow the skin above the eyes. Two helper
+//! strips supply the dental arches and a separate helper supplies the tongue.
 
 pub mod eyebrows;
+pub mod lashes;
+pub(crate) mod strands;
+use lashes::{LASH_BOTTOM, LASH_TOP};
 
 use crate::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult, Vec2, Vec3,
@@ -29,7 +30,7 @@ pub const PACKAGE: &str = "human.face";
 /// iris of 40 pixels on a canvas of 256.
 pub const IRIS_UV_RADIUS: f32 = 40.0 / 256.0;
 /// Angle from the gaze axis that the iris covers on the eyeball, in radians.
-const IRIS_ANGLE: f32 = 0.5;
+const IRIS_ANGLE: f32 = 0.42;
 /// The gum row and the row of the biting edge of the upper arch in the teeth image, as
 /// a part of the image height. `teeth.ips` ends each upper crown at the row 60 of 128;
 /// the edge is one row before that, where each crown is opaque. The lower arch is the
@@ -110,12 +111,11 @@ pub fn program_digest(kind: FaceKind) -> ContentDigest {
         [kind as usize]
 }
 
-/// Identity of a painted atlas. Resolve the same brow shape as the geometry builder.
+/// Identity of a painted atlas. Resolve the same hair shape as the geometry builder.
 pub fn image_key(kind: FaceKind, face: &Face) -> HumanResult<ContentDigest> {
     let mut inputs = crate::recipe::paint_inputs(&kind.part(face).inputs);
-    if kind == FaceKind::Eyebrows {
-        let shape = eyebrows::BrowShape::from_face(face);
-        for (name, value) in [("arch", shape.arch), ("thickness", shape.thickness)] {
+    if let Some(shape) = kind.shape_inputs(face) {
+        for (name, value) in shape {
             inputs.insert(
                 name.into(),
                 crate::recipe::FaceInput::Number(f64::from(value)),
@@ -188,7 +188,22 @@ impl FaceKind {
         }
     }
 
-    /// The seed of this part: its own, or the seed of the face.
+    /// Share the resolved shape between the fitted mesh, atlas and cache.
+    pub fn shape_inputs(self, face: &Face) -> Option<[(&'static str, f32); 2]> {
+        match self {
+            Self::Eyebrows => {
+                let shape = eyebrows::BrowShape::from_face(face);
+                Some([("thickness", shape.thickness), ("arch", shape.arch)])
+            }
+            Self::Lashes => {
+                let shape = lashes::LashShape::from_face(face);
+                Some([("length", shape.length), ("fullness", shape.fullness)])
+            }
+            _ => None,
+        }
+    }
+
+    /// Use the part seed or inherit the seed of the face.
     pub fn seed(self, face: &Face) -> u32 {
         self.part(face).seed.unwrap_or(face.seed)
     }
@@ -364,7 +379,7 @@ pub(crate) fn build_part(
 ) -> HumanResult<GeneratedPart> {
     let surface = match kind {
         FaceKind::Eyes => eyes(model, positions)?,
-        FaceKind::Lashes => lashes(model, positions)?,
+        FaceKind::Lashes => return lashes::build(model, positions, face, weights),
         FaceKind::Eyebrows => {
             return eyebrows::build(model, positions, face, weights);
         }
@@ -403,11 +418,65 @@ fn mean(positions: &[Vec3], vertices: &[u32]) -> Vec3 {
         / vertices.len() as f32
 }
 
+/// All three surfaces use the same fitted globe, including asymmetric morphs.
+pub(crate) fn globe(positions: &[Vec3], helper: &[u32]) -> (Vec3, f32) {
+    let center = mean(positions, helper);
+    let radius = helper
+        .iter()
+        .map(|&i| positions[i as usize].distance(center))
+        .sum::<f32>()
+        / helper.len() as f32;
+    (center, radius)
+}
+
 /// One sphere for each eye, with more rings at the front. The image centre is on the
 /// gaze axis.
-const EYE_RINGS: usize = 12;
-pub(crate) const EYE_SEGMENTS: usize = 20;
+const EYE_RINGS: usize = 18;
+pub(crate) const EYE_SEGMENTS: usize = 40;
 pub(crate) const EYE_VERTICES: usize = (EYE_RINGS - 1) * EYE_SEGMENTS + 2;
+
+/// One rest eye, measured before animation or LOD reduction.
+#[derive(Clone, Copy, Debug)]
+pub struct FittedEye {
+    pub center: Vec3,
+    /// Distance between lash roots over the sphere center, in radii.
+    pub opening: Option<f32>,
+}
+
+/// Recover the fitted centers from the two poles of each sphere. This also
+/// works on prebuilt parts. The right sphere comes first in the draw, but
+/// callers use left, right order, as in [`eye_anchors`].
+pub fn fitted_eyes(parts: &[GeneratedPart]) -> Option<[FittedEye; 2]> {
+    let part = |kind: FaceKind| {
+        let id = kind.asset();
+        parts.iter().find(|p| p.asset == id).map(|p| &p.geometry)
+    };
+    let eyes = &part(FaceKind::Eyes)?.positions;
+    if eyes.len() != 2 * EYE_VERTICES {
+        return None;
+    }
+    let lashes = part(FaceKind::Lashes);
+    let measure = |sphere: &[Vec3]| {
+        let (a, b) = (sphere[0], sphere[EYE_VERTICES - 1]);
+        let center = 0.5 * (a + b);
+        let radius = 0.5 * a.distance(b);
+        let root = |row: f32| {
+            let g = lashes?;
+            g.positions
+                .iter()
+                .zip(&g.uvs)
+                .filter(|(p, uv)| (uv.y - row).abs() < 1e-5 && (p.x - center.x).abs() < radius)
+                .min_by(|(p, _), (q, _)| (p.x - center.x).abs().total_cmp(&(q.x - center.x).abs()))
+                .map(|(p, _)| p.y)
+        };
+        let opening = root(LASH_TOP)
+            .zip(root(LASH_BOTTOM))
+            .map(|(t, b)| (t - b) / radius);
+        (radius > 1e-5).then_some(FittedEye { center, opening })
+    };
+    let (right, left) = eyes.split_at(EYE_VERTICES);
+    Some([measure(left)?, measure(right)?])
+}
 
 fn eyes(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
     const RINGS: usize = EYE_RINGS;
@@ -415,12 +484,7 @@ fn eyes(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
     let mut surface = Surface::default();
     for (side, sign) in SIDES {
         let helper = group(model, side)?;
-        let center = mean(positions, helper);
-        let radius = helper
-            .iter()
-            .map(|index| positions[*index as usize].distance(center))
-            .sum::<f32>()
-            / helper.len() as f32;
+        let (center, radius) = globe(positions, helper);
         // All vertices of one helper have the same skin weights; the first names them.
         let pole = helper[0];
         // The eyes look straight to the front in the rest pose.
@@ -435,8 +499,9 @@ fn eyes(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
             let reach = if angle <= IRIS_ANGLE {
                 angle / IRIS_ANGLE * IRIS_UV_RADIUS
             } else {
-                IRIS_UV_RADIUS
-                    + ((angle - IRIS_ANGLE) / (1.7 - IRIS_ANGLE)).min(1.0) * (0.5 - IRIS_UV_RADIUS)
+                // Spread the warm rim of the sclera over the visible corners.
+                let t = ((angle - IRIS_ANGLE) / (1.7 - IRIS_ANGLE)).min(1.0);
+                IRIS_UV_RADIUS + (t * (2. - t)) * (0.5 - IRIS_UV_RADIUS)
             };
             // `right` is the direction of +X, which is the right of the image for an
             // observer in front. The left eye shows the mirror image.
@@ -446,7 +511,13 @@ fn eyes(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
         let front = vertex(&mut surface, 0.0, 0.0);
         let mut rings = Vec::new();
         for ring in 1..RINGS {
-            let angle = std::f32::consts::PI * (ring as f32 / RINGS as f32).powf(1.5);
+            // Keep the limbus on a whole ring. The finer surface under
+            // the meniscus prevents a jagged intersection during gaze.
+            let angle = if ring == 5 {
+                IRIS_ANGLE
+            } else {
+                std::f32::consts::PI * (ring as f32 / RINGS as f32).powf(1.5)
+            };
             rings.push(
                 (0..SEGMENTS)
                     .map(|segment| {
@@ -475,9 +546,15 @@ fn eyes(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
             surface.indices.extend([last[segment], back, last[next]]);
         }
         for index in first..surface.positions.len() {
+            // The clear corneal surface is more curved than the sclera.
+            // Keep the sphere fitted to the lids, but tilt its optical normal
+            // over the iris. The highlight follows the light and the gaze.
+            let n = (surface.positions[index] - center).normalize_or(axis);
+            let slope = (1. - n.dot(axis)) / (1. - IRIS_ANGLE.cos());
+            let cornea = 1.62 / (1. + slope * slope);
             surface
                 .normals
-                .push((surface.positions[index] - center).normalize_or(Vec3::Z));
+                .push((n + (n - axis * n.dot(axis)) * cornea).normalize_or(n));
         }
     }
     Ok(surface)
@@ -573,67 +650,30 @@ fn grid(model: &BaseModel, name: &str) -> HumanResult<Vec<Vec<u32>>> {
     Ok(rows)
 }
 
-/// The two lash strips of each eye. The root row of each strip maps to the middle of
-/// the image; the upper lashes use the top half, the lower lashes the bottom half.
-/// The inner corner of each eye is at the right edge of the image.
-fn lashes(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
+/// Rows from the lash root to the tip, with the medial column first.
+/// Use the same order when fitting the margin and when building the draw.
+pub(crate) fn lash_grid(model: &BaseModel, strip: &str, eye: Vec3) -> HumanResult<Vec<Vec<u32>>> {
     let rest = &model.logical_positions;
-    let mut surface = Surface::default();
-    for ((side, _), groups) in SIDES.into_iter().zip(LASHES) {
-        let eye = mean(rest, group(model, side)?);
-        let mut strips = Vec::new();
-        for strip in groups {
-            let mut rows = grid(model, strip)?;
-            // Columns run along the lid: there are more of them than rows.
-            if rows.len() > rows[0].len() {
-                rows = (0..rows[0].len())
-                    .map(|column| rows.iter().map(|row| row[column]).collect())
-                    .collect();
-            }
-            // The root row is the row nearer to the eye.
-            let near = |row: &Vec<u32>| mean(rest, row).distance(eye);
-            if near(rows.last().expect("rows")) < near(&rows[0]) {
-                rows.reverse();
-            }
-            // The first column is at the inner corner, nearer to the face centre.
-            let last = rows[0].len() - 1;
-            if rest[rows[0][0] as usize].x.abs() > rest[rows[0][last] as usize].x.abs() {
-                for row in &mut rows {
-                    row.reverse();
-                }
-            }
-            let height = mean(rest, &rows[0]).y;
-            strips.push((height, rows));
-        }
-        strips.sort_by(|a, b| b.0.total_cmp(&a.0));
-        for (index, (_, rows)) in strips.iter().enumerate() {
-            let upper = index == 0;
-            let first = surface.positions.len();
-            let columns = rows[0].len();
-            for (row_index, row) in rows.iter().enumerate() {
-                let t = row_index as f32 / (rows.len() - 1) as f32;
-                for (column, vertex) in row.iter().enumerate() {
-                    // Columns run from the inner corner to the outer corner.
-                    let u = 1.0 - column as f32 / (columns - 1) as f32;
-                    let v = if upper {
-                        0.488 - t * 0.46
-                    } else {
-                        0.516 + t * 0.45
-                    };
-                    surface.push(positions[*vertex as usize], Vec2::new(u, v), *vertex);
-                }
-            }
-            for row in 0..rows.len() - 1 {
-                for column in 0..columns - 1 {
-                    let a = (first + row * columns + column) as u32;
-                    let (b, c, d) = (a + 1, a + columns as u32 + 1, a + columns as u32);
-                    surface.indices.extend([a, b, c, a, c, d]);
-                }
-            }
-            surface.smooth(first);
+    let mut rows = grid(model, strip)?;
+    // Columns run along the lid: there are more of them than rows.
+    if rows.len() > rows[0].len() {
+        rows = (0..rows[0].len())
+            .map(|column| rows.iter().map(|row| row[column]).collect())
+            .collect();
+    }
+    // The root row is the row nearer to the eye.
+    let near = |row: &Vec<u32>| mean(rest, row).distance(eye);
+    if near(rows.last().expect("rows")) < near(&rows[0]) {
+        rows.reverse();
+    }
+    // The first column is at the inner corner, nearer to the face centre.
+    let last = rows[0].len() - 1;
+    if rest[rows[0][0] as usize].x.abs() > rest[rows[0][last] as usize].x.abs() {
+        for row in &mut rows {
+            row.reverse();
         }
     }
-    Ok(surface)
+    Ok(rows)
 }
 
 /// Reverse the winding of the triangles from the index `first` on.

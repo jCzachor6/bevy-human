@@ -4,9 +4,9 @@ The body of a human gets a skin that [Infinite Props](https://infiniteprops.dev)
 when the human is built: a color image, a normal image, and material maps of 2048 by 2048 pixels,
 in the texture layout of the MakeHuman II `hm08` body. No package holds this skin.
 
-The skin is a base and four layers over it. The base gives the tone and the features of each part
+The skin has a base and five layers. The base gives the tone and the features of each part
 of the body: lips, eyelids, nose, ears, nails, palms and soles, areolas, the inside of the mouth and
-of the eyelids, pores, and lines on the lips and the knuckles. The layers add blush, age marks,
+of the eyelids, pores, and lines on the lips and the knuckles. The layers add fine facial detail, blush, age marks,
 freckles, and moles. Each layer has its own seed, inputs, and switch.
 
 ## Recipe
@@ -14,8 +14,18 @@ freckles, and moles. Each layer has its own seed, inputs, and switch.
 ```json
 "skin": {
   "seed": 7,
-  "inputs": { "tone": "#c58c6a", "lips": "#a8564f" },
+  "inputs": {
+    "tone": "#c58c6a", "lips": "#a8564f",
+    "subsurface": 0.55, "thickness": 0.5
+  },
   "layers": {
+    "complexion": {
+      "seed": 12,
+      "inputs": {
+        "pores": 0.48, "oiliness": 0.42, "cavity": 0.5,
+        "capillaries": 0.35, "pigmentation": 0.5, "fine_wrinkles": 0.25
+      }
+    },
     "freckles": { "seed": 3, "inputs": { "amount": 0.8 } },
     "moles": { "enabled": false },
     "age": { "inputs": { "strength": 0.6 } }
@@ -35,12 +45,15 @@ and all layers on.
 | `skin.inputs.lip_gloss` | Rolled | How wet the lips are, from `0` (dry) to `1` (a full wet coat). |
 | `skin.inputs.lid_shade` | Rolled | How dark and brown the upper eyelids are up to their fold, from `0` to `1`. |
 | `skin.inputs.under_eye` | Rolled | How dark and cool the skin under the eyes is, from `0` to `1`. |
+| `skin.inputs.subsurface` | `0.55` | Sets the strength of diffuse transmission on the head, eyelids and lips. Use `0` to stop it. |
+| `skin.inputs.thickness` | `0.5` | Scales the local light path from 65% to 135% of its reference length. A longer path transmits less light. |
 | `skin.layers.<layer>.enabled` | `true` | `false` removes the layer. |
 | `skin.layers.<layer>.seed` | `skin.seed` | The seed of this layer only. |
 | `skin.layers.<layer>.inputs` | Empty | Values that replace what the seed selects. |
 
 | Layer | Inputs | Sides | What it paints |
 | --- | --- | --- | --- |
+| `complexion` | See [Face detail](#face-detail) | Each side | Pores, fine wrinkles, the oil film, cavity shade, small blood vessels and pigment. |
 | `blush` | `strength` (`0` to `1`), `tint` (color) | The same on both sides | Redder cheeks, nose, ears, chin, shoulders, elbows, knees, buttocks, and knuckles. The seed rolls a light blush for most humans. |
 | `age` | `strength` (`0` to `1`) | Each side | Wrinkles as relief (forehead, between the brows, the corners of the eyes, under the eyes, from the nose to the mouth, from the mouth down, over the upper lip, the neck, the knuckles) and brown age spots on the face and the back of the hands. Without `strength`, the strength follows `body.age`: nothing before about 40 years, the full strength at the highest age. |
 | `freckles` | `amount` (`0` to `1`), `tint` (color) | Each side | Freckles on the nose and the cheeks, the forehead, the arms, the shoulders, the upper back and chest, the backs of the hands, and the shins. Without `amount`, about half of the seeds have no freckles. |
@@ -67,6 +80,34 @@ Recipe validation finds these errors before a build starts:
 The `skin` section changes only the images. It is not part of the geometry digest. The build key contains
 one content digest of all skin programs, as it contains the content digest of each package: a changed
 program thus gives a new build key.
+
+## Face detail
+
+Existing recipes get the new detail automatically. Use `skin.layers.complexion.inputs` to
+set any of these values from `0` to `1`. The seed sets the other values. The default relief,
+oil film, pigment, vessels and fine wrinkles also follow `body.age`. The placement of each
+type of mark has a separate random stream. A change to the oil film keeps the same pores.
+
+| Input | Effect |
+| --- | --- |
+| `pores` | Sets the depth of the small pits and the height of the skin grain. The pits are strongest near the nose and on the inner cheeks. |
+| `oiliness` | Reduces roughness in small patches. The film is strongest on the forehead, nose, cheeks and chin. |
+| `capillaries` | Sets the color of small branches and the strength of the diffuse red tint around them. |
+| `pigmentation` | Adds small warm and light patches to the skin tone. The freckle and mole layers stay independent. |
+| `cavity` | Reduces ambient light and specular reflection in the pits and grooves. The marks stay in the normal map at `0`. |
+| `fine_wrinkles` | Sets the shallow relief at the eyes, on the forehead and near the mouth. The `age` layer controls deep folds separately. |
+
+Set `skin.layers.complexion.enabled` to `false` to remove this layer. The base keeps its
+light relief, anatomical roughness, lips, eyelids and transmission maps. The `subsurface`
+and `thickness` controls apply to the base. Both accept values from `0` to `1`.
+The finger maps do not use these controls.
+
+For a close inspection, turn the light across the cheek. Use the same recipe and camera
+for both views. The highlight moves over the pores. The pigment stays in place.
+
+```sh
+cargo run --release --locked -p human_preview -- --human assets/humans/portrait-maja.human.json --package-root assets/packs --view eyes --yaw 23 --light-yaw -35 --focus 0.024,1.281,0.11 --distance 0.44 --paused
+```
 
 ## Regions
 
@@ -114,6 +155,12 @@ and the build result has a diagnostic at `/skin`.
 
 ## The lips
 
+The hm08 rest fit closes the mouth before the generator calculates the mesh normals. It uses
+the polygon rings even with a custom material. The lip color fades at the outer edge. Fine
+grooves break up the reflection. The wet coat is strongest near the opening. Use `lip_gloss`
+at 0 and 1 with `material-maps` to compare the dry and wet surfaces. To inspect the contact
+line separately, disable `face.teeth.enabled` and use `--view lips`.
+
 On the head island the mouth of `hm08` is about 66 pixels wide. That is too few pixels for a close view,
 so the lips have an island of their own. The polygons around the mouth opening are a grid: rings of
 38 polygons around the opening. When a model with the texture layout of `hm08` is loaded,
@@ -136,7 +183,7 @@ ends at one ring of the body, where the lip turns (ring 7 of `hm08`), for each s
 The fine lines of the lips are in the color, the roughness, the ambient occlusion, and the relief, where
 they are grooves. The relief of a lip also has a slight ridge along the edge of the red, and no pores on the
 red. Each regional draw paints its relief on the flat strip, and Infinite Props turns each direction with the
-triangle that carries it. The layers `blush`, `age`, `freckles`, and `moles` have no program for the lips:
+triangle that carries it. The layers `complexion`, `blush`, `age`, `freckles`, and `moles` have no program for the lips:
 on the island a layer shows what its program of the head paints at the same place, 4 times as large.
 
 A body with `surface.material` has no painted skin, but its lips and eyelids are on their islands too. The
@@ -145,6 +192,24 @@ material with an image for the texture layout of `hm08` shows a wrong part of it
 eyelids.
 
 ## The eyelids
+
+The fitted lids keep their individual opening. The upper lid overlaps the iris in a relaxed gaze.
+The free edge of each lid turns toward the eye. The waterline uses the skin tone and a small
+amount of pink. The wider fold at the inner corner forms the lacrimal caruncle.
+The root strips give a narrow contact shadow. It is strongest under the upper lid.
+
+The tear meniscus uses the curved contact surface of the lid. Its normals turn from the
+sphere toward the waterline. The lower roughness and the optional clear coat make the
+reflection move with the camera and the light. The color map has no fixed highlight.
+The meniscus moves with the skin. There is no separate fluid simulation or draw call.
+Use the painted skin for these local material properties. A custom `surface.material`
+supplies its own maps.
+
+On the head, the fitted normals soften the transition into small folds. Both copies of a UV seam
+use the same direction. This is an approximation of light on skin. A single high light can still
+give deep shadows under the brow and the nose. The face and its detail views in `human_preview`
+use portrait lights by default. Use `--lighting reference` to compare earlier frames and
+`--lighting game` to check the light with shadows from the starter example.
 
 On the head island each eye opening of `hm08` is about 28 pixels wide. The polygons around each eye
 opening are a grid too: rings of 28 polygons. `human_core::skin::remap` moves the first 10 rings of each eye
@@ -156,9 +221,10 @@ The head island keeps its pixels of the eyes, and they get the mean of the pixel
 `lids.ips` has the mesh regions `upper_lid` and `lower_lid`. Each corner of a triangle has a place on the
 canvas of its lid: across the canvas from the outer corner of the eye to the inner corner, by the length
 along the lid of the body at rest, and down the canvas by the ring. The program paints each lid as a strip
-of 256 by 160 pixels, 16 rows for each ring. Ring 0 is the edge of the lid at the eye, ring 1 the line
-where the lashes grow, and the fold of the upper lid is near ring 7. Both lids end at the two corners of
-the eye: there both strips paint the same, and what only one lid has fades out toward the corners.
+of 256 by 160 pixels, 16 rows for each ring. Ring 0 goes inside the sphere to keep the surface
+closed. Ring 1 carries the tear meniscus. Ring 2 is the waterline. Ring 3 holds the lash roots.
+The fold of the upper lid is near ring 7. Both strips use the same tissue color at the two corners.
+Features of one lid fade out toward the corners.
 `draw(chart, ...)` of the program paints the skin around the eye on the canvas of the island.
 
 The fold and the line of the lashes are in the color, the roughness, and the ambient occlusion. In the
@@ -230,11 +296,25 @@ and where light goes through the skin.
 
 | Map | Painted skin |
 | --- | --- |
+| Micro normal | The surface slopes around the pores, small ridges, fine creases and deep folds change the direction of reflected light. |
 | Roughness | Oily skin on the forehead and the nose is smoother. The palms, the soles, the elbows, and the knees are drier. The lips, the nails, the raised moles, and the wet skin of the mouth and the eyelids are smooth. A blush makes the warm skin a little smoother. |
 | Specular reflection | Oily skin reflects more. The nails and the wet skin reflect the most. A freckle reflects a little less, as in the reflection maps of scanned skin. |
-| Ambient occlusion | Shade in the nostrils, the hollows of the ears, the corners of the mouth, the folds of the eyelids, the outer corners of the eyes, the navel, the armpits, the folds of the nails, the back of the mouth and of the eyelids, and the wrinkles of the layer `age`. |
+| Ambient occlusion | The cavity map adds shade in pores and fine lines. It also includes shade in the nostrils, the hollows of the ears, the corners of the mouth, the folds of the eyelids, the outer corners of the eyes, the navel, the armpits, the folds of the nails, the back of the mouth and of the eyelids, and the wrinkles of the layer `age`. |
 | Clear coat and its roughness | A wet film on the lips, wettest in their middle, and on the skin of the mouth and the eyelids. A clear coat on the nails. |
-| Subsurface scattering and thickness | Light through the ears, the nose, and the fingers. |
+| Subsurface scattering and thickness | The ear rim, nose wings, eyelids and lips let more light through than the cheeks. The forehead and chin have longer paths. The fingers keep a separate profile. |
+
+The five textures include all these effects. The normal texture contains the micro relief.
+The red channel of `surface` contains the cavity and other ambient occlusion. Its green
+channel contains roughness and its alpha channel contains specular strength. The alpha
+channel of `coat` contains the diffuse transmission weight. The green channel of
+`thickness` contains the light path length. The renderer reads these values as linear data.
+
+The face uses diffuse transmission to approximate subsurface scattering. The IPS programs
+use the local thickness to reduce the weight of the light from behind the surface.
+Bevy also uses the thickness to move the light sample below the surface. The maximum
+path is 50 mm and the maximum transmission factor is 0.3. This model does not simulate
+light diffusion between adjacent pixels. The soft color around the capillaries is in
+the color texture.
 
 `tone.ips` gives the roughness and the specular reflection of plain skin. A pixel that no region owns
 gets these values, and the neutral value of each other map. The base paints its maps through its mesh, as it
@@ -272,13 +352,14 @@ The same painter runs the face parts and the skin: without the feature `ips`, gi
 ## Programs
 
 The sources are in `assets/ips/skin`. `scripts/build-ips.sh` compiles each source with an asset into
-`crates/human_core/programs/skin`. The file `skin.ips` has no asset: it is the library of tones that each
-program imports.
+`crates/human_core/programs/skin`. The library `skin.ips` supplies the skin tones.
+The library `tissue.ips` supplies the path and transmission profile for the three face charts.
 
 | Program | Layer | Canvas |
 | --- | --- | --- |
 | `tone.ips` | (first) | 1 by 1: the skin tone |
-| `head.ips`, `torso.ips`, `legs.ips`, `hand.ips`, `foot.ips`, `mouth.ips`, `socket.ips` | base | Their region |
+| `head.ips`, `torso.ips`, `legs.ips`, `hand.ips`, `foot.ips`, `mouth.ips`, `socket.ips`, `lips.ips`, `lids.ips` | base | Their region |
+| `complexion_head.ips` | `complexion` | Head |
 | `blush_head.ips`, `blush_body.ips`, `blush_hand.ips` | `blush` | Head, body, hand |
 | `age_head.ips`, `age_hand.ips` | `age` | Head, hand |
 | `freckles_head.ips`, `freckles_body.ips`, `freckles_hand.ips` | `freckles` | Head, body, hand |
@@ -286,8 +367,9 @@ program imports.
 
 Rules for a program of the skin:
 
-- It declares the inputs `tone` (color), `side`, and `age` (numbers), and the inputs of its layer;
-  the base also declares `lips`. A test compares them with the table `human_core::skin::LAYERS`.
+- It declares the inputs `tone` (color), `side`, and `age` (numbers), and the inputs of its layer.
+  Each base program also declares `lips` and the inputs from `Region::inputs`. A test compares
+  these names with the compiled program.
 - It paints the canvas of its region in `draw(chart, width = ..., height = ...)`. The base is opaque. A program
   of another layer adds `blend = surface.source_over` and is transparent where it paints nothing.
 - A layer that is painted for each side forks the streams of the places of its marks on `side`.

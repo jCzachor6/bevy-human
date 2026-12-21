@@ -11,6 +11,8 @@ pub use cloth::{
     HumanSoftBody, HumanSoftBodyPlugin, HumanSoftBodyStatus,
 };
 mod dimensions;
+mod face_motion;
+pub use face_motion::HumanFaceMotion;
 mod game;
 mod lifecycle;
 #[cfg(feature = "render")]
@@ -145,7 +147,13 @@ impl Plugin for HumanPlugin {
                 PostUpdate,
                 (
                     playback::update_animations.in_set(HumanPlaybackSet::Animation),
-                    playback::update_faces.in_set(HumanPlaybackSet::Face),
+                    (
+                        face_motion::bind,
+                        face_motion::sample,
+                        playback::update_faces,
+                    )
+                        .chain()
+                        .in_set(HumanPlaybackSet::Face),
                     sockets::place_sockets.in_set(HumanPlaybackSet::Sockets),
                 )
                     .chain()
@@ -220,10 +228,10 @@ pub mod prelude {
         HumanActions, HumanActive, HumanAnimation, HumanAnimationEvent, HumanAnimationEventKind,
         HumanBuildFocus, HumanBuildSource, HumanBuildState, HumanCameraCut, HumanCharacter,
         HumanCharacterKind, HumanClock, HumanClockMode, HumanCpuSkin, HumanDiagnostics,
-        HumanDimensions, HumanDimensionsOverride, HumanFacialPose, HumanFacing, HumanFailed,
-        HumanFittedDimensions, HumanFoot, HumanGameDriven, HumanGameId, HumanGamePlugin,
-        HumanGameSet, HumanHiddenParts, HumanHostPose, HumanInspection, HumanJoint,
-        HumanJointRoles, HumanLocomotion, HumanLod, HumanLodLevel, HumanLodSettings,
+        HumanDimensions, HumanDimensionsOverride, HumanFaceMotion, HumanFacialPose, HumanFacing,
+        HumanFailed, HumanFittedDimensions, HumanFoot, HumanGameDriven, HumanGameId,
+        HumanGamePlugin, HumanGameSet, HumanHiddenParts, HumanHostPose, HumanInspection,
+        HumanJoint, HumanJointRoles, HumanLocomotion, HumanLod, HumanLodLevel, HumanLodSettings,
         HumanLodShadows, HumanLodState, HumanLodView, HumanMeshRequired, HumanMotion,
         HumanMotionClip, HumanMotionClips, HumanMotionPlayback, HumanMotionSet,
         HumanMotionSettings, HumanMotionState, HumanOwned, HumanPackageRegistry, HumanPart,

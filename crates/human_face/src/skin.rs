@@ -216,7 +216,8 @@ fn paint_with(
                 inputs.push(("side", PaintInput::Number(left)));
                 // An input of a region goes only to the programs of that region.
                 inputs.extend(layer_inputs.iter().copied().filter(|(name, _)| {
-                    program.region.inputs().contains(name)
+                    index != 0
+                        || program.region.inputs().contains(name)
                         || !Region::ALL
                             .iter()
                             .any(|region| region.inputs().contains(name))

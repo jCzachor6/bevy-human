@@ -109,13 +109,13 @@ impl Region {
         }
     }
 
-    /// The inputs of the base layer that only the programs of this region have: for the
-    /// lips how far their red goes and how wet they are, for the eyelids how dark the
-    /// lids are and how dark the skin under the eyes is.
+    /// The inputs of the base layer that only some regions use. The three
+    /// face charts share the controls for light that passes through skin.
     pub fn inputs(self) -> &'static [&'static str] {
         match self {
-            Self::Lips => &["lip_fullness", "lip_gloss"],
-            Self::Lids => &["lid_shade", "under_eye"],
+            Self::Head => &["subsurface", "thickness"],
+            Self::Lips => &["lip_fullness", "lip_gloss", "subsurface", "thickness"],
+            Self::Lids => &["lid_shade", "under_eye", "subsurface", "thickness"],
             _ => &[],
         }
     }
@@ -174,6 +174,8 @@ pub const INPUTS: &[(&str, InputKind)] = &[
     ("lip_gloss", PART),
     ("lid_shade", PART),
     ("under_eye", PART),
+    ("subsurface", PART),
+    ("thickness", PART),
 ];
 
 macro_rules! program {
@@ -211,6 +213,21 @@ pub const LAYERS: &[Layer] = &[
             program!("lips", Lips, 0),
             program!("lids", Lids, 0),
         ],
+    },
+    // Fine detail follows the face chart. The two sides share the complexion
+    // settings but have different pores, pigment and capillary branches.
+    Layer {
+        name: "complexion",
+        each_side: true,
+        inputs: &[
+            ("pores", PART),
+            ("oiliness", PART),
+            ("capillaries", PART),
+            ("pigmentation", PART),
+            ("cavity", PART),
+            ("fine_wrinkles", PART),
+        ],
+        programs: &[program!("complexion_head", Head, 0)],
     },
     // Redder cheeks, nose, ears, knuckles, elbows and knees: the same on both sides.
     Layer {
@@ -447,13 +464,14 @@ pub struct Layout {
     key: ContentDigest,
 }
 
-/// The identity of the texture layout of the body of a model: a digest of the texture
-/// coordinates of its body polygons.
+/// UV islands and their logical vertex identities. UV copies of a vertex must
+/// follow the same displacement when the eyelid and lip rings move.
 fn layout_key(model: &BaseModel) -> ContentDigest {
     let mut bytes = Vec::new();
     for polygon in model.polygons.iter().filter(|p| p.group == BODY) {
         bytes.push(polygon.corners.len() as u8);
         for corner in &polygon.corners {
+            bytes.extend(corner.logical_vertex.to_le_bytes());
             bytes.extend(corner.uv.to_le_bytes());
             let uv = model.uvs[corner.uv as usize];
             bytes.extend(uv.x.to_le_bytes());
@@ -550,6 +568,39 @@ fn matched(found: &Islands, table: &[([f32; 4], Region)]) -> Result<Vec<usize>, 
             Ok(index)
         })
         .collect()
+}
+
+/// Reuse the painter's island lookup without rasterizing the skin. A custom
+/// material or an unpainted build only needs the three small vertex grids.
+pub(crate) fn rest_face(model: &BaseModel) -> Option<Arc<crate::profile::hm08::face::RestFace>> {
+    use crate::profile::hm08::{MODEL, face::RestFace, layout};
+    static FACES: Mutex<BTreeMap<ContentDigest, Option<Arc<RestFace>>>> =
+        Mutex::new(BTreeMap::new());
+    if model.id.as_str() != MODEL {
+        return None;
+    }
+    let key = layout_key(model);
+    let mut faces = FACES.lock().unwrap_or_else(|e| e.into_inner());
+    faces
+        .entry(key)
+        .or_insert_with(|| {
+            let found = islands(model);
+            let table = matched(&found, &ISLANDS).ok()?;
+            let island = |index| table.iter().position(|&i| i == index);
+            let lips = lips::grid(
+                model,
+                &found,
+                island(lips::ISLAND)?,
+                layout::lips::OPENING_MOVED,
+            )
+            .ok()?;
+            let right =
+                eyes::opening_grid(model, &found, island(eyes::RIGHT_ISLAND)?, false).ok()?;
+            let left =
+                eyes::opening_grid(model, &found, island(eyes::RIGHT_ISLAND + 1)?, true).ok()?;
+            Some(Arc::new(RestFace::new(lips, [right, left])))
+        })
+        .clone()
 }
 
 impl Layout {
@@ -910,7 +961,7 @@ pub fn remap(model: &mut BaseModel) -> bool {
 pub fn layout(model: &BaseModel) -> Arc<Result<Layout, String>> {
     static LAYOUTS: Mutex<BTreeMap<ContentDigest, Arc<Result<Layout, String>>>> =
         Mutex::new(BTreeMap::new());
-    // The layout depends only on the texture coordinates of the body polygons.
+    // Share topology across changes to the fitted positions.
     let key = layout_key(model);
     let mut layouts = LAYOUTS
         .lock()

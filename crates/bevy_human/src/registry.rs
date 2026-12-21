@@ -78,6 +78,9 @@ struct RegistryInner {
     packages: Vec<Arc<ValidatedPackage>>,
     cache: Arc<Cache<(AssetId, ContentDigest), CachedModel>>,
     variants: Arc<Cache<VariantKey, Variant>>,
+    // A neutral recipe has no pose product. Share its units only if an
+    // actor subsequently opts in to automatic face motion.
+    face_units: Arc<Cache<(AssetId, ContentDigest), human_core::animation::PoseLibrary>>,
     clips: Arc<Mutex<ClipCache>>,
     /// The source file digest of the source rig of each clip namespace of a package, by the
     /// content digest of the package. A package of this digest never changes, so an entry
@@ -291,6 +294,7 @@ impl HumanPackageRegistry {
                 packages: packages.into_iter().map(Arc::new).collect(),
                 cache: Arc::new(Cache::new(4)),
                 variants: Arc::new(Cache::new(8)),
+                face_units: Arc::new(Cache::new(4)),
                 clips: Arc::new(Mutex::new(ClipCache::new(32))),
                 sources: Arc::new(Mutex::new(BTreeMap::new())),
                 #[cfg(feature = "render")]
@@ -718,6 +722,43 @@ impl HumanPackageRegistry {
                     })
             })
             .collect()
+    }
+
+    pub(crate) fn neutral_face(
+        &self,
+        recipe: &human_core::HumanRecipe,
+        rig: &human_core::rig::FittedRig,
+        positions: &[human_core::Vec3],
+    ) -> HumanResult<Option<human_core::animation::FaceLayer>> {
+        let pins = self.pinned(&recipe.packages)?;
+        let Some((owner, model)) = pins
+            .iter()
+            .find_map(|p| p.catalog.models.get(&recipe.model).map(|model| (p, model)))
+        else {
+            return Ok(None);
+        };
+        for package in &pins {
+            for (id, entry) in &package.catalog.pose_sets {
+                if entry.rig != rig.id || !entry.models.contains(&model.digest) {
+                    continue;
+                }
+                let key = (id.clone(), package.manifest.content_digest);
+                let units = self.inner.face_units.get_or_build(key, || {
+                    let set = package.load_pose_set(id).map_err(human_error)?;
+                    human_assets::generate::convert_pose_set(set).map_err(human_error)
+                })?;
+                units.validate(rig)?;
+                let mut layer = human_core::animation::FaceLayer::new(
+                    rig,
+                    units.face.clone(),
+                    BTreeMap::new(),
+                )?;
+                let cached = self.cached(owner, &recipe.model)?;
+                layer.fit_eyelids(rig, &cached.base, positions);
+                return Ok(Some(layer));
+            }
+        }
+        Ok(None)
     }
 
     fn cached(

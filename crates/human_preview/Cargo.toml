@@ -12,11 +12,13 @@ repository.workspace = true
 license.workspace = true
 
 [features]
+default = ["material-maps"]
+material-maps = ["bevy_human/material-maps"]
 tinynedo = ["bevy_human/tinynedo"]
 
 [dependencies]
 bevy = { workspace = true, features = ["bevy_log", "bevy_winit", "x11", "png", "file_watcher", "bevy_ui_render", "bevy_text", "default_font", "bevy_gizmos_render"] }
-bevy_human = { workspace = true, features = ["render", "animation", "ips", "material-maps"] }
+bevy_human = { workspace = true, features = ["render", "animation", "ips"] }
 clap.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true

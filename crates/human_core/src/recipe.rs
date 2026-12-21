@@ -471,8 +471,8 @@ impl ValidatedRecipe {
         Ok(ContentDigest::of(text.as_bytes()))
     }
 
-    /// Rest geometry inputs only. An enabled brow uses its effective seed and
-    /// shape. Colours, other paint settings and playback do not affect it.
+    /// Rest geometry inputs only. Brows and lashes use their effective seeds
+    /// and shapes. Colours, other paint settings and playback do not affect it.
     /// Catalog defaults and package digests are added by the resolved build key.
     pub fn geometry_digest(&self) -> HumanResult<ContentDigest> {
         let mut value = serde_json::to_value(&self.0).map_err(serialization_error)?;
@@ -480,20 +480,24 @@ impl ValidatedRecipe {
         for key in ["id", "metadata", "surface", "skin", "pose", "physics"] {
             object.remove(key);
         }
-        // Each part has an enabled flag. Only the brow has shape controls.
+        // Keep the enabled flags and the same resolved shapes as the fitter.
         let face = object["face"].as_object_mut().expect("face object");
         face.remove("seed");
-        for part in face.values_mut() {
-            let part = part.as_object_mut().expect("face part object");
+        for kind in crate::face::FaceKind::ALL {
+            let part = face
+                .get_mut(kind.name())
+                .and_then(|v| v.as_object_mut())
+                .expect("face part object");
             part.remove("seed");
             part.remove("inputs");
-        }
-        if self.0.face.eyebrows.enabled {
-            let shape = crate::face::eyebrows::BrowShape::from_face(&self.0.face);
-            let brows = &mut face["eyebrows"];
-            brows["seed"] = crate::face::FaceKind::Eyebrows.seed(&self.0.face).into();
-            brows["arch"] = shape.arch.into();
-            brows["thickness"] = shape.thickness.into();
+            if kind.part(&self.0.face).enabled
+                && let Some(shape) = kind.shape_inputs(&self.0.face)
+            {
+                part.insert("seed".into(), kind.seed(&self.0.face).into());
+                for (key, value) in shape {
+                    part.insert(key.into(), value.into());
+                }
+            }
         }
         for attachment in object["attachments"]
             .as_array_mut()

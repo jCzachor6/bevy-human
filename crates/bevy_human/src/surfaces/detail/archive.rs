@@ -144,9 +144,9 @@ impl Archive {
         let mut material = self.material.clone();
         let mut hair = self.hair;
         let cap = level.map_size().map(|size| match kind {
-            SurfaceKind::Body => size,
+            SurfaceKind::Body | SurfaceKind::Hm08Body => size,
             SurfaceKind::Hair | SurfaceKind::Garment => size / 2,
-            SurfaceKind::Brows(_) => size / 2,
+            SurfaceKind::Brows(_) | SurfaceKind::Face(FaceKind::Lashes) => size / 2,
             SurfaceKind::Face(_) => size / 4,
         });
         if level >= Level::L2 {

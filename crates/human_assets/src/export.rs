@@ -143,15 +143,13 @@ impl HairMaterial {
         use human_core::profile::hm08::WARDROBE_REVISION;
         use std::f32::consts::FRAC_PI_2;
         // The long and ponytail textures run along V. The plait has a
-        // rotated UV layout. Broaden the specular lobe across the fibres.
+        // rotated UV layout. Align the long axis of the highlight with the fibres.
         let (roughness, reflectance, anisotropy, rotation) = match (id, revision) {
             (
                 "human.hair/materials/long" | "human.hair/materials/ponytail",
                 "system-20240414-hm08-v2",
-            ) => (0.62, 0.20, 0.58, 0.),
-            ("human.hair/materials/braid", "system-20240414-hm08-v2") => {
-                (0.60, 0.22, 0.52, FRAC_PI_2)
-            }
+            ) => (0.67, 0.17, 0.69, FRAC_PI_2),
+            ("human.hair/materials/braid", "system-20240414-hm08-v2") => (0.67, 0.18, 0.60, 0.),
             ("human.wardrobe/materials/hair-short", WARDROBE_REVISION) => (0.66, 0.20, 0.32, 0.),
             ("human.wardrobe/materials/hair-afro", WARDROBE_REVISION) => (0.82, 0.14, 0., 0.),
             _ => return None,
@@ -290,7 +288,13 @@ fn face_material(kind: FaceKind, face: &Face) -> AssetResult<ResolvedMaterial> {
     Ok(ResolvedMaterial {
         material: NativeMaterial {
             id: kind.material(),
-            color_srgba: [1.0; 4],
+            // The sclera sits in a recessed socket. Keep the dielectric
+            // reflection bright over the softer diffuse color.
+            color_srgba: if kind == FaceKind::Eyes {
+                [0.86, 0.86, 0.87, 1.]
+            } else {
+                [1.0; 4]
+            },
             roughness,
             metallic: 0.0,
             double_sided,

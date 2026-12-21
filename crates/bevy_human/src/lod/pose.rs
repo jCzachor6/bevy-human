@@ -22,6 +22,10 @@ pub(crate) struct Display {
 }
 
 impl Display {
+    pub(crate) fn hidden(&self) -> bool {
+        self.hidden
+    }
+
     pub(crate) fn invalidate(&mut self) {
         self.previous.clear();
         self.current.clear();

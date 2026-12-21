@@ -65,6 +65,18 @@ pub(crate) struct Cli {
     /// the relief of the skin from more than one side.
     #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
     pub light_yaw: f32,
+    /// Defaults to portrait for the face and its details, reference for the full body.
+    #[arg(long, value_enum)]
+    pub lighting: Option<Lighting>,
+    /// Force a game detail level (0 to 3). Wait for its meshes before capture.
+    #[arg(long, value_parser = clap::value_parser!(u8).range(0..=3))]
+    pub lod: Option<u8>,
+    /// Look at a world-space point in meters (x,y,z) on a supported rig.
+    #[arg(long, value_parser = point, allow_hyphen_values = true)]
+    pub gaze_target: Option<[f32; 3]>,
+    /// Enable automatic blinking with this actor seed.
+    #[arg(long)]
+    pub blink_seed: Option<u32>,
     /// Aim the camera at this point, as `x,y,z` in meters. The view then does not frame
     /// the human by itself. Use it with `--distance` for a close look at a hand or a foot.
     #[arg(long, value_parser = point, allow_hyphen_values = true)]
@@ -119,6 +131,16 @@ impl From<RootMotionArg> for RootMotion {
     }
 }
 
+#[derive(Clone, Copy, Debug, ValueEnum, PartialEq, Eq)]
+pub(crate) enum Lighting {
+    /// Original inspection lights. Use for comparisons with earlier screenshots.
+    Reference,
+    /// Soft front fill and a rim light for the head.
+    Portrait,
+    /// The starter example's directional light, with shadow maps.
+    Game,
+}
+
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub(crate) enum View {
     Front,
@@ -135,9 +157,16 @@ pub(crate) enum View {
 }
 
 impl View {
-    /// A view near enough to the face for a long lens and its own lights.
-    pub(crate) fn is_close(self) -> bool {
+    /// Preserve the field of view of every existing capture, independent of lighting.
+    pub(crate) fn detail_lens(self) -> bool {
         matches!(self, Self::Lips | Self::Eyes | Self::Eye)
+    }
+
+    pub(crate) fn lighting(self) -> Lighting {
+        match self {
+            Self::Front | Self::Side | Self::Rear => Lighting::Reference,
+            _ => Lighting::Portrait,
+        }
     }
 }
 

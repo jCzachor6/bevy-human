@@ -15,7 +15,7 @@ fn each_part_paints_the_same_image_for_the_same_seed() {
     };
     for (kind, size) in [
         (FaceKind::Eyes, (256, 256)),
-        (FaceKind::Lashes, (256, 128)),
+        (FaceKind::Lashes, human_core::face::lashes::ATLAS),
         (FaceKind::Eyebrows, ATLAS),
         (FaceKind::Teeth, (256, 128)),
         (FaceKind::Tongue, (128, 256)),
@@ -271,9 +271,9 @@ fn the_teeth_image_has_a_cut_out_and_the_tongue_image_is_opaque() {
     }
 }
 
-/// The eyes and lashes retain their bytes from release 0.2.0.
+/// Preserve the original eye colours and the fitted lash atlas.
 #[test]
-fn the_eyes_and_lashes_of_release_0_2_0_keep_their_bytes() {
+fn eye_and_lash_images_are_stable_across_seeds_and_explicit_controls() {
     const KINDS: [FaceKind; 2] = [FaceKind::Eyes, FaceKind::Lashes];
     let digest = |kind: FaceKind, face: &Face| {
         let image = human_face::paint(kind, face).expect("image");
@@ -284,21 +284,21 @@ fn the_eyes_and_lashes_of_release_0_2_0_keep_their_bytes() {
             0,
             [
                 "24150c506bb5eb4c99df41cf072209491434974b8e83f60c22ed1ee6b20fde5f",
-                "48a3c81b3746f016526472c6e62631365d570626c616c6a9cf8cbd8a5d22fbed",
+                "a252986c2d136dea524ee911816a2495078230e643fedfae551a483dc7bedade",
             ],
         ),
         (
             7,
             [
                 "215a64742895e52244d757da822c50d9cdc0f9f0b5f9c3abc75cf8278911981e",
-                "b0a9644d3ad7886cbe17f6691b1192a4071db5b69192477f56483d1d5b7ecbc9",
+                "7dbffa1dfcf9d2aa401d97388d48a3cb61ba9c5becdf740b3eecdb86083547b9",
             ],
         ),
         (
             4_000_000_000,
             [
                 "8583bca2023b26e9296788fba11a712d483df514b63ece8fc9c6eaa89d8c0a34",
-                "6483afa8c239f7d4702fa2e6eb72768fd56458d6a71b630293493d4294396555",
+                "b226ffa358a97f187b2a260e909a1409039cd1b5526852092a9c86bbdc16cebc",
             ],
         ),
     ];
@@ -327,10 +327,35 @@ fn the_eyes_and_lashes_of_release_0_2_0_keep_their_bytes() {
     face.lashes.inputs.insert("tint".into(), color("#402010"));
     let expected = [
         "223ee9da1cb777bdd731be715d41afb1d8a3b25366b4954b46f0126da56a3db7",
-        "4dff694e8126c6e3cdfccb22182f275971a85ce6762608ad32f590ef823453e5",
+        "09941353f845357e59a09a501708b5bf8828b37e226c45c799703e66fe7e469b",
     ];
     for (kind, expected) in KINDS.into_iter().zip(expected) {
         assert_eq!(digest(kind, &face), expected, "{} with inputs", kind.name());
+    }
+}
+
+#[test]
+fn lash_shadows_and_raised_hairs_have_separate_atlas_regions() {
+    let face = Face {
+        seed: 7,
+        ..Face::default()
+    };
+    let image = human_face::paint(FaceKind::Lashes, &face).unwrap();
+    let alpha = |x: usize, y: usize| image.rgba[(y * image.width as usize + x) * 4 + 3];
+    // The lower shade is fainter. Hair strokes must not cross into it.
+    let lower = alpha(512, 114);
+    assert!(lower > 0 && lower < alpha(512, 82));
+    for x in 0..1024 {
+        assert_eq!(alpha(x, 108), 0);
+        assert!(alpha(x, 117) < 10);
+    }
+    // A tile has transparent borders and a visible, tapered stroke.
+    for tile in 0..80 {
+        let x = 128 * (tile % 8);
+        let y = 192 + 32 * (tile / 8);
+        let peak = |col| (y..y + 32).map(|row| alpha(x + col, row)).max().unwrap();
+        assert_eq!((peak(0), peak(127)), (0, 0));
+        assert!(peak(80) > 85 && peak(80) > peak(10), "tile {tile}");
     }
 }
 
@@ -340,19 +365,19 @@ fn brow_images_are_stable_across_seeds_and_explicit_controls() {
     let expected = [
         (
             0,
-            "6d48829e4bb28f9dc3555c83bc2c52c56743e1d82869c6ebcdfeb6e080c9c5c6",
+            "edfd658b50d9dc045db03d60452c97954f77a0c7343af244b40f1a24e7b7b9a8",
         ),
         (
             7,
-            "73a8bce2cf5a089e972c81edb2dbae2cbbe0e6cb407c4c5f085dd3e37cab4575",
+            "8cee09b420fb36a6d0b2efa6215118fce162aa781bc5b1a0a632987cdefe1ef9",
         ),
         (
             4_000_000_000,
-            "42a29355d751152b19c0ebbd4ff1428086baae93e7fdcb9a0c0d0afe16d8a0e8",
+            "44dc3727e601eefc37a6386d3eeeb18e187a0d24032134607533d0780d0e2967",
         ),
         (
             11,
-            "c6a30678be9216ec8b17d27190d835302151f8f78645538b0e12fd15b6405dcb",
+            "665a6d8a7c5a128c735f2f8b75ffd9d2a6bfba321a9de2078cc33d33c7f980e3",
         ),
     ];
     for (seed, hash) in expected {

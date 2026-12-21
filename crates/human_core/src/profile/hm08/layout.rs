@@ -8,6 +8,19 @@ pub(crate) const HAND_ISLAND: usize = 2;
 pub(crate) const FOOT_ISLAND: usize = 4;
 pub(crate) const MARGIN: f32 = 4.0;
 
+/// Preserve the lid margins through L2 and the lip seam through L1.
+/// A submillimeter error can expose teeth or sclera.
+pub(crate) fn contact_island(uv: crate::Vec2, lips: bool) -> bool {
+    let p = uv * SIZE as f32;
+    ISLANDS.iter().any(|&([x0, y0, x1, y1], region)| {
+        (region == Region::Lids || (lips && region == Region::Lips))
+            && p.x >= x0 - BOX_TOLERANCE
+            && p.x <= x1 + BOX_TOLERANCE
+            && p.y >= y0 - BOX_TOLERANCE
+            && p.y <= y1 + BOX_TOLERANCE
+    })
+}
+
 /// The placements of the base model `hm08`. `Layout::owners` has indices into this table.
 pub const PLACEMENTS: [Placement; 16] = [
     place(Region::Body, false, false, (-14, 1), (-49, 1)),

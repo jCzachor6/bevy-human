@@ -6,7 +6,7 @@ use crate::{
     adapter::CaptureTarget,
     app::PreviewConfig,
     camera::{HeadFrame, Orbit, orbit_transform},
-    cli::View,
+    cli::{Lighting, View},
     status::StatusText,
 };
 use bevy::{
@@ -38,38 +38,47 @@ pub(crate) fn setup(
         Transform::from_xyz(0.0, -0.002, 0.0),
         Visibility::Visible,
     ));
-    commands.spawn((
-        DirectionalLight {
-            illuminance: 6_000.0,
-            shadow_maps_enabled: false,
-            ..default()
-        },
-        Transform::from_translation(
-            Quat::from_rotation_y(cfg.light_yaw.to_radians())
-                * if cfg.view.is_close() {
-                    // A lower light for the close views: the upper lip and the upper
-                    // eyelid are not in shade.
-                    Vec3::new(1.1, 2.2, 3.0)
-                } else {
-                    Vec3::new(2.2, 4.5, 3.0)
-                },
-        )
-        .looking_at(Vec3::new(0.0, 0.9, 0.0), Vec3::Y),
-    ));
-    if cfg.view.is_close() {
-        // A weak second light from the other side and from below.
+    let turn = Quat::from_rotation_y(cfg.light_yaw.to_radians());
+    let mut light = |position: Vec3, aim: Vec3, illuminance, shadow_maps_enabled| {
         commands.spawn((
             DirectionalLight {
-                illuminance: 1_600.0,
-                shadow_maps_enabled: false,
+                illuminance,
+                shadow_maps_enabled,
                 ..default()
             },
-            Transform::from_translation(
-                Quat::from_rotation_y(cfg.light_yaw.to_radians()) * Vec3::new(-2.4, 0.5, 2.2),
-            )
-            .looking_at(Vec3::new(0.0, 0.9, 0.0), Vec3::Y),
+            Transform::from_translation(turn * position).looking_at(aim, Vec3::Y),
         ));
-    }
+    };
+    let ambient = |brightness| AmbientLight {
+        brightness,
+        ..default()
+    };
+    let fill = match cfg.lighting {
+        Lighting::Reference => {
+            let aim = Vec3::Y * 0.9;
+            if cfg.view.detail_lens() {
+                light(Vec3::new(1.1, 2.2, 3.0), aim, 6_000., false);
+                light(Vec3::new(-2.4, 0.5, 2.2), aim, 1_600., false);
+                ambient(150.)
+            } else {
+                light(Vec3::new(2.2, 4.5, 3.0), aim, 6_000., false);
+                ambient(80.)
+            }
+        }
+        Lighting::Portrait => {
+            // Light the sockets from near eye height. The third light separates
+            // the silhouette of dark hair from the background.
+            light(Vec3::new(2.65, 2.45, 3.2), Vec3::ZERO, 4_350., false);
+            light(Vec3::new(-2.25, 0.24, 2.6), Vec3::ZERO, 960., false);
+            light(Vec3::new(-2.0, 1.8, -2.0), Vec3::ZERO, 3_200., false);
+            ambient(185.)
+        }
+        Lighting::Game => {
+            // Match the starter and crowd examples without changing the host scene.
+            light(Vec3::new(3.0, 5.0, 4.0), Vec3::ZERO, 9_000., true);
+            AmbientLight::default()
+        }
+    };
     let mut orbit = match cfg.view {
         View::Front => Orbit {
             frame_initial: true,
@@ -187,7 +196,7 @@ pub(crate) fn setup(
         bevy::camera::RenderTarget::default()
     };
     // The close views have a long lens: no distortion at a short distance.
-    let (lens, near) = if cfg.view.is_close() {
+    let (lens, near) = if cfg.view.detail_lens() {
         (12.0_f32, 0.02)
     } else {
         (45.0, 0.1)
@@ -201,10 +210,7 @@ pub(crate) fn setup(
         }),
         render_target,
         bevy::core_pipeline::tonemapping::Tonemapping::Reinhard,
-        AmbientLight {
-            brightness: if cfg.view.is_close() { 150.0 } else { 80.0 },
-            ..default()
-        },
+        fill,
         orbit_transform(&orbit),
         orbit,
     ));

@@ -660,6 +660,17 @@ pub fn fit_ual1_rig(
     positions: &[Vec3],
     body_digest: ContentDigest,
 ) -> HumanResult<FittedRig> {
+    fit_with_model(assets, positions, body_digest, None)
+}
+
+/// Model-aware generation can resolve the logical lid topology. Keep the
+/// original landmark-only entry point for callers with no base mesh.
+pub(crate) fn fit_with_model(
+    assets: &RigAssets,
+    positions: &[Vec3],
+    body_digest: ContentDigest,
+    model: Option<&crate::geometry::BaseModel>,
+) -> HumanResult<FittedRig> {
     if assets.base_digest != body_digest {
         return Err(rig_error("rig landmarks belong to a different body digest"));
     }
@@ -961,6 +972,12 @@ pub fn fit_ual1_rig(
             }
             *list = merge_weights(std::mem::take(list), vertex)?;
         }
+    }
+    if profile.supplementary
+        && let Some(model) = model
+        && let Some(face) = crate::skin::rest_face(model)
+    {
+        face.lid_weights(model, positions, &bones, &rest_globals, &mut weights)?;
     }
     let signature = fit_signature(assets, body_digest, &bones, &inverse_binds, &weights);
     let rig = FittedRig {

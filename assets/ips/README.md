@@ -5,8 +5,9 @@ the eyebrows, the teeth, and the tongue of a generated human. Realistic style. V
 the eyes, the eyelashes, and the eyebrows; low for the teeth and the tongue. Besides its image,
 each program paints the material maps of its part: see [material maps](#material-maps).
 
-The eyes, lashes, teeth, and tongue use an image of the right side of the human as seen from the front.
-The left side uses the mirror image. The eyebrows share one [atlas](#brow-atlas) on both sides.
+The eyes, teeth, and tongue use an image of the right side of the human as seen from the front.
+The left side uses the mirror image. The [brow atlas](#brow-atlas) and the [lash atlas](#lash-atlas)
+each supply both sides.
 See [face parts](../../docs/face.md).
 
 The programs that paint the skin of the body are in the folder [skin](skin/README.md).
@@ -16,7 +17,7 @@ The programs that paint the skin of the body are in the folder [skin](skin/READM
 | File | Canvas | Features |
 | --- | --- | --- |
 | `pupil.ips` | 256 x 256 | The sclera with a warm rim and faint veins, the limbus, the iris fibres with a lighter ring at the pupil, the pupil. |
-| `lashes.ips` | 256 x 128 | The upper lashes (long, curled), the lower lashes (short, sparse), and a lash line at each root row. |
+| `lashes.ips` | 1024 x 512 | Two root strips, contact shadows, small fans of tapered hairs and single hairs. |
 | `eyebrows.ips` | 1024 x 512 | A soft base, clusters of tapered hairs, and individual hairs at the edges. |
 | `teeth.ips` | 256 x 128 | Eight crowns for each arch (two incisors, a canine, two premolars, three molars), a warmer neck on each crown, and gum with a margin that rises on each crown. The upper arch is in the top half. The pixels between the crowns are transparent. |
 | `tongue.ips` | 128 x 256 | The top of the tongue from the tip (top of the image) to the root: a darker root and side, the center groove, papillae, and a pale coat on the middle of the back. |
@@ -35,6 +36,16 @@ The positions of the triangles in the atlas agree with the texture coordinates o
 
 Each tile runs from root on the right to tip on the left. The mesh curves around the forehead.
 The hairs point up near the nose and turn toward the temple along the arch.
+
+## Lash atlas
+
+`lashes.ips` paints the tiles directly. The host supplies the same length and fullness
+that [the mesh generator](../../crates/human_core/src/face/lashes.rs) uses. The upper roots
+start on row 76. The upper and lower contact shadows fade out at rows 107 and 109.
+The lower roots start on row 117.
+Rows 192 to 511 use the tile layout of the brow atlas. Tiles 0 to 47 hold upper fans.
+Tiles 48 to 63 hold lower fans. Tiles 64 to 73 hold single upper hairs. Tiles 74 to 79
+hold single lower hairs. Each tile has a transparent margin around its strokes.
 
 ## Material maps
 
@@ -60,8 +71,8 @@ A seed rolls each property in a stream of its own. An input that is set does not
 | `pupil.ips` | `pupil` | The pupil radius, 0.30 to 0.46 of the iris radius. |
 | `pupil.ips` | `veins`, `fibres` | The veins of the sclera and the fibres of the iris. |
 | `lashes.ips` | `hair` | The color: black 60%, dark brown 30%, brown 10%. |
-| `lashes.ips` | `lashes` | The length scale (0.8 to 1.2), the number scale (0.8 to 1.25), and the curl. |
-| `lashes.ips` | `upper`, `lower` | Each lash. |
+| `lashes.ips` | `lashes` | Sweep of the root hairs. A standalone run also selects length and fullness when the inputs are zero. |
+| `lashes.ips` | `upper`, `lower`, `lash tiles` | Positions, width, taper, shade, and direction of the hairs. |
 | `eyebrows.ips` | `hair` | The color: black 45%, dark brown 35%, light brown 14%, grey 6%. |
 | `eyebrows.ips` | `roots`, `clusters`, `fine hairs` | The length, width, position, and shade of each stroke in its region. |
 | `teeth.ips` | `shade` | The tooth color (ivory to white) and the gum color. |
@@ -79,8 +90,8 @@ related tones. The iris has a stream name of its own, so the eye color does not 
 | `pupil.ips` | `iris` | A transparent color rolls. A different color is the iris color. |
 | `pupil.ips` | `pupil` | `0` rolls. bevy-human accepts `0.15` to `0.8`, the pupil radius as a fraction of the iris radius. |
 | `lashes.ips` | `tint` | A transparent color rolls. A different color is the lash color. |
-| `lashes.ips` | `length` | `0` rolls. bevy-human accepts `0.5` to `1.2`. |
-| `lashes.ips` | `fullness` | `0` rolls. bevy-human accepts `0.5` to `1.5`. |
+| `lashes.ips` | `length` | The host supplies `0.5` to `1.2`. The seed selects `0.77` to `1.16` if omitted. |
+| `lashes.ips` | `fullness` | The host supplies `0.5` to `1.5`. The seed selects `0.74` to `1.26` if omitted. |
 | `eyebrows.ips` | `tint` | A transparent color rolls. A different color is the hair color. |
 | `eyebrows.ips` | `thickness` | The host supplies `0.5` to `1.5`. The seed selects `0.7` to `1.3` if omitted. |
 | `eyebrows.ips` | `arch` | The host supplies `0.3` to `1.5`. The seed selects `0.5` to `1.2` if omitted. |
@@ -97,7 +108,7 @@ the names and kinds with the compiled programs.
 Do not change these values in a program only. The meshes in `crates/human_core/src/face.rs` use them.
 
 - The iris is at the center of the eye image and has a radius of 40 pixels.
-- The upper lashes grow up from the row `y = 62`. The lower lashes grow down from the row `y = 66`.
+- Keep the root rows and the tile order of the [lash atlas](#lash-atlas).
 - Keep the three regions and the tile sizes of the [brow atlas](#brow-atlas).
 - For the other images the right edge is at the nose or at the center line of the mouth.
 - Each tooth has a column of 32 pixels. The central incisor is at the right edge.

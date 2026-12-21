@@ -539,12 +539,10 @@ fn rebuild_removes_playback_and_face_layers_from_the_previous_skeleton() {
     assert!(app.world().get::<HumanAnimation>(root).is_none());
     assert!(app.world().get::<HumanFacialPose>(root).is_none());
     assert!(app.world().get::<HumanRootMotion>(root).is_none());
-    assert!(
-        old_joints
-            .iter()
-            .all(|joint| app.world().get_entity(*joint).is_err())
-    );
     let skeleton = app.world().get::<HumanSkeleton>(root).unwrap().clone();
+    // Both recipes use the same fitted UAL skeleton. A pose-only edit
+    // resets the supplementary joints and keeps their entity identities.
+    assert_eq!(skeleton.joints, old_joints);
     let generated = app
         .world()
         .get::<HumanInspection>(root)
@@ -568,6 +566,11 @@ fn rebuild_removes_playback_and_face_layers_from_the_previous_skeleton() {
         Some(HumanBuildState::Ready)
     ));
     assert!(app.world().get::<HumanSkeleton>(root).is_none());
+    assert!(
+        old_joints
+            .iter()
+            .all(|joint| app.world().get_entity(*joint).is_err())
+    );
 }
 
 #[test]
@@ -654,4 +657,159 @@ fn a_host_changes_and_adds_clips_through_the_registry() {
             )
             .is_err()
     );
+}
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and ual.core"]
+fn face_motion_releases_authored_eyes_and_obeys_playback_ownership() {
+    use bevy_human::{HumanFaceMotion, HumanHostPose, HumanLodLevel, HumanLodState};
+    let mut app = test_app();
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        Duration::from_millis(32),
+    ));
+    let recipe = tailored(
+        include_str!("../../../assets/humans/ual-walk.human.json"),
+        "ual.core/animations/in_place/Walk_Loop",
+        Some(json!({"JawDrop":0.18,"LeftEyeturn":-0.18})),
+        None,
+    );
+    let root = spawn_recipe(&mut app, &recipe, Vec3::ZERO);
+    pump(&mut app, root);
+    let skeleton = app.world().get::<HumanSkeleton>(root).unwrap().clone();
+    let joint = |name| skeleton.joints[skeleton.names.iter().position(|v| v == name).unwrap()];
+    let eye = joint("eye.L");
+    let jaw = joint("jaw");
+    let rotation = |app: &App, joint| app.world().get::<Transform>(joint).unwrap().rotation;
+    let base = rotation(&app, eye);
+    let mouth = rotation(&app, jaw);
+    let authored = app
+        .world()
+        .get::<HumanFacialPose>(root)
+        .unwrap()
+        .layer
+        .values
+        .clone();
+    app.world_mut().entity_mut(root).insert((
+        InheritedVisibility::VISIBLE,
+        HumanFaceMotion {
+            target: Some(Vec3::new(0.5, 1.5, 2.0)),
+            seed: Some(7),
+            ..default()
+        },
+    ));
+    app.update();
+    let turned = rotation(&app, eye);
+    assert!(rotation_changed(turned, base));
+    assert!(same_rotation(mouth, rotation(&app, jaw)));
+    app.world_mut()
+        .get_mut::<HumanAnimation>(root)
+        .unwrap()
+        .set_paused(true);
+    app.world_mut()
+        .get_mut::<HumanFaceMotion>(root)
+        .unwrap()
+        .target = Some(Vec3::new(-0.4, 1.4, 1.7));
+    app.update();
+    assert!(same_rotation(turned, rotation(&app, eye)));
+    app.world_mut()
+        .get_mut::<HumanAnimation>(root)
+        .unwrap()
+        .seek(0.3);
+    app.update();
+    assert!(same_rotation(turned, rotation(&app, eye)));
+    app.world_mut()
+        .get_mut::<HumanAnimation>(root)
+        .unwrap()
+        .set_paused(false);
+    app.world_mut().entity_mut(root).insert(HumanHostPose);
+    let host = Quat::from_rotation_x(0.14);
+    app.world_mut().get_mut::<Transform>(eye).unwrap().rotation = host;
+    app.update();
+    assert!(same_rotation(host, rotation(&app, eye)));
+    app.world_mut().entity_mut(root).remove::<HumanHostPose>();
+    app.update();
+    assert!(rotation_changed(host, rotation(&app, eye)));
+    app.world_mut().entity_mut(root).insert(HumanLodState {
+        active: HumanLodLevel::L2,
+        ..default()
+    });
+    app.update();
+    assert!(same_rotation(base, rotation(&app, eye)));
+    app.world_mut().entity_mut(root).remove::<HumanLodState>();
+    app.update();
+    assert!(rotation_changed(base, rotation(&app, eye)));
+    app.world_mut().entity_mut(root).remove::<HumanFaceMotion>();
+    app.update();
+    assert!(same_rotation(base, rotation(&app, eye)));
+    assert_eq!(
+        app.world()
+            .get::<HumanFacialPose>(root)
+            .unwrap()
+            .layer
+            .values,
+        authored
+    );
+}
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and ual.core"]
+fn face_motion_binds_a_neutral_rig_on_demand_and_preserves_a_wink() {
+    use bevy_human::{HumanFaceMotion, HumanLodLevel, HumanLodState};
+    let mut app = test_app();
+    let recipe = tailored(
+        include_str!("../../../assets/humans/ual-walk.human.json"),
+        "ual.core/animations/in_place/Idle_Loop",
+        None,
+        None,
+    );
+    let root = spawn_recipe(&mut app, &recipe, Vec3::ZERO);
+    pump(&mut app, root);
+    let skeleton = app.world().get::<HumanSkeleton>(root).unwrap();
+    let lid = |name| skeleton.joints[skeleton.names.iter().position(|v| v == name).unwrap()];
+    let (left, right) = (lid("orbicularis03.L"), lid("orbicularis03.R"));
+    let rotation = |app: &App, joint| app.world().get::<Transform>(joint).unwrap().rotation;
+    let open = rotation(&app, right);
+    let mut clip = app.world_mut().get_mut::<HumanAnimation>(root).unwrap();
+    clip.set_paused(true);
+    clip.seek(1.19);
+    app.world_mut().entity_mut(root).insert((
+        InheritedVisibility::VISIBLE,
+        HumanLodState {
+            active: HumanLodLevel::L3,
+            ..default()
+        },
+        HumanFaceMotion {
+            seed: Some(0),
+            ..default()
+        },
+    ));
+    app.update();
+    assert!(app.world().get::<HumanFacialPose>(root).is_none());
+    app.world_mut().entity_mut(root).remove::<HumanLodState>();
+    app.update();
+    let closed = rotation(&app, right);
+    assert!(rotation_changed(closed, open));
+    let mut face = app.world_mut().get_mut::<HumanFacialPose>(root).unwrap();
+    assert!(face.layer.values.is_empty());
+    face.layer.values.insert("LeftUpperLidClosed".into(), 0.45);
+    app.update();
+    let wink = rotation(&app, left);
+    assert!(same_rotation(closed, rotation(&app, right)));
+    app.world_mut()
+        .get_mut::<HumanAnimation>(root)
+        .unwrap()
+        .seek(0.5);
+    app.update();
+    assert!(same_rotation(open, rotation(&app, right)));
+    assert!(same_rotation(wink, rotation(&app, left)));
+    app.world_mut()
+        .get_mut::<HumanAnimation>(root)
+        .unwrap()
+        .seek(1.19);
+    app.update();
+    assert!(same_rotation(closed, rotation(&app, right)));
+    app.world_mut().entity_mut(root).remove::<HumanFaceMotion>();
+    app.update();
+    assert!(same_rotation(open, rotation(&app, right)));
+    assert!(same_rotation(wink, rotation(&app, left)));
 }

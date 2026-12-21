@@ -120,7 +120,8 @@ cargo run --locked -p human_tool -- export-glb assets/humans/dressed-walk.human.
   The color atlas, `face/eyebrows-normal.png`, `face/eyebrows-surface.png`, and
   `face/eyebrows-anisotropy.png` use the same three mesh regions.
 - The painted skin is embedded as `skin/color.png` and `skin/normal.png`, 2048 by 2048 pixels each,
-  and its material maps. A GLB with the painted skin is about 4 MB larger.
+  and its material maps. The five PNG files for `portrait-maja` take about 5.5 MB.
+  The size depends on the seed and the active [skin layers](skin.md#face-detail).
 - The material maps of the face parts and of the skin are embedded with the names `face/<part>-<map>.png`
   and `skin/<map>.png`. `surface` has the ambient occlusion in red, the roughness in green, and the specular
   reflection in alpha. `coat` has the clear coat in red, its roughness in green, and the subsurface scattering

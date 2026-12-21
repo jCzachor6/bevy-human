@@ -134,7 +134,7 @@ impl Failure {
 
 /// The state of one root.
 #[derive(Component, Default)]
-struct HumanRuntime {
+pub(crate) struct HumanRuntime {
     /// The number of the latest generation. Every build and every failed load takes the
     /// next number, so a number is never reused and a late result cannot match a new one.
     generation: u64,
@@ -148,6 +148,10 @@ struct HumanRuntime {
 }
 
 impl HumanRuntime {
+    pub(crate) fn installed_recipe(&self) -> Option<&HumanRecipe> {
+        Some(self.installed.as_ref()?.fingerprint.recipe())
+    }
+
     fn next_generation(&mut self) -> u64 {
         self.generation = self.generation.saturating_add(1);
         self.generation

@@ -91,14 +91,22 @@ pub(crate) fn session_drive(
     }
 
     let inspection_error = details.inspection.error.is_some();
+    let lod_ready = cfg.lod.is_none_or(|level| {
+        cfg.screenshot.is_none()
+            || capture_human
+                .iter()
+                .any(|(.., lod)| lod.is_some_and(|s| s.active == level))
+    });
     let ready = human
         .iter()
         .any(|(state, _, _, _)| matches!(state, HumanBuildState::Ready))
-        && !inspection_error;
+        && !inspection_error
+        && lod_ready;
     let ready_active = human
         .iter()
         .any(|(state, active, _, _)| matches!(state, HumanBuildState::Ready) && active.is_some())
-        && !inspection_error;
+        && !inspection_error
+        && lod_ready;
     let failure = if inspection_error {
         None
     } else {
@@ -480,7 +488,7 @@ fn write_capture_report(
     camera: &Query<&Orbit, With<Camera3d>>,
     session: &Session,
 ) -> SessionResult<()> {
-    let Some((_, active, request, diagnostics, skinning)) = human.iter().next() else {
+    let Some((_, active, request, diagnostics, skinning, lod)) = human.iter().next() else {
         return Err("active capture metadata is absent".into());
     };
     let (Some(active), HumanRequest::Recipe(recipe), Some(diagnostics)) =
@@ -513,6 +521,12 @@ fn write_capture_report(
             .to_string(),
         packages: serde_json::to_value(packages)?,
         view: format!("{:?}", cfg.view),
+        lighting: format!("{:?}", cfg.lighting).to_ascii_lowercase(),
+        light_yaw: cfg.light_yaw,
+        lod: format!("{:?}", lod.map(|state| state.active).unwrap_or_default()),
+        material_maps: cfg!(feature = "material-maps"),
+        gaze_target: cfg.gaze_target,
+        blink_seed: cfg.blink_seed,
         mode: format!("{:?}", details.inspection.mode),
         selected_part: details.inspection.selected.clone(),
         isolate: details.inspection.isolate,

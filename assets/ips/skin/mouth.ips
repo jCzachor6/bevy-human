@@ -37,7 +37,7 @@ asset SkinMouth {
     // From the back of the mouth at the top to the lips at the bottom.
     for row in 0..264 {
       t = smoothstep(20.0, 200.0, float(row))
-      rect(0, row, 175, 1, color.mix(mo.deep, mo.mucosa, t))
+      rect(0, row, 175, 1, color.mix(color.scale(mo.deep, 0.48), mo.mucosa, t * t))
     }
     spots = noise.mask({0, 0}, {175, 264}, noise.mode_fbm, {0.05, 0.05}, 0.2, seed.initial().fork("mouth"), octaves = 2, softness = 0.4, comparison = noise.above, warp_amount = 0.0)
     surface.paint(spots, color.set_a(mo.base, 40), blend = surface.source_over)

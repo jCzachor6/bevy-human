@@ -19,9 +19,17 @@ pub(crate) fn playback_controls(
     input: Res<ButtonInput<KeyCode>>,
     mut playback: ResMut<PlaybackState>,
     mut animations: Query<&mut HumanAnimation>,
+    mut faces: Query<(&mut bevy_human::HumanFaceMotion, Has<HumanAnimation>)>,
 ) {
     if input.just_pressed(KeyCode::Space) {
         playback.paused = !playback.paused;
+    }
+    // Clip actors read the pause and seek state directly from HumanAnimation.
+    for (mut motion, clip) in &mut faces {
+        let paused = playback.paused && !clip;
+        if motion.paused != paused {
+            motion.paused = paused;
+        }
     }
     for mut animation in &mut animations {
         if animation.playback.paused != playback.paused {

@@ -836,14 +836,39 @@ impl FaceLayer {
         })
     }
 
+    /// Adapt the closing angle to the fitted lids. The rig, rest positions
+    /// and topology must describe the same actor. Other models keep the
+    /// original channels. Call once when binding a layer, before sampling it.
+    pub fn fit_eyelids(
+        &mut self,
+        rig: &FittedRig,
+        model: &crate::geometry::BaseModel,
+        positions: &[Vec3],
+    ) {
+        if positions.len() == model.logical_positions.len()
+            && let Some(face) = crate::skin::rest_face(model)
+        {
+            face.fit_closure(rig, positions, &mut self.units);
+        }
+    }
+
     pub fn evaluate(&self) -> HumanResult<Vec<LocalTransform>> {
+        self.evaluate_with_values(&self.values)
+    }
+
+    /// Sample temporary controls on the same fitted rest pose. The authored
+    /// values and the local transforms of the previous sample stay unchanged.
+    pub fn evaluate_with_values(
+        &self,
+        values: &BTreeMap<String, f32>,
+    ) -> HumanResult<Vec<LocalTransform>> {
         let mut local = self.base_local.clone();
         let allowed = self.mask.iter().copied().collect::<BTreeSet<_>>();
         apply_units(
             &mut local,
             &self.indices,
             &self.units,
-            &self.values,
+            values,
             Some(&allowed),
         )?;
         Ok(local)
@@ -900,15 +925,28 @@ pub fn evaluate_pose(
     body_values: &BTreeMap<String, f32>,
     face_values: &BTreeMap<String, f32>,
 ) -> HumanResult<PoseState> {
+    evaluate_model_pose(rig, library, body_values, face_values, None)
+}
+
+pub(crate) fn evaluate_model_pose(
+    rig: &FittedRig,
+    library: &PoseLibrary,
+    body_values: &BTreeMap<String, f32>,
+    face_values: &BTreeMap<String, f32>,
+    body: Option<(&crate::geometry::BaseModel, &[Vec3])>,
+) -> HumanResult<PoseState> {
     let mut base_local = rig
         .bones
         .iter()
         .map(|bone| bone.rest_local)
         .collect::<Vec<_>>();
     let indices = bone_indices(rig);
-    let body = bone_local_units(rig, &indices, &library.body)?;
-    apply_units(&mut base_local, &indices, &body, body_values, None)?;
+    let body_units = bone_local_units(rig, &indices, &library.body)?;
+    apply_units(&mut base_local, &indices, &body_units, body_values, None)?;
     let mut face = FaceLayer::new(rig, library.face.clone(), face_values.clone())?;
+    if let Some((model, positions)) = body {
+        face.fit_eyelids(rig, model, positions);
+    }
     face.base_local = base_local.clone();
     let local = face.evaluate()?;
     Ok(PoseState {
@@ -1127,6 +1165,11 @@ fn apply_units(
             if allowed.is_some_and(|allowed| !allowed.contains(&index)) {
                 continue;
             }
+            let share = if allowed.is_some() {
+                crate::profile::ual1::lid_channel_share(&unit.id, &channel.bone, values, share)
+            } else {
+                share
+            };
             let delta = Quat::IDENTITY.slerp(channel.rotation, share).normalize();
             let transform = local
                 .get_mut(index as usize)

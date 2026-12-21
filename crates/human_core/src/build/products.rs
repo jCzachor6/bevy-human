@@ -64,10 +64,9 @@ impl ResolvedHuman {
         let mut face = BTreeMap::new();
         for kind in FaceKind::ALL {
             if kind.part(&r.face).enabled && crate::face::supported(&self.model, kind) {
-                let shape = (kind == FaceKind::Eyebrows).then(|| {
-                    let shape = crate::face::eyebrows::BrowShape::from_face(&r.face);
-                    (kind.seed(&r.face), shape.arch, shape.thickness)
-                });
+                let shape = kind
+                    .shape_inputs(&r.face)
+                    .map(|[(_, a), (_, b)]| (kind.seed(&r.face), a, b));
                 face.insert(kind, digest(&(rig, kind.name(), shape))?);
             }
         }

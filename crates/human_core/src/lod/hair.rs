@@ -23,6 +23,14 @@ pub(super) fn select_cards(g: &mut RenderGeometry, level: DetailLevel) {
     };
     let n = g.positions.len();
     let mut parents: Vec<_> = (0..n).collect();
+    // UV seams can split a single cap into separate render surfaces. Keep
+    // those pieces together when choosing which cards cover the hairline.
+    if level == DetailLevel::L1 {
+        let mut copies = std::collections::BTreeMap::new();
+        for (i, &logical) in g.render_to_logical.iter().enumerate() {
+            parents[i] = *copies.entry(logical).or_insert(i);
+        }
+    }
     for &[a, b, c] in g.indices.as_chunks::<3>().0 {
         let first = root(&mut parents, a as usize);
         for i in [b, c] {
@@ -40,7 +48,9 @@ pub(super) fn select_cards(g: &mut RenderGeometry, level: DetailLevel) {
         max = max.max(a.max(b).max(c));
     }
     let mut cards: Vec<_> = (0..n).filter(|&i| area[i] > 0.).collect();
-    if cards.len() < 3 {
+    // With only a few broad cards, removing even one can open a gap. The
+    // ordinary edge reduction still simplifies each retained card.
+    if cards.len() < 3 || (level == DetailLevel::L1 && cards.len() < 24) {
         return;
     }
     let center = (max + min) * 0.5;

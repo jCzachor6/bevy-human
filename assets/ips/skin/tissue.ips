@@ -1,0 +1,15 @@
+// An effective path through a part of the face. The red channel of base
+// gives the reference thickness in units of 50 mm. The path moves the back
+// light sample in Bevy. Reduce its weight here too, so that thick tissue
+// also scatters less light with directional lights and no shadow map.
+material Tissue {
+  base = #ffffff
+  limit = #ffffff
+  thickness = 0.5
+  subsurface = 0.55
+  depth = color.scale(base, 0.65 + 0.7 * thickness)
+  path = float(depth.r) / 255.0
+  // A bounded falloff for diffuse transmission. The host applies a further
+  // factor of 0.3 to the scattered lobe. No clear glass transmission.
+  flesh = color.scale(#ffffff, min(float(limit.r) / 255.0, 3.2 * subsurface / (1.0 + path * (10.0 + 36.0 * path))))
+}

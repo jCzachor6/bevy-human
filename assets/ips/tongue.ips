@@ -54,9 +54,16 @@ asset Tongue {
 
     // The centre groove.
     layer groove(alpha=surface.source_over) {
-      line(127.0, 26.0, 127.0, 232.0, 3, color.set_a(color.scale(flesh, 0.5), int(190.0 * cleft)))
+      line(127.0, 26.0, 127.0, 232.0, 3, color.set_a(color.scale(flesh, 0.5), int(105.0 * cleft)))
     }
     surface.paint(groove.blur(1.6), surface.source_over)
+
+    // The tongue is inside the mouth. The lips screen the tip and very
+    // little light reaches the back, even without shadow maps.
+    for y in 0..256 {
+      depth = smoothstep(0.0, 130.0, float(y))
+      rect(0, y, 128, 1, rgba(34, 8, 12, int(161.0 + 79.0 * depth)))
+    }
 
     // Material maps: a grey of 0 to 255 is the value of the map.
     layer rough(alpha=surface.source_over) {
@@ -67,7 +74,7 @@ asset Tongue {
     }
     finish = rough
     layer film(alpha=surface.source_over) {
-      rect(0, 0, 128, 256, #d2d2d2)
+      rect(0, 0, 128, 256, #323232)
       surface.paint(coat_grey(#6e6e6e, coat), surface.source_over)
     }
     wet = film

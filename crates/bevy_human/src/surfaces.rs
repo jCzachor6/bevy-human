@@ -357,7 +357,8 @@ pub(crate) fn prepare(
         } else {
             materials.hair_material(id)
         };
-        let mipmaps = body || *id == FaceKind::Eyebrows.material();
+        let mipmaps =
+            body || *id == FaceKind::Eyebrows.material() || *id == FaceKind::Lashes.material();
         let source = if let Some(kind) = FaceKind::from_material(id) {
             human_core::face::image_key(kind, &recipe.face)?
         } else if *id == human_core::skin::material() {

@@ -150,6 +150,20 @@ fn the_host_painter_gets_each_job_and_its_faults_are_errors() {
         )
     );
 
+    // Lash tiles need the same length and fullness as the fitted strips.
+    face.lashes
+        .inputs
+        .insert("length".into(), FaceInput::Number(0.7));
+    let lashes = human_core::face::lashes::LashShape::from_face(&face);
+    human_face::paint(FaceKind::Lashes, &face).unwrap();
+    assert_eq!(
+        JOBS.lock().unwrap().last().unwrap().3,
+        vec![
+            ("length".to_owned(), PaintInput::Number(0.7)),
+            ("fullness".to_owned(), PaintInput::Number(lashes.fullness)),
+        ]
+    );
+
     // An input that the part does not have is refused before the painter runs.
     let jobs = JOBS.lock().unwrap().len();
     face.tongue

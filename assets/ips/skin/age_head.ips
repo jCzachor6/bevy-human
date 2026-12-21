@@ -3,7 +3,7 @@
 // mouth down, over the upper lip, on the neck), darker skin under the eye, and brown
 // age spots. Nothing for a young body. Maps: shade in the grooves of the wrinkles.
 //
-// The wrinkles are at the same places on both sides; the age spots depend on the side.
+// The folds meet at the centre line. The short creases and spots vary on each side.
 //
 // Inputs: `strength` from 0 to 1 (-1: from the age of the body, nothing before about
 // 40 years).
@@ -42,59 +42,84 @@ asset AgeHead {
         age_spots(int(level * 12.0 + 0.5), side_seed, spot, level)
       }
       surface.paint(marks, blend = surface.source_over)
+      // Share the two widths of each crease between the normals and occlusion.
+      // Let the texture interrupt the narrow groove, especially at its ends.
+      wide = wrinkles(level, 2.8, side_seed)
+      breaks = noise.mask({532, 264}, {158, 465}, noise.mode_value, {0.15, 0.19}, 0.18, seed.initial().fork("crease breaks").fork(side_seed), octaves = 1, softness = 0.52, comparison = noise.above, warp_amount = 0.0)
+      narrow = mask.intersect(wrinkles(level, 1.0, side_seed), breaks)
+      outer = int(148.0 * level)
+      inner = int(179.0 * level)
       layer height(alpha = surface.source_over) {
         rect(0, 0, 690, 730, #808080)
-        // Each wrinkle is a wide shallow groove with a narrow deeper groove in it.
-        wrinkles(color.set_a(#686868, int(40.0 + 90.0 * level)), level, 3.0)
-        wrinkles(color.set_a(#585858, int(40.0 + 110.0 * level)), level, 1.0)
+        surface.paint(wide, color.set_a(#686868, outer))
+        surface.paint(narrow, color.set_a(#585858, inner))
       }
       layer directions(encoding = surface.normal) {
-        surface.paint(height.normal(1.0 + 1.5 * level))
+        surface.paint(height.normal(1.35 + 1.25 * level))
       }
       relief = directions
-      // Less ambient light reaches the bottom of a wrinkle.
       layer occlusion(alpha = surface.source_over) {
-        wrinkles(color.set_a(m.shade_fold, int(40.0 + 90.0 * level)), level, 3.0)
-        wrinkles(color.set_a(m.shade_hole, int(40.0 + 110.0 * level)), level, 1.0)
+        surface.paint(wide, color.set_a(m.shade_fold, outer))
+        surface.paint(narrow, color.set_a(m.shade_hole, inner))
       }
       occluded = occlusion
     }
   }
 
-  // The wrinkles, as grooves. The same for each seed, with small shifts from a named
-  // stream; deeper for a larger `level`.
-  wrinkles(groove: color, level: f32, width: f32) {
-    stream.push(seed.initial().fork("wrinkles"))
-    // Across the forehead, to the centre line.
-    lines = 2 + int(level * 3.0)
-    for k in 0..lines {
-      y = 288.0 + float(k) * 15.0 + (-2.0 to 2.0)
-      curve({560.0, y + 5.0}, {620.0, y - 4.0}, {690.0, y + 1.0}, width, groove)
+  // Split a quadratic at a quarter and three quarters. The ends have
+  // less depth and width. Keep the same tangent across both joins.
+  crease(a: vec2, b: vec2, c: vec2, width: f32, intensity: f32) {
+    ab = (a + b) * 0.5
+    bc = (b + c) * 0.5
+    mid = (ab + bc) * 0.5
+    left = (a + ab) * 0.5
+    right = (bc + c) * 0.5
+    start = (left + (ab + mid) * 0.5) * 0.5
+    end = (right + (mid + bc) * 0.5) * 0.5
+    faint = color.set_a(#ffffff, int(98.0 * intensity))
+    curve(a, left, start, width * 0.64, faint)
+    curve(start, b * 0.25 + mid * 0.75, end, width, color.set_a(#ffffff, int(255.0 * intensity)))
+    curve(end, right, c, width * 0.62, faint)
+  }
+
+  wrinkles(level: f32, width: f32, side_seed: i32) -> mask {
+    key = seed.initial().fork("wrinkles")
+    layer folds(alpha = surface.source_over) {
+      // The centre of a long fold has the same height on both sides.
+      stream.push(key)
+      lines = 2 + int(level * 3.0)
+      for k in 0..lines {
+        y = 287.0 + float(k) * 14.0 + (-3.0 to 3.0)
+        stream.push(key.fork("forehead").fork(k).fork(side_seed))
+        crease({550.0 to 593.0, y + (1.0 to 9.0)}, {622.0, y - (1.0 to 5.0)}, {690.0, y + 1.0}, width, 0.65 to 1.0)
+        stream.pop()
+      }
+      for k in 0..2 {
+        y = 682.0 + float(k) * 18.0 + (-2.0 to 2.0)
+        crease({540.0, y + 6.0}, {610.0, y - 2.0}, {690.0, y}, width + 0.5, 0.85)
+      }
+      stream.pop()
+
+      stream.push(key.fork("expression").fork(side_seed))
+      crease({676.0 to 681.0, 351.0}, {675.0, 368.0}, {680.0, 384.0}, width, 0.86)
+      // Radiating creases at the outer eye and the lower lid.
+      for k in 0..4 {
+        angle = 2.66 + float(k) * 0.31 + (-0.08 to 0.08)
+        span = 15.0 to 26.0
+        y = 406.0 to 414.0
+        crease({595.0, y}, {595.0 + cos(angle) * span * 0.5, y + sin(angle) * span * 0.5 - 1.0}, {595.0 + cos(angle) * span, y + sin(angle) * span}, width, 0.58 to 0.95)
+      }
+      crease({593.0, 424.0}, {619.0, 435.0 to 439.0}, {646.0, 425.0}, width, 0.78)
+      // The mouth corner and the short lines above the upper lip.
+      crease({663.0, 493.0}, {643.0 to 650.0, 515.0}, {642.0, 549.0}, width + 0.8, 0.95)
+      crease({646.0, 558.0}, {643.0, 580.0}, {635.0 to 641.0, 602.0}, width + 0.4, 0.72)
+      for k in 0..6 {
+        x = 657.0 + float(k) * 5.0 + (-1.6 to 1.6)
+        crease({x, 509.0 to 517.0}, {x + 0.3, 519.0}, {x + (-1.2 to 1.4), 527.0}, width * 0.7, 0.5 to 0.86)
+      }
+      stream.pop()
     }
-    // Between the brows.
-    curve({678.0, 355.0}, {676.0, 368.0}, {679.0, 384.0}, width, groove)
-    // At the outer corner of the eye.
-    for k in 0..4 {
-      angle = 2.7 + float(k) * 0.28 + (-0.05 to 0.05)
-      length = 16.0 + (0.0 to 6.0)
-      curve({596.0, 409.0}, {596.0 + cos(angle) * length * 0.5, 409.0 + sin(angle) * length * 0.5 - 1.0}, {596.0 + cos(angle) * length, 409.0 + sin(angle) * length}, width, groove)
-    }
-    // Under the eye.
-    curve({600.0, 426.0}, {621.0, 434.0}, {646.0, 426.0}, width, groove)
-    // From the nose to the corner of the mouth, and from the corner of the mouth down.
-    curve({663.0, 494.0}, {648.0, 515.0}, {645.0, 547.0}, width + 1.0, groove)
-    curve({646.0, 560.0}, {644.0, 580.0}, {639.0, 603.0}, width + 0.5, groove)
-    // Short lines over the upper lip.
-    for k in 0..6 {
-      x = 657.0 + float(k) * 5.0 + (-1.0 to 1.0)
-      curve({x, 512.0}, {x + 0.3, 519.0}, {x + 0.5, 527.0}, width * 0.7, groove)
-    }
-    // Across the neck.
-    for k in 0..2 {
-      y = 682.0 + float(k) * 18.0 + (-2.0 to 2.0)
-      curve({540.0, y + 6.0}, {610.0, y - 2.0}, {690.0, y}, width + 0.5, groove)
-    }
-    stream.pop()
+    return mask.from(folds)
   }
 
   // Brown spots on the cheek, the temple and the forehead, at other places on each side.

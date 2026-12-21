@@ -113,6 +113,15 @@ pub struct OutfitAssets {
 
 impl AttachmentDefinition {
     pub fn fit(&self, body: &[Vec3], digest: ContentDigest) -> HumanResult<RenderGeometry> {
+        self.fit_with(body, digest, |_| {})
+    }
+
+    pub(crate) fn fit_with(
+        &self,
+        body: &[Vec3],
+        digest: ContentDigest,
+        adjust: impl FnOnce(&mut [Vec3]),
+    ) -> HumanResult<RenderGeometry> {
         if self.base_digest != digest || self.bindings.len() != self.mesh.logical_positions.len() {
             return Err(HumanError::new(
                 ErrorCode::HumanIncompatibleAsset,
@@ -155,11 +164,12 @@ impl AttachmentDefinition {
                 scale[axis] = value;
             }
         }
-        let positions = self
+        let mut positions = self
             .bindings
             .iter()
             .map(|binding| binding.evaluate(body, scale))
             .collect::<HumanResult<Vec<_>>>()?;
+        adjust(&mut positions);
         assemble_render(&positions, &self.render)
     }
 }

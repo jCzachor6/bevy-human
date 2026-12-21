@@ -68,6 +68,29 @@ Install a `HumanPackageRegistry` and spawn a `HumanRequest` with `HumanCharacter
 See [the starter systems](https://github.com/jCzachor6/bevy-human/blob/main/docs/integration.md#move-and-equip-the-player) and
 [the migration guide](https://github.com/jCzachor6/bevy-human/blob/main/docs/exports.md#upgrade-to-06).
 
+### Eye contact and blinking
+
+Add `HumanFaceMotion` to a rigged root with the hm08 face controls. The component is optional.
+Choose a different seed for each actor if you need repeatable blinks.
+
+```rust
+use bevy::prelude::*;
+use bevy_human::prelude::*;
+
+fn look_at_player(mut commands: Commands, actor: Entity, position: Vec3) {
+    commands.entity(actor).insert(HumanFaceMotion {
+        target: Some(position),
+        seed: Some(23),
+        ..default()
+    });
+}
+```
+
+Update `target` with the world position of the point to follow. Set it to `None` to release
+the gaze smoothly. Set `blink` to `false` for eye contact alone. Remove the component to
+restore the authored face. The plugin skips automatic motion on hidden actors and at L2 and L3.
+See the [face guide](https://github.com/jCzachor6/bevy-human/blob/main/docs/face.md#eye-contact-and-blinking).
+
 ## Features
 
 | Feature | Default | Function |

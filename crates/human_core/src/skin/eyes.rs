@@ -111,12 +111,12 @@ fn moved(model: &BaseModel, grids: &[Grid], ring: usize, place: usize) -> Option
 /// The mesh of the island of one eye, for the program of the eyelids, with its corners in
 /// pixels of the skin image. `island` is the index of that island among the islands of
 /// the model.
-pub(super) fn mesh(
+pub(super) fn opening_grid(
     model: &BaseModel,
     found: &Islands,
     island: usize,
     left: bool,
-) -> Result<RegionMesh, String> {
+) -> Result<Grid, String> {
     // The island of the left eye is the mirror image of the island of the right eye.
     let [x0, y0, x1, y1] = OPENING_MOVED;
     let opening = if left {
@@ -129,7 +129,16 @@ pub(super) fn mesh(
     } else {
         OPENING_MOVED
     };
-    let grid = grid(model, found, island, opening)?;
+    grid(model, found, island, opening)
+}
+
+pub(super) fn mesh(
+    model: &BaseModel,
+    found: &Islands,
+    island: usize,
+    left: bool,
+) -> Result<RegionMesh, String> {
+    let grid = opening_grid(model, found, island, left)?;
     let position = |corner: Corner| model.logical_positions[corner.logical_vertex as usize];
     // The inner corner of the eye: the place of the opening that is the nearest to the
     // centre line of the body.

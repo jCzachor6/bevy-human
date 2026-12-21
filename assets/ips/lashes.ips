@@ -1,22 +1,11 @@
-// lashes.ips: the eyelashes of one eye, 256x128, realistic style.
-//
-// Variety: medium
-//
-// The image shows the lashes of the right eye of the character, seen from the front:
-// the right edge is the inner corner of the eye (at the nose), the left edge is the
-// outer corner. The canvas has two bands. The upper lashes grow up from the row
-// y = 62; the lower lashes grow down from the row y = 66. The lash mesh of bevy-human
-// maps its root row to the middle of the canvas, so do not move the two root rows.
-// Features: upper lashes (long, curled, longest past the middle), lower lashes
-// (short, sparse), a dark lash line at each root row.
-// Inputs: `tint` forces the colour (transparent rolls one), `length` scales the
-// lashes (0 rolls a scale), `fullness` scales their number (0 rolls a scale).
-// Maps: anisotropy along each lash, so the highlights stretch along the hairs.
-// The left eye shows the mirror image; the mesh mirrors it.
-
+// The top 192 rows hold the beds on the moving lids. The upper roots
+// are on row 76. The contact shades fade out at rows 107 and 109. The
+// lower roots start on row 117. Below the beds, the brow and lash meshes use the
+// same layout of 64 small fans and 16 fine hairs on separate ribbons.
+// Each tile grows from right to left, with the tip clear of its border.
 asset Lashes {
-  size 256x128
-  origin 0,64
+  size 1024x512
+  origin 0,256
   input color tint = #00000000
   input f32 length = 0.0
   input f32 fullness = 0.0
@@ -27,8 +16,7 @@ asset Lashes {
   const distribution shades = weighted {0: 60, 1: 30, 2: 10}
 
   draw {
-    // `eyebrows.ips` rolls its colour from a stream with the same name. Thus one face
-    // seed gives lashes and brows of related tones: dark with dark, light with light.
+    // Share the hair colour family with the brows.
     stream.push(seed.initial().fork("hair"))
     hair = hairs[0 to 2 with shades].pick()
     stream.pop()
@@ -39,109 +27,177 @@ asset Lashes {
     if (length <= 0.0) { reach = lerp(0.8, 1.2, 0.0 to 1.0 with typical) }
     crowd = fullness
     if (fullness <= 0.0) { crowd = lerp(0.8, 1.25, 0.0 to 1.0 with typical) }
-    curl = lerp(0.25, 0.6, 0.0 to 1.0 with typical)
+    sweep = 0.75 to 1.25 with typical
     stream.pop()
 
-    layer strands(alpha=surface.source_over) {
-      // Lash lines.
-      line(6.0, 63.0, 250.0, 63.0, 2, color.set_a(hair, 190))
-      line(10.0, 66.0, 246.0, 66.0, 1, color.set_a(hair, 120))
-
-      // Upper lashes: six short segments each, leaning out and curling.
-      stream.push(seed.initial().fork("upper"))
-      count = int(78.0 * crowd)
-      for lash in 0..count {
-        // `u` runs from the inner corner (right edge) to the outer corner (left edge).
-        u = (float(lash) + (0.0 to 1.0)) / float(count)
-        // The last roots stay away from the left edge: the outer lashes lean out
-        // across that room, and the edge of the canvas would cut their tips.
-        x = 248.0 - u * 216.0
-        // Short at the inner corner, longest at two thirds, shorter at the end.
-        profile = 0.35 + 0.65 * sin(3.1416 * pow(u, 0.75)) + (-0.08 to 0.08)
-        long = 50.0 * reach * profile
-        lean = -0.25 + u * 0.95 + (-0.12 to 0.12)
-        y = 62.0
-        for part in 0..6 {
-          step = long * (0.24 - float(part) * 0.03)
-          nx = x - sin(lean) * step
-          ny = y - cos(lean) * step
-          line(x, y, nx, ny, 2 - (part + 2) / 3, color.set_a(hair, 255 - part * 28))
-          x = nx
-          y = ny
-          lean = lean + curl * 0.32
+    layer strands(alpha = surface.source_over) {
+      // The short falloff travels with the eyelid. Leave the tear duct
+      // clear. Neither the shadow nor the roots contain a highlight.
+      for i in 0..31 {
+        opacity = 105.0 * pow(1.0 - float(i) / 31.0, 1.45)
+        for column in 0..256 {
+          x = float(column) / 256.0
+          edge = smoothstep(0.02, 0.23, x) * (1.0 - smoothstep(0.75, 0.95, x))
+          rect(column * 4, 77 + i, 4, 1, color.set_a(hair, int(opacity * edge)))
         }
       }
-      stream.pop()
-
-      // Lower lashes: two segments each, short and sparse.
-      stream.push(seed.initial().fork("lower"))
-      count = int(40.0 * crowd)
-      for lash in 0..count {
-        u = (float(lash) + (0.0 to 1.0)) / float(count)
-        x = 242.0 - u * 228.0
-        profile = 0.4 + 0.6 * sin(3.1416 * pow(u, 0.9)) + (-0.1 to 0.1)
-        long = 22.0 * reach * profile
-        lean = -0.15 + u * 0.8 + (-0.15 to 0.15)
-        y = 66.0
-        for part in 0..2 {
-          step = long * 0.5
-          nx = x - sin(lean) * step
-          ny = y + cos(lean) * step
-          line(x, y, nx, ny, 1, color.set_a(hair, 230 - part * 80))
-          x = nx
-          y = ny
-          lean = lean + curl * 0.6
+      // Narrower and lighter along the lower lid. The shadow fades
+      // toward the exposed eye and follows the root grid during a blink.
+      for i in 0..8 {
+        t = float(i) / 8.0
+        opacity = 60.0 * smoothstep(0.0, 0.72, t) * (1.0 - smoothstep(0.70, 1.0, t))
+        for column in 0..256 {
+          x = float(column) / 256.0
+          edge = smoothstep(0.02, 0.24, x) * (1.0 - smoothstep(0.76, 0.95, x))
+          rect(column * 4, 109 + i, 4, 1, color.set_a(color.mix(#663d39, hair, 0.15), int(opacity * edge)))
         }
       }
-      stream.pop()
+      fans(hair, reach, crowd, sweep, 1, 0)
+      fans(hair, reach, crowd, sweep, 0, 0)
+      tiles(hair, 0)
     }
-    surface.paint(strands.blur(0.45), surface.source_over)
+    // As on the brow atlas, leave a transparent border after filtering.
+    // Use a shorter fade at the root where the lashes meet the lid.
+    layer fade(alpha = surface.source_over) {
+      rect(0, 0, 1024, 192, #ffffff)
+      for column in 0..1024 {
+        t = float(column % 128)
+        amount = smoothstep(2.0, 13.0, t) * (1.0 - smoothstep(115.0, 126.0, t))
+        rect(column, 192, 1, 320, color.set_a(#ffffff, int(255.0 * amount)))
+      }
+    }
+    clip(mask.from(fade)) {
+      surface.paint(strands.blur(0.54), surface.source_over)
+    }
 
-    // The direction of each lash: the same lashes from the same named streams.
     layer along(encoding = surface.normal) {
-      line(6.0, 63.0, 250.0, 63.0, 2, color.anisotropy(1.0, 0.0, 0.6))
-      line(10.0, 66.0, 246.0, 66.0, 1, color.anisotropy(1.0, 0.0, 0.6))
-      stream.push(seed.initial().fork("upper"))
-      count = int(78.0 * crowd)
-      for lash in 0..count {
-        u = (float(lash) + (0.0 to 1.0)) / float(count)
-        x = 248.0 - u * 216.0
-        profile = 0.35 + 0.65 * sin(3.1416 * pow(u, 0.75)) + (-0.08 to 0.08)
-        long = 50.0 * reach * profile
-        lean = -0.25 + u * 0.95 + (-0.12 to 0.12)
-        y = 62.0
-        for part in 0..6 {
-          step = long * (0.24 - float(part) * 0.03)
-          nx = x - sin(lean) * step
-          ny = y - cos(lean) * step
-          line(x, y, nx, ny, 2 - (part + 2) / 3, color.anisotropy(nx - x, ny - y, 0.8))
-          x = nx
-          y = ny
-          lean = lean + curl * 0.32
-        }
-      }
-      stream.pop()
-      stream.push(seed.initial().fork("lower"))
-      count = int(40.0 * crowd)
-      for lash in 0..count {
-        u = (float(lash) + (0.0 to 1.0)) / float(count)
-        x = 242.0 - u * 228.0
-        profile = 0.4 + 0.6 * sin(3.1416 * pow(u, 0.9)) + (-0.1 to 0.1)
-        long = 22.0 * reach * profile
-        lean = -0.15 + u * 0.8 + (-0.15 to 0.15)
-        y = 66.0
-        for part in 0..2 {
-          step = long * 0.5
-          nx = x - sin(lean) * step
-          ny = y + cos(lean) * step
-          line(x, y, nx, ny, 1, color.anisotropy(nx - x, ny - y, 0.8))
-          x = nx
-          y = ny
-          lean = lean + curl * 0.6
-        }
-      }
-      stream.pop()
+      fans(hair, reach, crowd, sweep, 1, 1)
+      fans(hair, reach, crowd, sweep, 0, 1)
+      tiles(hair, 1)
     }
     flow = along
+  }
+
+  fans(hair: color, reach: f32, crowd: f32, sweep: f32, upper: i32, directions: i32) {
+    groups = int(31.0 * crowd + 0.5)
+    root = 76.0
+    side = -1.0
+    seed_key = seed.initial().fork("upper")
+    if (upper == 0) {
+      groups = int(17.0 * crowd + 0.5)
+      root = 117.0
+      side = 1.0
+      seed_key = seed.initial().fork("lower")
+    }
+    stream.push(seed_key)
+    for i in 0..groups {
+      u = (float(i) + (0.02 to 0.98)) / float(groups)
+      // More sweep at the temple. The hairs nearest the nose are short.
+      x = 919.0 - u * 810.0
+      profile = 0.22 + 0.78 * sin(3.14159 * pow(u, 1.32))
+      reach_y = reach * profile * (30.0 to 50.0)
+      drift = (0.14 - 0.52 * u) * sweep + (-0.12 to 0.12)
+      count = 2 to 4
+      width = 2.3 to 3.8
+      strength = 131.0 to 195.0
+      if (upper == 0) {
+        x = 886.0 - u * 834.0
+        reach_y = reach * (0.31 + 0.69 * sin(3.14159 * u)) * (19.0 to 31.0)
+        drift = (0.29 - 0.64 * u) + (-0.19 to 0.19)
+        count = 1 to 3
+        width = 1.75 to 2.88
+        strength = 109.0 to 159.0
+      }
+      spacing = (5.0 to 10.0) / sqrt(crowd)
+      gather = -0.36 to 0.72
+      bend = (-0.12 to 0.05) - 0.05 * u
+      tone = color.shade(hair, -6 to 8)
+      for j in 0..count {
+        offset = spacing * (float(j) - 0.5 * float(count - 1))
+        scale = 0.62 to 1.0
+        if (j == 0) {
+          scale = 0.92 to 1.05
+        }
+        // Some fine, short hairs emerge between the longer ones.
+        if (j == 2) {
+          scale = 0.33 to 0.85
+        }
+        span = reach_y * scale
+        lean = drift + (-0.068 to 0.068)
+        ax = x + offset + (-2.0 to 2.0)
+        // Keep the rounded end of each stroke out of the shade. The
+        // contact strip covers a shorter arc per texel on the upper lid.
+        ay = root + side * (2.65 to 3.83)
+        cx = clamp(x + offset * gather + span * lean, 3.0, 1020.0)
+        cy = ay + side * span
+        bx = 0.5 * (ax + cx) + span * (bend + (-0.032 to 0.032))
+        by = ay + side * span * 0.58
+        thick = width * (0.77 to 1.16)
+        alpha = int(strength * (0.82 to 1.0))
+        colorant = color.set_a(color.shade(tone, -4 to 7), alpha)
+        strand({ax, ay}, {bx, by}, {cx, cy}, thick, colorant, directions)
+      }
+    }
+    stream.pop()
+  }
+
+  // Use one seed per grid of tiles. The fitted mesh determines the
+  // physical length, roll, pitch and angle of each fan. Each hair in
+  // that fan has its own width, colour, curvature and taper.
+  tiles(hair: color, directions: i32) {
+    stream.push(seed.initial().fork("lash tiles"))
+    for tile in 0..80 {
+      fine = tile >= 64
+      lower = (tile >= 48 && tile < 64) || tile >= 74
+      x = float(tile % 8) * 128.0
+      y = 208.0 + float(tile / 8) * 32.0
+      tinting = color.shade(hair, -5 to 9)
+      count = 2 to 4
+      width = 2.96 to 4.48
+      opacity = 203 to 250
+      if (lower) {
+        count = 1 to 2
+        width = 2.5 to 3.9
+        opacity = 153 to 220
+      }
+      if (fine) {
+        count = 1
+        width = 6.4 to 9.0
+      }
+      gather = -0.5 to 0.81
+      for j in 0..count {
+        offset = (float(j) - 0.5 * float(count - 1)) * 6.1
+        end = 5.0 to 30.0
+        if (j == 0) { end = 4.0 to 9.0 }
+        if (j == 2) { end = 14.0 to 55.0 }
+        a = {x + (119.0 to 125.0), y + offset + (-1.6 to 1.6)}
+        b = {x + 80.0, y + offset * 0.86 + (-2.5 to 2.5)}
+        c = {x + end, y + gather * offset + (-4.2 to 4.2)}
+        ink = color.set_a(color.shade(tinting, -4 to 5), opacity)
+        strand(a, b, c, width, ink, directions)
+      }
+    }
+    stream.pop()
+  }
+
+  // Split a quadratic at its midpoint and taper the last quarter.
+  strand(a: vec2, b: vec2, c: vec2, width: f32, dye: color, directions: i32) {
+    ab = (a + b) * 0.5
+    bc = (b + c) * 0.5
+    mid = (ab + bc) * 0.5
+    d = (mid + bc) * 0.5
+    e = (bc + c) * 0.5
+    tip = (d + e) * 0.5
+    segment(a, ab, mid, width, dye, directions)
+    segment(mid, d, tip, width * 0.69, color.set_a(dye, dye.a * 4 / 5), directions)
+    segment(tip, e, c, width * 0.37, color.set_a(dye, dye.a * 3 / 5), directions)
+  }
+
+  segment(a: vec2, b: vec2, c: vec2, width: f32, dye: color, directions: i32) {
+    ink = dye
+    if (directions != 0) {
+      ink = color.anisotropy(c.x - a.x, c.y - a.y, 0.73)
+    }
+    curve(a, b, c, width, ink)
   }
 }

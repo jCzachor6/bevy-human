@@ -26,7 +26,7 @@ use crate::profile::hm08::layout::lips::{
 /// Find the grid around the mouth opening in the polygons of one island. The place 0 is
 /// on the centre line of the body at the upper lip; the places go over the right corner of
 /// the mouth to the centre line at the lower lip, and back over the left corner.
-fn grid(
+pub(super) fn grid(
     model: &BaseModel,
     found: &Islands,
     island: usize,

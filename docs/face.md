@@ -5,13 +5,14 @@ No package supplies these parts. `human_core` builds their meshes on the fitted 
 Five [Infinite Props](https://infiniteprops.dev) programs paint their images when the human is built.
 The skin of the body has programs of its own: see [painted skin](skin.md).
 
-The body stays the MakeHuman II `hm08` body of `human.core`. The face parts use it only for anchors.
+The generator fits the lips and eyelids of the MakeHuman II `hm08` body before it builds the face parts.
+The source model and the recipe stay unchanged.
 
 ## One image for the two sides
 
-For eyes, lashes, teeth, and tongue, the program draws the right side of the human (negative `X`).
+For eyes, teeth, and tongue, the program draws the right side of the human (negative `X`).
 The right edge of the image is at the center line of the face. The left side shows the mirror image.
-The brows share one texture atlas. The arch and the color agree on both sides.
+The two brows share one texture atlas. The two sets of lashes share a second atlas with the same tile layout.
 The position and direction of individual hairs can differ slightly between the two sides.
 
 Each side is built on the anchors of that side. A face that is not symmetric keeps its shape on each side.
@@ -65,10 +66,11 @@ A color is the string `#rrggbb`. Recipe validation finds these errors before a b
 - A number where a color is necessary, or a color where a number is necessary: `HUMAN_RANGE`.
 - A number outside its range, or a string that is not `#rrggbb`: `HUMAN_RANGE`.
 
-For enabled eyebrows, the effective seed, `arch`, and `thickness` change the mesh and the image.
-The effective seed is `face.eyebrows.seed` if set. Otherwise it is `face.seed`.
-The geometry digest includes this seed, the two resolved numbers, and the `enabled` flag of each part.
-The brow `tint` and the paint settings of the other parts change only the images.
+For enabled brows, the seed, `arch`, and `thickness` change the mesh and the image.
+For enabled lashes, the seed, `length`, and `fullness` change the mesh and the image.
+Each part uses its own seed if set. Otherwise it uses `face.seed`.
+The geometry digest includes the effective seed and the two shape values of each enabled hair part.
+It also includes the `enabled` flag of each part. A change to `tint` changes only the image.
 Existing recipes use the same fields and ranges.
 The build key also contains the content digest of the compiled program of each enabled part,
 as it contains the content digest of each package. A changed program thus gives a new build key.
@@ -81,13 +83,32 @@ see [build outputs and conversion](exports.md#recipe-conversion-between-releases
 
 | Part | Anchors on the base model | Mesh |
 | --- | --- | --- |
-| Eyes | The groups `helper-r-eye` and `helper-l-eye` | One sphere for each eye, with the center and the mean radius of its helper group: 12 rings of 20 segments, 222 vertices. The gaze axis is `+Z`, and the center of the image is on that axis. |
-| Lashes | The groups `helper-r-eyelashes-1`, `helper-r-eyelashes-2`, and the two `l` groups | The two helper strips of each eye, as grids of 5 by 12 and 5 by 13 vertices. The row nearer to the eye is the root row. The upper strip uses the top half of the image and the lower strip the bottom half. |
+| Eyes | The groups `helper-r-eye` and `helper-l-eye` | Each sphere uses the center and the mean radius of its helper group. It has 17 circles of 40 vertices and two poles. The gaze axis is `+Z`. The image center is on that axis. |
+| Lashes | The groups `helper-r-eyelashes-1`, `helper-r-eyelashes-2`, and the two `l` groups | Each eye has two root grids of 5 by 12 and 5 by 13 vertices. Curved strips carry 23 to 46 upper fans, 8 to 16 lower fans, and 16 single hairs. |
 | Eyebrows | The skin triangles above each eye | A soft base, 48 to 64 raised clusters of hairs, and 16 fine hairs on each side. Each cluster and each fine hair has a curved strip that gets narrower toward the tip. |
 | Teeth | The groups `helper-upper-teeth` and `helper-lower-teeth` | Each arch is a grid of 7 rows by 17 columns: the outer wall from the gum to the biting edge, the biting face, and the inner face, each with its own normals. The edge of the lower front teeth is higher than the helper strip by 17% of the height of the wall, and further in by 7% of it, so that the lower teeth show in an open mouth. `u` is 1 at the center and 0 at the last molar; the upper arch uses the top half of the image. |
 | Tongue | The group `helper-tongue` | The helper volume: 226 vertices, 224 quads. The image is projected from above on the rest positions; the center line of the tongue is the right edge of the image. |
 
 The generator builds the parts from the fitted positions, after the body controls and the detail modifiers.
+It uses the same rings as the skin atlas. The lips meet at the second ring. The generator pairs the
+edges at equal horizontal positions and decreases the correction toward the cheeks. It leaves space
+for an explicit jaw drop or a control that opens either lip. Both dental arches move by the same
+distance to keep the bite. The two sides of the lip seam keep separate vertices and weights.
+The [eyelid margins](skin.md#the-eyelids) follow each fitted sphere. They use the existing rings
+of the skin mesh. The generator skips the correction when the model lacks these rings.
+A prebuilt model already has the fitted positions.
+
+The iris radius is 40 pixels on a 256-pixel image. It covers an angle of 0.42 radians from the gaze
+axis. The extra curvature is in the corneal normals. The eye stays spherical. A reflection follows
+the light. Contact shade follows both lids when the eye turns. It is lighter at the lower lid.
+The default renderer uses the local roughness and ambient occlusion.
+Enable `material-maps` for the wet coat and the highlights along the hairs.
+
+The generator places lash roots by distance along the fitted lid. Each hair leaves the skin
+in a forward direction and curves toward its tip. The lower hairs are shorter and more widely
+spaced. The generator keeps the inner corner clear. At L1, alternate fans remain with two
+segments each. At L2, only the two textured root grids remain. L3 uses the crowd atlas.
+
 For each brow vertex the generator finds a triangle on the rest head. It uses the same three
 barycentric weights for the fitted position, skin normal, and joint influences. It then lifts
 the vertex along the normal. The base is 0.36 to 1 mm above the skin. The inner end has more
@@ -102,7 +123,7 @@ The parts are surfaces of the human, after the fitted attachments, in this order
 | Part ID | Material ID | Material | Material maps |
 | --- | --- | --- | --- |
 | `human.face/parts/eyes` | `human.face/materials/eyes` | Opaque | Roughness, ambient occlusion, clear coat and its roughness |
-| `human.face/parts/lashes` | `human.face/materials/lashes` | Alpha blending, two-sided, roughness `0.7` | The direction of the highlights |
+| `human.face/parts/lashes` | `human.face/materials/lashes` | Alpha blending, two-sided, mipmaps, roughness `0.7` | The direction of the highlights |
 | `human.face/parts/eyebrows` | `human.face/materials/eyebrows` | Alpha blending, two-sided, mipmaps | Normal, roughness, ambient occlusion, direction of the highlights |
 | `human.face/parts/teeth` | `human.face/materials/teeth` | Alpha cut-out at `0.5`, two-sided | Roughness, ambient occlusion, clear coat, subsurface scattering, thickness |
 | `human.face/parts/tongue` | `human.face/materials/tongue` | Opaque | Roughness, ambient occlusion, clear coat |
@@ -120,7 +141,44 @@ The plugin, the baked file, and the GLB writer use that function.
 A model without the helper groups of a part does not get that part. The build result then has a diagnostic
 at `/face` (eyes, lashes, eyebrows) or at `/face/teeth` or `/face/tongue`.
 
+## Eye contact and blinking
+
+Add [`HumanFaceMotion`](../crates/bevy_human/src/face_motion.rs) to a rigged actor to enable
+blinking. Set `target` to a world position in meters. The eyes turn toward one point in front of
+the head. The plugin limits the turn and keeps the point at least eight eye spacings away.
+Clear the target or put it behind the actor to return smoothly to the authored gaze.
+
+The plugin needs both fitted eyes and the horizontal, vertical and lid controls of the UAL rig.
+For an empty pose it loads the units from the pinned packages on first use. It samples temporary
+values before it applies the face pose. The values in `HumanFacialPose` stay unchanged. A manual
+lid control on one eye suppresses automatic blinking on that eye. A smile and jaw motion can continue.
+
+The UAL binding measures the opening of each eye about its lid joint. It sets the upper lid
+travel for that eye and gives each section of the margin the same joint weights from the
+wet edge to the lash roots. Each raised hair uses its root weights along its full length.
+As the lids close, the effect of gaze on the lids decreases. The eye can still turn.
+If you construct a `FaceLayer` directly, call `fit_eyelids` once with the rig, base model
+and fitted logical positions before you sample the layer.
+
+- Set `seed` for repeatable intervals. With no seed the plugin uses the actor's entity index.
+- Set `blink` to `false` to stop blinking. Set `paused` to freeze the sample. A native clip pause
+  also freezes it. A clip seek selects the blink at that time. A game actor uses its game clock.
+- Remove the component to restore the authored face. While `HumanHostPose` is present the host
+  keeps control. Hidden actors and levels L2 and L3 do not sample automatic eye motion.
+- This is a runtime effect. A recipe, a baked rest mesh and a GLB do not record the moving target.
+
 ## Inspection
+
+The [Maja](../assets/humans/portrait-maja.human.json) and [Adam](../assets/humans/portrait-adam.human.json)
+recipes include a rig, a small smile, and matching hair and brow colors. Try these poses from
+the repository root with the release build of `human_preview`.
+
+```sh
+target/release/human_preview --human assets/humans/portrait-maja.human.json --package-root assets/packs --view face --yaw 9 --pitch 1 --gaze-target 0.18,1.38,1.45 --blink-seed 23
+target/release/human_preview --human assets/humans/portrait-adam.human.json --package-root assets/packs --view face --yaw -9 --pitch 1 --gaze-target -0.18,1.56,1.45 --blink-seed 78
+```
+
+Use the following commands to inspect individual parts or to reload a recipe after an edit.
 
 ```sh
 cargo run --locked -p human_preview -- --human assets/humans/dressed.human.json --package-root assets/packs --view face --watch
@@ -130,7 +188,8 @@ cargo run --locked -p human_tool -- generate assets/humans/dressed.human.json --
 ```
 
 The `face` view aims at the head of each body shape. With `--watch`, a change of the `face` section in the JSON file
-shows after a moment. The `eyes` view shows both brows. Use `--view eye` for a closer view of the right brow.
+shows after a moment. The `eyes` view shows both eyes and brows.
+Use `--view eye` to inspect the right lid margin and the lashes.
 `--part` with `--isolate` shows one face part alone. `Tab` selects the next part.
 
 ## Programs
@@ -138,7 +197,7 @@ shows after a moment. The `eyes` view shows both brows. Use `--view eye` for a c
 | Source | Image | Compiled program |
 | --- | --- | --- |
 | `assets/ips/pupil.ips` | 256 by 256: sclera, iris, pupil | `crates/human_core/programs/pupil.iprop` |
-| `assets/ips/lashes.ips` | 256 by 128: upper and lower lashes | `crates/human_core/programs/lashes.iprop` |
+| `assets/ips/lashes.ips` | 1024 by 512, upper and lower roots and raised hairs | `crates/human_core/programs/lashes.iprop` |
 | `assets/ips/eyebrows.ips` | 1024 by 512, three mesh regions | `crates/human_core/programs/eyebrows.iprop` |
 | `assets/ips/teeth.ips` | 256 by 128: the right half of both arches, with the gums | `crates/human_core/programs/teeth.iprop` |
 | `assets/ips/tongue.ips` | 128 by 256: the right half of the tongue, seen from above | `crates/human_core/programs/tongue.iprop` |
@@ -167,12 +226,13 @@ and the script did not run. A second test compares the inputs of the programs wi
 The meshes use these values of the images. Do not change them in a program only:
 
 - The iris is at the center of the eye image and has a radius of 40 pixels.
-- The upper lashes grow up from the row `y = 62`. The lower lashes grow down from the row `y = 66`.
+- The upper lashes grow up from row 76. The lower lashes grow down from row 117.
+  The contact shadows fade out at rows 107 and 109. Row 108 stays clear.
 - The brow atlas has the regions `roots` (rows 0 to 191), `clusters` (192 to 447), and `fine_hairs` (448 to 511).
-  Each raised strip has a tile of 128 by 32 pixels. See the [atlas layout](../assets/ips/README.md#brow-atlas).
+  Each raised brow or lash strip has a tile of 128 by 32 pixels. See the [atlas layout](../assets/ips/README.md#brow-atlas).
 - Each crown of the teeth ends at the row `y = 60`; the rows 60 to 67 are clear, and the lower crowns start at the row 68.
   The mesh puts the biting edge at `v = 59 / 128`.
-- For the other four parts the right edge of the image is at the center line of the face.
+- For the eyes, teeth and tongue the right edge of the image is at the center line of the face.
 
 ## Build conditions
 

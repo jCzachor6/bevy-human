@@ -15,13 +15,14 @@
 // Features: the tone with large patches, the eyelids and the skin under the eye,
 // redder nose, ear and cheek, dark nostril, and as relief pores and a soft rim around
 // the nostril.
-// Maps: an oily forehead and nose, light through the ear and the nose, and shade in the
-// nostril, the hollow of the ear and the fold of the eyelid.
+// The base sets the finish and the paths for diffuse transmission. The complexion
+// layer adds the fine marks and the oil film independently on each side.
 // bevy-human gives `tone` (from tone.ips) and `lips` (the lip colour of the recipe, which
 // this program does not use).
 // Variety: low
 enable mesh_regions
 import skin from "skin.ips"
+import tissue from "tissue.ips"
 
 asset SkinHead {
   size 690x730
@@ -29,6 +30,8 @@ asset SkinHead {
   input f32 side = 0.0
   input f32 age = 0.0
   input color lips = #00000000
+  input f32 subsurface = 0.55
+  input f32 thickness = 0.5
   output normal relief
   output roughness finish
   output specular shine
@@ -64,34 +67,30 @@ asset SkinHead {
     }
     surface.paint(spots, blend = surface.source_over)
 
-    // Relief: the height is grey; pores are small pits.
+    // Keep a low relief on the entire head, also under the hair and on the neck.
     layer height(alpha = surface.source_over) {
       rect(0, 0, 690, 730, #808080)
       pores = noise.mask({0, 0}, {690, 730}, noise.mode_value, {0.7, 0.7}, 0.6, seed.initial().fork("pores"), octaves = 1, softness = 0.2, comparison = noise.above, warp_amount = 0.0)
       surface.paint(pores, #747474)
-      // Deeper pores on the nose and the cheek.
-      layer zone(alpha = surface.source_over) {
-        oval(678.0, 470.0, 20.0, 34.0, #ffffff)
-        oval(600.0, 472.0, 46.0, 32.0, #ffffff)
-      }
-      clip(mask.from(zone)) {
-        surface.paint(pores, #6a6a6a)
-      }
     }
     layer directions(encoding = surface.normal) {
-      surface.paint(height.normal(1.0))
+      surface.paint(height.normal(0.66))
     }
     relief = directions
 
-    // Material maps, with the greys of skin.ips.
+    // The jaw and the temples are drier. Keep a soft highlight on the
+    // cheekbone and a continuous one along the bridge of the nose.
     layer rough(alpha = surface.source_over) {
       rect(0, 0, 690, 730, m.rough)
-      oily(m.rough_oily)
+      glow(531.0, 368.0, 74.0, 86.0, #a4a4a4, 223)
+      glow(567.0, 566.0, 107.0, 84.0, #a6a6a6, 235)
+      glow(604.0, 460.0, 58.0, 29.0, #828282, 200)
+      oily(color.mix(m.rough_oily, m.rough, 0.52))
     }
     finish = rough
     layer gloss(alpha = surface.source_over) {
       rect(0, 0, 690, 730, m.shine)
-      oily(m.shine_oily)
+      oily(color.mix(m.shine_oily, m.shine, 0.4))
     }
     shine = gloss
     layer occlusion(alpha = surface.source_over) {
@@ -99,12 +98,16 @@ asset SkinHead {
       spot(622.0, 390.0, 28.0, 7.0, m.shade_fold)
     }
     occluded = occlusion
+    pad = tissue.Tissue(base = #919191, thickness = thickness, subsurface = subsurface)
+    orbit = tissue.Tissue(base = #626262, thickness = thickness, subsurface = subsurface)
+    nose = tissue.Tissue(base = m.thin_nose, limit = m.scatter_nose, thickness = thickness, subsurface = subsurface)
+    ear = tissue.Tissue(base = m.thin_ear, limit = m.scatter_ear, thickness = thickness, subsurface = subsurface)
     layer scatter(alpha = surface.source_over) {
-      thin_parts(m.scatter_ear, m.scatter_nose)
+      anatomy(pad.flesh, orbit.flesh, nose.flesh, ear.flesh)
     }
     flesh = scatter
     layer volume(alpha = surface.source_over) {
-      thin_parts(m.thin_ear, m.thin_nose)
+      anatomy(pad.depth, orbit.depth, nose.depth, ear.depth)
     }
     depth = volume
   }
@@ -115,8 +118,8 @@ asset SkinHead {
     m = skin.Skin(base = skin_tone(tone))
     dark = color.scale(m.shadow, 0.4)
     layer inside(alpha = surface.source_over) {
-      glow(100.0, 100.0, 84.0, 68.0, color.scale(m.shadow, 0.7), 130)
-      glow(100.0, 100.0, 58.0, 46.0, dark, 235)
+      glow(100.0, 100.0, 87.0, 72.0, color.scale(m.shadow, 0.67), 168)
+      glow(100.0, 100.0, 64.0, 52.0, dark, 245)
     }
     surface.paint(inside, blend = surface.source_over)
     // Relief: the skin rises a little to the rim and turns into the nostril, without
@@ -158,16 +161,44 @@ asset SkinHead {
     return #c58c6a
   }
 
-  // The parts that light passes through: the ear, and the wings and the tip of the nose.
-  thin_parts(ear: color, nose: color) {
-    spot(398.0, 425.0, 26.0, 44.0, ear)
-    spot(676.0, 480.0, 14.0, 16.0, nose)
+  // Both maps follow the same paths. Keep the centre of the ear thicker
+  // than the rim, and the nose bridge thicker than the tip and wings.
+  anatomy(pad: color, orbit: color, nose: color, ear: color) {
+    field(686.0, 338.0, 167.0, 154.0, pad, 0.62)
+    field(628.0, 484.0, 155.0, 145.0, pad, 0.84)
+    field(688.0, 585.0, 107.0, 88.0, pad, 0.74)
+    field(615.0, 416.0, 87.0, 62.0, orbit, 0.8)
+    field(689.0, 554.0, 80.0, 65.0, orbit, 0.82)
+    field(689.0, 437.0, 26.0, 64.0, orbit, 0.85)
+    field(689.0, 470.0, 24.0, 27.0, nose, 0.92)
+    field(665.0, 484.0, 17.0, 17.0, nose, 0.96)
+    field(396.0, 422.0, 37.0, 63.0, ear, 0.9)
+    field(395.0, 400.0, 28.0, 31.0, ear, 0.98)
+    field(389.0, 453.0, 19.0, 26.0, ear, 0.82)
+    field(406.0, 426.0, 17.0, 22.0, nose, 0.85)
+  }
+
+  // Blend the path profiles continuously. Increase the sample count on
+  // broad areas so that back light does not show concentric bands.
+  field(x: f32, y: f32, rx: f32, ry: f32, tint: color, strength: f32) {
+    steps = int(clamp(max(rx, ry) * 0.58, 14.0, 72.0))
+    previous = 0.0
+    for step in 0..steps {
+      t = (float(step) + 1.0) / float(steps)
+      coverage = strength * smoothstep(0.0, 1.0, t)
+      alpha = (coverage - previous) / (1.0 - previous)
+      radius = lerp(1.0, 0.15, t)
+      oval(x, y, rx * radius, ry * radius, color.set_a(tint, int(255.0 * alpha + 0.5)))
+      previous = coverage
+    }
   }
 
   // The oily middle of the face: the forehead and the nose.
   oily(grey: color) {
-    glow(650.0, 300.0, 44.0, 52.0, grey, 255)
-    glow(680.0, 470.0, 14.0, 34.0, grey, 255)
+    field(689.0, 317.0, 99.0, 78.0, grey, 0.56)
+    field(689.0, 424.0, 27.0, 78.0, grey, 0.53)
+    field(689.0, 470.0, 27.0, 31.0, grey, 0.67)
+    field(688.0, 614.0, 48.0, 24.0, grey, 0.40)
   }
 
   // A soft spot of a map: about nine tenths of the grey in the middle, nothing at the

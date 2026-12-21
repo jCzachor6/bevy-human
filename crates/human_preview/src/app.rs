@@ -2,7 +2,7 @@
 use crate::{
     adapter::{self, Session},
     camera,
-    cli::{Cli, View, discover_manifests},
+    cli::{Cli, Lighting, View, discover_manifests},
     inspection::{self, InspectionSettings, ModeRegistry},
     playback::{self, PlaybackState},
     scene,
@@ -25,6 +25,10 @@ use std::{
 #[derive(Resource)]
 pub(crate) struct PreviewConfig {
     pub view: View,
+    pub lighting: Lighting,
+    pub lod: Option<bevy_human::HumanLodLevel>,
+    pub gaze_target: Option<[f32; 3]>,
+    pub blink_seed: Option<u32>,
     /// The turn of the light about the vertical axis, in degrees.
     pub light_yaw: f32,
     /// A camera that the command line sets: these values replace the values of the view.
@@ -123,8 +127,13 @@ fn build_app(
     {
         std::fs::create_dir_all(parent)?;
     }
+    let lod = cli.lod.map(|n| bevy_human::HumanLodLevel::ALL[n as usize]);
     let config = PreviewConfig {
         view: cli.view,
+        lighting: cli.lighting.unwrap_or_else(|| cli.view.lighting()),
+        lod,
+        gaze_target: cli.gaze_target,
+        blink_seed: cli.blink_seed,
         light_yaw: cli.light_yaw,
         focus: cli.focus.map(Vec3::from_array),
         distance: cli.distance,
@@ -149,7 +158,8 @@ fn build_app(
                 path,
                 ready_frames: 45,
                 max_attempts: 4,
-                min_coverage: 0.08,
+                // A pair of brows or a single lash strip occupies very few pixels.
+                min_coverage: if cli.isolate { 0.005 } else { 0.08 },
                 timeout: Duration::from_secs(90),
                 failed_frame_limit: 8,
             }),
@@ -192,9 +202,32 @@ fn build_app(
     )
     .add_plugins(HumanPlugin)
     .add_plugins(PreviewPlugin);
-    if show_window && !cli.once {
-        app.add_plugins(bevy_human::HumanGamePlugin)
-            .add_systems(Update, status::lod_controls.before(HumanSet::Collect));
+    if lod.is_some() || (show_window && !cli.once) {
+        app.add_plugins(bevy_human::HumanGamePlugin);
+        if show_window {
+            app.add_systems(Update, status::lod_controls.before(HumanSet::Collect));
+        }
+    }
+    if lod.is_some() || cli.gaze_target.is_some() || cli.blink_seed.is_some() {
+        app.add_observer(
+            move |event: On<Add<bevy_human::HumanRequest>>, mut commands: Commands| {
+                let mut root = commands.entity(event.entity);
+                if let Some(level) = lod {
+                    root.insert((
+                        bevy_human::HumanCharacter::npc(),
+                        bevy_human::HumanLod::Fixed(level),
+                    ));
+                }
+                if cli.gaze_target.is_some() || cli.blink_seed.is_some() {
+                    root.insert(bevy_human::HumanFaceMotion {
+                        target: cli.gaze_target.map(Vec3::from_array),
+                        blink: cli.blink_seed.is_some(),
+                        seed: cli.blink_seed,
+                        ..default()
+                    });
+                }
+            },
+        );
     }
     #[cfg(feature = "tinynedo")]
     {

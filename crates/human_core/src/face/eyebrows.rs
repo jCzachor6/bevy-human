@@ -1,20 +1,21 @@
 //! A soft bed of roots, short clumps of hair and individual hairs at the edges.
 //! The two brows share one atlas. Each one follows its own side of the fitted face.
 
+use super::strands::{Patch, interpolate_weights, samples, smooth};
 use super::{FaceKind, SIDES, Surface, error, flip, group, mean};
 use crate::{
-    ContentDigest, HumanResult, Vec2, Vec3,
+    HumanResult, Vec2, Vec3,
     build::GeneratedPart,
     geometry::BaseModel,
     lod::DetailLevel,
     recipe::{Face, FaceInput},
-    rig::{Influence, merge_weights},
+    rig::Influence,
     skin::mesh::RegionMesh,
 };
 use glam::Mat2;
 
 /// Width and height of the texture that the mesh addresses, in pixels.
-pub const ATLAS: (u32, u32) = (1024, 512);
+pub use super::strands::ATLAS;
 /// Increment when patch placement or the mapping of an atlas tile changes.
 pub const ATLAS_VERSION: u32 = 1;
 const MAX_CLUSTERS: usize = 64;
@@ -28,20 +29,6 @@ pub struct BrowShape {
     pub arch: f32,
     seed: u32,
     peak: f32,
-}
-
-// Each patch has a stable set of samples. A change to one hair or one control
-// must not advance the random stream of another.
-fn samples(seed: u32, patch: u8, side: u8) -> [f32; 32] {
-    let [a, b, c, d] = seed.to_le_bytes();
-    ContentDigest::of(&[a, b, c, d, patch, side])
-        .0
-        .map(|v| f32::from(v) / 255.0)
-}
-
-fn smooth(a: f32, b: f32, value: f32) -> f32 {
-    let t = ((value - a) / (b - a)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 impl BrowShape {
@@ -66,7 +53,7 @@ impl BrowShape {
     }
 
     fn patches(self) -> impl Iterator<Item = Patch> {
-        std::iter::once(Patch::Roots)
+        std::iter::once(Patch::BrowRoots)
             .chain((0..self.clusters()).map(Patch::Cluster))
             .chain((0..FINE_HAIRS).map(Patch::Fine))
     }
@@ -140,13 +127,13 @@ impl BrowShape {
         let rise = smooth(0.02, self.peak, t) - 0.84 * smooth(self.peak, 1.05, t);
         let head = 1.0 - smooth(0.0, 0.26, t);
         let centre = Vec2::new(
-            8.0 + 54.0 * t - 4.4 * t.powi(4),
-            17.4 + 0.7 * head + 5.3 * self.arch * rise,
+            7.5 + 53.0 * t - 4.4 * t.powi(4),
+            15.6 + 0.35 * head + 5.5 * self.arch * rise,
         );
-        let width = 4.9
+        let width = 5.6
             * self.thickness
-            * (0.58 + 0.42 * smooth(0.0, 0.17, t))
-            * (1.0 - 0.86 * smooth(0.32, 1.05, t));
+            * (0.49 + 0.51 * smooth(0.0, 0.18, t))
+            * (1.0 - 0.9 * smooth(0.36, 1.04, t));
         (centre, width)
     }
 
@@ -220,97 +207,6 @@ impl Ribbon {
         let point = a.lerp(b, t) + (b - a).normalize().perp() * (across * width);
         let lift = 0.07 + self.height * t * (3.0 - 2.25 * t);
         (point, lift)
-    }
-}
-
-#[derive(Clone, Copy)]
-enum Patch {
-    Roots,
-    Cluster(usize),
-    Fine(usize),
-}
-
-#[derive(Clone, Copy)]
-struct Vertex {
-    t: f32,
-    across: f32,
-    canvas: Vec2,
-    atlas: Vec2,
-}
-
-impl Patch {
-    fn region(self) -> &'static str {
-        match self {
-            Self::Roots => "roots",
-            Self::Cluster(_) => "clusters",
-            Self::Fine(_) => "fine_hairs",
-        }
-    }
-
-    fn grid(self) -> (u32, u32) {
-        match self {
-            Self::Roots => (56, 10),
-            _ => (4, 1),
-        }
-    }
-
-    // The top 192 rows hold the bed. The next 256 hold 8 by 8 tufts.
-    // The bottom 64 hold 8 by 2 single hairs. Each tile runs from right to left.
-    fn vertices(self) -> impl Iterator<Item = Vertex> {
-        let (columns, rows) = self.grid();
-        let (top, height, tile) = match self {
-            Self::Roots => (0.0, 192.0, None),
-            Self::Cluster(i) => (192.0, 256.0, Some(i)),
-            Self::Fine(i) => (448.0, 64.0, Some(i)),
-        };
-        (0..=columns).flat_map(move |x| {
-            (0..=rows).map(move |y| {
-                let t = x as f32 / columns as f32;
-                // Sample the broad inner end more closely where the skin curves
-                // around the eye socket. Keep the texture in the same proportion.
-                let t = if tile.is_none() {
-                    t * (0.70 + 0.30 * t)
-                } else {
-                    t
-                };
-                let v = y as f32 / rows as f32;
-                let mut canvas = Vec2::new(1.0 - t, v);
-                if let Some(i) = tile {
-                    canvas = (Vec2::new((i % 8) as f32, (i / 8) as f32) + canvas)
-                        * Vec2::new(0.125, 32.0 / height);
-                }
-                Vertex {
-                    t,
-                    across: 1.0 - 2.0 * v,
-                    canvas,
-                    atlas: Vec2::new(canvas.x, (top + canvas.y * height) / ATLAS.1 as f32),
-                }
-            })
-        })
-    }
-
-    fn triangles(self) -> impl Iterator<Item = [u32; 3]> {
-        self.triangles_at(DetailLevel::L0)
-    }
-
-    fn triangles_at(self, level: DetailLevel) -> impl Iterator<Item = [u32; 3]> {
-        let (columns, rows) = self.grid();
-        let (dx, dy) = match (level, self) {
-            (DetailLevel::L0, _) => (1, 1),
-            (DetailLevel::L1, Self::Roots) => (2, 2),
-            (DetailLevel::L1, Self::Cluster(i)) if i % 2 == 0 => (2, 1),
-            (DetailLevel::L2, Self::Roots) => (4, 5),
-            _ => (0, 1),
-        };
-        (0..if dx == 0 { 0 } else { columns })
-            .step_by(dx.max(1) as usize)
-            .flat_map(move |x| {
-                (0..rows).step_by(dy as usize).flat_map(move |y| {
-                    let a = x * (rows + 1) + y;
-                    let b = a + dx * (rows + 1);
-                    [[a, b, b + dy], [a, b + dy, a + dy]]
-                })
-            })
     }
 }
 
@@ -410,7 +306,7 @@ pub(super) fn build(
             let first = surface.positions.len() as u32;
             let side_key = index as u8 + 1;
             let ribbon = match patch {
-                Patch::Roots => None,
+                Patch::BrowRoots => None,
                 Patch::Cluster(i) => Some(shape.ribbon(i, false, side_key)),
                 Patch::Fine(i) => Some(shape.ribbon(i, true, side_key)),
             };
@@ -443,17 +339,12 @@ pub(super) fn build(
                 }
                 surface.uvs.push(vertex.atlas);
                 if let Some(weights) = weights {
-                    let mut influences = Vec::new();
-                    for (id, factor) in ids.into_iter().zip(factors) {
-                        let source = weights
-                            .get(id)
-                            .ok_or_else(|| error("a brow anchor has no skin weights"))?;
-                        influences.extend(source.iter().map(|influence| Influence {
-                            bone: influence.bone,
-                            weight: factor * influence.weight,
-                        }));
-                    }
-                    skin_weights.push(merge_weights(influences, skin_weights.len())?);
+                    skin_weights.push(interpolate_weights(
+                        weights,
+                        ids,
+                        factors,
+                        skin_weights.len(),
+                    )?);
                 }
             }
             surface

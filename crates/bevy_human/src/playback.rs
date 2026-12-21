@@ -1,5 +1,8 @@
 //! Independent native playback and facial-layer application.
-use crate::{HumanAnimation, HumanFacialPose, HumanGameDriven, HumanHostPose, HumanRootMotion};
+use crate::{
+    HumanAnimation, HumanFacialPose, HumanGameDriven, HumanHostPose, HumanRootMotion,
+    face_motion::Motion,
+};
 use bevy::prelude::*;
 use human_core::animation::RootMotionDelta;
 
@@ -71,13 +74,19 @@ pub(crate) fn update_animations(
     }
 }
 
-/// The clip writes only canonical joints, so a face pose stays valid until its layer changes.
+type FaceChanges = Or<(Changed<HumanFacialPose>, Changed<Motion>)>;
+
+/// Resample only when the authored layer or its temporary controls change.
 pub(crate) fn update_faces(
-    faces: Query<&HumanFacialPose, Changed<HumanFacialPose>>,
+    faces: Query<(&HumanFacialPose, Option<&Motion>, Has<HumanHostPose>), FaceChanges>,
     mut transforms: Query<&mut Transform>,
 ) {
-    for face in &faces {
-        let Ok(local) = face.layer.evaluate() else {
+    for (face, motion, hosted) in &faces {
+        if motion.is_some() && hosted {
+            continue;
+        }
+        let Ok(local) = motion.map_or_else(|| face.layer.evaluate(), |m| m.evaluate(&face.layer))
+        else {
             continue;
         };
         for index in &face.layer.mask {

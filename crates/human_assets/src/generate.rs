@@ -274,7 +274,8 @@ pub fn pose_library(
     Ok(None)
 }
 
-fn convert_pose_set(set: ImportedPoseSet) -> AssetResult<PoseLibrary> {
+/// Convert an installed pose set for a host that selects the rig at runtime.
+pub fn convert_pose_set(set: ImportedPoseSet) -> AssetResult<PoseLibrary> {
     Ok(PoseLibrary {
         body: set.body.into_iter().map(convert_pose_unit).collect(),
         face: set.face.into_iter().map(convert_pose_unit).collect(),

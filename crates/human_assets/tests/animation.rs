@@ -403,11 +403,12 @@ fn sample_globals(
 ) -> Vec<Mat4> {
     let mut globals = Vec::with_capacity(fitted.bones.len());
     for index in 0..fitted.bones.len() {
-        let transform = if index < UAL1_JOINT_COUNT {
-            local[index]
-        } else {
-            fitted.bones[index].rest_local
-        };
+        // A body clip omits the supplementary face joints. A sampled
+        // face layer supplies their actual local transforms.
+        let transform = local
+            .get(index)
+            .copied()
+            .unwrap_or(fitted.bones[index].rest_local);
         let matrix = match fitted.bones[index].parent {
             Some(parent) => globals[parent as usize] * transform.matrix(),
             None => transform.matrix(),
@@ -424,6 +425,93 @@ fn sample_matrices(
     fitted
         .joint_matrices(&sample_globals(fitted, local))
         .unwrap()
+}
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and ual.core"]
+fn fitted_lids_meet_over_a_turning_eye_and_carry_the_lashes() {
+    use human_core::face::{FaceKind, fitted_eyes};
+
+    let mut recipe: Value =
+        serde_json::from_str(include_str!("../../../assets/humans/rigged.human.json")).unwrap();
+    // A tall right eye needs more travel than the default UAL blink.
+    // A low left fold can double back over the tear duct.
+    recipe["modifiers"] = json!({
+        "eyes/r-eye-height1-decr|incr": 0.7,
+        "eyes/r-eye-height2-decr|incr": 0.8,
+        "eyes/r-eye-height3-decr|incr": 0.68,
+        "eyes/l-eye-epicanthus-in|out": 0.85,
+        "eyes/l-eye-eyefold-down|up": -0.6,
+        "eyes/l-eye-height2-decr|incr": -0.29,
+        "eyes/l-eye-corner2-down|up": -0.47,
+    });
+    recipe["pose"] = json!({"face_units":{"RightUpperLidClosed":0.94,"RightLowerLidUp":0.12}});
+    let human = build_text(&recipe.to_string()).generated;
+    // Rings 3, 6, 7 and 10 on the medial side of the left hm08 lid.
+    let [root, inner, outer, cheek] =
+        [6850, 6852, 11512, 6894].map(|i| human.logical_positions[i].truncate());
+    assert!((outer - inner).dot(cheek - root) > 0.);
+    let rig = human.rig.as_ref().unwrap();
+    let layer = &human.pose.as_ref().unwrap().face;
+    let part = |kind: FaceKind| {
+        human
+            .attachments
+            .iter()
+            .find(|p| p.asset == kind.asset())
+            .unwrap()
+    };
+    let center = fitted_eyes(&human.attachments).unwrap()[1].center;
+    let pole = part(FaceKind::Eyes).geometry.positions[0];
+    let radius = center.distance(pole);
+    let eye = rig.bones.iter().position(|b| b.name == "eye.R").unwrap();
+    let sample = |close: f32, gaze: f32| {
+        let values = BTreeMap::from([
+            ("RightUpperLidClosed".into(), 0.94 * close),
+            ("RightLowerLidUp".into(), 0.12 * close),
+            ("RightEyeturn".into(), gaze * 0.8),
+            ("RightEyeVertical".into(), gaze * -0.58),
+        ]);
+        let local = layer.evaluate_with_values(&values).unwrap();
+        let matrices = sample_matrices(rig, &local);
+        let point = |i: usize| {
+            skin_position(human.logical_positions[i], &rig.weights[i], &matrices).unwrap()
+        };
+        let globe = matrices[eye].transform_point3(center);
+        // hm08 logical vertices through the right pupil. Each cross section
+        // goes from the buried return through the film to the exposed shelf.
+        for [inside, film, shelf] in [[1082, 1056, 6756], [1095, 1069, 6774]] {
+            assert!(point(inside).distance(globe) < radius);
+            assert!(point(shelf).distance(globe) > radius);
+            assert!(rig.weights[film].len() <= 2);
+            assert_eq!(rig.weights[inside], rig.weights[film]);
+            assert_eq!(rig.weights[shelf], rig.weights[film]);
+        }
+        (
+            point(1056).y - point(1069).y,
+            matrices[eye].transform_point3(pole),
+        )
+    };
+    let (open, _) = sample(0., 0.);
+    let (half, _) = sample(0.5, 0.);
+    let (shut, straight) = sample(1., 0.);
+    let (turned, looking) = sample(1., 1.);
+    assert!(open > 0.009 && half > 0.002 && half < open);
+    assert!((-0.001..0.0002).contains(&shut), "{shut}");
+    assert!(straight.distance(looking) > 0.002);
+    assert!((shut - turned).abs() < 1e-5);
+
+    let weights = &part(FaceKind::Lashes).skin_weights;
+    for side in weights.chunks_exact(weights.len() / 2) {
+        let hairs = &side[5 * (12 + 13)..];
+        assert!(!hairs.is_empty());
+        for strip in hairs.chunks_exact(10) {
+            assert!(
+                strip
+                    .iter()
+                    .all(|w| w == &strip[0] && (1..=4).contains(&w.len()))
+            );
+        }
+    }
 }
 
 #[test]

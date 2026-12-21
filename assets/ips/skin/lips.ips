@@ -16,6 +16,7 @@
 // Variety: medium
 enable mesh_regions
 import skin from "skin.ips"
+import tissue from "tissue.ips"
 
 asset SkinLips {
   size 225x347
@@ -25,6 +26,8 @@ asset SkinLips {
   input color lips = #00000000
   input f32 lip_fullness = -1.0
   input f32 lip_gloss = -1.0
+  input f32 subsurface = 0.55
+  input f32 thickness = 0.5
   input mesh {
     region chart
     region upper_lip
@@ -36,6 +39,8 @@ asset SkinLips {
   output clearcoat wet
   output clearcoat_roughness wet_finish
   output ao occluded
+  output subsurface flesh
+  output thickness depth
 
   const distribution typical = gaussian(mean = 0.5, sigma = 0.18)
 
@@ -52,21 +57,30 @@ asset SkinLips {
     // The mouth opening has no triangle: the pixels at its border show this.
     oval(225.0, 170.0, 150.0, 30.0, color.mix(mo.mucosa, mo.deep, 0.5))
 
-    // Relief: pores as small pits.
+    // Scale the pores with this island. The wet margin covers them below.
+    pores = noise.mask({0, 0}, {225, 347}, noise.mode_cell, {0.105, 0.128}, 0.22, seed.initial().fork("pores"), octaves = 1, softness = 0.23, comparison = noise.below, warp_amount = 0.0)
     layer height(alpha = surface.source_over) {
       rect(0, 0, 225, 347, #808080)
-      pores = noise.mask({0, 0}, {225, 347}, noise.mode_value, {0.175, 0.175}, 0.6, seed.initial().fork("pores"), octaves = 1, softness = 0.3, comparison = noise.above, warp_amount = 0.0)
-      surface.paint(pores, #787878)
+      surface.paint(pores, #727272)
     }
     layer directions(encoding = surface.normal) {
-      surface.paint(height.normal(2.0, 1.0))
+      surface.paint(height.normal(1.85, 0.6))
     }
     relief = directions
-
     layer rough(alpha = surface.source_over) {
       rect(0, 0, 225, 347, m.rough)
+      surface.paint(pores, #969696)
     }
     finish = rough
+    around = tissue.Tissue(base = #969696, thickness = thickness, subsurface = subsurface)
+    layer scatter(alpha = surface.source_over) {
+      rect(0, 0, 225, 347, around.flesh)
+    }
+    flesh = scatter
+    layer volume(alpha = surface.source_over) {
+      rect(0, 0, 225, 347, around.depth)
+    }
+    depth = volume
     layer reflection(alpha = surface.source_over) {
       rect(0, 0, 225, 347, m.shine)
     }
@@ -85,22 +99,23 @@ asset SkinLips {
     }
     surface.paint(red, blend = surface.source_over)
     relief = bumps(1.0, full)
+    light_path(1.0, full, thickness, subsurface)
 
     layer rough(alpha = surface.source_over) {
-      shape(1.0, full, color.mix(m.rough_lip, #2c2c2c, level))
+      shape(1.0, full, color.mix(#818181, #4a4a4a, level))
       lines(1.0, full, #9a9a9a, 1.3)
     }
     finish = rough
     layer reflection(alpha = surface.source_over) {
-      shape(1.0, full, m.shine_wet)
+      shape(1.0, full, color.mix(#c6c6c6, m.shine_wet, level))
     }
     shine = reflection
     layer film(alpha = surface.source_over) {
-      coat(1.0, full, color.mix(#3c3c3c, m.coat_lip, level), color.mix(m.coat_lip_edge, m.coat_wet, level))
+      coat(1.0, full, color.mix(#101010, #555555, level), color.mix(#282828, m.coat_lip, level))
     }
     wet = film
     layer film_finish(alpha = surface.source_over) {
-      coat(1.0, full, color.mix(m.coat_rough_edge, #3a3a3a, level), color.mix(#505050, m.coat_rough_wet, level))
+      coat(1.0, full, color.mix(m.coat_rough_edge, #636363, level), color.mix(#707070, #3c3c3c, level))
     }
     wet_finish = film_finish
     layer occlusion(alpha = surface.source_over) {
@@ -121,28 +136,42 @@ asset SkinLips {
     }
     surface.paint(red, blend = surface.source_over)
     relief = bumps(0.0, full)
+    light_path(0.0, full, thickness, subsurface)
 
     layer rough(alpha = surface.source_over) {
-      shape(0.0, full, color.mix(m.rough_lip, #2c2c2c, level))
+      shape(0.0, full, color.mix(#818181, #4a4a4a, level))
       lines(0.0, full, #9a9a9a, 1.3)
     }
     finish = rough
     layer reflection(alpha = surface.source_over) {
-      shape(0.0, full, m.shine_wet)
+      shape(0.0, full, color.mix(#c6c6c6, m.shine_wet, level))
     }
     shine = reflection
     layer film(alpha = surface.source_over) {
-      coat(0.0, full, color.mix(#3c3c3c, m.coat_lip, level), color.mix(m.coat_lip_edge, m.coat_wet, level))
+      coat(0.0, full, color.mix(#101010, #555555, level), color.mix(#282828, m.coat_lip, level))
     }
     wet = film
     layer film_finish(alpha = surface.source_over) {
-      coat(0.0, full, color.mix(m.coat_rough_edge, #3a3a3a, level), color.mix(#505050, m.coat_rough_wet, level))
+      coat(0.0, full, color.mix(m.coat_rough_edge, #636363, level), color.mix(#707070, #3c3c3c, level))
     }
     wet_finish = film_finish
     layer occlusion(alpha = surface.source_over) {
       shade(0.0, full, m.shade_hole)
     }
     occluded = occlusion
+  }
+
+  // Follow the same edge as the lip colour. The lower lip has more volume.
+  light_path(upper: f32, full: f32, thickness: f32, subsurface: f32) {
+    lip = tissue.Tissue(base = color.mix(#565656, #494949, upper), thickness = thickness, subsurface = subsurface)
+    layer scatter(alpha = surface.source_over) {
+      shape(upper, full, lip.flesh)
+    }
+    flesh = scatter
+    layer volume(alpha = surface.source_over) {
+      shape(upper, full, lip.depth)
+    }
+    depth = volume
   }
 
   skin_tone(tone: color) -> color {
@@ -181,7 +210,7 @@ asset SkinLips {
     if (fullness >= 0.0) {
       part = fullness
     }
-    return 6.2 + 1.6 * clamp(part, 0.0, 1.0)
+    return 5.85 + 1.65 * clamp(part, 0.0, 1.0)
   }
 
   gloss_level(gloss: f32) -> f32 {
@@ -191,7 +220,7 @@ asset SkinLips {
     if (gloss >= 0.0) {
       return clamp(gloss, 0.0, 1.0)
     }
-    return clamp(rolled, 0.0, 1.0)
+    return 0.65 * clamp(rolled, 0.0, 1.0)
   }
 
   // The canvas row of a ring of the mesh.
@@ -213,7 +242,7 @@ asset SkinLips {
   // The ring where the red ends at a place along the lip: it comes nearer to the
   // opening at the corner of the mouth.
   edge(u: f32, full: f32) -> f32 {
-    return lerp(5.3, full, smoothstep(0.0, 0.32, u))
+    return lerp(3.75, full, smoothstep(0.0, 0.44, u))
   }
 
   // The red of one lip to `inside` rings before its edge, one column at a time.
@@ -232,9 +261,9 @@ asset SkinLips {
   // The red of one lip in one colour, with a soft edge.
   shape(upper: f32, full: f32, tint: color) {
     for step in 0..4 {
-      body(upper, full, float(step) * 0.06 - 0.09, color.set_a(tint, 84))
+      body(upper, full, float(step) * 0.26 - 0.28, color.set_a(tint, 58))
     }
-    body(upper, full, 0.15, tint)
+    body(upper, full, 0.65, tint)
   }
 
   // One column from `top` to `bottom`, with a partial pixel at each end.
@@ -266,8 +295,8 @@ asset SkinLips {
 
   // One lip in colour.
   paint(upper: f32, full: f32, lip: color, base: color, mucosa: color) {
-    deep = color.mix(color.scale(lip, 0.62), #4a1820, 0.3)
-    light = color.mix(lip, mucosa, 0.4)
+    deep = color.mix(color.scale(lip, 0.74), #5f2121, 0.25)
+    light = color.mix(lip, mucosa, 0.28)
     inner = color.mix(mucosa, lip, 0.35)
     layer outline(alpha = surface.source_over) {
       shape(upper, full, #ffffff)
@@ -289,8 +318,8 @@ asset SkinLips {
         glow(232.0, row(4.0, upper), 96.0, 30.0, light, 96)
       }
       // The edge of the red is a little darker.
-      body(upper, full, -0.3, color.set_a(deep, 40))
-      lines(upper, full, deep, 1.0)
+      body(upper, full, -0.3, color.set_a(deep, 18))
+      lines(upper, full, deep, 0.62)
     }
     clip(mask.from(outline)) {
       surface.paint(fill, blend = surface.source_over)
@@ -318,7 +347,7 @@ asset SkinLips {
       body(upper, full, -0.1, #949494)
       body(upper, full, 0.1, #8a8a8a)
       body(upper, full, 0.3, #808080)
-      lines(upper, full, #202020, 1.3)
+      lines(upper, full, #404040, 0.8)
     }
     layer cover(alpha = surface.source_over) {
       for step in 0..4 {
@@ -370,11 +399,11 @@ asset SkinLips {
     }
     layer fill(alpha = surface.source_over) {
       rect(0, 0, 256, 144, thin)
-      glow(150.0, row(meet(upper), upper), 150.0, 30.0, thick, 255)
+      glow(177.0, row(meet(upper) + 1.1, upper), 85.0, 28.0, thick, 135)
       if (upper > 0.5) {
-        glow(226.0, row(4.4, upper), 60.0, 22.0, thick, 200)
+        glow(202.0, row(4.4, upper), 50.0, 17.0, thick, 150)
       } else {
-        glow(214.0, row(3.8, upper), 110.0, 28.0, thick, 230)
+        glow(210.0, row(3.8, upper), 68.0, 18.0, thick, 206)
       }
     }
     clip(mask.from(outline)) {

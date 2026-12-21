@@ -354,8 +354,9 @@ fn the_painted_skin_of_the_real_body_is_whole_and_the_same_with_each_number_of_t
     let skin: Skin = serde_json::from_str(
         r##"{
             "seed": 3,
-            "inputs": { "tone": "#c58c6a" },
+            "inputs": { "tone": "#c58c6a", "subsurface": 0.55, "thickness": 0.5 },
             "layers": {
+                "complexion": { "seed": 12, "inputs": { "pores": 0.7, "fine_wrinkles": 0.55 } },
                 "blush": { "inputs": { "strength": 0.6 } },
                 "age": { "inputs": { "strength": 0.8 } },
                 "freckles": { "inputs": { "amount": 0.8 } },
@@ -374,6 +375,25 @@ fn the_painted_skin_of_the_real_body_is_whole_and_the_same_with_each_number_of_t
     let image = paint(&request(4)).unwrap();
     assert_eq!(paint(&request(1)).unwrap(), image);
 
+    // Sample the channels used by Bevy and glTF on the head and both
+    // enlarged charts. The ear rim transmits more light than the cheek.
+    let scatter = image.maps.coat.as_ref().unwrap();
+    let depth = image.maps.thickness.as_ref().unwrap();
+    let tissue = |x: usize, y: usize| {
+        let i = (y * SIZE as usize + x) * 4;
+        (scatter[i + 3], depth[i + 1])
+    };
+    let ear = tissue(1710, 1351);
+    let cheek = tissue(1771, 1135);
+    assert!(ear.0 > cheek.0 && ear.1 < cheek.1 && cheek.0 > 0);
+    for (x, y) in [(1780, 1064), (178, 80), (1755, 112)] {
+        let (light, path) = tissue(x, y);
+        assert!(
+            light > cheek.0 && path < cheek.1,
+            "({x},{y}) {light} {path}"
+        );
+    }
+
     let pixel = |x: u32, y: u32| -> [i32; 3] {
         let at = ((y * SIZE + x) * 4) as usize;
         [0, 1, 2].map(|channel| i32::from(image.color[at + channel]))
@@ -390,13 +410,36 @@ fn the_painted_skin_of_the_real_body_is_whole_and_the_same_with_each_number_of_t
         );
     }
     // The same place of the line of the upper lashes on the island of each eye.
-    for [x, y] in [[176, 76], [1374, 75]] {
+    for [x, y] in [[177, 60], [1373, 59]] {
         let lash = pixel(x, y);
         assert!(
             lash.iter().sum::<i32>() < tone.iter().sum::<i32>() - 90,
             "{lash:?}"
         );
     }
+    // Ring 1 has a narrow tear film. Ring 2 is the smoother, pink
+    // margin between it and the dry skin. Sample both mirrored islands
+    // in the actual packed material that the renderer and GLB use.
+    let surface = image.maps.surface.as_ref().unwrap();
+    let at = |x: usize, y: usize| (y * SIZE as usize + x) * 4;
+    for [film, margin, dry] in [
+        [at(176, 76), at(177, 70), at(176, 49)],
+        [at(1374, 75), at(1373, 69), at(1374, 48)],
+        [at(188, 105), at(188, 112), at(188, 130)],
+        [at(1362, 104), at(1362, 111), at(1362, 129)],
+    ] {
+        assert!(surface[film + 1] < surface[margin + 1] && surface[margin + 1] < surface[dry + 1]);
+        assert!(surface[film + 3] > surface[margin + 3] && surface[margin + 3] > surface[dry + 3]);
+        assert!(scatter[film] > scatter[margin] && scatter[margin] > scatter[dry]);
+        assert!(scatter[film + 1] < scatter[margin + 1]);
+        for i in [film, margin] {
+            assert!(image.normal[i].abs_diff(128) <= 2 && image.normal[i + 1].abs_diff(128) <= 2);
+            assert!(i32::from(image.color[i]) * tone[1] > i32::from(image.color[i + 1]) * tone[0]);
+        }
+    }
+    let duct = at(246, 96);
+    assert!(scatter[duct] > scatter[at(188, 112)] && surface[duct + 1] < surface[at(188, 130) + 1]);
+
     for [x, y] in [[1023, 2005], [1279, 2006]] {
         let nail = pixel(x, y);
         assert!(

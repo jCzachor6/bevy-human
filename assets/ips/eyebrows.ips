@@ -29,7 +29,7 @@ asset Eyebrows {
     }
     // A soft shadow under the hairs, with skin showing through at the edges.
     cover = mask.from(bed)
-    surface.paint(cover.blur(14.0), color.set_a(color.scale(hair, 0.78), 198), blend = surface.source_over)
+    surface.paint(cover.blur(11.0), color.set_a(color.scale(hair, 0.68), 234), blend = surface.source_over)
     surface.paint(bed, blend = surface.source_over)
     maps(cover, 2048, 384, #c2c2c2, #969696)
     layer along(encoding = surface.normal) {
@@ -85,9 +85,9 @@ asset Eyebrows {
       dx = -min(x - 7.0, length)
       dy = lerp(-offset * 21.0, -56.0, head) + (-11.0 to 11.0)
       bend = (3.0 to 10.0) * (0.72 + 0.28 * rise)
-      width = 1.08 to 1.98
+      width = 1.32 to 2.32
       light = -9 to 8
-      alpha = (137.0 to 220.0) * smoothstep(-0.01, 0.104, t) * (1.0 - 0.54 * abs(offset))
+      alpha = (170.0 to 248.0) * smoothstep(-0.01, 0.14, t) * (1.0 - 0.58 * abs(offset))
       ink = color.set_a(color.shade(hair, light), int(alpha))
       if (directions != 0) {
         ink = color.anisotropy(dx, dy, 0.54)

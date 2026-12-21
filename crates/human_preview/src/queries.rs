@@ -21,4 +21,5 @@ pub(crate) type CaptureHuman = (
     &'static HumanRequest,
     Option<&'static HumanDiagnostics>,
     Option<&'static HumanSkinning>,
+    Option<&'static bevy_human::HumanLodState>,
 );

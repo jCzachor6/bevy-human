@@ -2,7 +2,8 @@
 use crate::{
     ContentDigest, ErrorCode, HumanError, HumanResult, Vec2, Vec3,
     catalog::{ControlKind, ModelEntry},
-    geometry::{Bounds, RenderGeometry, SparseDelta, TargetSet},
+    geometry::{BaseModel, Bounds, RenderGeometry, SparseDelta, TargetSet},
+    profile::hm08::face::RestFace,
     recipe::{Body, HumanRecipe, Origin, Phenotype},
 };
 use std::collections::BTreeMap;
@@ -771,6 +772,52 @@ pub fn deform_recipe(
     assets: &BodyAssets,
     build_key: ContentDigest,
 ) -> HumanResult<crate::build::GeneratedHuman> {
+    let positions = deform_positions(recipe, model, base_positions, visible_body, assets)?;
+    body_from_positions(
+        positions,
+        &assets.render,
+        assets.visible_indices.as_deref(),
+        build_key,
+        None,
+    )
+}
+
+/// A resolved model also supplies its topology and helper groups. Apply the rest
+/// correction once, before normals, rig fitting, skinning, attachments and LODs.
+pub(crate) fn deform_model(
+    recipe: &HumanRecipe,
+    entry: &ModelEntry,
+    model: &BaseModel,
+    assets: &BodyAssets,
+    build_key: ContentDigest,
+) -> HumanResult<crate::build::GeneratedHuman> {
+    let mut positions = deform_positions(
+        recipe,
+        entry,
+        &model.logical_positions,
+        &model.visible_body_vertices,
+        assets,
+    )?;
+    let face = crate::skin::rest_face(model);
+    if let Some(face) = &face {
+        face.fit(model, &mut positions, recipe);
+    }
+    body_from_positions(
+        positions,
+        &assets.render,
+        assets.visible_indices.as_deref(),
+        build_key,
+        face.as_deref().map(|f| (f, model)),
+    )
+}
+
+fn deform_positions(
+    recipe: &HumanRecipe,
+    model: &ModelEntry,
+    base_positions: &[Vec3],
+    visible_body: &[u32],
+    assets: &BodyAssets,
+) -> HumanResult<Vec<Vec3>> {
     if base_positions.is_empty() || base_positions.iter().any(|position| !position.is_finite()) {
         return Err(failure(
             ErrorCode::HumanGeometry,
@@ -790,12 +837,7 @@ pub fn deform_recipe(
             }
         }
     }
-    body_from_positions(
-        positions,
-        &assets.render,
-        assets.visible_indices.as_deref(),
-        build_key,
-    )
+    Ok(positions)
 }
 
 /// Reconstruct the inspection and base render surfaces from fitted logical
@@ -805,8 +847,15 @@ pub(crate) fn body_from_positions(
     render: &RenderSurface,
     visible_indices: Option<&[u32]>,
     build_key: ContentDigest,
+    fitted: Option<(&RestFace, &BaseModel)>,
 ) -> HumanResult<crate::build::GeneratedHuman> {
     let mut body = assemble_render(&positions, render)?;
+    if let Some((face, model)) = fitted
+        && let Some(anchors) = crate::face::eye_anchors(model, &positions)
+    {
+        crate::profile::hm08::face::skin_normals(&mut body, anchors);
+        face.margin_normals(&mut body, &positions, anchors);
+    }
     let base_surface = std::sync::Arc::new(body.clone());
     if let Some(indices) = visible_indices {
         if !indices.len().is_multiple_of(3)

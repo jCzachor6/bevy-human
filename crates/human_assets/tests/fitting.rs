@@ -156,17 +156,24 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
     }
     // The gaze axis is at the image centre, and the iris keeps its radius in the image.
     assert_eq!(eyes.uvs[0], human_core::Vec2::splat(0.5));
-    // Lashes: two strips of 5 by 12 and 5 by 13 vertices for each eye.
-    assert_eq!(lashes.positions.len(), 2 * (5 * 12 + 5 * 13));
+    let fitted = human_core::face::fitted_eyes(&dressed.attachments).unwrap();
+    let anchors =
+        human_core::face::eye_anchors(&imported.base, &dressed.logical_positions).unwrap();
+    for (eye, center) in fitted.into_iter().zip(anchors) {
+        assert!(eye.center.distance(center) < 1e-6);
+        assert!((0.2..0.9).contains(&eye.opening.unwrap()));
+    }
+    // Both eyes share the two root strips and atlas tiles. Only the raised
+    // fans and fine hairs have independent lean, length and root jitter.
+    const BEDS: usize = 5 * (12 + 13);
     let reflect = human_core::Vec3::new(-1.0, 1.0, 1.0);
     let half = lashes.positions.len() / 2;
-    for index in 0..half {
-        let mirrored = lashes.positions[index] * reflect;
-        let twin = (half..half * 2)
-            .find(|other| lashes.positions[*other].distance(mirrored) < 2e-4)
-            .unwrap_or_else(|| panic!("vertex {index} has no mirror vertex"));
-        assert!(lashes.uvs[index].distance(lashes.uvs[twin]) < 1e-4);
-    }
+    assert!((half - BEDS).is_multiple_of(10));
+    assert!((47..=78).contains(&((half - BEDS) / 10)));
+    assert_eq!(lashes.uvs[..half], lashes.uvs[half..]);
+    let distance = |i: usize| (lashes.positions[i] * reflect).distance(lashes.positions[half + i]);
+    assert!((0..BEDS).all(|i| distance(i) < 2e-4));
+    assert!((BEDS..half).any(|i| distance(i) > 2e-4));
     // The brow mesh has the same triangle layout as the mesh for the painter.
     // The roots follow the same arch. The hairs on each side vary independently.
     let atlas = human_core::face::eyebrows::BrowShape::from_face(&default.face).region_mesh();
@@ -195,13 +202,13 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
     );
     // An image shows its part on the right side of the character, seen from the front:
     // on that side (negative X) the image runs to its right edge toward the nose.
-    for part in [eyes, lashes] {
+    for (part, count) in [(eyes, eyes.positions.len() / 2), (lashes, BEDS)] {
         let half = part.positions.len() / 2;
         let by_x = |index: &usize| part.positions[*index].x;
-        let outer = (0..half)
+        let outer = (0..count)
             .min_by(|a, b| by_x(a).total_cmp(&by_x(b)))
             .unwrap();
-        let inner = (0..half)
+        let inner = (0..count)
             .max_by(|a, b| by_x(a).total_cmp(&by_x(b)))
             .unwrap();
         assert!(
@@ -211,20 +218,69 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         assert!(part.uvs[inner].x > part.uvs[outer].x + 0.5);
         // The left side is the mirror: there the image runs to its right edge toward
         // the nose too, which is the direction of negative X.
-        let outer = (half..half * 2)
+        let outer = (half..half + count)
             .max_by(|a, b| by_x(a).total_cmp(&by_x(b)))
             .unwrap();
-        let inner = (half..half * 2)
+        let inner = (half..half + count)
             .min_by(|a, b| by_x(a).total_cmp(&by_x(b)))
             .unwrap();
         assert!(part.positions[inner].x > 0.0);
         assert!(part.uvs[inner].x > part.uvs[outer].x + 0.5);
     }
-    // The upper lashes use the top half of the image, the lower lashes the bottom half.
-    assert!(
-        lashes.uvs[..60].iter().all(|uv| uv.y < 0.5)
-            || lashes.uvs[..65].iter().all(|uv| uv.y < 0.5)
-    );
+    // The contact shade lies between the two beds. Raised strands start
+    // below both beds and must never sample the shade.
+    for eye in lashes.uvs.chunks_exact(lashes.uvs.len() / 2) {
+        let columns = eye.iter().position(|uv| uv.x == 0.).unwrap() + 1;
+        assert!(matches!(columns, 12 | 13));
+        let (upper, lower) = eye[..BEDS].split_at(columns * 5);
+        assert!(upper[..columns].iter().all(|uv| uv.y == 107.5 / 512.));
+        assert!(
+            upper[columns..2 * columns]
+                .iter()
+                .all(|uv| uv.y == 76.5 / 512.)
+        );
+        assert!(upper[columns..].iter().all(|uv| uv.y <= 76.5 / 512.));
+        let columns = lower.len() / 5;
+        assert!(lower[..columns].iter().all(|uv| uv.y == 109.5 / 512.));
+        assert!(
+            lower[columns..2 * columns]
+                .iter()
+                .all(|uv| uv.y == 117.5 / 512.)
+        );
+        assert!(
+            lower[columns..]
+                .iter()
+                .all(|uv| (117.5 / 512. ..=187.5 / 512.).contains(&uv.y))
+        );
+        assert!(
+            eye[BEDS..]
+                .iter()
+                .all(|uv| (192. / 512. ..=1.).contains(&uv.y))
+        );
+    }
+    // At L1 there are still separate fans. At L2 only the root strips
+    // remain. Each triangle must stay in one of these two atlas areas.
+    use human_core::{
+        face::FaceKind,
+        lod::{DetailLevel, SurfaceKind, reduce},
+    };
+    let mut previous = lashes.indices.len();
+    for level in [DetailLevel::L1, DetailLevel::L2] {
+        let part = reduce(lashes, &[], SurfaceKind::Face(FaceKind::Lashes), level)
+            .unwrap()
+            .geometry;
+        assert_surface(&part);
+        assert!(part.indices.len() < previous);
+        previous = part.indices.len();
+        let raised = |i: u32| part.uvs[i as usize].y >= 192. / 512.;
+        assert_eq!(
+            part.indices.iter().copied().any(raised),
+            level == DetailLevel::L1
+        );
+        for &[a, b, c] in part.indices.as_chunks::<3>().0 {
+            assert!(raised(a) == raised(b) && raised(a) == raised(c));
+        }
+    }
     // Teeth: seven rows of 17 vertices for each arch: three rows of the wall, two of the
     // biting face, two of the inner face. The upper arch is first and uses the top half
     // of the image, up to the row of the biting edge; the lower arch uses the bottom half.
@@ -396,10 +452,14 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
     .unwrap()
     .into_recipe();
     let layers = run(layers_recipe.clone());
-    // The generated garments carry distinct depths and reference helper
-    // vertices, while delete masks name body vertices. An outer garment
-    // therefore never masks an inner garment surface: trousers render the
-    // same alone and under the tunic, belt and shoes.
+    // The tunic masks the waistband and the boots mask the cuffs. Only
+    // their declared helper masks can remove triangles from the trousers.
+    let outfit = outfit_assets(
+        &packages,
+        &layers_recipe.clone().validate().unwrap(),
+        &imported.base,
+    )
+    .unwrap();
     let inner_id: AssetId = "human.wardrobe/clothes/trousers".parse().unwrap();
     let mut trousers_only = layers_recipe.clone();
     trousers_only
@@ -416,10 +476,28 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         .iter()
         .find(|p| p.asset == inner_id)
         .unwrap();
-    assert_eq!(
-        inner.geometry.indices, reverse_inner.geometry.indices,
-        "outer layers must not mask the inner garment surface"
+    let mut mask = vec![false; base_before.len()];
+    for garment in [
+        "human.wardrobe/clothes/tunic",
+        "human.wardrobe/clothes/shoes",
+    ] {
+        let id: AssetId = garment.parse().unwrap();
+        for &vertex in &outfit.attachments[&id].delete_vertices {
+            mask[vertex as usize] = true;
+        }
+    }
+    let mut expected = reverse_inner.geometry.clone();
+    human_core::attachment::mask_fitted(
+        &mut expected,
+        &outfit.attachments[&inner_id].bindings,
+        &mask,
+    )
+    .unwrap();
+    assert!(
+        !expected.indices.is_empty()
+            && expected.indices.len() < reverse_inner.geometry.indices.len()
     );
+    assert_eq!(inner.geometry.indices, expected.indices);
     assert_eq!(inner.geometry.positions, reverse_inner.geometry.positions);
     assert_eq!(layers.logical_positions, dressed.logical_positions);
     // The upper face band is above the real garments' collar/shoulder masks.

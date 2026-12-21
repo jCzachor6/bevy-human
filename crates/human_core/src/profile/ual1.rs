@@ -3,6 +3,57 @@ use crate::rig::{JointRole, JointRoleMap};
 pub const RIG: &str = "ual.core/rigs/ual1";
 pub(crate) const PELVIS_INDEX: usize = 1;
 pub(crate) const NECK_INDEX: usize = 5;
+/// Upper and lower lid joints in the right and left hm08 helper order.
+pub(crate) const LID_JOINTS: [[&str; 2]; 2] = [
+    ["orbicularis03.R", "orbicularis04.R"],
+    ["orbicularis03.L", "orbicularis04.L"],
+];
+/// Left, right order. These units also move the skin around the eye.
+pub const EYE_UNITS: [[&str; 4]; 2] = [
+    [
+        "LeftEyeturn",
+        "LeftEyeVertical",
+        "LeftUpperLidClosed",
+        "LeftLowerLidUp",
+    ],
+    [
+        "RightEyeturn",
+        "RightEyeVertical",
+        "RightUpperLidClosed",
+        "RightLowerLidUp",
+    ],
+];
+
+/// Pair the public gaze controls with the right and left hm08 lid joints.
+pub(crate) const LID_UNITS: [[&str; 4]; 2] = [EYE_UNITS[1], EYE_UNITS[0]];
+
+/// The gaze controls rotate both the eyeball and the lids. Once the lids
+/// meet they no longer follow the rotating globe. Limit the combined travel
+/// of the two lid controls so an authored squint can still raise the cheek.
+pub(crate) fn lid_channel_share(
+    unit: &str,
+    bone: &str,
+    values: &std::collections::BTreeMap<String, f32>,
+    share: f32,
+) -> f32 {
+    for ([top, bottom], [yaw, pitch, close, raise]) in LID_JOINTS.into_iter().zip(LID_UNITS) {
+        if bone != top && bone != bottom {
+            continue;
+        }
+        let amount = |name| values.get(name).copied().unwrap_or(0.).clamp(0., 1.);
+        let upper = amount(close);
+        let lower = amount(raise);
+        if unit == yaw || unit == pitch {
+            let t = ((upper + 0.5 * lower - 0.14) / 0.82).clamp(0., 1.);
+            return share * (1. - t * t * (3. - 2. * t));
+        }
+        if unit == close && upper > 0. {
+            return share.min(1.055 - 0.5 * lower);
+        }
+    }
+    share
+}
+
 pub const CHEST: &str = "spine_03";
 pub const BREASTS: [&str; 2] = ["breast.L", "breast.R"];
 pub const TORSO: [&str; 3] = ["pelvis", "spine_01", "spine_02"];

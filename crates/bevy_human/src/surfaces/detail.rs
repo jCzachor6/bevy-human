@@ -70,6 +70,12 @@ impl Input {
         recipe: &human_core::HumanRecipe,
     ) -> Self {
         let kind = match &part {
+            HumanPart::Body
+                if recipe.model.as_str() == human_core::profile::hm08::MODEL
+                    && recipe.geometry.proxy.is_none() =>
+            {
+                SurfaceKind::Hm08Body
+            }
             HumanPart::Body => SurfaceKind::Body,
             HumanPart::Attachment(id) => match FaceKind::from_material(&paint.id) {
                 Some(FaceKind::Eyebrows) => SurfaceKind::Brows(BrowShape::from_face(&recipe.face)),

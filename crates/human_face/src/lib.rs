@@ -248,13 +248,13 @@ pub fn paint(kind: FaceKind, face: &Face) -> HumanResult<FaceImage> {
         kind.inputs(),
         &kind.part(face).inputs,
     )?;
-    let mesh = (kind == FaceKind::Eyebrows).then(|| {
-        let shape = BrowShape::from_face(face);
-        inputs.retain(|(name, _)| !matches!(*name, "thickness" | "arch"));
-        inputs.push(("thickness", PaintInput::Number(shape.thickness)));
-        inputs.push(("arch", PaintInput::Number(shape.arch)));
-        shape.region_mesh()
-    });
+    if let Some(shape) = kind.shape_inputs(face) {
+        for (key, value) in shape {
+            inputs.retain(|(name, _)| *name != key);
+            inputs.push((key, PaintInput::Number(value)));
+        }
+    }
+    let mesh = (kind == FaceKind::Eyebrows).then(|| BrowShape::from_face(face).region_mesh());
     let job = PaintJob {
         name: kind.name(),
         program: program(kind),

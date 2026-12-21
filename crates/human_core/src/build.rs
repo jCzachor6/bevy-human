@@ -2,11 +2,12 @@ mod products;
 use crate::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult,
     animation::{
-        PoseExpression, PoseLibrary, PoseState, SourceClip, evaluate_pose, layered_face_values,
+        PoseExpression, PoseLibrary, PoseState, SourceClip, evaluate_model_pose,
+        layered_face_values,
     },
     attachment::{OutfitAssets, mask_body, mask_fitted},
     catalog::HumanCatalog,
-    deform::{BodyAssets, deform_recipe},
+    deform::{BodyAssets, deform_model},
     geometry::{BaseModel, Bounds, RenderGeometry},
     recipe::{Skinning, ValidatedRecipe, canonical},
     rig::{FittedRig, Influence, RigAssets},
@@ -18,10 +19,10 @@ use std::sync::Arc;
 
 /// Bump when a fitted body, its rig or its surfaces change for the same inputs.
 /// This versions derived products only. Keep the recipe and export identity stable.
-pub const GEOMETRY_CACHE_VERSION: u32 = 1;
+pub const GEOMETRY_CACHE_VERSION: u32 = 3;
 
 /// Bump when image processing changes independently of the embedded paint programs.
-pub const PAINT_CACHE_VERSION: u32 = 1;
+pub const PAINT_CACHE_VERSION: u32 = 2;
 
 /// Immutable, validated identity inputs. Source buffers are attached by the S2 resolver.
 #[derive(Clone, Debug)]
@@ -210,11 +211,21 @@ struct Fit {
 fn fit(
     definition: &crate::attachment::AttachmentDefinition,
     body: &GeneratedHuman,
-    model: ContentDigest,
+    model: &crate::geometry::BaseModel,
+    recipe: &crate::HumanRecipe,
     pointer: &str,
 ) -> HumanResult<Fit> {
     let geometry = definition
-        .fit(&body.logical_positions, model)
+        .fit_with(&body.logical_positions, model.digest, |positions| {
+            if definition.slot == crate::recipe::AttachmentSlot::Hair {
+                crate::profile::hm08::fit_hair(
+                    positions,
+                    definition,
+                    recipe,
+                    crate::face::eye_anchors(model, &body.logical_positions),
+                );
+            }
+        })
         .map_err(|mut error| {
             error.pointer = pointer.to_owned();
             error
@@ -289,11 +300,10 @@ pub fn generate_reusing(
     })?;
     let base = match previous.filter(|old| old.keys.body == keys.body) {
         Some(old) => old.base.clone(),
-        None => Arc::new(deform_recipe(
+        None => Arc::new(deform_model(
             recipe,
             model,
-            &request.model.logical_positions,
-            &request.model.visible_body_vertices,
+            &request.model,
             assets,
             request.build_key,
         )?),
@@ -315,10 +325,11 @@ pub fn generate_reusing(
                     )
                     .with_asset(&selected_rig.asset)
                 })?;
-                crate::rig::fit_ual1_rig(
+                crate::rig::fit_with_model(
                     rig_assets,
                     &generated.logical_positions,
                     request.model.digest,
+                    Some(&request.model),
                 )
                 .map_err(|mut error| {
                     error.pointer = "/rig".into();
@@ -416,7 +427,13 @@ pub fn generate_reusing(
                 .and_then(|old| old.fits.get(id));
             let value = match found {
                 Some(old) => old.clone(),
-                None => Arc::new(fit(definition, &generated, request.model.digest, pointer)?),
+                None => Arc::new(fit(
+                    definition,
+                    &generated,
+                    &request.model,
+                    recipe,
+                    pointer,
+                )?),
             };
             fits.insert(id.clone(), value.clone());
             Ok(value)
@@ -564,7 +581,13 @@ fn apply_pose(request: &ResolvedHuman, generated: &mut GeneratedHuman) -> HumanR
             if let Some(expression) = request.expression.as_ref() {
                 expression.validate(library)?;
             }
-            generated.pose = Some(evaluate_pose(fitted, library, &body_values, &face_values)?);
+            generated.pose = Some(evaluate_model_pose(
+                fitted,
+                library,
+                &body_values,
+                &face_values,
+                Some((&request.model, &generated.logical_positions)),
+            )?);
         }
     }
     Ok(())
@@ -604,11 +627,13 @@ impl GenerationProducts {
         if positions.len() != request.model.logical_positions.len() {
             return Err(invalid("logical vertex count changed"));
         }
+        let face = crate::skin::rest_face(&request.model);
         let base = Arc::new(crate::deform::body_from_positions(
             positions,
             render,
             Some(visible_indices),
             request.build_key,
+            face.as_deref().map(|f| (f, request.model.as_ref())),
         )?);
         if !masked.len().is_multiple_of(3)
             || masked

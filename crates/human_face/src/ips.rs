@@ -165,7 +165,7 @@ mod tests {
     #[test]
     fn the_skin_programs_agree_with_the_table() {
         use human_core::skin::{
-            BAND_OVERLAP, COMMON_INPUTS, LAYERS, Region, TONE,
+            BAND_OVERLAP, COMMON_INPUTS, LAYERS, TONE,
             mesh::RegionMesh,
             paint::{CHART, band},
         };
@@ -232,15 +232,16 @@ mod tests {
             for (place, program) in layer.programs.iter().enumerate() {
                 let mut job = job(program.name, program.bytes);
                 let mut expected = expected.clone();
-                // The programs of some regions have inputs of their own.
-                let own = program.region.inputs();
-                expected.retain(|name, _| {
-                    own.contains(&name.as_str())
-                        || !Region::ALL
+                if index == 0 {
+                    // Only the base has additional inputs for specific regions.
+                    expected.extend(
+                        program
+                            .region
+                            .inputs()
                             .iter()
-                            .any(|region| region.inputs().contains(&name.as_str()))
-                });
-                expected.extend(own.iter().map(|name| ((*name).to_string(), false)));
+                            .map(|name| ((*name).to_string(), false)),
+                    );
+                }
                 // Each program paints through a mesh with a triangle for each of its
                 // regions. The canvas of its chart is the canvas of its region, or the rows
                 // of its band: the painter places each triangle by that size.
@@ -337,7 +338,7 @@ mod tests {
             "head" => vec![Roughness, Ao, Subsurface, Thickness, Specular],
             "torso" => vec![Roughness, Ao, Specular],
             "legs" => vec![Roughness, Specular],
-            "hand" => vec![
+            "hand" | "lips" | "lids" => vec![
                 Roughness,
                 Ao,
                 Subsurface,
@@ -346,13 +347,77 @@ mod tests {
                 ClearcoatRoughness,
                 Specular,
             ],
-            "foot" | "mouth" | "socket" | "lips" | "lids" => {
+            "foot" | "mouth" | "socket" => {
                 vec![Roughness, Ao, Clearcoat, ClearcoatRoughness, Specular]
             }
+            "complexion_head" => vec![Roughness, Ao, Specular],
             "moles_head" | "moles_body" => vec![Roughness],
             "blush_head" | "blush_body" | "blush_hand" => vec![Roughness],
             _ => Vec::new(),
         }
+    }
+
+    #[test]
+    fn complexion_keeps_wet_margins_clear_and_matches_cavities_to_surface_detail() {
+        use human_core::skin::{layer, mesh::RegionMesh, paint::CHART};
+        let program = &layer("complexion").unwrap().programs[0];
+        let mut mesh = RegionMesh::default();
+        let [a, b, c, d] = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
+        for triangle in [[a, b, c], [c, d, a]] {
+            mesh.push(CHART, triangle, triangle);
+        }
+        let paint = |side, cavity| {
+            run(&PaintJob {
+                name: program.name,
+                program: program.bytes,
+                digest: ContentDigest::of(program.bytes),
+                seed: 7,
+                inputs: &[
+                    ("side", PaintInput::Number(side)),
+                    ("cavity", PaintInput::Number(cavity)),
+                ],
+                mesh: Some(&mesh),
+                size: None,
+            })
+            .unwrap()
+        };
+        let right = paint(0., 1.);
+        let no_cavity = paint(0., 0.);
+        let left = paint(1., 1.);
+        assert!(right.rgba != left.rgba && right.normal != left.normal);
+        assert!(right.rgba == no_cavity.rgba && right.normal == no_cavity.normal);
+        let map = |kind| {
+            right
+                .maps
+                .iter()
+                .find(|(k, _)| *k == kind)
+                .unwrap()
+                .1
+                .as_slice()
+        };
+        let ao = map(MapKind::Ao);
+        let shine = map(MapKind::Specular);
+        let rough = map(MapKind::Roughness);
+        let normal = right.normal.as_ref().unwrap();
+        for (x, y) in [(617, 411), (678, 551), (673, 489), (300, 450)] {
+            let i = (y * right.width as usize + x) * 4;
+            assert_eq!(right.rgba[i + 3], 0);
+            assert_eq!(&normal[i..i + 3], &[128, 128, 255]);
+            assert_eq!([ao[i], shine[i], rough[i]], [255; 3]);
+        }
+        assert!(
+            no_cavity
+                .maps
+                .iter()
+                .filter(|(k, _)| *k != MapKind::Roughness)
+                .all(|(_, map)| map.iter().all(|v| *v == 255))
+        );
+        assert!(
+            (0..ao.len())
+                .step_by(4)
+                .any(|i| ao[i] < 246 && shine[i] < 246)
+        );
+        assert!(rough.iter().any(|v| *v < 240));
     }
 
     /// The runtime refuses an input that the program does not declare, and a value of

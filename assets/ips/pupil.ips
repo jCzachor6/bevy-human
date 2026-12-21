@@ -119,16 +119,16 @@ asset Pupil {
 
     // Material maps: a grey of 0 to 255 is the value of the map.
     layer rough(alpha=surface.source_over) {
-      rect(0, 0, 256, 256, #404040)
-      cornea(#1a1a1a)
+      rect(0, 0, 256, 256, #535353)
+      cornea(#3f3f3f)
     }
     finish = rough
     layer film(alpha=surface.source_over) {
-      cornea(#666666)
+      cornea(#b8b8b8)
     }
     wet = film
     layer film_finish(alpha=surface.source_over) {
-      rect(0, 0, 256, 256, #0d0d0d)
+      rect(0, 0, 256, 256, #303030)
     }
     wet_finish = film_finish
     layer occlusion(alpha=surface.source_over) {
@@ -144,8 +144,8 @@ asset Pupil {
   // The cornea: the clear dome over the iris, a little wider than the iris.
   cornea(grey: color) {
     layer dome(alpha=surface.source_over) {
-      oval(128.0, 128.0, iris_radius + 4.0, iris_radius + 4.0, grey)
+      oval(128.0, 128.0, iris_radius + 7.0, iris_radius + 7.0, grey)
     }
-    surface.paint(dome.blur(1.5), surface.source_over)
+    surface.paint(dome.blur(2.5), surface.source_over)
   }
 }

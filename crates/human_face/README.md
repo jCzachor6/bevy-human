@@ -7,7 +7,9 @@ inputs of the human JSON recipe. The same seed and inputs give the same images o
 
 ## Face parts
 
-The eyes, lashes, teeth, and tongue show the right side of the face and its mirror image.
+The eyes, teeth, and tongue show the right side of the face and its mirror image.
+The lashes use the same tile layout as the brows. The program paints the tiles directly.
+`paint` supplies the resolved length and fullness of the fitted lash strips in `PaintJob::inputs`.
 Both brows use one atlas. The program needs the mesh regions `roots`, `clusters`, and `fine_hairs`.
 `paint` gives the painter this mesh in `PaintJob::mesh` and the resolved arch and thickness in
 `PaintJob::inputs`. The mesh and the image use the same brow seed. A tint changes only the colour.
@@ -16,7 +18,7 @@ Both brows use one atlas. The program needs the mesh regions `roots`, `clusters`
 | Part | Program | Image | Inputs |
 | --- | --- | --- | --- |
 | `eyes` | `pupil.ips` | 256 x 256 | `iris` (color), `pupil` (`0.15` to `0.8`, a fraction of the iris radius) |
-| `lashes` | `lashes.ips` | 256 x 128 | `tint` (color), `length` (`0.5` to `1.2`), `fullness` (`0.5` to `1.5`) |
+| `lashes` | `lashes.ips` | 1024 x 512 | `tint` (color), `length` (`0.5` to `1.2`), `fullness` (`0.5` to `1.5`) |
 | `eyebrows` | `eyebrows.ips` | 1024 x 512 | `tint` (color), `thickness` (`0.5` to `1.5`), `arch` (`0.3` to `1.5`) |
 | `teeth` | `teeth.ips` | 256 x 128 | `tint` (color) |
 | `tongue` | `tongue.ips` | 128 x 256 | `tint` (color) |
@@ -37,11 +39,12 @@ let png = image.png()?;
 
 `skin::paint` paints the skin of the body: a colour image, a normal image and material maps
 (`MaterialMaps`) of 2048 x 2048 pixels in the texture layout of the base model. One program rolls the skin tone. Then a program
-for each region of the body (head, torso, legs, hand, foot, mouth, eye socket) paints the base,
-and the layers blush, age, freckles and moles paint over it. The images of the regions go into
-the skin image through `human_core::skin::Layout`; at each seam of the body the colours of both
-sides meet. At most `threads` programs run at the same time; the images do not depend on that
-number.
+paints the base of each region, including the enlarged eyelids and lips. The `complexion` layer
+adds pores, fine wrinkles, cavity shade, surface oil, small blood vessels and pigment to the
+face. The blush, age, freckles and moles layers follow. The three face charts share the
+`subsurface` and `thickness` controls. See [painted skin](https://github.com/jCzachor6/bevy-human/blob/main/docs/skin.md#face-detail).
+`human_core::skin::Layout` places the images in the skin texture. The colours meet at each
+seam. At most `threads` programs run at the same time. This limit does not change the result.
 
 `skin::SkinCache` keeps painted skins up to a limit of bytes, by the identity of their request.
 The plugin of bevy_human uses one.

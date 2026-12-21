@@ -1,4 +1,8 @@
 //! MakeHuman hm08 helper groups, UV layout, and supported simulation assets.
+pub(crate) mod eyelids;
+pub(crate) mod face;
+mod hair;
+pub(crate) use hair::fit_hair;
 pub mod layout;
 
 use crate::{HumanRecipe, recipe::AttachmentSlot};

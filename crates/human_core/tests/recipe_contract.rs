@@ -427,10 +427,10 @@ fn canonical_hash_uses_shape_and_preserves_meaningful_array_order() {
         base.geometry_digest().unwrap(),
         changed.geometry_digest().unwrap()
     );
-    // A part seed for the brows keeps their geometry when the face seed changes.
+    // Part seeds keep both hair meshes fixed when the face seed changes.
     let painted = altered(|v| {
         v["face"] =
-            json!({"seed": 9, "eyebrows": {"seed": 0}, "eyes": {"seed": 4, "inputs": {"iris": "#2f6fd0", "pupil": 0.4}}})
+            json!({"seed": 9, "eyebrows": {"seed": 0}, "lashes": {"seed": 0}, "eyes": {"seed": 4, "inputs": {"iris": "#2f6fd0", "pupil": 0.4}}})
     })
     .unwrap();
     assert_eq!(
@@ -499,7 +499,7 @@ fn canonical_hash_uses_shape_and_preserves_meaningful_array_order() {
 }
 
 #[test]
-fn brow_geometry_follows_only_the_active_seed_and_shape() {
+fn brow_and_lash_geometry_follow_only_the_active_seed_and_shape() {
     let digest = |face: Value| {
         altered(|v| v["face"] = face)
             .unwrap()
@@ -508,10 +508,15 @@ fn brow_geometry_follows_only_the_active_seed_and_shape() {
     };
     let seed = digest(json!({"seed": 42}));
     assert_ne!(seed, digest(json!({})));
-    assert_eq!(seed, digest(json!({"eyebrows": {"seed": 42}})));
     assert_eq!(
         seed,
-        digest(json!({"seed": 42, "eyebrows": {"inputs": {"tint": "#c89845"}}}))
+        digest(json!({"eyebrows": {"seed": 42}, "lashes": {"seed": 42}}))
+    );
+    assert_eq!(
+        seed,
+        digest(
+            json!({"seed": 42, "eyebrows": {"inputs": {"tint": "#c89845"}}, "lashes": {"inputs": {"tint": "#432010"}}})
+        )
     );
     for inputs in [json!({"arch": 1.5}), json!({"thickness": 0.5})] {
         assert_ne!(
@@ -519,14 +524,26 @@ fn brow_geometry_follows_only_the_active_seed_and_shape() {
             digest(json!({"seed": 42, "eyebrows": {"inputs": inputs}}))
         );
     }
-    let off = digest(json!({"eyebrows": {"enabled": false}}));
-    assert_ne!(seed, off);
-    assert_eq!(
-        off,
-        digest(json!({"seed": 42, "eyebrows": {
-            "enabled": false, "seed": 12, "inputs": {"thickness": 1.5, "arch": 1.5}
-        }}))
-    );
+    for inputs in [json!({"length": 1.2}), json!({"fullness": 0.5})] {
+        assert_ne!(
+            seed,
+            digest(json!({"seed": 42, "lashes": {"inputs": inputs}}))
+        );
+    }
+    for (name, inputs) in [
+        ("lashes", json!({"length": 1.2,"fullness": 1.5})),
+        ("eyebrows", json!({"thickness": 1.5,"arch": 1.5})),
+    ] {
+        assert_ne!(seed, digest(json!({"seed": 42, (name): {"seed": 1}})));
+        let off = digest(json!({"seed": 42, (name): {"enabled": false}}));
+        assert_ne!(seed, off);
+        assert_eq!(
+            off,
+            digest(json!({"seed": 42, (name): {
+                "enabled": false, "seed": 12, "inputs": inputs
+            }}))
+        );
+    }
 }
 
 #[test]
