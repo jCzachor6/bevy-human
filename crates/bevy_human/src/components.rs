@@ -169,6 +169,7 @@ pub struct HumanOwned {
 #[derive(Component, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum HumanPart {
     Body,
+    Hair,
     Attachment(human_core::AssetId),
 }
 
@@ -209,6 +210,8 @@ impl HumanHiddenParts {
 /// Immutable rest data for inspection and later rig fitting. Helpers are not production surfaces.
 #[derive(Component, Clone, Debug)]
 pub struct HumanInspection {
+    /// Fitted rest guides of a live build, in the same generation as the body.
+    pub hair: Option<std::sync::Arc<bevy_human_hair::HairBuild>>,
     pub generated: std::sync::Arc<human_core::build::GeneratedHuman>,
     pub outfit: std::sync::Arc<human_core::attachment::OutfitAssets>,
     /// The package revisions that the recipe of this build pins. A clip that the host asks for

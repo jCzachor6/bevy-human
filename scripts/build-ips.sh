@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Compiles the face programs in assets/ips and the skin programs in assets/ips/skin
 # into crates/human_core/programs, and the clothing programs in assets/ips/clothes
-# into crates/human_clothes/programs.
+# into crates/human_clothes/programs. Compile all hair programs and imported
+# libraries as one source set for bevy_human_hair.
 #
-#   scripts/build-ips.sh [IPC]
+#   scripts/build-ips.sh [IPC] [--hair-only]
 #
 # IPC is the Infinite Props compiler `ipc` of SDK 2.1.2 (by default `ipc` on PATH, or
 # $IPROP_SDK/bin/ipc). Each face .iprop gets a .sha256 file with the hash of its source.
@@ -17,6 +18,25 @@ IPC="${1:-${IPROP_SDK:+$IPROP_SDK/bin/ipc}}"
 IPC="${IPC:-ipc}"
 SOURCES="$ROOT/assets/ips"
 DEST="$ROOT/crates/human_core/programs"
+
+HAIR_DEST="$ROOT/crates/bevy_human_hair/programs"
+mkdir -p "$HAIR_DEST"
+(
+    cd "$SOURCES/hair"
+    for source in *.ips; do
+        grep -q '^asset ' "$source" || continue
+        "$IPC" "$source" -o "$HAIR_DEST/${source%.ips}.iprop" >/dev/null
+        echo "compiled hair/$source"
+    done
+    # Include file boundaries and library names. LC_ALL=C fixes the order.
+    for source in *.ips; do
+        printf '%s\0' "$source"
+        cat "$source"
+        printf '\0'
+    done | shasum -a 256 | cut -d ' ' -f 1 >"$HAIR_DEST/sources.sha256"
+    (cd "$HAIR_DEST" && shasum -a 256 *.iprop >programs.sha256)
+)
+if [[ "${2:-}" == "--hair-only" ]]; then exit 0; fi
 
 mkdir -p "$DEST"
 for name in pupil lashes eyebrows teeth tongue; do

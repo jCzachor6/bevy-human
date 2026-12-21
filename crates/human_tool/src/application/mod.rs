@@ -60,5 +60,5 @@ fn prepare<H: HumanResolver>(
 
 /// Build a prepared human as the package registry builds it.
 fn generate_human(human: &ResolvedHuman) -> ToolResult<GeneratedHuman> {
-    Ok(Arc::unwrap_or_clone(assemble(human, None)?.generated))
+    Ok(Arc::unwrap_or_clone(assemble(human, None)?.core.generated))
 }

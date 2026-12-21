@@ -344,13 +344,29 @@ pub(crate) fn prepare(
                     FaceKind::from_material(&part.material)
                         .and_then(|kind| keys.face.get(&kind).copied())
                 })
+                .or_else(|| {
+                    (part.asset == bevy_human_hair::asset())
+                        .then_some(keys.hair)
+                        .flatten()
+                })
                 .ok_or_else(|| error("missing fitted surface identity").with_asset(&part.asset))?;
             (&part.material, &part.geometry, &part.skin_weights, fit)
         };
         let body = index == 0;
-        let mipmaps =
-            body || *id == FaceKind::Eyebrows.material() || *id == FaceKind::Lashes.material();
-        let source = if let Some(kind) = FaceKind::from_material(id) {
+        let hair = *id == bevy_human_hair::material();
+        let mipmaps = body
+            || hair
+            || *id == FaceKind::Eyebrows.material()
+            || *id == FaceKind::Lashes.material();
+        let source = if hair {
+            bevy_human_hair::image_key(
+                &materials
+                    .human
+                    .recipe
+                    .hair()
+                    .ok_or_else(|| error("hair needs a recipe"))?,
+            )
+        } else if let Some(kind) = FaceKind::from_material(id) {
             human_core::face::image_key(kind, &recipe.face)?
         } else if *id == human_core::skin::material() {
             let layout = human_core::skin::layout(&materials.human.model);
@@ -377,6 +393,8 @@ pub(crate) fn prepare(
         let build_paint = || paint(materials, id, body, maps, budget);
         let part = if body {
             HumanPart::Body
+        } else if hair {
+            HumanPart::Hair
         } else {
             HumanPart::Attachment(generated.attachments[index - 1].asset.clone())
         };

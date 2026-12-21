@@ -492,6 +492,7 @@ impl HumanPackageRegistry {
             let previous = self.inner.variants.best(|old| {
                 let prior = &old.products.keys;
                 (
+                    prior.hair == keys.hair && keys.hair.is_some(),
                     prior.coverage == keys.coverage,
                     prior.rig == keys.rig,
                     prior.body == keys.body,
@@ -786,7 +787,7 @@ impl HumanPackageRegistry {
 pub(crate) struct Variant {
     pub source: crate::HumanBuildSource,
     pub rebuild_reason: Option<String>,
-    pub products: GenerationProducts,
+    pub products: human_assets::generate::Assembled,
     rig: Option<Arc<human_core::rig::RigAssets>>,
     pub inverse_binds: Arc<Vec<human_core::Mat4>>,
     pub visible_min_y: f32,
@@ -854,7 +855,11 @@ fn build_variant(
     let (products, source, rebuild_reason) = match prebuilt
         .map(|p| p.load(resolved, &cached.topology))
     {
-        Some(Ok(products)) => (products, HumanBuildSource::Prebuilt, None),
+        Some(Ok(core)) => (
+            human_assets::generate::Assembled { core, hair: None },
+            HumanBuildSource::Prebuilt,
+            None,
+        ),
         rejected => {
             resolved.body = Some(cached.for_generation()?);
             resolved.rig = match same_rig {
@@ -903,9 +908,11 @@ fn build_variant(
             )
         }
     };
-    let skin_stats = match same_coverage
-        .filter(|old| old.products.keys.face == keys.face && old.skin_stats.mode == skinning)
-    {
+    let skin_stats = match same_coverage.filter(|old| {
+        old.products.keys.face == keys.face
+            && old.products.keys.hair == keys.hair
+            && old.skin_stats.mode == skinning
+    }) {
         Some(old) => old.skin_stats.clone(),
         None => crate::lifecycle::skin_statistics(generated, skinning)?,
     };

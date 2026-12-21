@@ -1,0 +1,23 @@
+// Shared scalp chart. Angles are in radians. A turn starts on the forehead.
+// U increases towards +X. V is the angle from the crown divided by pi.
+// The library computes the same moving frame for each style.
+material Scalp {
+  base = #ffffff
+  azimuth = 0.0
+  polar = 0.0
+  u = azimuth / 6.2831853 - floor(azimuth / 6.2831853)
+  v = polar / 3.14159265
+  sx = sin(azimuth)
+  sz = cos(azimuth)
+  down = sin(polar)
+  up = cos(polar)
+  x = sx * down
+  z = sz * down
+}
+
+// A soft peak over the temple, then a short turn behind the ear.
+material Hairline {
+  base = #ffffff
+  angle = 0.0
+  limit = 1.032 + 0.26 * smoothstep(0.25, 0.94, angle) + 0.29 * smoothstep(0.95, 1.38, angle) - 0.09 * smoothstep(1.38, 1.65, angle) + 0.70 * smoothstep(1.73, 2.44, angle) + 0.15 * smoothstep(2.4, 3.14, angle)
+}

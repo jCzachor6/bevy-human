@@ -7,21 +7,25 @@
 //! the per-actor input of the motion.
 //!
 //! Features: `ips` runs the embedded programs. `render` adds the Bevy plugin.
-//! `motion` adds the simulation on the GPU and needs `render`.
+//! `motion` enables the motion integration flag and needs `render`.
 //!
-//! This release has the data of each step and the identity of the generator. It has no
-//! hair programs yet, so it builds no style: see [`STYLES`].
+//! See [`STYLES`] for the styles with an embedded layout.
 
 pub mod build;
+mod chart;
+mod contact;
 pub mod frame;
 #[cfg(feature = "ips")]
 pub mod ips;
 pub mod layout;
 #[cfg(feature = "render")]
 mod render;
+mod ribbons;
 pub mod scalp;
 
-pub use build::{GuideBinding, HairBuild, HairLayer, HairSurface};
+pub use build::{
+    GuideBinding, HairBuild, HairGuide, HairLayer, HairSurface, asset, fit, image_key, material,
+};
 pub use frame::{HairContact, HairFrame};
 pub use human_core::{
     hair::{HairShape, HairSpec},
@@ -37,14 +41,16 @@ use std::sync::OnceLock;
 
 /// The styles that this generator builds. A recipe can select each style of
 /// [`HairStyle::ALL`], and its hair is built when the style is here.
-pub const STYLES: &[HairStyle] = &[];
+pub const STYLES: &[HairStyle] = &[HairStyle::LooseWaves];
 
 /// The version of the scalp chart. A change to the chart or to its landmarks changes it.
 const CHART_VERSION: u32 = 1;
 
 /// The compiled programs of the hair, by name. Every build embeds them. Running them
 /// needs the feature `ips`.
-const PROGRAMS: &[(&str, &[u8])] = &[];
+const FIBERS: &[u8] = include_bytes!("../programs/fibers.iprop");
+const WAVES: &[u8] = include_bytes!("../programs/loose_waves.iprop");
+const PROGRAMS: &[(&str, &[u8])] = &[("fibers", FIBERS), ("loose_waves", WAVES)];
 
 /// The identity of this generator: its name and version, the version of the scalp chart
 /// and the content of each embedded program. The build key and the hair product key of a
@@ -58,6 +64,7 @@ pub fn generator() -> ContentDigest {
             env!("CARGO_PKG_NAME"),
             env!("CARGO_PKG_VERSION")
         );
+        text.push_str(include_str!("../programs/sources.sha256"));
         for (name, bytes) in PROGRAMS {
             text.push_str(&format!("{name} {}\n", ContentDigest::of(bytes)));
         }
@@ -75,9 +82,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_identity_is_stable_and_names_this_release() {
+    fn embedded_programs_and_imports_match_the_manifests() {
         assert_eq!(generator(), generator());
-        let text = format!("bevy_human_hair {}\nchart 1\n", env!("CARGO_PKG_VERSION"));
-        assert_eq!(generator(), ContentDigest::of(text.as_bytes()));
+        let manifest = PROGRAMS
+            .iter()
+            .map(|(name, bytes)| format!("{}  {name}.iprop\n", ContentDigest::of(bytes)))
+            .collect::<String>();
+        assert_eq!(manifest, include_str!("../programs/programs.sha256"));
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/ips/hair");
+        if !dir.is_dir() {
+            return;
+        } // Packaged crate
+        let mut files = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|f| f.unwrap().path())
+            .filter(|f| f.extension().is_some_and(|s| s == "ips"))
+            .collect::<Vec<_>>();
+        files.sort();
+        let mut bytes = Vec::new();
+        for path in files {
+            bytes.extend(path.file_name().unwrap().as_encoded_bytes());
+            bytes.push(0);
+            bytes.extend(std::fs::read(path).unwrap());
+            bytes.push(0);
+        }
+        assert_eq!(
+            ContentDigest::of(&bytes).to_string(),
+            include_str!("../programs/sources.sha256").trim(),
+            "run scripts/build-ips.sh with SDK 2.1.2"
+        );
     }
 }

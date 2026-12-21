@@ -47,7 +47,68 @@ pub struct GuideLayout {
     knots: Vec<Knot>,
 }
 
+/// Root outputs of a version 1 layout. No image dimensions enter these values.
+pub type PointLists = BTreeMap<String, Vec<[f32; 2]>>;
+
+pub(crate) fn integer(value: f32, field: &str) -> HumanResult<u32> {
+    if !(0.0..=16_777_215.0).contains(&value) || value.fract() != 0.0 {
+        return Err(error(
+            ErrorCode::HumanGeometry,
+            format!("expected an exact unsigned integer in {field}, got {value}"),
+        ));
+    }
+    Ok(value as u32)
+}
+
 impl GuideLayout {
+    /// Read the six named pair arrays from a program or an engine-free host.
+    pub fn from_lists(lists: &PointLists, tiles: u32) -> HumanResult<Self> {
+        let read = |name: &str, max: usize, count: Option<usize>| {
+            let Some(list) = lists.get(name) else {
+                return Err(error(
+                    ErrorCode::HumanGeometry,
+                    format!("missing hair list `{name}`"),
+                ));
+            };
+            if list.len() > max || count.is_some_and(|n| n != list.len()) {
+                return Err(error(
+                    ErrorCode::HumanGeometry,
+                    format!("invalid length {} for hair list `{name}`", list.len()),
+                ));
+            }
+            Ok(list)
+        };
+        let roots = read("roots", MAX_GUIDES, None)?;
+        let per_guide = |name| read(name, MAX_GUIDES, Some(roots.len()));
+        let groups = per_guide("groups")?;
+        let ranges = per_guide("ranges")?;
+        let shape = per_guide("shape")?;
+        let path = read("path", MAX_GUIDES * MAX_KNOTS, None)?;
+        let profile = read("profile", MAX_GUIDES * MAX_KNOTS, Some(path.len()))?;
+        let mut guides = Vec::with_capacity(roots.len());
+        for (i, &root) in roots.iter().enumerate() {
+            guides.push(Guide {
+                root,
+                id: integer(groups[i][0], "groups.id")?,
+                lock: integer(groups[i][1], "groups.lock")?,
+                first: integer(ranges[i][0], "ranges.first")?,
+                count: integer(ranges[i][1], "ranges.count")?,
+                layer: integer(shape[i][0], "shape.layer")?,
+                tile: integer(shape[i][1], "shape.tile")?,
+            });
+        }
+        let knots = path
+            .iter()
+            .zip(profile)
+            .map(|(&offset, &[lift, half_width])| Knot {
+                offset,
+                lift,
+                half_width,
+            })
+            .collect();
+        Self::new(guides, knots, tiles)
+    }
+
     /// Check guides and knots for an atlas with `tiles` tiles.
     pub fn new(guides: Vec<Guide>, knots: Vec<Knot>, tiles: u32) -> HumanResult<Self> {
         let invalid = |message: String| error(ErrorCode::HumanGeometry, message);
@@ -67,6 +128,9 @@ impl GuideLayout {
             }
             if !guide.root.iter().all(|v| (0.0..=1.0).contains(v)) {
                 return Err(fail("has a root outside the scalp chart"));
+            }
+            if guide.layer > 3 {
+                return Err(fail("has an unknown layer"));
             }
             if guide.tile >= tiles {
                 return Err(fail("names a tile that the atlas does not have"));
@@ -88,6 +152,11 @@ impl GuideLayout {
                 .any(|k| !k.half_width.is_finite() || k.half_width < 0.0)
             {
                 return Err(fail("has a knot that is not finite or a negative width"));
+            }
+            if path.iter().any(|k| {
+                k.half_width > 1.0 || k.lift.abs() > 10.0 || k.offset.iter().any(|v| v.abs() > 10.0)
+            }) {
+                return Err(fail("exceeds the scalp layout limits"));
             }
             if path[0].offset != [0.0; 2] || path[0].lift != 0.0 {
                 return Err(fail("does not start at its root"));
@@ -119,6 +188,7 @@ pub enum FiberMap {
     Color,
     Normal,
     Roughness,
+    /// Red is ambient occlusion. Green is the gray selection rank per fiber.
     Occlusion,
     Anisotropy,
 }
@@ -191,6 +261,37 @@ impl FiberAtlas {
             maps,
             key,
         })
+    }
+
+    /// Resolve a neutral strand atlas to a masked sRGB texture. The pigment
+    /// threshold comes from the same stroke for the entire length of a fiber.
+    pub fn tinted(&self, spec: &crate::HairSpec) -> Vec<u8> {
+        let family = [
+            [67, 45, 33],
+            [92, 59, 38],
+            [53, 39, 34],
+            [130, 88, 54],
+            [157, 118, 77],
+            [46, 35, 30],
+        ];
+        let tint = spec
+            .tint
+            .unwrap_or(family[(spec.seed.rotate_right(11) as usize) % family.len()]);
+        let mut pixels = self.map(FiberMap::Color).to_vec();
+        for (color, rank) in pixels
+            .chunks_exact_mut(4)
+            .zip(self.map(FiberMap::Occlusion).chunks_exact(4))
+        {
+            let dye = if (rank[1] as f32 + 0.5) < spec.gray * 256.0 {
+                [203, 197, 186]
+            } else {
+                tint
+            };
+            for c in 0..3 {
+                color[c] = (u16::from(color[c]) * u16::from(dye[c]) / 190).min(255) as u8;
+            }
+        }
+        pixels
     }
 
     pub fn size(&self) -> (u32, u32) {

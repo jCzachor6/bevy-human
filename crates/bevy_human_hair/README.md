@@ -2,11 +2,11 @@
 
 Scalp hair for [bevy_human](https://crates.io/crates/bevy_human). Embedded Infinite Props programs describe each style:
 where the guides grow on a scalp chart, the path of each guide, and the strand maps. The
-builder fits the guides to the head of a generated body. Bevy draws and moves the result.
+builder fits the guides to the head of a generated body. Bevy draws the result.
 
-Release 0.7 is in progress. This crate defines the data of each step and the identity of the
-generator. It has no hair programs yet, so it builds no style. A recipe can select a style, and
-the build reports that the hair was not built.
+Release 0.7 is in progress. Use `loose_waves` for static and skinned humans.
+The other style names give a diagnostic at `/hair`. Independent hair motion and the
+final hair shader are still in development.
 
 ## Recipe
 
@@ -48,12 +48,23 @@ with another body topology fails with `HUMAN_INCOMPATIBLE_ASSET` at `/hair`.
 | --- | --- |
 | None | The builder and its data. It needs no engine, window, or C++ compiler. |
 | `ips` | Runs the embedded programs with the Infinite Props runtime (C++, MPL-2.0). Without it, the host gives the guide layout and the fiber atlas. |
-| `render` | The Bevy plugin `HairPlugin`. The hair material comes with the first style. |
-| `motion` | The simulation on the GPU. It enables `render`. |
+| `render` | The Bevy plugin `HairPlugin`. The first style uses a masked material. |
+| `motion` | Requests motion support. Enables `render`. The current mesh follows the rig. |
 
 `bevy_human` installs `HairPlugin` with its `render` feature, and its feature `hair-motion`
 enables `motion`. A server without `render` keeps the hair of a recipe in its snapshots and
 builds no hair.
+
+## Build
+
+With `ips`, call `ips::atlas(spec.seed)` and `ips::guides(spec.shape(), tile_count)`.
+With a host runtime, pass the checked `FiberAtlas` and `GuideLayout` directly to `fit`.
+Keep the original logical positions for the chart. Supply the morphed positions and
+weights in `ScalpInput`. Use the visible body or proxy for clearance.
+
+`HairBuild::part()` batches the layers into one masked surface. The individual layers
+retain root bindings, guide and lock IDs, rest distances and offsets for inspection.
+See the [chart and program contract](https://github.com/jCzachor6/bevy-human/blob/main/docs/hair.md).
 
 ## Identity
 

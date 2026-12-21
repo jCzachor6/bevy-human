@@ -13,6 +13,8 @@ outputs: package materials, the images of the face parts, and the painted skin.
 Resolve a human with `generate::capabilities()`: they carry the identity of the hair generator, which the
 build key and the cache keys of a human with hair include. Build it with `generate::assemble`, as the
 package registry of `bevy_human`, the command line tool, bakes and GLB export do.
+The result contains `core` and optional fitted `hair`. For host-supplied guides and maps,
+use `generate::assemble_with` and `export::hair_material`.
 
 The crate contains the UAL import selection, not the asset data.
 The packages are in the `assets/packs` folder of the repository.

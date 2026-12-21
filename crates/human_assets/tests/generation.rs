@@ -278,17 +278,78 @@ fn hair_keys_follow_the_shape_and_the_generator() {
         bare.build_key,
         resolve(Value::Null, &next).unwrap().build_key
     );
-    // This release builds no style: one diagnostic at /hair and the same body.
-    let built = assemble(&styled, None).unwrap().generated;
-    let hair: Vec<_> = built
-        .diagnostics
-        .iter()
-        .filter(|d| d.pointer == "/hair")
-        .collect();
-    assert_eq!(hair.len(), 1, "{:?}", built.diagnostics);
-    assert_eq!(hair[0].code, ErrorCode::HumanUnsupportedFeature);
-    assert!(hair[0].message.contains("loose_waves"));
-    let plain = assemble(&bare, None).unwrap().generated;
+    let result = assemble(&styled, None).unwrap();
+    let built = &result.generated;
+    #[cfg(feature = "ips")]
+    {
+        let hair = result.hair.as_ref().unwrap();
+        assert_eq!(hair.surfaces.len(), 4);
+        assert!(hair.surfaces.iter().all(|s| s.weights.is_empty()));
+        assert!(built.diagnostics.iter().all(|d| d.pointer != "/hair"));
+        let part = built.attachments.last().unwrap();
+        assert_eq!(part.asset, bevy_human_hair::asset());
+        assert_eq!(
+            part.geometry.positions.len(),
+            hair.surfaces
+                .iter()
+                .map(|s| s.positions.len())
+                .sum::<usize>()
+        );
+        assert!(built.rest_bounds.min.cmple(hair.bounds.min).all());
+        assert!(built.rest_bounds.max.cmpge(hair.bounds.max).all());
+        let again = assemble(&coloured, Some(&result)).unwrap();
+        assert!(Arc::ptr_eq(hair, again.hair.as_ref().unwrap()));
+        // A scripted change to the wave amplitude moves the 3D lock on the same head.
+        let straight = resolve(json!({"style":"loose_waves","curl":0}), &supplied).unwrap();
+        let other = assemble(&straight, Some(&result)).unwrap().hair.unwrap();
+        assert_eq!(hair.bindings, other.bindings);
+        assert_ne!(hair.guides[0].knots, other.guides[0].knots);
+        for (binding, guide) in hair.bindings.iter().zip(&hair.guides) {
+            assert!((binding.barycentric.iter().sum::<f32>() - 1.).abs() < 1e-5);
+            let p = binding
+                .vertices
+                .iter()
+                .zip(binding.barycentric)
+                .map(|(&i, w)| built.logical_positions[i as usize] * w)
+                .sum::<human_core::Vec3>();
+            assert!(
+                guide.knots[0].distance(p) < 0.006,
+                "guide {} lifted off scalp",
+                guide.id
+            );
+        }
+        for layer in &hair.surfaces {
+            let count = layer.positions.len();
+            assert!(layer.indices.iter().all(|&i| (i as usize) < count));
+            for &[a, b, c] in layer.indices.as_chunks::<3>().0 {
+                let [a, b, c] = [a, b, c].map(|i| i as usize);
+                let p = &layer.positions;
+                let n = &layer.normals;
+                assert!((p[b] - p[a]).cross(p[c] - p[a]).dot(n[a] + n[b] + n[c]) > 0.);
+            }
+            assert_eq!(count, layer.locks.len());
+            assert_eq!(count, layer.guides.len());
+            assert_eq!(count, layer.arc.len());
+            assert_eq!(count, layer.offsets.len());
+            assert!(layer.normals.iter().all(|n| n.is_normalized()));
+            assert!(layer.tangents.iter().flatten().all(|x| x.is_finite()));
+            assert!(
+                layer
+                    .uvs
+                    .iter()
+                    .all(|uv| uv.min_element() >= 0. && uv.max_element() <= 1.)
+            );
+        }
+    }
+    #[cfg(not(feature = "ips"))]
+    assert!(
+        built
+            .diagnostics
+            .iter()
+            .any(|d| d.pointer == "/hair" && d.code == ErrorCode::HumanUnsupportedFeature)
+    );
+    let plain = assemble(&bare, None).unwrap();
+    let plain = &plain.generated;
     assert!(plain.diagnostics.iter().all(|d| d.pointer != "/hair"));
     assert_eq!(
         logical_position_digest(&built.logical_positions),

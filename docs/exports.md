@@ -195,8 +195,8 @@ If the GLB was written with `--root-motion`, give the same argument to `load_exp
 ## Upgrade to 0.7
 
 The `0.7.x` line replaces the old scalp hair with the optional `hair` object of a recipe and the crate
-`bevy_human_hair`. The generator has no styles yet: a recipe with `hair` builds a bare scalp, and the build
-has a diagnostic at `/hair`.
+`bevy_human_hair`. The first supported style is [loose waves](hair.md). The bake and GLB include one
+masked scalp surface with the same rest geometry as the preview. Other styles give a diagnostic at `/hair`.
 
 - The recipe has no `hair` attachment slot and no `physics.hair`. Both fail at their field,
   also when the attachment or the simulation is disabled. The new `hair` object has no field of the old

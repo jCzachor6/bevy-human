@@ -55,7 +55,7 @@ The `face` section of a recipe builds them on the body; see [face parts](face.md
 The skin of the body is painted when the human is built; see [painted skin](skin.md).
 
 No package has scalp hair: release 0.7 removed the `human.hair` package and the hair of the wardrobe.
-The `hair` object of a recipe selects the hair that the crate `bevy_human_hair` generates; see the
+The `hair` object of a recipe selects [the generated hairstyle](hair.md). See the
 [semantic contract](../schemas/human.contract.md#scalp-hair).
 
 ## How the packages were made

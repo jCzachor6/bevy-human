@@ -220,7 +220,7 @@ The tint, gray, and motion do not change the rest geometry.
 The hair grows on a scalp chart of the body topology of `hm08`. Reject a model with another body topology
 with `HUMAN_INCOMPATIBLE_ASSET` at `/hair`. A build of hair needs the identity of its generator, which the
 asset layer supplies. A build without it rejects the recipe with `HUMAN_UNSUPPORTED_FEATURE` at `/hair`.
-A style that the generator cannot build yet gives a bare scalp, and the result has a diagnostic at `/hair`.
+The embedded generator supports `loose_waves`. A style that the generator cannot build yet gives a bare scalp, and the result has a diagnostic at `/hair`.
 
 ## Rig, pose, and animation
 

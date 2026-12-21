@@ -79,7 +79,7 @@ fn live_build(recipe: &str, root: &Path) -> Result<Live, Box<dyn std::error::Err
     resolved.pose = pose.map(Arc::new);
     resolved.expression = expression.map(Arc::new);
     resolved.clip = clip.map(Arc::new);
-    let generated = Arc::unwrap_or_clone(assemble(&resolved, None)?.generated);
+    let generated = Arc::unwrap_or_clone(assemble(&resolved, None)?.core.generated);
     let human = export_human(
         &resolved,
         &generated,

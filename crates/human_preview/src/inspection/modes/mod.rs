@@ -1,5 +1,6 @@
 pub mod bounds;
 pub mod edges;
+pub mod hair;
 pub mod helpers;
 pub mod masked;
 pub mod normals;

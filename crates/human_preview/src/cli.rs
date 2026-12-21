@@ -24,6 +24,9 @@ pub(crate) struct Cli {
     pub view: View,
     #[arg(long, value_enum, default_value_t = InspectionMode::Shaded)]
     pub mode: InspectionMode,
+    /// Show one labeled guide in the hair inspection view.
+    #[arg(long)]
+    pub hair_guide: Option<u32>,
     /// Full fitting asset ID for the references or normals view. Tab cycles selected assets.
     #[arg(long)]
     pub part: Option<String>,

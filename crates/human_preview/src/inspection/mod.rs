@@ -20,12 +20,14 @@ pub enum InspectionMode {
     Masked,
     References,
     Helpers,
+    Hair,
     Skeleton,
 }
 
 #[derive(Resource, Default)]
 pub struct InspectionSettings {
     pub mode: InspectionMode,
+    pub hair_guide: Option<u32>,
     pub selected: Option<String>,
     pub hide_attachments: bool,
     pub isolate: bool,
@@ -73,6 +75,7 @@ impl ModeRegistry {
                     InspectionMode::References,
                     Box::new(modes::references::References),
                 ),
+                (InspectionMode::Hair, Box::new(modes::hair::Hair)),
                 (InspectionMode::Helpers, Box::new(modes::helpers::Helpers)),
                 (
                     InspectionMode::Skeleton,
@@ -176,6 +179,15 @@ pub fn controls(
     for (part, mut visibility) in &mut parts {
         let hide = match part {
             HumanPart::Body => settings.isolate,
+            HumanPart::Hair => {
+                settings.hide_attachments
+                    || strategy.hides_attachments()
+                    || (settings.isolate
+                        && settings
+                            .selected
+                            .as_deref()
+                            .is_some_and(|id| id != bevy_human::bevy_human_hair::asset().as_str()))
+            }
             HumanPart::Attachment(id) => {
                 settings.hide_attachments
                     || strategy.hides_attachments()

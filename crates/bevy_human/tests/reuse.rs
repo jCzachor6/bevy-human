@@ -107,7 +107,7 @@ fn g5_archive_rebuild_and_restore() {
         .unwrap()
         .2
         .map(Arc::new);
-    let mut live = Arc::unwrap_or_clone(assemble(&resolved, None).unwrap().generated);
+    let mut live = Arc::unwrap_or_clone(assemble(&resolved, None).unwrap().core.generated);
     let mut compact = resolved.rig.as_deref().unwrap().clone();
     compact.id = "fixture.core/rigs/compact".parse().unwrap();
     let fitted =

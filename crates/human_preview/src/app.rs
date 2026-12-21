@@ -178,6 +178,7 @@ fn build_app(
     .insert_resource(PlaybackState { paused: cli.paused })
     .insert_resource(InspectionSettings {
         mode: cli.mode,
+        hair_guide: cli.hair_guide,
         selected: cli.part,
         isolate: cli.isolate,
         ..default()

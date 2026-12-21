@@ -39,6 +39,10 @@ human_preview --human assets/humans/rigged.human.json --package-root assets/pack
   --gaze-target 0.2,1.55,1.4 --blink-seed 0 --time 1.19 --paused --screenshot blink.png
 ```
 
+Use `--mode hair` or press **G** to see scalp roots, normals, the front seam and a
+sample of the fitted guides. Use `--hair-guide 1027` to see a single labeled path.
+For a static review input, use `assets/humans/loose-waves-01.human.json`.
+
 The gaze target is a point in world coordinates, in meters. Use a rig with eye and lid controls.
 The two options are independent. Omit both to keep the authored pose. The example captures
 a closed blink. Use `--time 1.0` for the open eyes or remove `--paused --screenshot blink.png` for playback.

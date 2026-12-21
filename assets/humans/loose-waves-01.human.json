@@ -1,0 +1,71 @@
+{
+  "format": "bevy-human",
+  "id": "loose-waves-01",
+  "packages": [
+    {
+      "id": "human.core",
+      "revision": "hm08-v1"
+    },
+    {
+      "id": "human.wardrobe",
+      "revision": "generated-hm08-v3"
+    }
+  ],
+  "model": "human.core/models/hm08",
+  "face": {
+    "seed": 1289981416
+  },
+  "attachments": [
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/tunic"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/trousers"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/shoes"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/belt"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/buckle"
+    }
+  ],
+  "body": {
+    "gender": 0.04,
+    "age": 0.36,
+    "weight": 0.44,
+    "muscle": 0.509,
+    "phenotype": {
+      "african": 0.06,
+      "asian": 0.08,
+      "caucasian": 0.86
+    }
+  },
+  "modifiers": {
+    "head/head-oval": 0.649,
+    "head/head-scale-horiz-decr|incr": -0.12,
+    "chin/chin-width-decr|incr": -0.22,
+    "chin/chin-height-decr|incr": 0.206,
+    "nose/nose-scale-horiz-decr|incr": -0.16,
+    "nose/nose-scale-vert-decr|incr": -0.056,
+    "nose/nose-point-down|up": -0.099,
+    "mouth/mouth-scale-horiz-decr|incr": 0.06,
+    "mouth/mouth-scale-vert-decr|incr": 0.208,
+    "eyebrows/eyebrows-angle-down|up": -0.183,
+    "cheek/l-cheek-bones-decr|incr": 0.22,
+    "cheek/r-cheek-bones-decr|incr": 0.22
+  },
+  "hair": {
+    "style": "loose_waves",
+    "seed": 1289981416,
+    "tint": "#71472f",
+    "motion": false
+  }
+}

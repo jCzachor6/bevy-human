@@ -1022,6 +1022,7 @@ fn commit_ready(
         },
         variant.skin_stats.clone(),
         crate::HumanInspection {
+            hair: variant.products.hair.clone(),
             generated: generated.clone(),
             outfit: variant.outfit.clone(),
             packages: plan.packages.clone(),

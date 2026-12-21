@@ -75,6 +75,11 @@ fn dependencies(
     for kind in keys.face.keys() {
         expected.push((Some(kind.asset()), kind.material()));
     }
+    if let Some(spec) = request.recipe.hair()
+        && bevy_human_hair::STYLES.contains(&spec.style)
+    {
+        expected.push((Some(bevy_human_hair::asset()), bevy_human_hair::material()));
+    }
     if expected.len() != meshes.len() {
         return Err(invalid("surface count changed"));
     }
@@ -92,6 +97,13 @@ fn dependencies(
                 brow_atlas = Some((ATLAS.0, ATLAS.1, face::eyebrows::ATLAS_VERSION));
             }
             face::image_key(kind, &r.face)?
+        } else if id == bevy_human_hair::material() {
+            bevy_human_hair::image_key(
+                &request
+                    .recipe
+                    .hair()
+                    .ok_or_else(|| invalid("missing hair recipe"))?,
+            )
         } else if id == skin::material() {
             let layout = skin::layout(&request.model);
             let layout = layout.as_ref().as_ref().map_err(|why| invalid(why))?;
@@ -260,7 +272,10 @@ pub fn decode_prebuilt(
                     .as_ref()
                     .and_then(|o| o.proxy.as_ref())
                     .map_or(0, |d| d.bindings.len()),
-                Some(_) if FaceKind::from_material(&mesh.material).is_some() => {
+                Some(_)
+                    if FaceKind::from_material(&mesh.material).is_some()
+                        || mesh.material == bevy_human_hair::material() =>
+                {
                     mesh.positions.len()
                 }
                 Some(id) => request

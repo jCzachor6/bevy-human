@@ -1,0 +1,122 @@
+// Four groups and one single strand. Each 256 by 512 cell has a gutter.
+// All passes use the same geometry. The host packs the gray selection rank into occlusion G.
+asset Fibers {
+  size 1280x512
+  output normal relief
+  output roughness finish
+  output ao occlusion
+  output specular rank
+  output anisotropy flow
+  output list point origin_uv
+  output list point extent_uv
+
+  draw {
+    for cell in 0..5 {
+      if (cell == 4) {
+        origin_uv = {1144.0, 8.0}
+        extent_uv = {16.0, 496.0}
+      } else {
+        origin_uv = {float(cell * 256 + 8), 8.0}
+        extent_uv = {240.0, 496.0}
+      }
+    }
+    layer strands(alpha = surface.source_over) { fibers(0) }
+    surface.paint(strands, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1280, 512, #808080)
+      fibers(1)
+    }
+    layer n(encoding = surface.normal) {
+      surface.paint(height.normal(0.83, 0.65))
+    }
+    relief = n
+    layer micro(alpha = surface.source_over) {
+      rect(0, 0, 1280, 512, #999999)
+      fibers(2)
+    }
+    finish = micro
+    layer shade(alpha = surface.source_over) {
+      rect(0, 0, 1280, 512, #ffffff)
+      fibers(3)
+    }
+    occlusion = shade
+    layer selection(alpha = surface.source_over) { fibers(5) }
+    rank = selection
+    layer along(encoding = surface.normal) {
+      rect(0, 0, 1280, 512, color.anisotropy(0.0, 1.0, 0.62))
+      fibers(4)
+    }
+    flow = along
+  }
+
+  fibers(pass: i32) {
+    for cell in 0..5 {
+      count = 214
+      if (cell == 1) { count = 62 }
+      if (cell == 2) { count = 7 }
+      if (cell == 3) { count = 85 }
+      if (cell == 4) { count = 1 }
+      for i in 0..count {
+        id = cell * 512 + i
+        stream.push(seed.initial().fork("pigment").fork(id))
+        value = 130 to 247
+        gray = 0 to 255
+        rough = 124 to 175
+        bump = 146 to 196
+        stream.pop()
+        stream.push(seed.initial().fork("fibers").fork(id))
+        center = float(cell * 256 + 128)
+        root = (float(i) + (0.0 to 1.0)) / float(count) * 2.0 - 1.0
+        start = root * 94.0
+        end = root * 70.0 + (-24.0 to 24.0)
+        wave = -14.0 to 14.0
+        rate = 3.2 to 6.5
+        phase = -1.6 to 1.6
+        width = 1.38 to 2.96
+        tip = 418.0 to 502.0
+        if (cell == 1) {
+          end = 73.0 + (-19.0 to 19.0)
+          if (root < 0.0) { end = -end }
+        }
+        if (cell == 2) {
+          width = 2.6 to 4.4
+          start = start * 0.41
+          wave = -34.0 to 34.0
+        }
+        if (cell == 3) {
+          start = start * 0.61
+          end = end * 0.75
+          wave = 22.0 to 40.0
+          rate = 16.0 to 18.0
+        }
+        if (cell == 4) {
+          start = 0.0; end = 0.0; wave = 0.0; tip = 502.0; width = 12.0
+        }
+        stream.pop()
+        x = center + start
+        y = 10.0
+        if (cell == 1) { y = 10.0 + 6.0 * abs(root) + roll(seed.initial().fork("edges").fork(id), 0.0, 9.0) }
+        root_y = y
+        for k in 0..12 {
+          t = float(k + 1) / 12.0
+          bow = wave * sin(t * rate + phase) * sin(t * 3.14159265)
+          next_x = center + clamp(lerp(start, end, t) + bow, -108.0, 108.0)
+          next_y = lerp(root_y, tip, t)
+          taper = width * (1.0 - 0.8 * smoothstep(0.62, 1.03, t))
+          shade = int(float(value) * (0.60 + 0.40 * smoothstep(0.0, 0.62, t)))
+          ink = rgb(shade, shade, shade)
+          if (pass == 1) { ink = rgb(bump, bump, bump) }
+          if (pass == 2) { ink = rgb(rough, rough, rough) }
+          if (pass == 3) {
+            ao = int(172.0 + 74.0 * t)
+            ink = rgb(ao, ao, ao)
+          }
+          if (pass == 4) { ink = color.anisotropy(next_x - x, next_y - y, 0.42) }
+          if (pass == 5) { ink = rgb(gray, gray, gray) }
+          curve({x, y}, {(x + next_x) * 0.5 + bow * 0.06, (y + next_y) * 0.5}, {next_x, next_y}, taper, ink)
+          x = next_x; y = next_y
+        }
+      }
+    }
+  }
+}

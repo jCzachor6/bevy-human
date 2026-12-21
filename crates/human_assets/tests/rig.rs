@@ -18,6 +18,10 @@ fn package_root() -> PathBuf {
 }
 
 fn build(text: &str) -> GeneratedHuman {
+    generate(&resolve(text, &Capabilities::rigged_generation())).unwrap()
+}
+
+fn resolve(text: &str, capabilities: &Capabilities) -> ResolvedHuman {
     let root = package_root();
     let limits = PackageLimits::default();
     let checked = HumanRecipe::from_json(text).unwrap();
@@ -38,12 +42,12 @@ fn build(text: &str) -> GeneratedHuman {
         Arc::new(catalog),
         Arc::new(imported.base.clone()),
         assets,
-        &Capabilities::rigged_generation(),
+        capabilities,
     )
     .unwrap();
     resolved.outfit = Some(Arc::new(outfit));
     resolved.rig = rig.map(Arc::new);
-    generate(&resolved).unwrap()
+    resolved
 }
 
 fn default_recipe() -> &'static str {
@@ -360,4 +364,66 @@ fn a_proxy_body_gets_weights_through_its_own_fitting_references() {
     // that this is a different result.
     let old = rig.render_weights(&human.body);
     assert!(old.is_err() || old.unwrap() != human.body_weights);
+}
+
+#[cfg(feature = "ips")]
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with hm08, the wardrobe and ual.core"]
+fn hair_roots_follow_a_head_turn_on_the_logical_body_and_proxy() {
+    use human_assets::generate::{assemble, capabilities};
+    use serde_json::json;
+    for proxy in [false, true] {
+        let mut recipe: serde_json::Value = serde_json::from_str(default_recipe()).unwrap();
+        recipe["hair"] =
+            json!({"style":"loose_waves","seed":1289981416,"density":if proxy {1.4} else {0.6}});
+        recipe["modifiers"] =
+            json!({"head/head-scale-horiz-decr|incr": if proxy {0.9} else {-0.9}});
+        if proxy {
+            recipe["packages"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"id":"human.wardrobe","revision":"generated-hm08-v3"}));
+            recipe["geometry"] = json!({"proxy":"human.wardrobe/proxies/male-generic"});
+            recipe["body"] = json!({"gender":1.0,"age":1.0});
+            recipe["rig"]["skinning"] = json!("gpu4");
+        }
+        let resolved = resolve(&recipe.to_string(), &capabilities());
+        let build = assemble(&resolved, None).unwrap();
+        let rig = build.generated.rig.as_ref().unwrap();
+        let hair = build.hair.as_ref().unwrap();
+        let head = rig.bones.iter().position(|b| b.name == "Head").unwrap();
+        let pose = pose_with_joint_rotation(rig, head, Quat::from_rotation_y(0.55));
+        let matrices = rig.joint_matrices(&pose).unwrap();
+        let part = build.generated.attachments.last().unwrap();
+        let gpu = gpu4_weights(&part.skin_weights).unwrap();
+        assert_eq!(gpu.weights.len(), part.geometry.positions.len());
+        assert!(
+            gpu.weights
+                .iter()
+                .all(|w| (w.iter().sum::<f32>() - 1.).abs() < 1e-5)
+        );
+        assert!(
+            part.skin_weights
+                .iter()
+                .all(|w| (weight_sum(w) - 1.).abs() < 1e-5)
+        );
+        for (binding, guide) in hair.bindings.iter().zip(&hair.guides) {
+            let layer = hair
+                .surfaces
+                .iter()
+                .find(|s| s.guides.contains(&guide.id))
+                .unwrap();
+            let index = layer.guides.iter().position(|&id| id == guide.id).unwrap();
+            let root = skin_position(guide.knots[0], &layer.weights[index], &matrices).unwrap();
+            let mut attached = Vec3::ZERO;
+            let mut rest = Vec3::ZERO;
+            for (id, w) in binding.vertices.into_iter().zip(binding.barycentric) {
+                let v = build.generated.logical_positions[id as usize];
+                rest += v * w;
+                attached += skin_position(v, &rig.weights[id as usize], &matrices).unwrap() * w;
+            }
+            let drift = (root.distance(attached) - guide.knots[0].distance(rest)).abs();
+            assert!(drift < 0.003, "guide {} drifted by {drift} m", guide.id);
+        }
+    }
 }

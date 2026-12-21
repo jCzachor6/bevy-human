@@ -218,6 +218,20 @@ pub struct GenerationProducts {
     coverage_diagnostics: Vec<HumanError>,
 }
 
+impl GenerationProducts {
+    /// The rest body before garment coverage. A decoded bake can have only
+    /// the visible proxy triangles when the original fit was not loaded.
+    pub fn unmasked_body(&self, proxy: Option<&AssetId>) -> &RenderGeometry {
+        match proxy {
+            Some(id) => self
+                .fits
+                .get(id)
+                .map_or(&self.generated.body, |f| &f.geometry),
+            None => &self.base.body,
+        }
+    }
+}
+
 struct Fit {
     geometry: RenderGeometry,
     weights: Vec<Vec<Influence>>,

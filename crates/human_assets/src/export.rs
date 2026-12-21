@@ -212,6 +212,56 @@ pub fn linear_to_srgb(x: f32) -> f32 {
     }
 }
 
+/// Initial masked fiber material shared by the preview, game and GLB writer.
+/// A host can use the same material with checked images without enabling ips.
+pub fn hair_material(
+    spec: &bevy_human_hair::HairSpec,
+    atlas: &bevy_human_hair::FiberAtlas,
+) -> ResolvedMaterial {
+    use bevy_human_hair::FiberMap;
+    let (width, height) = atlas.size();
+    let texture = |name: &str, pixels: Vec<u8>| MaterialTexture {
+        path: format!("hair/{name}.png"),
+        image: TextureImage::Rgba8 {
+            width,
+            height,
+            pixels: Arc::new(pixels),
+        },
+    };
+    let color = texture("fibers", atlas.tinted(spec));
+    let maps = MaterialMaps::pack(
+        (width * height) as usize,
+        &[
+            (MapKind::Roughness, atlas.map(FiberMap::Roughness).to_vec()),
+            (MapKind::Ao, atlas.map(FiberMap::Occlusion).to_vec()),
+            (
+                MapKind::Anisotropy,
+                atlas.map(FiberMap::Anisotropy).to_vec(),
+            ),
+        ],
+    );
+    ResolvedMaterial {
+        material: NativeMaterial {
+            id: bevy_human_hair::material(),
+            color_srgba: [1.; 4],
+            roughness: 0.63,
+            metallic: 0.,
+            double_sided: true,
+            alpha_blend: false,
+            color_texture: Some(color.path.clone()),
+            normal_texture: Some("hair/normal.png".into()),
+            occlusion_texture: None,
+            alpha_cutoff: Some(0.33),
+            flip_normal_y: false,
+            diagnostics: Vec::new(),
+        },
+        color: Some(color),
+        normal: Some(texture("normal", atlas.map(FiberMap::Normal).to_vec())),
+        occlusion: None,
+        maps: PaintedMaps::new("hair/", width, height, &maps),
+    }
+}
+
 /// The material of a face part. Its colour texture is painted now from the recipe.
 fn face_material(kind: FaceKind, face: &Face) -> AssetResult<ResolvedMaterial> {
     let failed =
@@ -345,6 +395,17 @@ pub fn resolve_material(
     id: &AssetId,
     surface: Option<&Surface>,
 ) -> AssetResult<ResolvedMaterial> {
+    #[cfg(feature = "ips")]
+    if *id == bevy_human_hair::material() {
+        let spec = materials
+            .human
+            .recipe
+            .hair()
+            .ok_or_else(|| AssetError::data(id, "missing hair spec"))?;
+        let atlas = bevy_human_hair::ips::atlas(spec.seed)
+            .map_err(|e| AssetError::data(id, e.to_string()))?;
+        return Ok(hair_material(&spec, &atlas));
+    }
     if let Some(kind) = FaceKind::from_material(id) {
         return face_material(kind, &materials.human.recipe.recipe().face);
     }

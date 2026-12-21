@@ -35,29 +35,107 @@ pub fn capabilities() -> Capabilities {
     }
 }
 
-/// Build a resolved human: the body, the rig, the fitted garments and proxy, the face
-/// parts, and the hair. The package registry of `bevy_human`, the command line tool,
-/// bakes and GLB export all build with this function. `previous` lends each product
-/// whose key matches.
-pub fn assemble(
-    request: &ResolvedHuman,
-    previous: Option<&GenerationProducts>,
-) -> HumanResult<GenerationProducts> {
-    let mut products = generate_reusing(request, previous)?;
-    if let Some(hair) = request.recipe.hair()
-        && !bevy_human_hair::STYLES.contains(&hair.style)
-    {
-        let generated = Arc::make_mut(&mut products.generated);
-        generated.diagnostics.push(HumanError::new(
-            ErrorCode::HumanUnsupportedFeature,
-            "/hair",
-            format!(
-                "this release cannot build the hair style `{}` yet; the scalp is bare",
-                hair.style.name()
-            ),
-        ));
+/// Core products and the guide data of a live build. A baked rest mesh
+/// already contains the batched surface and needs no guide generation.
+pub struct Assembled {
+    pub core: GenerationProducts,
+    pub hair: Option<Arc<bevy_human_hair::HairBuild>>,
+}
+
+impl std::ops::Deref for Assembled {
+    type Target = GenerationProducts;
+    fn deref(&self) -> &Self::Target {
+        &self.core
     }
-    Ok(products)
+}
+
+/// Preview, games, bakes and GLB export share one assembly path.
+pub fn assemble(request: &ResolvedHuman, previous: Option<&Assembled>) -> HumanResult<Assembled> {
+    assemble_with(request, previous, |spec| {
+        #[cfg(feature = "ips")]
+        if bevy_human_hair::STYLES.contains(&spec.style) {
+            let atlas = bevy_human_hair::ips::atlas(spec.seed)?;
+            let layout = bevy_human_hair::ips::guides(spec.shape(), atlas.tiles().len() as u32)?;
+            return Ok(Some((layout, atlas)));
+        }
+        let _ = spec;
+        Ok(None)
+    })
+}
+
+/// A checked guide layout and its shared fiber atlas.
+pub type HairData = (
+    bevy_human_hair::GuideLayout,
+    Arc<bevy_human_hair::FiberAtlas>,
+);
+
+/// Hosts without the native runtime can provide checked arrays and images.
+/// Resolve the request with the identity of the provider in its capabilities.
+pub fn assemble_with(
+    request: &ResolvedHuman,
+    previous: Option<&Assembled>,
+    provide: impl FnOnce(&bevy_human_hair::HairSpec) -> HumanResult<Option<HairData>>,
+) -> HumanResult<Assembled> {
+    use bevy_human_hair::{ScalpInput, ScalpLandmarks};
+    let mut core = generate_reusing(request, previous.map(|p| &p.core))?;
+    let (Some(spec), Some(key)) = (request.recipe.hair(), core.keys.hair) else {
+        return Ok(Assembled { core, hair: None });
+    };
+    let generated = &core.generated;
+    let hair = if let Some(old) = previous
+        .and_then(|p| p.hair.as_ref())
+        .filter(|h| h.key == key)
+    {
+        old.clone()
+    } else if let Some((layout, atlas)) = provide(&spec)? {
+        // Use the unmasked logical indices. The proxy supplies clearance only.
+        let original = &generated.base_surface;
+        let indices = request
+            .body
+            .as_ref()
+            .and_then(|b| b.visible_indices.as_deref())
+            .unwrap_or(&original.indices);
+        let triangles = indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|tri| tri.map(|i| original.render_to_logical[i as usize]))
+            .collect::<Vec<_>>();
+        let input = ScalpInput {
+            positions: &generated.logical_positions,
+            triangles: &triangles,
+            landmarks: ScalpLandmarks::hm08(&generated.logical_positions)?,
+            weights: generated.rig.as_ref().map(|r| r.weights.as_slice()),
+        };
+        Arc::new(bevy_human_hair::fit(
+            key,
+            &request.model.logical_positions,
+            input,
+            core.unmasked_body(request.recipe.recipe().geometry.proxy.as_ref()),
+            &layout,
+            &atlas,
+        )?)
+    } else {
+        Arc::make_mut(&mut core.generated)
+            .diagnostics
+            .push(HumanError::new(
+                ErrorCode::HumanUnsupportedFeature,
+                "/hair",
+                format!(
+                    "no guide program or host data for `{}`; the scalp is bare",
+                    spec.style.name()
+                ),
+            ));
+        return Ok(Assembled { core, hair: None });
+    };
+    let generated = Arc::make_mut(&mut core.generated);
+    generated.rest_bounds.min = generated.rest_bounds.min.min(hair.bounds.min);
+    generated.rest_bounds.max = generated.rest_bounds.max.max(hair.bounds.max);
+    generated.attachments.push(hair.part());
+    Ok(Assembled {
+        core,
+        hair: Some(hair),
+    })
 }
 
 /// Render and inspection data shared by live builds and verified runtime bakes.

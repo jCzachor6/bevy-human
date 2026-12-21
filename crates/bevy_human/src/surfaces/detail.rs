@@ -76,6 +76,7 @@ impl Input {
                 SurfaceKind::Hm08Body
             }
             HumanPart::Body => SurfaceKind::Body,
+            HumanPart::Hair => SurfaceKind::Garment,
             HumanPart::Attachment(_) => match FaceKind::from_material(&paint.id) {
                 Some(FaceKind::Eyebrows) => SurfaceKind::Brows(BrowShape::from_face(&recipe.face)),
                 Some(kind) => SurfaceKind::Face(kind),
@@ -170,7 +171,14 @@ impl Builder<'_> {
 
     fn reduced(&self, i: usize) -> HumanResult<ReducedSurface> {
         let (g, w) = self.original(i);
-        reduce(g, w, self.inputs[i].kind, self.spec.level)
+        // Keep the masks and strip boundaries intact until a strand-aware
+        // derivative is available. The garment reducer collapses fine tips.
+        let level = if self.inputs[i].part == HumanPart::Hair {
+            Level::L0
+        } else {
+            self.spec.level
+        };
+        reduce(g, w, self.inputs[i].kind, level)
     }
 
     fn groups(&self) -> Vec<Vec<usize>> {
