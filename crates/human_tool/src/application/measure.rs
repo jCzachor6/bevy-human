@@ -11,7 +11,6 @@ use human_assets::{
 };
 use human_core::{
     animation::adapt_clip,
-    build,
     export::{bake_clip, export_human},
     geometry::RenderGeometry,
     recipe::RootMotion,
@@ -74,7 +73,7 @@ pub fn measure(
     })?;
     let resolved = &prepared.human;
     let generated = repeat("generate", runs, &mut stages, |_| {
-        Ok(build::generate(resolved)?)
+        super::generate_human(resolved)
     })?;
     let notices = prepared.clips.notices()?;
     let human = repeat("export_model", runs, &mut stages, |_| {

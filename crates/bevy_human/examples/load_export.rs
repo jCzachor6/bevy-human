@@ -21,13 +21,13 @@ use human_assets::{
     PackageLimits, ValidatedPackage, body_assets,
     codec::baked::decode_baked,
     export::{body_material, notices},
-    generate::{outfit_assets, pose_data, rig_assets, source_clip},
+    generate::{assemble, capabilities, outfit_assets, pose_data, rig_assets, source_clip},
     package::{merge_catalogs, packages_for_recipe},
 };
 use human_core::{
-    Capabilities, HumanRecipe,
+    HumanRecipe,
     animation::adapt_clip,
-    build::{ResolvedHuman, generate},
+    build::ResolvedHuman,
     export::{BakedClip, ExportHuman, bake_clip, export_human},
     recipe::RootMotion,
     rig::{FittedRig, RigAssets, gpu4_weights},
@@ -71,7 +71,7 @@ fn live_build(recipe: &str, root: &Path) -> Result<Live, Box<dyn std::error::Err
         Arc::new(catalog),
         Arc::new(imported.base.clone()),
         assets,
-        &Capabilities::rigged_generation(),
+        &capabilities(),
     )?;
     let rig_assets = Arc::new(rig);
     resolved.outfit = Some(Arc::new(outfit));
@@ -79,7 +79,7 @@ fn live_build(recipe: &str, root: &Path) -> Result<Live, Box<dyn std::error::Err
     resolved.pose = pose.map(Arc::new);
     resolved.expression = expression.map(Arc::new);
     resolved.clip = clip.map(Arc::new);
-    let generated = generate(&resolved)?;
+    let generated = Arc::unwrap_or_clone(assemble(&resolved, None)?.generated);
     let human = export_human(
         &resolved,
         &generated,

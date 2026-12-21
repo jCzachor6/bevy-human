@@ -4,12 +4,11 @@ use bevy_human::prelude::*;
 use human_assets::{
     codec::baked::{decode_baked, encode_prebuilt, prebuilt_dependencies},
     export::{body_material, notices},
-    generate::{outfit_assets, pose_data, rig_assets},
+    generate::{assemble, capabilities, outfit_assets, pose_data, rig_assets},
     package::{merge_catalogs, packages_for_recipe},
 };
 use human_core::{
-    Capabilities,
-    build::{ResolvedHuman, generate},
+    build::ResolvedHuman,
     export::export_human,
     recipe::{Physics, Skinning},
 };
@@ -95,7 +94,7 @@ fn g5_archive_rebuild_and_restore() {
         Arc::new(merge_catalogs(&packages).unwrap()),
         Arc::new(model.base),
         body,
-        &Capabilities::rigged_generation(),
+        &capabilities(),
     )
     .unwrap();
     resolved.rig = rig_assets(&packages, &recipe, &resolved.model)
@@ -108,7 +107,7 @@ fn g5_archive_rebuild_and_restore() {
         .unwrap()
         .2
         .map(Arc::new);
-    let mut live = generate(&resolved).unwrap();
+    let mut live = Arc::unwrap_or_clone(assemble(&resolved, None).unwrap().generated);
     let mut compact = resolved.rig.as_deref().unwrap().clone();
     compact.id = "fixture.core/rigs/compact".parse().unwrap();
     let fitted =

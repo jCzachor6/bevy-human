@@ -23,8 +23,12 @@ use crate::{
     reports::{ImportReport, PackageReport},
     requests::{BuildRequest, ImportRequest},
 };
-use human_core::{Capabilities, catalog::HumanCatalog};
-use std::path::Path;
+use human_assets::generate::{assemble, capabilities};
+use human_core::{
+    build::{GeneratedHuman, ResolvedHuman},
+    catalog::HumanCatalog,
+};
+use std::{path::Path, sync::Arc};
 
 pub fn import(
     request: &ImportRequest,
@@ -50,6 +54,11 @@ fn prepare<H: HumanResolver>(
     resolver: &H,
 ) -> ToolResult<PreparedHuman<H::Clips>> {
     let recipe = recipes.read(&request.recipe)?;
-    recipe.check_capabilities(&Capabilities::rigged_generation())?;
+    recipe.check_capabilities(&capabilities())?;
     resolver.resolve(recipe, &request.package_root)
+}
+
+/// Build a prepared human as the package registry builds it.
+fn generate_human(human: &ResolvedHuman) -> ToolResult<GeneratedHuman> {
+    Ok(Arc::unwrap_or_clone(assemble(human, None)?.generated))
 }

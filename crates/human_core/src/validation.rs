@@ -1,5 +1,5 @@
 use crate::{
-    AssetId, ErrorCode as Code, HumanError, HumanResult,
+    AssetId, ContentDigest, ErrorCode as Code, HumanError, HumanResult,
     catalog::*,
     error::pointer_child,
     face::{FaceKind, InputKind, parse_color},
@@ -181,13 +181,19 @@ impl HumanRecipe {
                     "duplicate package ID",
                 ));
             }
-            // The identifiers of the built-in face parts and of the painted skin use
-            // these names. No package has them.
-            if [crate::face::PACKAGE, crate::skin::PACKAGE].contains(&package.id.as_str()) {
+            // The identifiers of the built-in face parts, the painted skin and the hair
+            // use these names. No package has them.
+            if [
+                crate::face::PACKAGE,
+                crate::skin::PACKAGE,
+                crate::hair::PACKAGE,
+            ]
+            .contains(&package.id.as_str())
+            {
                 return Err(error(
                     Code::HumanInvalidId,
                     &format!("/packages/{index}/id"),
-                    "this package ID is reserved for the parts and the skin that the recipe makes",
+                    "this package ID is reserved for the face parts, the skin and the hair that the recipe makes",
                 ));
             }
             if package.revision.is_empty()
@@ -250,6 +256,32 @@ impl HumanRecipe {
         }
         face_inputs(&self.face)?;
         skin_inputs(&self.skin)?;
+        if let Some(hair) = &self.hair {
+            range("/hair/length", hair.length, 0.7, 1.3)?;
+            range("/hair/density", hair.density, 0.6, 1.4)?;
+            if let Some(curl) = hair.curl {
+                range("/hair/curl", curl, 0.0, 1.0)?;
+            }
+            range("/hair/gray", hair.gray, 0.0, 1.0)?;
+            if hair
+                .tint
+                .as_deref()
+                .is_some_and(|tint| parse_color(tint).is_none())
+            {
+                return Err(error(
+                    Code::HumanRange,
+                    "/hair/tint",
+                    "expected a colour as #rrggbb",
+                ));
+            }
+            if hair.motion && self.rig.is_none() {
+                return Err(error(
+                    Code::HumanRigRequired,
+                    "/hair/motion",
+                    "hair motion requires a rig",
+                ));
+            }
+        }
         if self.attachments.len() > 128 {
             return Err(error(
                 Code::HumanResourceLimit,
@@ -357,6 +389,9 @@ pub struct Capabilities {
     pub pose: bool,
     pub animation: bool,
     pub gpu_joint_limit: Option<usize>,
+    /// The identity of the hair generator, which `human_assets` supplies. A recipe with
+    /// hair needs it, and its build key and hair product key include it.
+    pub hair_generator: Option<ContentDigest>,
 }
 
 impl Capabilities {
@@ -371,6 +406,7 @@ impl Capabilities {
             pose: false,
             animation: false,
             gpu_joint_limit: None,
+            hair_generator: None,
         }
     }
 
@@ -386,6 +422,7 @@ impl Capabilities {
             pose: false,
             animation: false,
             gpu_joint_limit: None,
+            hair_generator: None,
         }
     }
 
@@ -459,6 +496,12 @@ impl ValidatedRecipe {
                 capabilities.animation,
                 "/pose/animation",
                 "animation",
+            ),
+            (
+                recipe.hair.is_some(),
+                capabilities.hair_generator.is_some(),
+                "/hair",
+                "hair styles",
             ),
         ] {
             if needed && !supported {

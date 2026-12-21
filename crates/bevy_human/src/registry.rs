@@ -9,11 +9,10 @@ use human_assets::{
 use human_core::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult,
     animation::{ANIMATION_ADAPTER_VERSION, AdaptedClip, adapt_clip},
-    build::{GenerationProducts, ProductKeys, ResolvedHuman, generate_reusing},
+    build::{GenerationProducts, ProductKeys, ResolvedHuman},
     deform::visible_body_minimum_y,
     geometry::BaseModel,
     recipe::{PackagePin, Skinning, ValidatedRecipe},
-    validation::Capabilities,
 };
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -451,12 +450,14 @@ impl HumanPackageRegistry {
         #[cfg(feature = "render")] render: &crate::surfaces::RenderCache,
     ) -> HumanResult<BuiltBody> {
         check_cancelled(cancelled)?;
-        recipe.check_capabilities(&Capabilities::rigged_generation())?;
+        // The capabilities of human_assets carry the identity of the hair generator.
+        let capabilities = human_assets::generate::capabilities();
+        recipe.check_capabilities(&capabilities)?;
         let selected = self.selected(&recipe)?;
         let owned: Vec<ValidatedPackage> =
             selected.iter().map(|package| (**package).clone()).collect();
         let catalog = merge_catalogs(&owned).map_err(human_error)?;
-        recipe.validate_catalog(&catalog, &Capabilities::rigged_generation())?;
+        recipe.validate_catalog(&catalog, &capabilities)?;
         let model_id = recipe.recipe().model.clone();
         let owner = selected
             .iter()
@@ -475,7 +476,7 @@ impl HumanPackageRegistry {
             recipe,
             Arc::new(catalog),
             cached.base.clone(),
-            &Capabilities::rigged_generation(),
+            &capabilities,
         )?;
         let keys = resolved.product_keys()?;
         check_cancelled(cancelled)?;
@@ -862,7 +863,8 @@ fn build_variant(
                     .map_err(human_error)?
                     .map(Arc::new),
             };
-            let products = generate_reusing(resolved, previous.map(|old| &old.products))?;
+            let products =
+                human_assets::generate::assemble(resolved, previous.map(|old| &old.products))?;
             match rejected {
                 Some(Err(error)) => (products, HumanBuildSource::Rebuilt, Some(error.to_string())),
                 _ => (products, HumanBuildSource::Generated, None),

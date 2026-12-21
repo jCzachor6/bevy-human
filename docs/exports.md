@@ -194,11 +194,15 @@ If the GLB was written with `--root-motion`, give the same argument to `load_exp
 
 ## Upgrade to 0.7
 
-The `0.7.x` line removes the old scalp hair before it adds a new hair system. It has no hair yet.
+The `0.7.x` line replaces the old scalp hair with the optional `hair` object of a recipe and the crate
+`bevy_human_hair`. The generator has no styles yet: a recipe with `hair` builds a bare scalp, and the build
+has a diagnostic at `/hair`.
 
 - The recipe has no `hair` attachment slot and no `physics.hair`. Both fail at their field,
-  also when the attachment or the simulation is disabled.
-- The packages have no `human.hair` package and no hair in the wardrobe. The wardrobe revision
+  also when the attachment or the simulation is disabled. The new `hair` object has no field of the old
+  hair; see the [semantic contract](../schemas/human.contract.md#scalp-hair).
+- The packages have no `human.hair` package and no hair in the wardrobe. The package ID `human.hair` is
+  reserved: a pin fails at its `id` with `HUMAN_INVALID_ID`. The wardrobe revision
   is `generated-hm08-v3`. It has the same five garments, the same proxy and the same textures as
   `generated-hm08-v2`, without the short hair and the afro.
 - `bevy_human` has no `HumanHairPlugin`, `HumanHair`, `HumanHairStatus` or `HumanHairWind`,

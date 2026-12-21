@@ -15,6 +15,9 @@ pub struct ProductKeys {
     pub fits: BTreeMap<AssetId, ContentDigest>,
     pub coverage: ContentDigest,
     pub face: BTreeMap<FaceKind, ContentDigest>,
+    /// The fitted hair of one shape on one body, rig and proxy, by one generator. Its
+    /// colour and motion do not change it. `None` for a bare scalp.
+    pub hair: Option<ContentDigest>,
     pub pose: ContentDigest,
     /// Source clip, independent of the playhead and the target rig.
     pub clip: Option<ContentDigest>,
@@ -61,6 +64,11 @@ impl ResolvedHuman {
             })
             .transpose()?;
         let coverage = digest(&(rig, layers, proxy))?;
+        let hair = self
+            .recipe
+            .hair()
+            .map(|hair| digest(&(rig, proxy, hair.shape(), self.hair_generator)))
+            .transpose()?;
         let mut face = BTreeMap::new();
         for kind in FaceKind::ALL {
             if kind.part(&r.face).enabled && crate::face::supported(&self.model, kind) {
@@ -103,6 +111,7 @@ impl ResolvedHuman {
             fits,
             coverage,
             face,
+            hair,
             pose,
             clip,
             variant,

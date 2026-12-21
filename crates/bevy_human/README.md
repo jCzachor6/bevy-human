@@ -95,10 +95,11 @@ See the [face guide](https://github.com/jCzachor6/bevy-human/blob/main/docs/face
 
 | Feature | Default | Function |
 | --- | --- | --- |
-| `render` | yes | Meshes, materials, textures, and skins. Without it the plugin makes only the data and the joints. |
+| `render` | yes | Meshes, materials, textures, and skins. Installs `bevy_human_hair::HairPlugin` when the app does not have it. Without it the plugin makes only the data and the joints. |
 | `ips` | yes | Paints the face parts and the skin with the Infinite Props runtime (C++, MPL-2.0; Cargo compiles it with the C++ compiler of your system). For a client without `ips`, register a painter with `bevy_human::human_face::set_painter`. A server with rendering disabled needs no painter. |
 | `animation` | no | Enables `bevy/bevy_animation` for hosts that need it. Clip playback of the plugin does not need it. |
 | `tinynedo` | no | Adds `HumanSoftBodyPlugin` for hm08 Jelly and `HumanClothPlugin` for the tunic. Enables `render`. |
+| `hair-motion` | no | Moves the scalp hair on the GPU (`bevy_human_hair/motion`). Enables `render`. Independent of `tinynedo`. |
 | `material-maps` | no | Shows the specular reflection, the clear coat, the light through thin parts, and the direction of the brow and lash highlights from the painted material maps. Enables four texture features of the Bevy PBR shader, which add textures to each `StandardMaterial`. Without it, only the roughness and the ambient occlusion of the maps show. Enables `render`. |
 | `example-window` | no | Adds `render`, window and input support for `starter`, `crowd` and `view_human`. Keep the defaults for the built-in painter. |
 | `example-gltf` | no | Adds `render` and the Bevy glTF loader for `load_export`. |

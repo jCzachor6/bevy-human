@@ -79,6 +79,7 @@ See [the starter systems](docs/integration.md#move-and-equip-the-player) and
 | `human_core` | Recipe schema, validation, body generation, affine fitting, layer masks, proxy geometry, the meshes of the face parts, fitted UAL1 rig, inverse binds, weight transfer, CPU/GPU skinning math, native pose layers, UAL clip adaptation, and root-motion playback. No Bevy or I/O runtime. |
 | `human_face` | The images of the face parts and the painted skin of the body. It runs the compiled Infinite Props programs of `human_core` with a seed and the recipe inputs, and puts the images of the skin regions into one skin image. No Bevy or I/O runtime. |
 | `human_assets` | Explicit binary codecs, checked package loading, catalog composition, landmark/pose/UAL rig resolution, animation clip loading, the baked human codec, material resolution for build outputs, a feature-gated GLB writer, and the feature-gated package writer, package rewrite, and UAL import. |
+| `bevy_human_hair` | Scalp hair: the guide layout and fiber atlas of a style, the fitted scalp, the shared hair build, the input of its motion, and the identity of the generator. Feature `ips` runs its programs, `render` adds the Bevy plugin, and `motion` adds the simulation on the GPU. It has no styles yet. No Bevy or I/O runtime without features. |
 | `bevy_human` | `HumanPlugin` installs a complete generated human with shared immutable resources, private edits, joint entities, `SkinnedMesh` GPU4 surfaces, or CPU-full updating surfaces, plus independent per-instance clip and facial-layer playback. Failed reloads retain the last valid generation. |
 | `human_tool` | UAL import, package rewrite, package validation, catalog output, recipe validation, headless body generation, native pose and all-240-clip reports, schemas, canonical JSON, baked and GLB output, and recipe conversion. |
 | `human_preview` | One generated human, orbit camera, JSON reload, animation playback controls, screenshots with reports, and surface/mask/reference inspection. |
@@ -112,6 +113,9 @@ the attachment slot `hair`, `physics.hair`, the `human.hair` package, the hair o
 and the hair solver. Recipes that select any of them fail with an error at the field.
 The wardrobe revision is `generated-hm08-v3`: the same five garments and proxy, without hair.
 [Convert 0.6 recipes](docs/exports.md#upgrade-to-07) without hair to the new wardrobe revision.
+Its second change adds the optional [`hair` object](schemas/human.contract.md#scalp-hair) and the crate
+`bevy_human_hair`. A recipe selects one of five styles. The build keys include the shape of the hair and the
+identity of its generator, which has no styles yet: a recipe with hair builds a bare scalp and reports it at `/hair`.
 
 ## Run
 

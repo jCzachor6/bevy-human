@@ -700,4 +700,311 @@ fn old_hair_inputs_are_rejected() {
         assert_eq!(error.code, ErrorCode::HumanUnknownField, "{error:?}");
         assert_eq!(error.pointer, "/physics/hair");
     }
+    // The package of the old hair is reserved for the hair that the recipe makes.
+    let error = rejected(&|v| {
+        v["packages"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id": "human.hair", "revision": "hm08-v1"}))
+    });
+    assert_eq!(error.code, ErrorCode::HumanInvalidId, "{error:?}");
+    assert_eq!(error.pointer, "/packages/3/id");
+    // The new object has no spelling of an old selection.
+    let error = rejected(&|v| v["hair"] = json!({"asset": "human.wardrobe/hair/short"}));
+    assert_eq!(
+        (error.code, error.pointer.as_str()),
+        (ErrorCode::HumanUnknownField, "/hair/asset")
+    );
+}
+
+fn hair(value: Value) -> HumanResult<ValidatedRecipe> {
+    altered(|v| v["hair"] = value)
+}
+
+fn hair_error(value: Value) -> (ErrorCode, String) {
+    let error = hair(value).unwrap_err();
+    (error.code, error.pointer)
+}
+
+#[test]
+fn absent_hair_is_a_bare_scalp_and_keeps_the_encoding() {
+    let bare = HumanRecipe::from_json(MINIMAL).unwrap();
+    assert_eq!(bare.recipe().hair, None);
+    assert_eq!(bare.hair(), None);
+    let canonical = bare.canonical_json().unwrap();
+    assert!(!canonical.contains("hair"), "{canonical}");
+    let null = hair(Value::Null).unwrap();
+    assert_eq!(null.canonical_json().unwrap(), canonical);
+    assert_eq!(
+        null.geometry_digest().unwrap(),
+        bare.geometry_digest().unwrap()
+    );
+    assert!(null.recipe().same_build_inputs(bare.recipe()));
+    bare.check_capabilities(&Capabilities::rigged_generation())
+        .unwrap();
+}
+
+#[test]
+fn valid_hair_takes_its_defaults_from_the_style_and_the_face() {
+    let checked = altered(|v| {
+        v["face"] = json!({"seed": 77});
+        v["hair"] = json!({"style": "loose_waves"});
+    })
+    .unwrap();
+    let spec = checked.hair().unwrap();
+    assert_eq!(
+        (spec.style, spec.seed, spec.length, spec.density, spec.curl),
+        (HairStyle::LooseWaves, 77, 1.0, 1.0, 0.35)
+    );
+    assert_eq!((spec.tint, spec.gray, spec.motion), (None, 0.0, false));
+    for (style, curl) in HairStyle::ALL
+        .into_iter()
+        .zip([0.35, 0.20, 0.25, 0.30, 0.85])
+    {
+        assert_eq!(style.default_curl(), curl);
+        let spec = hair(json!({"style": style.name()}))
+            .unwrap()
+            .hair()
+            .unwrap();
+        assert_eq!((spec.style, spec.curl), (style, curl as f32));
+    }
+    // The fragment of the contract works without a rig.
+    let example = hair(json!({
+        "style": "loose_waves",
+        "seed": 1289981416,
+        "length": 1.0,
+        "density": 1.0,
+        "curl": 0.35,
+        "tint": "#54382b",
+        "gray": 0.05,
+        "motion": false
+    }))
+    .unwrap();
+    let spec = example.hair().unwrap();
+    assert_eq!(
+        (spec.seed, spec.tint, spec.gray),
+        (1289981416, Some([0x54, 0x38, 0x2b]), 0.05)
+    );
+    let canonical = example.canonical_json().unwrap();
+    assert_eq!(
+        HumanRecipe::from_json(&canonical)
+            .unwrap()
+            .canonical_json()
+            .unwrap(),
+        canonical
+    );
+    // Both ends of each range, an upper case colour, and both ends of the seed.
+    for (name, value) in [
+        ("length", json!(0.7)),
+        ("length", json!(1.3)),
+        ("density", json!(0.6)),
+        ("density", json!(1.4)),
+        ("curl", json!(0.0)),
+        ("curl", json!(1.0)),
+        ("gray", json!(1.0)),
+        ("tint", json!("#54382B")),
+        ("seed", json!(0)),
+        ("seed", json!(4294967295u32)),
+    ] {
+        hair(json!({"style": "tight_coils", (name): value})).unwrap();
+    }
+    // Motion with a rig.
+    let mut moving: Value = serde_json::from_str(UAL).unwrap();
+    moving["hair"] = json!({"style": "tied_tail", "motion": true});
+    let moving = HumanRecipe::from_json(&moving.to_string()).unwrap();
+    assert!(moving.hair().unwrap().motion);
+}
+
+#[test]
+fn invalid_hair_is_rejected_at_its_field() {
+    use ErrorCode::*;
+    let at = |code, pointer: &str| (code, pointer.to_owned());
+    assert_eq!(hair_error(json!({})), at(HumanStructure, "/hair"));
+    assert_eq!(
+        hair_error(json!("loose_waves")),
+        at(HumanStructure, "/hair")
+    );
+    for style in ["afro", "short", "Loose_Waves", ""] {
+        assert_eq!(
+            hair_error(json!({"style": style})),
+            at(HumanStructure, "/hair/style")
+        );
+    }
+    for field in ["color", "asset", "material", "enabled", "stiffness"] {
+        assert_eq!(
+            hair_error(json!({"style": "loose_waves", (field): 1})),
+            at(HumanUnknownField, &format!("/hair/{field}"))
+        );
+    }
+    for (name, values) in [
+        ("length", [0.69, 1.31]),
+        ("density", [0.59, 1.41]),
+        ("curl", [-0.01, 1.01]),
+        ("gray", [-0.01, 1.01]),
+    ] {
+        for value in values {
+            assert_eq!(
+                hair_error(json!({"style": "woven_braid", (name): value})),
+                at(HumanRange, &format!("/hair/{name}"))
+            );
+        }
+    }
+    for tint in ["#54382", "54382b", "#54382bff", "#gg382b", "brown"] {
+        assert_eq!(
+            hair_error(json!({"style": "woven_braid", "tint": tint})),
+            at(HumanRange, "/hair/tint")
+        );
+    }
+    assert_eq!(
+        hair_error(json!({"style": "woven_braid", "tint": 5})),
+        at(HumanStructure, "/hair/tint")
+    );
+    for seed in [json!(4294967296u64), json!(-1), json!(0.5)] {
+        assert_eq!(
+            hair_error(json!({"style": "woven_braid", "seed": seed})),
+            at(HumanStructure, "/hair/seed")
+        );
+    }
+    assert_eq!(
+        hair_error(json!({"style": "woven_braid", "motion": true})),
+        at(HumanRigRequired, "/hair/motion")
+    );
+    // A number that is not finite never reaches the encoder.
+    let base = hair(json!({"style": "textured_crop"}))
+        .unwrap()
+        .into_recipe();
+    for (name, change) in [
+        (
+            "length",
+            (|h: &mut Hair| h.length = f64::NAN) as fn(&mut Hair),
+        ),
+        ("density", |h| h.density = f64::INFINITY),
+        ("curl", |h| h.curl = Some(f64::NAN)),
+        ("gray", |h| h.gray = f64::NEG_INFINITY),
+    ] {
+        let mut recipe = base.clone();
+        change(recipe.hair.as_mut().unwrap());
+        let error = recipe.validate().unwrap_err();
+        assert_eq!(
+            (error.code, error.pointer),
+            at(HumanRange, &format!("/hair/{name}"))
+        );
+    }
+}
+
+#[test]
+fn hair_geometry_follows_only_the_resolved_shape() {
+    // The brows and lashes have their own seeds, so the seed of the face reaches only the hair.
+    let digest = |face_seed: u32, value: Value| {
+        altered(|v| {
+            v["face"] = json!({"seed": face_seed, "eyebrows": {"seed": 1}, "lashes": {"seed": 2}});
+            v["hair"] = value;
+        })
+        .unwrap()
+        .geometry_digest()
+        .unwrap()
+    };
+    let base = digest(7, json!({"style": "loose_waves"}));
+    assert_ne!(base, digest(7, Value::Null));
+    assert_eq!(digest(7, Value::Null), digest(8, Value::Null));
+    // Defaults and their explicit values have one shape.
+    assert_eq!(
+        base,
+        digest(
+            7,
+            json!({"style": "loose_waves", "seed": 7, "length": 1.0, "density": 1.0, "curl": 0.35})
+        )
+    );
+    // The seed of the face is the seed of the hair only while the hair has none.
+    assert_ne!(base, digest(8, json!({"style": "loose_waves"})));
+    assert_eq!(
+        digest(7, json!({"style": "loose_waves", "seed": 5})),
+        digest(8, json!({"style": "loose_waves", "seed": 5}))
+    );
+    for (name, value) in [
+        ("style", json!("tight_coils")),
+        ("seed", json!(9)),
+        ("length", json!(1.2)),
+        ("density", json!(0.8)),
+        ("curl", json!(0.5)),
+    ] {
+        let mut changed = json!({"style": "loose_waves"});
+        changed[name] = value;
+        assert_ne!(base, digest(7, changed), "{name}");
+    }
+    // Colour does not change the shape, but it is an input of the build.
+    let plain = hair(json!({"style": "loose_waves"})).unwrap();
+    let coloured = hair(json!({"style": "loose_waves", "tint": "#54382b", "gray": 0.4})).unwrap();
+    assert_eq!(
+        plain.geometry_digest().unwrap(),
+        coloured.geometry_digest().unwrap()
+    );
+    assert!(!plain.recipe().same_build_inputs(coloured.recipe()));
+    // So does motion.
+    let rigged = |motion: bool| {
+        let mut value: Value = serde_json::from_str(UAL).unwrap();
+        value["hair"] = json!({"style": "loose_waves", "motion": motion});
+        HumanRecipe::from_json(&value.to_string()).unwrap()
+    };
+    let (still, moving) = (rigged(false), rigged(true));
+    assert_eq!(
+        still.geometry_digest().unwrap(),
+        moving.geometry_digest().unwrap()
+    );
+    assert!(!still.recipe().same_build_inputs(moving.recipe()));
+}
+
+#[test]
+fn hair_needs_a_hair_generator_and_the_scalp_of_hm08() {
+    use human_core::{build::ResolvedHuman, geometry::BaseModel};
+    use std::sync::Arc;
+    let styled = hair(json!({"style": "loose_waves"})).unwrap();
+    let error = styled
+        .check_capabilities(&Capabilities::rigged_generation())
+        .unwrap_err();
+    assert_eq!(
+        (error.code, error.pointer.as_str()),
+        (ErrorCode::HumanUnsupportedFeature, "/hair")
+    );
+    let generator = ContentDigest::of(b"hair generator");
+    let capabilities = Capabilities {
+        hair_generator: Some(generator),
+        ..Capabilities::contracts_only()
+    };
+    styled.check_capabilities(&capabilities).unwrap();
+    // A model with another body has no scalp for the hair.
+    let model = Arc::new(BaseModel {
+        id: styled.recipe().model.clone(),
+        digest: ContentDigest::of(b"model"),
+        logical_positions: vec![Vec3::ZERO],
+        uvs: vec![],
+        polygons: vec![],
+        groups: BTreeMap::new(),
+        visible_body_vertices: vec![0],
+    });
+    let resolve = |recipe: &ValidatedRecipe, capabilities: &Capabilities| {
+        ResolvedHuman::new(
+            recipe.clone(),
+            Arc::new(catalog()),
+            model.clone(),
+            capabilities,
+        )
+    };
+    let error = resolve(&styled, &capabilities).unwrap_err();
+    assert_eq!(
+        (error.code, error.pointer.as_str()),
+        (ErrorCode::HumanIncompatibleAsset, "/hair")
+    );
+    assert!(error.message.contains("scalp"), "{}", error.message);
+    assert_eq!(
+        human_core::hair::check_scalp(&model).unwrap_err().pointer,
+        "/hair"
+    );
+    // A bare scalp ignores the generator.
+    let bare = HumanRecipe::from_json(MINIMAL).unwrap();
+    let with = resolve(&bare, &capabilities).unwrap();
+    let without = resolve(&bare, &Capabilities::contracts_only()).unwrap();
+    assert_eq!(with.hair_generator, None);
+    assert_eq!(with.build_key, without.build_key);
+    assert_eq!(with.product_keys().unwrap().hair, None);
 }

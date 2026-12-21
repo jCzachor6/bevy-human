@@ -1,0 +1,67 @@
+# bevy_human_hair
+
+Scalp hair for [bevy_human](https://crates.io/crates/bevy_human). Embedded Infinite Props programs describe each style:
+where the guides grow on a scalp chart, the path of each guide, and the strand maps. The
+builder fits the guides to the head of a generated body. Bevy draws and moves the result.
+
+Release 0.7 is in progress. This crate defines the data of each step and the identity of the
+generator. It has no hair programs yet, so it builds no style. A recipe can select a style, and
+the build reports that the hair was not built.
+
+## Recipe
+
+The optional `hair` object of a recipe selects the hair. Without it the scalp is bare.
+
+```json
+{
+  "hair": {
+    "style": "loose_waves",
+    "seed": 1289981416,
+    "length": 1.0,
+    "density": 1.0,
+    "curl": 0.35,
+    "tint": "#54382b",
+    "gray": 0.05,
+    "motion": false
+  }
+}
+```
+
+| Field | Default | Value |
+| --- | --- | --- |
+| `style` | Required | `loose_waves`, `textured_crop`, `woven_braid`, `tied_tail`, or `tight_coils` |
+| `seed` | `face.seed` | Integer from 0 to 4294967295 |
+| `length` | `1` | 0.7 to 1.3 |
+| `density` | `1` | 0.6 to 1.4 |
+| `curl` | The curl of the style: 0.35, 0.20, 0.25, 0.30, or 0.85 in the order above | 0 to 1 |
+| `tint` | A colour that the generator picks | `#rrggbb` |
+| `gray` | `0` | 0 to 1, the fraction of gray strands |
+| `motion` | `false` | Moving hair. It requires a rig. |
+
+The style, the seed, the length, the density, and the curl give the shape. The tint, gray, and
+motion do not change the rest geometry. The scalp chart supports the body of `hm08`. A model
+with another body topology fails with `HUMAN_INCOMPATIBLE_ASSET` at `/hair`.
+
+## Features
+
+| Feature | Adds |
+| --- | --- |
+| None | The builder and its data. It needs no engine, window, or C++ compiler. |
+| `ips` | Runs the embedded programs with the Infinite Props runtime (C++, MPL-2.0). Without it, the host gives the guide layout and the fiber atlas. |
+| `render` | The Bevy plugin `HairPlugin`. The hair material comes with the first style. |
+| `motion` | The simulation on the GPU. It enables `render`. |
+
+`bevy_human` installs `HairPlugin` with its `render` feature, and its feature `hair-motion`
+enables `motion`. A server without `render` keeps the hair of a recipe in its snapshots and
+builds no hair.
+
+## Identity
+
+`generator()` is a digest of the name and version of this crate, the version of the scalp chart,
+and the content of each embedded program. Features do not change it. The build key and the hair
+product key of a human with hair include it, so a new release of the generator never reuses an
+older hair build or bake.
+
+## License
+
+MIT. With `ips`, the Infinite Props runtime is MPL-2.0.

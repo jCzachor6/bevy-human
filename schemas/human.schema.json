@@ -70,6 +70,17 @@
         "proxy": null
       }
     },
+    "hair": {
+      "description": "Without it, the scalp is bare.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Hair"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "id": {
       "type": "string",
       "default": "human",
@@ -484,6 +495,88 @@
         }
       },
       "additionalProperties": false
+    },
+    "Hair": {
+      "description": "Scalp hair that this project generates from its own programs. The style, seed, length,\ndensity and curl give the shape. The tint, gray and motion do not change it.",
+      "type": "object",
+      "properties": {
+        "curl": {
+          "description": "How tightly the locks curl. The default is the curl of the style.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "density": {
+          "description": "Scale of the number of locks and strands.",
+          "type": "number",
+          "format": "double",
+          "default": 1.0,
+          "maximum": 1.4,
+          "minimum": 0.6
+        },
+        "gray": {
+          "description": "Fraction of gray strands.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "length": {
+          "description": "Scale of the length of the locks.",
+          "type": "number",
+          "format": "double",
+          "default": 1.0,
+          "maximum": 1.3,
+          "minimum": 0.7
+        },
+        "motion": {
+          "description": "Request moving hair. It requires a rig.",
+          "type": "boolean",
+          "default": false
+        },
+        "seed": {
+          "description": "Seed of the shape and of the strands. The default is the seed of the face.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        },
+        "style": {
+          "$ref": "#/$defs/HairStyle"
+        },
+        "tint": {
+          "description": "Colour of the hair as `#rrggbb`. The default is a colour that the generator picks.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "style"
+      ]
+    },
+    "HairStyle": {
+      "type": "string",
+      "enum": [
+        "loose_waves",
+        "textured_crop",
+        "woven_braid",
+        "tied_tail",
+        "tight_coils"
+      ]
     },
     "Origin": {
       "type": "string",

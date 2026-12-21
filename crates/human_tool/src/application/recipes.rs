@@ -4,6 +4,7 @@ use crate::{
     reports::ValidationReport,
     requests::ValidateRequest,
 };
+use human_assets::generate::capabilities;
 use human_core::{Capabilities, HumanRecipe};
 use std::path::Path;
 
@@ -26,15 +27,16 @@ pub fn validate(
                 pose: true,
                 animation: true,
                 gpu_joint_limit: Some(usize::MAX),
+                ..capabilities()
             }
         } else {
-            Capabilities::rigged_generation()
+            capabilities()
         };
         checked.validate_catalog(&selected.catalog, &capabilities)?;
         Some(selected.packages)
     } else {
         if !request.contract_only {
-            checked.check_capabilities(&Capabilities::rigged_generation())?;
+            checked.check_capabilities(&capabilities())?;
         }
         None
     };

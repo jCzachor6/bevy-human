@@ -31,6 +31,9 @@ pub struct ResolvedHuman {
     pub catalog: Arc<HumanCatalog>,
     pub model: Arc<BaseModel>,
     pub build_key: ContentDigest,
+    /// The identity of the hair generator when the recipe has hair. The capabilities of
+    /// the build supply it. The build key includes it.
+    pub hair_generator: Option<ContentDigest>,
     /// Imported targets, macro program, and render topology. Absent only for identity checks.
     pub body: Option<Arc<BodyAssets>>,
     pub outfit: Option<Arc<OutfitAssets>>,
@@ -98,18 +101,28 @@ impl ResolvedHuman {
         let skin_programs = crate::skin::layout(&model)
             .is_ok()
             .then(crate::skin::programs_digest);
+        // The capability check above requires a generator for a recipe with hair.
+        let hair_generator = match &recipe.recipe().hair {
+            Some(_) => {
+                crate::hair::check_scalp(&model)?;
+                capabilities.hair_generator
+            }
+            None => None,
+        };
         let build_key = build_key(
             effective.geometry_digest()?,
             &package_digests,
             model.digest,
             &face_programs,
             skin_programs,
+            hair_generator,
         )?;
         Ok(Self {
             recipe,
             catalog,
             model,
             build_key,
+            hair_generator,
             body: None,
             outfit: None,
             rig: None,
@@ -134,14 +147,16 @@ impl ResolvedHuman {
 
 /// The identity of one resolved build: the geometry inputs of the recipe, the content of
 /// each selected package and of the model, the generator release, the content of the
-/// compiled program of each face part that the build paints, and the content of the
-/// skin programs when the model can have the painted skin.
+/// compiled program of each face part that the build paints, the content of the
+/// skin programs when the model can have the painted skin, and the identity of the hair
+/// generator when the recipe has hair.
 fn build_key(
     geometry: ContentDigest,
     packages: &[(&crate::PackageId, &ContentDigest)],
     model: ContentDigest,
     face_programs: &[(&str, ContentDigest)],
     skin_programs: Option<ContentDigest>,
+    hair_generator: Option<ContentDigest>,
 ) -> HumanResult<ContentDigest> {
     let text = canonical(&(
         geometry,
@@ -150,6 +165,7 @@ fn build_key(
         env!("CARGO_PKG_VERSION"),
         face_programs,
         skin_programs,
+        hair_generator,
     ))?;
     Ok(ContentDigest::of(text.as_bytes()))
 }
@@ -270,9 +286,11 @@ pub fn generate_reusing(
     previous: Option<&GenerationProducts>,
 ) -> HumanResult<GenerationProducts> {
     let keys = request.product_keys()?;
-    request
-        .recipe
-        .check_capabilities(&Capabilities::rigged_generation())?;
+    // The hair is built beside these products by the caller that supplied its generator.
+    request.recipe.check_capabilities(&Capabilities {
+        hair_generator: request.hair_generator,
+        ..Capabilities::rigged_generation()
+    })?;
     let assets = request.body.as_ref().ok_or_else(|| {
         HumanError::new(
             ErrorCode::HumanIncompatibleAsset,
@@ -681,7 +699,8 @@ mod tests {
     use super::*;
 
     /// A changed input of the key gives another key. The program of a face part is
-    /// such an input, as the content of a package is, and so are the skin programs.
+    /// such an input, as the content of a package is, and so are the skin programs and
+    /// the hair generator.
     #[test]
     fn the_build_key_follows_each_content_digest() {
         let digest = |text: &str| ContentDigest::of(text.as_bytes());
@@ -698,6 +717,7 @@ mod tests {
                 digest(model),
                 programs,
                 skin.map(digest),
+                Some(digest("hair")),
             )
             .unwrap()
         };
@@ -716,5 +736,20 @@ mod tests {
         // Other skin programs, and a model that cannot have the painted skin.
         assert_ne!(base, key(&packages, "model", &programs, Some("new skin")));
         assert_ne!(base, key(&packages, "model", &programs, None));
+        // Another hair generator, and a recipe without hair.
+        let hair = |generator: Option<&str>| {
+            build_key(
+                digest("geometry"),
+                &packages,
+                digest("model"),
+                &programs,
+                Some(digest("skin")),
+                generator.map(digest),
+            )
+            .unwrap()
+        };
+        assert_eq!(base, hair(Some("hair")));
+        assert_ne!(base, hair(Some("new hair")));
+        assert_ne!(base, hair(None));
     }
 }

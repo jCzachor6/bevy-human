@@ -67,6 +67,10 @@ pub struct HumanRecipe {
     pub face: Face,
     #[serde(default)]
     pub skin: Skin,
+    /// Without it, the scalp is bare.
+    // Serialization leaves out an absent object: a recipe without hair keeps its encoding.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hair: Option<Hair>,
     #[serde(default)]
     pub geometry: Geometry,
     #[serde(default)]
@@ -262,6 +266,84 @@ impl Default for SkinLayer {
     }
 }
 
+/// Scalp hair that this project generates from its own programs. The style, seed, length,
+/// density and curl give the shape. The tint, gray and motion do not change it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Hair {
+    pub style: HairStyle,
+    /// Seed of the shape and of the strands. The default is the seed of the face.
+    #[serde(default)]
+    pub seed: Option<u32>,
+    /// Scale of the length of the locks.
+    #[serde(default = "one")]
+    #[schemars(range(min = 0.7, max = 1.3))]
+    pub length: f64,
+    /// Scale of the number of locks and strands.
+    #[serde(default = "one")]
+    #[schemars(range(min = 0.6, max = 1.4))]
+    pub density: f64,
+    /// How tightly the locks curl. The default is the curl of the style.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub curl: Option<f64>,
+    /// Colour of the hair as `#rrggbb`. The default is a colour that the generator picks.
+    #[serde(default)]
+    #[schemars(regex(pattern = "^#[0-9a-fA-F]{6}$"))]
+    pub tint: Option<String>,
+    /// Fraction of gray strands.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub gray: f64,
+    /// Request moving hair. It requires a rig.
+    #[serde(default)]
+    pub motion: bool,
+}
+
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum HairStyle {
+    LooseWaves,
+    TexturedCrop,
+    WovenBraid,
+    TiedTail,
+    TightCoils,
+}
+
+impl HairStyle {
+    pub const ALL: [Self; 5] = [
+        Self::LooseWaves,
+        Self::TexturedCrop,
+        Self::WovenBraid,
+        Self::TiedTail,
+        Self::TightCoils,
+    ];
+
+    /// The name in a recipe.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::LooseWaves => "loose_waves",
+            Self::TexturedCrop => "textured_crop",
+            Self::WovenBraid => "woven_braid",
+            Self::TiedTail => "tied_tail",
+            Self::TightCoils => "tight_coils",
+        }
+    }
+
+    /// The curl of a recipe that gives none.
+    pub fn default_curl(self) -> f64 {
+        match self {
+            Self::LooseWaves => 0.35,
+            Self::TexturedCrop => 0.20,
+            Self::WovenBraid => 0.25,
+            Self::TiedTail => 0.30,
+            Self::TightCoils => 0.85,
+        }
+    }
+}
+
 /// A number, or a colour as `#rrggbb`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
@@ -448,8 +530,8 @@ impl ValidatedRecipe {
         Ok(ContentDigest::of(text.as_bytes()))
     }
 
-    /// Rest geometry inputs only. Brows and lashes use their effective seeds
-    /// and shapes. Colours, other paint settings and playback do not affect it.
+    /// Rest geometry inputs only. Brows, lashes and hair use their effective seeds
+    /// and shapes. Colours, other paint settings, hair motion and playback do not affect it.
     /// Catalog defaults and package digests are added by the resolved build key.
     pub fn geometry_digest(&self) -> HumanResult<ContentDigest> {
         let mut value = serde_json::to_value(&self.0).map_err(serialization_error)?;
@@ -485,6 +567,12 @@ impl ValidatedRecipe {
                 .expect("attachment object")
                 .remove("material");
         }
+        // An absent object leaves the digest of a bare scalp unchanged.
+        object.remove("hair");
+        if let Some(hair) = self.hair() {
+            let shape = serde_json::to_value(hair.shape()).map_err(serialization_error)?;
+            object.insert("hair".into(), shape);
+        }
         canonical(&value).map(|text| ContentDigest::of(text.as_bytes()))
     }
 }
@@ -506,6 +594,7 @@ impl HumanRecipe {
             attachments,
             face,
             skin,
+            hair,
             geometry,
             rig,
             pose,
@@ -521,6 +610,7 @@ impl HumanRecipe {
             && *attachments == other.attachments
             && *face == other.face
             && *skin == other.skin
+            && *hair == other.hair
             && *geometry == other.geometry
             && *rig == other.rig
             && *pose == other.pose

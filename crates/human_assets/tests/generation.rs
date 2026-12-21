@@ -194,3 +194,104 @@ fn real_package_binds_every_control_and_deforms_from_the_base() {
         human_core::ErrorCode::HumanUnsupportedFeature
     );
 }
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported human.core package"]
+fn hair_keys_follow_the_shape_and_the_generator() {
+    use human_assets::generate::{assemble, capabilities};
+    use human_core::{ContentDigest, ErrorCode};
+    use serde_json::{Value, json};
+    let root = package_root();
+    let package = ValidatedPackage::open(
+        &root.join("human.core/hm08-v1/manifest.human.pack.json"),
+        &PackageLimits::default(),
+    )
+    .unwrap();
+    let model_id = "human.core/models/hm08".parse().unwrap();
+    let imported = package.load_model(&model_id).unwrap();
+    let targets = package.load_targets(&model_id).unwrap();
+    let assets = body_assets(&imported, &targets).unwrap();
+    let catalog = Arc::new(merge_catalogs(std::slice::from_ref(&package)).unwrap());
+    let model = Arc::new(imported.base.clone());
+    human_core::hair::check_scalp(&model).unwrap();
+    let resolve = |hair: Value, capabilities: &Capabilities| {
+        let mut recipe: Value =
+            serde_json::from_str(include_str!("../../../assets/humans/default.human.json"))
+                .unwrap();
+        recipe["hair"] = hair;
+        ResolvedHuman::with_body(
+            HumanRecipe::from_json(&recipe.to_string()).unwrap(),
+            catalog.clone(),
+            model.clone(),
+            assets.clone(),
+            capabilities,
+        )
+    };
+    let supplied = capabilities();
+    assert_eq!(supplied.hair_generator, Some(bevy_human_hair::generator()));
+    let styled = resolve(json!({"style": "loose_waves"}), &supplied).unwrap();
+    assert_eq!(styled.hair_generator, supplied.hair_generator);
+    let keys = styled.product_keys().unwrap();
+    assert!(keys.hair.is_some());
+    // Colour and gray keep the build and each product.
+    let coloured = resolve(
+        json!({"style": "loose_waves", "tint": "#54382b", "gray": 0.3}),
+        &supplied,
+    )
+    .unwrap();
+    assert_eq!(coloured.build_key, styled.build_key);
+    assert_eq!(coloured.product_keys().unwrap(), keys);
+    // Another shape keeps the body.
+    let longer = resolve(json!({"style": "loose_waves", "length": 1.2}), &supplied).unwrap();
+    let longer_keys = longer.product_keys().unwrap();
+    assert_ne!(longer.build_key, styled.build_key);
+    assert_ne!(longer_keys.hair, keys.hair);
+    assert_eq!(
+        (longer_keys.body, longer_keys.rig, longer_keys.coverage),
+        (keys.body, keys.rig, keys.coverage)
+    );
+    // Another generator builds other hair on the same body.
+    let next = Capabilities {
+        hair_generator: Some(ContentDigest::of(b"a later hair generator")),
+        ..supplied
+    };
+    let later = resolve(json!({"style": "loose_waves"}), &next).unwrap();
+    let later_keys = later.product_keys().unwrap();
+    assert_ne!(later.build_key, styled.build_key);
+    assert_ne!(later_keys.hair, keys.hair);
+    assert_eq!(later_keys.body, keys.body);
+    // Without a generator there is no build with hair.
+    let error = resolve(
+        json!({"style": "loose_waves"}),
+        &Capabilities::rigged_generation(),
+    )
+    .err()
+    .unwrap();
+    assert_eq!(
+        (error.code, error.pointer.as_str()),
+        (ErrorCode::HumanUnsupportedFeature, "/hair")
+    );
+    // A bare scalp has no hair key and does not depend on the generator.
+    let bare = resolve(Value::Null, &supplied).unwrap();
+    assert_eq!(bare.product_keys().unwrap().hair, None);
+    assert_eq!(
+        bare.build_key,
+        resolve(Value::Null, &next).unwrap().build_key
+    );
+    // This release builds no style: one diagnostic at /hair and the same body.
+    let built = assemble(&styled, None).unwrap().generated;
+    let hair: Vec<_> = built
+        .diagnostics
+        .iter()
+        .filter(|d| d.pointer == "/hair")
+        .collect();
+    assert_eq!(hair.len(), 1, "{:?}", built.diagnostics);
+    assert_eq!(hair[0].code, ErrorCode::HumanUnsupportedFeature);
+    assert!(hair[0].message.contains("loose_waves"));
+    let plain = assemble(&bare, None).unwrap().generated;
+    assert!(plain.diagnostics.iter().all(|d| d.pointer != "/hair"));
+    assert_eq!(
+        logical_position_digest(&built.logical_positions),
+        logical_position_digest(&plain.logical_positions)
+    );
+}

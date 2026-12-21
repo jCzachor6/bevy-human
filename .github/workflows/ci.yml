@@ -35,10 +35,27 @@ jobs:
             exit 1
           fi
           cargo build --locked -p bevy_human --no-default-features --example server
+      - name: Keep the hair builder and the CLI free of an engine
+        run: |
+          cargo tree --locked -p bevy_human_hair --prefix none > "$RUNNER_TEMP/hair-deps.txt"
+          # The hair crate is named bevy_human_hair, and it has no engine without its features.
+          if grep -E '^(bevy[a-z_]*|wgpu|infinite_props) ' "$RUNNER_TEMP/hair-deps.txt" | grep -v '^bevy_human_hair '; then
+            echo "Unexpected engine or runtime dependency in the hair builder."
+            exit 1
+          fi
+          cargo tree --locked -p human_tool --prefix none > "$RUNNER_TEMP/cli-deps.txt"
+          if grep -E '^(bevy[a-z_]*|wgpu|winit) ' "$RUNNER_TEMP/cli-deps.txt" | grep -v '^bevy_human_hair '; then
+            echo "Unexpected engine dependency in the CLI."
+            exit 1
+          fi
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --locked --workspace
       # The tests of the real packages read assets/packs. The GPU tests of tinynedo stay out.
       - run: cargo test --locked --workspace -- --ignored
+        env:
+          HUMAN_TEST_PACKAGE_ROOT: ${{ github.workspace }}/assets/packs
+      # The server checks, including the hair in snapshots, without a renderer or painter.
+      - run: cargo test --locked -p bevy_human --no-default-features --test server -- --include-ignored
         env:
           HUMAN_TEST_PACKAGE_ROOT: ${{ github.workspace }}/assets/packs
       - run: cargo test --locked -p bevy_human -p human_preview --features tinynedo --lib

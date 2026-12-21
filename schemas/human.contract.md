@@ -54,6 +54,7 @@ All recipe numbers must be finite. Do not silently clamp invalid values.
 | `skin.seed` | `null`, use `face.seed` | Integer from `0` to `4294967295` |
 | `skin.inputs` | Empty | See "Painted skin" |
 | `skin.layers` | Empty: each layer is on with the seed of the skin | Map from a layer name to `enabled` (default `true`), `seed` (default `null`), and `inputs` (default empty) |
+| `hair` | Absent: a bare scalp | See "Scalp hair" |
 | `attachments` | Empty | Explicit ordered choices |
 | `geometry.origin` | `feet` | `feet` or `source` |
 | `geometry.proxy` | `null` | Compatible selected proxy asset |
@@ -68,7 +69,7 @@ All recipe numbers must be finite. Do not silently clamp invalid values.
 | `animation.root_motion` | `in_place` | `in_place`, `preserve`, or `extract` |
 | `metadata` | Empty object | Bounded application data; excluded from geometry identity |
 
-Partial `body`, `phenotype`, `surface`, `face`, face part, `skin`, skin layer, `geometry`, and `pose` objects fill omitted fields from these defaults.
+Partial `body`, `phenotype`, `surface`, `face`, face part, `skin`, skin layer, `hair`, `geometry`, and `pose` objects fill omitted fields from these defaults. A `hair` object requires `style`.
 For example, an explicitly changed phenotype channel must still produce a valid total with the remaining channels.
 There is no implicit symmetry, randomization, LOD, subdivision, or fallback to a similar asset.
 The face parts and painted skin use seeds and the symmetry rules below. The brow seed also selects mesh geometry.
@@ -98,7 +99,7 @@ The only slot is `clothes`. It permits multiple enabled assets. Reject duplicate
 The slots `eyes`, `eyebrows`, and `eyelashes` of the releases `0.1.x`, and the slots `teeth` and `tongue` of the
 releases `0.2.x`, are removed. The `face` section builds these parts.
 Version `0.7.0` removes the `hair` slot. Reject it, also in a disabled attachment.
-Scalp hair has no recipe field in `0.7.0`, and no conversion keeps an older hair selection.
+The `hair` object selects scalp hair (see "Scalp hair"). No conversion keeps an older hair selection.
 Each asset must support its slot and model digest. An omitted material uses the asset default.
 `enabled` defaults to `true`. Disabled entries retain author choices and produce no geometry or masks.
 Their selected references must still be valid catalog entries.
@@ -190,6 +191,37 @@ The same skin values give the same images on each supported platform, with any n
 `surface.tint_srgba`, `surface.roughness`, and `surface.metallic` apply to the painted skin.
 `surface.roughness` replaces its roughness map.
 
+## Scalp hair
+
+Version `0.7.0` adds the optional `hair` object. Without it the scalp is bare. The generator of this project
+draws the hair from its own programs and fits it to the body. No package supplies it.
+The package ID `human.hair` is reserved. Reject it in `packages`.
+
+| Field | Default | Range or rule |
+| --- | --- | --- |
+| `hair.style` | Required | `loose_waves`, `textured_crop`, `woven_braid`, `tied_tail`, or `tight_coils` |
+| `hair.seed` | `null`, use `face.seed` | Integer from `0` to `4294967295` |
+| `hair.length` | `1` | `[0.7,1.3]`, scale of the length of the locks |
+| `hair.density` | `1` | `[0.6,1.4]`, scale of the number of locks and strands |
+| `hair.curl` | `null`, use the curl of the style | `[0,1]` |
+| `hair.tint` | `null`, a colour that the generator picks | Colour `#rrggbb` |
+| `hair.gray` | `0` | `[0,1]`, the fraction of gray strands |
+| `hair.motion` | `false` | Boolean. Moving hair requires a `rig`; a static portrait does not. |
+
+The curl of a style is `0.35` for `loose_waves`, `0.20` for `textured_crop`, `0.25` for `woven_braid`,
+`0.30` for `tied_tail`, and `0.85` for `tight_coils`.
+Reject an unknown field of `hair` with `HUMAN_UNKNOWN_FIELD`, and a missing `style`, an unknown style, or a value
+of the incorrect kind with `HUMAN_STRUCTURE`. Reject a number outside its range and a tint that is not `#rrggbb`
+with `HUMAN_RANGE`, and `motion` without a rig with `HUMAN_RIG_REQUIRED`. Each pointer is the field under `/hair`.
+The object has no field of the hair of earlier releases: no asset, no material, and no solver settings.
+
+The style, the effective seed, the length, the density, and the effective curl give the shape of the hair.
+The tint, gray, and motion do not change the rest geometry.
+The hair grows on a scalp chart of the body topology of `hm08`. Reject a model with another body topology
+with `HUMAN_INCOMPATIBLE_ASSET` at `/hair`. A build of hair needs the identity of its generator, which the
+asset layer supplies. A build without it rejects the recipe with `HUMAN_UNSUPPORTED_FEATURE` at `/hair`.
+A style that the generator cannot build yet gives a bare scalp, and the result has a diagnostic at `/hair`.
+
 ## Rig, pose, and animation
 
 A nonempty pose requires a selected compatible rig.
@@ -227,6 +259,7 @@ All fields in this object are optional. Reject unknown keys in each object.
 | `physics.cloth.enabled` | Boolean | `false` | Request simulation of the shirt. |
 
 Version `0.7.0` removes `physics.hair`. Reject it as an unknown field, also when it is disabled or empty.
+Moving hair is `hair.motion` (see "Scalp hair").
 If a switch is on, require a `rig`.
 Check the numeric ranges even if the switches are off.
 The breast and cloth switches together request two-way contact between the chest and the shirt.
@@ -250,15 +283,17 @@ Inline input uses the same range and bounds checks as file input.
 Expanded defaults must also fit the selected read limits.
 
 Canonical output expands native defaults, sorts UTF-8 object keys, and keeps array order.
+It omits an absent `hair` object, so a recipe without hair keeps its encoding.
 Use compact `serde_json` finite-number encoding from the locked dependency set and normalize negative zero to `0`.
 This is the project's own canonical encoding, not an RFC 8785 claim.
 Geometry digests exclude `id`, `metadata`, surface factors, attachment materials, initial playback,
 paint settings, and the `skin` and `physics` sections. Each face part contributes its `enabled` flag.
 Enabled eyebrows also contribute the effective brow seed and the resolved `arch` and `thickness`.
-The digest excludes the other face seeds and inputs.
+The digest excludes the other face seeds and inputs. The hair contributes its style, effective seed,
+length, density, and effective curl, and excludes `tint`, `gray`, and `motion`.
 Resolved build keys also fill catalog detail defaults, discard disabled attachments,
 sort the selected package lock, and include package/model content digests, the content digests
 of the programs of the enabled face parts, one content digest of all skin programs when the model has the skin layout,
-and generator version.
+the identity of the hair generator when the recipe has hair, and generator version.
 Active attachment order is significant. Material and playback identities use separate caches.
 Do not promise identical floating-point geometry across architectures.

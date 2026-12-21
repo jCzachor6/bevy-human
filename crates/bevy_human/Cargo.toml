@@ -57,6 +57,7 @@ example-gltf = [
 # The runtime is C++ (MPL-2.0); Cargo compiles it with the C++ compiler of the system.
 ips = ["human_assets/ips", "human_face/ips"]
 render = [
+    "bevy_human_hair/render",
     "bevy/png",
     "dep:miniz_oxide",
     "bevy/bevy_pbr",
@@ -67,6 +68,8 @@ render = [
     "bevy/bevy_mesh",
 ]
 tinynedo = ["render", "bevy/bevy_log", "dep:wgpu", "dep:bytemuck"]
+# Move the hair on the GPU. Independent of tinynedo.
+hair-motion = ["render", "bevy_human_hair/motion"]
 # Show the clear coat, specular, subsurface, thickness and anisotropy maps of the
 # painted skin and face parts. The roughness and occlusion maps need no feature. These
 # Bevy features add texture bindings to each StandardMaterial of the app.
@@ -90,6 +93,7 @@ bytemuck = { version = "1.25", optional = true }
 human_core.workspace = true
 human_assets.workspace = true
 human_face.workspace = true
+bevy_human_hair.workspace = true
 thiserror.workspace = true
 futures-lite.workspace = true
 
@@ -97,4 +101,4 @@ futures-lite.workspace = true
 workspace = true
 
 [package.metadata.docs.rs]
-features = ["render", "animation", "tinynedo", "material-maps"]
+features = ["render", "animation", "tinynedo", "hair-motion", "material-maps"]

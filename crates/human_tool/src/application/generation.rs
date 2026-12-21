@@ -6,7 +6,6 @@ use crate::{
 };
 use human_core::{
     animation::adapt_clip,
-    build,
     deform::{logical_position_digest, visible_body_minimum_y},
     recipe::RootMotion,
     rig::{bind_pose_max_error_for, gpu4_weights},
@@ -19,7 +18,7 @@ pub fn generate(
 ) -> ToolResult<GenerationReport> {
     let prepared = super::prepare(request, recipes, resolver)?;
     let resolved = &prepared.human;
-    let generated = build::generate(resolved)?;
+    let generated = super::generate_human(resolved)?;
     let animation_settings = resolved.recipe.recipe().pose.animation.as_ref();
     let animation = match (generated.rig.as_ref(), resolved.clip.as_deref()) {
         (Some(fitted), Some(clip)) => {

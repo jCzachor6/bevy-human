@@ -6,7 +6,6 @@ use crate::{
 };
 use human_core::{
     animation::{ANIMATION_ADAPTER_VERSION, ClipVariant, adapt_clip},
-    build,
     rig::UAL1_JOINT_COUNT,
 };
 
@@ -16,7 +15,7 @@ pub fn animation_suite(
     resolver: &impl HumanResolver,
 ) -> ToolResult<AnimationSuiteReport> {
     let prepared = super::prepare(request, recipes, resolver)?;
-    let generated = build::generate(&prepared.human)?;
+    let generated = super::generate_human(&prepared.human)?;
     let fitted = generated.rig.as_ref().ok_or(ToolError::MissingFittedRig)?;
     let profile = &prepared
         .human

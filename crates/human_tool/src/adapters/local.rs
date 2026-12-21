@@ -13,7 +13,7 @@ use human_assets::{
     package::{merge_catalogs, packages_for_recipe},
 };
 use human_core::{
-    AssetId, Capabilities, HumanRecipe, RecipeLimits, ValidatedRecipe,
+    AssetId, HumanRecipe, RecipeLimits, ValidatedRecipe,
     animation::{ClipVariant, SourceClip},
     build::ResolvedHuman,
     catalog::HumanCatalog,
@@ -124,7 +124,7 @@ impl HumanResolver for LocalPackages {
             Arc::new(catalog),
             Arc::new(imported.base),
             body,
-            &Capabilities::rigged_generation(),
+            &human_assets::generate::capabilities(),
         )?;
         human.outfit = Some(Arc::new(outfit));
         human.rig = rig.map(Arc::new);

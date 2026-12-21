@@ -9,6 +9,7 @@ pub mod error;
 pub mod export;
 pub mod face;
 pub mod geometry;
+pub mod hair;
 pub mod ids;
 pub mod locomotion;
 pub mod lod;

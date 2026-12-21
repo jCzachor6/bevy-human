@@ -18,10 +18,11 @@ It needs Rust 1.97.1 or later and builds on stable and nightly toolchains. The c
 
 | Feature | Default | Function |
 | --- | --- | --- |
-| `render` | yes | Meshes, materials, textures, and skins. A server can disable it and keep the joints. |
+| `render` | yes | Meshes, materials, textures, and skins, and the hair plugin `bevy_human_hair::HairPlugin`. A server can disable it and keep the joints. |
 | `ips` | yes | Paints the face parts and the skin with the Infinite Props runtime. The runtime is C++ with the MPL-2.0 license, and Cargo compiles it with the C++ compiler of your system. A client without this feature supplies a painter. A server with rendering disabled needs no painter. See [face parts](face.md#build-conditions). |
 | `animation` | no | Enables `bevy/bevy_animation`. Clip playback of the plugin does not need it. |
 | `tinynedo` | no | Enables GPU simulation of hm08 Jelly and the tunic. Includes `render`. |
+| `hair-motion` | no | Moves the scalp hair on the GPU. Includes `render`. It is independent of `tinynedo`. |
 | `material-maps` | no | Shows the specular reflection, the clear coat, the light through thin parts, and the direction of the brow and lash highlights from the painted material maps. It enables the Bevy features `pbr_specular_textures`, `pbr_multi_layer_material_textures`, `pbr_transmission_textures`, and `pbr_anisotropy_texture`. These add textures to each `StandardMaterial` of the app, and an older GPU can go over its limit of textures. Without this feature the plugin shows only the roughness and the ambient occlusion of the maps. Includes `render`. |
 | `example-window` | no | Adds `render`, logging, a window and keyboard input to the client examples. |
 | `example-gltf` | no | Adds `render`, glTF and scene support for the export loader. |
@@ -961,7 +962,8 @@ let root = restored.restore(receiving_world)?;
 ```
 
 The snapshot stores the installed recipe and source digests, local transform, equipment grips,
-motion and action state, clock tick, playheads and event cursors. The receiver checks the pins before
+motion and action state, clock tick, playheads and event cursors. The recipe keeps its `hair` object
+as the host gave it, also on a server that builds no hair. The receiver checks the pins before
 it changes the actor. It reuses entities by game ID and resolves local joints and clips. If an item
 is missing, it creates an entity for the ID and socket. The host supplies the item visuals and
 game logic. An item removed by rollback stays alive and loses its socket.

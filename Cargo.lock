@@ -940,6 +940,7 @@ name = "bevy_human"
 version = "0.7.0"
 dependencies = [
  "bevy",
+ "bevy_human_hair",
  "bytemuck",
  "futures-lite",
  "human_assets",
@@ -950,6 +951,15 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "wgpu",
+]
+
+[[package]]
+name = "bevy_human_hair"
+version = "0.7.0"
+dependencies = [
+ "bevy",
+ "human_core",
+ "infinite_props",
 ]
 
 [[package]]
@@ -2981,6 +2991,7 @@ dependencies = [
 name = "human_assets"
 version = "0.7.0"
 dependencies = [
+ "bevy_human_hair",
  "gltf",
  "human_clothes",
  "human_core",

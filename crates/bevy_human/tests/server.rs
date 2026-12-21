@@ -190,3 +190,92 @@ fn failed_rebuild_keeps_the_previous_generation() {
     assert!(app.world().get::<HumanAnimation>(root).is_some());
     assert_eq!(part_count(&mut app), parts);
 }
+
+/// `HumanPlugin` installs the hair renderer once, also after a host that added it first.
+#[cfg(feature = "render")]
+#[test]
+fn the_hair_renderer_is_installed_once() {
+    use bevy_human::bevy_human_hair::{HairPlugin, HairRenderer, generator};
+    for host_first in [false, true] {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::transform::TransformPlugin,
+            AssetPlugin::default(),
+        ));
+        if host_first {
+            app.add_plugins(HairPlugin);
+        }
+        app.add_plugins(HumanPlugin);
+        assert!(app.is_plugin_added::<HairPlugin>());
+        let renderer = app.world().resource::<HairRenderer>();
+        assert_eq!(renderer.generator, generator());
+        assert_eq!(renderer.motion, cfg!(feature = "hair-motion"));
+    }
+}
+
+/// A recipe with hair builds its body without the hair. The snapshot keeps the hair as the
+/// recipe gave it, and a new world restores it.
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the real hm08, wardrobe and UAL packages"]
+fn the_hair_of_a_recipe_survives_a_snapshot() {
+    use bevy_human::{HumanCharacter, HumanClock, HumanGameId, HumanGamePlugin, HumanSnapshot};
+    let hair = serde_json::json!({
+        "style": "woven_braid",
+        "seed": 5,
+        "length": 1.1,
+        "density": 0.9,
+        "curl": 0.4,
+        "tint": "#54382b",
+        "gray": 0.2,
+        "motion": true
+    });
+    let mut recipe: serde_json::Value = serde_json::from_str(&walk_json()).unwrap();
+    recipe["hair"] = hair.clone();
+    let game = || {
+        let mut app = test_app();
+        app.add_plugins(HumanGamePlugin);
+        app
+    };
+    let mut app = game();
+    let actor = app
+        .world_mut()
+        .spawn((
+            HumanGameId("braid".into()),
+            request(&recipe.to_string()),
+            HumanCharacter::player(),
+            HumanClock::manual(),
+        ))
+        .id();
+    pump(&mut app, actor);
+    assert!(matches!(
+        app.world().get::<HumanBuildState>(actor),
+        Some(HumanBuildState::Ready)
+    ));
+    let warnings = &app.world().get::<HumanDiagnostics>(actor).unwrap().warnings;
+    let hair_warnings = warnings
+        .iter()
+        .filter(|warning| warning.starts_with("HUMAN_UNSUPPORTED_FEATURE /hair: "))
+        .count();
+    assert_eq!(hair_warnings, 1, "{warnings:?}");
+    let saved = HumanSnapshot::capture(app.world_mut(), actor).unwrap();
+    let encoded = serde_json::to_value(&saved).unwrap();
+    assert_eq!(encoded["recipe"]["hair"], hair);
+    let saved: HumanSnapshot = serde_json::from_value(encoded).unwrap();
+    let mut next = game();
+    let restored = saved.restore(next.world_mut()).unwrap();
+    pump(&mut next, restored);
+    assert!(matches!(
+        next.world().get::<HumanBuildState>(restored),
+        Some(HumanBuildState::Ready)
+    ));
+    let Some(HumanRequest::Recipe(again)) = next.world().get::<HumanRequest>(restored) else {
+        panic!("the restored actor has no recipe");
+    };
+    assert_eq!(serde_json::to_value(&again.hair).unwrap(), hair);
+    let again = HumanSnapshot::capture(next.world_mut(), restored);
+    assert_eq!(
+        serde_json::to_value(again.unwrap()).unwrap()["recipe"]["hair"],
+        hair
+    );
+}

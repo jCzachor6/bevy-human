@@ -28,6 +28,9 @@ pub use surfaces::edit_human_image;
 
 pub use assets::HumanRecipeAsset;
 use bevy::{asset::AssetApp, prelude::*};
+/// The scalp hair. With `render`, [`HumanPlugin`] installs its `HairPlugin` when the
+/// app does not have it yet.
+pub use bevy_human_hair;
 pub use components::*;
 pub use dimensions::{HumanDimensions, HumanDimensionsOverride, HumanFittedDimensions};
 pub use game::{
@@ -179,6 +182,10 @@ impl Plugin for HumanPlugin {
                 .is_none()
             {
                 app.init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>();
+            }
+            // A host may add the hair plugin itself, with its own order of plugins.
+            if !app.is_plugin_added::<bevy_human_hair::HairPlugin>() {
+                app.add_plugins(bevy_human_hair::HairPlugin);
             }
             use bevy::camera::visibility::{VisibilityPlugin, VisibilitySystems};
             app.insert_resource(skin::VisibilitySupport(

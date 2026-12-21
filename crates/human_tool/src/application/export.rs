@@ -11,7 +11,7 @@ use human_assets::{
 };
 use human_core::{
     animation::{ANIMATION_ADAPTER_VERSION, ClipVariant, SourceClip, adapt_clip},
-    build::{self, GeneratedHuman},
+    build::GeneratedHuman,
     export::{BakedClip, ExportHuman, bake_clip, export_human},
     recipe::RootMotion,
 };
@@ -19,7 +19,7 @@ use human_core::{
 fn build_export<C: MaterialSource>(
     prepared: &PreparedHuman<C>,
 ) -> ToolResult<(GeneratedHuman, ExportHuman)> {
-    let generated = build::generate(&prepared.human)?;
+    let generated = super::generate_human(&prepared.human)?;
     let human = export_human(
         &prepared.human,
         &generated,

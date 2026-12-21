@@ -7,11 +7,12 @@ use crate::{
     },
 };
 use human_core::{
-    Mat4, Quat, Vec3,
+    Capabilities, ErrorCode, HumanError, HumanResult, Mat4, Quat, Vec3,
     animation::{
         ClipVariant, PoseChannel, PoseExpression, PoseLibrary, PoseUnit, SourceClip, SourceTrack,
         SourceTrackProperty,
     },
+    build::{GenerationProducts, ResolvedHuman, generate_reusing},
     deform::{
         BodyAssets, DeformationProgram, DetailBinding, MacroComponentSpec, MacroGroupSpec,
         MacroLink, RenderSurface, VertexRange,
@@ -21,7 +22,43 @@ use human_core::{
         UAL1_JOINT_PARENTS, Ual1Profile,
     },
 };
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
+
+/// What a build with this crate supports: each feature of
+/// [`Capabilities::rigged_generation`], and the hair with the identity of its generator.
+/// Resolve a human with these capabilities, so that its build key and cache keys
+/// include that identity.
+pub fn capabilities() -> Capabilities {
+    Capabilities {
+        hair_generator: Some(bevy_human_hair::generator()),
+        ..Capabilities::rigged_generation()
+    }
+}
+
+/// Build a resolved human: the body, the rig, the fitted garments and proxy, the face
+/// parts, and the hair. The package registry of `bevy_human`, the command line tool,
+/// bakes and GLB export all build with this function. `previous` lends each product
+/// whose key matches.
+pub fn assemble(
+    request: &ResolvedHuman,
+    previous: Option<&GenerationProducts>,
+) -> HumanResult<GenerationProducts> {
+    let mut products = generate_reusing(request, previous)?;
+    if let Some(hair) = request.recipe.hair()
+        && !bevy_human_hair::STYLES.contains(&hair.style)
+    {
+        let generated = Arc::make_mut(&mut products.generated);
+        generated.diagnostics.push(HumanError::new(
+            ErrorCode::HumanUnsupportedFeature,
+            "/hair",
+            format!(
+                "this release cannot build the hair style `{}` yet; the scalp is bare",
+                hair.style.name()
+            ),
+        ));
+    }
+    Ok(products)
+}
 
 /// Render and inspection data shared by live builds and verified runtime bakes.
 /// Loading it does not read the target program.
