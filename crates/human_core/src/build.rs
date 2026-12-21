@@ -212,20 +212,10 @@ fn fit(
     definition: &crate::attachment::AttachmentDefinition,
     body: &GeneratedHuman,
     model: &crate::geometry::BaseModel,
-    recipe: &crate::HumanRecipe,
     pointer: &str,
 ) -> HumanResult<Fit> {
     let geometry = definition
-        .fit_with(&body.logical_positions, model.digest, |positions| {
-            if definition.slot == crate::recipe::AttachmentSlot::Hair {
-                crate::profile::hm08::fit_hair(
-                    positions,
-                    definition,
-                    recipe,
-                    crate::face::eye_anchors(model, &body.logical_positions),
-                );
-            }
-        })
+        .fit(&body.logical_positions, model.digest)
         .map_err(|mut error| {
             error.pointer = pointer.to_owned();
             error
@@ -427,13 +417,7 @@ pub fn generate_reusing(
                 .and_then(|old| old.fits.get(id));
             let value = match found {
                 Some(old) => old.clone(),
-                None => Arc::new(fit(
-                    definition,
-                    &generated,
-                    &request.model,
-                    recipe,
-                    pointer,
-                )?),
+                None => Arc::new(fit(definition, &generated, &request.model, pointer)?),
             };
             fits.insert(id.clone(), value.clone());
             Ok(value)

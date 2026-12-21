@@ -1,8 +1,5 @@
-//! tinyNeDO v3 simulation for hair, hm08 Jelly, and the tunic.
+//! tinyNeDO v3 simulation for hm08 Jelly and the tunic.
 mod gpu;
-mod hair;
-pub(crate) use hair::HairKind;
-pub use hair::{HumanHair, HumanHairPlugin, HumanHairStatus, HumanHairWind};
 mod jelly;
 pub(crate) use jelly::Profile;
 mod topology;
@@ -46,7 +43,7 @@ pub(crate) struct Tunic;
 #[derive(Component)]
 pub(crate) struct SolverGeneration(pub u64);
 
-/// Optional settings for all three solvers on one human root.
+/// Optional settings for both solvers on one human root.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HumanSimulationSettings {
     /// When false, release the solvers and use ordinary skinning. The
@@ -136,7 +133,6 @@ pub struct HumanSimulationReset;
 pub struct HumanSimulationSupport {
     pub cloth: Result<(), &'static str>,
     pub jelly: Result<(), &'static str>,
-    pub hair: Result<(), &'static str>,
 }
 
 #[derive(Component)]
@@ -171,10 +167,6 @@ impl HumanSimulationSupport {
             jelly: supported(
                 parts.0.jelly,
                 "requires the adult hm08 body without a proxy",
-            ),
-            hair: supported(
-                parts.0.hair.is_some(),
-                "requires hm08 and a supported hair attachment revision",
             ),
         }
     }
@@ -265,7 +257,6 @@ impl Plugin for HumanSoftBodyPlugin {
 struct FromRecipe {
     cloth: bool,
     jelly: Option<HumanSoftBody>,
-    hair: Option<HumanHair>,
 }
 
 // Only update components previously installed by the recipe. A host may
@@ -301,17 +292,6 @@ pub(crate) fn install(
         root.insert(marker);
         next.jelly = Some(marker);
     }
-    if old.hair.is_some() && root.get::<HumanHair>() == old.hair.as_ref() {
-        root.remove::<HumanHair>();
-    }
-    if physics.hair.enabled && !root.contains::<HumanHair>() {
-        let marker = HumanHair {
-            stiffness: physics.hair.stiffness as f32,
-            damping: physics.hair.damping as f32,
-        };
-        root.insert(marker);
-        next.hair = Some(marker);
-    }
     root.insert((profile, SupportedParts(support), next));
 }
 
@@ -328,7 +308,6 @@ struct Feedback(Arc<Mutex<HashMap<Key, Report>>>);
 struct Frames {
     number: u64,
     inputs: Vec<Input>,
-    hair: Vec<hair::Input>,
 }
 
 #[derive(Clone)]
@@ -357,10 +336,7 @@ fn install_runtime(app: &mut App) {
         return;
     }
     let feedback = Feedback::default();
-    let hair_reports = hair::Feedback::default();
-    app.insert_resource(hair_reports.clone());
-    app.init_resource::<HumanHairWind>()
-        .insert_resource(feedback.clone())
+    app.insert_resource(feedback.clone())
         .init_resource::<Frames>();
     // The allocator reads its settings in Plugin::finish. A host may install
     // the render sub-app without the mesh plugin, or omit the renderer entirely.
@@ -383,7 +359,7 @@ fn install_runtime(app: &mut App) {
         )
         .add_systems(
             PostUpdate,
-            (remove_inactive_status, collect, hair::collect)
+            (remove_inactive_status, collect)
                 .chain()
                 .after(crate::skin::update_cpu_skins),
         );
@@ -391,7 +367,6 @@ fn install_runtime(app: &mut App) {
         app.add_plugins(ExtractResourcePlugin::<Frames>::default());
         app.sub_app_mut(RenderApp)
             .insert_resource(feedback)
-            .insert_resource(hair_reports)
             .init_resource::<RenderState>()
             .add_systems(RenderGraph, render.before(camera_driver));
     }
@@ -418,22 +393,17 @@ type Inactive<'w, 's> = Query<
         Entity,
         Has<HumanCloth>,
         Has<HumanSoftBody>,
-        Has<HumanHair>,
         Has<HumanClothStatus>,
-        Has<HumanHairStatus>,
     ),
     With<ClothEpoch>,
 >;
 
 fn remove_inactive_status(mut commands: Commands, roots: Inactive) {
-    for (entity, cloth, soft, hair, cloth_status, hair_status) in &roots {
+    for (entity, cloth, soft, cloth_status) in &roots {
         if !cloth && !soft && cloth_status {
             commands.entity(entity).remove::<HumanClothStatus>();
         }
-        if !hair && hair_status {
-            commands.entity(entity).remove::<HumanHairStatus>();
-        }
-        if !cloth && !soft && !hair {
+        if !cloth && !soft {
             commands.entity(entity).remove::<ClothEpoch>();
         }
     }
@@ -733,7 +703,6 @@ fn collect(
 struct RenderState {
     programs: Option<Result<gpu::Programs, String>>,
     instances: HashMap<Key, Instance>,
-    hair: hair::State,
 }
 struct Instance {
     solver: gpu::Solver,
@@ -753,17 +722,14 @@ fn render(
     meshes: Res<RenderAssets<RenderMesh>>,
     allocator: Res<MeshAllocator>,
     feedback: Res<Feedback>,
-    hair_feedback: Res<hair::Feedback>,
     mut state: ResMut<RenderState>,
 ) {
     let RenderState {
         programs,
         instances,
-        hair,
     } = &mut *state;
     instances.retain(|key, _| frames.inputs.iter().any(|f| f.key == *key));
-    hair.retain(&frames.hair);
-    if frames.inputs.is_empty() && frames.hair.is_empty() {
+    if frames.inputs.is_empty() {
         return;
     }
     let programs = programs.get_or_insert_with(|| {
@@ -820,7 +786,6 @@ fn render(
                 ],
             }))
         };
-    let mut trace_errors = HashMap::new();
     for f in &frames.inputs {
         let report = (|| -> Result<HumanClothStatus, String> {
             let p = programs.as_ref().map_err(Clone::clone)?;
@@ -865,13 +830,6 @@ fn render(
                 || instance.discontinuity != f.discontinuity
                 || instance.policy != f.policy
                 || !same_clip;
-            let needs_trace = frames.hair.iter().any(|h| h.tracks(f.key));
-            if let Err(e) = instance
-                .solver
-                .record_surface(device.wgpu_device(), needs_trace)
-            {
-                trace_errors.insert(f.key, e);
-            }
             let encoder = context.command_encoder();
             instance.solver.settings = f.settings;
             instance
@@ -902,35 +860,23 @@ fn render(
             },
         );
     }
-    hair.render(
-        &frames,
-        programs,
-        device.wgpu_device(),
-        &queue,
-        context.command_encoder(),
-        instances,
-        &trace_errors,
-        slice_for,
-        &hair_feedback,
-    );
 }
 
 type SolverMarkers = (
     Has<HumanCloth>,
     Has<HumanSoftBody>,
-    Has<HumanHair>,
     &'static HumanSimulationSupport,
     Option<&'static HumanSimulationSettings>,
 );
 
-/// Only live solvers consume hidden CPU meshes. Cloth reads the tunic, Jelly
-/// reads the body, and hair also needs the body and tunic for contact samples.
+/// Only live solvers consume hidden CPU meshes. Cloth reads the tunic and Jelly
+/// reads the body.
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct SolverNeeds<'w, 's> {
     available: Option<Res<'w, RenderAvailable>>,
     roots: Query<'w, 's, SolverMarkers>,
     displays: Query<'w, 's, &'static crate::lod::pose::Display>,
-    parts: Query<'w, 's, (&'static crate::HumanPart, Has<Tunic>, Has<HairKind>)>,
+    parts: Query<'w, 's, (&'static crate::HumanPart, Has<Tunic>)>,
 }
 
 impl SolverNeeds<'_, '_> {
@@ -940,7 +886,7 @@ impl SolverNeeds<'_, '_> {
         }
         self.roots
             .get(root)
-            .is_ok_and(|(cloth, soft, _, support, settings)| {
+            .is_ok_and(|(cloth, soft, support, settings)| {
                 ((cloth && support.cloth.is_ok()) || (soft && support.jelly.is_ok()))
                     && settings.is_none_or(|s| s.enabled)
             })
@@ -953,7 +899,7 @@ impl SolverNeeds<'_, '_> {
         if !self.available.as_ref().is_some_and(|a| a.0) {
             return false;
         }
-        let Ok((cloth, soft, hair, support, settings)) = self.roots.get(root) else {
+        let Ok((cloth, soft, support, settings)) = self.roots.get(root) else {
             return false;
         };
         if settings.is_some_and(|s| !s.enabled) {
@@ -961,11 +907,8 @@ impl SolverNeeds<'_, '_> {
         }
         let cloth = cloth && support.cloth.is_ok();
         let soft = soft && support.jelly.is_ok();
-        let hair = hair && support.hair.is_ok();
-        self.parts.get(surface).is_ok_and(|(part, tunic, strands)| {
-            ((soft || hair) && *part == crate::HumanPart::Body)
-                || ((cloth || hair) && tunic)
-                || (hair && strands)
+        self.parts.get(surface).is_ok_and(|(part, tunic)| {
+            (soft && *part == crate::HumanPart::Body) || (cloth && tunic)
         })
     }
 }

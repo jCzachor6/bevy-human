@@ -25,7 +25,7 @@ fn test_app() -> App {
     );
     let registry = HumanPackageRegistry::from_manifests([
         root.join("human.core/hm08-v1/manifest.human.pack.json"),
-        root.join("human.wardrobe/generated-hm08-v2/manifest.human.pack.json"),
+        root.join("human.wardrobe/generated-hm08-v3/manifest.human.pack.json"),
         root.join("ual.core/desktop-ual1-v3/manifest.human.pack.json"),
     ])
     .unwrap();
@@ -122,8 +122,8 @@ fn joint_named(skeleton: &HumanSkeleton, name: &str) -> Entity {
     skeleton.joints[index]
 }
 
-fn hair() -> HumanPart {
-    HumanPart::Attachment(human_core::AssetId::new("human.wardrobe/hair/short").unwrap())
+fn belt() -> HumanPart {
+    HumanPart::Attachment(human_core::AssetId::new("human.wardrobe/clothes/belt").unwrap())
 }
 
 fn visible(app: &App, entity: Entity) -> bool {
@@ -150,7 +150,7 @@ fn part_visibility(app: &mut App, root: Entity) -> Vec<(HumanPart, bool)> {
 /// Each part of `root` is visible when the root is shown and the part is not in `hidden`.
 fn expect_parts(app: &mut App, root: Entity, root_shown: bool, hidden: &[HumanPart]) {
     let parts = part_visibility(app, root);
-    assert_eq!(parts.len(), 12, "the root has 12 parts");
+    assert_eq!(parts.len(), 11, "the root has 11 parts");
     for (part, visible) in parts {
         let expected = root_shown && !hidden.contains(&part);
         assert_eq!(visible, expected, "visibility of {part:?}");
@@ -173,20 +173,20 @@ fn root_and_parent_visibility_reach_parts_and_items() {
         .world_mut()
         .spawn((Transform::default(), Visibility::Inherited, ChildOf(hand)))
         .id();
-    let hair = hair();
+    let belt = belt();
 
     app.world_mut()
         .entity_mut(root)
-        .insert(HumanHiddenParts::new([hair.clone()]));
+        .insert(HumanHiddenParts::new([belt.clone()]));
     settle(&mut app);
     assert!(visible(&app, root));
-    expect_parts(&mut app, root, true, std::slice::from_ref(&hair));
+    expect_parts(&mut app, root, true, std::slice::from_ref(&belt));
     assert!(visible(&app, item));
 
     app.world_mut().entity_mut(root).insert(Visibility::Hidden);
     settle(&mut app);
     assert!(!visible(&app, root));
-    expect_parts(&mut app, root, false, std::slice::from_ref(&hair));
+    expect_parts(&mut app, root, false, std::slice::from_ref(&belt));
     assert!(
         !visible(&app, item),
         "an item under a joint follows the hidden root"
@@ -197,7 +197,7 @@ fn root_and_parent_visibility_reach_parts_and_items() {
         .insert(Visibility::Inherited);
     settle(&mut app);
     assert!(visible(&app, root));
-    expect_parts(&mut app, root, true, std::slice::from_ref(&hair));
+    expect_parts(&mut app, root, true, std::slice::from_ref(&belt));
     assert!(visible(&app, item));
 
     // A hidden parent hides the root through the same propagation.
@@ -208,7 +208,7 @@ fn root_and_parent_visibility_reach_parts_and_items() {
     app.world_mut().entity_mut(root).insert(ChildOf(parent));
     settle(&mut app);
     assert!(!visible(&app, root));
-    expect_parts(&mut app, root, false, std::slice::from_ref(&hair));
+    expect_parts(&mut app, root, false, std::slice::from_ref(&belt));
     assert!(!visible(&app, item));
 
     app.world_mut()
@@ -216,7 +216,7 @@ fn root_and_parent_visibility_reach_parts_and_items() {
         .insert(Visibility::Inherited);
     settle(&mut app);
     assert!(visible(&app, root));
-    expect_parts(&mut app, root, true, std::slice::from_ref(&hair));
+    expect_parts(&mut app, root, true, std::slice::from_ref(&belt));
     assert!(visible(&app, item));
 }
 
@@ -226,13 +226,13 @@ fn hidden_part_survives_reload_and_show() {
     let mut app = test_app();
     let root = app.world_mut().spawn(request(&walk_json())).id();
     pump(&mut app, root);
-    let hair = hair();
+    let belt = belt();
 
     app.world_mut()
         .entity_mut(root)
-        .insert(HumanHiddenParts::new([hair.clone()]));
+        .insert(HumanHiddenParts::new([belt.clone()]));
     settle(&mut app);
-    expect_parts(&mut app, root, true, std::slice::from_ref(&hair));
+    expect_parts(&mut app, root, true, std::slice::from_ref(&belt));
 
     // The same recipe with a different body weight builds a new generation.
     let mut recipe: serde_json::Value = serde_json::from_str(&walk_json()).unwrap();
@@ -242,7 +242,7 @@ fn hidden_part_survives_reload_and_show() {
         .insert(request(&recipe.to_string()));
     wait_for_generation(&mut app, root, 2);
     settle(&mut app);
-    expect_parts(&mut app, root, true, std::slice::from_ref(&hair));
+    expect_parts(&mut app, root, true, std::slice::from_ref(&belt));
 
     app.world_mut()
         .entity_mut(root)

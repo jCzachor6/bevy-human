@@ -37,7 +37,7 @@ fn test_app() -> App {
     );
     let registry = HumanPackageRegistry::from_manifests([
         root.join("human.core/hm08-v1/manifest.human.pack.json"),
-        root.join("human.wardrobe/generated-hm08-v2/manifest.human.pack.json"),
+        root.join("human.wardrobe/generated-hm08-v3/manifest.human.pack.json"),
         root.join("ual.core/desktop-ual1-v3/manifest.human.pack.json"),
     ])
     .unwrap();
@@ -149,7 +149,7 @@ fn dressed_walk_installs_and_walks() {
     #[cfg(feature = "render")]
     {
         let mut query = app.world_mut().query::<(&HumanPart, &Mesh3d)>();
-        assert_eq!(query.iter(app.world()).count(), 12);
+        assert_eq!(query.iter(app.world()).count(), 11);
     }
     #[cfg(not(feature = "render"))]
     assert_eq!(part_count(&mut app), 0);

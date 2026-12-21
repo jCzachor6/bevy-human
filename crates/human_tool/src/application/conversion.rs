@@ -6,7 +6,7 @@ use crate::{
     requests::{ConvertRequest, SchemaReleaseRequest},
 };
 
-/// One earlier schema line that has a converter here: the releases `0.1.x` to `0.5.x`.
+/// One earlier schema line that has a converter here: the releases `0.1.x` to `0.6.x`.
 /// Release `0.1.0` is the first schema baseline. A line has the slots that the `face`
 /// section replaces since then, each with the name of its face part, and the package pins
 /// that its releases made, each with the pin that replaces it. The new revisions hold no
@@ -22,7 +22,6 @@ type Pin = (&'static str, &'static str, &'static str, &'static str);
 /// The core package has its own name since release 0.6. Its asset IDs change with it.
 const CORE: (&str, &str) = ("human.core", "hm08-v1");
 const WARDROBE: &str = human_core::profile::hm08::WARDROBE_REVISION;
-const HAIR: &str = "system-20240414-hm08-v2";
 const UAL: &str = "desktop-ual1-v3";
 
 const FROM_0_1: Line = Line {
@@ -59,7 +58,8 @@ const FROM_0_2: Line = Line {
     ],
 };
 
-/// The releases 0.3 to 0.5 have the slots of this release. Only their pins change.
+/// The releases 0.3 to 0.6 have the clothing slot of this release. Only their pins change.
+/// Their scalp hair has no conversion: see [`reject_hair`].
 const FROM_0_3: Line = Line {
     slots: &[],
     pins: &[
@@ -70,10 +70,24 @@ const FROM_0_3: Line = Line {
             "human.wardrobe",
             WARDROBE,
         ),
-        ("human.hair", "system-20240414-hm08-v1", "human.hair", HAIR),
+        (
+            "human.wardrobe",
+            "generated-hm08-v2",
+            "human.wardrobe",
+            WARDROBE,
+        ),
         ("ual.core", "desktop-ual1-v2", "ual.core", UAL),
     ],
 };
+
+/// The package of the scalp hair of the releases `0.3.x` to `0.6.x`.
+const HAIR_PACKAGE: &str = "human.hair";
+/// Asset ID prefixes of that hair and of the hair in the earlier wardrobe packages.
+const HAIR_ASSETS: [&str; 3] = [
+    "human.hair/",
+    "human.wardrobe/hair/",
+    "human.wardrobe/materials/hair-",
+];
 
 /// The skin image of the earlier wardrobe packages. The `skin` section replaces it.
 const SKIN_IMAGE: &str = "human.wardrobe/materials/skin-light";
@@ -87,7 +101,7 @@ pub fn convert_recipe(
     let line = match schema_line(release(&request.from)?) {
         (0, 1) => &FROM_0_1,
         (0, 2) => &FROM_0_2,
-        (0, 3..=5) => &FROM_0_3,
+        (0, 3..=6) => &FROM_0_3,
         _ => return Err(ToolError::NoConversion(request.from.clone())),
     };
     let (recipe, changes) = convert(&recipes.read_text(&request.recipe)?, line)?;
@@ -104,6 +118,7 @@ pub fn convert_recipe(
 /// value and meaning.
 fn convert(text: &str, line: &Line) -> ToolResult<(String, Vec<String>)> {
     let mut document: serde_json::Value = serde_json::from_str(text)?;
+    reject_hair(&document)?;
     let mut changes = Vec::new();
     if let Some(attachments) = document
         .get_mut("attachments")
@@ -169,6 +184,71 @@ fn convert(text: &str, line: &Line) -> ToolResult<(String, Vec<String>)> {
     // The result must be a valid recipe of this release.
     human_core::HumanRecipe::from_json(&recipe)?;
     Ok((recipe, changes))
+}
+
+/// Release 0.7 removed the scalp hair: the `hair` slot, `physics.hair`, the `human.hair`
+/// package and the hair of the wardrobe. No conversion keeps or drops a hair selection,
+/// so any of them, also a disabled one, stops the conversion at its field.
+fn reject_hair(document: &serde_json::Value) -> ToolResult<()> {
+    use human_core::{ErrorCode, HumanError};
+    let removed = |code, pointer: String, what: &str| {
+        Err(HumanError::new(
+            code,
+            pointer,
+            format!("{what} was removed in release 0.7.0 and has no conversion"),
+        )
+        .into())
+    };
+    let hair_asset = |value: Option<&serde_json::Value>| {
+        value
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|id| HAIR_ASSETS.iter().any(|prefix| id.starts_with(prefix)))
+    };
+    for (index, package) in document["packages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        if package.get("id").and_then(serde_json::Value::as_str) == Some(HAIR_PACKAGE) {
+            return removed(
+                ErrorCode::HumanPackageRevision,
+                format!("/packages/{index}/id"),
+                "the human.hair package",
+            );
+        }
+    }
+    for (index, attachment) in document["attachments"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        if attachment.get("slot").and_then(serde_json::Value::as_str) == Some("hair") {
+            return removed(
+                ErrorCode::HumanStructure,
+                format!("/attachments/{index}/slot"),
+                "the hair slot",
+            );
+        }
+        for field in ["asset", "material"] {
+            if hair_asset(attachment.get(field)) {
+                return removed(
+                    ErrorCode::HumanMissingAsset,
+                    format!("/attachments/{index}/{field}"),
+                    "the scalp hair asset",
+                );
+            }
+        }
+    }
+    if document.pointer("/physics/hair").is_some() {
+        return removed(
+            ErrorCode::HumanUnknownField,
+            "/physics/hair".into(),
+            "hair simulation",
+        );
+    }
+    Ok(())
 }
 
 /// Rewrite only the asset references of the source contract. A display label or

@@ -4,9 +4,9 @@ The runtime reads native packages. It does not run MakeHuman, Python, NumPy, Qt,
 
 ## Packages of this repository
 
-The repository holds the body, wardrobe, hair, and animation packages of the example recipes in `assets/packs`.
+The repository holds the body, wardrobe, and animation packages of the example recipes in `assets/packs`.
 See [asset licenses](../assets/LICENSE-ASSETS.md) for their terms and origin.
-The importers of the MakeHuman formats made the body, wardrobe, and hair packages once, offline, from the
+The importers of the MakeHuman formats made the body package and the wardrobe proxy once, offline, from the
 MakeHuman II `hm08` data and the MakeHuman CC0 system assets. Release 0.6 removed these importers and the
 conversion of MakeHuman model files (`.mhm`): the tools need no MakeHuman source files. Each package records its selection:
 `provenance.json` lists every input file with its SHA-256 digest and license evidence,
@@ -37,8 +37,8 @@ It decodes each binary payload and encodes it again. The other payloads keep the
 A later change of the package format uses this command, because it needs no source files.
 
 ```sh
-cargo run --locked -p human_tool -- repack assets/packs/human.hair/system-20240414-hm08-v2/manifest.human.pack.json \
-  --revision system-20240414-hm08-v3 --output assets/packs/human.hair/system-20240414-hm08-v3
+cargo run --locked -p human_tool -- repack assets/packs/human.wardrobe/generated-hm08-v3/manifest.human.pack.json \
+  --revision generated-hm08-v4 --output assets/packs/human.wardrobe/generated-hm08-v4
 ```
 
 Give `--lock <ID@REVISION>` to move a dependency lock, for example after a rewrite of the core package.
@@ -76,12 +76,12 @@ It also contains the native hm08 body/face pose set and three expression payload
 The plain skin material is included: it is the default material of the model, for a body that cannot get the
 [painted skin](skin.md). The package contains no eye, eyebrow, eyelash, teeth, or tongue assets;
 see [face parts](face.md). The helper groups of the eyes, the eyelashes, the teeth, and the tongue stay in the base,
-because the face parts use them as anchors. The tights, skirt, and hair helpers also stay: fitted clothes and hair use them.
+because the face parts use them as anchors. The tights, skirt, and hair helpers also stay: the fitting of clothes uses them as reference groups.
 The import of hm08 removed the `helper-genital` group, because no asset uses it:
 its 200 vertices, its polygons and UV coordinates, and their target deltas and weights.
 The source vertices after the group have IDs that are lower by 200.
 The model metadata records the removed source range in `removed_source_vertices`.
-The import of the wardrobe and the hair used it to change the source vertex IDs of their `.mhclo` files.
+The import of the earlier wardrobe used it to change the source vertex IDs of its `.mhclo` files.
 The texture coordinates of the body give the layout of the painted skin.
 Legacy shader fields produce diagnostics. They are not executed or treated as identical PBR shading.
 

@@ -21,8 +21,8 @@ It needs Rust 1.97.1 or later and builds on stable and nightly toolchains. The c
 | `render` | yes | Meshes, materials, textures, and skins. A server can disable it and keep the joints. |
 | `ips` | yes | Paints the face parts and the skin with the Infinite Props runtime. The runtime is C++ with the MPL-2.0 license, and Cargo compiles it with the C++ compiler of your system. A client without this feature supplies a painter. A server with rendering disabled needs no painter. See [face parts](face.md#build-conditions). |
 | `animation` | no | Enables `bevy/bevy_animation`. Clip playback of the plugin does not need it. |
-| `tinynedo` | no | Enables GPU simulation of hm08 Jelly, the tunic, and hair. Includes `render`. |
-| `material-maps` | no | Shows the specular reflection, the clear coat, the light through thin parts, and the direction of the hair highlights from the painted material maps. It enables the Bevy features `pbr_specular_textures`, `pbr_multi_layer_material_textures`, `pbr_transmission_textures`, and `pbr_anisotropy_texture`. These add textures to each `StandardMaterial` of the app, and an older GPU can go over its limit of textures. Without this feature the plugin shows only the roughness and the ambient occlusion of the maps. Includes `render`. |
+| `tinynedo` | no | Enables GPU simulation of hm08 Jelly and the tunic. Includes `render`. |
+| `material-maps` | no | Shows the specular reflection, the clear coat, the light through thin parts, and the direction of the brow and lash highlights from the painted material maps. It enables the Bevy features `pbr_specular_textures`, `pbr_multi_layer_material_textures`, `pbr_transmission_textures`, and `pbr_anisotropy_texture`. These add textures to each `StandardMaterial` of the app, and an older GPU can go over its limit of textures. Without this feature the plugin shows only the roughness and the ambient occlusion of the maps. Includes `render`. |
 | `example-window` | no | Adds `render`, logging, a window and keyboard input to the client examples. |
 | `example-gltf` | no | Adds `render`, glTF and scene support for the export loader. |
 | `debug` | no | Enables `bevy/bevy_gizmos`. |
@@ -33,7 +33,7 @@ The plugin adds the Bevy features that it needs. Your game selects the window an
 
 The three [game examples](../crates/bevy_human/examples) use only Bevy and `bevy_human`.
 Each one includes [walker.human.json](../crates/bevy_human/examples/common/walker.human.json)
-at compile time. This recipe selects `gpu4`, the UAL1 rig, a walking clip, short hair and a complete outfit.
+at compile time. This recipe selects `gpu4`, the UAL1 rig, a walking clip and a complete outfit.
 You do not need a recipe from the preview or an asset server path for the JSON.
 
 Start in the root of the source tree. These commands create an independent Cargo project in a
@@ -128,8 +128,7 @@ Copy or link the folder into your game, or extract the ZIP into the `assets` fol
 
 ```text
 <game>/assets/packs/human.core/hm08-v1/manifest.human.pack.json
-<game>/assets/packs/human.wardrobe/generated-hm08-v2/manifest.human.pack.json
-<game>/assets/packs/human.hair/system-20240414-hm08-v2/manifest.human.pack.json
+<game>/assets/packs/human.wardrobe/generated-hm08-v3/manifest.human.pack.json
 <game>/assets/packs/ual.core/desktop-ual1-v3/manifest.human.pack.json
 ```
 
@@ -409,7 +408,7 @@ or it loses motion or applies a step twice. The steps of all frames since the or
   A seek, a clip change and a change of the policy also move the root joint to the clip root of the new time.
   `reset_root_motion` does not: the pose stays.
 - A host that moves the character by itself, for example a teleport, writes the `Transform`
-  and then calls `reset_root_motion`. The cloth and the hair start again from the pose, as after a seek.
+  and then calls `reset_root_motion`. The cloth and Jelly start again from the pose, as after a seek.
 - A rebuild installs a new `HumanAnimation` and `HumanRootMotion`. If the new recipe plays the same clip as the
   installed one (the same `animation` section) on a compatible rig, the new playback goes on from the clip time,
   the speed and the pause of the old one, and the root motion baseline restarts at that time: `delta` restarts at the
@@ -583,7 +582,7 @@ or `HumanSocketMissing::Joint` (the rig has no joint of that name). It is `None`
 ### Fitted dimensions
 
 Every ready human has `HumanDimensions` on the root, with and without `render`. The plugin measures the fitted body
-alone: clothes, hair and items never change it, so a dressed and an undressed human have the same values.
+alone: clothes and items never change it, so a dressed and an undressed human have the same values.
 All positions are in the space of the root, in metres, +Y up, for the rest pose.
 
 - `foot` is the point of the rest body on the ground: the lowest visible body vertex (the same height as
@@ -592,7 +591,7 @@ All positions are in the space of the root, in metres, +Y up, for the rest pose.
   the eye parts are built on, so it follows the fitted face and does not depend on whether the recipe turns the eyes on.
   `eye_source` says so (`EyeSource::Anchors`). A model without eye helpers uses the eye joints of the rig
   (`Joints`), and a body without either uses a part of the stature (`Stature`). `eye_point()` is the eyes in the space of the root.
-- `bounds` is the box of the visible body, without helper, ground, shoe and hair vertices. The rest pose has the arms out,
+- `bounds` is the box of the visible body, without helper, ground and shoe vertices. The rest pose has the arms out,
   so the box is as wide as the arm span. `height()` is its height.
 - `capsule` is a default collider that stands on `foot`: `radius` is half the shoulder width, `height` is the total height
   of the body, and `center` is the middle. The cylinder between the half spheres is `cylinder_length()` long. It is `None`
@@ -891,8 +890,8 @@ you need them there. The plugin delivers the events in `HumanGameSet::Actions`, 
 
 ### Change clothes during play
 
-Insert a new `HumanRequest` on the same root, as in [recipes](#3-recipes): a recipe with another garment, a tint
-or other hair. This is the whole call. The previous human stays visible while the new one builds, and the new one
+Insert a new `HumanRequest` on the same root, as in [recipes](#3-recipes): a recipe with another garment
+or a tint. This is the whole call. The previous human stays visible while the new one builds, and the new one
 replaces it in `HumanSet::Commit`, in one frame.
 
 ```rust,ignore
@@ -921,11 +920,11 @@ fn change_clothes(mut actors: Query<&mut HumanRequest, With<Player>>) -> Result 
   `HumanLocomotion`, `HumanActions` (the running actions and their instances and markers), `HumanHostPose`,
   `HumanDimensionsOverride`, `HumanMotionSet` and `HumanActionSet`. The plugin reuses the clips when the fitted rig
   and the package pins are unchanged. Otherwise, the old clips play until the new clips are ready. The fitted dimensions come from
-  the body alone, so a change of clothes, hair or tint leaves `HumanDimensions` as it was. A plain actor keeps the time, the speed
+  the body alone, so a change of clothes or tint leaves `HumanDimensions` as it was. A plain actor keeps the time, the speed
   and the pause of its clip, and the root motion restarts at that time (see [Move a character with
   `extract`](#move-a-character-with-extract)).
 - **Compatible rigs.** The rigs are compatible when the joints have the same names in the same order
-  (`HumanSkeleton::is_compatible_with`). Every change of clothes, hair, tint or skin of the same body model is
+  (`HumanSkeleton::is_compatible_with`). Every change of clothes, tint or skin of the same body model is
   compatible. A host reads the result from `HumanActive::rig_change` on the root, when it handles `HumanReady`:
   `Compatible`, `Initial` (the first generation, or the one before had no rig) or `Incompatible` (other joints, or no
   rig now). The message `HumanReady { entity, generation }` is the same as for the first build. After an
@@ -983,10 +982,10 @@ prepares the next level. The `projected_height` field gives the height in physic
 
 | Level | Initial height | Visual set | Display samples |
 | --- | --- | --- | --- |
-| L0 | 650 px or more | Authored surfaces and maps, eligible cloth, hair and soft body simulation | Each frame |
-| L1 | 240 to below 650 px | Reduced body and outfit, outer hair cards, fewer brow clusters, skin up to 1024 px | 30 Hz |
+| L0 | 650 px or more | Authored surfaces and maps, eligible cloth and soft body simulation | Each frame |
+| L1 | 240 to below 650 px | Reduced body and outfit, fewer brow clusters, skin up to 1024 px | 30 Hz |
 | L2 | 90 to below 240 px | Coarser surfaces, curved brow strips, packed maps, skin up to 512 px and a shadow proxy | 15 Hz |
-| L3 | Below 90 px | Merged opaque surfaces, hair silhouette and a 256 px atlas with facial marks | 8 Hz |
+| L3 | Below 90 px | Merged opaque surfaces and a 256 px atlas with facial marks | 8 Hz |
 
 ```rust,ignore
 use bevy_human::prelude::*;
@@ -1071,10 +1070,10 @@ It never reads the children of the root, a joint by index or a joint by name.
 ### Simulation support and teleports
 
 With `tinynedo` and a simulation plugin, read `HumanSimulationSupport` after transform propagation.
-The `cloth`, `jelly` and `hair` fields each give a result and a reason if the solver cannot run.
-All three require a render device, `cpu_full` skinning, unit world scale and the supported hm08 body
+The `cloth` and `jelly` fields each give a result and a reason if the solver cannot run.
+Both require a render device, `cpu_full` skinning, unit world scale and the supported hm08 body
 with UAL1 and no proxy. Cloth also requires the supported tunic. Jelly requires an adult body.
-Hair requires a supported attachment and package revision. An unsupported part keeps its fitted
+An unsupported part keeps its fitted
 skinned mesh. The other parts can still simulate. Read the solver status for GPU errors or sleep.
 
 Insert `HumanSimulationReset` on the root when the game teleports it or replaces its pose abruptly.
@@ -1100,7 +1099,7 @@ app.add_plugins((HumanPlugin, HumanClothPlugin));
 commands.spawn((HumanRequest::from_recipe(recipe), HumanCloth));
 ```
 
-Use the `tunic` from wardrobe revision `generated-hm08-v2`, the UAL1 rig, `cpu_full` skinning, and a world scale of 1. The part below the belt can move. The belt and the upper part follow the skeleton. With Jelly, the front panel above the belt can move too. Two capsules on the pelvis and lower torso provide moving contact surfaces. See the [walking recipe](../assets/humans/dressed-walk.human.json).
+Use the `tunic` from wardrobe revision `generated-hm08-v3`, the UAL1 rig, `cpu_full` skinning, and a world scale of 1. The part below the belt can move. The belt and the upper part follow the skeleton. With Jelly, the front panel above the belt can move too. Two capsules on the pelvis and lower torso provide moving contact surfaces. See the [walking recipe](../assets/humans/dressed-walk.human.json).
 
 Check the hem during fast movements. A raised thigh can pass through the tunic during a sprint.
 
@@ -1124,7 +1123,7 @@ For a marked human in the supported outfit, the CPU transforms the fitted body t
 ### Simulation on a moving character
 
 Add `HumanSimulationSettings` to the human root with the simulation markers or a recipe that enables physics.
-The settings apply to the shirt, Jelly and hair together.
+The settings apply to the shirt and Jelly together.
 
 ```rust,ignore
 commands.entity(root).insert(HumanSimulationSettings {
@@ -1184,65 +1183,6 @@ On failure, `Skinned` gives the reason. Without the feature or a physics plugin,
 
 See the [mannequin](../assets/humans/jelly-mannequin.human.json) and
 [tunic](../assets/humans/jelly-tunic.human.json) examples.
-
-### Optional hair simulation
-
-Use the `tinynedo` dependency from [shirt simulation](#optional-shirt-simulation).
-Use the hm08 model, the UAL1 rig, `cpu_full` skinning, and a world scale of 1.
-Keep `geometry.proxy` set to `null`.
-Install `HumanHairPlugin` after `HumanPlugin`. The cloth, Jelly, and hair plugins share the runtime systems.
-
-```rust,ignore
-use bevy_human::prelude::*;
-use bevy::prelude::*;
-
-app.add_plugins((HumanPlugin, HumanClothPlugin, HumanSoftBodyPlugin, HumanHairPlugin));
-app.insert_resource(HumanHairWind(Vec3::new(3.0, 0.0, 0.0)));
-commands.spawn(HumanRequest::from_recipe(recipe));
-```
-
-Select one enabled attachment in the `hair` slot. Pin the applicable package in `packages`.
-The plugin selects the guides from the asset ID and revision. It fits the guides to the current body.
-
-| Example | Asset | Revision | Motion |
-| --- | --- | --- | --- |
-| [Loose](../assets/humans/hair-long.human.json) | `human.hair/hair/long` | `system-20240414-hm08-v2` | Thirteen flexible guides follow the back. |
-| [Short](../assets/humans/hair-short.human.json) | `human.wardrobe/hair/short` | `generated-hm08-v2` | The tips of the tufts move. The cap follows the head. |
-| [Ponytail](../assets/humans/hair-ponytail.human.json) | `human.hair/hair/ponytail` | `system-20240414-hm08-v2` | Five connected guides start at the tie. |
-| [Braid](../assets/humans/hair-braid.human.json) | `human.hair/hair/braid` | `system-20240414-hm08-v2` | A stiff central guide carries the weave. |
-| [Afro](../assets/humans/hair-afro.human.json) | `human.wardrobe/hair/afro` | `generated-hm08-v2` | A fitted Jelly volume has a fixed inner core. |
-
-Add this section to the recipe. Keep the existing `cloth` and `breasts` settings if you use them.
-
-```json
-{
-  "physics": {
-    "hair": { "enabled": true, "stiffness": 1.0, "damping": 1.0 }
-  }
-}
-```
-
-- Both multipliers accept finite values from 0.5 to 2. Increase stiffness to resist deformation.
-  Increase damping to reduce oscillation. The default for each multiplier is 1.
-- To control hair from a game, insert `HumanHair::default()` on the human root.
-  Remove `HumanHair` to restore the skinned mesh. The host can override the recipe settings.
-  `HumanHairWind` sets the air velocity in world metres per second for all simulated hair.
-  The default is zero. The solver limits the speed to 30 m/s.
-- Read `HumanHairStatus` on the root. `Waiting` indicates a pending build or mesh, or that the host suspended simulation.
-  `Simulating` gives the step and reset counts. `Skinned` gives the reason for a fallback.
-  Each root has an independent hair solver. A hair error leaves the tunic and chest active.
-- The solver uses 1/300 s steps. Pause stops the solver. A seek, a change of clip or root motion,
-  a successful reload, a teleport, or a long frame resets it to the current pose.
-  When the hair reads a live tunic or chest, it uses the same substeps as that solver.
-- The long styles use the current body surface and the tunic. With cloth enabled,
-  the solver reads the tunic positions after each substep. With cloth disabled, it reads the skinned tunic.
-  Hair cannot move the body or tunic. Short hair and the afro stay near the head.
-- The contacts use capsules and a depth map of the torso. Check the collar and arms during large turns.
-  Narrow folds and fast motion can cause local intersections. The solver has no contact between individual hairs.
-  Other outfits have no dedicated contact surface.
-- The renderer keeps the fitted mesh, texture, and UV seams. It updates positions, normals, and available tangents.
-  The [hair material](fitting-and-materials.md#material-profile) also applies when simulation is off.
-  The CPU mesh and exported files keep the skinned shape.
 
 ## 6. Use an exported file as an alternative
 

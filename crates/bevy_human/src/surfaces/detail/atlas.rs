@@ -88,7 +88,6 @@ pub(super) fn plain(source: &NativeMaterial) -> Paint {
     material.double_sided = true;
     Paint {
         material,
-        hair: None,
         images: std::array::from_fn(|_| None),
         kinds: BTreeSet::new(),
         bytes: 0,

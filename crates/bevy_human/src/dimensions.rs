@@ -8,7 +8,7 @@ use human_core::{
 
 /// What the plugin measured on the fitted body of the current generation, before any host
 /// override. The plugin replaces it on every rebuild. It is computed from the body alone:
-/// clothes, hair and items do not change it. [`HumanDimensions`] is what a host reads.
+/// clothes and items do not change it. [`HumanDimensions`] is what a host reads.
 ///
 /// Values are in the space of the root: metres, +Y up, the same space as the mesh.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
@@ -33,7 +33,7 @@ pub struct HumanDimensions {
     pub eye_height: f32,
     /// Where the fitted eye height comes from, or `None` when the host set the eye height.
     pub eye_source: Option<EyeSource>,
-    /// The box of the visible body, without clothes and hair.
+    /// The box of the visible body, without clothes.
     pub bounds: Bounds,
     /// A default capsule that stands on [`foot`](Self::foot). It is half the shoulder width wide
     /// and as tall as the body. `None` when the rig has no shoulder joints.

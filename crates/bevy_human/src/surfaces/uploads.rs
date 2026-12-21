@@ -547,7 +547,7 @@ impl Uploads {
                         rest_geometry: geometry.clone(),
                     });
                 }
-                let tangents = paint.hair.is_some() || paint.kinds.contains(&MapKind::Anisotropy);
+                let tangents = paint.kinds.contains(&MapKind::Anisotropy);
                 #[cfg(feature = "tinynedo")]
                 let tangents = tangents || (part == HumanPart::Body && pose_tangents);
                 if tangents
@@ -563,19 +563,11 @@ impl Uploads {
             #[cfg(feature = "tinynedo")]
             if !surface.proxy
                 && body.surfaces.spec.level == Level::L0
+                && body.simulation.cloth
                 && let HumanPart::Attachment(id) = &part
+                && id.as_str() == crate::cloth::TUNIC
             {
-                let asset = id.as_str();
-                if let Some(kind) = body.simulation.hair
-                    && asset == kind.asset()
-                {
-                    world
-                        .entity_mut(entity)
-                        .insert(crate::cloth::HairKind(kind));
-                }
-                if body.simulation.cloth && asset == crate::cloth::TUNIC {
-                    world.entity_mut(entity).insert(crate::cloth::Tunic);
-                }
+                world.entity_mut(entity).insert(crate::cloth::Tunic);
             }
             world.entity_mut(entity).insert(binding);
         }
@@ -640,19 +632,6 @@ fn material(binding: &Binding) -> StandardMaterial {
         },
         ..default()
     };
-    if let Some(finish) = paint.hair {
-        // The afro consists of intersecting cards in one draw. Depth
-        // coverage keeps the silhouette independent of triangle order.
-        if finish.volume {
-            material.alpha_mode = AlphaMode::AlphaToCoverage;
-            // Keep both faces visible without reversing the outward normal.
-            material.double_sided = false;
-            material.cull_mode = None;
-        }
-        material.reflectance = finish.reflectance;
-        material.anisotropy_strength = finish.anisotropy;
-        material.anisotropy_rotation = finish.rotation;
-    }
     crate::surfaces::apply_maps(
         &mut material,
         &kinds,

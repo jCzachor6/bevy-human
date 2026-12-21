@@ -57,17 +57,6 @@ pub(crate) fn lid_channel_share(
 pub const CHEST: &str = "spine_03";
 pub const BREASTS: [&str; 2] = ["breast.L", "breast.R"];
 pub const TORSO: [&str; 3] = ["pelvis", "spine_01", "spine_02"];
-pub const HAIR_JOINTS: [&str; 9] = [
-    "Head",
-    "neck_01",
-    CHEST,
-    "upperarm_l",
-    "lowerarm_l",
-    "hand_l",
-    "upperarm_r",
-    "lowerarm_r",
-    "hand_r",
-];
 
 /// The canonical UAL1 skin order. Do not sort or rename these joints.
 pub const UAL1_JOINT_COUNT: usize = 65;

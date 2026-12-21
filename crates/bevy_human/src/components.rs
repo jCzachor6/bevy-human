@@ -130,8 +130,8 @@ pub struct HumanActive {
 /// An outfit or body change can replace the joints. The rigs are [`Compatible`](Self::Compatible)
 /// when the joints have the same names in the same order ([`HumanSkeleton::is_compatible_with`]):
 /// then everything that follows a joint by its role or its name goes on, the actor keeps its
-/// playback and its game state and the items of its sockets stay in their hands. An outfit,
-/// hair or tint changes no joint, so each such change of a rigged human is compatible.
+/// playback and its game state and the items of its sockets stay in their hands. An outfit
+/// or tint changes no joint, so each such change of a rigged human is compatible.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum HumanRigChange {
     /// The root had no skeleton before this generation: it is the first generation, or the
@@ -547,7 +547,7 @@ impl HumanAnimation {
     }
     /// Start the root motion again from the current time. Call it after the host moved the
     /// character by itself, for example after a teleport: the move is then no part of the
-    /// offset or of the next step. The clip time and the pose stay. The cloth and the hair
+    /// offset or of the next step. The clip time and the pose stay. The cloth and the Jelly
     /// of the human start again from the pose, as after a seek.
     pub fn reset_root_motion(&mut self) {
         self.playback.reset_root_motion();
@@ -853,13 +853,13 @@ mod tests {
 
     #[test]
     fn hidden_parts_hide_show_and_list_in_order() {
-        let hair =
-            HumanPart::Attachment(human_core::AssetId::new("human.wardrobe/hair/short").unwrap());
+        let belt =
+            HumanPart::Attachment(human_core::AssetId::new("human.wardrobe/clothes/belt").unwrap());
         let shoes = HumanPart::Attachment(
             human_core::AssetId::new("human.wardrobe/clothes/shoes").unwrap(),
         );
-        let mut hidden = HumanHiddenParts::new([hair.clone()]);
-        assert!(hidden.is_hidden(&hair));
+        let mut hidden = HumanHiddenParts::new([belt.clone()]);
+        assert!(hidden.is_hidden(&belt));
         assert!(!hidden.is_hidden(&HumanPart::Body));
 
         hidden.hide(HumanPart::Body);
@@ -871,7 +871,7 @@ mod tests {
         hidden.show(&shoes);
         hidden.show(&shoes);
         assert!(!hidden.is_hidden(&shoes));
-        assert_eq!(hidden, HumanHiddenParts::new([HumanPart::Body, hair]));
+        assert_eq!(hidden, HumanHiddenParts::new([HumanPart::Body, belt]));
         assert_eq!(HumanHiddenParts::default().iter().count(), 0);
     }
 }

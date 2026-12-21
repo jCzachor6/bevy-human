@@ -70,7 +70,7 @@ fn real_registry(with_wardrobe: bool) -> HumanPackageRegistry {
         manifest("ual.core/desktop-ual1-v3"),
     ];
     if with_wardrobe {
-        manifests.push(manifest("human.wardrobe/generated-hm08-v2"));
+        manifests.push(manifest("human.wardrobe/generated-hm08-v3"));
     }
     HumanPackageRegistry::from_manifests(manifests).unwrap()
 }

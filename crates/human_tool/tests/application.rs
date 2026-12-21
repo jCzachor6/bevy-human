@@ -399,7 +399,7 @@ fn recipe_conversion_needs_a_released_source_schema() {
         .unwrap_err()
     };
     // A recipe of this schema line needs no conversion.
-    for other in ["1.0.0", "0.6.0", "0.0.9"] {
+    for other in ["1.0.0", "0.7.0", "0.0.9"] {
         assert!(matches!(convert(other), ToolError::NoConversion(release) if release == other));
     }
     for malformed in ["1.0", "one", "1.0.0.0", "", "v1.0.0"] {
@@ -418,7 +418,7 @@ fn a_release_0_recipe_loses_its_face_slots_and_gets_the_new_package_revisions() 
         {"id":"other.pack","revision":"r1"}],
         "model":"mh2.core/models/hm08","attachments":[
         {"slot":"eyes","asset":"mh2.core/eyes/low","material":"human.wardrobe/materials/eyes-brown"},
-        {"slot":"hair","asset":"human.wardrobe/hair/short"},
+        {"slot":"clothes","asset":"human.wardrobe/clothes/tunic"},
         {"slot":"eyelashes","asset":"human.wardrobe/eyelashes/lashes"},
         {"slot":"teeth","asset":"human.wardrobe/teeth/base"}],
         "surface":{"material":"human.wardrobe/materials/skin-light","roughness":0.5}}"#;
@@ -448,7 +448,7 @@ fn a_release_0_recipe_loses_its_face_slots_and_gets_the_new_package_revisions() 
             "/surface/material: removed; the `skin` section paints the skin",
             "/packages/0/id: mh2.core -> human.core",
             "/packages/0/revision: 4f00e666-hm08-v1 -> hm08-v1",
-            "/packages/1/revision: system-20240414-hm08-v1 -> generated-hm08-v2",
+            "/packages/1/revision: system-20240414-hm08-v1 -> generated-hm08-v3",
             "/model: mh2.core/models/hm08 -> human.core/models/hm08",
         ]
     );
@@ -459,7 +459,7 @@ fn a_release_0_recipe_loses_its_face_slots_and_gets_the_new_package_revisions() 
     assert_eq!(recipe.attachments.len(), 1);
     assert_eq!(
         recipe.attachments[0].asset.as_str(),
-        "human.wardrobe/hair/short"
+        "human.wardrobe/clothes/tunic"
     );
     assert_eq!(recipe.packages[2].revision, "r1");
     assert!(recipe.face.eyes.enabled && recipe.face.lashes.enabled && recipe.face.teeth.enabled);
@@ -490,8 +490,7 @@ fn a_release_0_2_recipe_loses_its_teeth_tongue_and_skin_image() {
         "attachments":[
         {"slot":"clothes","asset":"human.wardrobe/clothes/casual-suit"},
         {"slot":"teeth","asset":"human.wardrobe/teeth/base"},
-        {"slot":"tongue","asset":"human.wardrobe/tongue/base","enabled":false},
-        {"slot":"hair","asset":"human.wardrobe/hair/short"}],
+        {"slot":"tongue","asset":"human.wardrobe/tongue/base","enabled":false}],
         "surface":{"material":"human.wardrobe/materials/skin-light"}}"##;
     let refused = HumanRecipe::from_json(OLD).unwrap_err();
     assert_eq!(refused.pointer, "/attachments/1/slot");
@@ -519,7 +518,7 @@ fn a_release_0_2_recipe_loses_its_teeth_tongue_and_skin_image() {
             "/surface/material: removed; the `skin` section paints the skin",
             "/packages/0/id: mh2.core -> human.core",
             "/packages/0/revision: 4f00e666-hm08-v2 -> hm08-v1",
-            "/packages/1/revision: system-20240414-hm08-v2 -> generated-hm08-v2",
+            "/packages/1/revision: system-20240414-hm08-v2 -> generated-hm08-v3",
             "/model: mh2.core/models/hm08 -> human.core/models/hm08",
         ]
     );
@@ -531,13 +530,7 @@ fn a_release_0_2_recipe_loses_its_teeth_tongue_and_skin_image() {
         .iter()
         .map(|attachment| attachment.asset.as_str())
         .collect();
-    assert_eq!(
-        assets,
-        [
-            "human.wardrobe/clothes/casual-suit",
-            "human.wardrobe/hair/short"
-        ]
-    );
+    assert_eq!(assets, ["human.wardrobe/clothes/casual-suit"]);
     assert_eq!(recipe.packages[0].id.as_str(), "human.core");
     assert_eq!(recipe.packages[0].revision, "hm08-v1");
     assert_eq!(recipe.model.as_str(), "human.core/models/hm08");
@@ -583,13 +576,12 @@ fn a_release_0_5_recipe_gets_the_own_core_package_and_the_new_revisions() {
         "metadata":{"source":{"asset":"mh2.core/original"}},"packages":[
         {"id":"mh2.core","revision":"4f00e666-hm08-v2"},
         {"id":"human.wardrobe","revision":"system-20240414-hm08-v3"},
-        {"id":"human.hair","revision":"system-20240414-hm08-v1"},
         {"id":"ual.core","revision":"desktop-ual1-v2"}],
         "model":"mh2.core/models/hm08",
-        "attachments":[{"slot":"hair","asset":"human.hair/hair/long"}],
+        "attachments":[{"slot":"clothes","asset":"human.wardrobe/clothes/tunic"}],
         "rig":{"asset":"ual.core/rigs/ual1"},
         "pose":{"expression":{"asset":"mh2.core/expressions/smile","weight":0.8}}}"#;
-    // Release 0.5 has the slots of this release, so the recipe is valid; its pins are old.
+    // Release 0.5 has the clothing slot of this release, so the recipe is valid; its pins are old.
     HumanRecipe::from_json(OLD).unwrap();
     for from in ["0.3.0", "0.4.1", "0.5.0"] {
         let report = application::convert_recipe(
@@ -605,9 +597,8 @@ fn a_release_0_5_recipe_gets_the_own_core_package_and_the_new_revisions() {
             [
                 "/packages/0/id: mh2.core -> human.core",
                 "/packages/0/revision: 4f00e666-hm08-v2 -> hm08-v1",
-                "/packages/1/revision: system-20240414-hm08-v3 -> generated-hm08-v2",
-                "/packages/2/revision: system-20240414-hm08-v1 -> system-20240414-hm08-v2",
-                "/packages/3/revision: desktop-ual1-v2 -> desktop-ual1-v3",
+                "/packages/1/revision: system-20240414-hm08-v3 -> generated-hm08-v3",
+                "/packages/2/revision: desktop-ual1-v2 -> desktop-ual1-v3",
                 "/model: mh2.core/models/hm08 -> human.core/models/hm08",
                 "/pose/expression/asset: mh2.core/expressions/smile -> human.core/expressions/smile",
             ],
@@ -618,8 +609,130 @@ fn a_release_0_5_recipe_gets_the_own_core_package_and_the_new_revisions() {
             .into_recipe();
         assert_eq!(recipe.id, "mh2.core/guard");
         assert_eq!(recipe.metadata["source"]["asset"], "mh2.core/original");
-        assert_eq!(recipe.attachments[0].asset.as_str(), "human.hair/hair/long");
+        assert_eq!(
+            recipe.attachments[0].asset.as_str(),
+            "human.wardrobe/clothes/tunic"
+        );
         assert_eq!(recipe.rig.unwrap().asset.as_str(), "ual.core/rigs/ual1");
+    }
+}
+
+#[test]
+fn a_release_0_6_recipe_gets_the_new_wardrobe_revision() {
+    const OLD: &str = r#"{"format":"bevy-human","packages":[
+        {"id":"human.core","revision":"hm08-v1"},
+        {"id":"human.wardrobe","revision":"generated-hm08-v2"}],
+        "model":"human.core/models/hm08",
+        "attachments":[{"slot":"clothes","asset":"human.wardrobe/clothes/belt"}],
+        "geometry":{"proxy":"human.wardrobe/proxies/male-generic"}}"#;
+    let report = application::convert_recipe(
+        &ConvertRequest {
+            recipe: "memory/human.json".into(),
+            from: "0.6.0".into(),
+        },
+        &MemoryRecipes(OLD),
+    )
+    .unwrap();
+    assert_eq!(
+        report.changes,
+        ["/packages/1/revision: generated-hm08-v2 -> generated-hm08-v3"]
+    );
+    HumanRecipe::from_json(&report.recipe).unwrap();
+}
+
+#[test]
+fn scalp_hair_of_an_earlier_release_has_no_conversion() {
+    let base = serde_json::json!({
+        "format": "bevy-human",
+        "packages": [
+            {"id": "human.core", "revision": "hm08-v1"},
+            {"id": "human.wardrobe", "revision": "generated-hm08-v2"},
+            {"id": "ual.core", "revision": "desktop-ual1-v3"}
+        ],
+        "model": "human.core/models/hm08",
+        "rig": {"asset": "ual.core/rigs/ual1"},
+        "attachments": [{"slot": "clothes", "asset": "human.wardrobe/clothes/tunic"}]
+    });
+    let hair = |slot: &str, asset: &str, enabled: bool| serde_json::json!({"slot": slot, "asset": asset, "enabled": enabled});
+    type Case = (Box<dyn Fn(&mut serde_json::Value)>, ErrorCode, &'static str);
+    let cases: Vec<Case> = vec![
+        (
+            Box::new(|v| {
+                v["packages"].as_array_mut().unwrap().push(
+                    serde_json::json!({"id": "human.hair", "revision": "system-20240414-hm08-v2"}),
+                )
+            }),
+            ErrorCode::HumanPackageRevision,
+            "/packages/3/id",
+        ),
+        (
+            Box::new(move |v| {
+                v["attachments"].as_array_mut().unwrap().push(hair(
+                    "hair",
+                    "human.wardrobe/hair/short",
+                    true,
+                ))
+            }),
+            ErrorCode::HumanStructure,
+            "/attachments/1/slot",
+        ),
+        (
+            Box::new(move |v| {
+                v["attachments"].as_array_mut().unwrap().push(hair(
+                    "hair",
+                    "human.hair/hair/long",
+                    false,
+                ))
+            }),
+            ErrorCode::HumanStructure,
+            "/attachments/1/slot",
+        ),
+        (
+            Box::new(move |v| {
+                v["attachments"].as_array_mut().unwrap().push(hair(
+                    "clothes",
+                    "human.wardrobe/hair/afro",
+                    false,
+                ))
+            }),
+            ErrorCode::HumanMissingAsset,
+            "/attachments/1/asset",
+        ),
+        (
+            Box::new(|v| {
+                v["attachments"][0]["material"] = "human.wardrobe/materials/hair-short".into()
+            }),
+            ErrorCode::HumanMissingAsset,
+            "/attachments/0/material",
+        ),
+        (
+            Box::new(|v| v["physics"] = serde_json::json!({"hair": {"enabled": false}})),
+            ErrorCode::HumanUnknownField,
+            "/physics/hair",
+        ),
+    ];
+    for (change, code, pointer) in &cases {
+        let mut document = base.clone();
+        change(&mut document);
+        let text = document.to_string();
+        for from in ["0.1.0", "0.2.0", "0.3.0", "0.5.0", "0.6.0"] {
+            let error = application::convert_recipe(
+                &ConvertRequest {
+                    recipe: "memory/human.json".into(),
+                    from: from.into(),
+                },
+                &MemoryRecipes(&text),
+            )
+            .unwrap_err();
+            let ToolError::Human(error) = error else {
+                panic!("{from} {pointer}: {error}");
+            };
+            assert_eq!(
+                (error.code, error.pointer.as_str()),
+                (*code, *pointer),
+                "{from}"
+            );
+        }
     }
 }
 

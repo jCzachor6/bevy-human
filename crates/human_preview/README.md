@@ -78,22 +78,6 @@ To see a run, add `--animation ual.core/animations/in_place/Jog_Fwd_Loop`.
 Use `--jelly-tinynedo` to force Jelly with default multipliers. Use `--cloth-tinynedo` to force shirt simulation.
 Omit the switches to use the recipe values. Check the status text for the active mode and reset count.
 
-### Hair in the preview
-
-The samples use the hair package and the UAL1 package of `assets/packs`.
-Use the workspace build with `tinynedo`.
-
-```sh
-cargo run --locked --release -p human_preview --features tinynedo -- \
-  --human assets/humans/hair-ponytail.human.json --package-root assets/packs \
-  --animation ual.core/animations/in_place/Jog_Fwd_Loop \
-  --yaw 145 --focus 0,1.25,0.17 --distance 0.9 --light-yaw 138 --watch
-```
-
-Select `hair-long`, `hair-short`, `hair-ponytail`, `hair-braid`, or `hair-afro` before the `.human.json` suffix.
-The five recipes enable hair, Jelly, and the shirt. Use `--hair-tinynedo` for other recipes with a supported hairstyle.
-Use `--hair-wind 3,0,0` for a 3 m/s side wind. The status text shows the result.
-
 See the [repository](https://github.com/jCzachor6/bevy-human) for the full documentation.
 
 ## License

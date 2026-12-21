@@ -158,28 +158,6 @@ impl Jelly {
         Ok(grid)
     }
 
-    /// A single fitted volume with an inner core that follows the head.
-    pub fn afro(points: &[Vec3], stiffness: f32) -> Result<Self, String> {
-        let mut result = Self::default();
-        let domain = result.domain(points.iter().copied(), 2200. * stiffness)?;
-        let half = domain.cell
-            * Vec3::new((WIDTH - 1) as f32, (WIDTH - 1) as f32, (DEPTH - 1) as f32)
-            * 0.5;
-        let radius = |p: Vec3| ((p - domain.lo - half) / half).length();
-        for (i, &node) in result.grid.iter().enumerate() {
-            result.pinned[i] = radius(node) < 0.82;
-            // A porous shell is lighter than the same volume of tissue.
-            result.mass[i] *= 0.20;
-        }
-        for &p in points {
-            let w = ((radius(p) - 0.58) / 0.42).clamp(0., 1.);
-            result
-                .embedding
-                .push(domain.embed(p, &result.grid, w * w * (3. - 2. * w))?);
-        }
-        Ok(result)
-    }
-
     pub fn fit(
         human: &GeneratedHuman,
         rig: &FittedRig,

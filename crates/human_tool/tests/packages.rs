@@ -151,7 +151,7 @@ fn reports_cover_fitted_parts_cpu_gpu_and_root_motion_without_rendering() {
     let packages = LocalPackages::default();
     let dressed =
         application::generate(&request("dressed-walk"), &LocalRecipeReader, &packages).unwrap();
-    assert_eq!(dressed.attachments.len(), 11);
+    assert_eq!(dressed.attachments.len(), 10);
     let brows = dressed
         .attachments
         .iter()
@@ -294,8 +294,8 @@ fn a_rewrite_in_the_current_format_keeps_every_payload() {
     for (package, revision, locks) in [
         ("human.core/hm08-v1", "hm08-v1-rewrite", Vec::new()),
         (
-            "human.hair/system-20240414-hm08-v2",
-            "system-20240414-hm08-v2-rewrite",
+            "human.wardrobe/generated-hm08-v3",
+            "generated-hm08-v3-rewrite",
             vec![("human.core".parse().unwrap(), "hm08-v1".to_owned())],
         ),
     ] {

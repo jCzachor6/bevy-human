@@ -15,7 +15,7 @@ their images and the skin from a seed.
 The preview reloads one JSON recipe onto one human, supplies surface inspection modes,
 and provides play/pause, seek, speed, and root-motion controls.
 With the optional [`tinynedo` feature](docs/integration.md#optional-shirt-simulation),
-the GPU can simulate the tunic below its belt, the fitted chest, and [five hairstyles](#hair-simulation) during animation.
+the GPU can simulate the tunic below its belt and the fitted chest during animation.
 The tool imports both supplied UAL1 GLBs, writes a package again in the current package format,
 writes a native baked file and GLB, and converts recipes of earlier releases.
 
@@ -106,6 +106,12 @@ Release `0.6.0` uses package format 2, the `human.core` package and new skin and
 It keeps the JSON schema and changes the semantic contract: the brow seed also selects the brow mesh,
 and the painted skin adds material maps and the inputs `lip_fullness`, `lip_gloss`, `lid_shade` and `under_eye`.
 [Convert older recipes and rebuild derived assets](docs/exports.md#upgrade-to-06) before you switch packages.
+
+The next release line `0.7.x` replaces the scalp hair. Its first change removes the old hair:
+the attachment slot `hair`, `physics.hair`, the `human.hair` package, the hair of the wardrobe,
+and the hair solver. Recipes that select any of them fail with an error at the field.
+The wardrobe revision is `generated-hm08-v3`: the same five garments and proxy, without hair.
+[Convert 0.6 recipes](docs/exports.md#upgrade-to-07) without hair to the new wardrobe revision.
 
 ## Run
 
@@ -240,25 +246,6 @@ Use `--jelly-tinynedo` to force Jelly with default multipliers. Use `--cloth-tin
 Omit the switches to use the recipe values. Check the status text for the active mode and reset count.
 See [Jelly integration](docs/integration.md#optional-jelly-simulation).
 
-### Hair simulation
-
-The examples use the hair package and the UAL1 package of `assets/packs`.
-
-```sh
-cargo run --locked --release -p human_preview --features tinynedo -- \
-  --human assets/humans/hair-long.human.json --package-root assets/packs \
-  --yaw 155 --light-yaw 145 --focus 0,1.30,0 --distance 1.4 --watch
-```
-
-Select [loose hair](assets/humans/hair-long.human.json), [short hair](assets/humans/hair-short.human.json),
-[a ponytail](assets/humans/hair-ponytail.human.json), [a braid](assets/humans/hair-braid.human.json),
-or [an afro](assets/humans/hair-afro.human.json).
-Each example enables `physics.hair`, the shirt, and Jelly.
-Use `--hair-tinynedo` to enable hair with the default settings on another supported recipe.
-Use `--hair-wind 3,0,0` for a 3 m/s side wind.
-The status text shows the step count or the reason for using the skinned mesh.
-See [hair integration](docs/integration.md#optional-hair-simulation) for the controls and contact limits.
-
 ### Rewrite and import packages
 
 ```sh
@@ -343,7 +330,7 @@ The CI workflow applies it against the latest release tag (`v<version>`). Start 
 
 The initial mesh and target source is MakeHuman II `hm08`.
 The Rust implementation defines its own behavior and does not translate the Python application.
-The S2 importer converted approved data offline. The body, wardrobe, hair, and animation packages are in `assets/packs`.
+The S2 importer converted approved data offline. The body, wardrobe, and animation packages are in `assets/packs`.
 
 The eyes, the eyelashes, the eyebrows, the teeth, the tongue, and the painted skin are not MakeHuman assets.
 The packages contain no such assets. The generator builds the face parts on the `hm08` body, and the programs in
@@ -373,8 +360,8 @@ That runtime is a separate work with the MPL-2.0 license. Disable the feature if
 see [face parts](docs/face.md#build-conditions).
 
 The license of the code does not apply to asset data. Each native package keeps the notices of its sources.
-The MakeHuman II `hm08`, system wardrobe, system hair, and Universal Animation Library packages declare CC0 1.0 for their data.
-The repository contains these four packages in `assets/packs`. See [asset licenses](assets/LICENSE-ASSETS.md)
+The MakeHuman II `hm08`, generated wardrobe, and Universal Animation Library packages declare CC0 1.0 for their data.
+The repository contains these three packages in `assets/packs`. See [asset licenses](assets/LICENSE-ASSETS.md)
 for their terms and origin.
 
 A baked file or GLB that is built only from CC0 packages is CC0 1.0. You can share it and use it without conditions.

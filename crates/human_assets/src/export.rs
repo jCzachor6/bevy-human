@@ -125,45 +125,6 @@ impl PaintedMaps {
     }
 }
 
-/// Shading of the selected MakeHuman hair cards. Reuse the textures and
-/// alpha profile from the package. Old Phong gloss was meant for a custom
-/// lighting shader and produces narrow white highlights with a generic BRDF.
-#[derive(Debug, Clone, Copy)]
-pub struct HairMaterial {
-    pub roughness: f32,
-    pub reflectance: f32,
-    pub anisotropy: f32,
-    pub rotation: f32,
-    /// Intersecting cards share the normals of an outer volume.
-    pub volume: bool,
-}
-
-impl HairMaterial {
-    fn selected(id: &str, revision: &str) -> Option<Self> {
-        use human_core::profile::hm08::WARDROBE_REVISION;
-        use std::f32::consts::FRAC_PI_2;
-        // The long and ponytail textures run along V. The plait has a
-        // rotated UV layout. Align the long axis of the highlight with the fibres.
-        let (roughness, reflectance, anisotropy, rotation) = match (id, revision) {
-            (
-                "human.hair/materials/long" | "human.hair/materials/ponytail",
-                "system-20240414-hm08-v2",
-            ) => (0.67, 0.17, 0.69, FRAC_PI_2),
-            ("human.hair/materials/braid", "system-20240414-hm08-v2") => (0.67, 0.18, 0.60, 0.),
-            ("human.wardrobe/materials/hair-short", WARDROBE_REVISION) => (0.66, 0.20, 0.32, 0.),
-            ("human.wardrobe/materials/hair-afro", WARDROBE_REVISION) => (0.82, 0.14, 0., 0.),
-            _ => return None,
-        };
-        Some(Self {
-            roughness,
-            reflectance,
-            anisotropy,
-            rotation,
-            volume: id == "human.wardrobe/materials/hair-afro",
-        })
-    }
-}
-
 /// The material of the body: the material that the recipe names, or the painted skin.
 /// A model that has another texture layout than the painted skin gets its default
 /// material.
@@ -195,18 +156,6 @@ pub struct Materials<'a> {
 }
 
 impl<'a> Materials<'a> {
-    /// Select the shading profile only for known material and package pairs.
-    pub fn hair_material(&self, id: &AssetId) -> Option<HairMaterial> {
-        let pin = self
-            .human
-            .recipe
-            .recipe()
-            .packages
-            .iter()
-            .find(|p| p.id.as_str() == id.package())?;
-        HairMaterial::selected(id.as_str(), &pin.revision)
-    }
-
     /// Materials without kept skins, with as many threads as the painted skin uses.
     pub fn new(packages: &'a [ValidatedPackage], human: &'a ResolvedHuman) -> Self {
         Self {
@@ -269,7 +218,7 @@ fn face_material(kind: FaceKind, face: &Face) -> AssetResult<ResolvedMaterial> {
         |error: human_core::HumanError| AssetError::data(kind.material(), error.to_string());
     let image = human_face::paint(kind, face).map_err(failed)?;
     let path = format!("face/{}.png", kind.name());
-    // Hair is blended. The teeth strips show both of their sides, and the transparent
+    // Brows and lashes are blended. The teeth strips show both of their sides, and the transparent
     // pixels between two crowns are cut out.
     let (roughness, double_sided, alpha_blend, alpha_cutoff) = match kind {
         FaceKind::Eyes => (0.22, false, false, None),
@@ -410,11 +359,6 @@ pub fn resolve_material(
     let mut material = owner.load_material(id)?;
     if let Some(surface) = surface {
         apply_surface(&mut material, surface);
-    } else if let Some(finish) = materials.hair_material(id) {
-        // Keep the installed package immutable. This conversion is shared by
-        // the live renderer and exports, including previously imported packs.
-        material.roughness = finish.roughness;
-        material.metallic = 0.;
     }
     let texture = |path: &Option<String>| -> AssetResult<Option<MaterialTexture>> {
         path.as_ref()
@@ -518,28 +462,6 @@ pub fn write_new_file(path: &Path, bytes: &[u8]) -> AssetResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn hair_finish_only_applies_to_the_selected_material_revisions() {
-        let hair = "system-20240414-hm08-v2";
-        let wardrobe = human_core::profile::hm08::WARDROBE_REVISION;
-        for (id, revision) in [
-            ("human.hair/materials/long", hair),
-            ("human.hair/materials/ponytail", hair),
-            ("human.hair/materials/braid", hair),
-            ("human.wardrobe/materials/hair-short", wardrobe),
-            ("human.wardrobe/materials/hair-afro", wardrobe),
-        ] {
-            let profile = HairMaterial::selected(id, revision).unwrap();
-            assert!((0.55..1.).contains(&profile.roughness));
-            assert!((0.1..0.3).contains(&profile.reflectance));
-            assert_eq!(profile.volume, id.ends_with("afro"));
-            assert_eq!(profile.anisotropy > 0., !profile.volume);
-            assert!(HairMaterial::selected(id, "other-revision").is_none());
-        }
-        assert!(HairMaterial::selected("human.wardrobe/materials/casual-suit", wardrobe).is_none());
-        assert!(HairMaterial::selected("custom.hair/materials/long", hair).is_none());
-    }
 
     #[test]
     fn tint_multiplies_in_linear_light_and_preserves_opaque_defaults() {

@@ -185,31 +185,45 @@ fn transfer_oracle_casual_suit() {
         // Published-crate runs carry no source assets; there is nothing to fit.
         return;
     }
-    let packages = vec![
-        ValidatedPackage::open(
-            &root.join("human.core/hm08-v1/manifest.human.pack.json"),
-            &PackageLimits::default(),
-        )
-        .unwrap(),
-        ValidatedPackage::open(
-            &root
-                .parent()
-                .expect("package root has a parent")
-                .join("sources/packs-v6-backup/human.wardrobe/system-20240414-hm08-v4/manifest.human.pack.json"),
-            &PackageLimits::default(),
-        )
-        .unwrap(),
-    ];
+    let core = ValidatedPackage::open(
+        &root.join("human.core/hm08-v1/manifest.human.pack.json"),
+        &PackageLimits::default(),
+    )
+    .unwrap();
     let model_id: AssetId = "human.core/models/hm08".parse().unwrap();
-    let body_model = packages[0].load_model(&model_id).unwrap();
+    let body_model = core.load_model(&model_id).unwrap();
+    // The oracle comes from an old wardrobe that also holds the removed scalp hair, so this
+    // release cannot open it as a package. Read the one attachment payload that the test needs
+    // and check it against the digest in the manifest of that wardrobe.
+    let oracle_root = root
+        .parent()
+        .expect("package root has a parent")
+        .join("sources/packs-v6-backup/human.wardrobe/system-20240414-hm08-v4");
+    let manifest: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(oracle_root.join("manifest.human.pack.json")).unwrap(),
+    )
+    .unwrap();
     let suit_id: AssetId = "human.wardrobe/clothes/casual-suit".parse().unwrap();
-    let oracle_imported = packages[1]
-        .load_attachment(
-            &suit_id,
-            body_model.base.digest,
-            body_model.base.logical_positions.len(),
-        )
+    let path = manifest["assets"][suit_id.as_str()]["payloads"][0]
+        .as_str()
         .unwrap();
+    let entry = manifest["payloads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["path"] == path)
+        .unwrap();
+    let bytes = std::fs::read(oracle_root.join(path)).unwrap();
+    let digest: ContentDigest = serde_json::from_value(entry["digest"].clone()).unwrap();
+    assert_eq!(ContentDigest::of(&bytes), digest, "oracle payload checksum");
+    let oracle_imported = human_assets::codec::attachment::decode_attachment(
+        &bytes,
+        body_model.base.digest,
+        body_model.base.logical_positions.len(),
+        &PackageLimits::default(),
+    )
+    .unwrap();
+    assert_eq!(oracle_imported.id, suit_id);
     let oracle = attachment_definition(&oracle_imported).unwrap();
 
     let mesh = parse_obj(&std::fs::read_to_string(&obj_path).unwrap());
@@ -313,9 +327,9 @@ fn transfer_oracle_casual_suit() {
         bodies.push((label.to_string(), variant));
     }
 
-    let catalog = merge_catalogs(&packages).unwrap();
+    let catalog = merge_catalogs(std::slice::from_ref(&core)).unwrap();
     let model_entry = &catalog.models[&model_id];
-    let assets = body_assets(&body_model, &packages[0].load_targets(&model_id).unwrap()).unwrap();
+    let assets = body_assets(&body_model, &core.load_targets(&model_id).unwrap()).unwrap();
     let oracle_negative = negative_rows(&oracle.bindings);
     let candidate_negative = negative_rows(&candidate);
     let rest = &body_model.base.logical_positions;
@@ -450,12 +464,12 @@ fn transfer_oracle_casual_suit() {
 }
 
 #[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and human.wardrobe/generated-hm08-v2"]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and human.wardrobe/generated-hm08-v3"]
 fn generated_wardrobe_generates() {
     let root = PathBuf::from(
         std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"),
     );
-    let generated_dir = root.join("human.wardrobe/generated-hm08-v2");
+    let generated_dir = root.join("human.wardrobe/generated-hm08-v3");
     let packages = vec![
         ValidatedPackage::open(
             &root.join("human.core/hm08-v1/manifest.human.pack.json"),

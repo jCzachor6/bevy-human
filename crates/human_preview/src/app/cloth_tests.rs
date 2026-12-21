@@ -46,9 +46,6 @@ fn start_preview() -> (App, Entity) {
         "--package-root",
         packs.to_str().unwrap(),
         "--cloth-tinynedo",
-        "--hair-tinynedo",
-        "--hair-wind",
-        "-1,0,2",
     ]);
     let mut app = build_app(
         cli,
@@ -103,24 +100,10 @@ fn cloth_runs_through_the_preview_controls() {
         .single(world)
         .unwrap();
     let (steps, resets) = counters(&app, root);
-    assert_eq!(
-        app.world().resource::<bevy_human::HumanHairWind>().0,
-        Vec3::new(-1., 0., 2.)
-    );
-    let hair = |app: &App| match app
-        .world()
-        .get::<bevy_human::HumanHairStatus>(root)
-        .unwrap()
-    {
-        bevy_human::HumanHairStatus::Simulating { steps, resets } => (*steps, *resets),
-        status => panic!("unexpected hair status: {status:?}"),
-    };
-    let hair_start = hair(&app);
     for _ in 0..240 {
         app.update();
     }
     assert_eq!(counters(&app, root), (steps + 1200, resets));
-    assert_eq!(hair(&app), (hair_start.0 + 1200, hair_start.1));
     press(&mut app, window, KeyCode::Space, Key::Space);
     let time = app
         .world()
@@ -129,10 +112,8 @@ fn cloth_runs_through_the_preview_controls() {
         .playback
         .time;
     let frozen = counters(&app, root);
-    let hair_frozen = hair(&app);
     app.update();
     assert_eq!(counters(&app, root), frozen);
-    assert_eq!(hair(&app), hair_frozen);
     assert_eq!(
         app.world()
             .get::<HumanAnimation>(root)
@@ -163,7 +144,6 @@ fn cloth_runs_through_the_preview_controls() {
     press(&mut app, window, KeyCode::F5, Key::F5);
     app.update();
     assert_eq!(counters(&app, root), (frozen.0, frozen.1 + 4));
-    assert_eq!(hair(&app), (hair_frozen.0, hair_frozen.1 + 4));
     press(&mut app, window, KeyCode::Space, Key::Space);
     for _ in 0..6 {
         app.update();
@@ -176,12 +156,6 @@ fn cloth_runs_through_the_preview_controls() {
             .unwrap()
             .0
             .contains("tinyNeDO v3: shirt simulation active")
-    );
-    assert!(
-        hud.single(world)
-            .unwrap()
-            .0
-            .contains("tinyNeDO v3: hair active")
     );
     world.get_mut::<Transform>(root).unwrap().scale = Vec3::splat(1.2);
     app.update();

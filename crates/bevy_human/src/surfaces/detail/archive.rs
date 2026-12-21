@@ -107,7 +107,6 @@ impl ArchivedImage {
 
 pub(in crate::surfaces) struct Archive {
     pub(super) material: NativeMaterial,
-    pub(super) hair: Option<human_assets::export::HairMaterial>,
     pub(super) kinds: BTreeSet<MapKind>,
     images: [Option<ArchivedImage>; 7],
     pub(in crate::surfaces) decode_cost: usize,
@@ -123,7 +122,6 @@ impl Archive {
         }
         Ok(Self {
             material: paint.material,
-            hair: paint.hair,
             kinds: paint.kinds,
             images,
             decode_cost: paint.decode_cost,
@@ -142,19 +140,15 @@ impl Archive {
         let mut bytes = 0;
         let mut kinds = self.kinds.clone();
         let mut material = self.material.clone();
-        let mut hair = self.hair;
         let cap = level.map_size().map(|size| match kind {
             SurfaceKind::Body | SurfaceKind::Hm08Body => size,
-            SurfaceKind::Hair | SurfaceKind::Garment => size / 2,
+            SurfaceKind::Garment => size / 2,
             SurfaceKind::Brows(_) | SurfaceKind::Face(FaceKind::Lashes) => size / 2,
             SurfaceKind::Face(_) => size / 4,
         });
         if level >= Level::L2 {
             kinds.retain(|kind| matches!(kind, MapKind::Roughness | MapKind::Ao));
             material.normal_texture = None;
-            if let Some(finish) = &mut hair {
-                finish.anisotropy = 0.;
-            }
         }
         for (i, archived) in self.images.iter().enumerate() {
             let Some(archived) = archived else {
@@ -169,7 +163,6 @@ impl Archive {
         }
         Ok(Paint {
             material,
-            hair,
             kinds,
             images,
             bytes,

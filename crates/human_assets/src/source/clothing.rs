@@ -29,6 +29,9 @@ use std::{
     path::Path,
 };
 
+/// The body proxy that a new wardrobe revision copies from its source wardrobe.
+const PROXY: &str = "proxies/male-generic";
+
 /// Converts a `human_core` or `human_clothes` error to an asset error, keeping the
 /// error code, pointer, and message. A present asset name goes into the message,
 /// because `AssetError` has no asset field.
@@ -450,8 +453,7 @@ struct PreparedGarment {
 /// Generates the trousers, shoes, tunic, belt, and buckle, fits them to the hm08
 /// base of `core`, paints their texture programs, and writes a fresh wardrobe
 /// pack at `output` and `revision`. When a previous wardrobe pack is given, its
-/// short hair, afro, and male-generic proxy (with their materials and textures)
-/// carry over; the casual suit and the outer coat do not.
+/// male-generic body proxy carries over; nothing else of it does.
 pub fn build_generated_wardrobe(
     core: &ValidatedPackage,
     wardrobe_source: Option<&ValidatedPackage>,
@@ -534,67 +536,41 @@ pub fn build_generated_wardrobe(
         });
     }
 
-    // Copy-through of the hair and the proxy from a previous wardrobe pack: their
-    // payloads, asset locations, catalog entries, materials, and material textures.
+    // Copy-through of the body proxy from a previous wardrobe pack: its payload, asset
+    // location and catalog entry. Its material lives in the core package. Nothing else
+    // of the source pack carries over.
     let mut catalog = HumanCatalog::default();
     let mut copied_payloads: BTreeSet<String> = BTreeSet::new();
     let mut copied_assets: Vec<(AssetId, AssetLocation)> = Vec::new();
-    let mut copied_attachments = 0usize;
-    let mut copied_materials = 0usize;
+    let mut copied_proxies = 0usize;
     if let Some(source) = wardrobe_source {
-        let wanted: Vec<AssetId> = ["hair/short", "hair/afro", "proxies/male-generic"]
+        let proxy = AssetId::new(format!("{package}/{PROXY}")).map_err(from_human)?;
+        let location = source.manifest.assets.get(&proxy).cloned().ok_or_else(|| {
+            AssetError::data(proxy.as_str(), "the source wardrobe has no body proxy")
+        })?;
+        if location.kind != AssetKind::Proxy {
+            return Err(AssetError::data(proxy.as_str(), "the asset is not a proxy"));
+        }
+        if let Some(foreign) = location
+            .dependencies
             .iter()
-            .map(|tail| AssetId::new(format!("{package}/{tail}")))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(from_human)?;
-        let mut material_ids: BTreeSet<AssetId> = BTreeSet::new();
-        for id in &wanted {
-            let Some(location) = source.manifest.assets.get(id).cloned() else {
-                continue;
-            };
-            for path in &location.payloads {
-                copied_payloads.insert(path.clone());
-            }
-            copied_assets.push((id.clone(), location.clone()));
-            match location.kind {
-                AssetKind::Attachment => {
-                    if let Some(entry) = source.catalog.attachments.get(id).cloned() {
-                        material_ids.insert(entry.default_material.clone());
-                        catalog.attachments.insert(id.clone(), entry);
-                        copied_attachments += 1;
-                    }
-                }
-                AssetKind::Proxy => {
-                    if let Some(entry) = source.catalog.proxies.get(id).cloned() {
-                        catalog.proxies.insert(id.clone(), entry);
-                    }
-                }
-                _ => {}
-            }
+            .find(|dependency| dependency.package() != core.manifest.id.as_str())
+        {
+            return Err(AssetError::data(
+                proxy.as_str(),
+                format!("the proxy depends on {foreign} outside the core package"),
+            ));
         }
-        for material_id in &material_ids {
-            let Some(location) = source.manifest.assets.get(material_id).cloned() else {
-                continue;
-            };
-            for path in &location.payloads {
-                copied_payloads.insert(path.clone());
-            }
-            copied_assets.push((material_id.clone(), location));
-            catalog.materials.insert(material_id.clone());
-            copied_materials += 1;
-            let material = source.load_material(material_id)?;
-            for texture in [
-                material.color_texture,
-                material.normal_texture,
-                material.occlusion_texture,
-            ]
-            .into_iter()
-            .flatten()
-            {
-                payload_kind(&source.manifest, &texture)?;
-                copied_payloads.insert(texture);
-            }
-        }
+        let entry = source.catalog.proxies.get(&proxy).cloned().ok_or_else(|| {
+            AssetError::data(
+                proxy.as_str(),
+                "the source catalog has no entry for the proxy",
+            )
+        })?;
+        copied_payloads.extend(location.payloads.iter().cloned());
+        catalog.proxies.insert(proxy.clone(), entry);
+        copied_assets.push((proxy, location));
+        copied_proxies += 1;
     }
 
     let dependencies = match wardrobe_source {
@@ -648,10 +624,15 @@ pub fn build_generated_wardrobe(
         }],
     )?;
     used_paths.insert("compatibility.json".to_string());
-    let notice = format!(
+    let mut notice = format!(
         "The garments in this revision were generated by human_clothes (trousers, shoes, tunic, belt and buckle) and fitted to the hm08 base from {} (CC0).\n\nThe fitting method is ported from MakeClothes of the makehumancommunity community plugins (https://github.com/makehumancommunity/community-plugins-makeclothes), MIT License, Copyright (c) 2019 makehumancommunity.\n",
         core.manifest.id.as_str()
     );
+    if copied_proxies > 0 {
+        notice.push_str(&format!(
+            "\nThe {PROXY} body proxy is carried over unchanged from the previous revision of this package. It is the male_generic proxy of the MakeHuman system assets (CC0).\n"
+        ));
+    }
     writer.write(
         "notices/generated.txt",
         PayloadKind::Notice,
@@ -761,8 +742,9 @@ pub fn build_generated_wardrobe(
     let report = ImportReport {
         complete: true,
         counts: BTreeMap::from([
-            ("attachments".to_string(), 5 + copied_attachments),
-            ("materials".to_string(), 5 + copied_materials),
+            ("attachments".to_string(), prepared.len()),
+            ("materials".to_string(), prepared.len()),
+            ("proxies".to_string(), copied_proxies),
             ("textures".to_string(), painted_textures.len()),
         ]),
         imported: vec![

@@ -609,7 +609,8 @@ fn focused_clips_play_on_all_supported_proportions_with_attachments() {
                     );
                 }
             }
-            assert_eq!(built.generated.attachments.len(), 11);
+            // Five garments and five generated face parts.
+            assert_eq!(built.generated.attachments.len(), 10);
         }
     }
 }

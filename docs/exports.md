@@ -192,6 +192,30 @@ cargo run --locked -p bevy_human --features example-gltf --example load_export -
 The limit is `1e-4` m. The exit code is 1 when a comparison fails.
 If the GLB was written with `--root-motion`, give the same argument to `load_export`.
 
+## Upgrade to 0.7
+
+The `0.7.x` line removes the old scalp hair before it adds a new hair system. It has no hair yet.
+
+- The recipe has no `hair` attachment slot and no `physics.hair`. Both fail at their field,
+  also when the attachment or the simulation is disabled.
+- The packages have no `human.hair` package and no hair in the wardrobe. The wardrobe revision
+  is `generated-hm08-v3`. It has the same five garments, the same proxy and the same textures as
+  `generated-hm08-v2`, without the short hair and the afro.
+- `bevy_human` has no `HumanHairPlugin`, `HumanHair`, `HumanHairStatus` or `HumanHairWind`,
+  and `HumanSimulationSupport` has no `hair` field. The preview has no `--hair-tinynedo` or `--hair-wind`.
+- `human_assets::export` has no `HairMaterial`. `AttachmentSlot` has only `Clothes`, and
+  `human_core::lod::SurfaceKind` has no `Hair`.
+
+Remove the hair attachment, `physics.hair` and the `human.hair` pin from a 0.6 recipe. Then convert it:
+
+```sh
+cargo run --locked -p human_tool -- convert-recipe old.human.json --from 0.6.0 --output new.human.json
+```
+
+The conversion moves the wardrobe pin to `generated-hm08-v3`. It does not remove hair for you:
+a recipe that still has any of the hair fields, a `human.hair` pin or a hair asset of the wardrobe
+stops the conversion with an error at that field, and the command writes no file.
+
 ## Upgrade to 0.6
 
 Keep current 0.6 recipes as they are. The game components, detail levels and cache versions add
@@ -270,7 +294,7 @@ cargo run --locked -p human_tool -- convert-recipe old.human.json --from 0.1.1 -
 A recipe has no version field, so the source release is a necessary argument. It is never detected.
 The command writes a new file and does not change the input. It prints one line for each change.
 
-The command converts a recipe of the releases `0.1.x` to `0.5.x`:
+The command converts a recipe of the releases `0.1.x` to `0.6.x`:
 
 | Recipe | Result |
 | --- | --- |
@@ -280,10 +304,11 @@ The command converts a recipe of the releases `0.1.x` to `0.5.x`:
 | Release 0.1: the package pin `mh2.core` at `4f00e666-hm08-v1` | Package `human.core` at `hm08-v1` |
 | Release 0.2 to 0.5: the package pin `mh2.core` at `4f00e666-hm08-v2` | Package `human.core` at `hm08-v1` |
 | An asset ID of a moved `mh2.core` pin, for example `mh2.core/models/hm08` | The same ID in `human.core`: `human.core/models/hm08` |
-| Release 0.1: the package pin `human.wardrobe` at `system-20240414-hm08-v1` | Revision `generated-hm08-v2` |
-| Release 0.2: the package pin `human.wardrobe` at `system-20240414-hm08-v2` | Revision `generated-hm08-v2` |
-| Release 0.3 to 0.5: the package pin `human.wardrobe` at `system-20240414-hm08-v3` | Revision `generated-hm08-v2` |
-| Release 0.5: the package pin `human.hair` at `system-20240414-hm08-v1` | Revision `system-20240414-hm08-v2` |
+| Release 0.1: the package pin `human.wardrobe` at `system-20240414-hm08-v1` | Revision `generated-hm08-v3` |
+| Release 0.2: the package pin `human.wardrobe` at `system-20240414-hm08-v2` | Revision `generated-hm08-v3` |
+| Release 0.3 to 0.5: the package pin `human.wardrobe` at `system-20240414-hm08-v3` | Revision `generated-hm08-v3` |
+| Release 0.6: the package pin `human.wardrobe` at `generated-hm08-v2` | Revision `generated-hm08-v3` |
+| Any release: the slot `hair`, `physics.hair`, a `human.hair` pin, or a `human.wardrobe/hair/` or `human.wardrobe/materials/hair-` asset, also disabled | Error at the field. No file. The old hair has no conversion. |
 | Release 0.1: the package pin `ual.core` at `desktop-ual1-v1` | Revision `desktop-ual1-v3` |
 | Release 0.2 to 0.5: the package pin `ual.core` at `desktop-ual1-v2` | Revision `desktop-ual1-v3` |
 
@@ -293,7 +318,7 @@ The material of a removed eye attachment has no equivalent. Set `face.eyes.input
 and `skin.inputs.tone` for a skin tone.
 The result is checked as a recipe of this release. If it is not valid, the command writes no file.
 
-The new package revisions have no eye, eyebrow, eyelash, teeth, tongue, or skin assets. They are in `assets/packs`.
+The new package revisions have no eye, eyebrow, eyelash, teeth, tongue, skin, or hair assets. They are in `assets/packs`.
 For a different source release, the command stops and writes nothing.
 
 ## Verification

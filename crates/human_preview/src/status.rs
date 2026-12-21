@@ -21,7 +21,6 @@ type PhysicsQuery<'w, 's> = Query<
         Option<&'static bevy_human::HumanClothStatus>,
         Has<bevy_human::HumanCloth>,
         Has<bevy_human::HumanSoftBody>,
-        Option<&'static bevy_human::HumanHairStatus>,
     ),
     With<bevy_human::HumanRequest>,
 >;
@@ -162,7 +161,7 @@ pub(crate) fn status(
         _ => label,
     };
     #[cfg(feature = "tinynedo")]
-    let (cloth, shirt, jelly, hair) = physics.iter().next().unwrap_or_default();
+    let (cloth, shirt, jelly) = physics.iter().next().unwrap_or_default();
     #[cfg(feature = "tinynedo")]
     let suspended = lod
         .iter()
@@ -184,20 +183,6 @@ pub(crate) fn status(
         }
         Some(bevy_human::HumanClothStatus::Skinned(reason)) => {
             format!("{label}\ntinyNeDO v3: skinning ({reason})")
-        }
-        None => label,
-    };
-    #[cfg(feature = "tinynedo")]
-    let label = match hair {
-        Some(_) if suspended => format!("{label}\nhair: skinned at reduced detail"),
-        Some(bevy_human::HumanHairStatus::Waiting) => {
-            format!("{label}\nhair: waiting for the renderer")
-        }
-        Some(bevy_human::HumanHairStatus::Simulating { steps, resets }) => {
-            format!("{label}\ntinyNeDO v3: hair active  {steps} steps  {resets} resets")
-        }
-        Some(bevy_human::HumanHairStatus::Skinned(reason)) => {
-            format!("{label}\nhair: skinning ({reason})")
         }
         None => label,
     };

@@ -1,6 +1,6 @@
 # bevy_human
 
-A Bevy plugin that generates humans at run time from a JSON recipe: body shape, clothes, hair,
+A Bevy plugin that generates humans at run time from a JSON recipe: body shape, clothes,
 materials, a fitted 65-joint rig, and animation clips of the Universal Animation Library.
 The generator is original Rust code. It uses MakeHuman II `hm08` asset data from the asset packages.
 The plugin builds the eyes, the eyelashes, the eyebrows, the teeth, and the tongue itself, and paints them
@@ -98,8 +98,8 @@ See the [face guide](https://github.com/jCzachor6/bevy-human/blob/main/docs/face
 | `render` | yes | Meshes, materials, textures, and skins. Without it the plugin makes only the data and the joints. |
 | `ips` | yes | Paints the face parts and the skin with the Infinite Props runtime (C++, MPL-2.0; Cargo compiles it with the C++ compiler of your system). For a client without `ips`, register a painter with `bevy_human::human_face::set_painter`. A server with rendering disabled needs no painter. |
 | `animation` | no | Enables `bevy/bevy_animation` for hosts that need it. Clip playback of the plugin does not need it. |
-| `tinynedo` | no | Adds `HumanSoftBodyPlugin` for hm08 Jelly, `HumanClothPlugin` for the tunic, and `HumanHairPlugin` for hair. Enables `render`. |
-| `material-maps` | no | Shows the specular reflection, the clear coat, the light through thin parts, and the direction of the hair highlights from the painted material maps. Enables four texture features of the Bevy PBR shader, which add textures to each `StandardMaterial`. Without it, only the roughness and the ambient occlusion of the maps show. Enables `render`. |
+| `tinynedo` | no | Adds `HumanSoftBodyPlugin` for hm08 Jelly and `HumanClothPlugin` for the tunic. Enables `render`. |
+| `material-maps` | no | Shows the specular reflection, the clear coat, the light through thin parts, and the direction of the brow and lash highlights from the painted material maps. Enables four texture features of the Bevy PBR shader, which add textures to each `StandardMaterial`. Without it, only the roughness and the ambient occlusion of the maps show. Enables `render`. |
 | `example-window` | no | Adds `render`, window and input support for `starter`, `crowd` and `view_human`. Keep the defaults for the built-in painter. |
 | `example-gltf` | no | Adds `render` and the Bevy glTF loader for `load_export`. |
 | `debug` | no | Enables `bevy/bevy_gizmos`. |
@@ -111,21 +111,11 @@ in the recipe or put `HumanSoftBody::default()` on the root. Use an adult hm08 b
 `cpu_full` skinning, and unit scale. For two-way contact, add the tunic and set
 `physics.cloth.enabled`. Read `HumanSoftBodyStatus` for the state of the shared solver.
 
-### Hair
-
-Add `HumanHairPlugin` after `HumanPlugin`. Use hm08 with the UAL1 rig, `cpu_full` skinning, and unit scale.
-Select one of the five `assets/humans/hair-*.human.json` recipes. Set `physics.hair.enabled` to `true`
-or put `HumanHair::default()` on the root. Read `HumanHairStatus` to check the simulation.
-Set `HumanHairWind` to the air velocity in world metres per second.
-Long hair follows the current body and shirt surfaces. Hair does not move the body or shirt.
-The renderer applies the hair material also when simulation is off.
-
 ## More
 
 - [Repository and full documentation](https://github.com/jCzachor6/bevy-human)
 - [Shirt simulation with tinyNeDO](https://github.com/jCzachor6/bevy-human/blob/main/docs/integration.md#optional-shirt-simulation)
 - [Jelly simulation](https://github.com/jCzachor6/bevy-human/blob/main/docs/integration.md#optional-jelly-simulation)
-  and [hair simulation](https://github.com/jCzachor6/bevy-human/blob/main/docs/integration.md#optional-hair-simulation)
 - [Face parts](https://github.com/jCzachor6/bevy-human/blob/main/docs/face.md): the `face` section of a recipe, its seeds and inputs
 - [Painted skin](https://github.com/jCzachor6/bevy-human/blob/main/docs/skin.md): the `skin` section of a recipe, its layers, seeds and inputs
 - [Recipe schema](https://github.com/jCzachor6/bevy-human/blob/main/schemas/human.schema.json) and

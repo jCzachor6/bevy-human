@@ -3,7 +3,7 @@
   "id": "walker",
   "packages": [
     { "id": "human.core", "revision": "hm08-v1" },
-    { "id": "human.wardrobe", "revision": "generated-hm08-v2" },
+    { "id": "human.wardrobe", "revision": "generated-hm08-v3" },
     { "id": "ual.core", "revision": "desktop-ual1-v3" }
   ],
   "model": "human.core/models/hm08",
@@ -13,8 +13,7 @@
     { "slot": "clothes", "asset": "human.wardrobe/clothes/trousers" },
     { "slot": "clothes", "asset": "human.wardrobe/clothes/shoes" },
     { "slot": "clothes", "asset": "human.wardrobe/clothes/belt" },
-    { "slot": "clothes", "asset": "human.wardrobe/clothes/buckle" },
-    { "slot": "hair", "asset": "human.wardrobe/hair/short" }
+    { "slot": "clothes", "asset": "human.wardrobe/clothes/buckle" }
   ],
   "rig": { "asset": "ual.core/rigs/ual1", "skinning": "gpu4" },
   "pose": {

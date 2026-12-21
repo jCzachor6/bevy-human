@@ -166,16 +166,14 @@ struct PaintKey {
 struct ImagePolicy {
     srgb: bool,
     mipmaps: bool,
-    anisotropy: u16,
 }
 
 impl ImagePolicy {
-    fn maps(mipmaps: bool, hair: bool) -> [Option<Self>; 7] {
+    fn maps(mipmaps: bool) -> [Option<Self>; 7] {
         std::array::from_fn(|slot| {
             (slot < 4 || cfg!(feature = "material-maps")).then_some(Self {
                 srgb: slot == 0,
                 mipmaps,
-                anisotropy: if hair && slot == 0 { 4 } else { 1 },
             })
         })
     }
@@ -189,7 +187,6 @@ struct MeshKey {
     indices: ContentDigest,
     gpu: bool,
     cpu: bool,
-    volume: bool,
     tangents: bool,
 }
 
@@ -212,7 +209,6 @@ enum MeshBuffer {
 
 struct Paint {
     material: NativeMaterial,
-    hair: Option<human_assets::export::HairMaterial>,
     images: [Option<Upload<Image>>; 7],
     kinds: BTreeSet<MapKind>,
     bytes: usize,
@@ -352,11 +348,6 @@ pub(crate) fn prepare(
             (&part.material, &part.geometry, &part.skin_weights, fit)
         };
         let body = index == 0;
-        let hair = if body {
-            None
-        } else {
-            materials.hair_material(id)
-        };
         let mipmaps =
             body || *id == FaceKind::Eyebrows.material() || *id == FaceKind::Lashes.material();
         let source = if let Some(kind) = FaceKind::from_material(id) {
@@ -374,7 +365,7 @@ pub(crate) fn prepare(
                 .manifest
                 .content_digest
         };
-        let maps = ImagePolicy::maps(mipmaps, hair.is_some());
+        let maps = ImagePolicy::maps(mipmaps);
         let key = PaintKey {
             version: human_core::build::PAINT_CACHE_VERSION,
             level: Level::L0,
@@ -383,7 +374,7 @@ pub(crate) fn prepare(
             body,
             maps,
         };
-        let build_paint = || paint(materials, id, body, hair, maps, budget);
+        let build_paint = || paint(materials, id, body, maps, budget);
         let part = if body {
             HumanPart::Body
         } else {
@@ -408,10 +399,8 @@ pub(crate) fn prepare(
             .checked_sub(paint.decode_cost)
             .ok_or_else(over_budget)?;
         crate::registry::check_cancelled(cancelled)?;
-        let tangents = paint.material.normal_texture.is_some()
-            || hair.is_some_and(|h| h.anisotropy > 0.)
-            || paint.kinds.contains(&MapKind::Anisotropy);
-        let volume = hair.is_some_and(|h| h.volume);
+        let tangents =
+            paint.material.normal_texture.is_some() || paint.kinds.contains(&MapKind::Anisotropy);
         // Coverage can change a subset of the surfaces. Only their index streams differ.
         let indices = ContentDigest::of(
             &geometry
@@ -428,11 +417,10 @@ pub(crate) fn prepare(
             indices,
             gpu,
             cpu,
-            volume,
             tangents,
         };
         let mesh = cache.meshes.get_or_build(key, || {
-            prepare_mesh(id, geometry, weights, skinning, volume, tangents)
+            prepare_mesh(id, geometry, weights, skinning, tangents)
         })?;
         surfaces.push(PreparedSurface {
             paint_key: None,
@@ -464,7 +452,6 @@ fn paint(
     materials: &Materials<'_>,
     id: &AssetId,
     body: bool,
-    hair: Option<human_assets::export::HairMaterial>,
     maps: [Option<ImagePolicy>; 7],
     initial_budget: usize,
 ) -> HumanResult<Paint> {
@@ -500,7 +487,6 @@ fn paint(
         let Some(ImagePolicy {
             srgb,
             mipmaps: mips,
-            anisotropy,
         }) = maps[index]
         else {
             continue;
@@ -523,7 +509,7 @@ fn paint(
                     .and_then(|n| n.checked_mul(pixel_bytes))
                     .ok_or_else(|| error("texture allocation overflow"))?;
                 *budget = budget.checked_sub(estimate).ok_or_else(over_budget)?;
-                let mut image = Image::from_buffer(
+                Image::from_buffer(
                     &bytes,
                     ImageType::Extension("png"),
                     CompressedImageFormats::NONE,
@@ -531,18 +517,7 @@ fn paint(
                     ImageSampler::linear(),
                     usages,
                 )
-                .map_err(|e| error(format!("cannot decode {}: {e}", texture.path)))?;
-                if anisotropy > 1
-                    && image.texture_descriptor.format == TextureFormat::Rgba8UnormSrgb
-                {
-                    // After decoding, the reserved second copy covers the mip chain.
-                    add_mip_levels(&mut image, true);
-                    image
-                        .sampler
-                        .get_or_init_descriptor()
-                        .set_anisotropic_filter(anisotropy);
-                }
-                image
+                .map_err(|e| error(format!("cannot decode {}: {e}", texture.path)))?
             }
             // A painted image has its pixels. It needs no decoder.
             TextureImage::Rgba8 {
@@ -602,7 +577,6 @@ fn paint(
         .sum();
     Ok(Paint {
         material,
-        hair,
         kinds,
         images: images.map(|img| img.map(Upload::new)),
         bytes,
@@ -615,7 +589,6 @@ fn prepare_mesh(
     geometry: &RenderGeometry,
     weights: &[Vec<Influence>],
     skinning: Option<Skinning>,
-    volume: bool,
     tangents: bool,
 ) -> HumanResult<RestMesh> {
     let mut mesh = Mesh::new(
@@ -630,22 +603,7 @@ fn prepare_mesh(
             .map(|p| p.to_array())
             .collect::<Vec<_>>(),
     );
-    // Match the volume shader even when simulation is off. Both sides
-    // of an afro card face away from the center of the fitted hair.
-    let volume_normals = volume.then(|| {
-        let (lo, hi) = geometry.positions.iter().fold(
-            (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
-            |(lo, hi), &p| (lo.min(p), hi.max(p)),
-        );
-        let center = (lo + hi) * 0.5;
-        geometry
-            .positions
-            .iter()
-            .zip(&geometry.normals)
-            .map(|(&p, &n)| ((p - center).normalize_or_zero() + 0.12 * n).normalize_or(n))
-            .collect::<Vec<_>>()
-    });
-    let normals = volume_normals.as_ref().unwrap_or(&geometry.normals);
+    let normals = &geometry.normals;
     mesh.insert_attribute(
         Mesh::ATTRIBUTE_NORMAL,
         normals.iter().map(|p| p.to_array()).collect::<Vec<_>>(),
@@ -689,13 +647,9 @@ fn prepare_mesh(
     let bytes = mesh.get_vertex_buffer_size()
         + mesh.get_index_buffer_bytes().map_or(0, |bytes| bytes.len());
     let buffer = if skinning == Some(Skinning::CpuFull) {
-        let mut geometry = geometry.clone();
-        if let Some(normals) = volume_normals {
-            geometry.normals = normals;
-        }
         MeshBuffer::Cpu {
             template: mesh,
-            geometry: Arc::new(geometry),
+            geometry: Arc::new(geometry.clone()),
             weights: Arc::new(weights.to_vec()),
         }
     } else {
@@ -717,7 +671,7 @@ fn prepare_mesh(
 }
 
 /// A degenerate UV triangle can get a fallback tangent from MikkTSpace.
-/// Project it onto the actual surface before using the normal or hair maps.
+/// Project it onto the actual surface before using the normal or anisotropy maps.
 pub(crate) fn generate_tangents(
     mesh: &mut Mesh,
     normals: &[Vec3],

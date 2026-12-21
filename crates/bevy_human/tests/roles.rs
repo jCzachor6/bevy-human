@@ -37,7 +37,7 @@ fn test_app() -> App {
     );
     let registry = HumanPackageRegistry::from_manifests([
         root.join("human.core/hm08-v1/manifest.human.pack.json"),
-        root.join("human.wardrobe/generated-hm08-v2/manifest.human.pack.json"),
+        root.join("human.wardrobe/generated-hm08-v3/manifest.human.pack.json"),
         root.join("ual.core/desktop-ual1-v3/manifest.human.pack.json"),
     ])
     .unwrap();
@@ -48,7 +48,7 @@ fn test_app() -> App {
 
 const CLOTHES: [&str; 5] = ["tunic", "trousers", "shoes", "belt", "buckle"];
 
-/// The walking recipe with GPU skinning, the given body, and the wardrobe clothes and hair
+/// The walking recipe with GPU skinning, the given body, and the wardrobe clothes
 /// of `dressed-walk` when `clothed`.
 fn request(height: f64, weight: f64, clothed: bool) -> HumanRequest {
     let mut recipe: serde_json::Value = serde_json::from_str(WALK).unwrap();
@@ -61,9 +61,9 @@ fn request(height: f64, weight: f64, clothed: bool) -> HumanRequest {
             .unwrap()
             .push(serde_json::json!({
                 "id": "human.wardrobe",
-                "revision": "generated-hm08-v2",
+                "revision": "generated-hm08-v3",
             }));
-        let mut attachments: Vec<_> = CLOTHES
+        let attachments: Vec<_> = CLOTHES
             .iter()
             .map(|name| {
                 serde_json::json!({
@@ -72,10 +72,6 @@ fn request(height: f64, weight: f64, clothed: bool) -> HumanRequest {
                 })
             })
             .collect();
-        attachments.push(serde_json::json!({
-            "slot": "hair",
-            "asset": "human.wardrobe/hair/short",
-        }));
         recipe["attachments"] = attachments.into();
     }
     HumanRequest::from_recipe(

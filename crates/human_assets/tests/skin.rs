@@ -16,7 +16,7 @@ fn packages() -> Vec<ValidatedPackage> {
     let root = PathBuf::from(
         std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"),
     );
-    ["human.core/hm08-v1", "human.wardrobe/generated-hm08-v2"]
+    ["human.core/hm08-v1", "human.wardrobe/generated-hm08-v3"]
         .into_iter()
         .map(|package| {
             ValidatedPackage::open(

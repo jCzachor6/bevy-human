@@ -72,7 +72,7 @@ fn main() -> human_core::HumanResult<()> {
 
 ## Walking outfit
 
-Use `generators::walking_outfit` with the hm08 reference body to make the five fitted parts of `generated-hm08-v2`.
+Use `generators::walking_outfit` with the hm08 reference body to make the five fitted parts of `generated-hm08-v3`.
 The tunic, trousers, boots, belt, and buckle share the same waist and boot openings.
 Each part has its own mesh, bindings, layer depth, and visibility mask.
 The boots keep the asset name `shoes`.

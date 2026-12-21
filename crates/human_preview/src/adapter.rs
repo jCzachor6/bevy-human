@@ -364,10 +364,7 @@ fn submit_recipe(
         Ok(recipe) => {
             let mut recipe = recipe.into_recipe();
             #[cfg(not(feature = "tinynedo"))]
-            if recipe.physics.breasts.enabled
-                || recipe.physics.cloth.enabled
-                || recipe.physics.hair.enabled
-            {
+            if recipe.physics.breasts.enabled || recipe.physics.cloth.enabled {
                 warn!("Recipe physics needs the tinynedo feature. The preview will use skinning.");
             }
             if let Some(asset) = &cfg.animation_override {

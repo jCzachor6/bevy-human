@@ -223,7 +223,7 @@ fn g5_archive_rebuild_and_restore() {
             .insert((HumanCloth, HumanSimulationReset));
         app.update();
         let support = app.world().get::<HumanSimulationSupport>(actor).unwrap();
-        assert!(support.cloth.is_err() && support.jelly.is_err() && support.hair.is_err());
+        assert!(support.cloth.is_err() && support.jelly.is_err());
         assert!(app.world().get::<HumanSimulationReset>(actor).is_none());
         assert!(matches!(
             app.world().get::<HumanClothStatus>(actor),

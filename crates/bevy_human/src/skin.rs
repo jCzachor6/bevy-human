@@ -5,7 +5,7 @@ use bevy::{mesh::VertexAttributeValues, prelude::*};
 use human_core::rig::{joint_matrices, skin_vertices};
 use std::{collections::HashMap, sync::Arc};
 
-/// Preserve the UV direction and handedness on anisotropic hair and
+/// Preserve the UV direction and handedness on anisotropic face strands and
 /// normal-mapped bodies. Garments use their own tangent reconstruction.
 #[derive(Component)]
 pub(crate) struct FittedTangents(pub Vec<[f32; 4]>);

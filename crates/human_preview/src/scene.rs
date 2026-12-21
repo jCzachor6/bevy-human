@@ -67,7 +67,7 @@ pub(crate) fn setup(
         }
         Lighting::Portrait => {
             // Light the sockets from near eye height. The third light separates
-            // the silhouette of dark hair from the background.
+            // the silhouette of the head from the background.
             light(Vec3::new(2.65, 2.45, 3.2), Vec3::ZERO, 4_350., false);
             light(Vec3::new(-2.25, 0.24, 2.6), Vec3::ZERO, 960., false);
             light(Vec3::new(-2.0, 1.8, -2.0), Vec3::ZERO, 3_200., false);

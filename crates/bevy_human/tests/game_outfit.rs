@@ -61,7 +61,7 @@ fn request(base: &str, shirt: Shirt) -> HumanRequest {
     let mut recipe: serde_json::Value = serde_json::from_str(base).unwrap();
     recipe["packages"].as_array_mut().unwrap().push(json!({
         "id": "human.wardrobe",
-        "revision": "generated-hm08-v2",
+        "revision": "generated-hm08-v3",
     }));
     recipe["rig"]["skinning"] = json!("gpu4");
     let garment = |asset: &str| json!({"slot": "clothes", "asset": format!("human.wardrobe/clothes/{asset}")});
@@ -186,7 +186,7 @@ fn test_app() -> App {
     );
     let registry = HumanPackageRegistry::from_manifests([
         root.join("human.core/hm08-v1/manifest.human.pack.json"),
-        root.join("human.wardrobe/generated-hm08-v2/manifest.human.pack.json"),
+        root.join("human.wardrobe/generated-hm08-v3/manifest.human.pack.json"),
         root.join("ual.core/desktop-ual1-v3/manifest.human.pack.json"),
     ])
     .unwrap();

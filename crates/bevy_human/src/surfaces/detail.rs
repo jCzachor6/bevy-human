@@ -10,7 +10,6 @@ use human_core::{
     face::eyebrows::BrowShape,
     geometry::Bounds,
     lod::{REDUCTION_VERSION, ReducedSurface, SurfaceKind, reduce},
-    recipe::AttachmentSlot,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -77,16 +76,9 @@ impl Input {
                 SurfaceKind::Hm08Body
             }
             HumanPart::Body => SurfaceKind::Body,
-            HumanPart::Attachment(id) => match FaceKind::from_material(&paint.id) {
+            HumanPart::Attachment(_) => match FaceKind::from_material(&paint.id) {
                 Some(FaceKind::Eyebrows) => SurfaceKind::Brows(BrowShape::from_face(&recipe.face)),
                 Some(kind) => SurfaceKind::Face(kind),
-                None if recipe
-                    .attachments
-                    .iter()
-                    .any(|a| a.enabled && a.asset == *id && a.slot == AttachmentSlot::Hair) =>
-                {
-                    SurfaceKind::Hair
-                }
                 None => SurfaceKind::Garment,
             },
         };
@@ -117,7 +109,6 @@ impl Input {
                 .overrides
                 .as_ref()
                 .is_none_or(|o| o.tint_srgba[3] >= 1.)
-            && !matches!(self.kind, SurfaceKind::Hair)
     }
 }
 
@@ -271,10 +262,8 @@ impl Builder<'_> {
                 }
             })?
         };
-        let tangents = paint.material.normal_texture.is_some()
-            || paint.hair.is_some_and(|h| h.anisotropy > 0.)
-            || paint.kinds.contains(&MapKind::Anisotropy);
-        let volume = paint.hair.is_some_and(|h| h.volume);
+        let tangents =
+            paint.material.normal_texture.is_some() || paint.kinds.contains(&MapKind::Anisotropy);
         let key = MeshKey {
             fit: if proxy {
                 ContentDigest::of(b"joint-shadow-boxes")
@@ -285,13 +274,12 @@ impl Builder<'_> {
             gpu: self.skinning == Some(Skinning::Gpu4),
             cpu: self.skinning == Some(Skinning::CpuFull),
             tangents,
-            volume,
             level,
             version: REDUCTION_VERSION,
         };
         let mesh = self.cache.meshes.get_or_build(key, || {
             let build = |g: &RenderGeometry, w: &[Vec<Influence>]| {
-                prepare_mesh(&first.paint.id, g, w, self.skinning, volume, tangents)
+                prepare_mesh(&first.paint.id, g, w, self.skinning, tangents)
             };
             if level == Level::L0 && !proxy {
                 let (g, w) = self.original(group[0]);

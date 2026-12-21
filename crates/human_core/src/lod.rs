@@ -1,7 +1,6 @@
 //! Render-only derivatives of a fitted, masked rest surface. Nothing here changes
 //! logical indices, the source of a fit, a coverage mask or the fitted skeleton.
 mod collapse;
-mod hair;
 
 use crate::{
     ErrorCode, HumanError, HumanResult, Vec3,
@@ -41,7 +40,6 @@ pub enum SurfaceKind {
     /// The remapped hm08 skin has separate eyelid and lip islands.
     Hm08Body,
     Garment,
-    Hair,
     Brows(BrowShape),
     Face(FaceKind),
 }
@@ -156,9 +154,6 @@ pub fn reduce(
             surface.compact(true);
         }
         _ => {
-            if matches!(kind, SurfaceKind::Hair) {
-                hair::select_cards(g, level);
-            }
             surface.compact(false);
             collapse::simplify(&mut surface, kind, level)?;
             // Keep the artist normals of the face during the close transition.

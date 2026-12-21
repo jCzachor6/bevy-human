@@ -54,7 +54,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         )
         .unwrap(),
         ValidatedPackage::open(
-            &root.join("human.wardrobe/generated-hm08-v2/manifest.human.pack.json"),
+            &root.join("human.wardrobe/generated-hm08-v3/manifest.human.pack.json"),
             &PackageLimits::default(),
         )
         .unwrap(),
@@ -83,8 +83,8 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         .into_recipe();
     let dressed = run(default.clone());
     assert_eq!(dressed.logical_positions.len(), 18958);
-    // Five generated garments, the hair part, and the five face parts.
-    assert_eq!(dressed.attachments.len(), 11);
+    // Five generated garments and the five face parts.
+    assert_eq!(dressed.attachments.len(), 10);
     assert!(!dressed.masked_body_indices.is_empty());
     // The full helper surface remains available, but its extra triangles are absent from production.
     assert!(dressed.base_surface.indices.len() > dressed.body.indices.len());
@@ -113,7 +113,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         include_str!("../../../assets/humans/dressed-long-arms.human.json"),
     ] {
         let human = run(HumanRecipe::from_json(text).unwrap().into_recipe());
-        assert_eq!(human.attachments.len(), 11);
+        assert_eq!(human.attachments.len(), 10);
         assert_surface(&human.body);
         for part in &human.attachments {
             assert_surface(&part.geometry);
@@ -122,7 +122,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
     }
     // The face parts follow the fitted parts: eyes, lashes, eyebrows, teeth, tongue.
     // Both sides use one atlas. The brow hairs have small differences.
-    let face: Vec<_> = dressed.attachments[6..]
+    let face: Vec<_> = dressed.attachments[5..]
         .iter()
         .map(|part| part.asset.as_str())
         .collect();
@@ -137,7 +137,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         ]
     );
     let [eyes, lashes, brows, teeth, tongue] =
-        [6, 7, 8, 9, 10].map(|index| &dressed.attachments[index].geometry);
+        [5, 6, 7, 8, 9].map(|index| &dressed.attachments[index].geometry);
     // Eyes: the left ball is the right ball moved across the face, with a mirrored image.
     let half = eyes.positions.len() / 2;
     let centre = |range: std::ops::Range<usize>| {
@@ -413,9 +413,9 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
     plain.face.eyebrows.enabled = false;
     plain.face.tongue.enabled = false;
     let plain = run(plain);
-    assert_eq!(plain.attachments.len(), 8);
+    assert_eq!(plain.attachments.len(), 7);
     assert_eq!(
-        [6, 7].map(|index| plain.attachments[index].asset.as_str()),
+        [5, 6].map(|index| plain.attachments[index].asset.as_str()),
         ["human.face/parts/lashes", "human.face/parts/teeth"]
     );
 
@@ -529,7 +529,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
     let mut disabled = default.clone();
     disabled.attachments[0].enabled = false;
     let undressed = run(disabled);
-    assert_eq!(undressed.attachments.len(), 10);
+    assert_eq!(undressed.attachments.len(), 9);
     assert!(undressed.body.indices.len() > dressed.body.indices.len());
     assert_eq!(
         base_before, imported.base.logical_positions,

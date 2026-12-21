@@ -170,7 +170,7 @@ and fitted logical positions before you sample the layer.
 ## Inspection
 
 The [Maja](../assets/humans/portrait-maja.human.json) and [Adam](../assets/humans/portrait-adam.human.json)
-recipes include a rig, a small smile, and matching hair and brow colors. Try these poses from
+recipes include a rig, a small smile, and matching brow colors. Try these poses from
 the repository root with the release build of `human_preview`.
 
 ```sh

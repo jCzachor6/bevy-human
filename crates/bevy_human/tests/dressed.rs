@@ -216,7 +216,7 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
     );
     let registry = HumanPackageRegistry::from_manifests([
         root.join("human.core/hm08-v1/manifest.human.pack.json"),
-        root.join("human.wardrobe/generated-hm08-v2/manifest.human.pack.json"),
+        root.join("human.wardrobe/generated-hm08-v3/manifest.human.pack.json"),
     ])
     .unwrap();
     let mut app = App::new();
@@ -248,8 +248,8 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
     assert_ready(&app, b);
     let a_parts = parts(&mut app, a);
     let b_parts = parts(&mut app, b);
-    assert_eq!(a_parts.len(), 12);
-    assert_eq!(b_parts.len(), 12);
+    assert_eq!(a_parts.len(), 11);
+    assert_eq!(b_parts.len(), 11);
     for a in &a_parts {
         let b = b_parts.iter().find(|b| b.1 == a.1).unwrap();
         assert_ne!(a.0, b.0);
@@ -336,32 +336,16 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
             }
         }
         if let HumanPart::Attachment(id) = part {
-            if id.as_str().ends_with("hair/short") {
-                assert_eq!(material.alpha_mode, AlphaMode::Mask(0.5));
-                assert!(material.double_sided && material.cull_mode.is_none());
-                assert_eq!(material.metallic, 0.);
-                assert_eq!(material.perceptual_roughness, 0.66);
-                assert_eq!(material.reflectance, 0.20);
-                assert_eq!(material.anisotropy_strength, 0.32);
-                let texture = material.base_color_texture.as_ref().unwrap();
-                let image = app
-                    .world()
-                    .resource::<Assets<Image>>()
-                    .get(texture)
-                    .unwrap();
-                assert!(image.texture_descriptor.mip_level_count > 1);
-            } else {
-                let strands = matches!(
-                    id.as_str(),
-                    "human.face/parts/lashes" | "human.face/parts/eyebrows"
-                );
-                let mapped = cfg!(feature = "material-maps") && strands;
-                assert_eq!(material.anisotropy_strength, if mapped { 1.0 } else { 0.0 });
-                assert_eq!(
-                    material.reflectance,
-                    StandardMaterial::default().reflectance
-                );
-            }
+            let strands = matches!(
+                id.as_str(),
+                "human.face/parts/lashes" | "human.face/parts/eyebrows"
+            );
+            let mapped = cfg!(feature = "material-maps") && strands;
+            assert_eq!(material.anisotropy_strength, if mapped { 1.0 } else { 0.0 });
+            assert_eq!(
+                material.reflectance,
+                StandardMaterial::default().reflectance
+            );
             // The face parts are built and painted by the plugin; no package holds them.
             if id.as_str() == "human.face/parts/lashes" {
                 assert_eq!(material.alpha_mode, AlphaMode::Blend);
@@ -394,13 +378,10 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
         }
     }
     assert_eq!(face_parts, 5, "the five face parts are installed");
-    assert!(
-        !app.world()
-            .get::<HumanDiagnostics>(a)
-            .unwrap()
-            .warnings
-            .is_empty()
-    );
+    // The generated garments and the painted parts have native materials: no legacy
+    // material conversion is approximated.
+    let warnings = &app.world().get::<HumanDiagnostics>(a).unwrap().warnings;
+    assert!(warnings.is_empty(), "{warnings:?}");
     let before_key = app.world().get::<HumanActive>(a).unwrap().build_key;
     for (cycle, roughness) in [0.3, 0.5, 0.8].into_iter().enumerate() {
         recipe.surface.roughness = Some(roughness);
@@ -411,7 +392,7 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
             .insert(HumanRequest::from_recipe(recipe.clone()));
         pump(&mut app, &[a, b]);
         assert_ready(&app, a);
-        assert_eq!(parts(&mut app, a).len(), 12);
+        assert_eq!(parts(&mut app, a).len(), 11);
         assert_eq!(
             app.world().get::<HumanActive>(a).unwrap().build_key,
             before_key
@@ -439,7 +420,7 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
             Vec3::new(3.0, 2.0, 1.0)
         );
         let count = app.world().resource::<Assets<StandardMaterial>>().len();
-        assert_eq!(count, 24, "material assets grew in rebuild cycle {cycle}");
+        assert_eq!(count, 22, "material assets grew in rebuild cycle {cycle}");
         // The changed attachment can need a different tangent layout.
         let mut live: std::collections::HashSet<_> =
             parts(&mut app, a).iter().map(|p| p.2).collect();
@@ -449,7 +430,8 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
     let generation = app.world().get::<HumanActive>(a).unwrap().generation;
     let kept = parts(&mut app, a);
     let mut missing = recipe;
-    missing.attachments.last_mut().unwrap().asset = "human.wardrobe/hair/absent".parse().unwrap();
+    missing.attachments.last_mut().unwrap().asset =
+        "human.wardrobe/clothes/absent".parse().unwrap();
     app.world_mut()
         .entity_mut(a)
         .insert(HumanRequest::from_recipe(missing));
@@ -484,8 +466,8 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
             .all(|part| app.world().get_entity(part.0).is_err())
     );
     assert_eq!(parts(&mut app, b), b_parts);
-    assert_eq!(app.world().resource::<Assets<Mesh>>().len(), 12);
-    assert_eq!(app.world().resource::<Assets<StandardMaterial>>().len(), 12);
+    assert_eq!(app.world().resource::<Assets<Mesh>>().len(), 11);
+    assert_eq!(app.world().resource::<Assets<StandardMaterial>>().len(), 11);
     assert_eq!(
         app.world_mut().query::<&Camera>().iter(app.world()).count(),
         0

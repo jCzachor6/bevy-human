@@ -1,8 +1,9 @@
 {
   "complete": true,
   "counts": {
-    "attachments": 7,
-    "materials": 7,
+    "attachments": 5,
+    "materials": 5,
+    "proxies": 1,
     "textures": 8
   },
   "imported": [

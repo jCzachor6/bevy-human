@@ -8,11 +8,7 @@
     },
     {
       "id": "human.wardrobe",
-      "revision": "generated-hm08-v2"
-    },
-    {
-      "id": "human.hair",
-      "revision": "system-20240414-hm08-v2"
+      "revision": "generated-hm08-v3"
     },
     {
       "id": "ual.core",
@@ -63,10 +59,6 @@
     {
       "slot": "clothes",
       "asset": "human.wardrobe/clothes/buckle"
-    },
-    {
-      "slot": "hair",
-      "asset": "human.hair/hair/braid"
     }
   ],
   "body": {

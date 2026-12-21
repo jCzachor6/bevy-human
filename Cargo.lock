@@ -937,7 +937,7 @@ dependencies = [
 
 [[package]]
 name = "bevy_human"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "bevy",
  "bytemuck",
@@ -2979,7 +2979,7 @@ dependencies = [
 
 [[package]]
 name = "human_assets"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gltf",
  "human_clothes",
@@ -2995,7 +2995,7 @@ dependencies = [
 
 [[package]]
 name = "human_clothes"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gltf",
  "human_core",
@@ -3004,7 +3004,7 @@ dependencies = [
 
 [[package]]
 name = "human_core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "glam",
  "jsonschema",
@@ -3018,7 +3018,7 @@ dependencies = [
 
 [[package]]
 name = "human_face"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "human_core",
  "infinite_props",
@@ -3027,7 +3027,7 @@ dependencies = [
 
 [[package]]
 name = "human_preview"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "bevy",
  "bevy_human",
@@ -3038,7 +3038,7 @@ dependencies = [
 
 [[package]]
 name = "human_tool"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "clap",
  "human_assets",

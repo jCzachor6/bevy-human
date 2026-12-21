@@ -390,7 +390,7 @@ fn real_package_installs_reloads_and_isolates_humans() {
     let kept_generation = inline_active.generation;
     for text in [
         r#"{"format":"bevy-human","packages":[{"id":"human.core","revision":"hm08-v1"}],"model":"human.core/models/hm08","surface":{"material":"human.core/materials/absent"}}"#,
-        r#"{"format":"bevy-human","packages":[{"id":"human.core","revision":"hm08-v1"}],"model":"human.core/models/hm08","attachments":[{"slot":"hair","asset":"human.core/hair/example"}]}"#,
+        r#"{"format":"bevy-human","packages":[{"id":"human.core","revision":"hm08-v1"}],"model":"human.core/models/hm08","attachments":[{"slot":"clothes","asset":"human.core/clothes/example"}]}"#,
         r#"{"format":"bevy-human","packages":[{"id":"human.core","revision":"hm08-v1"}],"model":"human.core/models/hm08","geometry":{"proxy":"human.core/proxies/example"}}"#,
         r#"{"format":"bevy-human","packages":[{"id":"human.core","revision":"hm08-v1"}],"model":"human.core/models/hm08","rig":{"asset":"human.core/rigs/example"}}"#,
         r#"{"format":"bevy-human","packages":[{"id":"human.core","revision":"hm08-v1"}],"model":"human.core/models/hm08","rig":{"asset":"human.core/rigs/example"},"pose":{"body_units":{"Head":0.1}}}"#,

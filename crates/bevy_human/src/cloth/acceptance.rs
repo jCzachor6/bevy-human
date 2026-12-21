@@ -1,5 +1,4 @@
 use super::*;
-mod hair_motion;
 use crate::{
     HumanAnimation, HumanBuildState, HumanPackageRegistry, HumanPlugin, HumanRecipe, HumanRequest,
 };
@@ -258,12 +257,7 @@ fn render_app() -> (App, PathBuf) {
             .disable::<WinitPlugin>()
             .disable::<PipelinedRenderingPlugin>(),
     )
-    .add_plugins((
-        HumanPlugin,
-        HumanClothPlugin,
-        HumanSoftBodyPlugin,
-        HumanHairPlugin,
-    ))
+    .add_plugins((HumanPlugin, HumanClothPlugin, HumanSoftBodyPlugin))
     .insert_resource(registry)
     .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME));
     while app.plugins_state() != PluginsState::Ready {
@@ -731,14 +725,10 @@ fn recipe_reload_preserves_host_settings_and_removes_recipe_markers() {
     };
     let mut physics = human_core::recipe::Physics::default();
     physics.breasts.enabled = true;
-    physics.hair.enabled = true;
-    physics.hair.stiffness = 1.3;
     physics.cloth.enabled = true;
     physics.breasts.damping = 1.5;
     install(&mut world, root, profile, default(), physics);
     assert_eq!(world.get::<HumanSoftBody>(root).unwrap().damping, 1.5);
-    assert_eq!(world.get::<HumanHair>(root).unwrap().stiffness, 1.3);
-    physics.hair.stiffness = 1.1;
     assert!(world.get::<HumanCloth>(root).is_some());
     physics.breasts.damping = 0.5;
     install(&mut world, root, profile, default(), physics);
@@ -747,12 +737,9 @@ fn recipe_reload_preserves_host_settings_and_removes_recipe_markers() {
         stiffness: 1.25,
         damping: 1.0,
     };
-    assert_eq!(world.get::<HumanHair>(root).unwrap().stiffness, 1.1);
     world.entity_mut(root).insert(custom);
     install(&mut world, root, profile, default(), default());
     assert_eq!(world.get::<HumanSoftBody>(root), Some(&custom));
-    assert!(world.get::<HumanHair>(root).is_none());
-    world.entity_mut(root).insert(HumanHair::default());
     assert!(world.get::<HumanCloth>(root).is_none());
     world
         .entity_mut(root)
@@ -761,30 +748,25 @@ fn recipe_reload_preserves_host_settings_and_removes_recipe_markers() {
     install(&mut world, root, profile, default(), physics);
     install(&mut world, root, profile, default(), default());
     assert!(world.get::<HumanSoftBody>(root).is_none());
-    assert_eq!(world.get::<HumanHair>(root), Some(&HumanHair::default()));
     assert!(world.get::<HumanCloth>(root).is_some());
 }
 
 #[test]
 fn g5_solver_support_and_teleports_are_per_actor() {
-    use human_core::{
-        profile::hm08::{Hair, Simulation},
-        recipe::Skinning,
-    };
+    use human_core::{profile::hm08::Simulation, recipe::Skinning};
     let parts = SupportedParts(Simulation {
         cloth: false,
         jelly: true,
-        hair: Some(Hair::Short),
     });
     let skin = crate::HumanSkinning {
         mode: Some(Skinning::CpuFull),
         ..default()
     };
     let support = HumanSimulationSupport::resolve(&parts, true, &skin, Mat4::IDENTITY);
-    assert!(support.jelly.is_ok() && support.cloth.is_err() && support.hair.is_ok());
+    assert!(support.jelly.is_ok() && support.cloth.is_err());
     assert!(
         HumanSimulationSupport::resolve(&parts, false, &skin, Mat4::IDENTITY)
-            .hair
+            .jelly
             .is_err()
     );
     assert!(
@@ -798,7 +780,7 @@ fn g5_solver_support_and_teleports_are_per_actor() {
     };
     assert!(
         HumanSimulationSupport::resolve(&parts, true, &gpu, Mat4::IDENTITY)
-            .hair
+            .jelly
             .is_err()
     );
     let mut app = App::new();

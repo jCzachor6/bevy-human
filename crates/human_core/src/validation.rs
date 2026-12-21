@@ -258,7 +258,6 @@ impl HumanRecipe {
             ));
         }
         let mut assets = BTreeSet::new();
-        let mut slots = BTreeSet::new();
         for (index, attachment) in self
             .attachments
             .iter()
@@ -272,13 +271,6 @@ impl HumanRecipe {
                     "duplicate enabled attachment",
                 ));
             }
-            if attachment.slot != AttachmentSlot::Clothes && !slots.insert(attachment.slot) {
-                return Err(error(
-                    Code::HumanStructure,
-                    &format!("/attachments/{index}/slot"),
-                    "only one enabled asset is allowed in this slot",
-                ));
-            }
             if self.geometry.proxy.as_ref() == Some(&attachment.asset) {
                 return Err(error(
                     Code::HumanStructure,
@@ -290,17 +282,7 @@ impl HumanRecipe {
         let jelly = self.physics.breasts;
         range("/physics/breasts/stiffness", jelly.stiffness, 0.5, 2.)?;
         range("/physics/breasts/damping", jelly.damping, 0.5, 2.)?;
-        let hair = self.physics.hair;
-        range("/physics/hair/stiffness", hair.stiffness, 0.5, 2.)?;
-        range("/physics/hair/damping", hair.damping, 0.5, 2.)?;
-        if hair.enabled && !slots.contains(&AttachmentSlot::Hair) {
-            return Err(error(
-                Code::HumanStructure,
-                "/physics/hair/enabled",
-                "hair simulation requires an enabled hair attachment",
-            ));
-        }
-        if (jelly.enabled || hair.enabled || self.physics.cloth.enabled) && self.rig.is_none() {
+        if (jelly.enabled || self.physics.cloth.enabled) && self.rig.is_none() {
             return Err(error(
                 Code::HumanRigRequired,
                 "/physics",

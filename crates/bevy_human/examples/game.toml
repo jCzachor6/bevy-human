@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 bevy = { version = "0.20.1", default-features = false, features = ["std", "async_executor", "multi_threaded", "bevy_asset"] }
-bevy_human = { version = "=0.6.0", default-features = false }
+bevy_human = { version = "=0.7.0", default-features = false }
 
 [features]
 client = ["bevy_human/example-window", "bevy_human/ips"]

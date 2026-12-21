@@ -147,8 +147,8 @@ fn dressed_attachments_transfer_normalized_weights_and_keep_bind_pose() {
         "../../../assets/humans/dressed-rigged.human.json"
     ));
     let rig = generated.rig.as_ref().expect("selected rig was fitted");
-    // Five garments, the hair and five generated face parts.
-    assert_eq!(generated.attachments.len(), 11);
+    // Five garments and five generated face parts.
+    assert_eq!(generated.attachments.len(), 10);
     // The teeth and the tongue take the weights of their helper vertices: the upper
     // arch follows the head, the lower arch follows the jaw, the tongue its own bones.
     let part = |asset: &str| {

@@ -784,7 +784,7 @@ fn body_and_details_generate_while_later_stages_stay_unsupported() {
     for (extra, pointer) in [
         (r#","surface":{"roughness":0.2}"#, "/surface"),
         (
-            r#","attachments":[{"slot":"hair","asset":"human.core/hair/example"}]"#,
+            r#","attachments":[{"slot":"clothes","asset":"human.core/clothes/example"}]"#,
             "/attachments",
         ),
         (

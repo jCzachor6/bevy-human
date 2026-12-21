@@ -60,9 +60,7 @@ fn check_allocation(scopes: [w::ErrorScopeGuard; 3]) -> Result<(), String> {
     result
 }
 
-mod hair;
 mod network;
-pub(super) use hair::HairSolver;
 use network::Network;
 
 pub(super) struct Programs {
@@ -317,14 +315,6 @@ fn dat_settings(n: usize, faces: u32) -> [u32; 36] {
     words
 }
 
-/// One-way contact input. Keep one GPU snapshot per completed substep, so
-/// that hair reads the corresponding tunic even when a frame spans many steps.
-pub(super) struct Trace {
-    buffer: Buffer,
-    times: Vec<f32>,
-    reset: bool,
-}
-
 pub(super) struct Solver {
     #[cfg(test)]
     reference: tests::ReferenceBuffers,
@@ -339,7 +329,6 @@ pub(super) struct Solver {
     body_export: Option<Export>,
     iterations: usize,
     pub(super) settings: super::HumanSimulationSettings,
-    pub trace: Option<Trace>,
     position: Buffer,
     candidate: Buffer,
     velocity: Buffer,
@@ -821,7 +810,6 @@ impl Solver {
             body_export,
             iterations: if t.jelly.is_some() { 8 } else { ITERATIONS },
             settings: default(),
-            trace: None,
             position: positions,
             candidate,
             velocity,
@@ -857,27 +845,6 @@ impl Solver {
         self.previous = pose.clone();
         self.remainder = 0.;
         self.resets += 1;
-    }
-
-    pub fn record_surface(&mut self, d: &w::Device, enabled: bool) -> Result<(), String> {
-        if !enabled {
-            self.trace = None;
-        } else if self.trace.is_none() {
-            let scopes = allocation_scopes(d);
-            let buffer = alloc(
-                d,
-                "hair contact snapshots",
-                self.position.size() as usize * self.interpolate.len(),
-                STORAGE,
-            );
-            check_allocation(scopes)?;
-            self.trace = Some(Trace {
-                buffer,
-                times: Vec::with_capacity(self.interpolate.len()),
-                reset: true,
-            });
-        }
-        Ok(())
     }
 
     pub fn advance(
@@ -919,23 +886,6 @@ impl Solver {
             .collect();
         q.write_buffer(&self.poses, 0, cast_slice(&pairs));
         self.previous = pose.clone();
-        if let Some(trace) = &mut self.trace {
-            trace.times.clear();
-            trace.reset = must_reset;
-            if must_reset || steps == 0 {
-                encoder.copy_buffer_to_buffer(
-                    &self.position,
-                    0,
-                    &trace.buffer,
-                    0,
-                    self.position.size(),
-                );
-            } else {
-                trace.times.extend(
-                    (1..=steps).map(|k| ((k as f64 * DT - self.remainder) / elapsed) as f32),
-                );
-            }
-        }
         if must_reset {
             return;
         }
@@ -962,25 +912,9 @@ impl Solver {
             label: Some("tinyNeDO fixed substeps"),
             ..default()
         };
-        if let Some(trace) = &self.trace {
-            let bytes = self.position.size();
-            for (i, step) in self.interpolate[..steps].iter().enumerate() {
-                let mut pass = encoder.begin_compute_pass(&descriptor);
-                self.substep(&mut pass, step, self.iterations);
-                drop(pass);
-                encoder.copy_buffer_to_buffer(
-                    &self.position,
-                    0,
-                    &trace.buffer,
-                    bytes * i as u64,
-                    bytes,
-                );
-            }
-        } else {
-            let mut pass = encoder.begin_compute_pass(&descriptor);
-            for step in &self.interpolate[..steps] {
-                self.substep(&mut pass, step, self.iterations);
-            }
+        let mut pass = encoder.begin_compute_pass(&descriptor);
+        for step in &self.interpolate[..steps] {
+            self.substep(&mut pass, step, self.iterations);
         }
         self.steps += steps as u64;
     }
@@ -1155,7 +1089,7 @@ fn render_tables(t: &Topology) -> (Vec<[u32; 8]>, Vec<[u32; 4]>) {
     )
 }
 
-pub(super) fn shading_tables(
+fn shading_tables(
     map: &[u32],
     faces: &[[u32; 3]],
     face_rows: &Rows,

@@ -234,20 +234,7 @@ fn build_app(
         app.add_plugins((
             bevy_human::HumanClothPlugin,
             bevy_human::HumanSoftBodyPlugin,
-            bevy_human::HumanHairPlugin,
         ));
-        if let Some(wind) = cli.hair_wind {
-            app.insert_resource(bevy_human::HumanHairWind(Vec3::from_array(wind)));
-        }
-        if cli.hair_tinynedo {
-            app.add_observer(
-                |event: On<Add<bevy_human::HumanRequest>>, mut commands: Commands| {
-                    commands
-                        .entity(event.entity)
-                        .insert(bevy_human::HumanHair::default());
-                },
-            );
-        }
         if cli.jelly_tinynedo {
             app.add_observer(
                 |event: On<Add<bevy_human::HumanRequest>>, mut commands: Commands| {

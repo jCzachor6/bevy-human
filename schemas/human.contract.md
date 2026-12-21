@@ -94,10 +94,11 @@ breaks ties by bone index, normalizes, and reports discarded weight.
 
 ## Attachments and materials
 
-Slots are `clothes` and `hair`.
+The only slot is `clothes`. It permits multiple enabled assets. Reject duplicate enabled asset IDs.
 The slots `eyes`, `eyebrows`, and `eyelashes` of the releases `0.1.x`, and the slots `teeth` and `tongue` of the
 releases `0.2.x`, are removed. The `face` section builds these parts.
-Only `clothes` permits multiple enabled assets. Reject duplicate enabled asset IDs.
+Version `0.7.0` removes the `hair` slot. Reject it, also in a disabled attachment.
+Scalp hair has no recipe field in `0.7.0`, and no conversion keeps an older hair selection.
 Each asset must support its slot and model digest. An omitted material uses the asset default.
 `enabled` defaults to `true`. Disabled entries retain author choices and produce no geometry or masks.
 Their selected references must still be valid catalog entries.
@@ -224,14 +225,11 @@ All fields in this object are optional. Reject unknown keys in each object.
 | `physics.breasts.stiffness` | Number, 0.5 to 2 inclusive | `1.0` | Multiply the fitted elastic modulus. |
 | `physics.breasts.damping` | Number, 0.5 to 2 inclusive | `1.0` | Multiply the damping rate relative to the chest. |
 | `physics.cloth.enabled` | Boolean | `false` | Request simulation of the shirt. |
-| `physics.hair.enabled` | Boolean | `false` | Request simulation of the fitted hair. |
-| `physics.hair.stiffness` | Number, 0.5 to 2 inclusive | `1.0` | Multiply the stiffness for the selected hairstyle. |
-| `physics.hair.damping` | Number, 0.5 to 2 inclusive | `1.0` | Multiply the damping rate relative to the moving anchors. |
 
-If a switch is on, require a `rig`. If hair simulation is on, also require an enabled attachment in the `hair` slot.
+Version `0.7.0` removes `physics.hair`. Reject it as an unknown field, also when it is disabled or empty.
+If a switch is on, require a `rig`.
 Check the numeric ranges even if the switches are off.
 The breast and cloth switches together request two-way contact between the chest and the shirt.
-Hair reads the body and shirt positions. It does not apply forces to them.
 The renderer checks the body, rig, attachment revisions, and device at run time.
 The host can override the requests. A missing capability leaves the applicable skinned mesh in use.
 Physics does not change the rest geometry, package selection, or exported mesh.

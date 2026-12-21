@@ -8,7 +8,7 @@
     },
     {
       "id": "human.wardrobe",
-      "revision": "generated-hm08-v2"
+      "revision": "generated-hm08-v3"
     }
   ],
   "model": "human.core/models/hm08",
@@ -35,10 +35,6 @@
     {
       "slot": "clothes",
       "asset": "human.wardrobe/clothes/buckle"
-    },
-    {
-      "slot": "hair",
-      "asset": "human.wardrobe/hair/afro"
     }
   ],
   "body": {
