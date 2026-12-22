@@ -155,10 +155,22 @@ fn gray_share(fiber: vec2<f32>, gray: f32) -> f32 {
     return saturate((gray - middle) / range + 0.5);
 }
 
-// The share of the samples that a strand covers near the edge of the hair, where the
-// strands are finer.
-fn edge_strand(s: Strand) -> f32 {
-    return 1.0 - 0.6 * s.edge * s.edge;
+// The share of the samples that a strip covers where it is whole, for the `share` of a
+// single strand: less than 1 near the edge of the hair, where the strands are finer.
+// Alpha to coverage draws a share between two whole samples as a pattern of dots. Round
+// it to whole samples: a value that each strand keeps decides which strands round up, so
+// that together they cover the share. It is not the value that ends the locks at the edge.
+@if(HAIR_MULTISAMPLED)
+fn covered_samples(s: Strand, share: f32) -> f32 {
+    let finer = share * (1.0 - 0.6 * s.edge * s.edge);
+    if finer >= 1.0 {
+        return 1.0;
+    }
+    let samples = f32(constants::HAIR_SAMPLES);
+    let keep = select(sample_lock(s).x, fract(s.group * 61.7), s.layer == hair.strand_tile);
+    let whole = floor(finer * samples + keep);
+    // Stay just above the whole number, so that it never rounds down.
+    return select(0.0, min((whole + 0.02) / samples, 1.0), whole > 0.0);
 }
 
 // The coverage of a strip: the coverage of the atlas, fibers that leave the scalp one by

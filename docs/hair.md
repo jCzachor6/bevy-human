@@ -152,10 +152,12 @@ colors are dilated inside each tile before the levels are built, and the levels 
 share of covered texels, so the mask stays stable without MSAA.
 
 - The hair thins out over the last centimeter toward its edge, on the forehead and along
-  the face. Small locks taper off one after another, and with MSAA the last strands are
-  partly transparent. `strand_attributes` finds the edge on the map of the shell. A gap of
-  up to 16 mm between two parts of the hair, such as the part, is not an edge. More light
-  reaches the strips near the edge, because less hair lies above them.
+  the face. Small locks taper off one after another, and with MSAA the last strands cover
+  only some samples of a pixel. Each strand keeps a whole number of samples: a share
+  between two samples shows as a row of dots. `strand_attributes` finds the edge on the
+  map of the shell. A gap of up to 16 mm between two parts of the hair, such as the part,
+  is not an edge. More light reaches the strips near the edge, because less hair lies
+  above them.
 - The second texture coordinates hold four values for each vertex: the group of the strip
   with the distance from its root, and the tile with a value that rises toward the edge
   of the hair. `strips::Strand` packs and unpacks them, and the depth and shadow passes read them
@@ -165,8 +167,8 @@ share of covered texels, so the mask stays stable without MSAA.
   closed, so the scalp does not show through.
 - A single strand is 0.25 mm wide, less than a pixel from most distances. The color pass
   turns its strip to the viewer, makes it at least 1.1 pixels wide and lowers its coverage
-  by the same ratio. Without MSAA it draws the same share of the strands instead, each as
-  a whole line. Single strands are in no depth or shadow pass.
+  by the same ratio, in whole samples. Without MSAA it draws the same share of the strands
+  instead, each as a whole line. Single strands are in no depth or shadow pass.
 
 Inspect the material with `--hair-view shaded|color|opacity|tangent|roughness|shadow`
 or press **V** to cycle the views. The opacity view shows in red where the strips are

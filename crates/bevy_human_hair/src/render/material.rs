@@ -225,10 +225,13 @@ impl Material for HairMaterial {
             if !prepass {
                 descriptor.multisample.alpha_to_coverage_enabled = true;
             }
-            let def = ShaderDefVal::Bool("HAIR_MULTISAMPLED".into(), true);
-            descriptor.vertex.shader_defs.push(def.clone());
+            let defs = [
+                ShaderDefVal::Bool("HAIR_MULTISAMPLED".into(), true),
+                ShaderDefVal::UInt("HAIR_SAMPLES".into(), key.mesh_key.msaa_samples()),
+            ];
+            descriptor.vertex.shader_defs.extend(defs.clone());
             if let Some(fragment) = &mut descriptor.fragment {
-                fragment.shader_defs.push(def);
+                fragment.shader_defs.extend(defs);
             }
         }
         Ok(())

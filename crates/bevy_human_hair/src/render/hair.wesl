@@ -18,9 +18,12 @@ import bevy_pbr::render::{
 };
 import bevy_human_hair::render::common::{
     hair, strand_at, sample_color, sample_surface, sample_flow, sample_lock, strand_coverage,
-    strand_share, sharpen, gray_share, rank_variance, edge_strand, NO_STRAND,
+    strand_share, sharpen, gray_share, rank_variance, NO_STRAND,
     VIEW_SHADED, VIEW_COLOR, VIEW_OPACITY, VIEW_TANGENT, VIEW_ROUGHNESS, VIEW_SHADOW,
 };
+
+@if(HAIR_MULTISAMPLED)
+import bevy_human_hair::render::common::covered_samples;
 
 @if(SCREEN_SPACE_AMBIENT_OCCLUSION)
 import bevy_pbr::render::mesh_view_bindings::screen_space_ambient_occlusion_texture;
@@ -240,7 +243,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let share = strand_share(strand, P);
     var cut = alpha < hair.cutoff;
 @if(HAIR_MULTISAMPLED)
-    out.color.a = sharp * share * edge_strand(strand);
+    out.color.a = sharp * covered_samples(strand, share);
 @if(!HAIR_MULTISAMPLED) {
     cut = cut || share < fract(strand.group * 61.7);
     out.color.a = 1.0;

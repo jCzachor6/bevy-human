@@ -5,9 +5,12 @@ import bevy_pbr::{
     render::{mesh_bindings::mesh, pbr_functions},
 };
 import bevy_human_hair::render::common::{
-    hair, strand_at, sample_color, sample_surface, strand_coverage, sharpen, edge_strand,
+    hair, strand_at, sample_color, sample_surface, strand_coverage, sharpen,
     NO_STRAND,
 };
+
+@if(HAIR_MULTISAMPLED)
+import bevy_human_hair::render::common::covered_samples;
 
 @if(MOTION_VECTOR_PREPASS)
 import bevy_pbr::render::pbr_prepass_functions::calculate_motion_vector;
@@ -34,7 +37,7 @@ fn cut(in: VertexOutput) {
     // pixel. Write depth only where it covers all of them, so that the hair behind
     // shows through the other samples.
     @if(HAIR_MULTISAMPLED)
-    if sharp * edge_strand(strand) < 1.0 {
+    if sharp * covered_samples(strand, 1.0) < 1.0 {
         discard;
     }
     @if(!HAIR_MULTISAMPLED)

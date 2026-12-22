@@ -103,6 +103,10 @@ axis. The extra curvature is in the corneal normals. The eye stays spherical. A 
 the light. Contact shade follows both lids when the eye turns. It is lighter at the lower lid.
 The default renderer uses the local roughness and ambient occlusion.
 Enable `material-maps` for the wet coat and the highlights along the hairs.
+Bevy 0.20 draws these highlights white on brows and lashes when the camera has a normal
+prepass and MSAA is off. Screen-space ambient occlusion needs both. Build without
+`material-maps` for such a camera. The hair on the head has its own material and looks
+the same with a prepass.
 
 The generator places lash roots by distance along the fitted lid. Each hair leaves the skin
 in a forward direction and curves toward its tip. The lower hairs are shorter and more widely
