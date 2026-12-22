@@ -110,7 +110,6 @@ pub(in crate::surfaces) struct Archive {
     pub(super) kinds: BTreeSet<MapKind>,
     images: [Option<ArchivedImage>; 7],
     /// The fiber images of a hair surface, shared with every other actor of its atlas.
-    /// Every level restores them whole.
     hair: Option<Arc<bevy_human_hair::FiberImages>>,
     pub(in crate::surfaces) decode_cost: usize,
 }
@@ -132,6 +131,10 @@ impl Archive {
         })
     }
 
+    pub(super) fn fibers(&self) -> Option<&Arc<bevy_human_hair::FiberImages>> {
+        self.hair.as_ref()
+    }
+
     pub(super) fn color(&self, limit: u32) -> HumanResult<Option<Image>> {
         self.images[0]
             .as_ref()
@@ -141,16 +144,18 @@ impl Archive {
 
     pub(super) fn restore(&self, level: Level, kind: SurfaceKind) -> HumanResult<Paint> {
         if let Some(atlas) = &self.hair {
-            // The levels of the fiber atlas stop at its tile grid. Keep them whole until
-            // the hair has detail levels of its own.
-            let hair = crate::surfaces::hair::HairPaint::new(atlas.clone());
+            // Each level leaves out the largest images of the level before it.
+            let atlas = match level {
+                Level::L0 => atlas.clone(),
+                _ => Arc::new(atlas.smaller(level as u32)),
+            };
             return Ok(Paint {
                 material: self.material.clone(),
                 kinds: self.kinds.clone(),
                 images: std::array::from_fn(|_| None),
                 bytes: atlas.bytes(),
                 decode_cost: self.decode_cost,
-                hair: Some(hair),
+                hair: Some(crate::surfaces::hair::HairPaint::new(atlas)),
             });
         }
         let mut images = std::array::from_fn(|_| None);

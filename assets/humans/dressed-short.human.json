@@ -42,5 +42,8 @@
     "gender": 0.0,
     "proportions": 0.35,
     "weight": 0.35
+  },
+  "hair": {
+    "style": "textured_crop"
   }
 }

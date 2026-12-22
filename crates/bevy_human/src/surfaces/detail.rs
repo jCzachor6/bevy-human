@@ -124,6 +124,18 @@ impl RenderCache {
 }
 
 impl Prepared {
+    /// The pixels of the fiber atlas in the main memory, from which every level takes its
+    /// images.
+    pub(super) fn fibers(&self) -> Option<&Arc<bevy_human_hair::FiberImages>> {
+        let inputs = self.source.iter().flat_map(|source| &source.0);
+        let archived = inputs.filter_map(|input| input.archive.fibers()).next();
+        let painted = || {
+            let hair = self.surfaces.iter().filter_map(|s| s.paint.hair.as_ref());
+            hair.map(|hair| hair.atlas()).next()
+        };
+        archived.or_else(painted)
+    }
+
     pub fn has_source(&self) -> bool {
         self.source.is_some()
     }
@@ -158,6 +170,8 @@ impl Prepared {
 struct Builder<'a> {
     inputs: &'a [Input],
     generated: &'a GeneratedHuman,
+    /// The guides and the strips of a live build. A baked one has none.
+    hair: Option<&'a bevy_human_hair::HairBuild>,
     cache: &'a RenderCache,
     skinning: Option<Skinning>,
     spec: &'a Spec,
@@ -175,14 +189,21 @@ impl Builder<'_> {
 
     fn reduced(&self, i: usize) -> HumanResult<ReducedSurface> {
         let (g, w) = self.original(i);
-        // Keep the masks and strip boundaries intact until a strand-aware
-        // derivative is available. The garment reducer collapses fine tips.
-        let level = if self.inputs[i].part == HumanPart::Hair {
-            Level::L0
-        } else {
-            self.spec.level
-        };
-        reduce(g, w, self.inputs[i].kind, level)
+        if self.inputs[i].part == HumanPart::Hair {
+            // The garment reducer collapses the tips of the strips and cuts their tiles.
+            return match self.strips(i, self.spec.level) {
+                Some(strips) => Ok(strips),
+                None => reduce(g, w, self.inputs[i].kind, Level::L0),
+            };
+        }
+        reduce(g, w, self.inputs[i].kind, self.spec.level)
+    }
+
+    /// The hair at a detail level, with the locks in their places.
+    fn strips(&self, i: usize, level: Level) -> Option<ReducedSurface> {
+        let atlas = self.inputs[i].archive.fibers()?;
+        let surface = &self.generated.attachments[i - 1];
+        Some(bevy_human_hair::levels::reduce(self.hair?, surface, atlas, level).surface)
     }
 
     fn groups(&self) -> Vec<Vec<usize>> {
@@ -228,6 +249,10 @@ impl Builder<'_> {
         bytes.extend([self.spec.level as u8, atlas as u8]);
         for &i in group {
             let input = &self.inputs[i];
+            if input.part == HumanPart::Hair {
+                bytes.extend(bevy_human_hair::levels::REDUCTION_VERSION.to_le_bytes());
+                bytes.push(self.hair.is_some() as u8);
+            }
             bytes.extend(input.fit.0);
             bytes.extend(input.indices.0);
         }
@@ -332,7 +357,15 @@ impl Builder<'_> {
     /// bone, so the proxy uses the active skeleton without a second solver.
     fn shadow(&self, group: &[usize]) -> ReducedSurface {
         let mut boxes = std::collections::BTreeMap::<u32, Bounds>::new();
+        let mut hair = None;
         for &i in group {
+            // Long hair fills little of its box. Its own closed outline casts the shadow.
+            if self.inputs[i].part == HumanPart::Hair {
+                hair = self.strips(i, Level::L3);
+                if hair.is_some() {
+                    continue;
+                }
+            }
             let (g, w) = self.original(i);
             for &id in &g.indices {
                 let p = g.positions[id as usize];
@@ -373,6 +406,9 @@ impl Builder<'_> {
                 g.indices.extend([a, b, c, a, c, d].map(|i| first + i));
             }
         }
+        if let Some(hair) = hair {
+            out.append(hair);
+        }
         out
     }
 }
@@ -390,6 +426,7 @@ pub(crate) fn prepare_level(
     let builder = Builder {
         inputs: &source.0,
         generated: &body.variant.products.generated,
+        hair: body.variant.products.hair.as_deref(),
         cache,
         skinning: body.skinning,
         spec: &spec,

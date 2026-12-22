@@ -440,6 +440,27 @@ fn mesh_json(
             false,
         ),
     });
+    if mesh.material == bevy_human_hair::material() {
+        // The highlights follow the fibers. Every viewer gets the same frame for them.
+        let geometry = human_core::geometry::RenderGeometry {
+            positions: mesh.positions.clone(),
+            normals: mesh.normals.clone(),
+            uvs: mesh.uvs.clone(),
+            indices: mesh.indices.clone(),
+            render_to_logical: Vec::new(),
+        };
+        attributes["TANGENT"] = json!(
+            builder.floats(
+                bevy_human_hair::strips::tangents(&geometry)
+                    .into_iter()
+                    .flatten(),
+                4,
+                "VEC4",
+                Some(ARRAY_BUFFER),
+                false,
+            )
+        );
+    }
     if skinned {
         let skin = gpu4_weights(&mesh.weights)?;
         if skin.joints.len() != count {

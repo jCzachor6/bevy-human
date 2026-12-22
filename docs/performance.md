@@ -64,6 +64,40 @@ A resolve after a restart of the machine was not measured.
 `export-glb --all-clips` for `rigged` (240 clips) took 0.39 s and used at most 476 MB of memory in release 0.2.0.
 It was not measured again.
 
+## Scalp hair
+
+Measured on 2026-12-22 with the work in progress on release 0.7.0: Apple M5, macOS 26.6.2, Metal, release
+profile, 1920 × 1080, four samples per pixel, one directional light with its shadow maps. The GPU times come from
+timestamps before and after all passes of a frame. Each scene ran five times for 600 frames with hair and five times
+without. The table gives the difference between the two, frame by frame, from the median of the runs.
+
+| Scene | Added CPU time, median / p95 | Added GPU time, median / p95 | Target for p95, CPU / GPU |
+| --- | --- | --- | --- |
+| Loose waves, L0, moving | 0.13 / 0.19 ms | 0.89 / 0.94 ms | 0.5 / 2 ms |
+| Loose waves, close-up | 0.13 / 0.18 ms | 1.24 / 1.31 ms | 0.5 / 2 ms |
+| Woven braid, L0, moving | 0.13 / 0.19 ms | 0.56 / 0.66 ms | 0.5 / 2 ms |
+| Tied tail, L0, moving | 0.15 / 0.22 ms | 1.09 / 1.21 ms | 0.5 / 2 ms |
+| Tied tail, close-up | 0.13 / 0.18 ms | 1.16 / 1.46 ms | 0.5 / 2 ms |
+| Textured crop, L0, moving | 0.12 / 0.18 ms | 0.15 / 0.23 ms | 0.5 / 2 ms |
+| Tight coils, L0, moving | 0.11 / 0.17 ms | 0.16 / 0.25 ms | 0.5 / 2 ms |
+| 32 actors: 4 at L1, 12 at L2, 16 at L3 | 0.52 / 0.70 ms | 0.89 / 1.02 ms | 1 / 3 ms |
+
+These actors use `gpu4`. With `cpu_full` a frame of this scene takes 35 ms of CPU time, with and without hair. The GPU
+waits most of that time and lowers its clock: the same picture without hair then takes 6.0 ms instead of 1.7 ms. The
+added GPU time in that state is 1.7 ms at the median and 3.5 ms at p95. It is no measure of the work.
+
+| Hair alone | Time |
+| --- | --- |
+| Paint one of the four fiber atlases, once per process | 348 ms |
+| Prepare the levels of its images | 26 ms |
+| Run the program of a style | 7 to 12 ms |
+| A whole human with another seed, the atlas in the cache | 22 to 24 ms |
+| Another tint | 1 ms |
+| Reduce to L1, L2 or L3 | 3 to 31 ms on a worker thread |
+
+An actor adds one surface: one draw call in the color pass and one for each shadow cascade that sees it. The images take
+16.8 MB at L0, 4.2 MB at L1, 1.0 MB at L2 and 0.3 MB at L3, once for all actors with the same atlas.
+
 ## Comparison with the engineering targets
 
 | Work | Target | Measured (95th percentile) |
@@ -96,5 +130,9 @@ A profile of the first measurement showed three costs. Each one is now smaller:
 | `resolve`, `default` | 297 ms | 129 ms | PNG checksum by table; duplicate-vertex check of targets with a mark array. |
 | `resolve`, `dressed-rigged` | 649 ms | 316 ms | The same changes. |
 | `glb_write`, `dressed-rigged` | 760 ms | 99 ms | Fast PNG compression for normal maps that are written with an inverted green channel. The file became 400 kB smaller. |
+
+The first measurement of the [scalp hair](#scalp-hair) showed one more. A tied tail added 2.3 ms of GPU time (p95 2.4 ms),
+over its target. Each node of the solver tested all points of the body. Now the points come in groups of neighbors and a
+node skips far groups: 1.1 ms (p95 1.2 ms), with the same motion.
 
 The checks did not change: each PNG chunk checksum is verified, and a target that names a vertex two times is refused.

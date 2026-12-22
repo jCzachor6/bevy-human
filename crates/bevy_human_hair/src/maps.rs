@@ -29,7 +29,10 @@ const SMALLEST: u32 = 4;
 #[derive(Clone, Debug, PartialEq)]
 pub struct FiberImages {
     atlas: (u32, u32),
+    /// The size of a layer before any level was left out.
     layer: (u32, u32),
+    /// The number of levels left out from the largest on.
+    skipped: u32,
     tiles: Vec<[u32; 4]>,
     coverage: Vec<f32>,
     mean: f32,
@@ -140,6 +143,7 @@ impl FiberImages {
         Self {
             atlas,
             layer: (side(2), side(3)),
+            skipped: 0,
             coverage: vec![1.0; tiles.len()],
             tiles,
             mean: 0.25,
@@ -176,12 +180,35 @@ impl FiberImages {
 
     /// Width and height of the first level of each layer.
     pub fn layer_size(&self) -> (u32, u32) {
-        self.layer
+        (self.layer.0 >> self.skipped, self.layer.1 >> self.skipped)
     }
 
     /// The number of levels in each layer.
     pub fn levels(&self) -> u32 {
-        (self.layer.0.min(self.layer.1) / SMALLEST).ilog2() + 1
+        (self.layer.0.min(self.layer.1) / SMALLEST).ilog2() + 1 - self.skipped
+    }
+
+    /// The images without their largest levels, for hair at a lower detail level. The
+    /// smallest level always stays.
+    pub fn smaller(&self, skip: u32) -> Self {
+        let skip = skip.min(self.levels() - 1);
+        let (width, height) = self.layer_size();
+        let size = |level: u32| (width >> level) as usize * (height >> level) as usize * 4;
+        let whole = (0..self.levels()).map(size).sum::<usize>();
+        let first = (0..skip).map(size).sum::<usize>();
+        let cut = |image: &[u8]| {
+            let layers = image.chunks_exact(whole);
+            layers.flat_map(|layer| &layer[first..]).copied().collect()
+        };
+        Self {
+            skipped: self.skipped + skip,
+            tiles: self.tiles.clone(),
+            coverage: self.coverage.clone(),
+            color: cut(&self.color),
+            surface: cut(&self.surface),
+            flow: cut(&self.flow),
+            ..*self
+        }
     }
 
     /// The tiles of the atlas: left, top, width and height in its pixels. Each has the
@@ -190,11 +217,17 @@ impl FiberImages {
         &self.tiles
     }
 
-    /// Where a layer holds its tile: left, top, width and height in texels of the first
-    /// level.
+    /// Where a layer holds its tile: left, top, width and height in the pixels of the atlas.
     pub fn place(&self, tile: usize) -> [u32; 4] {
         let [_, _, w, h] = self.tiles[tile];
         [(self.layer.0 - w) / 2, (self.layer.1 - h) / 2, w, h]
+    }
+
+    /// The same place as shares of the width and the height of a layer.
+    pub fn place_in_layer(&self, tile: usize) -> [f32; 4] {
+        let [x, y, w, h] = self.place(tile).map(|v| v as f32);
+        let (width, height) = (self.layer.0 as f32, self.layer.1 as f32);
+        [x / width, y / height, w / width, h / height]
     }
 
     /// The tile that a texture coordinate of the atlas lies in or nearest to.
@@ -222,8 +255,10 @@ impl FiberImages {
     }
 
     /// The first level of one of the images in the layout of the atlas, for files that keep
-    /// the whole atlas in one texture. A gutter takes the texels beside the nearest tile.
+    /// the whole atlas in one texture. A gutter takes the texels beside the nearest tile. The
+    /// images must have all their levels.
     pub fn unpack(&self, image: &[u8]) -> Vec<u8> {
+        assert_eq!(self.skipped, 0, "the largest level is missing");
         let (width, height) = self.atlas;
         let (lw, lh) = self.layer;
         let level = |k: u32| (lw >> k) as usize * (lh >> k) as usize * 4;

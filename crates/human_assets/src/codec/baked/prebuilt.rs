@@ -1,10 +1,11 @@
 //! Runtime bake. Retain the original vertex order for LOD, inspection and
 //! simulation. Bind the geometry to the exact package, paint and clip inputs.
 use super::*;
-use crate::export::body_material;
+use crate::{export::body_material, generate::Assembled};
+use bevy_human_hair::{HairBuild, PackedHair};
 use human_core::{
     animation::ANIMATION_ADAPTER_VERSION,
-    build::{GeneratedHuman, GeneratedPart, GenerationProducts, ResolvedHuman},
+    build::{GeneratedHuman, GeneratedPart, GenerationProducts, ProductKeys, ResolvedHuman},
     face::{
         self, FaceKind,
         eyebrows::{ATLAS, BrowShape},
@@ -14,7 +15,20 @@ use human_core::{
     skin,
 };
 
-pub const PREBUILT_VERSION: u32 = 2;
+/// Version 3 has the guides of the scalp hair beside its surface.
+pub const PREBUILT_VERSION: u32 = 3;
+
+/// The hair that a file was baked with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrebuiltHair {
+    /// The programs and the builder that made the hair.
+    pub generator: ContentDigest,
+    /// The shape of the hair on the fitted head.
+    pub fit: ContentDigest,
+    /// The fiber atlas of its texture coordinates.
+    pub atlas: ContentDigest,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -37,6 +51,9 @@ pub(super) struct GameData {
     landmarks: Vec<Vec<u32>>,
     source_to_target: Vec<u32>,
     diagnostics: Vec<human_core::HumanError>,
+    pub(super) hair: Option<PrebuiltHair>,
+    #[serde(skip)]
+    pub(super) guides: Option<PackedHair>,
     #[serde(skip)]
     pub(super) positions: Vec<Vec3>,
     #[serde(skip)]
@@ -129,11 +146,19 @@ fn dependencies(
     })
 }
 
+/// Check that a hair was made for this request by the generator of this crate.
+fn current(hair: &PrebuiltHair, keys: &ProductKeys) -> bool {
+    hair.generator == bevy_human_hair::generator() && Some(hair.fit) == keys.hair
+}
+
 /// Write a runtime variant. The ordinary baked reader still returns the compact
 /// export. GLB writers continue to consume that same portable representation.
+/// `hair` is the build behind the hair surface of the human. A moving hair has no state in
+/// the file.
 pub fn encode_prebuilt(
     request: &ResolvedHuman,
     generated: &GeneratedHuman,
+    hair: Option<&HairBuild>,
     human: &ExportHuman,
 ) -> AssetResult<Vec<u8>> {
     if generated.build_key != request.build_key
@@ -141,6 +166,24 @@ pub fn encode_prebuilt(
         || human.meshes.len() != generated.attachments.len() + 1
     {
         return Err(invalid("export and fitted character differ"));
+    }
+    let surface = generated
+        .attachments
+        .iter()
+        .find(|part| part.asset == bevy_human_hair::asset());
+    if surface.map(|part| part.geometry.positions.len()) != hair.map(HairBuild::vertices) {
+        return Err(invalid("the hair surface has other guides"));
+    }
+    let baked = hair.map(|hair| PrebuiltHair {
+        generator: bevy_human_hair::generator(),
+        fit: hair.key,
+        atlas: hair.atlas,
+    });
+    if !baked
+        .iter()
+        .all(|h| request.product_keys().is_ok_and(|keys| current(h, &keys)))
+    {
+        return Err(invalid("the hair belongs to another request"));
     }
     let mut raw = human.clone();
     let mut maps = Vec::new();
@@ -172,6 +215,8 @@ pub fn encode_prebuilt(
         positions: generated.logical_positions.clone(),
         weights: rig.map(|r| r.weights.clone()).unwrap_or_default(),
         diagnostics: generated.diagnostics.clone(),
+        hair: baked,
+        guides: hair.map(HairBuild::pack),
     };
     encode_native(&raw, Some(&data))
 }
@@ -189,13 +234,14 @@ pub fn prebuilt_dependencies(
 }
 
 /// Check every source lock and the current atlas before admitting any geometry.
-/// The caller supplies the same pinned material, pose and clip inputs as a live build.
+/// The caller supplies the same pinned material, pose and clip inputs as a live build. A hair
+/// from another generator, or without its guides, is stale too.
 pub fn decode_prebuilt(
     bytes: &[u8],
     limits: &PackageLimits,
     request: &ResolvedHuman,
     topology: &crate::generate::BodyTopology,
-) -> AssetResult<GenerationProducts> {
+) -> AssetResult<Assembled> {
     let (raw, game) = decode_native(bytes, limits)?;
     let data = game.ok_or_else(|| invalid("legacy bake has no runtime dependencies"))?;
     let id = &raw.identity;
@@ -219,6 +265,12 @@ pub fn decode_prebuilt(
         || request.clip.as_ref().map(|clip| &clip.id) != r.pose.animation.as_ref().map(|a| &a.asset)
     {
         return Err(invalid("stale prebuilt character or dependency"));
+    }
+    let wanted = r.hair.as_ref().map(|hair| hair.style);
+    let wanted = wanted.is_some_and(|style| bevy_human_hair::STYLES.contains(&style));
+    let keys = request.product_keys()?;
+    if data.hair.is_some() != wanted || !data.hair.iter().all(|hair| current(hair, &keys)) {
+        return Err(invalid("stale prebuilt hair"));
     }
     if data.render_to_logical.len() != raw.meshes.len()
         || data.masked.len() / 3 > limits.polygons
@@ -307,7 +359,19 @@ pub fn decode_prebuilt(
                 skin_weights,
             })
         })
-        .collect::<AssetResult<_>>()?;
+        .collect::<AssetResult<Vec<_>>>()?;
+    let hair = match (&data.hair, &data.guides) {
+        (Some(known), Some(guides)) => {
+            let mut surfaces = parts.iter();
+            let surface = surfaces.find(|part| part.asset == bevy_human_hair::asset());
+            let surface = surface.ok_or_else(|| invalid("missing hair surface"))?;
+            let joints = rig.as_ref().map_or(0, |rig| rig.bones.len());
+            let sizes = (data.positions.len(), joints);
+            let build = HairBuild::unpack(guides, surface, sizes, [known.fit, known.atlas])?;
+            Some(std::sync::Arc::new(build))
+        }
+        _ => None,
+    };
     let geometry = human_core::build::PrebuiltGeometry {
         positions: data.positions,
         body,
@@ -317,10 +381,11 @@ pub fn decode_prebuilt(
         rig,
         diagnostics: data.diagnostics,
     };
-    Ok(GenerationProducts::from_prebuilt(
+    let core = GenerationProducts::from_prebuilt(
         request,
         geometry,
         &topology.render,
         &topology.visible_indices,
-    )?)
+    )?;
+    Ok(Assembled { core, hair })
 }

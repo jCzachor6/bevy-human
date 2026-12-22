@@ -219,19 +219,19 @@ fn hidden(visibility: &VisibilityQuery, entity: Entity) -> bool {
         .is_ok_and(|(v, display)| !v.get() || display.is_some_and(|d| d.hidden()))
 }
 
+/// Neither the game nor the recipe poses these faces.
+type OwnFace = (
+    With<HumanFaceMotion>,
+    Without<HumanFacialPose>,
+    Without<HumanHostPose>,
+);
+
 /// A rigged recipe can have an empty pose, including when it plays a clip.
 /// Resolve the same pinned units on demand, once per installed generation.
 pub(crate) fn bind(
     registry: Option<Res<crate::HumanPackageRegistry>>,
     #[cfg(feature = "render")] visibility: VisibilityQuery,
-    mut actors: Query<
-        NeutralActor,
-        (
-            With<HumanFaceMotion>,
-            Without<HumanFacialPose>,
-            Without<HumanHostPose>,
-        ),
-    >,
+    mut actors: Query<NeutralActor, OwnFace>,
     mut commands: Commands,
 ) {
     let Some(registry) = registry else {
@@ -377,7 +377,7 @@ pub(crate) fn sample(
             state.current.blink = if config.blink {
                 blink(
                     state.elapsed,
-                    config.seed.unwrap_or_else(|| entity.index().index() as u32),
+                    config.seed.unwrap_or_else(|| entity.index().index()),
                 )
             } else {
                 0.

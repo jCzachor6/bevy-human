@@ -6,11 +6,11 @@ use human_assets::{
     export::{
         Materials, ResolvedMaterial, body_material, glb::write_glb, notices, resolve_material,
     },
-    generate::{outfit_assets, pose_data, rig_assets},
+    generate::{capabilities, outfit_assets, pose_data, rig_assets},
     package::{merge_catalogs, packages_for_recipe, validate_png},
 };
 use human_core::{
-    AssetId, Capabilities, ContentDigest, HumanRecipe, Mat4, Quat, Vec2, Vec3,
+    AssetId, ContentDigest, HumanRecipe, Mat4, Quat, Vec2, Vec3,
     animation::{AdaptedClip, ClipVariant, adapt_clip},
     build::{ResolvedHuman, generate},
     export::{
@@ -449,7 +449,7 @@ fn build(text: &str) -> Built {
         Arc::new(catalog),
         Arc::new(imported.base.clone()),
         assets,
-        &Capabilities::rigged_generation(),
+        &capabilities(),
     )
     .unwrap();
     resolved.outfit = Some(Arc::new(outfit));

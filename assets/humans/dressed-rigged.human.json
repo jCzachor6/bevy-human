@@ -44,5 +44,8 @@
   "rig": {
     "asset": "ual.core/rigs/ual1",
     "skinning": "cpu_full"
+  },
+  "hair": {
+    "style": "textured_crop"
   }
 }

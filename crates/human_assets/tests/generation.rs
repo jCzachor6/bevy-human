@@ -283,23 +283,20 @@ fn hair_keys_follow_the_shape_and_the_generator() {
     #[cfg(feature = "ips")]
     {
         let hair = result.hair.as_ref().unwrap();
-        assert_eq!(hair.surfaces.len(), 4);
-        assert!(hair.surfaces.iter().all(|s| s.weights.is_empty()));
+        let layers = hair.strips.iter().map(|s| s.layer);
+        assert_eq!(layers.collect::<std::collections::BTreeSet<_>>().len(), 4);
         assert!(built.diagnostics.iter().all(|d| d.pointer != "/hair"));
         let part = built.attachments.last().unwrap();
         assert_eq!(part.asset, bevy_human_hair::asset());
-        assert_eq!(
-            part.geometry.positions.len(),
-            hair.surfaces
-                .iter()
-                .map(|s| s.positions.len())
-                .sum::<usize>()
-        );
+        assert!(part.skin_weights.is_empty());
+        assert_eq!(part.geometry.positions.len(), hair.vertices());
+        // The guides are small beside the surface.
+        assert!(hair.bytes() < 1_000_000, "{} bytes", hair.bytes());
         assert!(built.rest_bounds.min.cmple(hair.bounds.min).all());
         assert!(built.rest_bounds.max.cmpge(hair.bounds.max).all());
         let again = assemble(&coloured, Some(&result)).unwrap();
         assert!(Arc::ptr_eq(hair, again.hair.as_ref().unwrap()));
-        // A scripted change to the wave amplitude moves the 3D lock on the same head.
+        // The curl of a style moves the locks on the same head.
         let straight = resolve(json!({"style":"loose_waves","curl":0}), &supplied).unwrap();
         let other = assemble(&straight, Some(&result)).unwrap().hair.unwrap();
         assert_eq!(hair.bindings, other.bindings);
@@ -318,27 +315,29 @@ fn hair_keys_follow_the_shape_and_the_generator() {
                 guide.id
             );
         }
-        for layer in &hair.surfaces {
-            let count = layer.positions.len();
-            assert!(layer.indices.iter().all(|&i| (i as usize) < count));
-            for &[a, b, c] in layer.indices.as_chunks::<3>().0 {
-                let [a, b, c] = [a, b, c].map(|i| i as usize);
-                let p = &layer.positions;
-                let n = &layer.normals;
-                assert!((p[b] - p[a]).cross(p[c] - p[a]).dot(n[a] + n[b] + n[c]) > 0.);
+        let g = &part.geometry;
+        let count = g.positions.len();
+        assert!(g.indices.iter().all(|&i| (i as usize) < count));
+        for &[a, b, c] in g.indices.as_chunks::<3>().0 {
+            let [a, b, c] = [a, b, c].map(|i| i as usize);
+            let (p, n) = (&g.positions, &g.normals);
+            assert!((p[b] - p[a]).cross(p[c] - p[a]).dot(n[a] + n[b] + n[c]) > 0.);
+        }
+        assert!(g.normals.iter().all(|n| n.is_normalized()));
+        let inside = |uv: &human_core::Vec2| uv.min_element() >= 0. && uv.max_element() <= 1.;
+        assert!(g.uvs.iter().all(inside));
+        // Each row lies beside the curve of its guide, never nearer to the root than the last
+        // one. A strip that turns back over a tie has the same row twice.
+        let mut last = None;
+        for (k, row) in hair.rows().enumerate() {
+            let middle = (g.positions[2 * k] + g.positions[2 * k + 1]) * 0.5;
+            assert!(middle.distance(row.point) < 0.03, "row {k}");
+            if let Some((strip, arc)) = last
+                && strip == row.strip
+            {
+                assert!(row.arc >= arc, "row {k}");
             }
-            assert_eq!(count, layer.locks.len());
-            assert_eq!(count, layer.guides.len());
-            assert_eq!(count, layer.arc.len());
-            assert_eq!(count, layer.offsets.len());
-            assert!(layer.normals.iter().all(|n| n.is_normalized()));
-            assert!(layer.tangents.iter().flatten().all(|x| x.is_finite()));
-            assert!(
-                layer
-                    .uvs
-                    .iter()
-                    .all(|uv| uv.min_element() >= 0. && uv.max_element() <= 1.)
-            );
+            last = Some((row.strip, row.arc));
         }
     }
     #[cfg(not(feature = "ips"))]
@@ -355,4 +354,299 @@ fn hair_keys_follow_the_shape_and_the_generator() {
         logical_position_digest(&built.logical_positions),
         logical_position_digest(&plain.logical_positions)
     );
+}
+
+/// The largest patch of the scalp inside the outline of the hair that no strip closes, seen from
+/// outside: its area in square millimeters, and its place as the angle around the head from the
+/// forehead and the angle from the top. The fibers of a strip thin out at its sides, so only the
+/// middle four fifths of its width count.
+#[cfg(feature = "ips")]
+fn bare_patch(
+    hair: &bevy_human_hair::HairBuild,
+    surface: &bevy_human_hair::HairSurface,
+) -> (f32, i32, i32) {
+    use bevy_human_hair::HairLayer;
+    use human_core::Vec3;
+    const AROUND: i32 = 360;
+    // Below this angle is the hollow of the nape, which hair that is pulled up leaves free.
+    const DOWN: i32 = 106;
+    let roots = hair.guides.iter().map(|g| (g.id, g.knots[0]));
+    let roots = roots.collect::<std::collections::BTreeMap<_, _>>();
+    let (mut low, mut high) = (Vec3::MAX, Vec3::MIN);
+    for root in roots.values() {
+        (low, high) = (low.min(*root), high.max(*root));
+    }
+    // About the middle of the head. The roots reach lower at the back than its widest place.
+    let radius = 0.5 * (high.z - low.z);
+    let center = Vec3::new(
+        0.5 * (low.x + high.x),
+        high.y - radius,
+        0.5 * (low.z + high.z),
+    );
+    let place = |p: Vec3| {
+        let way = (p - center).normalize();
+        [way.x.atan2(way.z).to_degrees(), way.y.acos().to_degrees()]
+    };
+    let mut covered = vec![false; (AROUND * DOWN) as usize];
+    let at = |x: i32, y: i32| (y * AROUND + x.rem_euclid(AROUND)) as usize;
+    let g = &surface.geometry;
+    let layers = hair.strips.iter();
+    let layers = layers.flat_map(|s| std::iter::repeat_n(s.layer, s.rows as usize));
+    let layers = layers.collect::<Vec<_>>();
+    for corners in g.indices.as_chunks::<3>().0 {
+        if layers[corners[0] as usize / 2] == HairLayer::Strands {
+            continue;
+        }
+        // The two ends of a row stand side by side.
+        let core = |i: usize| g.positions[i].lerp(g.positions[i ^ 1], 0.1);
+        let mut c = corners.map(|i| place(core(i as usize)));
+        let first = c[0][0];
+        // A triangle beside the seam goes on past it. Around the top it covers little.
+        for corner in &mut c {
+            corner[0] += 360.0 * ((first - corner[0]) / 360.0).round();
+        }
+        let range = |axis: usize| {
+            let values = c.map(|corner| corner[axis]);
+            let low = values.iter().copied().fold(f32::MAX, f32::min);
+            let high = values.iter().copied().fold(f32::MIN, f32::max);
+            (low.floor() as i32, high.ceil() as i32)
+        };
+        let ((x0, x1), (y0, y1)) = (range(0), range(1));
+        if x1 - x0 > 90 {
+            continue;
+        }
+        for y in y0.max(0)..=y1.min(DOWN - 1) {
+            for x in x0..=x1 {
+                let p = [x as f32 + 0.5, y as f32 + 0.5];
+                let side = |a: [f32; 2], b: [f32; 2]| {
+                    (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+                };
+                let sides = [side(c[0], c[1]), side(c[1], c[2]), side(c[2], c[0])];
+                if sides.iter().all(|s| *s >= 0.0) || sides.iter().all(|s| *s <= 0.0) {
+                    covered[at(x, y)] = true;
+                }
+            }
+        }
+    }
+    // The outline: the lowest root of the closed layers near each direction.
+    let mut outline = vec![0i32; AROUND as usize];
+    for strip in hair.strips.iter().filter(|s| s.layer <= HairLayer::Strips) {
+        if let Some(root) = roots.get(&strip.guide) {
+            let [x, y] = place(*root);
+            for near in x as i32 - 5..=x as i32 + 5 {
+                let line = &mut outline[near.rem_euclid(AROUND) as usize];
+                *line = (*line).max(y as i32);
+            }
+        }
+    }
+    // The hair gets thin over the last centimeter before its outline.
+    let inside = |x: i32, y: i32| y >= 8 && y < outline[x.rem_euclid(AROUND) as usize] - 8;
+    let mut most = (0.0f32, 0, 0);
+    for y0 in 0..DOWN {
+        for x0 in 0..AROUND {
+            if covered[at(x0, y0)] || !inside(x0, y0) {
+                continue;
+            }
+            covered[at(x0, y0)] = true;
+            let (mut open, mut area) = (vec![(x0, y0)], 0.0f32);
+            while let Some((x, y)) = open.pop() {
+                area += (y as f32 + 0.5).to_radians().sin();
+                for (x, y) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+                    if (0..DOWN).contains(&y) && inside(x, y) && !covered[at(x, y)] {
+                        covered[at(x, y)] = true;
+                        open.push((x, y));
+                    }
+                }
+            }
+            let area = area * (1f32.to_radians() * radius * 1e3).powi(2);
+            // The part in the front shows the scalp.
+            let turn = (x0 + AROUND / 2) % AROUND - AROUND / 2;
+            if area > most.0 && turn.abs() > 30 {
+                most = (area, turn, y0);
+            }
+        }
+    }
+    most
+}
+
+/// Every detail level fits its budget, draws a part of the locks of the level before it and
+/// keeps their outline.
+#[cfg(feature = "ips")]
+fn check_levels(
+    hair: &bevy_human_hair::HairBuild,
+    surface: &bevy_human_hair::HairSurface,
+    seed: u32,
+    style: &str,
+) {
+    use bevy_human_hair::{FiberImages, levels};
+    use human_core::{geometry::Bounds, lod::DetailLevel};
+    let images = FiberImages::shared(&bevy_human_hair::ips::atlas(seed).unwrap());
+    let mut before: Option<(usize, std::collections::BTreeSet<u32>)> = None;
+    for level in DetailLevel::ALL {
+        let what = format!("{style} {seed} {level:?}");
+        // The images of a level have another size and the same tiles.
+        let images = images.smaller(level as u32);
+        let drawn = levels::reduce(hair, surface, &images, level);
+        let g = &drawn.surface.geometry;
+        let count = g.indices.len() / 3;
+        assert!(count <= levels::BUDGETS[level as usize], "{what}: {count}");
+        assert_eq!(
+            drawn.surface.weights.len(),
+            surface.skin_weights.len().min(1) * g.positions.len()
+        );
+        if let Some((more, locks)) = &before {
+            assert!(count < *more, "{what}: {count} of {more}");
+            assert!(drawn.locks.is_subset(locks), "{what}");
+        }
+        let bounds = Bounds::from_positions(&g.positions).unwrap();
+        let far = (bounds.min - hair.bounds.min)
+            .abs()
+            .max((bounds.max - hair.bounds.max).abs());
+        let most = if level == DetailLevel::L3 { 0.05 } else { 0.02 };
+        assert!(far.max_element() < most, "{what}: {far}");
+        // No strip crosses two tiles of the atlas.
+        for corners in g.indices.as_chunks::<3>().0 {
+            let tiles = corners.map(|i| images.tile_at(g.uvs[i as usize]));
+            assert_eq!(tiles, [tiles[0]; 3], "{what}");
+        }
+        // A braid has its three strands at every level, and a tail its locks.
+        let bound = hair.guides.iter().filter(|g| g.bundle.is_some());
+        let long = bound.filter(|g| g.knots.len() > 12).map(|g| g.lock);
+        for lock in long.collect::<std::collections::BTreeSet<_>>() {
+            assert!(drawn.locks.contains(&lock), "{what}: lock {lock}");
+        }
+        before = Some((count, drawn.locks));
+    }
+}
+
+/// Five styles on one head. A style changes nothing but the hair.
+#[cfg(feature = "ips")]
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported human.core package"]
+fn every_style_fits_the_head_and_leaves_the_rest_of_the_human() {
+    use human_assets::generate::{assemble, capabilities};
+    use human_core::Vec3;
+    use serde_json::{Value, json};
+    let package = ValidatedPackage::open(
+        &package_root().join("human.core/hm08-v1/manifest.human.pack.json"),
+        &PackageLimits::default(),
+    )
+    .unwrap();
+    let model_id = "human.core/models/hm08".parse().unwrap();
+    let imported = package.load_model(&model_id).unwrap();
+    let targets = package.load_targets(&model_id).unwrap();
+    let assets = body_assets(&imported, &targets).unwrap();
+    let catalog = Arc::new(merge_catalogs(std::slice::from_ref(&package)).unwrap());
+    let model = Arc::new(imported.base.clone());
+    let build = |hair: Value| {
+        let mut recipe: Value =
+            serde_json::from_str(include_str!("../../../assets/humans/default.human.json"))
+                .unwrap();
+        recipe["hair"] = hair;
+        let resolved = ResolvedHuman::with_body(
+            HumanRecipe::from_json(&recipe.to_string()).unwrap(),
+            catalog.clone(),
+            model.clone(),
+            assets.clone(),
+            &capabilities(),
+        )
+        .unwrap();
+        assemble(&resolved, None).unwrap()
+    };
+    let same = |a: &human_core::geometry::RenderGeometry,
+                b: &human_core::geometry::RenderGeometry| {
+        assert_eq!(a.positions, b.positions);
+        assert_eq!(a.normals, b.normals);
+        assert_eq!(a.uvs, b.uvs);
+        assert_eq!(a.indices, b.indices);
+    };
+    let bare = build(Value::Null);
+    for style in bevy_human_hair::STYLES.iter().map(|style| style.name()) {
+        for seed in [1289981416_u32, 295046640, 1037, 1333, 1851] {
+            let built = build(json!({"style": style, "seed": seed}));
+            let hair = built.hair.as_ref().unwrap();
+            // The body, the face and their normals and texture coordinates stay the same.
+            let (with, without) = (&built.generated, &bare.generated);
+            assert_eq!(with.logical_positions, without.logical_positions, "{style}");
+            same(&with.body, &without.body);
+            let (last, others) = with.attachments.split_last().unwrap();
+            assert_eq!(last.asset, bevy_human_hair::asset());
+            assert_eq!(others.len(), without.attachments.len());
+            for (a, b) in others.iter().zip(&without.attachments) {
+                assert_eq!(a.asset, b.asset);
+                same(&a.geometry, &b.geometry);
+            }
+            assert!(with.diagnostics.iter().all(|d| d.pointer != "/hair"));
+            // One surface of at most 60,000 triangles, with both sides of the head covered. A
+            // tail can hang to one side.
+            let geometry = &last.geometry;
+            let triangles = geometry.indices.len() / 3;
+            assert!(
+                (9_000..=60_000).contains(&triangles),
+                "{style}: {triangles}"
+            );
+            let count = |side: f32| {
+                let knots = hair.guides.iter().flat_map(|g| g.knots.iter().zip(&g.tied));
+                let on = |(p, tied): &(&Vec3, &f32)| **tied < 0.5 && p.x * side > 0.02;
+                knots.filter(on).count() as f32
+            };
+            let balance = count(1.0) / count(-1.0);
+            assert!((0.6..1.7).contains(&balance), "{style} {seed}: {balance}");
+            // Roots stay on the scalp. A tail and a braid have one tie behind the head.
+            for (binding, guide) in hair.bindings.iter().zip(&hair.guides) {
+                let on = |(&i, w): (&u32, f32)| with.logical_positions[i as usize] * w;
+                let root = binding.vertices.iter().zip(binding.barycentric);
+                let root = root.map(on).sum::<Vec3>();
+                let lift = guide.knots[0].distance(root);
+                assert!(lift < 0.006, "{style}: guide {} at {lift}", guide.id);
+            }
+            let tied = matches!(style, "tied_tail" | "woven_braid");
+            assert_eq!(hair.bundles.len(), usize::from(tied), "{style}");
+            check_levels(hair, last, seed, style);
+            let (bare, turn, down) = bare_patch(hair, last);
+            assert!(
+                bare < 25.0,
+                "{style} {seed}: {bare:.0} mm2 of bare scalp at {turn}, {down} degrees"
+            );
+            // A strip has no gap: each row joins the one before it, or repeats it.
+            let joined = geometry.indices.as_chunks::<6>().0.iter();
+            let joined = joined.map(|quad| quad.iter().max().unwrap() / 2);
+            let joined = joined.collect::<std::collections::BTreeSet<_>>();
+            let mut before: Option<(usize, f32)> = None;
+            for (k, row) in hair.rows().enumerate() {
+                if let Some((strip, arc)) = before
+                    && strip == row.strip
+                {
+                    let closed = joined.contains(&(k as u32)) || row.arc == arc;
+                    assert!(closed, "{style} {seed}: strip {strip} is open at {arc} m");
+                }
+                before = Some((row.strip, row.arc));
+            }
+            let head = hair.guides.iter().map(|g| g.knots[0]).sum::<Vec3>();
+            let head = head / hair.guides.len() as f32;
+            for bundle in &hair.bundles {
+                assert!(bundle.knots[0].z < head.z - 0.05, "{style}");
+                assert!(bundle.knots.last().unwrap().y < head.y - 0.2, "{style}");
+            }
+            // The hair leaves the eyes free.
+            let eyes = without.attachments.iter().find(|part| {
+                part.asset.to_string().contains("eye") && !part.asset.to_string().contains("brow")
+            });
+            let eyes = &eyes.expect("eyes").geometry.positions;
+            for side in [1.0_f32, -1.0] {
+                let own = eyes.iter().filter(|p| p.x * side > 0.0).collect::<Vec<_>>();
+                let front = own.iter().map(|p| p.z).fold(f32::MIN, f32::max);
+                let pupil = own.iter().filter(|p| p.z > front - 0.0005);
+                let (sum, n) = pupil.fold((Vec3::ZERO, 0.0), |(s, n), p| (s + **p, n + 1.0));
+                let pupil = sum / n;
+                let near = |p: &Vec3| {
+                    p.z > pupil.z - 0.01 && (p.truncate() - pupil.truncate()).length() < 0.006
+                };
+                assert!(
+                    !geometry.positions.iter().any(near),
+                    "{style} {seed}: {pupil}"
+                );
+            }
+        }
+    }
 }

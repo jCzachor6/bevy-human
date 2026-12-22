@@ -1,6 +1,8 @@
 //! Qualification of our native fitting rules on selected real assets. No source runtime or output oracle.
 use human_assets::{
-    PackageLimits, ValidatedPackage, body_assets, generate::outfit_assets, package::merge_catalogs,
+    PackageLimits, ValidatedPackage, body_assets,
+    generate::{capabilities, outfit_assets},
+    package::merge_catalogs,
 };
 use human_core::{
     AssetId, Capabilities, HumanRecipe,
@@ -72,7 +74,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
             Arc::clone(&catalog),
             Arc::new(imported.base.clone()),
             assets.clone(),
-            &Capabilities::dressed_generation(),
+            &capabilities(),
         )
         .unwrap();
         resolved.outfit = Some(Arc::new(outfit));

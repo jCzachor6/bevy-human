@@ -56,6 +56,8 @@ pub struct CaptureReport {
     pub msaa: u32,
     /// The view of the hair material.
     pub hair_view: String,
+    /// The hair of the recipe as it is built and drawn. `null` for a bare scalp.
+    pub hair: Value,
     pub gaze_target: Option<[f32; 3]>,
     pub blink_seed: Option<u32>,
     pub mode: String,

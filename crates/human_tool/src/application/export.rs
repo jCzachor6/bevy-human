@@ -8,25 +8,25 @@ use crate::{
 use human_assets::{
     codec::baked::{PREBUILT_VERSION, encode_prebuilt},
     export::{body_material, glb::write_glb},
+    generate::{Assembled, assemble},
 };
 use human_core::{
     animation::{ANIMATION_ADAPTER_VERSION, ClipVariant, SourceClip, adapt_clip},
-    build::GeneratedHuman,
     export::{BakedClip, ExportHuman, bake_clip, export_human},
     recipe::RootMotion,
 };
 
 fn build_export<C: MaterialSource>(
     prepared: &PreparedHuman<C>,
-) -> ToolResult<(GeneratedHuman, ExportHuman)> {
-    let generated = super::generate_human(&prepared.human)?;
+) -> ToolResult<(Assembled, ExportHuman)> {
+    let built = assemble(&prepared.human, None)?;
     let human = export_human(
         &prepared.human,
-        &generated,
+        &built.generated,
         body_material(&prepared.human),
         prepared.clips.notices()?,
     )?;
-    Ok((generated, human))
+    Ok((built, human))
 }
 
 /// Encode the complete build result: all weights, the fitted rig, and the source lock.
@@ -36,8 +36,13 @@ pub fn bake(
     resolver: &impl HumanResolver,
 ) -> ToolResult<Artifact<BakeReport>> {
     let prepared = super::prepare(request, recipes, resolver)?;
-    let (generated, human) = build_export(&prepared)?;
-    let bytes = encode_prebuilt(&prepared.human, &generated, &human)?;
+    let (built, human) = build_export(&prepared)?;
+    let bytes = encode_prebuilt(
+        &prepared.human,
+        &built.generated,
+        built.hair.as_deref(),
+        &human,
+    )?;
     let lists = || human.meshes.iter().flat_map(|mesh| &mesh.weights);
     let report = BakeReport {
         recipe: request.recipe.clone(),
@@ -76,13 +81,13 @@ pub fn export_glb(
 ) -> ToolResult<Artifact<GlbReport>> {
     let prepared = super::prepare(&request.build, recipes, resolver)?;
     let resolved = &prepared.human;
-    let (generated, mut human) = build_export(&prepared)?;
+    let (built, mut human) = build_export(&prepared)?;
     let recipe = resolved.recipe.recipe();
     let mut clips: Vec<BakedClip> = Vec::new();
     let wants_clips = request.clips != ClipSelection::Recipe;
     if request.static_mesh {
         human = human.into_static()?;
-    } else if let Some(fitted) = generated.rig.as_ref() {
+    } else if let Some(fitted) = built.generated.rig.as_ref() {
         let profile = &resolved
             .rig
             .as_ref()

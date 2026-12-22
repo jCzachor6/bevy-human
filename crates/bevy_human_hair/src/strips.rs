@@ -8,14 +8,14 @@
 //! Strips cross at every angle, and the reflection of a fiber is only a few degrees wide.
 //! Left alone, a strip that lies across its neighbours lights up as one flat patch. The
 //! frame of each vertex therefore turns toward the flow of the hair around it: strips
-//! keep their small differences, and large ones shrink to [`LARGEST_TURN`].
+//! keep their small differences, and large ones shrink to `LARGEST_TURN`.
 //!
 //! The hair as a whole is a shell around the head: a sphere fitted to the roots, which
 //! continues as a vertical cylinder below its center. The normal of this shell and the
 //! hair above each vertex give the light of the whole volume, which the normals of single
 //! strips do not. A map of the shell holds how high the hair lies, and where it ends, so
 //! that it can thin out toward the skin.
-use crate::FiberImages;
+use crate::{FiberImages, layout::tile};
 use human_core::{Vec2, Vec3, geometry::RenderGeometry};
 use std::{
     collections::HashMap,
@@ -41,10 +41,24 @@ const LOWEST: f32 = 2.0;
 const ABOVE: f32 = 0.006;
 /// The depth below the outer hair at which half of the light remains, in meters.
 const HALF_DEPTH: f32 = 0.006;
+/// The heights above the shell between which a tail or a braid leaves the head, in meters.
+const FREE: (f32, f32) = (0.012, 0.028);
+/// The size of the cells in which the middle of a tail or a braid is found, in meters.
+const VOLUME_CELL: f32 = 0.03;
 /// The distance from the edge of the hair over which it thins out, in meters.
-const EDGE_BAND: f32 = 0.01;
-/// The part of the reach of a cell of the map that [`EDGE_BAND`] takes.
+const EDGE_BAND: f32 = 0.007;
+/// The part of the reach of a cell of the map that `EDGE_BAND` takes.
 const BAND_IN_REACH: f32 = 0.69;
+/// The lengths between which a strip gains its full shine, in meters. Short hairs stand in
+/// many directions, so a crop is dull.
+const DULL: f32 = 0.02;
+const SHINY: f32 = 0.1;
+/// How much of its shine long hair loses toward its ends.
+const WORN: f32 = 0.6;
+/// The depth of a torso over its width, squared, and where the shell takes this shape: the
+/// distances below its center in radii.
+const TORSO: f32 = 0.36;
+const JAW: (f32, f32) = (0.7, 1.4);
 /// The widest gap between two parts of the hair that is not an edge, such as the part, in
 /// meters.
 const EDGE_GAP: f32 = 0.016;
@@ -88,8 +102,8 @@ pub struct Strand {
     pub group: f32,
     /// The tile of the atlas that the strip shows.
     pub tile: usize,
-    /// How close the vertex lies to the edge of the hair: 1 on the edge, 0 from a
-    /// centimeter inside.
+    /// How close the vertex lies to the edge of the hair: 1 on the edge, 0 from
+    /// `EDGE_BAND` inside.
     pub edge: f32,
 }
 
@@ -146,8 +160,11 @@ pub fn strand_attributes(geometry: &RenderGeometry, atlas: &FiberImages) -> Stra
     }
     let mut strands = vec![Strand::default(); count];
     let mut roots = Vec::new();
-    // How far each vertex lies along its strip, from 0 to 1.
+    // How far each vertex lies along its strip, from 0 to 1, and the length of the strip.
     let mut progress = vec![0.0f32; count];
+    let mut lengths = vec![0.0f32; count];
+    // The side of its strip that each vertex lies on, over all strips.
+    let mut sides = vec![0usize; count];
     for (order, piece) in pieces(geometry).into_iter().enumerate() {
         // The middle of each cross section, from the root.
         let mut sections: Vec<(f32, Vec3, u32)> = Vec::new();
@@ -175,12 +192,24 @@ pub fn strand_attributes(geometry: &RenderGeometry, atlas: &FiberImages) -> Stra
             }
             arcs.push((v, arc));
         }
-        let root = middles.first().map_or(Vec3::ZERO, |m| m.1);
-        roots.push(root);
-        let jitter = hash(order as u32 ^ 0x9e37_79b9) - 0.5;
-        let group = noise(root / GROUP_CELL) + 0.22 * jitter;
         let middle = piece.iter().map(|&i| geometry.uvs[i]).sum::<Vec2>() / piece.len() as f32;
         let tile = atlas.tile_at(middle);
+        // A strip that begins farther down its tile goes on from another one, past a fold. It
+        // has no root of its own, and its distances count from the root of the hair.
+        let [_, top, _, height] = atlas.tiles()[tile];
+        let down = |v: f32| (v * atlas.atlas_size().1 as f32 - top as f32) / height as f32;
+        let ends = [arcs.first(), arcs.last()].map(|end| end.map_or(0.0, |&(v, _)| down(v)));
+        if ends[0] > 0.03 && ends[1] > ends[0] {
+            let whole = arc / (ends[1] - ends[0]);
+            arcs.iter_mut().for_each(|(_, a)| *a += whole * ends[0]);
+            arc = whole;
+        }
+        let root = middles.first().map_or(Vec3::ZERO, |m| m.1);
+        if ends[0] <= 0.03 {
+            roots.push(root);
+        }
+        let jitter = hash(order as u32 ^ 0x9e37_79b9) - 0.5;
+        let group = noise(root / GROUP_CELL) + 0.22 * jitter;
         for &i in &piece {
             let v = geometry.uvs[i].y;
             let k = arcs.partition_point(|&(sv, _)| sv < v).min(arcs.len() - 1);
@@ -191,6 +220,8 @@ pub fn strand_attributes(geometry: &RenderGeometry, atlas: &FiberImages) -> Stra
                 edge: 0.0,
             };
             progress[i] = arcs[k].1 / arc.max(1e-6);
+            lengths[i] = arc;
+            sides[i] = 2 * order + usize::from(geometry.uvs[i].x > middle.x);
         }
     }
     // Without a shell, each strip is its own outer hair.
@@ -198,24 +229,63 @@ pub fn strand_attributes(geometry: &RenderGeometry, atlas: &FiberImages) -> Stra
     if let Some(shell) = Shell::fit(&roots) {
         let cover = |i: usize| atlas.coverage(strands[i].tile);
         let map = HairMap::new(shell, geometry, cover);
+        let volume = Volume::new((0..count).filter_map(|i| {
+            let bound = strands[i].tile == tile::BOUND as usize;
+            bound.then_some(geometry.positions[i])
+        }));
         for i in 0..count {
             let (p, n) = (geometry.positions[i], normals[i]);
             let [tx, ty, tz, w] = tangents[i];
             let t = Vec3::new(tx, ty, tz);
-            let out = (p - shell.axis(p)).normalize_or(n);
+            let mut out = shell.out(p).normalize_or(n);
+            let bound = strands[i].tile == tile::BOUND as usize;
+            if bound {
+                // Away from the head, a tail or a braid is a volume of its own.
+                let own = smooth(FREE.0, FREE.1, shell.height(p));
+                out = out
+                    .lerp(volume.out(p, n.cross(t) * w, n), own)
+                    .normalize_or(n);
+            }
             shells[i] = [
                 out.dot(t),
                 out.dot(n.cross(t) * w),
                 out.dot(n),
                 map.light(p),
             ];
-            // The ends of the strips thin out on their own.
-            strands[i].edge = map.edge(p) * (1.0 - smooth(0.65, 0.85, progress[i]));
+            if strands[i].tile != tile::STRAND as usize {
+                strands[i].edge = map.edge(p, n.cross(t) * w);
+            }
+        }
+        // How close each side of a strip came to the edge before its tip.
+        let mut before = vec![0.0f32; sides.iter().max().map_or(0, |last| last + 1)];
+        for i in 0..count {
+            if (0.2..0.65).contains(&progress[i]) {
+                before[sides[i]] = before[sides[i]].max(strands[i].edge);
+            }
+        }
+        // Loose locks thin out toward the skin, where single strands go on. The ends of
+        // the strips thin out on their own, but a short strip that already thinned out along
+        // the edge does not come back at its tip. Bound hair is thin only at its roots.
+        for i in 0..count {
+            let edge = strands[i].edge;
+            strands[i].edge = if strands[i].tile == tile::BOUND as usize {
+                edge * (1.0 - smooth(0.02, 0.04, strands[i].arc))
+            } else {
+                let short = 1.0 - smooth(0.07, 0.1, lengths[i]);
+                let gone = short * smooth(0.35, 0.7, before[sides[i]]) * before[sides[i]];
+                let tip = edge * (1.0 - smooth(0.65, 0.85, progress[i]));
+                tip.max(gone * smooth(0.45, 0.65, progress[i]))
+            };
         }
     }
-    for (shell, share) in shells.iter_mut().zip(agreement) {
-        // A strip that lies across the hair around it keeps little of its shine.
-        let shine = 0.12 + 0.88 * smooth(0.2, 0.65, share);
+    let along = lengths.into_iter().zip(progress);
+    for ((shell, share), (length, progress)) in shells.iter_mut().zip(agreement).zip(along) {
+        // A strip that lies across the hair around it keeps little of its shine. The ends of
+        // long hair are worn.
+        let worn = WORN * smooth(0.55, 1.0, progress) * smooth(0.12, 0.25, length);
+        let shine = (0.12 + 0.88 * smooth(0.2, 0.65, share))
+            * (0.35 + 0.65 * smooth(DULL, SHINY, length))
+            * (1.0 - worn);
         shell[..3].iter_mut().for_each(|v| *v *= shine);
     }
     StrandAttributes {
@@ -224,6 +294,25 @@ pub fn strand_attributes(geometry: &RenderGeometry, atlas: &FiberImages) -> Stra
         strands: strands.into_iter().map(Strand::pack).collect(),
         shells,
     }
+}
+
+/// The tangents of a hair surface for a glTF file: across each strip, along the first texture
+/// coordinate. The bitangent `cross(normal, tangent) * w` points up the texture, from the tips to
+/// the roots, as the normal maps and the anisotropy maps of glTF have it. The hair material does
+/// not need them: it takes the frame of [`strand_attributes`].
+pub fn tangents(geometry: &RenderGeometry) -> Vec<[f32; 4]> {
+    let (along_u, along_v) = gradients(geometry);
+    let frames = along_u.into_iter().zip(along_v);
+    let frames = frames.zip(&geometry.normals).map(|((u, v), n)| {
+        let n = n.normalize_or(Vec3::Y);
+        let t = u.reject_from_normalized(n);
+        // A collapsed tip: the cross direction follows from the length direction.
+        let t = t.try_normalize().or_else(|| v.cross(n).try_normalize());
+        let t = t.unwrap_or_else(|| n.any_orthonormal_vector());
+        let w = if n.cross(t).dot(v) > 0.0 { -1.0 } else { 1.0 };
+        t.extend(w).to_array()
+    });
+    frames.collect()
 }
 
 /// The mean direction of the hair around each point: a grid of cells, each with the hair
@@ -304,6 +393,47 @@ impl Flow {
     }
 }
 
+/// Where the middle of a tail or a braid lies: the sum of the positions of bound hair in
+/// each cell of a grid, and their number.
+struct Volume(HashMap<[i32; 3], (Vec3, f32)>);
+
+impl Volume {
+    fn new(positions: impl Iterator<Item = Vec3>) -> Self {
+        let mut cells = HashMap::new();
+        for p in positions {
+            let cell: &mut (Vec3, f32) = cells.entry(Self::cell(p)).or_default();
+            cell.0 += p;
+            cell.1 += 1.0;
+        }
+        Self(cells)
+    }
+
+    fn cell(p: Vec3) -> [i32; 3] {
+        (p / VOLUME_CELL).floor().to_array().map(|v| v as i32)
+    }
+
+    /// The direction from the middle of the bound hair near `p` to `p`, across `along`. In
+    /// the middle itself, `normal` decides.
+    fn out(&self, p: Vec3, along: Vec3, normal: Vec3) -> Vec3 {
+        let [x, y, z] = Self::cell(p);
+        let (mut sum, mut all) = (Vec3::ZERO, 0.0);
+        for i in 0..27 {
+            let at = [i % 3 - 1, i / 3 % 3 - 1, i / 9 - 1];
+            let cell = [x, y, z];
+            let cell = [0, 1, 2].map(|axis| cell[axis].wrapping_add(at[axis]));
+            if let Some(&(positions, count)) = self.0.get(&cell) {
+                // A smooth weight, so that the direction has no steps between cells.
+                let far = (positions / count).distance(p) / (1.5 * VOLUME_CELL);
+                let share = (1.0 - far * far).max(0.0).powi(2);
+                sum += positions * share;
+                all += count * share;
+            }
+        }
+        let away = if all > 0.0 { p - sum / all } else { Vec3::ZERO };
+        (away.reject_from(along) + normal * 0.002).normalize_or(normal)
+    }
+}
+
 /// The shell of the hair: a sphere through the roots, and a vertical cylinder of the
 /// same radius below its center.
 #[derive(Clone, Copy, Debug)]
@@ -356,6 +486,15 @@ impl Shell {
     /// The axis point of the shell nearest to a position.
     fn axis(self, p: Vec3) -> Vec3 {
         Vec3::new(self.center.x, p.y.min(self.center.y), self.center.z)
+    }
+
+    /// The direction away from the hair and what carries it. Hair below the jaw lies on the
+    /// chest, the shoulders and the back, which are together much wider than deep.
+    fn out(self, p: Vec3) -> Vec3 {
+        let mut out = p - self.axis(p);
+        let low = (self.center.y - p.y) / self.radius;
+        out.x *= 1.0 - (1.0 - TORSO) * smooth(JAW.0, JAW.1, low);
+        out
     }
 
     /// The place of a position on the shell: its direction around the vertical axis, from 0
@@ -544,22 +683,39 @@ impl HairMap {
     }
 
     /// How close a position lies to the edge of the hair: 1 on the edge, 0 from
-    /// [`EDGE_BAND`] inside it.
-    fn edge(&self, p: Vec3) -> f32 {
+    /// `EDGE_BAND` inside it. The hair of the position runs along `along`. Where it points
+    /// out of the hair, it has no edge but ends in its own tips.
+    fn edge(&self, p: Vec3, along: Vec3) -> f32 {
         let across = self.cells.across;
         let (turn, below) = self.shell.place(p);
-        let x = turn * across as f32 - 0.5;
-        let y = (below / CELL - 0.5).max(0.0);
         let at = |column: i64, row: usize| {
             let column = column.rem_euclid(across as i64) as usize;
             self.bare[row.min(self.cells.rows - 1) * across + column]
         };
-        let (column, row) = (x.floor() as i64, y as usize);
-        let (fx, fy) = (x - x.floor(), y.fract());
-        let line = |row: usize| at(column, row) * (1.0 - fx) + at(column + 1, row) * fx;
+        // The bare share a number of cells to the side and below.
+        let share = |side: f32, down: f32| {
+            let x = turn * across as f32 - 0.5 + side;
+            let y = (below / CELL - 0.5 + down).max(0.0);
+            let (column, row) = (x.floor() as i64, y as usize);
+            let (fx, fy) = (x - x.floor(), y.fract());
+            let line = |row: usize| at(column, row) * (1.0 - fx) + at(column + 1, row) * fx;
+            line(row) * (1.0 - fy) + line(row + 1) * fy
+        };
         // Beside a straight edge, the bare share of a disk falls almost evenly with the
         // distance: from one half to a tenth at 0.69 of its radius.
-        ((line(row) * (1.0 - fy) + line(row + 1) * fy - 0.1) / 0.38).clamp(0.0, 1.0)
+        let edge = ((share(0.0, 0.0) - 0.1) / 0.38).clamp(0.0, 1.0);
+        if edge == 0.0 {
+            return 0.0;
+        }
+        let out = (p - self.shell.axis(p)).normalize_or(Vec3::Y);
+        let around = Vec3::NEG_Y.cross(out).normalize_or(Vec3::X);
+        let down = out.cross(around).normalize_or(Vec3::NEG_Y);
+        let wide = CELL / self.cells.width((below / CELL) as usize).max(1e-4);
+        let bare = around * (share(wide, 0.0) - share(-wide, 0.0))
+            + down * (share(0.0, 1.0) - share(0.0, -1.0));
+        let outward = along.dot(bare.normalize_or_zero());
+        // Hair that grows from the edge into the hair starts in points of its own.
+        edge * (1.0 - smooth(0.15, 0.6, outward)) * (1.0 - 0.6 * smooth(0.3, 0.8, -outward))
     }
 }
 
@@ -631,7 +787,7 @@ fn pieces(geometry: &RenderGeometry) -> Vec<Vec<usize>> {
 }
 
 /// 0 below `low`, 1 above `high`, and a smooth step between them.
-fn smooth(low: f32, high: f32, x: f32) -> f32 {
+pub(crate) fn smooth(low: f32, high: f32, x: f32) -> f32 {
     let t = ((x - low) / (high - low)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -932,14 +1088,16 @@ mod tests {
         }
         let near = |cover: f32| {
             let map = HairMap::new(shell, &geometry, |_| cover);
-            move |x: f32| map.edge(on(x, -0.06))
+            move |x: f32| map.edge(on(x, -0.06), Vec3::NEG_Y)
         };
         let hair = near(0.7);
         for edge in [-0.05f32, 0.05] {
             let inside = |d: f32| hair(edge - d.copysign(edge));
             assert!(inside(0.0) > 0.75, "{edge}: {}", inside(0.0));
-            assert!(inside(0.004) > 0.3 && inside(0.004) < 0.9);
-            assert!(inside(0.016) < 0.05, "{edge}: {}", inside(0.016));
+            let half = inside(0.4 * EDGE_BAND);
+            assert!(half > 0.3 && half < 0.9, "{edge}: {half}");
+            let past = inside(1.6 * EDGE_BAND);
+            assert!(past < 0.05, "{edge}: {past}");
         }
         for x in [-0.006, 0.0, 0.006] {
             assert!(hair(x) < 0.05, "the part at {x}: {}", hair(x));

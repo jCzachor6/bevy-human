@@ -4,9 +4,7 @@ Scalp hair for [bevy_human](https://crates.io/crates/bevy_human). Embedded Infin
 where the guides grow on a scalp chart, the path of each guide, and the strand maps. The
 builder fits the guides to the head of a generated body. Bevy draws the result.
 
-Release 0.7 is in progress. Use `loose_waves` for static and skinned humans.
-The other style names give a diagnostic at `/hair`. Independent hair motion is still
-in development.
+Release 0.7 is in progress. All five styles work for static, skinned and moving hair.
 
 ## Recipe
 
@@ -49,21 +47,25 @@ with another body topology fails with `HUMAN_INCOMPATIBLE_ASSET` at `/hair`.
 | None | The builder and its data. It needs no engine, window, or C++ compiler. |
 | `ips` | Runs the embedded programs with the Infinite Props runtime (C++, MPL-2.0). Without it, the host gives the guide layout and the fiber atlas. |
 | `render` | The Bevy plugin `HairPlugin` and the hair material `HairMaterial`, with its inspection views (`HairView`). |
-| `motion` | Requests motion support. Enables `render`. The current mesh follows the rig. |
+| `motion` | Moves the hair on the GPU: `HairRig` prepares a hair and `HairMotion` moves it for one actor. Enables `render`. |
 
 `bevy_human` installs `HairPlugin` with its `render` feature, and its feature `hair-motion`
-enables `motion`. A server without `render` keeps the hair of a recipe in its snapshots and
+moves the hair of the recipes with `motion`. Without a renderer, compute shaders or enough
+memory the same hair follows the rig. A server without `render` keeps the hair of a recipe in its snapshots and
 builds no hair.
 
 ## Build
 
 With `ips`, call `ips::atlas(spec.seed)` and `ips::guides(spec.shape(), tile_count)`.
 With a host runtime, pass the checked `FiberAtlas` and `GuideLayout` directly to `fit`.
+A layout can gather guides at a tie and wind a band around them.
 Keep the original logical positions for the chart. Supply the morphed positions and
 weights in `ScalpInput`. Use the visible body or proxy for clearance.
 
-`HairBuild::part()` batches the layers into one masked surface. The individual layers
-retain root bindings, guide and lock IDs, rest distances and offsets for inspection.
+`fit` gives one masked surface with all layers, and the `HairBuild` behind it. The build keeps the
+root bindings, the fitted guides, and the strips with their guide and lock IDs. For each row of the
+surface it names the point of the guide that the row follows. `HairBuild::bundles` holds the axis
+of each tail or braid. `levels::reduce` draws the same hair at a lower detail level.
 See the [chart and program contract](https://github.com/jCzachor6/bevy-human/blob/main/docs/hair.md).
 
 ## Identity

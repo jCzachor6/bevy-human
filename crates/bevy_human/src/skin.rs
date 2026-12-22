@@ -51,6 +51,11 @@ impl FittedTangents {
 #[derive(Resource)]
 pub(crate) struct VisibilitySupport(pub bool);
 
+/// A solver on the GPU writes every vertex of this surface and its bounds. The CPU copy of
+/// the vertices sleeps, unless the host needs it.
+#[derive(Component)]
+pub(crate) struct GpuPosed;
+
 /// The boxes contain rest vertices for every nonzero influence, including
 /// influences outside the first four used by GPU skinning.
 #[derive(Component, Default)]
@@ -154,7 +159,7 @@ type BoundSurface<'w> = (
 pub(crate) fn prepare_bounds(
     support: Res<VisibilitySupport>,
     mut frames: ResMut<PoseFrames>,
-    mut skins: Query<BoundSurface>,
+    mut skins: Query<BoundSurface, Without<GpuPosed>>,
     joints: Query<Ref<GlobalTransform>>,
 ) {
     frames.0.clear();
@@ -228,6 +233,7 @@ pub(crate) fn update_cpu_skins(
         Ref<GlobalTransform>,
         &mut CpuState,
         Option<&ViewVisibility>,
+        Has<GpuPosed>,
     )>,
     required: Query<(), With<crate::HumanMeshRequired>>,
     parents: Query<(Option<&Visibility>, Option<&ChildOf>)>,
@@ -235,14 +241,16 @@ pub(crate) fn update_cpu_skins(
     #[cfg(feature = "tinynedo")] solvers: crate::cloth::SolverNeeds,
     joints: Query<Ref<GlobalTransform>>,
 ) {
-    for (entity, skin, mesh_handle, transform, mut state, view) in &mut skins {
-        let needed = required.contains(entity)
-            || required.contains(skin.skeleton)
-            || if support.0 {
+    for (entity, skin, mesh_handle, transform, mut state, view, gpu) in &mut skins {
+        let seen = || {
+            if support.0 {
                 view.is_none_or(|v| v.get())
             } else {
                 enabled(entity, &parents)
-            };
+            }
+        };
+        let needed =
+            required.contains(entity) || required.contains(skin.skeleton) || (!gpu && seen());
         #[cfg(feature = "tinynedo")]
         let needed = needed || solvers.requires(skin.skeleton, entity);
         if !needed {

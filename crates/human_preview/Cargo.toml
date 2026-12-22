@@ -15,6 +15,7 @@ license.workspace = true
 default = ["material-maps"]
 material-maps = ["bevy_human/material-maps"]
 tinynedo = ["bevy_human/tinynedo"]
+hair-motion = ["bevy_human/hair-motion"]
 
 [dependencies]
 bevy = { workspace = true, features = ["bevy_log", "bevy_winit", "x11", "png", "file_watcher", "bevy_ui_render", "bevy_text", "default_font", "bevy_gizmos_render"] }

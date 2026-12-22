@@ -6,8 +6,35 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The most guides of one layout.
 pub const MAX_GUIDES: usize = 512;
+/// The tiles of the fiber atlas, in the order of `fibers.ips`.
+pub mod tile {
+    /// A dense lock.
+    pub const DENSE: u32 = 0;
+    /// A lock that splits in two.
+    pub const SPLIT: u32 = 1;
+    /// A few separate hairs.
+    pub const SPARSE: u32 = 2;
+    /// Loose curls, for the inside of dense hair.
+    pub const CURLS: u32 = 3;
+    /// A single strand.
+    pub const STRAND: u32 = 4;
+    /// Parallel strands from side to side, for the hair past a tie.
+    pub const BOUND: u32 = 5;
+    /// Tufts that end in points, for short hair.
+    pub const TUFTS: u32 = 6;
+    /// The ribbon of a coil.
+    pub const COIL: u32 = 7;
+    /// The number of tiles.
+    pub const COUNT: u32 = 8;
+}
+
 /// The most knots of one guide.
 pub const MAX_KNOTS: usize = 64;
+/// The most bundles of one layout, and the most bands.
+pub const MAX_BUNDLES: usize = 8;
+/// The IDs from here on belong to the axes of the bundles in a build. No guide of a layout
+/// has one.
+pub const FIRST_AXIS: u32 = 1 << 23;
 /// The longest side of a fiber atlas, in pixels.
 pub const MAX_ATLAS_SIZE: u32 = 4096;
 
@@ -27,6 +54,24 @@ pub struct Guide {
     pub first: u32,
     /// The number of knots of the guide.
     pub count: u32,
+    /// The tie that gathers the guide. `None` for a loose guide.
+    pub tie: Option<Tie>,
+}
+
+/// Where a guide joins a bundle, such as a tail or a braid. Up to the tie, the guide
+/// follows the scalp. From the tie on, the guides of a bundle move as one piece.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tie {
+    pub bundle: u32,
+    /// The knot of the guide at the tie. It is the same for every guide of a bundle.
+    pub knot: u32,
+}
+
+/// Hair wound around a bundle at one of its knots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Band {
+    pub bundle: u32,
+    pub knot: u32,
 }
 
 /// A point of the path of a guide, relative to its root.
@@ -45,9 +90,11 @@ pub struct Knot {
 pub struct GuideLayout {
     guides: Vec<Guide>,
     knots: Vec<Knot>,
+    bands: Vec<Band>,
 }
 
-/// Root outputs of a version 1 layout. No image dimensions enter these values.
+/// Root outputs of a version 1 layout. No image dimensions enter these values. The lists
+/// `ties` and `bands` are optional: loose hair has neither.
 pub type PointLists = BTreeMap<String, Vec<[f32; 2]>>;
 
 pub(crate) fn integer(value: f32, field: &str) -> HumanResult<u32> {
@@ -61,7 +108,7 @@ pub(crate) fn integer(value: f32, field: &str) -> HumanResult<u32> {
 }
 
 impl GuideLayout {
-    /// Read the six named pair arrays from a program or an engine-free host.
+    /// Read the named pair arrays from a program or an engine-free host.
     pub fn from_lists(lists: &PointLists, tiles: u32) -> HumanResult<Self> {
         let read = |name: &str, max: usize, count: Option<usize>| {
             let Some(list) = lists.get(name) else {
@@ -83,10 +130,22 @@ impl GuideLayout {
         let groups = per_guide("groups")?;
         let ranges = per_guide("ranges")?;
         let shape = per_guide("shape")?;
+        // A bundle ID counts from 1. A loose guide has 0.
+        let ties = lists.get("ties").map(|_| per_guide("ties")).transpose()?;
         let path = read("path", MAX_GUIDES * MAX_KNOTS, None)?;
         let profile = read("profile", MAX_GUIDES * MAX_KNOTS, Some(path.len()))?;
         let mut guides = Vec::with_capacity(roots.len());
         for (i, &root) in roots.iter().enumerate() {
+            let tie = match ties {
+                Some(ties) => match integer(ties[i][0], "ties.bundle")? {
+                    0 => None,
+                    bundle => Some(Tie {
+                        bundle,
+                        knot: integer(ties[i][1], "ties.knot")?,
+                    }),
+                },
+                None => None,
+            };
             guides.push(Guide {
                 root,
                 id: integer(groups[i][0], "groups.id")?,
@@ -95,6 +154,7 @@ impl GuideLayout {
                 count: integer(ranges[i][1], "ranges.count")?,
                 layer: integer(shape[i][0], "shape.layer")?,
                 tile: integer(shape[i][1], "shape.tile")?,
+                tie,
             });
         }
         let knots = path
@@ -106,11 +166,28 @@ impl GuideLayout {
                 half_width,
             })
             .collect();
-        Self::new(guides, knots, tiles)
+        let bands = match lists.get("bands") {
+            Some(_) => read("bands", MAX_BUNDLES, None)?
+                .iter()
+                .map(|&[bundle, knot]| {
+                    Ok(Band {
+                        bundle: integer(bundle, "bands.bundle")?,
+                        knot: integer(knot, "bands.knot")?,
+                    })
+                })
+                .collect::<HumanResult<_>>()?,
+            None => Vec::new(),
+        };
+        Self::new(guides, knots, bands, tiles)
     }
 
-    /// Check guides and knots for an atlas with `tiles` tiles.
-    pub fn new(guides: Vec<Guide>, knots: Vec<Knot>, tiles: u32) -> HumanResult<Self> {
+    /// Check guides, knots and bands for an atlas with `tiles` tiles.
+    pub fn new(
+        guides: Vec<Guide>,
+        knots: Vec<Knot>,
+        bands: Vec<Band>,
+        tiles: u32,
+    ) -> HumanResult<Self> {
         let invalid = |message: String| error(ErrorCode::HumanGeometry, message);
         if guides.is_empty() || guides.len() > MAX_GUIDES {
             return Err(invalid(format!(
@@ -119,12 +196,17 @@ impl GuideLayout {
             )));
         }
         let mut ids = BTreeSet::new();
+        // The knot of the tie of each bundle, and the length of its longest guide.
+        let mut bundles = BTreeMap::<u32, (u32, u32)>::new();
         let mut next = 0usize;
         for (index, guide) in guides.iter().enumerate() {
             let fail =
                 |problem: &str| invalid(format!("guide {index} (ID {}) {problem}", guide.id));
             if !ids.insert(guide.id) {
                 return Err(fail("repeats an ID"));
+            }
+            if guide.id >= FIRST_AXIS {
+                return Err(fail("has an ID of the axes of the bundles"));
             }
             if !guide.root.iter().all(|v| (0.0..=1.0).contains(v)) {
                 return Err(fail("has a root outside the scalp chart"));
@@ -161,6 +243,29 @@ impl GuideLayout {
             if path[0].offset != [0.0; 2] || path[0].lift != 0.0 {
                 return Err(fail("does not start at its root"));
             }
+            if let Some(Tie { bundle, knot }) = guide.tie {
+                if knot < 2 || knot + 1 >= guide.count {
+                    return Err(fail("needs 2 knots before its tie and 1 after it"));
+                }
+                let (tie, longest) = bundles.entry(bundle).or_insert((knot, 0));
+                if *tie != knot {
+                    return Err(fail("has its tie at another knot than its bundle"));
+                }
+                *longest = guide.count.max(*longest);
+            }
+        }
+        if bundles.len() > MAX_BUNDLES || bands.len() > MAX_BUNDLES {
+            return Err(invalid(format!(
+                "a layout has at most {MAX_BUNDLES} bundles and bands"
+            )));
+        }
+        for (index, band) in bands.iter().enumerate() {
+            let fits = bundles
+                .get(&band.bundle)
+                .is_some_and(|&(tie, longest)| (tie..longest - 1).contains(&band.knot));
+            if !fits {
+                return Err(invalid(format!("band {index} lies outside its bundle")));
+            }
         }
         if next != knots.len() {
             return Err(invalid(format!(
@@ -168,11 +273,19 @@ impl GuideLayout {
                 knots.len() - next
             )));
         }
-        Ok(Self { guides, knots })
+        Ok(Self {
+            guides,
+            knots,
+            bands,
+        })
     }
 
     pub fn guides(&self) -> &[Guide] {
         &self.guides
+    }
+
+    pub fn bands(&self) -> &[Band] {
+        &self.bands
     }
 
     /// The knots of a guide of this layout, root first.
@@ -294,6 +407,7 @@ mod tests {
             tile: 0,
             first,
             count,
+            tie: None,
         }
     }
 
@@ -308,7 +422,7 @@ mod tests {
     }
 
     fn rejected(guides: Vec<Guide>, knots: Vec<Knot>) -> String {
-        let error = GuideLayout::new(guides, knots, 1).unwrap_err();
+        let error = GuideLayout::new(guides, knots, vec![], 1).unwrap_err();
         assert_eq!(error.code, ErrorCode::HumanGeometry);
         assert_eq!(error.pointer, "/hair");
         error.message
@@ -317,7 +431,8 @@ mod tests {
     #[test]
     fn a_layout_keeps_the_knots_of_each_guide_together() {
         let knots = [path(3), path(2)].concat();
-        let layout = GuideLayout::new(vec![guide(7, 0, 3), guide(9, 3, 2)], knots, 1).unwrap();
+        let layout =
+            GuideLayout::new(vec![guide(7, 0, 3), guide(9, 3, 2)], knots, vec![], 1).unwrap();
         let second = &layout.guides()[1];
         assert_eq!(layout.knots(second).len(), 2);
         assert_eq!(layout.knots(second)[1].offset, [0.0, 0.05]);
@@ -346,6 +461,40 @@ mod tests {
         assert!(rejected(vec![guide(7, 0, 3)], infinite).contains("finite"));
         let many: Vec<_> = (0..513).map(|i| guide(i, i * 2, 2)).collect();
         assert!(rejected(many, path(1026)).contains("513"));
+    }
+
+    #[test]
+    fn the_guides_of_a_bundle_share_their_tie() {
+        let tied = |id, first, count, bundle, knot| Guide {
+            tie: Some(Tie { bundle, knot }),
+            ..guide(id, first, count)
+        };
+        let knots = || [path(5), path(4)].concat();
+        let make = |guides: Vec<Guide>, bands: Vec<Band>| {
+            GuideLayout::new(guides, knots(), bands, 1).map_err(|e| e.message)
+        };
+        let both = vec![tied(7, 0, 5, 1, 2), tied(9, 5, 4, 1, 2)];
+        let band = |knot| Band { bundle: 1, knot };
+        let layout = make(both.clone(), vec![band(2), band(3)]).unwrap();
+        assert_eq!(layout.bands().len(), 2);
+        for outside in [1, 4] {
+            let error = make(both.clone(), vec![band(outside)]).unwrap_err();
+            assert!(error.contains("outside its bundle"), "{error}");
+        }
+        assert!(make(vec![guide(7, 0, 5), guide(9, 5, 4)], vec![band(2)]).is_err());
+        for (knot, problem) in [(3, "2 knots before"), (1, "2 knots before")] {
+            let other = vec![tied(7, 0, 5, 1, 2), tied(9, 5, 4, 1, knot)];
+            assert!(make(other, vec![]).unwrap_err().contains(problem));
+        }
+        let apart = GuideLayout::new(
+            vec![tied(7, 0, 5, 1, 2), tied(9, 5, 5, 1, 3)],
+            [path(5), path(5)].concat(),
+            vec![],
+            1,
+        );
+        assert!(apart.unwrap_err().message.contains("another knot"));
+        let reserved = vec![guide(FIRST_AXIS, 0, 5), guide(9, 5, 4)];
+        assert!(make(reserved, vec![]).unwrap_err().contains("axes"));
     }
 
     #[test]

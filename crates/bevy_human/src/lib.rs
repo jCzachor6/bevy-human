@@ -6,18 +6,26 @@ mod cloth;
 pub mod components;
 #[cfg(feature = "tinynedo")]
 pub use cloth::{
-    HumanCloth, HumanClothPlugin, HumanClothStatus, HumanSimulationReset, HumanSimulationSettings,
+    HumanCloth, HumanClothPlugin, HumanClothStatus, HumanSimulationSettings,
     HumanSimulationSupport, HumanSoftBody, HumanSoftBodyPlugin, HumanSoftBodyStatus,
 };
 mod dimensions;
 mod face_motion;
 pub use face_motion::HumanFaceMotion;
 mod game;
+#[cfg(feature = "hair-motion")]
+mod hair_motion;
+#[cfg(feature = "hair-motion")]
+pub use hair_motion::{HumanHairMotion, HumanHairMotionStatus, HumanWind};
 mod lifecycle;
 #[cfg(feature = "render")]
 mod lod;
 mod playback;
 mod registry;
+#[cfg(any(feature = "tinynedo", feature = "hair-motion"))]
+mod simulation;
+#[cfg(any(feature = "tinynedo", feature = "hair-motion"))]
+pub use simulation::HumanSimulationReset;
 #[cfg(feature = "render")]
 mod skin;
 mod sockets;
@@ -216,6 +224,10 @@ impl Plugin for HumanPlugin {
                     .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
             );
         }
+        #[cfg(any(feature = "tinynedo", feature = "hair-motion"))]
+        simulation::install(app);
+        #[cfg(feature = "hair-motion")]
+        hair_motion::plugin(app);
     }
 
     #[cfg(feature = "render")]
@@ -227,6 +239,8 @@ impl Plugin for HumanPlugin {
 }
 
 pub mod prelude {
+    #[cfg(any(feature = "tinynedo", feature = "hair-motion"))]
+    pub use crate::HumanSimulationReset;
     #[cfg(feature = "render")]
     pub use crate::edit_human_image;
     pub use crate::{
@@ -249,9 +263,10 @@ pub mod prelude {
     };
     #[cfg(feature = "tinynedo")]
     pub use crate::{
-        HumanCloth, HumanClothPlugin, HumanClothStatus, HumanSimulationReset,
-        HumanSimulationSettings, HumanSimulationSupport, HumanSoftBody, HumanSoftBodyPlugin,
-        HumanSoftBodyStatus,
+        HumanCloth, HumanClothPlugin, HumanClothStatus, HumanSimulationSettings,
+        HumanSimulationSupport, HumanSoftBody, HumanSoftBodyPlugin, HumanSoftBodyStatus,
     };
+    #[cfg(feature = "hair-motion")]
+    pub use crate::{HumanHairMotion, HumanHairMotionStatus, HumanWind};
     pub use human_core::{HumanError, HumanRecipe, recipe::ValidatedRecipe};
 }

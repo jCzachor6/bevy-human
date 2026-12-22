@@ -55,6 +55,18 @@ fn parts(app: &mut App, root: Entity) -> Vec<PartRecord> {
         .map(|(e, _, part, mesh, material)| (e, part.clone(), mesh.id(), material.id()))
         .collect()
 }
+/// The hair has its own material type, so `parts` does not list it.
+fn hair_mesh(app: &mut App, root: Entity) -> AssetId<Mesh> {
+    let mut query = app
+        .world_mut()
+        .query::<(&HumanOwned, &HumanPart, &Mesh3d)>();
+    query
+        .iter(app.world())
+        .find(|(owned, part, _)| owned.root == root && **part == HumanPart::Hair)
+        .unwrap()
+        .2
+        .id()
+}
 fn body_material(app: &mut App, root: Entity) -> AssetId<StandardMaterial> {
     parts(app, root)
         .iter()
@@ -256,6 +268,8 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
         assert_eq!(a.2, b.2);
         assert_ne!(a.3, b.3);
     }
+    let hair = hair_mesh(&mut app, a);
+    assert_eq!(hair, hair_mesh(&mut app, b));
     let a_material = body_material(&mut app, a);
     let b_material = body_material(&mut app, b);
     let b_color = app
@@ -425,6 +439,8 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
         let mut live: std::collections::HashSet<_> =
             parts(&mut app, a).iter().map(|p| p.2).collect();
         live.extend(b_parts.iter().map(|p| p.2));
+        live.insert(hair_mesh(&mut app, a));
+        assert_eq!(hair_mesh(&mut app, b), hair);
         assert_eq!(app.world().resource::<Assets<Mesh>>().len(), live.len());
     }
     let generation = app.world().get::<HumanActive>(a).unwrap().generation;
@@ -466,7 +482,8 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
             .all(|part| app.world().get_entity(part.0).is_err())
     );
     assert_eq!(parts(&mut app, b), b_parts);
-    assert_eq!(app.world().resource::<Assets<Mesh>>().len(), 11);
+    // The eleven standard parts and the hair.
+    assert_eq!(app.world().resource::<Assets<Mesh>>().len(), 12);
     assert_eq!(app.world().resource::<Assets<StandardMaterial>>().len(), 11);
     assert_eq!(
         app.world_mut().query::<&Camera>().iter(app.world()).count(),

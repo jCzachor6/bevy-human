@@ -964,6 +964,13 @@ impl Solver {
         Ok(())
     }
 
+    /// The vertices of the garment and of the body after [`Self::draw`], in the space of the
+    /// root and in the layout of their meshes.
+    #[cfg(feature = "hair-motion")]
+    pub fn drawn(&self) -> [Option<&Buffer>; 2] {
+        [&self.garment_export, &self.body_export].map(|e| e.as_ref().map(|e| &e.scratch))
+    }
+
     pub fn check_health(&self, encoder: &mut w::CommandEncoder) -> Result<(), String> {
         check_fault(encoder, &self.health, &self.fault, &self.readback)
     }

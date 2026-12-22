@@ -1,29 +1,44 @@
 # Scalp hair
 
-Use `loose_waves` with the hm08 model. A static portrait needs no rig. With a rig, the
-hair follows the head. The hair material of `bevy_human_hair` shades the strips.
-There is no independent hair motion yet.
+Five styles fit any head of the hm08 model. A static portrait needs no rig. With a rig, the
+hair follows the head, and with `hair.motion` the [solver](#motion) moves it on the GPU. The
+hair material of `bevy_human_hair` shades the strips.
 
-## Inspect the two portraits
+## Styles
 
-Build the preview once. The following views use the original 1280 × 900 camera records
-and reference lighting. Run the commands from the workspace root.
+| `hair.style` | Curl | Structure that every seed and curl keeps | Example |
+| --- | --- | --- | --- |
+| `loose_waves` | 0.35 | A part beside the middle. Waves split into locks that end at different heights and frame the cheeks. An inner layer closes the gaps between the waves. | `hair-loose-waves` |
+| `textured_crop` | 0.20 | A whorl near the crown. Tufts fan to the front; the sides, the sideburns and the nape are short. | `hair-textured-crop` |
+| `woven_braid` | 0.25 | A part, a fringe beside the brow, and three strands that cross in turn down to a band and a loose tuft. | `hair-woven-braid` |
+| `tied_tail` | 0.30 | Roots that point to a high tie. The tail opens below its band. Short hairs stay loose at the ears. | `hair-tied-tail` |
+| `tight_coils` | 0.85 | Clusters of coils with their own radius, pitch, phase and length around a dense middle. | `hair-tight-coils` |
+
+The examples are recipes in `assets/humans/`. Each one walks, wears the casual suit and asks
+for hair motion. The seed varies the part, the groups, the ends and the stray hairs. The
+length, density and curl of the recipe act within the style. A recolor keeps the seed and the
+geometry. A change of the hair keeps the body, the face and every other image.
+
+A build has 400 to 512 guides and at most 60,000 triangles, whatever its seed, length, density
+and curl are. Much long hair has the rows of its strips farther apart to stay in this budget.
+
+## Inspect the hair
+
+Build the preview once. The following view uses the original 1280 × 900 camera record of a
+portrait and its reference lighting. Run the commands from the workspace root.
 
 ```sh
 cargo build --locked -p human_preview
-mkdir -p screenshots/h4-loose-waves
+mkdir -p screenshots/hair
 
 target/debug/human_preview --human assets/humans/loose-waves-01.human.json \
   --package-root assets/packs --view face --lighting reference --light-yaw 0 --paused \
   --focus 2.7939677238464355e-09,1.304043173789978,0.020387746393680573 \
   --distance 0.48855891823768616 --yaw 0 --pitch 0 \
-  --screenshot screenshots/h4-loose-waves/01.png --once
+  --screenshot screenshots/hair/01.png --once
 
-target/debug/human_preview --human assets/humans/loose-waves-09.human.json \
-  --package-root assets/packs --view face --lighting reference --light-yaw 0 --paused \
-  --focus 9.313225746154785e-10,1.236876130104065,0.01522645354270935 \
-  --distance 0.5003018975257874 --yaw 0 --pitch 0 \
-  --screenshot screenshots/h4-loose-waves/09.png --once
+target/debug/human_preview --human assets/humans/hair-woven-braid.human.json \
+  --package-root assets/packs --view face --paused --yaw 180 --light-yaw 180
 ```
 
 Omit `--screenshot` and `--once` to orbit the head. Press **G** or use `--mode hair`
@@ -65,10 +80,10 @@ It leaves body dimensions and the feet origin unchanged.
 
 ## Layout 1
 
-[loose_waves.ips](../assets/ips/hair/loose_waves.ips) imports
+Each style is one program in [assets/ips/hair](../assets/ips/hair) that imports
 [layout.ips](../assets/ips/hair/layout.ips). The runtime reads six root outputs of type
-`list point`. Use the same [fixture](../crates/bevy_human_hair/tests/layout_v1.rs)
-for a host that supplies the data.
+`list point`, and two more that a program can leave out. Use the same
+[fixture](../crates/bevy_human_hair/tests/layout_v1.rs) for a host that supplies the data.
 
 | List | Rows | Pair |
 | --- | --- | --- |
@@ -78,19 +93,37 @@ for a host that supplies the data.
 | `shape` | Per guide | Layer and fiber tile |
 | `path` | Per knot | Offset across the root and offset down the scalp |
 | `profile` | Per knot | Outward lift and half-width |
+| `ties` (optional) | Per guide | Bundle from 1, or 0 for loose hair, and the knot at the tie |
+| `bands` (optional) | Per band | Bundle and the knot that a lock of hair winds around |
 
 Offsets and widths are in head widths. At the root, all three offsets are zero.
 The first segment sets the growth direction. The across axis follows increasing U.
 The down axis is the cross product of the across axis and the outward normal.
 Use consecutive ranges from index zero. Each guide has 2 to 64 knots. A layout
-has at most 512 guides. Layers 0 to 3 are the root layer, main strips, wisps and
-individual strands. The default density gives 476 guides of 19 knots each.
+has at most 512 guides and 8 bundles. Layers 0 to 3 are the root layer, main strips, wisps
+and individual strands. A lock ID marks the guides that travel together.
+
+A program draws on one standard head: an ellipsoid with half axes of 0.5, 0.64 and 0.64 head
+widths across, up and forward. The fitter moves the whole drawing to the real head with one
+smooth field, which it takes from the scalp vertices. Below the head the field stays constant.
+Then the body pushes out what lies inside it, and the knots beside a correction share it.
+Loose hair bends in an arc: the fitter spreads a sharp corner over the knots beside it. Coils
+keep their turns.
+
+Each guide becomes one or more strips. Where a strip turns over, it gets narrow and goes on, so it
+has no gap. Where hair turns back over a tie, the strip repeats a row with its other side to the
+outside.
+
+All guides of a bundle have the same tie knot. From the tie on, knot `k` of each guide lies
+beside knot `k` of the others. The fitter pushes that part as one piece, so a tail or a braid
+keeps its section on every body. `HairBundle` holds the axis from the tie on, its radius
+at each knot and one set of bone influences for the bundle. A band belongs to its bundle.
 
 ## Fiber maps
 
-[fibers.ips](../assets/ips/hair/fibers.ips) draws one 1280 × 512 atlas. The five tiles
-contain dense locks, split wisps, flyaways, tight coils and a single strand. The
-root is at the top. The program supplies each tile rectangle in pixels. Leave
+[fibers.ips](../assets/ips/hair/fibers.ips) draws one 2048 × 512 atlas. The eight tiles
+contain dense locks, split wisps, flyaways, curls, a single strand, bound hair, tufts and
+coils. `layout::tile` names their numbers. The root is at the top. The program supplies each tile rectangle in pixels. Leave
 the gutters outside the UV range. Four atlas seeds serve all heads.
 
 Use sRGB for the neutral color and coverage image. Use linear data for the
@@ -116,6 +149,8 @@ rectangular lights. It does not need the face `material-maps` feature.
 - `strand_attributes` recovers the frame, the distance from the root and a group value
   from the surface alone, so a baked human shades like a fresh build. It also fits a
   shell to the roots: a sphere that continues as a vertical cylinder below its center.
+  Below the jaw its normals turn to the front and the back, as hair lies there on a torso
+  that is wider than deep.
   The vertex color holds the shell normal in the frame of the vertex, so it follows
   skinning, and the light that reaches the vertex through the hair above it. A map of the
   shell with cells of 4 mm holds the height of the outer hair within 6 mm of each cell.
@@ -123,8 +158,8 @@ rectangular lights. It does not need the face `material-maps` feature.
 - Strips lie at an angle to the hair around them, often by more than a reflection is
   wide. `strand_attributes` turns the frame of each strip toward the direction of the hair
   within 12 mm, so a highlight crosses the strips. A strip that lies across the hair around
-  it keeps its direction and loses most of its shine. The length of the shell normal holds
-  this value.
+  it keeps its direction and loses most of its shine. Long hair also loses shine toward its
+  worn ends. The length of the shell normal holds both values.
 - A directional light with shadows gives a soft shadow near the outer hair and a strong
   one deep in the hair, at the roots and under overlapping locks. The default bias of a
   Bevy shadow map is 2 cm, more than the hair is deep, so every light also fades with the
@@ -151,20 +186,25 @@ tile to its own layer of a texture array, so no level samples a neighbouring til
 colors are dilated inside each tile before the levels are built, and the levels keep the
 share of covered texels, so the mask stays stable without MSAA.
 
-- The hair thins out over the last centimeter toward its edge, on the forehead and along
+- The hair thins out over the last 7 mm toward its edge, on the forehead and along
   the face. Small locks taper off one after another, and with MSAA the last strands cover
   only some samples of a pixel. Each strand keeps a whole number of samples: a share
   between two samples shows as a row of dots. `strand_attributes` finds the edge on the
   map of the shell. A gap of up to 16 mm between two parts of the hair, such as the part,
   is not an edge. More light reaches the strips near the edge, because less hair lies
-  above them.
+  above them. Hair that grows from the edge into the hair, as under a tail, has points of its
+  own and thins out less. The tips of the strips stay whole, but a short strip that already
+  thinned out along the edge does not come back at its tip.
 - The second texture coordinates hold four values for each vertex: the group of the strip
   with the distance from its root, and the tile with a value that rises toward the edge
   of the hair. `strips::Strand` packs and unpacks them, and the depth and shadow passes read them
   too.
-- In the outer hair, fibers leave the scalp up to 5 mm from the root of their strip and
-  the outer fibers of a lock end at different distances from its side. The hair below is
-  closed, so the scalp does not show through.
+- In the outer hair, fibers leave the scalp some way from the root of their strip: up to 5 mm at the
+  edge of the hair, which stays soft, and up to 2 mm inside, so a part is a thin, uneven line. They
+  also end at different distances from the sides of the strip. The hair below stays closed, so the
+  scalp does not show through.
+- Hair on its way to a tie lies flat on the head. The side strips of its locks have less than a third
+  of the tilt and height of loose hair.
 - A single strand is 0.25 mm wide, less than a pixel from most distances. The color pass
   turns its strip to the viewer, makes it at least 1.1 pixels wide and lowers its coverage
   by the same ratio, in whole samples. Without MSAA it draws the same share of the strands
@@ -174,6 +214,76 @@ Inspect the material with `--hair-view shaded|color|opacity|tangent|roughness|sh
 or press **V** to cycle the views. The opacity view shows in red where the strips are
 cut. Use `--msaa 1` or press **X** to compare single-sample rendering, and
 `--lighting rim` for a back light. The capture sidecar records `msaa` and `hair_view`.
+
+## Detail levels
+
+The [actor levels](integration.md#whole-character-detail) include the hair. A level has the same part,
+the same color and the same main locks as the full hair, in the same places.
+
+| Level | Strips | Triangles, at most | Longest atlas edge | Motion |
+| --- | --- | --- | --- | --- |
+| L0 | All strips and single strands | 60,000 | 2048 px | The solver, if the recipe asks for it |
+| L1 | No single strands, and rows only where a strip bends | 18,000 | 1024 px | Skinning |
+| L2 | Joined strips. A coil becomes a curl on its axis | 5,000 | 512 px | Skinning |
+| L3 | Few wide strips without gaps | 900 | 256 px | Skinning |
+
+`levels::reduce` joins the strips that lie together, the nearest first, until the level fits its
+budget. A joined strip has the outline of its members and lies on their outer side. The order is the
+same for every level, so the locks of a level are a part of the locks of the level before it. The
+strips of one lock in a tail or a braid join only each other: the braid keeps its three strands
+and their crossings. Every strip has a whole tile of the atlas.
+
+A level comes from the full surface of the human and the guides of its `HairBuild`, on a CPU
+thread in a few milliseconds. It runs no program and paints nothing: its images are the smaller
+levels of the shared atlas. A distant actor never uploads the full hair. The shadow body of L2
+has the outline of L3 for the hair.
+
+Actors with the same hair on the same body share the surface of each level. Actors with the same
+atlas share its images at each level, whatever their colors are.
+
+## Motion
+
+`HairRig` prepares the rest data of one hair on one dressed body, on a CPU thread. The solver
+runs in compute passes before the views draw, and it writes positions, normals and tangents
+into the mesh of the actor. So the depth, the shadow and the color pass show the same hair, and
+nothing skins it twice. The [host guide](integration.md#moving-hair) tells how `bevy_human` uses it.
+
+- A chain of up to 20 nodes follows the smoothed path of a guide from the place where the hair
+  hangs free. Hair that grows upward, lies on the crown or is pulled into a tie stays with the
+  skin. The waves and coils of a strip ride on the frame of its chain, so the rest shape
+  comes back exactly.
+- A braid has one chain along its axis. All its locks turn with that chain, so the crossings
+  keep their weave. A tail has a chain for each guide past the tie.
+- A step lasts 1/120 s. A frame makes at most eight steps; the head carries the hair through
+  the time beyond them. After a frame of more than 0.25 s the hair starts again.
+- The loads of the rest shape balance gravity. Hair at rest on the bare body stays within
+  0.1 mm of its rest shape. A spring holds the hair near its roots, and each segment bends back
+  toward its rest direction. Every step solves all lengths of a chain together.
+- The drag of the air grows with the speed. A loose lock falls at about 6 m/s, so a wind of 3 m/s
+  moves long hair and does not lift it.
+- The hair touches the head with the map that fits the style, and the neck, the shoulders and
+  the garments with up to 768 points of their surfaces, in groups of 16 neighbors. A node skips the
+  groups that are too far away to touch it. The hair lies on a garment with the
+  thickness of its locks. Short hair under a collar stays there. A contact stops the hair,
+  rubs on it and never throws it off. The hair pushes nothing.
+- Neighbor chains keep a part of their distance and take up a part of each other's speed. Hair
+  moves in sheets.
+
+| Style | What moves |
+| --- | --- |
+| `loose_waves` | The locks below the crown, each on its own |
+| `textured_crop` | The tips, a few millimeters |
+| `woven_braid` | The braid as one piece, and the fringe |
+| `tied_tail` | The hair past the tie, and the short hair at the ears |
+| `tight_coils` | The outside of the coils, a few millimeters |
+
+The solver of an actor takes 2 to 5 MB. With `gpu4` its own mesh takes 4 to 11 MB more, half of it in
+the main memory. Actors with the same hair on the same dressed body share 6 to 15 MB of rest data. Read
+the sizes from `HairRig::bytes`. See the [frame times](performance.md#scalp-hair).
+
+Without `bevy_human`, add `HairMotion` with a rig, a mesh from `HairRig::mesh` and the
+`HairFrame` of each frame to an entity. Draw the mesh once `HairMotionStatus` is `Simulated`.
+Another solver can give the surfaces that it moves with `HairLiveSurfaces` in the render world.
 
 ## Build and use the programs
 
@@ -188,7 +298,9 @@ Cargo embeds the programs. A normal build needs no SDK.
 
 Use `human_assets::generate::assemble` with the `ips` feature. Without it, use
 `assemble_with` and supply a checked `GuideLayout` and `FiberAtlas`. Give the
-provider a distinct generator digest when the source changes. The fitted
-`HairBuild` retains guide IDs, lock IDs, arc distances, offsets and full influences.
+provider a distinct generator digest when the source changes. `fit` gives the surface of the hair,
+which becomes a part of the human, and its `HairBuild`: the guides with their curves, the bundles,
+and for each row of the surface the point of the curve that it follows. The build is small beside the
+surface. The motion, the detail levels and the inspection read both.
 The preview, GLB and bake use one batched mesh. The GPU path derives four
 normalized weights per vertex. A baked rest mesh omits the live guide inspector.

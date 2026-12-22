@@ -64,6 +64,7 @@ pub(crate) fn status(
     human: PreviewHumanQuery,
     lod: Query<(&HumanLod, Option<&HumanLodState>)>,
     #[cfg(feature = "tinynedo")] physics: PhysicsQuery,
+    #[cfg(feature = "hair-motion")] hair: Query<&bevy_human::HumanHairMotionStatus>,
     mut failures: MessageReader<HumanFailed>,
     mut text: Query<&mut Text, With<StatusText>>,
 ) {
@@ -190,7 +191,23 @@ pub(crate) fn status(
         }
         None => label,
     };
+    #[cfg(feature = "hair-motion")]
+    let label = match hair.iter().next() {
+        Some(status) => format!("{label}\nhair motion: {}", hair_motion(status)),
+        None => label,
+    };
     for mut text in &mut text {
         text.0 = label.clone();
+    }
+}
+
+#[cfg(feature = "hair-motion")]
+pub(crate) fn hair_motion(status: &bevy_human::HumanHairMotionStatus) -> String {
+    use bevy_human::HumanHairMotionStatus::*;
+    match status {
+        Inactive => "inactive".into(),
+        Pending => "waiting for the solver".into(),
+        Simulated { steps, resets } => format!("active  {steps} steps  {resets} resets"),
+        Skinned(reason) => format!("skinning ({reason})"),
     }
 }

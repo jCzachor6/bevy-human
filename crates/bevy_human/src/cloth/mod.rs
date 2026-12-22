@@ -7,6 +7,7 @@ mod weights;
 
 use crate::{
     HumanActive, HumanAnimation, HumanCpuSkin, HumanInspection, HumanOwned, HumanSkeleton,
+    simulation::SimulationEpoch,
 };
 use bevy::{
     core_pipeline::schedule::camera_driver,
@@ -116,16 +117,8 @@ impl Space {
 /// Add to a human root to simulate its tunic after the current build becomes ready.
 /// Remove the marker to restore the skinned mesh and release the solver.
 #[derive(Component, Default)]
-#[require(HumanClothStatus, ClothEpoch)]
+#[require(HumanClothStatus, SimulationEpoch)]
 pub struct HumanCloth;
-
-#[derive(Component, Default)]
-pub(crate) struct ClothEpoch(pub u64, Option<Vec3>);
-
-/// Insert on the root for a teleport or a discontinuous host pose. Consumed
-/// once after transform propagation. All solvers start at the current pose.
-#[derive(Component, Default)]
-pub struct HumanSimulationReset;
 
 /// Asset and device eligibility for each optional solver. Runtime errors and
 /// sleep are reported separately by the status components.
@@ -177,8 +170,7 @@ type SimulationRoot<'a> = (
     &'a GlobalTransform,
     &'a SupportedParts,
     &'a crate::HumanSkinning,
-    Option<&'a mut ClothEpoch>,
-    Has<HumanSimulationReset>,
+    Option<&'a mut SimulationEpoch>,
     Option<&'a HumanSimulationSupport>,
 );
 
@@ -187,23 +179,13 @@ fn resolve_support(
     device: Res<RenderAvailable>,
     mut roots: Query<SimulationRoot>,
 ) {
-    for (entity, transform, parts, skin, epoch, reset, old) in &mut roots {
+    for (entity, transform, parts, skin, epoch, old) in &mut roots {
         let support = HumanSimulationSupport::resolve(parts, device.0, skin, transform.to_matrix());
         if old != Some(&support) {
             commands.entity(entity).insert(support);
-        }
-        if let Some(mut epoch) = epoch {
-            let at = transform.translation();
-            let jumped = epoch
-                .1
-                .replace(at)
-                .is_some_and(|last| at.distance_squared(last) > 1.);
-            if reset || jumped || old != Some(&support) {
-                epoch.0 = epoch.0.wrapping_add(1);
+            if let Some(mut epoch) = epoch {
+                epoch.next();
             }
-        }
-        if reset {
-            commands.entity(entity).remove::<HumanSimulationReset>();
         }
     }
 }
@@ -226,7 +208,7 @@ pub struct HumanClothPlugin;
 
 /// Simulate the fitted hm08 chest. Values multiply the automatic material.
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
-#[require(HumanSoftBodyStatus, ClothEpoch)]
+#[require(HumanSoftBodyStatus, SimulationEpoch)]
 pub struct HumanSoftBody {
     pub stiffness: f32,
     pub damping: f32,
@@ -323,6 +305,9 @@ struct Input {
     settings: HumanSimulationSettings,
     clip: Option<Arc<human_core::animation::AdaptedClip>>,
     policy: Option<RootMotion>,
+    /// The number that the hair gives the garment among the surfaces of the actor.
+    #[cfg(feature = "hair-motion")]
+    garment: Option<u32>,
 }
 
 impl Plugin for HumanClothPlugin {
@@ -354,7 +339,7 @@ fn install_runtime(app: &mut App) {
         .add_systems(
             PostUpdate,
             resolve_support
-                .after(bevy::transform::TransformSystems::Propagate)
+                .after(crate::simulation::EpochSystems)
                 .before(crate::skin::update_cpu_skins),
         )
         .add_systems(
@@ -369,6 +354,12 @@ fn install_runtime(app: &mut App) {
             .insert_resource(feedback)
             .init_resource::<RenderState>()
             .add_systems(RenderGraph, render.before(camera_driver));
+        // The hair touches the clothes of this frame.
+        #[cfg(feature = "hair-motion")]
+        app.sub_app_mut(RenderApp).configure_sets(
+            RenderGraph,
+            bevy_human_hair::motion::HairMotionSystems.after(render),
+        );
     }
 }
 
@@ -386,25 +377,13 @@ pub(super) fn live_renderer(world: &World) -> bool {
 // Check the final state so a remove and insert in the same frame keeps the new status.
 pub(crate) type PhysicsRoot = Or<(With<HumanCloth>, With<HumanSoftBody>)>;
 
-type Inactive<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Has<HumanCloth>,
-        Has<HumanSoftBody>,
-        Has<HumanClothStatus>,
-    ),
-    With<ClothEpoch>,
->;
+type Inactive<'w, 's> =
+    Query<'w, 's, (Entity, Has<HumanCloth>, Has<HumanSoftBody>), With<HumanClothStatus>>;
 
 fn remove_inactive_status(mut commands: Commands, roots: Inactive) {
-    for (entity, cloth, soft, cloth_status) in &roots {
-        if !cloth && !soft && cloth_status {
-            commands.entity(entity).remove::<HumanClothStatus>();
-        }
+    for (entity, cloth, soft) in &roots {
         if !cloth && !soft {
-            commands.entity(entity).remove::<ClothEpoch>();
+            commands.entity(entity).remove::<HumanClothStatus>();
         }
     }
 }
@@ -417,7 +396,7 @@ type MarkedRoot<'w, 's> = Query<
         &'static HumanActive,
         Option<&'static SolverGeneration>,
         &'static HumanInspection,
-        &'static ClothEpoch,
+        &'static SimulationEpoch,
         Option<&'static HumanAnimation>,
         Option<&'static HumanSkeleton>,
         &'static mut HumanClothStatus,
@@ -503,7 +482,7 @@ fn collect(
         live.insert(key);
         let last = reports
             .get(&key)
-            .filter(|r| r.epoch == epoch.0)
+            .filter(|r| r.epoch == epoch.count)
             .map(|r| &r.status);
         let mut prepare = || -> Result<Input, String> {
             if !available.0 {
@@ -650,13 +629,17 @@ fn collect(
                     time.delta_secs_f64()
                 },
                 discontinuity: (
-                    epoch.0,
+                    epoch.count,
                     anim.map_or(0, |a| a.playback.discontinuity()),
                     settings.local_space,
                 ),
                 settings,
                 clip: anim.map(|a| a.clip.clone()),
                 policy: anim.map(|a| a.playback.root_motion),
+                #[cfg(feature = "hair-motion")]
+                garment: crate::hair_motion::garments(human)
+                    .position(|part| part.asset.as_str() == TUNIC)
+                    .map(|i| i as u32 + 1),
             })
         };
         let next = match prepare() {
@@ -710,6 +693,30 @@ struct Instance {
     discontinuity: (u64, u64, bool),
     clip: Option<Arc<human_core::animation::AdaptedClip>>,
     policy: Option<RootMotion>,
+    /// The deformed surfaces for the hair of the same actor.
+    #[cfg(feature = "hair-motion")]
+    live: Vec<bevy_human_hair::motion::HairLiveSurface>,
+}
+
+#[cfg(feature = "hair-motion")]
+impl Instance {
+    /// Name the surfaces that this solver moves. The hair only reads them.
+    fn share(&mut self, garment: Option<(u32, [u32; 4])>, body: Option<(u32, [u32; 4])>) {
+        let drawn = self.solver.drawn();
+        let named = drawn.into_iter().zip([garment, body]);
+        self.live = named
+            .filter_map(|(vertices, name)| {
+                let (surface, [stride, position, normal, _]) = name?;
+                Some(bevy_human_hair::motion::HairLiveSurface {
+                    surface,
+                    vertices: vertices?.clone().into(),
+                    stride,
+                    position,
+                    normal,
+                })
+            })
+            .collect();
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -723,6 +730,9 @@ fn render(
     allocator: Res<MeshAllocator>,
     feedback: Res<Feedback>,
     mut state: ResMut<RenderState>,
+    #[cfg(feature = "hair-motion")] mut hair: Option<
+        ResMut<bevy_human_hair::motion::HairLiveSurfaces>,
+    >,
 ) {
     let RenderState {
         programs,
@@ -819,8 +829,18 @@ fn render(
                     discontinuity: f.discontinuity,
                     clip: f.clip.clone(),
                     policy: f.policy,
+                    #[cfg(feature = "hair-motion")]
+                    live: Vec::new(),
                 }),
             };
+            #[cfg(feature = "hair-motion")]
+            if instance.live.is_empty() {
+                let layout = |slice: &Option<gpu::MeshSlice>| slice.as_ref().map(|s| s.layout);
+                instance.share(
+                    f.garment.zip(layout(&simulated)),
+                    Some(0).zip(layout(&body)),
+                );
+            }
             let same_clip = match (&instance.clip, &f.clip) {
                 (Some(a), Some(b)) => Arc::ptr_eq(a, b),
                 (None, None) => true,
@@ -839,6 +859,10 @@ fn render(
                 .solver
                 .draw(&queue, encoder, f.inverse, simulated, body)?;
             instance.solver.check_health(encoder)?;
+            #[cfg(feature = "hair-motion")]
+            if let Some(hair) = &mut hair {
+                hair.0.insert(f.key.0, instance.live.clone());
+            }
             instance.number = frames.number;
             instance.discontinuity = f.discontinuity;
             instance.clip = f.clip.clone();

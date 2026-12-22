@@ -22,5 +22,6 @@
       "loop": true,
       "root_motion": "in_place"
     }
-  }
+  },
+  "hair": { "style": "textured_crop" }
 }

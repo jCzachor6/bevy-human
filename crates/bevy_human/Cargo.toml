@@ -68,8 +68,8 @@ render = [
     "bevy/bevy_mesh",
 ]
 tinynedo = ["render", "bevy/bevy_log", "dep:wgpu", "dep:bytemuck"]
-# Move the hair on the GPU. Independent of tinynedo.
-hair-motion = ["render", "bevy_human_hair/motion"]
+# Move the scalp hair on the GPU. Independent of tinynedo.
+hair-motion = ["render", "bevy/bevy_log", "bevy_human_hair/motion"]
 # Show the clear coat, specular, subsurface, thickness and anisotropy maps of the
 # painted skin and face parts. The roughness and occlusion maps need no feature. These
 # Bevy features add texture bindings to each StandardMaterial of the app.

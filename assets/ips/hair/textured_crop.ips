@@ -1,0 +1,157 @@
+// Layout 1. Distances are in head widths. The hair turns out of a whorl near the crown.
+// It is longest on top, where it fans to the front in tufts, and short at the sides.
+import chart from "layout.ips"
+
+asset TexturedCrop {
+  size 512x256
+  input f32 length = 1.0
+  input f32 fullness = 1.0
+  input f32 curl = 0.2
+  output list point roots
+  output list point groups
+  output list point ranges
+  output list point shape
+  output list point path
+  output list point profile
+
+  draw {
+    stream.push(seed.initial().fork("crown"))
+    turn = pick(-1.0, 1.0)
+    crown = 3.1416 + turn * (0.20 to 0.62)
+    tall = 0.34 to 0.52
+    sweep = turn * (0.12 to 0.46)
+    stream.pop()
+    whorl = chart.Scalp(azimuth = crown, polar = tall)
+    first = 0
+    // An even lattice for the bed of short hair that closes the scalp, and one for the
+    // tufts over it. The outline of the hair cuts both.
+    for bed in 0..2 {
+      count = 290
+      if (bed == 1) { count = 470 }
+      for i in 0..count {
+        id = bed * 1000 + i
+        stream.push(seed.initial().fork("root").fork(id))
+        level = 1.0 - (float(i) + (0.25 to 0.75)) / float(count) * 1.71
+        a = float(i) * 2.399963 + float(bed) + (-0.05 to 0.05)
+        rank = 0.0 to 1.0
+        stream.pop()
+        a = a - floor((a + 3.14159265) / 6.2831853) * 6.2831853
+        b = atan2({level, sqrt(max(0.0, 1.0 - level * level))})
+        line = chart.Hairline(angle = abs(a))
+        keep = b < line.limit - 0.01
+        if (bed == 1) { keep = keep && rank < 0.45 + 0.4 * fullness }
+        if (keep && first < 452) {
+          s = chart.Scalp(azimuth = a, polar = b)
+          grow(s, whorl, id, bed, first, 1.0 - b / line.limit, line.limit - b, turn, sweep, length, fullness, curl)
+          first = first + 1
+        }
+      }
+    }
+    // Short locks that cross the middle of the whorl and close it, and a ring around it.
+    for i in 0..18 {
+      a = float(i) * 0.785 + crown
+      near = 0.10
+      far = 0.55
+      if (i >= 8) { a = float(i - 8) * 0.628 + crown + 0.3; near = 0.17; far = -0.6 }
+      side = {sin(a), cos(a)}
+      p = whorl.flat + near * side
+      q = whorl.flat + far * side
+      s = chart.Scalp(azimuth = atan2(p.x, p.y), polar = vec2.len(p))
+      behind = chart.Scalp(azimuth = atan2(q.x, q.y), polar = vec2.len(q))
+      grow(s, behind, 3000 + i, 0, first, 0.7, 0.5, 0.0, 0.0, length, fullness, curl)
+      first = first + 1
+    }
+    // Single hairs soften the outline.
+    for i in 0..42 {
+      stream.push(seed.initial().fork("rim").fork(i))
+      a = (float(i) + (0.0 to 1.0)) / 42.0 * 6.2831853 - 3.14159265
+      line = chart.Hairline(angle = abs(a))
+      b = line.limit + (-0.06 to 0.02)
+      stream.pop()
+      s = chart.Scalp(azimuth = a, polar = b)
+      grow(s, whorl, 2000 + i, 3, first, 0.0, 0.0, turn, sweep, length, fullness, curl)
+      first = first + 1
+    }
+  }
+
+  // Each step turns with the flow away from the whorl and falls toward the scalp. The hair
+  // of a tuft leans together, and its tips meet.
+  grow(s: chart.Scalp, w: chart.Scalp, id: i32, kind: i32, order: i32, deep: f32, inside: f32, turn: f32, sweep: f32, size: f32, volume: f32, curl: f32) {
+    tufts = seed.initial().fork("tufts")
+    p = s.flat / 0.235
+    near = noise.cell(p, tufts)
+    lock = chart.Lock(size = 0.235, near = near, nx = noise.cell(p + {0.01, 0.0}, tufts), nz = noise.cell(p + {0.0, 0.01}, tufts))
+    tuft = noise.cell_id(p, tufts) & 0xffff
+    stream.push(tufts.fork(tuft))
+    lean = -0.62 to 0.62
+    bold = 0.0 to 1.0
+    stream.pop()
+    front = smoothstep(0.05, 0.62, s.z)
+    side = smoothstep(0.55, 0.92, abs(s.x)) * (1.0 - 0.45 * front)
+    top = smoothstep(0.28, 0.80, s.up)
+    stream.push(seed.initial().fork("hair").fork(id))
+    // Long on top, shorter toward the outline, cropped at the sides and the nape.
+    rim = lerp(0.14, 0.20, front)
+    full = lerp(0.27, 0.48, top)
+    reach = lerp(rim, full, smoothstep(0.02, 0.62, deep)) * (0.84 to 1.12) * lerp(0.72, 1.22, bold) * size
+    // The angle to the scalp at the root and at the tip.
+    rise = lerp(0.30, 0.70, top) + 0.22 * front + (-0.10 to 0.10)
+    lay = lerp(0.0, 0.12, top) * lerp(-1.6, 1.4, bold) + (-0.08 to 0.08)
+    phase = float(tuft % 63) * 0.1 + (-0.3 to 0.3)
+    width = (0.042 to 0.066) * sqrt(volume)
+    stray = -0.14 to 0.14
+    meet = 0.35 to 0.85
+    tile = 6
+    narrow = 0.72
+    swing = 0.9 * curl
+    if (kind == 0) {
+      // Curls bend the tufts. The bed below them stays closed.
+      swing = 0.2 * curl
+      if (inside > 0.24) { tile = 5 }
+      narrow = 0.25
+      // The bed lies on the scalp and ends a little past the outline.
+      reach = min(0.30, 0.12 + inside * 0.5) * (0.75 to 1.25)
+      rise = 0.05
+      lay = 0.0
+      width = 0.107
+      meet = 0.0
+    }
+    if (kind == 3) {
+      tile = 4
+      reach = (0.08 to 0.17) * size
+      rise = 0.12 to 0.4
+      lay = 0.0
+      width = 0.034 to 0.05
+      narrow = 0.0
+      meet = 0.0
+    }
+    stream.pop()
+    roots = {s.u, s.v}
+    groups = {float(id), float(tuft)}
+    ranges = {float(order * 8), 8.0}
+    shape = {float(kind), float(tile)}
+    oval(s.u * 512.0, s.v * 256.0, 1.5, 1.5, #d2b48c)
+    middle = {lock.way.x * s.sz - lock.way.y * s.sx, lock.way.x * s.sx + lock.way.y * s.sz} * {s.down / max(s.polar, 0.01), 1.0} * (0.6 * meet)
+    x = s.px
+    y = s.py
+    z = s.pz
+    step = reach / 7.0
+    for k in 0..8 {
+      t = float(k) / 7.0
+      way = chart.Way(sx = s.sx, sz = s.sz, down = s.down, up = s.up, dx = x - s.px, dy = y - s.py, dz = z - s.pz)
+      path = {way.across, way.along} + middle * (t * t)
+      profile = {way.lift, width * (0.62 + 0.38 * smoothstep(0.0, 0.3, t)) * (1.0 - narrow * smoothstep(0.45, 1.0, t))}
+      n = chart.Out(px = x, py = y, pz = z)
+      // Away from the whorl, with a turn that fades with the distance from it.
+      by = n.x * w.x + n.y * w.up + n.z * w.z
+      far = atan2({by, sqrt(max(0.0, 1.0 - by * by))})
+      swirl = turn * 1.35 * exp(-far * 2.3) + sweep * smoothstep(0.1, 0.6, n.z) + (lean + stray) * smoothstep(0.0, 0.7, t)
+      f = chart.Flow(nx = n.x, ny = n.y, nz = n.z, dx = -w.x, dy = -w.up - 0.35 * side, dz = -w.z, turn = swirl)
+      angle = lerp(rise, lay, smoothstep(0.0, 0.85, t))
+      bend = swing * sin(phase + t * 7.0) * t
+      x = x + step * ((f.x + f.ax * bend) * cos(angle) + n.x * sin(angle))
+      y = y + step * ((f.y + f.ay * bend) * cos(angle) + n.y * sin(angle))
+      z = z + step * ((f.z + f.az * bend) * cos(angle) + n.z * sin(angle))
+    }
+  }
+}

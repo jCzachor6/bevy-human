@@ -1,7 +1,9 @@
 //! Explicit real-package checks for the S6 fitted UAL1 rig and skinning modes.
 use human_assets::{
-    PackageLimits, body_assets, generate::outfit_assets, generate::rig_assets,
-    package::merge_catalogs, package::packages_for_recipe,
+    PackageLimits, body_assets,
+    generate::{capabilities, outfit_assets, rig_assets},
+    package::merge_catalogs,
+    package::packages_for_recipe,
 };
 use human_core::{
     Capabilities, HumanRecipe, Mat4, Quat, Vec3,
@@ -18,7 +20,7 @@ fn package_root() -> PathBuf {
 }
 
 fn build(text: &str) -> GeneratedHuman {
-    generate(&resolve(text, &Capabilities::rigged_generation())).unwrap()
+    generate(&resolve(text, &capabilities())).unwrap()
 }
 
 fn resolve(text: &str, capabilities: &Capabilities) -> ResolvedHuman {
@@ -370,7 +372,7 @@ fn a_proxy_body_gets_weights_through_its_own_fitting_references() {
 #[test]
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with hm08, the wardrobe and ual.core"]
 fn hair_roots_follow_a_head_turn_on_the_logical_body_and_proxy() {
-    use human_assets::generate::{assemble, capabilities};
+    use human_assets::generate::assemble;
     use serde_json::json;
     for proxy in [false, true] {
         let mut recipe: serde_json::Value = serde_json::from_str(default_recipe()).unwrap();
@@ -407,14 +409,12 @@ fn hair_roots_follow_a_head_turn_on_the_logical_body_and_proxy() {
                 .iter()
                 .all(|w| (weight_sum(w) - 1.).abs() < 1e-5)
         );
+        let rows = hair.rows().map(|row| hair.strips[row.strip].guide);
+        let rows = rows.collect::<Vec<_>>();
         for (binding, guide) in hair.bindings.iter().zip(&hair.guides) {
-            let layer = hair
-                .surfaces
-                .iter()
-                .find(|s| s.guides.contains(&guide.id))
-                .unwrap();
-            let index = layer.guides.iter().position(|&id| id == guide.id).unwrap();
-            let root = skin_position(guide.knots[0], &layer.weights[index], &matrices).unwrap();
+            let first = rows.iter().position(|&id| id == guide.id).unwrap();
+            let weights = &part.skin_weights[2 * first];
+            let root = skin_position(guide.knots[0], weights, &matrices).unwrap();
             let mut attached = Vec3::ZERO;
             let mut rest = Vec3::ZERO;
             for (id, w) in binding.vertices.into_iter().zip(binding.barycentric) {

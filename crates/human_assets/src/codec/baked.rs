@@ -16,11 +16,12 @@ const WEIGHT_SUM_TOLERANCE: f32 = 1e-4;
 mod prebuilt;
 use prebuilt::GameData;
 pub use prebuilt::{
-    PREBUILT_VERSION, PrebuiltDependencies, decode_prebuilt, encode_prebuilt, prebuilt_dependencies,
+    PREBUILT_VERSION, PrebuiltDependencies, PrebuiltHair, decode_prebuilt, encode_prebuilt,
+    prebuilt_dependencies,
 };
-const TAGS: [[u8; 4]; 13] = [
+const TAGS: [[u8; 4]; 15] = [
     *b"META", *b"POSI", *b"NORM", *b"TEXC", *b"TRIS", *b"WOFF", *b"WIDX", *b"WGHT", *b"IBND",
-    *b"JLOC", *b"GAME", *b"LOGI", *b"HASH",
+    *b"JLOC", *b"GAME", *b"LOGI", *b"HAIU", *b"HAIF", *b"HASH",
 ];
 
 #[derive(Serialize, Deserialize)]
@@ -170,6 +171,12 @@ fn encode_native(human: &ExportHuman, game: Option<&GameData>) -> AssetResult<Ve
             VEC3,
             data.positions.iter().flat_map(|p| p.to_array()),
         ));
+        // The guides behind the hair surface.
+        if let Some(guides) = &data.guides {
+            sections.push(u32_section(*b"HAIU", &guides.integers));
+            let floats = guides.floats.iter().copied();
+            sections.push(floats_section(*b"HAIF", F32, floats));
+        }
         sections.push(Section {
             tag: *b"HASH",
             format: BYTES,
@@ -247,6 +254,14 @@ fn decode_native(
             .iter()
             .map(|&v| Vec3::from_array(v))
             .collect();
+        if data.hair.is_some() {
+            // Fewer than one row for each vertex, and a little for each guide.
+            let most = limits.vertices * 4;
+            data.guides = Some(bevy_human_hair::PackedHair {
+                integers: read_u32(c.get(*b"HAIU", U32)?, most)?,
+                floats: read_f32(c.get(*b"HAIF", F32)?, most)?,
+            });
+        }
         Some(data)
     } else {
         None

@@ -2,8 +2,8 @@
 //! the receiving world after the normal generation and clip jobs complete.
 use super::*;
 use crate::{
-    HumanAnimation, HumanBuildState, HumanInspection, HumanPackageRegistry, HumanRequest,
-    HumanRootMotion, HumanSkeleton, HumanSocket, lifecycle,
+    HumanAnimation, HumanBuildState, HumanHiddenParts, HumanInspection, HumanPackageRegistry,
+    HumanPart, HumanRequest, HumanRootMotion, HumanSkeleton, HumanSocket, lifecycle,
 };
 use human_core::{
     AssetId, ErrorCode, HumanError, HumanRecipe, HumanResult,
@@ -33,8 +33,9 @@ struct Animation {
     playback: ClipPlayback,
 }
 
-/// Versioned game data. The camera, LOD, solver settings, render handles,
-/// joint entities and derived clip buffers belong to the receiving world.
+/// Versioned game data. The camera, LOD, solver settings and state, render handles,
+/// joint entities, derived clip buffers and hidden parts other than the hair belong to
+/// the receiving world.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HumanSnapshot {
@@ -43,6 +44,10 @@ pub struct HumanSnapshot {
     pub sources: Vec<SourceLock>,
     #[serde(serialize_with = "write_recipe")]
     recipe: HumanRecipe,
+    /// The hair is hidden, for example under a helmet. The style and the seed are in the
+    /// recipe.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    hair_hidden: bool,
     transform: LocalTransform,
     equipment: Vec<Equipment>,
     character: HumanCharacter,
@@ -164,6 +169,9 @@ impl HumanSnapshot {
             id: id.clone(),
             sources: sources.to_vec(),
             recipe,
+            hair_hidden: world
+                .get::<HumanHiddenParts>(actor)
+                .is_some_and(|hidden| hidden.is_hidden(&HumanPart::Hair)),
             equipment,
             transform: local(
                 world
@@ -304,8 +312,27 @@ impl HumanSnapshot {
         } else {
             entity.remove::<HumanActionSet>();
         }
+        // A new actor never shows hair that the save hides.
+        if existing.is_none() {
+            saved.show_hair(&mut entity);
+        }
         entity.insert(HumanRestoring(Box::new(saved)));
         Ok(root)
+    }
+
+    /// Show or hide the hair as in the save. Other hidden parts stay as they are here.
+    fn show_hair(&self, actor: &mut EntityWorldMut) {
+        if let Some(mut hidden) = actor.get_mut::<HumanHiddenParts>() {
+            if hidden.is_hidden(&HumanPart::Hair) != self.hair_hidden {
+                if self.hair_hidden {
+                    hidden.hide(HumanPart::Hair);
+                } else {
+                    hidden.show(&HumanPart::Hair);
+                }
+            }
+        } else if self.hair_hidden {
+            actor.insert(HumanHiddenParts::new([HumanPart::Hair]));
+        }
     }
 
     fn check_items(
@@ -421,6 +448,7 @@ impl HumanSnapshot {
             p.bind(clips);
         }
         let mut actor = world.entity_mut(root);
+        self.show_hair(&mut actor);
         actor.insert((
             transform(self.transform),
             self.clock.settled(),
@@ -446,8 +474,8 @@ impl HumanSnapshot {
         if let Some(animation) = animation {
             actor.insert((animation, HumanRootMotion::default(), RestoredPlayback));
         }
-        #[cfg(feature = "tinynedo")]
-        if actor.contains::<crate::cloth::ClothEpoch>() {
+        #[cfg(any(feature = "tinynedo", feature = "hair-motion"))]
+        if actor.contains::<crate::simulation::SimulationEpoch>() {
             actor.insert(crate::HumanSimulationReset);
         }
         #[cfg(feature = "render")]

@@ -171,6 +171,29 @@ pub(crate) fn trim(
     resident.meshes.trim(limits.mesh_bytes);
 }
 
+/// Memory that an actor holds beside its surfaces. It counts against the limits of the host
+/// until this drops.
+#[cfg(feature = "hair-motion")]
+pub(crate) struct Lease {
+    _parts: [Allocation; 2],
+}
+
+#[cfg(feature = "hair-motion")]
+impl Residency {
+    /// Reserve the bytes of `data`, once for all actors that hold it, and the bytes that this
+    /// actor has for itself.
+    pub fn lease<T: Any + Send + Sync>(
+        &mut self,
+        (data, shared): (&Arc<T>, usize),
+        own: usize,
+        limit: usize,
+    ) -> HumanResult<Lease> {
+        let parts = [Allocation::shared(data, shared), Allocation::private(own)];
+        self.meshes.reserve(parts.to_vec(), limit, "mesh")?;
+        Ok(Lease { _parts: parts })
+    }
+}
+
 #[derive(Clone)]
 struct PrivateImage {
     slot: usize,
@@ -190,6 +213,15 @@ pub(crate) struct Binding {
     binds: Option<Arc<Upload<SkinnedMeshInverseBindposes>>>,
     cpu: Option<Allocation>,
     edits: Vec<PrivateImage>,
+}
+
+#[cfg(feature = "hair-motion")]
+impl Binding {
+    /// The fiber atlas of a hair surface.
+    pub fn hair_atlas(&self) -> Option<Arc<bevy_human_hair::FiberImages>> {
+        let hair = self.surface.paint.hair.as_ref()?;
+        Some(hair.atlas().clone())
+    }
 }
 
 /// Make inactive detail buffers eligible for immediate release after the swap.
@@ -277,6 +309,13 @@ impl Uploads {
                 binds,
                 body.variant.inverse_binds.len() * size_of::<Mat4>(),
             ));
+        }
+        // The hair keeps its strips and the pixels of its atlas for the other levels.
+        if let Some(build) = &body.variant.products.hair {
+            meshes.push(Allocation::shared(build, build.bytes()));
+        }
+        if let Some(fibers) = prepared.fibers() {
+            images.push(Allocation::shared(fibers, fibers.bytes()));
         }
         for surface in &prepared.surfaces {
             let part = surface.part.clone();
@@ -433,6 +472,8 @@ impl Uploads {
     ) -> Vec<String> {
         #[cfg(feature = "tinynedo")]
         let generated = &body.variant.products.generated;
+        #[cfg(feature = "hair-motion")]
+        crate::hair_motion::show_skinned(world, root);
         let joints = world
             .get::<crate::HumanSkeleton>(root)
             .map(|s| s.joints.clone())

@@ -34,7 +34,7 @@ fn removing_the_marker_clears_the_status_on_a_headless_host() {
         .insert(HumanCloth);
     app.update();
     assert!(app.world().get::<HumanClothStatus>(root).is_none());
-    assert!(app.world().get::<ClothEpoch>(root).is_none());
+    assert!(app.world().get::<SimulationEpoch>(root).is_none());
     assert_eq!(app.world().get(other), Some(&HumanClothStatus::Waiting));
     app.world_mut().entity_mut(root).insert(HumanCloth);
     app.update();
@@ -785,18 +785,18 @@ fn g5_solver_support_and_teleports_are_per_actor() {
     );
     let mut app = App::new();
     app.insert_resource(RenderAvailable(true))
-        .add_systems(Update, resolve_support);
+        .add_systems(Update, (crate::simulation::watch, resolve_support).chain());
     let actor = app
         .world_mut()
         .spawn((
             parts,
             skin,
             GlobalTransform::IDENTITY,
-            ClothEpoch::default(),
+            SimulationEpoch::default(),
         ))
         .id();
     app.update();
-    let epoch = |app: &App| app.world().get::<ClothEpoch>(actor).unwrap().0;
+    let epoch = |app: &App| app.world().get::<SimulationEpoch>(actor).unwrap().count;
     let initial = epoch(&app);
     app.world_mut()
         .entity_mut(actor)
@@ -805,7 +805,7 @@ fn g5_solver_support_and_teleports_are_per_actor() {
     assert_eq!(epoch(&app), initial + 1);
     app.world_mut()
         .entity_mut(actor)
-        .insert(HumanSimulationReset);
+        .insert(crate::HumanSimulationReset);
     app.update();
     app.update();
     assert_eq!(epoch(&app), initial + 2);

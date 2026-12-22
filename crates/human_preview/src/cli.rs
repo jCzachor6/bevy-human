@@ -59,6 +59,11 @@ pub(crate) struct Cli {
     #[cfg(feature = "tinynedo")]
     #[arg(long)]
     pub jelly_tinynedo: bool,
+    /// The velocity of the air as `x,y,z` in meters per second. It moves the hair of a recipe
+    /// with `hair.motion`.
+    #[cfg(feature = "hair-motion")]
+    #[arg(long, value_parser = point, allow_hyphen_values = true)]
+    pub wind: Option<[f32; 3]>,
     /// Start paused. Space resumes.
     #[arg(long)]
     pub paused: bool,

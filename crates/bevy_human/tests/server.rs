@@ -148,8 +148,10 @@ fn dressed_walk_installs_and_walks() {
 
     #[cfg(feature = "render")]
     {
+        // The body, the outfit and the face, and the hair where the build can generate it.
+        let parts = 11 + usize::from(cfg!(feature = "ips"));
         let mut query = app.world_mut().query::<(&HumanPart, &Mesh3d)>();
-        assert_eq!(query.iter(app.world()).count(), 11);
+        assert_eq!(query.iter(app.world()).count(), parts);
     }
     #[cfg(not(feature = "render"))]
     assert_eq!(part_count(&mut app), 0);
@@ -214,8 +216,8 @@ fn the_hair_renderer_is_installed_once() {
     }
 }
 
-/// A recipe with hair builds its body without the hair. The snapshot keeps the hair as the
-/// recipe gave it, and a new world restores it.
+/// Without the `ips` feature a recipe with hair builds a bare scalp and says so. The snapshot
+/// keeps the hair as the recipe gave it, and a new world restores it.
 #[test]
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the real hm08, wardrobe and UAL packages"]
 fn the_hair_of_a_recipe_survives_a_snapshot() {
@@ -257,7 +259,11 @@ fn the_hair_of_a_recipe_survives_a_snapshot() {
         .iter()
         .filter(|warning| warning.starts_with("HUMAN_UNSUPPORTED_FEATURE /hair: "))
         .count();
-    assert_eq!(hair_warnings, 1, "{warnings:?}");
+    assert_eq!(
+        hair_warnings,
+        usize::from(!cfg!(feature = "ips")),
+        "{warnings:?}"
+    );
     let saved = HumanSnapshot::capture(app.world_mut(), actor).unwrap();
     let encoded = serde_json::to_value(&saved).unwrap();
     assert_eq!(encoded["recipe"]["hair"], hair);

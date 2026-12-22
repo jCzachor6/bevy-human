@@ -26,6 +26,7 @@ use bevy::{
 use bevy_human::{
     HumanActive, HumanAnimation, HumanBuildState, HumanPackageRegistry, HumanPart, HumanRecipe,
     HumanRequest, HumanSkinning,
+    bevy_human_hair::HairMaterial,
     human_core::{
         ContentDigest,
         recipe::{Animation, RootMotion, Skinning},
@@ -51,6 +52,10 @@ pub(crate) struct CaptureDetails<'w, 's> {
     pub target: Option<Res<'w, CaptureTarget>>,
     pub hair_view: Option<Res<'w, bevy_human::bevy_human_hair::HairView>>,
     pub samples: Query<'w, 's, &'static bevy::render::view::Msaa, With<Camera3d>>,
+    pub hair: Query<'w, 's, &'static Mesh3d, With<MeshMaterial3d<HairMaterial>>>,
+    pub meshes: Res<'w, Assets<Mesh>>,
+    #[cfg(feature = "hair-motion")]
+    pub wind: Option<Res<'w, bevy_human::HumanWind>>,
 }
 
 /// Collects per-frame facts, drives the state machine, and executes actions.
@@ -97,8 +102,14 @@ pub(crate) fn session_drive(
         cfg.screenshot.is_none()
             || capture_human
                 .iter()
-                .any(|(.., lod)| lod.is_some_and(|s| s.active == level))
+                .any(|(.., lod, _, _)| lod.is_some_and(|s| s.active == level))
     });
+    // The solver of moving hair takes some frames to prepare.
+    #[cfg(feature = "hair-motion")]
+    let lod_ready = lod_ready
+        && !capture_human
+            .iter()
+            .any(|(.., motion)| motion == Some(&bevy_human::HumanHairMotionStatus::Pending));
     let ready = human
         .iter()
         .any(|(state, _, _, _)| matches!(state, HumanBuildState::Ready))
@@ -369,6 +380,10 @@ fn submit_recipe(
             if recipe.physics.breasts.enabled || recipe.physics.cloth.enabled {
                 warn!("Recipe physics needs the tinynedo feature. The preview will use skinning.");
             }
+            #[cfg(not(feature = "hair-motion"))]
+            if recipe.hair.as_ref().is_some_and(|hair| hair.motion) {
+                warn!("Moving hair needs the hair-motion feature. The preview will use skinning.");
+            }
             if let Some(asset) = &cfg.animation_override {
                 if recipe.rig.is_none() {
                     let message = "--animation requires a rigged recipe".to_string();
@@ -487,7 +502,9 @@ fn write_capture_report(
     camera: &Query<&Orbit, With<Camera3d>>,
     session: &Session,
 ) -> SessionResult<()> {
-    let Some((_, active, request, diagnostics, skinning, lod)) = human.iter().next() else {
+    let Some((_, active, request, diagnostics, skinning, lod, inspection, _motion)) =
+        human.iter().next()
+    else {
         return Err("active capture metadata is absent".into());
     };
     let (Some(active), HumanRequest::Recipe(recipe), Some(diagnostics)) =
@@ -532,6 +549,13 @@ fn write_capture_report(
             .unwrap_or_default()
             .name()
             .into(),
+        hair: hair_report(
+            &recipe.clone().validate()?,
+            inspection,
+            details,
+            #[cfg(feature = "hair-motion")]
+            _motion,
+        ),
         gaze_target: cfg.gaze_target,
         blink_seed: cfg.blink_seed,
         mode: format!("{:?}", details.inspection.mode),
@@ -596,6 +620,56 @@ fn write_capture_report(
         .with_extension("json");
     ConsoleAndFile.json_capture(&path, &report)?;
     Ok(())
+}
+
+/// The hair with the values that its builder used, and what the frame shows of it.
+fn hair_report(
+    recipe: &bevy_human::human_core::recipe::ValidatedRecipe,
+    inspection: Option<&bevy_human::HumanInspection>,
+    details: &CaptureDetails,
+    #[cfg(feature = "hair-motion")] motion: Option<&bevy_human::HumanHairMotionStatus>,
+) -> serde_json::Value {
+    use bevy_human::bevy_human_hair;
+    let Some(spec) = recipe.hair() else {
+        return serde_json::Value::Null;
+    };
+    let used = [spec.style.name(), "fibers"];
+    let programs = bevy_human_hair::programs().filter(|(name, _)| used.contains(name));
+    let programs = programs.map(|(name, digest)| (name.to_string(), digest.to_string().into()));
+    let build = inspection.and_then(|human| human.hair.as_deref());
+    let drawn = details.hair.iter().next();
+    let drawn = drawn.and_then(|mesh| details.meshes.get(&mesh.0)?.indices());
+    let hex = |[r, g, b]: [u8; 3]| format!("#{r:02x}{g:02x}{b:02x}");
+    #[cfg(feature = "hair-motion")]
+    let (motion, wind) = (
+        motion.map_or_else(|| "off".to_string(), crate::status::hair_motion),
+        details.wind.as_deref().map(|wind| wind.0.to_array()),
+    );
+    #[cfg(not(feature = "hair-motion"))]
+    let (motion, wind) = if spec.motion {
+        (
+            "skinning (the hair-motion feature is off)",
+            None::<[f32; 3]>,
+        )
+    } else {
+        ("off", None)
+    };
+    serde_json::json!({
+        "style": spec.style.name(),
+        "seed": spec.seed,
+        "length": spec.length,
+        "density": spec.density,
+        "curl": spec.curl,
+        "tint": spec.tint.map(hex),
+        "gray": spec.gray,
+        "generator": bevy_human_hair::generator().to_string(),
+        "programs": serde_json::Map::from_iter(programs),
+        "guides": build.map(|b| b.guides.len()),
+        "strips": build.map(|b| b.strips.len()),
+        "triangles": drawn.map(|indices| indices.len() / 3),
+        "motion": motion,
+        "wind": wind,
+    })
 }
 
 fn finite_attribute(mesh: &Mesh, attribute: bevy::mesh::MeshVertexAttribute) -> bool {

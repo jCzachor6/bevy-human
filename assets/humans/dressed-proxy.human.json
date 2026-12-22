@@ -39,5 +39,8 @@
   ],
   "geometry": {
     "proxy": "human.wardrobe/proxies/male-generic"
+  },
+  "hair": {
+    "style": "textured_crop"
   }
 }

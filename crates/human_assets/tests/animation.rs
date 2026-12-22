@@ -1,11 +1,11 @@
 //! Real-package S7 coverage: every UAL variant, native poses, expressions, and shapes.
 use human_assets::{
     PackageLimits, ValidatedPackage, body_assets,
-    generate::{outfit_assets, pose_data, rig_assets, source_clip},
+    generate::{capabilities, outfit_assets, pose_data, rig_assets, source_clip},
     package::{merge_catalogs, packages_for_recipe},
 };
 use human_core::{
-    Capabilities, HumanRecipe, Mat4, Quat, Vec3,
+    HumanRecipe, Mat4, Quat, Vec3,
     animation::{ClipPlayback, SourceClip, SourceTrackProperty, adapt_clip},
     build::{GeneratedHuman, ResolvedHuman, generate},
     recipe::RootMotion,
@@ -46,7 +46,7 @@ fn build_text(text: &str) -> Built {
         Arc::new(catalog),
         Arc::new(imported.base.clone()),
         assets,
-        &Capabilities::rigged_generation(),
+        &capabilities(),
     )
     .unwrap();
     resolved.outfit = Some(Arc::new(outfit));
@@ -402,14 +402,11 @@ fn sample_globals(
     local: &[human_core::rig::LocalTransform],
 ) -> Vec<Mat4> {
     let mut globals = Vec::with_capacity(fitted.bones.len());
-    for index in 0..fitted.bones.len() {
+    for (index, bone) in fitted.bones.iter().enumerate() {
         // A body clip omits the supplementary face joints. A sampled
         // face layer supplies their actual local transforms.
-        let transform = local
-            .get(index)
-            .copied()
-            .unwrap_or(fitted.bones[index].rest_local);
-        let matrix = match fitted.bones[index].parent {
+        let transform = local.get(index).copied().unwrap_or(bone.rest_local);
+        let matrix = match bone.parent {
             Some(parent) => globals[parent as usize] * transform.matrix(),
             None => transform.matrix(),
         };
@@ -504,7 +501,7 @@ fn fitted_lids_meet_over_a_turning_eye_and_carry_the_lashes() {
     for side in weights.chunks_exact(weights.len() / 2) {
         let hairs = &side[5 * (12 + 13)..];
         assert!(!hairs.is_empty());
-        for strip in hairs.chunks_exact(10) {
+        for strip in hairs.as_chunks::<10>().0 {
             assert!(
                 strip
                     .iter()

@@ -31,7 +31,8 @@ impl HairPaint {
                 } else {
                     TextureFormat::Rgba8Unorm
                 },
-                RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+                // The atlas keeps the pixels for every level. No system edits them.
+                RenderAssetUsages::RENDER_WORLD,
             );
             // The levels keep coverage and directions; no generic chain replaces them. The
             // default order of the data is that of `FiberImages`: layer after layer.

@@ -138,5 +138,8 @@
         }
       }
     }
+  },
+  "hair": {
+    "style": "textured_crop"
   }
 }

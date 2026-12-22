@@ -2,6 +2,7 @@
 //! the lights, shadow maps, exposure and camera of the Bevy view.
 use crate::{
     HairLook,
+    layout::tile,
     maps::{CUTOFF, FiberImages},
 };
 use bevy::{
@@ -23,13 +24,9 @@ use bevy::{
 /// The most tiles of an atlas that the shader tells apart.
 const MAX_TILES: usize = 8;
 
-/// How fine each tile of the fiber atlas is, in the order of `fibers.ips`: a dense lock,
-/// split wisps, flyaways, tight coils and a single strand. Fine fibers let more light
-/// through and take softer shadows.
-const TILE_FINENESS: [f32; 5] = [0.0, 0.45, 1.0, 0.25, 1.0];
-
-/// The tile of the single strands. The renderer keeps their strips a pixel wide or more.
-const STRAND_TILE: u32 = 4;
+/// How fine each tile of the fiber atlas is, in the order of [`tile`]. Fine fibers let
+/// more light through and take softer shadows.
+const TILE_FINENESS: [f32; tile::COUNT as usize] = [0.0, 0.45, 1.0, 0.3, 1.0, 0.0, 0.1, 0.15];
 
 /// What the hair material shows. Every view other than [`HairView::Shaded`] is for
 /// inspection and keeps the coverage of the shaded hair.
@@ -114,7 +111,8 @@ impl HairMaterial {
         surface: Handle<Image>,
         flow: Handle<Image>,
     ) -> Self {
-        let share = |[x, y, tw, th]: [u32; 4], (w, h): (u32, u32)| {
+        let (w, h) = atlas.atlas_size();
+        let share = |[x, y, tw, th]: [u32; 4]| {
             [
                 x as f32 / w as f32,
                 y as f32 / h as f32,
@@ -126,12 +124,8 @@ impl HairMaterial {
         Self {
             look,
             view: HairView::Shaded,
-            tiles: (0..count)
-                .map(|i| share(atlas.tiles()[i], atlas.atlas_size()))
-                .collect(),
-            places: (0..count)
-                .map(|i| share(atlas.place(i), atlas.layer_size()))
-                .collect(),
+            tiles: (0..count).map(|i| share(atlas.tiles()[i])).collect(),
+            places: (0..count).map(|i| atlas.place_in_layer(i)).collect(),
             mean: atlas.mean(),
             color,
             surface,
@@ -173,7 +167,8 @@ impl AsBindGroupShaderType<HairUniform> for HairMaterial {
             view: self.view as u32,
             cutoff: CUTOFF,
             mean: self.mean.max(1e-3),
-            strand_tile: STRAND_TILE,
+            // The renderer keeps the strips of single strands a pixel wide or more.
+            strand_tile: tile::STRAND,
             ..default()
         };
         for (i, (tile, place)) in self.tiles.iter().zip(&self.places).enumerate() {

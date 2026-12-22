@@ -4,12 +4,12 @@
 //! with HUMAN_TEST_PACKAGE_ROOT pointing at the unpacked packs tree.
 use human_assets::{
     PackageLimits, ValidatedPackage, body_assets,
-    generate::{attachment_definition, outfit_assets},
+    generate::{attachment_definition, capabilities, outfit_assets},
     package::merge_catalogs,
 };
 use human_clothes::{ClothingMesh, fit_clothing};
 use human_core::{
-    AssetId, Capabilities, ContentDigest, HumanRecipe, Vec2, Vec3,
+    AssetId, ContentDigest, HumanRecipe, Vec2, Vec3,
     attachment::{AffineBinding, AxisScale},
     build::{ResolvedHuman, generate},
     deform::deform_recipe,
@@ -531,7 +531,7 @@ fn generated_wardrobe_generates() {
         Arc::clone(&catalog),
         Arc::new(body_model.base.clone()),
         assets,
-        &Capabilities::dressed_generation(),
+        &capabilities(),
     )
     .unwrap();
     resolved.outfit = Some(Arc::new(outfit));

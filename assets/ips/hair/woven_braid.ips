@@ -1,0 +1,300 @@
+// Layout 1. Distances are in head widths. The hair parts off the middle and sweeps behind
+// the ears to the nape. There it forms three strands that cross in turn around one curved
+// axis, up to a band near the end. A fringe opens at the part and passes the brows.
+import chart from "layout.ips"
+
+asset WovenBraid {
+  size 512x256
+  input f32 length = 1.0
+  input f32 fullness = 1.0
+  input f32 curl = 0.25
+  output list point roots
+  output list point groups
+  output list point ranges
+  output list point shape
+  output list point ties
+  output list point bands
+  output list point path
+  output list point profile
+
+  // The knots of a guide up to the start of the weave, in the weave, and past the band.
+  const i32 drawn = 8
+  const i32 woven = 45
+  const i32 loose = 7
+  const i32 hairs = 16
+
+  draw {
+    stream.push(seed.initial().fork("braid"))
+    part = pick(-1.0, 1.0) * (0.08 to 0.26)
+    lean = -0.20 to 0.20
+    reach = (1.95 to 2.25) * length
+    turns = 4.6 to 5.4
+    low = 1.88 to 2.06
+    stream.pop()
+    first = 0
+    knot = 0
+    // The long hair of the three strands. Its roots spread over the whole head.
+    for i in 0..48 {
+      strand = i % 3
+      stream.push(seed.initial().fork("long").fork(i))
+      // Two strands start along the part, one on each side. The third comes from the crown.
+      n = (float(i / 3) + (0.1 to 0.9)) / 16.0
+      b = 0.10 + n * 1.0
+      beside = 0.010 to 0.034
+      if (strand == 2) { beside = -beside }
+      row = chart.Part(at = part, polar = b, beside = beside)
+      a = row.azimuth
+      if (strand == 0) {
+        a = 3.1416 + (n - 0.5) * 2.0
+        b = 0.12 to 0.95
+      }
+      stream.pop()
+      s = chart.Scalp(azimuth = a, polar = b)
+      count = drawn + woven + loose
+      place(s, i, 2, 5, strand + 1, first, knot, count)
+      weave(s, i, strand, count, part, low, lean, reach, turns, fullness, curl)
+      ties = {1.0, float(drawn - 1)}
+      first = first + 1
+      knot = knot + count
+    }
+    // The rest of the hair goes the same way and ends inside the strands. The other loops of
+    // this program draw 264 guides, and a layout has at most 512.
+    // Thin hair has its roots farther apart. Roots that drop out at random would leave holes.
+    amount = 0.45 + 0.4 * fullness
+    places = 380.0 * min(1.0, amount / 0.85)
+    for i in 0..380 {
+      stream.push(seed.initial().fork("root").fork(i))
+      level = 1.0 - (float(i) + (0.2 to 0.8)) / places * 1.71
+      a = float(i) * 2.399963 + (-0.05 to 0.05)
+      rank = 0.0 to 1.0
+      stream.pop()
+      a = a - floor((a + 3.14159265) / 6.2831853) * 6.2831853
+      b = atan2({level, sqrt(max(0.0, 1.0 - level * level))})
+      line = chart.Hairline(angle = abs(a))
+      if (float(i) < places && b < line.limit - 0.015 && rank < max(0.85, amount) && first < 296) {
+        s = chart.Scalp(azimuth = a, polar = b)
+        strand = strand_of(s, part)
+        place(s, 1000 + i, 1, 5, strand + 1, first, knot, drawn + 3)
+        weave(s, 1000 + i, strand, drawn + 3, part, low, lean, reach, turns, fullness, curl)
+        ties = {1.0, float(drawn - 1)}
+        first = first + 1
+        knot = knot + drawn + 3
+      }
+    }
+    bands = {1.0, float(drawn + woven - 2)}
+    // Two rows of short hair along the part and one along the outline. Thin hair leaves guides
+    // over. They become more short hair below the places where its locks spread apart.
+    for i in 0..242 {
+      stream.push(seed.initial().fork("bed").fork(i))
+      kind = 0
+      tile = 0
+      if (i < 40) {
+        side = float(i % 2 * 2 - 1)
+        b = 0.05 + (float(i / 2) + (0.0 to 0.9)) * 0.056
+        row = chart.Part(at = part, polar = b, beside = side * (0.003 to 0.012))
+        a = row.azimuth
+      } else {
+        a = (float(i - 40) + (0.0 to 1.0)) / 60.0 * 6.2831853 - 3.14159265
+        if (i >= 100) { kind = 3; tile = 4; a = (float(i - 100) + (0.0 to 1.0)) / 50.0 * 6.2831853 - 3.14159265 }
+        line = chart.Hairline(angle = abs(a))
+        b = line.limit - (0.0 to 0.03)
+        if (i >= 150) {
+          // Three rows behind the end of the part.
+          kind = 0
+          tile = 5
+          b = 0.03 + float((i - 150) / 8) * 0.17 + (0.0 to 0.05)
+          a = 1.3 + (float((i - 150) % 8) + 0.5 * float((i - 150) / 8 % 2) + (0.0 to 0.5)) / 8.0 * 3.68
+          if (i >= 174) {
+            // One more row from ear to ear. There the hair that passes the ear leaves the hair
+            // that goes straight to the braid.
+            b = 0.72 to 0.80
+            a = 1.2 + (float(i - 174) + (0.0 to 0.5)) / 16.0 * 3.88
+          }
+          if (i >= 190) { b = 0.53 to 0.60; a = 1.25 + (float(i - 190) + (0.0 to 0.5)) / 12.0 * 3.78 }
+          if (i >= 202) { b = 0.62 to 0.74; a = float(i % 2 * 2 - 1) * (0.34 + (float((i - 202) / 2) + (0.0 to 0.6)) * 0.17) }
+          if (i >= 212) { b = 0.94 to 1.02; a = 1.2 + (float(i - 212) + (0.0 to 0.5)) / 16.0 * 3.88 }
+          if (i >= 228) { b = 0.86 to 0.96; a = float(i % 2 * 2 - 1) * (0.30 + (float((i - 228) / 2) + (0.0 to 0.6)) * 0.15) }
+          if (a > 3.14159265) { a = a - 6.2831853 }
+        }
+      }
+      stream.pop()
+      // The fringe needs the last 26 guides.
+      if (i < 190 || first < 486) {
+        s = chart.Scalp(azimuth = a, polar = b)
+        place(s, 2000 + i, kind, tile, 0x10000 + i, first, knot, 7)
+        bed(s, 2000 + i, kind, part, low)
+        ties = {0.0, 0.0}
+        first = first + 1
+        knot = knot + 7
+      }
+    }
+    // The fringe opens at the part. Each side sweeps past the brow to the temple.
+    for i in 0..26 {
+      side = float(i % 2 * 2 - 1)
+      stream.push(seed.initial().fork("fringe").fork(i))
+      b = 1.13 - (0.0 to 0.20)
+      row = chart.Part(at = part, polar = b, beside = side * (0.02 + float(i / 2) * 0.030 + (0.0 to 0.03)))
+      a = row.azimuth
+      stream.pop()
+      s = chart.Scalp(azimuth = a, polar = b)
+      kind = 1
+      tile = 0
+      if (i % 13 > 8) { kind = 2; tile = 1 }
+      if (i % 13 == 12) { kind = 3; tile = 4 }
+      place(s, 3000 + i, kind, tile, 0x20000 + i / 4, first, knot, 11)
+      fringe(s, 3000 + i, kind, side, length, fullness, curl)
+      ties = {0.0, 0.0}
+      first = first + 1
+      knot = knot + 11
+    }
+  }
+
+  place(s: chart.Scalp, id: i32, kind: i32, tile: i32, lock: i32, order: i32, start: i32, count: i32) {
+    roots = {s.u, s.v}
+    groups = {float(id), float(lock)}
+    ranges = {float(start), float(count)}
+    shape = {float(kind), float(tile)}
+    oval(s.u * 512.0, s.v * 256.0, 1.5, 1.5, #b98a5e)
+  }
+
+  // The strand that takes the hair of a root: one from each side and one from the crown.
+  strand_of(s: chart.Scalp, part: f32) -> i32 {
+    half = chart.Side(at = part, polar = s.polar, sx = s.sx, sz = s.sz)
+    if (s.z < -0.25 && abs(s.x) < 0.42) { return 0 }
+    if (half.sign > 0.0) { return 1 }
+    return 2
+  }
+
+  // The place in the weave at a share f of its length: the axis, then the crossing strands.
+  weave(s: chart.Scalp, id: i32, strand: i32, count: i32, part: f32, low: f32, lean: f32, reach: f32, turns: f32, volume: f32, curl: f32) {
+    t = chart.Scalp(azimuth = 3.14159265, polar = low)
+    stream.push(seed.initial().fork("strand").fork(id))
+    // Long hair lies side by side around its strand. Short hair fills it.
+    turn = float(id / 3 % hairs) / float(hairs) * 6.2831853 + (-0.12 to 0.12)
+    deep = 0.88 to 1.06
+    if (id >= 1000) { turn = 0.0 to 6.2831853; deep = 0.2 to 0.8 }
+    rise = 0.034 to 0.058
+    width = (0.046 to 0.064) * sqrt(volume)
+    thin = 0.020 to 0.025
+    late = 0.72 to 1.05
+    stray = -1.0 to 1.0
+    stream.pop()
+    // Hair of the front passes the ear on its way back.
+    half = chart.Side(at = part, polar = s.polar, sx = s.sx, sz = s.sz)
+    side = half.sign
+    over = chart.Scalp(azimuth = side * (1.66 + 0.26 * s.up), polar = 1.44 + 0.46 * s.down * s.down)
+    ahead = smoothstep(-0.95, 0.55, s.sz)
+    size = sqrt(volume)
+    for k in 0..count {
+      // The share of the weave from its start to the band.
+      f = clamp(float(k - drawn + 1) / float(woven), 0.0, 1.0)
+      // Tighter toward the band.
+      thick = lerp(1.0, 0.60, smoothstep(0.1, 1.0, f)) * size
+      phi = 6.2831853 * turns * (f + 0.16 * f * f) / 1.16 + float(strand) * 2.0943951
+      wide = 0.092 * thick
+      x = wide * sin(phi)
+      d = 0.046 * thick * sin(2.0 * phi)
+      // The direction of the strand, for the section around it.
+      vx = wide * cos(phi) * turns * 6.2831853
+      vy = -reach
+      size_v = sqrt(vx * vx + vy * vy)
+      across = turn + f * turns * 1.3
+      sx = cos(across) * 0.068 * thick * deep
+      sd = sin(across) * 0.040 * thick * deep
+      ax = lean * f * f
+      ay = t.py - reach * f
+      az = t.pz - 0.055 - 0.05 * sin(f * 3.14159265)
+      px = ax + x - sx * vy / size_v
+      py = ay + sx * vx / size_v
+      pz = az - d - sd
+      w = thin * thick
+      if (k >= drawn + woven - 1) {
+        // Past the band the hair opens into a loose tuft.
+        q = float(k - drawn - woven + 1) / float(loose)
+        open = smoothstep(0.0, 0.7, q)
+        px = lerp(px, ax + (0.05 + 0.07 * open) * sin(turn + float(strand) * 2.1) * size, open)
+        pz = lerp(pz, az - (0.05 + 0.05 * open) * cos(turn + float(strand) * 2.1), open) - 0.03 * q
+        py = ay - q * 0.52 * late
+        px = px + curl * 0.10 * sin(q * 5.0 + turn) * q
+        w = thin * thick * lerp(1.0, 1.7, smoothstep(0.0, 0.4, q)) * (1.0 - 0.75 * smoothstep(0.4, 1.0, q))
+      }
+      if (k < drawn - 1) {
+        g = float(k) / float(drawn - 1)
+        // Over the head to the start of the strand, by the way of the ear for the front.
+        a = chart.Sweep(ax = s.x, ay = s.up, az = s.z, bx = over.x, by = over.up, bz = over.z, t = g)
+        b = chart.Sweep(ax = over.x, ay = over.up, az = over.z, bx = t.x, by = t.up, bz = t.z, t = g)
+        c = chart.Sweep(ax = a.x, ay = a.y, az = a.z, bx = b.x, by = b.y, bz = b.z, t = g)
+        e = chart.Sweep(ax = s.x, ay = s.up, az = s.z, bx = t.x, by = t.up, bz = t.z, t = g)
+        lift = rise * sin(g * 2.8) + 0.05 * g * g * g
+        hx = lerp(e.x, c.x, ahead) * (0.5 + lift)
+        hy = lerp(e.y, c.y, ahead) * (0.64 + lift)
+        hz = lerp(e.z, c.z, ahead) * (0.64 + lift)
+        into = smoothstep(0.45, 1.0, g)
+        px = lerp(hx, px, into)
+        py = lerp(hy, py, into)
+        pz = lerp(hz, pz, into)
+        w = lerp(width, w, smoothstep(0.35, 1.0, g)) * lerp(0.62, 1.0, smoothstep(0.0, 0.2, g))
+      }
+      if (id >= 1000 && k >= drawn) { w = w * 0.6 }
+      knot(s, px, py, pz, w, k)
+    }
+  }
+
+  // Short hair at the part and the outline, combed the way of the long hair.
+  bed(s: chart.Scalp, id: i32, kind: i32, part: f32, low: f32) {
+    t = chart.Scalp(azimuth = 3.14159265, polar = low)
+    half = chart.Side(at = part, polar = s.polar, sx = s.sx, sz = s.sz)
+    side = half.sign
+    over = chart.Scalp(azimuth = side * (1.66 + 0.26 * s.up), polar = 1.44 + 0.46 * s.down * s.down)
+    ahead = smoothstep(-0.95, 0.55, s.sz)
+    stream.push(seed.initial().fork("strand").fork(id))
+    share = 0.14 to 0.26
+    width = 0.050 to 0.070
+    // The hair along the part reaches the hair on the sides.
+    if (id < 2040) { share = 0.25 to 0.36 }
+    if (kind == 3) { share = 0.10 to 0.2; width = 0.03 to 0.05 }
+    if (id >= 2150) { share = 0.24 to 0.34; width = 0.090 to 0.115 }
+    if (id >= 2174) { share = 0.32 to 0.42 }
+    if (id >= 2212 && id < 2228) { share = 0.50 to 0.62 }
+    rise = 0.004 to 0.022
+    stream.pop()
+    for k in 0..7 {
+      g = float(k) / 6.0
+      a = chart.Sweep(ax = s.x, ay = s.up, az = s.z, bx = over.x, by = over.up, bz = over.z, t = g * share * 1.5)
+      e = chart.Sweep(ax = s.x, ay = s.up, az = s.z, bx = t.x, by = t.up, bz = t.z, t = g * share)
+      lift = rise * sin(g * 3.0)
+      knot(s, lerp(e.x, a.x, ahead) * (0.5 + lift), lerp(e.y, a.y, ahead) * (0.64 + lift), lerp(e.z, a.z, ahead) * (0.64 + lift), width * lerp(0.22, 1.0, smoothstep(0.0, 0.34, g)) * (1.0 - 0.5 * g), k)
+    }
+  }
+
+  // A lock that leaves the part, passes the end of the brow and hangs at the temple.
+  fringe(s: chart.Scalp, id: i32, kind: i32, side: f32, size: f32, volume: f32, curl: f32) {
+    stream.push(seed.initial().fork("strand").fork(id))
+    out = side * (0.98 to 1.24)
+    down = 1.62 + (0.12 to 0.62) * size
+    rise = 0.05 to 0.095
+    width = (0.034 to 0.052) * sqrt(volume)
+    if (kind == 3) { width = 0.04 }
+    phase = -0.5 to 0.5
+    stream.pop()
+    for k in 0..11 {
+      f = float(k) / 10.0
+      a = lerp(s.azimuth, out, pow(f, 0.72) + 0.06 * curl * sin(f * 9.0 + phase))
+      b = lerp(s.polar, down, pow(f, 1.45))
+      p = chart.Scalp(azimuth = a, polar = b)
+      lift = rise * sin(min(1.0, f * 1.5 + 0.0) * 2.4) + 0.035 * f * f
+      knot(s, p.x * (0.5 + lift), p.up * (0.64 + lift), p.z * (0.64 + lift), width * lerp(0.55, 1.0, smoothstep(0.0, 0.3, f)) * (1.0 - 0.75 * smoothstep(0.5, 1.0, f)), k)
+    }
+  }
+
+  knot(s: chart.Scalp, x: f32, y: f32, z: f32, width: f32, k: i32) {
+    way = chart.Way(sx = s.sx, sz = s.sz, down = s.down, up = s.up, dx = x - s.px, dy = y - s.py, dz = z - s.pz)
+    if (k == 0) {
+      path = {0.0, 0.0}
+      profile = {0.0, width}
+    } else {
+      path = {way.across, way.along}
+      profile = {way.lift, width}
+    }
+  }
+}

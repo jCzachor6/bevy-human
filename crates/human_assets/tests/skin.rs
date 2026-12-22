@@ -1,9 +1,11 @@
 //! The layout of the painted skin on the real base model.
 use human_assets::{
-    PackageLimits, ValidatedPackage, body_assets, generate::outfit_assets, package::merge_catalogs,
+    PackageLimits, ValidatedPackage, body_assets,
+    generate::{capabilities, outfit_assets},
+    package::merge_catalogs,
 };
 use human_core::{
-    AssetId, Capabilities, HumanRecipe, Vec2,
+    AssetId, HumanRecipe, Vec2,
     build::{ResolvedHuman, generate},
     skin::{
         Layout, NO_OWNER, PLACEMENTS, Region, SIZE, guide_triangles, layout,
@@ -240,7 +242,7 @@ fn the_proxy_body_has_its_texture_coordinates_on_the_islands() {
             Arc::clone(&catalog),
             Arc::new(imported.base.clone()),
             assets.clone(),
-            &Capabilities::dressed_generation(),
+            &capabilities(),
         )
         .unwrap();
         resolved.outfit = Some(Arc::new(outfit));

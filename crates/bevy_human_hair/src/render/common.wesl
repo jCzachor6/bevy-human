@@ -71,8 +71,8 @@ struct Strand {
     arc: f32,
     // The group value of the strip.
     group: f32,
-    // How close the point lies to the edge of the hair: 1 on the edge, 0 a centimeter
-    // inside.
+    // How close the point lies to the edge of the hair: 1 on the edge, 0 from
+    // `EDGE_BAND` of the strips inside.
     edge: f32,
     // 0 for a dense lock, 1 for a single strand.
     fine: f32,
@@ -182,12 +182,14 @@ fn strand_coverage(alpha: f32, s: Strand, fiber: vec2<f32>, light: f32) -> f32 {
     // Only the outer hair shows its roots and sides. The hair below it stays closed, so
     // that the scalp does not show through.
     let outer = smoothstep(0.7, 1.0, light);
-    // The fibers leave the scalp up to 5 millimeters from the root of their strip, each
-    // lock at its own distance: the part stays soft and irregular from any distance.
+    // The fibers leave the scalp some way from the root of their strip, each lock at its own
+    // distance: up to 5 millimeters at the edge of the hair, which stays soft, and up to 2
+    // inside, so that a part is an irregular line and not a band.
     var root = 1.0;
     if s.arc < 0.006 {
-        let start = 0.0003 + 0.001 * fiber.y + 0.003 * sample_lock(s).x;
-        root = mix(1.0, smoothstep(start, start + 0.001, s.arc), smoothstep(0.55, 0.85, light));
+        let far = mix(0.35, 1.0, smoothstep(0.0, 0.3, s.edge));
+        let start = 0.0003 + far * (0.001 * fiber.y + 0.003 * sample_lock(s).x);
+        root = mix(1.0, smoothstep(start, start + 0.001 * far, s.arc), smoothstep(0.55, 0.85, light));
     }
     // The outer fibers of a dense strip end at different distances from its side.
     let side = min(s.local.x, 1.0 - s.local.x);

@@ -39,6 +39,7 @@ pub fn capabilities() -> Capabilities {
 /// already contains the batched surface and needs no guide generation.
 pub struct Assembled {
     pub core: GenerationProducts,
+    /// The guides behind the hair surface, which is the last part of the human.
     pub hair: Option<Arc<bevy_human_hair::HairBuild>>,
 }
 
@@ -82,11 +83,17 @@ pub fn assemble_with(
         return Ok(Assembled { core, hair: None });
     };
     let generated = &core.generated;
-    let hair = if let Some(old) = previous
-        .and_then(|p| p.hair.as_ref())
-        .filter(|h| h.key == key)
-    {
-        old.clone()
+    // The surface of a build is a part of its human.
+    let known = previous.and_then(|p| {
+        let build = p.hair.as_ref().filter(|h| h.key == key)?;
+        let parts = &p.core.generated.attachments;
+        let surface = parts
+            .iter()
+            .find(|part| part.asset == bevy_human_hair::asset())?;
+        Some((build.clone(), surface.clone()))
+    });
+    let (hair, surface) = if let Some(known) = known {
+        known
     } else if let Some((layout, atlas)) = provide(&spec)? {
         // Use the unmasked logical indices. The proxy supplies clearance only.
         let original = &generated.base_surface;
@@ -107,14 +114,15 @@ pub fn assemble_with(
             landmarks: ScalpLandmarks::hm08(&generated.logical_positions)?,
             weights: generated.rig.as_ref().map(|r| r.weights.as_slice()),
         };
-        Arc::new(bevy_human_hair::fit(
+        let (build, surface) = bevy_human_hair::fit(
             key,
             &request.model.logical_positions,
             input,
             core.unmasked_body(request.recipe.recipe().geometry.proxy.as_ref()),
             &layout,
             &atlas,
-        )?)
+        )?;
+        (Arc::new(build), surface)
     } else {
         Arc::make_mut(&mut core.generated)
             .diagnostics
@@ -131,7 +139,7 @@ pub fn assemble_with(
     let generated = Arc::make_mut(&mut core.generated);
     generated.rest_bounds.min = generated.rest_bounds.min.min(hair.bounds.min);
     generated.rest_bounds.max = generated.rest_bounds.max.max(hair.bounds.max);
-    generated.attachments.push(hair.part());
+    generated.attachments.push(surface);
     Ok(Assembled {
         core,
         hair: Some(hair),

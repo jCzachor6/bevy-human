@@ -9,7 +9,7 @@ use human_assets::{
 use human_core::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult,
     animation::{ANIMATION_ADAPTER_VERSION, AdaptedClip, adapt_clip},
-    build::{GenerationProducts, ProductKeys, ResolvedHuman},
+    build::{ProductKeys, ResolvedHuman},
     deform::visible_body_minimum_y,
     geometry::BaseModel,
     recipe::{PackagePin, Skinning, ValidatedRecipe},
@@ -61,7 +61,7 @@ impl Prebuilt {
         &self,
         resolved: &ResolvedHuman,
         topology: &BodyTopology,
-    ) -> human_assets::AssetResult<GenerationProducts> {
+    ) -> human_assets::AssetResult<human_assets::generate::Assembled> {
         let bytes = self.source.read(&self.path, self.limits.file_bytes)?;
         human_assets::codec::baked::decode_prebuilt(&bytes, &self.limits, resolved, topology)
     }
@@ -802,6 +802,10 @@ fn prebuilt_key(recipe: &ValidatedRecipe) -> HumanResult<ContentDigest> {
     r.id.clear();
     r.metadata.clear();
     r.physics = Default::default();
+    // A file has no motion. The same bake serves a still and a moving hair.
+    if let Some(hair) = &mut r.hair {
+        hair.motion = false;
+    }
     Ok(ContentDigest::of(
         r.validate()?.canonical_json()?.as_bytes(),
     ))
@@ -855,11 +859,7 @@ fn build_variant(
     let (products, source, rebuild_reason) = match prebuilt
         .map(|p| p.load(resolved, &cached.topology))
     {
-        Some(Ok(core)) => (
-            human_assets::generate::Assembled { core, hair: None },
-            HumanBuildSource::Prebuilt,
-            None,
-        ),
+        Some(Ok(products)) => (products, HumanBuildSource::Prebuilt, None),
         rejected => {
             resolved.body = Some(cached.for_generation()?);
             resolved.rig = match same_rig {

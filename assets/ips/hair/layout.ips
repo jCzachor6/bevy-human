@@ -1,6 +1,7 @@
 // Shared scalp chart. Angles are in radians. A turn starts on the forehead.
 // U increases towards +X. V is the angle from the crown divided by pi.
-// The library computes the same moving frame for each style.
+// The programs draw on one standard head: an ellipsoid with the half axes 0.5, 0.64 and
+// 0.64 head widths. The library carries the drawing to each head.
 material Scalp {
   base = #ffffff
   azimuth = 0.0
@@ -13,11 +14,140 @@ material Scalp {
   up = cos(polar)
   x = sx * down
   z = sz * down
+  // The place on the standard head.
+  px = 0.5 * x
+  py = 0.64 * up
+  pz = 0.64 * z
+  // The scalp unrolled around the crown.
+  flat = polar * {sx, sz}
 }
 
-// A soft peak over the temple, then a short turn behind the ear.
+// A way from a root (sx, sz, down, up) in head widths, turned into the frame of the root.
+material Way {
+  base = #ffffff
+  sx = 0.0
+  sz = 1.0
+  down = 1.0
+  up = 0.0
+  dx = 0.0
+  dy = 0.0
+  dz = 0.0
+  radial = dx * sx + dz * sz
+  across = dx * sz - dz * sx
+  along = radial * up - dy * down
+  lift = radial * down + dy * up
+}
+
+// The outward direction at a place of the standard head or above it.
+material Out {
+  base = #ffffff
+  px = 0.0
+  py = 0.64
+  pz = 0.0
+  gx = px * 4.0
+  gy = py * 2.4414
+  gz = pz * 2.4414
+  size = sqrt(gx * gx + gy * gy + gz * gz) + 0.00001
+  x = gx / size
+  y = gy / size
+  z = gz / size
+}
+
+// The direction (dx, dy, dz) along the head where (nx, ny, nz) points out of it, turned
+// by an angle about it.
+material Flow {
+  base = #ffffff
+  nx = 0.0
+  ny = 1.0
+  nz = 0.0
+  dx = 0.0
+  dy = 0.0
+  dz = 1.0
+  turn = 0.0
+  into = dx * nx + dy * ny + dz * nz
+  tx = dx - nx * into
+  ty = dy - ny * into
+  tz = dz - nz * into
+  size = sqrt(tx * tx + ty * ty + tz * tz) + 0.00001
+  fx = tx / size
+  fy = ty / size
+  fz = tz / size
+  c = cos(turn)
+  s = sin(turn)
+  // The direction, and the one across it on the head.
+  x = fx * c + (ny * fz - nz * fy) * s
+  y = fy * c + (nz * fx - nx * fz) * s
+  z = fz * c + (nx * fy - ny * fx) * s
+  ax = ny * z - nz * y
+  ay = nz * x - nx * z
+  az = nx * y - ny * x
+}
+
+// The lock that a root belongs to: the cells of a pattern over the unrolled scalp. `near`,
+// `nx` and `nz` are the distances to the middle of the cell from the root and from two
+// places a little beside it.
+material Lock {
+  base = #ffffff
+  size = 0.2
+  near = 0.0
+  nx = 0.0
+  nz = 0.0
+  // The way from the root to the middle of its lock, in radians on the unrolled scalp.
+  way = {(near - nx) * 100.0, (near - nz) * 100.0} * near * size
+}
+
+// A direction from the center of the head on the shortest way over the head from one
+// direction (t = 0) to another (t = 1).
+material Sweep {
+  base = #ffffff
+  ax = 0.0
+  ay = 1.0
+  az = 0.0
+  bx = 0.0
+  by = 0.0
+  bz = 1.0
+  t = 0.0
+  dot = clamp(ax * bx + ay * by + az * bz, -0.9999, 0.9999)
+  sn = sqrt(1.0 - dot * dot)
+  angle = atan2({dot, sn})
+  a = sin((1.0 - t) * angle) / sn
+  b = sin(t * angle) / sn
+  x = ax * a + bx * b
+  y = ay * a + by * b
+  z = az * a + bz * b
+}
+
+// The part: a line from the crown to the forehead, `at` beside the middle, not quite
+// straight. `x` is its place in the direction of +X at an angle from the crown.
+material Part {
+  base = #ffffff
+  at = 0.0
+  polar = 0.0
+  beside = 0.0
+  x = at * smoothstep(0.0, 0.95, polar) + 0.011 * sin(polar * 7.3) * smoothstep(0.05, 0.4, polar) + beside
+  down = sin(polar)
+  // The azimuth of the point `beside` the line.
+  azimuth = atan2({sqrt(max(0.0, down * down - x * x)), x})
+}
+
+// The side of the part that a root (sx, sz, down) lies on: 1 or -1. The part ends at the
+// crown. Behind it, the middle of the head divides the hair.
+material Side {
+  base = #ffffff
+  at = 0.0
+  polar = 0.0
+  sx = 0.0
+  sz = 1.0
+  down = sin(polar)
+  front = smoothstep(-0.02, 0.06, sz * down)
+  line = (at * smoothstep(0.0, 0.95, polar) + 0.011 * sin(polar * 7.3) * smoothstep(0.05, 0.4, polar)) * front
+  sign = clamp((sx * down - line) * 1000000.0, -1.0, 1.0)
+}
+
+// The outline of the hair: a soft peak on the forehead, the temple, the sideburn, a short
+// turn over the ear and the nape.
 material Hairline {
   base = #ffffff
   angle = 0.0
-  limit = 1.032 + 0.26 * smoothstep(0.25, 0.94, angle) + 0.29 * smoothstep(0.95, 1.38, angle) - 0.09 * smoothstep(1.38, 1.65, angle) + 0.70 * smoothstep(1.73, 2.44, angle) + 0.15 * smoothstep(2.4, 3.14, angle)
+  limit = 1.18 - 0.04 * smoothstep(0.0, 0.42, angle) + 0.20 * smoothstep(0.46, 1.0, angle) + 0.27 * smoothstep(0.96, 1.30, angle) + 0.08 * smoothstep(1.35, 1.46, angle) + 0.56 * smoothstep(1.76, 2.32, angle) + 0.13 * smoothstep(2.3, 3.14, angle)
 }

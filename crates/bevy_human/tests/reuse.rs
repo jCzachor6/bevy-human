@@ -83,6 +83,10 @@ fn g5_archive_rebuild_and_restore() {
         .unwrap()
         .into_recipe();
     r.surface.material = Some("human.core/materials/skin-default".parse().unwrap());
+    if cfg!(feature = "ips") {
+        let hair = serde_json::json!({"style": "woven_braid", "seed": 91, "motion": true});
+        r.hair = Some(serde_json::from_value(hair).unwrap());
+    }
     let recipe = r.validate().unwrap();
     let packages = packages_for_recipe(&root, &recipe, &limits).unwrap();
     let model = packages[0].load_model(&recipe.recipe().model).unwrap();
@@ -107,7 +111,10 @@ fn g5_archive_rebuild_and_restore() {
         .unwrap()
         .2
         .map(Arc::new);
-    let mut live = Arc::unwrap_or_clone(assemble(&resolved, None).unwrap().core.generated);
+    let built = assemble(&resolved, None).unwrap();
+    let hair = built.hair.clone();
+    assert_eq!(hair.is_some(), cfg!(feature = "ips"));
+    let mut live = Arc::unwrap_or_clone(built.core.generated);
     let mut compact = resolved.rig.as_deref().unwrap().clone();
     compact.id = "fixture.core/rigs/compact".parse().unwrap();
     let fitted =
@@ -124,10 +131,17 @@ fn g5_archive_rebuild_and_restore() {
         notices(&packages).unwrap(),
     )
     .unwrap();
-    let bake = encode_prebuilt(&resolved, &live, &export).unwrap();
+    let bake = encode_prebuilt(&resolved, &live, hair.as_deref(), &export).unwrap();
     let deps = prebuilt_dependencies(&bake, &limits).unwrap();
     assert!(deps.brow_atlas.is_some() && deps.clip.is_some());
     assert_eq!(decode_baked(&bake, &limits).unwrap(), export);
+    // A file needs the guides of its hair, and no others.
+    if let Some(hair) = &hair {
+        assert!(encode_prebuilt(&resolved, &live, None, &export).is_err());
+        let mut other = (**hair).clone();
+        other.key.0[0] ^= 1;
+        assert!(encode_prebuilt(&resolved, &live, Some(&other), &export).is_err());
+    }
     // Keep every identity unchanged but feed the baker an incompatible UV layout.
     let brow = human_core::face::FaceKind::Eyebrows.asset();
     let part = live
@@ -136,7 +150,7 @@ fn g5_archive_rebuild_and_restore() {
         .find(|p| p.asset == brow)
         .unwrap();
     part.geometry.uvs[0].x += 0.01;
-    assert!(encode_prebuilt(&resolved, &live, &export).is_err());
+    assert!(encode_prebuilt(&resolved, &live, hair.as_deref(), &export).is_err());
 
     let mut files = BTreeMap::new();
     for package in &packages {
@@ -215,6 +229,18 @@ fn g5_archive_rebuild_and_restore() {
         "{:?}",
         app.world().get::<HumanDiagnostics>(actor)
     );
+    // The file gives the same guides and the same surface as the live build.
+    let human = app.world().get::<HumanInspection>(actor).unwrap();
+    assert_eq!(human.hair.as_deref(), hair.as_deref());
+    if hair.is_some() {
+        let [read, made] = [&human.generated, &Arc::new(live)].map(|generated| {
+            let part = generated.attachments.last().unwrap();
+            let g = &part.geometry;
+            let places = (g.positions.clone(), g.normals.clone(), g.uvs.clone());
+            (places, g.indices.clone(), part.skin_weights.clone())
+        });
+        assert_eq!(read, made);
+    }
     #[cfg(feature = "tinynedo")]
     {
         app.world_mut()
@@ -241,6 +267,10 @@ fn g5_archive_rebuild_and_restore() {
         .unwrap()
         .phase();
     assert!(phase > 0.);
+    // A helmet hides the hair. The first-person mask of this world is no game state.
+    app.world_mut()
+        .entity_mut(actor)
+        .insert(HumanHiddenParts::new([HumanPart::Hair, HumanPart::Body]));
     let state = HumanSnapshot::capture(app.world_mut(), actor).unwrap();
     let json = serde_json::to_string(&state).unwrap();
     assert!(!json.contains("physics") && !json.contains("skinning"));
@@ -251,6 +281,12 @@ fn g5_archive_rebuild_and_restore() {
     let root = saved.restore(client.world_mut()).unwrap();
     for _ in 0..2 {
         ready(&mut client, root);
+        assert_eq!(
+            client.world().get::<HumanHiddenParts>(root),
+            Some(&HumanHiddenParts::new([HumanPart::Hair]))
+        );
+        let human = client.world().get::<HumanInspection>(root).unwrap();
+        assert_eq!(human.hair.as_deref(), hair.as_deref());
         assert_eq!(
             client.world().get::<HumanClock>(root).unwrap().tick(),
             saved.tick()

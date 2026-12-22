@@ -41,6 +41,8 @@ impl Plugin for HairPlugin {
             app.init_asset::<HairMaterial>();
         }
         app.add_systems(PostUpdate, material::apply_view);
+        #[cfg(feature = "motion")]
+        crate::motion::install(app);
     }
 }
 

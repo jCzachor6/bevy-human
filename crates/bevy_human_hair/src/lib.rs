@@ -11,7 +11,7 @@
 //! [`HairLook`] gives the colour of the fibers.
 //!
 //! Features: `ips` runs the embedded programs. `render` adds the Bevy plugin and the
-//! hair material. `motion` enables the motion integration flag and needs `render`.
+//! hair material. `motion` needs `render` and moves the hair on the GPU.
 //!
 //! See [`STYLES`] for the styles with an embedded layout.
 
@@ -22,8 +22,13 @@ pub mod frame;
 #[cfg(feature = "ips")]
 pub mod ips;
 pub mod layout;
+pub mod levels;
 pub mod look;
 pub mod maps;
+#[cfg(feature = "motion")]
+pub mod motion;
+pub mod pack;
+mod paths;
 #[cfg(feature = "render")]
 pub mod render;
 mod ribbons;
@@ -31,9 +36,10 @@ pub mod scalp;
 pub mod strips;
 
 pub use build::{
-    GuideBinding, HairBuild, HairGuide, HairLayer, HairSurface, asset, fit, image_key, material,
+    GuideBinding, HairBuild, HairBundle, HairGuide, HairLayer, HairRow, HairStrip, HairSurface,
+    asset, fit, image_key, material,
 };
-pub use frame::{HairContact, HairFrame};
+pub use frame::HairFrame;
 pub use human_core::{
     hair::{HairShape, HairSpec},
     recipe::{Hair, HairStyle},
@@ -41,6 +47,9 @@ pub use human_core::{
 pub use layout::{FiberAtlas, FiberMap, Guide, GuideLayout, Knot};
 pub use look::HairLook;
 pub use maps::FiberImages;
+#[cfg(feature = "motion")]
+pub use motion::{HairBody, HairBytes, HairMotion, HairMotionStatus, HairObstacle, HairRig};
+pub use pack::PackedHair;
 #[cfg(feature = "render")]
 pub use render::{HairMaterial, HairPlugin, HairRenderer, HairView};
 pub use scalp::{ScalpInput, ScalpLandmarks};
@@ -51,7 +60,7 @@ use std::sync::OnceLock;
 
 /// The styles that this generator builds. A recipe can select each style of
 /// [`HairStyle::ALL`], and its hair is built when the style is here.
-pub const STYLES: &[HairStyle] = &[HairStyle::LooseWaves];
+pub const STYLES: &[HairStyle] = &HairStyle::ALL;
 
 /// The version of the scalp chart. A change to the chart or to its landmarks changes it.
 const CHART_VERSION: u32 = 1;
@@ -59,8 +68,26 @@ const CHART_VERSION: u32 = 1;
 /// The compiled programs of the hair, by name. Every build embeds them. Running them
 /// needs the feature `ips`.
 const FIBERS: &[u8] = include_bytes!("../programs/fibers.iprop");
-const WAVES: &[u8] = include_bytes!("../programs/loose_waves.iprop");
-const PROGRAMS: &[(&str, &[u8])] = &[("fibers", FIBERS), ("loose_waves", WAVES)];
+const PROGRAMS: &[(&str, &[u8])] = &[
+    ("fibers", FIBERS),
+    (
+        "loose_waves",
+        include_bytes!("../programs/loose_waves.iprop"),
+    ),
+    (
+        "textured_crop",
+        include_bytes!("../programs/textured_crop.iprop"),
+    ),
+    ("tied_tail", include_bytes!("../programs/tied_tail.iprop")),
+    (
+        "tight_coils",
+        include_bytes!("../programs/tight_coils.iprop"),
+    ),
+    (
+        "woven_braid",
+        include_bytes!("../programs/woven_braid.iprop"),
+    ),
+];
 
 /// The identity of this generator: its name and version, the version of the scalp chart
 /// and the content of each embedded program. The build key and the hair product key of a
@@ -75,11 +102,17 @@ pub fn generator() -> ContentDigest {
             env!("CARGO_PKG_VERSION")
         );
         text.push_str(include_str!("../programs/sources.sha256"));
-        for (name, bytes) in PROGRAMS {
-            text.push_str(&format!("{name} {}\n", ContentDigest::of(bytes)));
+        for (name, digest) in programs() {
+            text.push_str(&format!("{name} {digest}\n"));
         }
         ContentDigest::of(text.as_bytes())
     })
+}
+
+/// The compiled programs by name, each with the digest of its content.
+pub fn programs() -> impl Iterator<Item = (&'static str, ContentDigest)> {
+    let programs = PROGRAMS.iter();
+    programs.map(|(name, bytes)| (*name, ContentDigest::of(bytes)))
 }
 
 /// An error of the hair at the pointer `/hair`.

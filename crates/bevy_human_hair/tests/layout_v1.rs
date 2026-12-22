@@ -1,5 +1,8 @@
 //! Version 1 fixture. All values are dimensionless and independent of image size.
-use bevy_human_hair::{GuideLayout, layout::PointLists};
+use bevy_human_hair::{
+    GuideLayout,
+    layout::{Band, PointLists, Tie},
+};
 
 fn example() -> PointLists {
     [
@@ -45,4 +48,36 @@ fn host_and_program_share_the_same_contract() {
             .message
             .contains("roots")
     );
+}
+
+#[test]
+fn a_tie_and_a_band_are_optional_lists() {
+    // Two guides of four knots: one goes through the tie of bundle 1 at its third knot.
+    let mut pairs = example();
+    pairs.insert("ranges".into(), vec![[0.0, 4.0], [4.0, 4.0]]);
+    let path = |x: f32| (0..4).map(move |k| [x * k as f32, 0.1 * k as f32]);
+    pairs.insert("path".into(), path(0.1).chain(path(-0.1)).collect());
+    let profile = |k: usize| [0.02 * (k % 4) as f32, 0.02];
+    pairs.insert("profile".into(), (0..8).map(profile).collect());
+    let loose = GuideLayout::from_lists(&pairs, 2).unwrap();
+    assert!(loose.guides().iter().all(|g| g.tie.is_none()));
+    assert!(loose.bands().is_empty());
+
+    pairs.insert("ties".into(), vec![[1.0, 2.0], [0.0, 0.0]]);
+    pairs.insert("bands".into(), vec![[1.0, 2.0]]);
+    let tied = GuideLayout::from_lists(&pairs, 2).unwrap();
+    assert_eq!(tied.guides()[0].tie, Some(Tie { bundle: 1, knot: 2 }));
+    assert_eq!(tied.guides()[1].tie, None);
+    assert_eq!(tied.bands(), [Band { bundle: 1, knot: 2 }]);
+    for (name, bad) in [
+        ("ties", vec![[1.0, 2.0]]),
+        ("ties", vec![[1.0, 3.0], [0.0, 0.0]]),
+        ("ties", vec![[0.5, 2.0], [0.0, 0.0]]),
+        ("bands", vec![[2.0, 2.0]]),
+        ("bands", vec![[1.0, 3.0]]),
+    ] {
+        let mut broken = pairs.clone();
+        broken.insert(name.into(), bad);
+        assert!(GuideLayout::from_lists(&broken, 2).is_err(), "{name}");
+    }
 }

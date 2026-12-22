@@ -1,6 +1,6 @@
-//! Rest clearance against the unmasked body or fitted proxy. Two small
-//! depth buffers give radial clearance on the head and rear clearance on
-//! the shoulders. Both use the fitted head width as the unit.
+//! Rest clearance against the unmasked body or fitted proxy. Three small depth buffers
+//! give the clearance around the skull, and in front of and behind the neck, the shoulders
+//! and the chest. All use the fitted head width as the unit.
 use crate::{
     ScalpLandmarks,
     chart::{barycentric, disk},
@@ -8,19 +8,23 @@ use crate::{
 };
 use human_core::{ErrorCode, HumanResult, Vec2, Vec3, geometry::RenderGeometry};
 
-const N: usize = 192;
+/// The height below which the map of the head says nothing, in head widths from its center.
+pub(crate) const SKULL_LOW: f32 = -0.75;
+
 struct Depth {
     data: Vec<f32>,
+    side: usize,
     origin: Vec2,
     scale: f32,
 }
 
 impl Depth {
-    fn new(origin: Vec2, extent: f32) -> Self {
+    fn new(origin: Vec2, extent: f32, side: usize) -> Self {
         Self {
-            data: vec![0.0; N * N],
+            data: vec![0.0; side * side],
+            side,
             origin,
-            scale: (N - 1) as f32 / extent,
+            scale: (side - 1) as f32 / extent,
         }
     }
     fn rasterize(&mut self, xy: [Vec2; 3], depths: [f32; 3]) {
@@ -30,7 +34,7 @@ impl Depth {
             .max(p[1])
             .max(p[2])
             .floor()
-            .min(Vec2::splat((N - 1) as f32));
+            .min(Vec2::splat((self.side - 1) as f32));
         if lo.x > hi.x || lo.y > hi.y {
             return;
         }
@@ -38,7 +42,7 @@ impl Depth {
             for x in lo.x as usize..=hi.x as usize {
                 if let Some([a, b, c]) = barycentric(p, Vec2::new(x as f32, y as f32)) {
                     let d = a * depths[0] + b * depths[1] + c * depths[2];
-                    let value = &mut self.data[y * N + x];
+                    let value = &mut self.data[y * self.side + x];
                     *value = value.max(d);
                 }
             }
@@ -46,18 +50,36 @@ impl Depth {
     }
     fn sample(&self, uv: Vec2) -> f32 {
         let p = (uv - self.origin) * self.scale;
-        if p.min_element() < 0.0 || p.max_element() >= (N - 1) as f32 {
+        if p.min_element() < 0.0 || p.max_element() >= (self.side - 1) as f32 {
             return 0.0;
         }
-        let i = p.y as usize * N + p.x as usize;
+        let i = p.y as usize * self.side + p.x as usize;
         let f = p.fract();
         let row = |j| self.data[j] * (1. - f.x) + self.data[j + 1] * f.x;
-        row(i) * (1. - f.y) + row(i + N) * f.y
+        row(i) * (1. - f.y) + row(i + self.side) * f.y
+    }
+}
+
+/// The side of the body on which a lock hangs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Side {
+    Front,
+    Back,
+}
+
+impl Side {
+    /// The depth of a position on this side: how far it lies out of the body.
+    fn out(self, z: f32) -> f32 {
+        match self {
+            Self::Front => z,
+            Self::Back => -z,
+        }
     }
 }
 
 pub(crate) struct Contact {
     skull: Depth,
+    front: Depth,
     back: Depth,
     pub center: Vec3,
     pub width: f32,
@@ -65,8 +87,9 @@ pub(crate) struct Contact {
 
 impl Contact {
     pub fn new(head: ScalpLandmarks, skin: &RenderGeometry) -> HumanResult<Self> {
-        let mut skull = Depth::new(Vec2::splat(-2.8), 5.6);
-        let mut back = Depth::new(Vec2::new(-1.7, -3.4), 3.4);
+        let mut skull = Depth::new(Vec2::splat(-2.8), 5.6, 192);
+        let body = || Depth::new(Vec2::new(-2.1, -3.4), 4.2, 224);
+        let (mut front, mut back) = (body(), body());
         let center = head.center();
         let width = head.head_width();
         if skin.indices.is_empty()
@@ -84,12 +107,12 @@ impl Contact {
         }
         for tri in skin.indices.as_chunks::<3>().0 {
             let p = tri.map(|i| (skin.positions[i as usize] - center) / width);
-            if p.iter().all(|v| v.y < -3.4 || v.x.abs() > 1.8) {
+            if p.iter().all(|v| v.y < -3.4 || v.x.abs() > 2.1) {
                 continue;
             }
-            if p.iter().any(|v| v.y < -0.15) {
-                back.rasterize(p.map(|v| Vec2::new(v.x, v.y)), p.map(|v| -v.z));
-            }
+            let xy = p.map(|v| Vec2::new(v.x, v.y));
+            front.rasterize(xy, p.map(|v| Side::Front.out(v.z)));
+            back.rasterize(xy, p.map(|v| Side::Back.out(v.z)));
             if p.iter().all(|v| v.y > -0.78 && v.length() < 1.12) {
                 let uv = p.map(disk);
                 // No triangle across the south pole of the projected disk.
@@ -100,44 +123,88 @@ impl Contact {
         }
         Ok(Self {
             skull,
+            front,
             back,
             center,
             width,
         })
     }
 
+    /// The height of a point above the head, in meters. `None` below the head.
+    #[cfg(feature = "motion")]
+    pub fn height(&self, point: Vec3) -> Option<f32> {
+        let v = (point - self.center) / self.width;
+        let radius = self.skull.sample(disk(v));
+        (v.y >= SKULL_LOW && radius > 0.0).then(|| (v.length() - radius) * self.width)
+    }
+
+    /// The map of the head: its values row after row, the values in a row, the coordinate
+    /// of the first one and the values per unit.
+    #[cfg(feature = "motion")]
+    pub fn skull(&self) -> (&[f32], usize, f32, f32) {
+        let map = &self.skull;
+        (&map.data, map.side, map.origin.x, map.scale)
+    }
+
     pub fn scalp(&self, point: Vec3, gap: f32) -> Vec3 {
         let v = (point - self.center) / self.width;
-        if v.y < -0.75 {
+        if v.y < SKULL_LOW {
             return point;
         }
         let radius = self.skull.sample(disk(v));
         self.center + v.normalize_or_zero() * (v.length().max(radius + gap) * self.width)
     }
 
-    /// Keep a lock behind the neck as it crosses the shoulder line. Average
-    /// clearance just below the point to lead the slope of the shoulder.
-    pub fn drape(&self, point: Vec3) -> Vec3 {
+    /// The side of the body on which a lock with this tip hangs. `None` for hair that ends
+    /// above the shoulders.
+    pub fn side(&self, tip: Vec3) -> Option<Side> {
+        let p = (tip - self.center) / self.width;
+        (p.y < -0.62).then_some(if p.z < 0.0 { Side::Back } else { Side::Front })
+    }
+
+    /// Keep a lock behind the neck or in front of it as it crosses the shoulder line.
+    /// Average clearance just below the point to lead the slope of the shoulder.
+    pub fn drape(&self, point: Vec3, side: Side) -> Vec3 {
         let p = (point - self.center) / self.width;
         if p.y > -0.27 {
             return point;
         }
+        // Leave room for a collar behind the neck. The front of a garment lies closer.
+        let (map, gap) = match side {
+            Side::Front => (&self.front, 0.12),
+            Side::Back => (&self.back, 0.19),
+        };
         let mut depth = 0.0f32;
         for i in 0..8 {
             let lead = i as f32 * 0.075;
-            depth = depth.max(self.back.sample(Vec2::new(p.x, p.y - lead)) - lead * 0.54);
+            depth = depth.max(map.sample(Vec2::new(p.x, p.y - lead)) - lead * 0.54);
         }
         let mut result = point;
         if depth > 0.0 {
             let t = ((-p.y - 0.27) / 0.81).clamp(0., 1.);
-            // Leave room for a collar and keep neighboring locks at different
-            // depths. A hard clamp to the same plane produces coincident cards.
-            let clearance = depth + 0.19;
-            let d = -p.z - clearance;
-            let separation = 0.5 * (d + (d * d + 0.018).sqrt()) + 0.12 * (-p.z).max(0.);
-            let target = self.center.z - (clearance + separation) * self.width;
-            result.z += (target - result.z) * t * t * (3. - 2. * t);
+            // Keep neighboring locks at different depths. A hard clamp to the same plane
+            // produces coincident cards.
+            let (clearance, out) = (depth + gap, side.out(p.z));
+            let d = out - clearance;
+            let separation = 0.5 * (d + (d * d + 0.018).sqrt()) + 0.12 * out.max(0.);
+            let target = clearance + separation;
+            result.z += side.out((target - out) * t * t * (3. - 2. * t)) * self.width;
         }
         result
+    }
+
+    /// How far a bundle of the given radius must move back at this point of its axis to
+    /// clear the head, the neck and the shoulders, in meters.
+    pub fn behind(&self, point: Vec3, radius: f32) -> f32 {
+        let p = (point - self.center) / self.width;
+        let radius = radius / self.width;
+        let depth = [-0.7, -0.35, 0.0, 0.35, 0.7]
+            .map(|x| self.back.sample(Vec2::new(p.x + x * radius, p.y)))
+            .into_iter()
+            .fold(0.0, f32::max);
+        // A garment lies between the shoulders and the bundle.
+        let cloth = ((-p.y - 0.55) / 0.5).clamp(0.0, 1.0);
+        let clearance = depth + radius * 0.92 + 0.01 + 0.12 * cloth;
+        (clearance + p.z).max(0.0) * self.width
     }
 }

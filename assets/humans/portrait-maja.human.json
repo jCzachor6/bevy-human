@@ -135,5 +135,8 @@
         }
       }
     }
+  },
+  "hair": {
+    "style": "woven_braid"
   }
 }

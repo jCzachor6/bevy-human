@@ -1,22 +1,32 @@
-//! The input of one step of the motion of one actor. The adapter of the host fills it
-//! each frame; the motion state stays with the actor.
+//! The input of the motion of one actor. The adapter of the host fills it each frame; the
+//! state of the motion stays with the actor.
 use human_core::{Mat4, Vec3};
 
-/// A shape of the body or of a garment that the hair cannot enter, in world space.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum HairContact {
-    Sphere { center: Vec3, radius: f32 },
-    Capsule { start: Vec3, end: Vec3, radius: f32 },
-}
-
-/// The pose, clock, wind and contacts of one actor for one step.
-#[derive(Clone, Debug, Default, PartialEq)]
+/// The pose, the clock and the wind of one actor for one frame.
+#[derive(Clone, Debug, PartialEq)]
 pub struct HairFrame {
-    /// The world transform of each joint of the fitted rig, in skin order.
+    /// The skin matrix of each joint of the fitted rig, in skin order: it takes a point of
+    /// the rest body to its place in the pose, in the space of the root.
     pub joints: Vec<Mat4>,
-    /// Seconds since the previous step. Zero for a pause.
+    /// The world transform of the root. It has one scale for all axes.
+    pub root: Mat4,
+    /// The seconds since the previous frame. Zero in a pause.
     pub delta: f32,
     /// The velocity of the air in meters per second, in world space.
     pub wind: Vec3,
-    pub contacts: Vec<HairContact>,
+    /// Another value than in the previous frame starts the hair again from the skinned
+    /// pose: after a seek, a teleport or a change of the clip.
+    pub start: u64,
+}
+
+impl Default for HairFrame {
+    fn default() -> Self {
+        Self {
+            joints: Vec::new(),
+            root: Mat4::IDENTITY,
+            delta: 0.0,
+            wind: Vec3::ZERO,
+            start: 0,
+        }
+    }
 }

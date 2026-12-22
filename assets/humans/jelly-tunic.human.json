@@ -125,5 +125,8 @@
       "slot": "clothes",
       "asset": "human.wardrobe/clothes/buckle"
     }
-  ]
+  ],
+  "hair": {
+    "style": "textured_crop"
+  }
 }

@@ -59,6 +59,13 @@ jobs:
         env:
           HUMAN_TEST_PACKAGE_ROOT: ${{ github.workspace }}/assets/packs
       - run: cargo test --locked -p bevy_human -p human_preview --features tinynedo --lib
+      # The moving hair without a GPU: its clock, its files, and the skinned fallback. The GPU
+      # tests of hair-motion stay out like those of tinynedo.
+      - run: cargo test --locked -p bevy_human_hair --features ips,motion
+      - run: cargo check --locked -p bevy_human --no-default-features --features hair-motion
+      - run: cargo test --locked -p bevy_human --features hair-motion --test hair_motion -- --ignored an_app_without_a_renderer
+        env:
+          HUMAN_TEST_PACKAGE_ROOT: ${{ github.workspace }}/assets/packs
       - run: cargo test --locked -p human_assets --features export,source-import,ips
       - name: Schema release rule
         run: |

@@ -42,5 +42,8 @@
     "gender": 1.0,
     "weight": 0.8,
     "muscle": 0.6
+  },
+  "hair": {
+    "style": "tight_coils"
   }
 }

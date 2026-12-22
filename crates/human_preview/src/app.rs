@@ -235,6 +235,10 @@ fn build_app(
             },
         );
     }
+    #[cfg(feature = "hair-motion")]
+    if let Some(wind) = cli.wind {
+        app.insert_resource(bevy_human::HumanWind(Vec3::from_array(wind)));
+    }
     #[cfg(feature = "tinynedo")]
     {
         app.add_plugins((

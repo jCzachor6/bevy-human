@@ -43,5 +43,8 @@
   "modifiers": {
     "measure/measure-lowerarm-length-decr|incr": 0.6,
     "measure/measure-upperarm-length-decr|incr": 0.6
+  },
+  "hair": {
+    "style": "textured_crop"
   }
 }

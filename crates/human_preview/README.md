@@ -44,6 +44,16 @@ human_preview --human assets/humans/rigged.human.json --package-root assets/pack
 
 Use `--mode hair` or press **G** to see scalp roots, normals, the front seam and a
 sample of the fitted guides. Use `--hair-guide 1027` to see a single labeled path.
+
+Build with `--features hair-motion` to move the hair of a recipe with `hair.motion`. Use
+`--wind x,y,z` for the velocity of the air in meters per second. The status line shows the steps and
+the resets of the solver, or why the hair follows the skin:
+
+```sh
+cargo run --locked --release -p human_preview --features hair-motion -- \
+  --human assets/humans/hair-tied-tail.human.json --package-root assets/packs --wind 3,0,0
+```
+
 For a static review input, use `assets/humans/loose-waves-01.human.json`.
 
 The gaze target is a point in world coordinates, in meters. Use a rig with eye and lid controls.

@@ -279,6 +279,9 @@ app.insert_resource(registry);
 - The byte limits cover resident image data with mip levels and mesh vertex, index and inverse bind buffers.
   The mesh limit includes the CPU template and each writable copy. The plugin releases idle buffers in order of last use.
   Active actors and pending uploads keep their buffers. Allow space for both appearances during replacement.
+- Hair adds its guides (less than 1 MB) and the pixels of its fiber atlas, once for all actors that share them.
+  The atlas takes 17 MB in the main memory for its levels and as much again for the images of L0. There are four
+  atlases. [Moving hair](#moving-hair) adds the buffers of its solver.
   If a replacement cannot fit, `HumanFailed` reports `HumanResourceLimit`. The previous appearance stays active.
 - The registry keeps up to eight recent variants and four source models by default. `with_variant_limit` sets both counts.
   The adapted clip cache and the raw skin cache have separate limits. Set a cache limit to zero to release unused entries.
@@ -963,7 +966,9 @@ let root = restored.restore(receiving_world)?;
 
 The snapshot stores the installed recipe and source digests, local transform, equipment grips,
 motion and action state, clock tick, playheads and event cursors. The recipe keeps its `hair` object
-as the host gave it, also on a server that builds no hair. The receiver checks the pins before
+as the host gave it, also on a server that builds no hair. The snapshot also tells whether
+`HumanHiddenParts` hides the hair. Other hidden parts belong to each world. Moving hair starts from
+the restored pose. The receiver checks the pins before
 it changes the actor. It reuses entities by game ID and resolves local joints and clips. If an item
 is missing, it creates an entity for the ID and socket. The host supplies the item visuals and
 game logic. An item removed by rollback stays alive and loses its socket.
@@ -985,9 +990,9 @@ prepares the next level. The `projected_height` field gives the height in physic
 | Level | Initial height | Visual set | Display samples |
 | --- | --- | --- | --- |
 | L0 | 650 px or more | Authored surfaces and maps, eligible cloth and soft body simulation | Each frame |
-| L1 | 240 to below 650 px | Reduced body and outfit, fewer brow clusters, skin up to 1024 px | 30 Hz |
-| L2 | 90 to below 240 px | Coarser surfaces, curved brow strips, packed maps, skin up to 512 px and a shadow proxy | 15 Hz |
-| L3 | Below 90 px | Merged opaque surfaces and a 256 px atlas with facial marks | 8 Hz |
+| L1 | 240 to below 650 px | Reduced body and outfit, fewer brow clusters, hair of up to 18,000 triangles, skin up to 1024 px | 30 Hz |
+| L2 | 90 to below 240 px | Coarser surfaces, curved brow strips, hair of up to 5,000 triangles, packed maps, skin up to 512 px and a shadow proxy | 15 Hz |
+| L3 | Below 90 px | Merged opaque surfaces and a 256 px atlas with facial marks, and hair of up to 900 triangles | 8 Hz |
 
 ```rust,ignore
 use bevy_human::prelude::*;
@@ -1079,9 +1084,54 @@ An unsupported part keeps its fitted
 skinned mesh. The other parts can still simulate. Read the solver status for GPU errors or sleep.
 
 Insert `HumanSimulationReset` on the root when the game teleports it or replaces its pose abruptly.
-The plugin consumes the marker once and starts eligible solvers from the current pose.
-A root displacement of more than 1 m in one frame, a change in support or a generation swap also
-resets simulation.
+The plugin consumes the marker once and starts eligible solvers, the moving hair included, from the
+current pose.
+A root displacement of more than 1 m or a turn of more than 75 degrees in one frame, a change in
+support or a generation swap also resets simulation.
+
+### Moving hair
+
+Enable the `hair-motion` feature. `HumanPlugin` then moves the scalp hair of each recipe with
+`hair.motion`. No other plugin or feature is necessary, and `cpu_full` and `gpu4` both work.
+
+```rust,ignore
+use bevy_human::prelude::*;
+
+app.add_plugins(HumanPlugin).insert_resource(HumanWind(Vec3::new(3.0, 0.0, 0.0)));
+// Move the hair of a recipe that does not ask for it, and stop it again.
+commands.entity(root).insert(HumanHairMotion);
+commands.entity(root).remove::<HumanHairMotion>();
+```
+
+- The hair moves at the detail level L0 while it is visible. At a reduced level, on a hidden
+  human and with a hidden `HumanPart::Hair` the solver releases its memory. It starts from the
+  current pose when the hair comes back.
+- The solver uses the clock of the actor: `HumanClock` for a game actor, else `Time`. A pause
+  freezes the hair. A seek, another clip, another root-motion policy, a teleport and
+  `HumanSimulationReset` start it again from the current pose. A change of the tint or the gray
+  of the hair does not disturb it.
+- The hair lies on the shoulders and on the garments. With `tinynedo` it touches the tunic and the
+  body of the same actor as their solver moves them. It applies no force to them.
+- `HumanWind` is the velocity of the air in meters per second in world space. The solver adds
+  the changes of a natural wind.
+- The root can turn, move and have one scale on all axes.
+- The solver counts against `HumanResourceLimits::mesh_bytes`.
+
+Read `HumanHairMotionStatus` on the root:
+
+| Status | Meaning |
+| --- | --- |
+| `Inactive` | There is no hair to move now: the human is not ready, has no hair, is hidden or is at a reduced detail level. |
+| `Pending` | A task prepares the hair. It follows the skin meanwhile. |
+| `Simulated { steps, resets }` | The hair moves. The first start counts as a reset. |
+| `Skinned(reason)` | The solver cannot move this hair. The same hair follows the skin. |
+
+`Skinned` names an app without a renderer, a device without compute shaders, a memory limit, a
+root with different scales, and an error of the solver. A solver that waits for memory begins when
+the limit allows it. To retry after an error, remove the marker and add it again.
+
+Give the hair another surface that a solver of the host moves with
+`bevy_human_hair::motion::HairLiveSurfaces`, before the set `HairMotionSystems` in `RenderGraph`.
 
 ### Optional shirt simulation
 

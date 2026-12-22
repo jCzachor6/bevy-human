@@ -150,7 +150,9 @@ fn part_visibility(app: &mut App, root: Entity) -> Vec<(HumanPart, bool)> {
 /// Each part of `root` is visible when the root is shown and the part is not in `hidden`.
 fn expect_parts(app: &mut App, root: Entity, root_shown: bool, hidden: &[HumanPart]) {
     let parts = part_visibility(app, root);
-    assert_eq!(parts.len(), 11, "the root has 11 parts");
+    // The body, the outfit and the face, and the hair where the build can generate it.
+    let count = 11 + usize::from(cfg!(feature = "ips"));
+    assert_eq!(parts.len(), count, "the parts of the root");
     for (part, visible) in parts {
         let expected = root_shown && !hidden.contains(&part);
         assert_eq!(visible, expected, "visibility of {part:?}");

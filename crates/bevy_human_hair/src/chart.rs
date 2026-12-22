@@ -2,7 +2,19 @@
 //! logical topology. Neither UV splits nor visibility masks enter a binding.
 use crate::{Guide, GuideBinding, ScalpInput, ScalpLandmarks, error};
 use human_core::{ErrorCode, HumanResult, Vec2, Vec3, rig::Influence};
-use std::f32::consts::{PI, TAU};
+use std::{
+    collections::BTreeSet,
+    f32::consts::{PI, TAU},
+};
+
+/// The head that the programs draw on: the half axes of an ellipsoid about the center of
+/// the chart, in head widths. `Scalp` in `layout.ips` has the same values.
+pub(crate) const HEAD: Vec3 = Vec3::new(0.5, 0.64, 0.64);
+
+/// The radius over which [`Carry`] mixes the offsets of neighboring points of the scalp, and
+/// the height below which hair hangs and keeps its drawn shape, both in head widths.
+const BLEND: f32 = 0.09;
+const HANGS: f32 = -0.45;
 
 impl ScalpLandmarks {
     /// The caller validates the hm08 topology before using its logical IDs.
@@ -51,10 +63,43 @@ pub(crate) fn barycentric([a, b, c]: [Vec2; 3], point: Vec2) -> Option<[f32; 3]>
     (x.min(y).min(z) >= -1e-6).then_some([x.max(0.), y.max(0.), z.max(0.)])
 }
 
+/// The outward direction and the direction of growing U at a point of the chart.
+pub(crate) fn frame([u, v]: [f32; 2]) -> (Vec3, Vec3) {
+    let (sx, sz) = (u * TAU).sin_cos();
+    let (down, up) = (v * PI).sin_cos();
+    (Vec3::new(sx * down, up, sz * down), Vec3::new(sz, 0.0, -sx))
+}
+
+/// Carries a drawing from the head of the programs to a fitted head. Each point moves with
+/// the scalp near it, so hair keeps its height above the scalp, and locks that meet in the
+/// drawing meet on every head.
+pub(crate) struct Carry {
+    /// Points of the scalp on the head of the programs, and the way of each to its place on
+    /// the fitted head, both in head widths.
+    scalp: Vec<(Vec3, Vec3)>,
+    center: Vec3,
+    width: f32,
+}
+
+impl Carry {
+    /// The place on the fitted head, in meters, of a point of the drawing.
+    pub fn place(&self, drawn: Vec3) -> Vec3 {
+        let near = drawn.with_y(drawn.y.max(HANGS));
+        let (mut sum, mut all) = (Vec3::ZERO, 0.0);
+        for &(at, way) in &self.scalp {
+            let share = (at.distance_squared(near) + BLEND * BLEND).powi(-2);
+            sum += way * share;
+            all += share;
+        }
+        self.center + (drawn + sum / all) * self.width
+    }
+}
+
 pub(crate) struct Chart<'a> {
     input: ScalpInput<'a>,
     faces: Vec<(usize, [Vec2; 3])>,
     normals: Vec<Vec3>,
+    pub carry: Carry,
 }
 
 pub(crate) struct Root {
@@ -114,10 +159,33 @@ impl<'a> Chart<'a> {
         for n in &mut normals {
             *n = n.normalize_or_zero();
         }
+        let (fitted, width) = (input.landmarks.center(), input.landmarks.head_width());
+        let scalp = faces
+            .iter()
+            .flat_map(|&(i, _)| input.triangles[i])
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .map(|id| {
+                let ray = (reference[id as usize] - center) / scale;
+                let at = ray.normalize_or(Vec3::Y) * HEAD;
+                (at, (input.positions[id as usize] - fitted) / width - at)
+            })
+            .collect::<Vec<_>>();
+        if scalp.is_empty() {
+            return Err(error(
+                ErrorCode::HumanGeometry,
+                "the reference head has no scalp",
+            ));
+        }
         Ok(Self {
             input,
             faces,
             normals,
+            carry: Carry {
+                scalp,
+                center: fitted,
+                width,
+            },
         })
     }
 

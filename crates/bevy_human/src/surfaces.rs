@@ -27,6 +27,8 @@ use human_core::{
 };
 use human_face::MapKind;
 use std::{collections::BTreeSet, sync::Arc};
+#[cfg(feature = "hair-motion")]
+pub(crate) use uploads::Lease;
 use uploads::Upload;
 pub use uploads::edit_human_image;
 pub(crate) use uploads::{Binding, Residency, Uploads, retire, trim};
@@ -706,6 +708,27 @@ fn prepare_mesh(
         },
         buffer,
         bytes,
+    })
+}
+
+/// The rest mesh of a hair surface, with the vertices that the views draw.
+#[cfg(feature = "hair-motion")]
+pub(crate) fn hair_mesh(
+    part: &human_core::build::GeneratedPart,
+    atlas: &bevy_human_hair::FiberImages,
+    skinning: Option<Skinning>,
+) -> HumanResult<Mesh> {
+    let mesh = prepare_mesh(
+        &part.material,
+        &part.geometry,
+        &part.skin_weights,
+        skinning,
+        true,
+        Some(atlas),
+    )?;
+    Ok(match mesh.buffer {
+        MeshBuffer::Cpu { template, .. } => template,
+        MeshBuffer::Shared(mesh) => mesh.into_buffer(),
     })
 }
 

@@ -151,7 +151,11 @@ fn reports_cover_fitted_parts_cpu_gpu_and_root_motion_without_rendering() {
     let packages = LocalPackages::default();
     let dressed =
         application::generate(&request("dressed-walk"), &LocalRecipeReader, &packages).unwrap();
-    assert_eq!(dressed.attachments.len(), 10);
+    // The parts of the face, the clothes and the generated hair.
+    assert_eq!(dressed.attachments.len(), 11);
+    let hair = dressed.attachments.last().unwrap();
+    assert_eq!(hair.asset.as_str(), "human.hair/parts/scalp");
+    assert!(hair.triangles > 9_000);
     let brows = dressed
         .attachments
         .iter()

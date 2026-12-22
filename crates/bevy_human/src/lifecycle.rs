@@ -284,11 +284,13 @@ fn decide(
     cancel_pending(world, entity);
     if installed {
         // A request that equals the installed one needs no build, also when it was
-        // submitted again. Only the cloth of the root starts over.
+        // submitted again. Only the solvers of the root start over.
         show_installed(world, entity);
-        #[cfg(feature = "tinynedo")]
-        if resubmitted && let Some(mut epoch) = world.get_mut::<crate::cloth::ClothEpoch>(entity) {
-            epoch.0 = epoch.0.wrapping_add(1);
+        #[cfg(any(feature = "tinynedo", feature = "hair-motion"))]
+        if resubmitted
+            && let Some(mut epoch) = world.get_mut::<crate::simulation::SimulationEpoch>(entity)
+        {
+            epoch.next();
         }
     } else if !failed || resubmitted {
         queue::enqueue(world, registry, entity, fingerprint);
@@ -665,6 +667,8 @@ fn install_body(
     if world.get::<Visibility>(entity).is_none() {
         world.entity_mut(entity).insert(Visibility::Inherited);
     }
+    #[cfg(feature = "hair-motion")]
+    crate::hair_motion::install(world, entity, next.recipe().hair.as_ref(), keys);
     #[cfg(feature = "tinynedo")]
     if reset_solver {
         world
@@ -1086,9 +1090,9 @@ pub(crate) fn swap_visuals(
         .collect();
     let orphans = host_children(world, root, &previous);
     keep_host_children(world, root, orphans);
-    #[cfg(feature = "tinynedo")]
-    if let Some(mut epoch) = world.get_mut::<crate::cloth::ClothEpoch>(root) {
-        epoch.0 = epoch.0.wrapping_add(1);
+    #[cfg(any(feature = "tinynedo", feature = "hair-motion"))]
+    if let Some(mut epoch) = world.get_mut::<crate::simulation::SimulationEpoch>(root) {
+        epoch.next();
     }
     uploads.install(world, root, generation, body);
     for child in previous {

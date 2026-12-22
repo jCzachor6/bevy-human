@@ -69,8 +69,13 @@ of CPU time and needs a painter (the feature `ips`, or `human_face::set_painter`
 
 `decode_baked` applies the package limits and checks each index, weight, parent, and transform.
 The weights of a vertex must sum to 1 within `1e-4`. A joint must come after its parent.
-`decode_baked` reads versions 1 and 2 as compact exports. `encode_baked` still writes version 1
-for portable meshes. Version 1 has no runtime sections or logical body weights.
+`decode_baked` reads versions 1 and 3 as compact exports. `encode_baked` still writes version 1
+for portable meshes. Version 1 has no runtime sections or logical body weights. Version 3 has the
+guides behind the scalp hair: their roots, curves and influences, the bundle of a tail or a braid, the guide
+of each strip, and the digests of the generator, the fitted hair and the fiber atlas. So a baked human moves
+its hair and changes its detail level like a live one. The file holds no state of the solver. The loader checks
+every count, index and influence, and the texture coordinates. It rejects a file of version 2, and hair from
+another generator; the registry then rebuilds the actor from its recipe.
 Use `encode_prebuilt` for runtime builds. Use `prebuilt_dependencies` to inspect the material,
 atlas and clip keys. A clip dependency gives the asset ID, package digest and animation adapter
 version. The loader adapts the clip from the pinned package at load time.
@@ -105,6 +110,7 @@ cargo run --locked -p human_tool -- export-glb assets/humans/dressed-walk.human.
 
 - Units are meters. Axes are right-handed with `+Y` up. The human faces `+Z`.
 - Each mesh is one node `mesh.<name>` with one triangle primitive: `POSITION`, `NORMAL`, `TEXCOORD_0`, and `u32` indices.
+  The scalp hair has `TANGENT` too.
 - A surface without a visible triangle is not written. The command reports its name.
 - The skin has all fitted joints in rig order. The first 65 are the UAL1 joints with their source names.
   The inverse bind matrices are those of the fitted rig.
@@ -130,6 +136,9 @@ cargo run --locked -p human_tool -- export-glb assets/humans/dressed-walk.human.
   `KHR_materials_specular`, `KHR_materials_clearcoat`, `KHR_materials_diffuse_transmission`, `KHR_materials_volume`,
   and `KHR_materials_anisotropy`, which the file lists in `extensionsUsed`.
   The Bevy glTF loader does not read `KHR_materials_diffuse_transmission`.
+- The scalp hair is one skinned surface at L0 with all its strips. Its material uses `MASK`, shows both sides, and
+  has the images `hair/fibers.png`, `hair/normal.png`, `hair/surface.png` and `hair/anisotropy.png`, 2048 by 512
+  pixels each. The color image holds the tint and the gray fibers of the recipe.
 - `asset.extras.bevy_human` has the identity, the coordinate statement, the skinning profile,
   and the notice texts.
 
@@ -138,7 +147,11 @@ cargo run --locked -p human_tool -- export-glb assets/humans/dressed-walk.human.
 - Skinning is always the `gpu4` profile: the four largest weights of each vertex, normalized again.
   This applies also when the recipe selects `cpu_full`. The command and `extras` report the largest
   and the total discarded weight. Use the baked file when you need the complete weights.
-- Tangents are not written. A viewer calculates them for normal maps.
+- Tangents are written for the scalp hair only. A viewer calculates them for the other normal maps.
+- The [hair material](hair.md#material) of the game has no equivalent in glTF. A viewer shows one anisotropic
+  reflection in place of two, no shadow or light inside the hair, no variation between the strips, and hard edges
+  without the widened single strands. It shows its own smaller levels of the images, or none.
+- The hair follows the rig. The solver of [moving hair](hair.md#motion) and the detail levels are not in the file.
 - The body material has the recipe `surface` values. They are not stored as separate data.
 
 ### Clips
@@ -195,8 +208,8 @@ If the GLB was written with `--root-motion`, give the same argument to `load_exp
 ## Upgrade to 0.7
 
 The `0.7.x` line replaces the old scalp hair with the optional `hair` object of a recipe and the crate
-`bevy_human_hair`. The first supported style is [loose waves](hair.md). The bake and GLB include one
-masked scalp surface with the same rest geometry as the preview. Other styles give a diagnostic at `/hair`.
+`bevy_human_hair`, with five [styles](hair.md). The bake and GLB include one masked scalp surface with the
+same rest geometry as the preview.
 
 - The recipe has no `hair` attachment slot and no `physics.hair`. Both fail at their field,
   also when the attachment or the simulation is disabled. The new `hair` object has no field of the old
