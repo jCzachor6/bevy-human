@@ -62,3 +62,12 @@ for name in trousers shoes tunic belt; do
     shasum -a 256 "$SOURCES/clothes/$name.ips" | cut -d ' ' -f 1 >"$CLOTHES_DEST/$name.sha256"
     echo "compiled clothes/$name.ips"
 done
+
+# The light of `human_stage`.
+STAGE_DEST="$ROOT/crates/human_preview/programs"
+mkdir -p "$STAGE_DEST"
+for name in light; do
+    "$IPC" "$SOURCES/stage/$name.ips" -o "$STAGE_DEST/$name.iprop" >/dev/null
+    shasum -a 256 "$SOURCES/stage/$name.ips" | cut -d ' ' -f 1 >"$STAGE_DEST/$name.sha256"
+    echo "compiled stage/$name.ips"
+done

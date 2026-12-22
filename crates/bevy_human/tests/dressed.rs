@@ -10,7 +10,7 @@ use bevy_human::{
     HumanActive, HumanBuildState, HumanDiagnostics, HumanInspection, HumanOwned,
     HumanPackageRegistry, HumanPart, HumanPlugin, HumanRecipe, HumanRequest, edit_human_material,
     human_material,
-    shading::{ClothMaterial, EyeMaterial, SkinMaterial},
+    shading::{ClothMaterial, EyeMaterial, SkinMaterial, StrandMaterial},
 };
 use std::{
     path::PathBuf,
@@ -51,6 +51,7 @@ fn material_id(world: &World, entity: Entity) -> Option<UntypedAssetId> {
     id::<StandardMaterial>(world, entity)
         .or_else(|| id::<SkinMaterial>(world, entity))
         .or_else(|| id::<EyeMaterial>(world, entity))
+        .or_else(|| id::<StrandMaterial>(world, entity))
         .or_else(|| id::<ClothMaterial>(world, entity))
 }
 /// The number of materials of all surfaces except the hair.
@@ -58,6 +59,7 @@ fn material_count(world: &World) -> usize {
     world.resource::<Assets<StandardMaterial>>().len()
         + world.resource::<Assets<SkinMaterial>>().len()
         + world.resource::<Assets<EyeMaterial>>().len()
+        + world.resource::<Assets<StrandMaterial>>().len()
         + world.resource::<Assets<ClothMaterial>>().len()
 }
 

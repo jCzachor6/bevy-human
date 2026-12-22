@@ -164,11 +164,11 @@ fn shared_job_private_edits_and_atomic_replacement() {
     assert_eq!(world.get::<Mesh3d>(aa), world.get::<Mesh3d>(bb));
     assert_ne!(
         world
-            .get::<MeshMaterial3d<StandardMaterial>>(aa)
+            .get::<MeshMaterial3d<bevy_human::shading::StrandMaterial>>(aa)
             .unwrap()
             .id(),
         world
-            .get::<MeshMaterial3d<StandardMaterial>>(bb)
+            .get::<MeshMaterial3d<bevy_human::shading::StrandMaterial>>(bb)
             .unwrap()
             .id()
     );

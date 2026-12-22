@@ -80,7 +80,12 @@ fn empty_registry() -> HumanPackageRegistry {
 }
 
 fn app(assets: Option<&Path>, registry: Option<HumanPackageRegistry>) -> App {
-    let mut plugin = AssetPlugin::default();
+    let mut plugin = AssetPlugin {
+        // The preview enables the file watcher of Bevy. In a build of the whole workspace it
+        // would load a changed file again without a request.
+        watch_for_changes_override: Some(false),
+        ..default()
+    };
     if let Some(assets) = assets {
         plugin.file_path = assets.display().to_string();
     }

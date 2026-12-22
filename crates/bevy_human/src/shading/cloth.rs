@@ -1,9 +1,13 @@
 //! The material of the garments.
 use bevy::{
     asset::{AssetPath, embedded_asset, embedded_path},
+    mesh::MeshVertexBufferLayoutRef,
     pbr::{ExtendedMaterial, MaterialExtension},
+    pbr::{MaterialExtensionKey, MaterialExtensionPipeline},
     prelude::*,
-    render::render_resource::{AsBindGroup, ShaderType},
+    render::render_resource::{
+        AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+    },
     shader::ShaderRef,
 };
 
@@ -46,5 +50,15 @@ impl MaterialExtension for ClothShading {
         ShaderRef::Path(
             AssetPath::from_path_buf(embedded_path!("cloth.wesl")).with_source("embedded"),
         )
+    }
+
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        _key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        super::use_own_normals(descriptor);
+        Ok(())
     }
 }

@@ -1,26 +1,32 @@
 //! The materials of the generated surfaces.
 //!
-//! The painted skin, the eyes and the garments each have a material of their own: a
-//! [`StandardMaterial`] with the painted maps as its `base`, and an extension with the values
-//! of its shading model. All other surfaces have a plain [`StandardMaterial`], and so has each
-//! surface from detail level L2 on. The hair has its own material in `bevy_human_hair`.
+//! The skin, the eyes, the brows and lashes, and the garments each have a material of their
+//! own: a [`StandardMaterial`] with the painted maps as its `base`, and an extension with the
+//! values of its shading model. The teeth and the tongue are living tissue and share the
+//! material of the skin. From detail level L2 on, every surface has a plain
+//! [`StandardMaterial`]. The hair has its own material in `bevy_human_hair`.
 //!
 //! [`human_material`] reads the base of any of these materials, and [`edit_human_material`]
 //! changes it. Use them instead of a query for one material type.
 mod cloth;
 mod eye;
 mod skin;
+mod strand;
 
 pub use cloth::{ClothMaterial, ClothShading};
 pub use eye::{EyeMaterial, EyeShading};
 pub use skin::{SkinMaterial, SkinShading};
+pub use strand::{StrandMaterial, StrandShading};
 
 use crate::{HumanLodLevel as Level, HumanPart};
-use bevy::{pbr::Material, prelude::*};
+use bevy::{
+    pbr::Material, prelude::*, render::render_resource::RenderPipelineDescriptor,
+    shader::ShaderDefVal,
+};
 use bevy_human_hair::HairMaterial;
 use human_core::{AssetId, face::FaceKind};
 
-/// Installs the materials of the skin, the eyes and the garments. An app without a renderer
+/// Installs the materials of the generated surfaces. An app without a renderer
 /// keeps them as data.
 pub(crate) struct ShadingPlugin;
 
@@ -29,6 +35,7 @@ impl Plugin for ShadingPlugin {
         let draws = app.get_sub_app(bevy::render::RenderApp).is_some();
         skin::install(app, draws);
         eye::install(app, draws);
+        strand::install(app, draws);
         cloth::install(app, draws);
     }
 }
@@ -45,12 +52,26 @@ where
     }
 }
 
+/// Compute the normal, the tangent frame and the normal of the clear coat in the color pass.
+///
+/// With a normal prepass and without multisampling, as for ambient occlusion in screen space,
+/// Bevy 0.20 reads the normal of the prepass in place of this work. It then leaves the frame of
+/// the clear coat and of the anisotropy empty: wet surfaces turn white, and brows black.
+fn use_own_normals(descriptor: &mut RenderPipelineDescriptor) {
+    if let Some(fragment) = &mut descriptor.fragment {
+        fragment.shader_defs.retain(
+            |def| !matches!(def, ShaderDefVal::Bool(name, _) if name == "LOAD_PREPASS_NORMALS"),
+        );
+    }
+}
+
 /// The shading model of a surface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Shading {
     Standard,
     Skin,
     Eye,
+    Strand,
     Cloth,
 }
 
@@ -66,7 +87,8 @@ impl Shading {
             HumanPart::Body | HumanPart::Hair => Self::Standard,
             HumanPart::Attachment(_) => match FaceKind::from_material(material) {
                 Some(FaceKind::Eyes) => Self::Eye,
-                Some(_) => Self::Standard,
+                Some(FaceKind::Eyebrows | FaceKind::Lashes) => Self::Strand,
+                Some(FaceKind::Teeth | FaceKind::Tongue) => Self::Skin,
                 None => Self::Cloth,
             },
         }
@@ -79,6 +101,7 @@ pub(crate) enum SurfaceMaterial {
     Standard(Handle<StandardMaterial>),
     Skin(Handle<SkinMaterial>),
     Eye(Handle<EyeMaterial>),
+    Strand(Handle<StrandMaterial>),
     Cloth(Handle<ClothMaterial>),
     Hair(Handle<HairMaterial>),
 }
@@ -87,6 +110,7 @@ type EveryMaterial = (
     MeshMaterial3d<StandardMaterial>,
     MeshMaterial3d<SkinMaterial>,
     MeshMaterial3d<EyeMaterial>,
+    MeshMaterial3d<StrandMaterial>,
     MeshMaterial3d<ClothMaterial>,
     MeshMaterial3d<HairMaterial>,
 );
@@ -107,6 +131,10 @@ impl SurfaceMaterial {
                 let extension = EyeShading::default();
                 Self::Eye(store(world, EyeMaterial { base, extension }))
             }
+            Shading::Strand => {
+                let extension = StrandShading::default();
+                Self::Strand(store(world, StrandMaterial { base, extension }))
+            }
             Shading::Cloth => {
                 let extension = ClothShading::default();
                 Self::Cloth(store(world, ClothMaterial { base, extension }))
@@ -122,6 +150,7 @@ impl SurfaceMaterial {
             .map(Self::Standard)
             .or_else(|| handle(world, entity).map(Self::Skin))
             .or_else(|| handle(world, entity).map(Self::Eye))
+            .or_else(|| handle(world, entity).map(Self::Strand))
             .or_else(|| handle(world, entity).map(Self::Cloth))
             .or_else(|| handle(world, entity).map(Self::Hair))
     }
@@ -134,6 +163,7 @@ impl SurfaceMaterial {
             Self::Standard(material) => entity.insert(MeshMaterial3d(material)),
             Self::Skin(material) => entity.insert(MeshMaterial3d(material)),
             Self::Eye(material) => entity.insert(MeshMaterial3d(material)),
+            Self::Strand(material) => entity.insert(MeshMaterial3d(material)),
             Self::Cloth(material) => entity.insert(MeshMaterial3d(material)),
             Self::Hair(material) => entity.insert(MeshMaterial3d(material)),
         };
@@ -148,6 +178,7 @@ impl SurfaceMaterial {
             Self::Standard(material) => get(world, material),
             Self::Skin(material) => get(world, material).map(|m| &m.base),
             Self::Eye(material) => get(world, material).map(|m| &m.base),
+            Self::Strand(material) => get(world, material).map(|m| &m.base),
             Self::Cloth(material) => get(world, material).map(|m| &m.base),
             Self::Hair(_) => None,
         }
@@ -167,6 +198,7 @@ impl SurfaceMaterial {
             Self::Standard(material) => change(world, material, edit),
             Self::Skin(material) => change(world, material, |m| edit(&mut m.base)),
             Self::Eye(material) => change(world, material, |m| edit(&mut m.base)),
+            Self::Strand(material) => change(world, material, |m| edit(&mut m.base)),
             Self::Cloth(material) => change(world, material, |m| edit(&mut m.base)),
             Self::Hair(_) => false,
         }
@@ -203,13 +235,15 @@ mod tests {
         let skin = human_core::skin::material();
         let eyes = HumanPart::Attachment(FaceKind::Eyes.asset());
         let teeth = HumanPart::Attachment(FaceKind::Teeth.asset());
+        let brows = HumanPart::Attachment(FaceKind::Eyebrows.asset());
         let shirt: AssetId = "human.wardrobe/clothes/tunic".parse().unwrap();
         let cloth: AssetId = "human.wardrobe/materials/tunic".parse().unwrap();
         let cases = [
             (&body, skin.clone(), Shading::Skin),
             (&body, cloth.clone(), Shading::Standard),
             (&eyes, FaceKind::Eyes.material(), Shading::Eye),
-            (&teeth, FaceKind::Teeth.material(), Shading::Standard),
+            (&teeth, FaceKind::Teeth.material(), Shading::Skin),
+            (&brows, FaceKind::Eyebrows.material(), Shading::Strand),
             (&HumanPart::Attachment(shirt), cloth, Shading::Cloth),
         ];
         for (part, material, near) in cases {
@@ -237,6 +271,7 @@ mod tests {
             Shading::Standard,
             Shading::Skin,
             Shading::Eye,
+            Shading::Strand,
             Shading::Cloth,
         ] {
             let base = StandardMaterial {

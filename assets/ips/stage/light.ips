@@ -1,0 +1,89 @@
+// The light around the stage, as a panorama. The image holds the dim surroundings and
+// `lamps` the light sources, which are many times brighter. `human_stage` turns both into
+// one cube of light.
+//
+// Columns are the angle about the vertical axis: the middle is in front of the human, where
+// the camera stands, and the right half is on the right of the picture. Rows go from straight
+// up to straight down.
+//
+// Scenes: 1 a photo studio with soft boxes, 2 a dark studio with one key light and two
+// edge lights, 3 a bright overcast day, 4 a tavern at night with a fire and candles.
+asset StageLight {
+  size 1024x512
+  input i32 scene = 1
+  output emission lamps
+
+  palette studio = [#cfd2d6, #b9bcc1, #9a9da3, #a9a9aa, #d9d8d6, #e6e5e2]
+  palette dark = [#1b1d22, #17191d, #14161a, #131417, #17181a, #1c1c1d]
+  palette day = [#7f9fc9, #a9c0dc, #d3dde8, #b9b6a8, #7d7762, #6a6450]
+  palette tavern = [#1a120c, #241810, #2b1d13, #2a1b11, #1f150e, #170f0a]
+
+  draw {
+    for row in 0..128 {
+      t = (float(row) + 0.5) / 128.0
+      tone = ramp(studio, t)
+      if (scene == 2) { tone = ramp(dark, t) }
+      if (scene == 3) { tone = ramp(day, t) }
+      if (scene == 4) { tone = ramp(tavern, t) }
+      rect(0, float(row) * 4.0, 1024, 4, tone)
+    }
+
+    layer sources(alpha = surface.source_over) {
+      if (scene == 1) {
+        // The key box is up on the left, the fill is a wide dim box on the right. Two strips
+        // behind the human draw the edges, and a large box hangs over it.
+        box(392.0, 156.0, 150.0, 130.0, #fff6ec)
+        box(690.0, 236.0, 190.0, 190.0, #30353c)
+        box(60.0, 212.0, 46.0, 230.0, #a9b4c4)
+        box(964.0, 212.0, 46.0, 230.0, #c4bcb0)
+        rect(0, 0, 1024, 34, #4a4c50)
+      }
+      if (scene == 2) {
+        box(356.0, 150.0, 120.0, 128.0, #ffe9d2)
+        box(724.0, 250.0, 150.0, 170.0, #0c1016)
+        box(82.0, 206.0, 52.0, 250.0, #93b4e6)
+        box(944.0, 206.0, 46.0, 250.0, #ffc48c)
+      }
+      if (scene == 3) {
+        // The sun stands behind thin cloud: a wide glow without an edge.
+        for i in 0..9 {
+          s = 1.0 - float(i) / 9.0
+          oval(330.0, 118.0, 40.0 + 200.0 * s, 30.0 + 110.0 * s, color.set_a(#fff4e0, 16 + i * 9))
+        }
+        rect(0, 0, 1024, 120, #dfe9f818)
+      }
+      if (scene == 4) {
+        fire(300.0, 296.0)
+        candle(640.0, 214.0)
+        candle(770.0, 228.0)
+        candle(905.0, 206.0)
+        candle(118.0, 220.0)
+        // The last light of the evening in a small window.
+        box(520.0, 150.0, 44.0, 62.0, #22324c)
+        rect(518, 118, 4, 64, #000000)
+        rect(498, 148, 44, 4, #000000)
+      }
+    }
+    lamps = sources.blur(5.0)
+  }
+
+  // A soft box: brightest in its middle, with a seam where the cloth meets the frame.
+  box(cx: f32, cy: f32, w: f32, h: f32, tone: color) {
+    rect(cx - w * 0.5, cy - h * 0.5, w, h, color.mix(tone, #000000, 0.45))
+    rect(cx - w * 0.44, cy - h * 0.44, w * 0.88, h * 0.88, color.mix(tone, #000000, 0.18))
+    oval(cx, cy, w * 0.40, h * 0.40, tone)
+  }
+
+  fire(cx: f32, cy: f32) {
+    for i in 0..7 {
+      s = 1.0 - float(i) / 7.0
+      heat = color.mix(#ff5a14, #ffd890, float(i) / 6.0)
+      oval(cx, cy - 26.0 * (1.0 - s), 16.0 + 64.0 * s, 14.0 + 52.0 * s, color.set_a(heat, 40 + i * 30))
+    }
+  }
+
+  candle(cx: f32, cy: f32) {
+    oval(cx, cy, 13.0, 15.0, #ff9a3c40)
+    oval(cx, cy, 6.0, 10.0, #ffd08c)
+  }
+}

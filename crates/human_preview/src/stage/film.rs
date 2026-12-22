@@ -1,0 +1,605 @@
+//! Runs a script: builds the actors, lets the motion settle, and draws the frames.
+use super::{
+    backdrop,
+    cli::{Options, Output},
+    encode::{Frame, Writer},
+    look,
+    script::{Framing, Gaze, Script, Shot},
+};
+use crate::cli::discover_manifests;
+use bevy::{
+    app::ScheduleRunnerPlugin,
+    camera::{Hdr, RenderTarget},
+    core_pipeline::prepass::{DepthPrepass, NormalPrepass},
+    light::DirectionalLightShadowMap,
+    pbr::{ContactShadows, ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel},
+    post_process::dof::{DepthOfField, DepthOfFieldMode},
+    prelude::*,
+    render::{
+        RenderPlugin,
+        render_resource::{TextureFormat, TextureUsages},
+        view::{
+            Msaa,
+            screenshot::{Screenshot, ScreenshotCaptured},
+        },
+    },
+    time::TimeUpdateStrategy,
+    window::ExitCondition,
+    winit::WinitPlugin,
+};
+use bevy_human::{
+    HumanAnimation, HumanBuildState, HumanCharacter, HumanDiagnostics, HumanDimensions,
+    HumanFaceMotion, HumanGamePlugin, HumanInspection, HumanLod, HumanLodLevel, HumanLodState,
+    HumanPackageRegistry, HumanPlaybackSet, HumanPlugin, HumanRecipe, HumanRequest,
+    HumanResourceLimits, HumanSet, HumanSkeleton,
+    human_core::{
+        face::FaceKind,
+        recipe::{Animation, RootMotion},
+    },
+};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
+
+/// Without a clip of its own a standing human plays this.
+const IDLE: &str = "ual.core/animations/in_place/Idle_Loop";
+/// Give up when the actors are not ready after this time.
+const BUILD_TIMEOUT: Duration = Duration::from_secs(300);
+/// The least number of frames before the first picture. The light, the shadows and the
+/// occlusion need some frames to be complete.
+const WARM_UP: u32 = 16;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum State {
+    Building,
+    /// The motion runs until the first picture; the number of frames that remain.
+    Settling(u32),
+    Rolling,
+    /// Every picture is requested. Wait for the last ones.
+    Finishing,
+}
+
+#[derive(Resource)]
+struct Film {
+    script: Script,
+    probes: bool,
+    /// The time of the first picture in the script.
+    start: f32,
+    pictures: u32,
+    /// The time between two frames.
+    step: f32,
+    scale: u32,
+    actors: Vec<Entity>,
+    camera: Entity,
+    target: Handle<Image>,
+    state: State,
+    /// The script time of the current frame.
+    time: f32,
+    requested: u32,
+    received: u32,
+    writer: Writer,
+    /// The head that the camera follows: a point that lags a little behind the eyes.
+    followed: Option<Vec3>,
+    began: Instant,
+    error: Option<String>,
+}
+
+pub(super) fn shoot(
+    script: Script,
+    output: Output,
+    options: Options,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let still = matches!(output, Output::Still { .. });
+    let scale = options.supersample.unwrap_or(if still { 3 } else { 2 });
+    let (start, pictures) = match output {
+        Output::Still { at } => (at, 1),
+        Output::Film => (0.0, (script.seconds * script.fps as f32).round() as u32),
+    };
+    if pictures == 0 {
+        return Err("the film has no length: set `seconds`".into());
+    }
+    let step = 1.0 / if still { 60.0 } else { script.fps as f32 };
+    let recipes = script
+        .actors
+        .iter()
+        .map(|actor| recipe(&actor.recipe, actor))
+        .collect::<Result<Vec<_>, _>>()?;
+    let manifests = discover_manifests(&options.package_root)?;
+    let registry = HumanPackageRegistry::from_manifests(&manifests)?
+        .with_variant_limit(recipes.len().max(8))
+        .with_skin_memory(0);
+    let writer = Writer::new(options.output.clone(), script.size, scale, script.fps)?;
+
+    let mut app = App::new();
+    app.add_plugins(
+        DefaultPlugins
+            .set(WindowPlugin {
+                primary_window: None,
+                exit_condition: ExitCondition::DontExit,
+                ..default()
+            })
+            // The first picture must not wait for a shader.
+            .set(RenderPlugin {
+                synchronous_pipeline_compilation: true,
+                ..default()
+            })
+            .disable::<WinitPlugin>(),
+    )
+    .add_plugins(ScheduleRunnerPlugin::run_loop(Duration::ZERO))
+    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
+        step,
+    )))
+    .insert_resource(ClearColor(Color::BLACK))
+    .insert_resource(DirectionalLightShadowMap { size: 4096 })
+    .insert_resource(registry)
+    // A line of heroes at full detail.
+    .insert_resource(HumanResourceLimits {
+        max_active_builds: 3,
+        max_uploads_per_frame: 1024,
+        max_commits_per_frame: 64,
+        image_bytes: 6 << 30,
+        mesh_bytes: 3 << 30,
+    })
+    .add_plugins((HumanPlugin, HumanGamePlugin, backdrop::plugin));
+    #[cfg(feature = "tinynedo")]
+    app.add_plugins((
+        bevy_human::HumanClothPlugin,
+        bevy_human::HumanSoftBodyPlugin,
+    ));
+    #[cfg(feature = "hair-motion")]
+    app.insert_resource(bevy_human::HumanWind(Vec3::from(script.wind)));
+
+    let film = Film {
+        probes: options.probes,
+        start,
+        pictures,
+        step,
+        scale,
+        actors: Vec::new(),
+        camera: Entity::PLACEHOLDER,
+        target: Handle::default(),
+        state: State::Building,
+        time: start,
+        requested: 0,
+        received: 0,
+        writer,
+        followed: None,
+        began: Instant::now(),
+        error: None,
+        script,
+    };
+    let mut recipes = Some(recipes);
+    // The plugins add required components until the app runs, so nothing is spawned before.
+    let setup = move |world: &mut World| {
+        world.resource_scope(|world, mut film: Mut<Film>| {
+            let recipes = recipes.take().unwrap_or_default();
+            if let Err(error) = film.set(world, recipes) {
+                film.error = Some(error);
+                world.write_message(AppExit::error());
+            }
+        });
+    };
+    app.insert_resource(film)
+        .add_systems(Startup, setup)
+        .add_systems(Update, direct.after(HumanSet::Commit))
+        // The camera and the eyes follow the pose of this frame.
+        .add_systems(
+            PostUpdate,
+            frame
+                .after(HumanPlaybackSet::Animation)
+                .before(HumanPlaybackSet::Face),
+        );
+    let exit = app.run();
+    let mut film = app.world_mut().remove_resource::<Film>();
+    if let Some(film) = &mut film {
+        if let Some(error) = film.error.take() {
+            return Err(error.into());
+        }
+        film.writer.finish()?;
+    }
+    if exit.is_error() {
+        return Err("the stage stopped before the last picture".into());
+    }
+    println!("{}", options.output.display());
+    Ok(())
+}
+
+/// Read the recipe of an actor and give it the clip of the script.
+fn recipe(path: &Path, actor: &super::script::Actor) -> Result<HumanRecipe, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let mut recipe = HumanRecipe::from_json(&text)
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .into_recipe();
+    if recipe.rig.is_none() {
+        return Ok(recipe);
+    }
+    let clip = match &actor.clip {
+        Some(clip) => Some(clip.as_str()),
+        // A pose of the recipe excludes a clip.
+        None if recipe.pose.animation.is_none() && recipe.pose.body_units.is_empty() => Some(IDLE),
+        None => None,
+    };
+    if let Some(clip) = clip {
+        recipe.pose.body_units.clear();
+        recipe.pose.animation = Some(Animation {
+            asset: clip.parse().map_err(|e| format!("the clip {clip}: {e}"))?,
+            time_seconds: 0.0,
+            speed: f64::from(actor.speed),
+            looping: true,
+            root_motion: RootMotion::InPlace,
+        });
+    }
+    Ok(recipe)
+}
+
+/// Advance the film by one frame.
+fn direct(world: &mut World) {
+    world.resource_scope(|world, mut film: Mut<Film>| {
+        let film = &mut *film;
+        if let Err(error) = film.advance(world) {
+            film.error = Some(error);
+            world.write_message(AppExit::error());
+        }
+    });
+}
+
+impl Film {
+    /// Spawn the camera, the light and the actors.
+    fn set(&mut self, world: &mut World, recipes: Vec<HumanRecipe>) -> Result<(), String> {
+        let [width, height] = self.script.size.map(|n| n * self.scale);
+        let format = TextureFormat::Rgba8UnormSrgb;
+        let mut image = Image::new_target_texture(width, height, format, None);
+        image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
+        self.target = world.resource_mut::<Assets<Image>>().add(image);
+        self.camera = world
+            .spawn((
+                Camera3d::default(),
+                Hdr,
+                RenderTarget::Image(self.target.clone().into()),
+                Msaa::Off,
+                DepthPrepass,
+                NormalPrepass,
+                ScreenSpaceAmbientOcclusion {
+                    quality_level: ScreenSpaceAmbientOcclusionQualityLevel::Ultra,
+                    radius: 0.32,
+                    constant_object_thickness: 0.12,
+                },
+                ContactShadows {
+                    linear_steps: 24,
+                    thickness: 0.018,
+                    length: 0.05,
+                },
+                Transform::default(),
+            ))
+            .id();
+        let backdrop = self.script.backdrop.as_deref();
+        look::dress(world, self.camera, self.script.look, backdrop)?;
+        if self.probes {
+            look::probes(world, Vec3::from(self.script.actors[0].at));
+        }
+        for (actor, recipe) in self.script.actors.iter().zip(recipes) {
+            let (at, yaw) = actor.place(self.start);
+            let turn = Quat::from_rotation_y(yaw.to_radians());
+            let rigged = recipe.rig.is_some();
+            let mut entity = world.spawn((
+                HumanRequest::from_recipe(recipe),
+                Transform::from_translation(at).with_rotation(turn),
+                Visibility::Visible,
+            ));
+            if rigged {
+                entity.insert(HumanFaceMotion {
+                    blink: actor.blink.is_some(),
+                    seed: actor.blink,
+                    ..default()
+                });
+            }
+            if let Some(level) = actor.lod {
+                let level = HumanLodLevel::ALL
+                    .get(level as usize)
+                    .ok_or("a detail level is 0 to 3")?;
+                entity.insert((HumanCharacter::npc(), HumanLod::Fixed(*level)));
+            }
+            self.actors.push(entity.id());
+        }
+        Ok(())
+    }
+
+    fn advance(&mut self, world: &mut World) -> Result<(), String> {
+        match self.state {
+            State::Building => {
+                if self.began.elapsed() > BUILD_TIMEOUT {
+                    return Err("the actors were not ready in time".into());
+                }
+                if self.ready(world)? {
+                    self.begin(world);
+                }
+            }
+            State::Settling(frames) => {
+                self.time += self.step;
+                self.state = match frames {
+                    0 | 1 => State::Rolling,
+                    _ => State::Settling(frames - 1),
+                };
+            }
+            State::Rolling => {
+                if self.requested > 0 {
+                    self.time += self.step;
+                }
+            }
+            State::Finishing => {
+                if self.received == self.pictures {
+                    world.write_message(AppExit::Success);
+                } else if self.began.elapsed() > BUILD_TIMEOUT {
+                    return Err("a picture did not arrive".into());
+                }
+            }
+        }
+        for (entity, actor) in self.actors.iter().zip(&self.script.actors) {
+            if !actor.moves.is_empty()
+                && let Some(mut transform) = world.get_mut::<Transform>(*entity)
+            {
+                let (at, yaw) = actor.place(self.time);
+                transform.translation = at;
+                transform.rotation = Quat::from_rotation_y(yaw.to_radians());
+            }
+        }
+        if self.state == State::Rolling {
+            self.take(world);
+        }
+        Ok(())
+    }
+
+    fn ready(&self, world: &World) -> Result<bool, String> {
+        for (entity, actor) in self.actors.iter().zip(&self.script.actors) {
+            match world.get::<HumanBuildState>(*entity) {
+                Some(HumanBuildState::Ready) => {}
+                Some(HumanBuildState::Failed(error)) => {
+                    return Err(format!("{}: {error}", actor.recipe.display()));
+                }
+                _ => return Ok(false),
+            }
+            if let Some(level) = actor.lod {
+                let state = world.get::<HumanLodState>(*entity);
+                if state.is_none_or(|s| s.active as u8 != level) {
+                    return Ok(false);
+                }
+            }
+            #[cfg(feature = "hair-motion")]
+            if world.get::<bevy_human::HumanHairMotionStatus>(*entity)
+                == Some(&bevy_human::HumanHairMotionStatus::Pending)
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// All actors are there. Start the clips so far ahead that they reach their first time
+    /// with the first picture.
+    fn begin(&mut self, world: &mut World) {
+        let frames = ((self.script.settle / self.step).ceil() as u32).max(WARM_UP);
+        let ahead = frames as f32 * self.step;
+        for (entity, actor) in self.actors.iter().zip(&self.script.actors) {
+            if let Some(mut animation) = world.get_mut::<HumanAnimation>(*entity) {
+                let length = animation.clip.duration.max(1e-3);
+                let time = actor.time + (self.start - ahead) * actor.speed;
+                animation.seek(time.rem_euclid(length));
+            }
+            for warning in world
+                .get::<HumanDiagnostics>(*entity)
+                .into_iter()
+                .flat_map(|d| &d.warnings)
+            {
+                eprintln!("{}: {warning}", actor.recipe.display());
+            }
+        }
+        self.time = self.start - ahead;
+        self.state = State::Settling(frames);
+    }
+
+    /// Request the picture of this frame.
+    fn take(&mut self, world: &mut World) {
+        self.requested += 1;
+        world
+            .spawn(Screenshot::image(self.target.clone()))
+            .observe(receive);
+        if self.requested == self.pictures {
+            self.state = State::Finishing;
+            self.began = Instant::now();
+        }
+    }
+}
+
+/// The pictures arrive in the order of their frames.
+fn receive(
+    captured: On<ScreenshotCaptured>,
+    mut film: ResMut<Film>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let image = &captured.image;
+    let whole = [image.width(), image.height()] == film.script.size.map(|n| n * film.scale);
+    let sent = match &image.data {
+        Some(rgba) if whole => film.writer.send(Frame {
+            width: image.width() as usize,
+            rgba: rgba.clone(),
+        }),
+        _ => false,
+    };
+    if !sent {
+        film.error = film.writer.finish().err();
+        film.error.get_or_insert("a picture has no pixels".into());
+        exit.write(AppExit::error());
+    }
+    film.received += 1;
+}
+
+/// The eyes of an actor in its rest pose, in the space of its root.
+fn rest_eyes(human: &HumanInspection) -> Option<Vec3> {
+    let eyes = FaceKind::Eyes.asset();
+    let part = human
+        .generated
+        .attachments
+        .iter()
+        .find(|part| part.asset == eyes)?;
+    let points = &part.geometry.positions;
+    (!points.is_empty()).then(|| points.iter().sum::<Vec3>() / points.len() as f32)
+}
+
+type Heads<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Transform,
+        Option<&'static HumanInspection>,
+        Option<&'static HumanSkeleton>,
+        Option<&'static HumanDimensions>,
+    ),
+    Without<Camera3d>,
+>;
+
+/// The point between the eyes of an actor in the pose of this frame.
+fn eyes(root: Entity, heads: &Heads, transforms: &TransformHelper) -> Option<Vec3> {
+    let (place, human, skeleton, dimensions) = heads.get(root).ok()?;
+    let rest = human
+        .and_then(rest_eyes)
+        .or_else(|| dimensions.map(HumanDimensions::eye_point))?;
+    let posed = skeleton.and_then(|skeleton| {
+        let head = skeleton.names.iter().position(|name| name == "Head")?;
+        let global = transforms
+            .compute_global_transform(skeleton.joints[head])
+            .ok()?;
+        Some(
+            global
+                .affine()
+                .transform_point3(skeleton.inverse_binds[head].transform_point3(rest)),
+        )
+    });
+    Some(posed.unwrap_or_else(|| place.transform_point(rest)))
+}
+
+/// Aim the camera, set its lens, and turn the eyes of the actors.
+fn frame(
+    mut film: ResMut<Film>,
+    heads: Heads,
+    transforms: TransformHelper,
+    mut faces: Query<&mut HumanFaceMotion>,
+    mut lens: Commands,
+) {
+    let time = film.time;
+    let shots = &film.script.camera;
+    // The shot before this time and the one after it.
+    let next = shots.iter().position(|shot| shot.t > time);
+    let last = next.map_or(shots.len(), |i| i.max(1)) - 1;
+    let from = &shots[last];
+    let to = next
+        .map(|i| &shots[i])
+        .filter(|to| !to.cut && next != Some(last));
+    let share = to.map_or(0.0, |to| {
+        let x = ((time - from.t) / (to.t - from.t).max(1e-4)).clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    });
+    let mut followed = film.followed;
+    let lag = 1.0 - (-film.step / 0.35).exp();
+    let mut aim = |shot: &Shot| -> Option<(Vec3, Vec3)> {
+        match shot.view {
+            Framing::Fixed { eye, target } => Some((Vec3::from(eye), Vec3::from(target))),
+            Framing::Stage {
+                height,
+                middle,
+                yaw,
+                pitch,
+            } => {
+                let target = Vec3::Y * middle;
+                Some((
+                    target + direction(yaw, pitch) * distance(height, shot.fov),
+                    target,
+                ))
+            }
+            Framing::Head {
+                actor,
+                yaw,
+                pitch,
+                height,
+                drop,
+            } => {
+                let root = film.actors[actor];
+                let seen = eyes(root, &heads, &transforms)?;
+                let head = followed.map_or(seen, |old| old.lerp(seen, lag));
+                followed = Some(head);
+                let turn = heads.get(root).ok()?.0.rotation;
+                // The middle of the head lies behind the eyes: turn about it.
+                let target = head - Vec3::Y * drop - turn * Vec3::Z * 0.05;
+                let away = turn * direction(yaw, pitch);
+                Some((target + away * distance(height, shot.fov), target))
+            }
+        }
+    };
+    let Some(mut view) = aim(from) else {
+        return;
+    };
+    let mut fov = from.fov;
+    let mut stop = from.f_stop;
+    if let Some(to) = to
+        && let Some(end) = aim(to)
+    {
+        view = (view.0.lerp(end.0, share), view.1.lerp(end.1, share));
+        fov += (to.fov - fov) * share;
+        stop = match (stop, to.f_stop) {
+            (Some(a), Some(b)) => Some(a + (b - a) * share),
+            (a, b) => a.or(b),
+        };
+    }
+    film.followed = followed;
+    let (eye, target) = view;
+    let mut camera = lens.entity(film.camera);
+    camera.insert((
+        Transform::from_translation(eye).looking_at(target, Vec3::Y),
+        Projection::Perspective(PerspectiveProjection {
+            fov: fov.to_radians(),
+            near: 0.05,
+            far: 200.0,
+            ..default()
+        }),
+    ));
+    match stop {
+        Some(aperture_f_stops) => {
+            camera.insert(DepthOfField {
+                mode: DepthOfFieldMode::Bokeh,
+                focal_distance: (eye.distance(target) - 0.05).max(0.1),
+                aperture_f_stops,
+                sensor_height: 0.024,
+                max_circle_of_confusion_diameter: 24.0 * film.scale as f32,
+                max_depth: 60.0,
+            });
+        }
+        None => {
+            camera.remove::<DepthOfField>();
+        }
+    }
+    for (root, actor) in film.actors.iter().zip(&film.script.actors) {
+        let Ok(mut face) = faces.get_mut(*root) else {
+            continue;
+        };
+        let target = match actor.gaze {
+            Gaze::Ahead => None,
+            Gaze::Camera => Some(eye),
+            Gaze::Point(point) => Some(Vec3::from(point)),
+            Gaze::Actor(other) => eyes(film.actors[other], &heads, &transforms),
+        };
+        if face.target != target {
+            face.target = target;
+        }
+    }
+}
+
+/// The direction from the subject to the camera.
+fn direction(yaw: f32, pitch: f32) -> Vec3 {
+    Quat::from_euler(EulerRot::YXZ, yaw.to_radians(), -pitch.to_radians(), 0.0) * Vec3::Z
+}
+
+/// How far away a lens shows `height` meters from the top to the bottom of the picture.
+fn distance(height: f32, fov: f32) -> f32 {
+    height * 0.5 / (fov.to_radians() * 0.5).tan()
+}

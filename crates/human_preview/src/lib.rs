@@ -14,6 +14,7 @@ mod playback;
 mod queries;
 mod scene;
 mod session;
+pub mod stage;
 mod status;
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
