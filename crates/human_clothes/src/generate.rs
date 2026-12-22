@@ -436,6 +436,7 @@ impl MeshBuilder {
             uvs: self.uvs,
             polygons: self.polygons,
             groups,
+            cloth: None,
         }
     }
 }

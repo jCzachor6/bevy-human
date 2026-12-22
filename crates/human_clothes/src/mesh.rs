@@ -4,7 +4,7 @@
 //! A clothing mesh uses the same coordinate space as the hm08 reference body.
 //! That is the rest pose of the generated body, with no deformation applied.
 
-use human_core::attachment::AxisScale;
+use human_core::attachment::{AxisScale, Cloth};
 use human_core::geometry::Polygon;
 use human_core::{Vec2, Vec3};
 use std::collections::BTreeMap;
@@ -33,6 +33,8 @@ pub struct ClothingMesh {
     /// Each vertex appears in exactly one group.
     /// Each group name matches a group of the reference body.
     pub groups: BTreeMap<String, Vec<u32>>,
+    /// The free weight of each position and the fabric, for a garment that moves on its own.
+    pub cloth: Option<Cloth>,
 }
 
 /// The fitted binding of one clothing vertex.

@@ -278,6 +278,7 @@ pub fn attachment_definition(
         delete_vertices: asset.delete_vertices.clone(),
         z_depth: asset.z_depth,
         material: asset.material.clone(),
+        cloth: asset.cloth.clone(),
     })
 }
 

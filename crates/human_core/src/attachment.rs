@@ -5,6 +5,7 @@ use crate::{
     recipe::AttachmentSlot,
 };
 use glam::Vec3;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Treat a smaller affine contribution as zero in both fitting and layer tests.
@@ -91,6 +92,84 @@ pub struct AxisScale {
     pub source_distance_meters: f32,
 }
 
+/// What a moving garment is made of.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fabric {
+    /// The distance that the cloth keeps from the body and from the garments under it, in
+    /// meters. Give the real thickness and a little air, because the solver sees a coarser
+    /// surface than the eye does.
+    pub thickness: f32,
+    /// The mass of a square meter in kilograms. The air slows and moves light cloth more.
+    pub mass: f32,
+    /// How much the cloth resists a stretch: 0 is knitwear, 1 does not give way.
+    pub stretch: f32,
+    /// How much the cloth resists a bend: 0 is silk, 1 is a strap of thick leather.
+    pub bend: f32,
+}
+
+impl Fabric {
+    pub const LINEN: Self = Self {
+        thickness: 0.004,
+        mass: 0.25,
+        stretch: 0.9,
+        bend: 0.12,
+    };
+    pub const WOOL: Self = Self {
+        thickness: 0.006,
+        mass: 0.55,
+        stretch: 0.85,
+        bend: 0.3,
+    };
+    pub const LEATHER: Self = Self {
+        thickness: 0.006,
+        mass: 1.4,
+        stretch: 1.0,
+        bend: 0.75,
+    };
+
+    fn is_valid(&self) -> bool {
+        (0.0005..=0.05).contains(&self.thickness)
+            && (0.02..=20.0).contains(&self.mass)
+            && (0.0..=1.0).contains(&self.stretch)
+            && (0.0..=1.0).contains(&self.bend)
+    }
+}
+
+/// How a garment moves on its own. A garment without it follows the skin.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cloth {
+    /// How free each logical vertex is. A vertex with 0 stays on the skin and holds the cloth
+    /// around it. A vertex with 1 hangs from its neighbors. Between them the skin pulls: use a
+    /// short gradient below a waistband or a shoulder seam, and 1 for all that swings.
+    ///
+    /// Each piece of cloth needs a vertex with 0, or it follows the skin. Parts that lie on
+    /// the cloth, such as a hem, a trim or a patch, have the weights of the cloth under them.
+    pub free: Vec<f32>,
+    pub fabric: Fabric,
+}
+
+impl Cloth {
+    pub fn validate(&self, vertices: usize) -> HumanResult<()> {
+        let error = |message| Err(HumanError::new(ErrorCode::HumanGeometry, "/cloth", message));
+        if self.free.len() != vertices {
+            return error("cloth needs one free weight for each logical vertex");
+        }
+        if self.free.iter().any(|free| !(0.0..=1.0).contains(free)) {
+            return error("a free weight must be from 0 to 1");
+        }
+        if !self.fabric.is_valid() {
+            return error("a value of the fabric is out of its range");
+        }
+        Ok(())
+    }
+
+    /// True when a part of the garment can move.
+    pub fn moves(&self) -> bool {
+        self.free.iter().any(|free| *free > 0.0)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct AttachmentDefinition {
     pub id: AssetId,
@@ -103,6 +182,7 @@ pub struct AttachmentDefinition {
     pub delete_vertices: Vec<u32>,
     pub z_depth: i32,
     pub material: AssetId,
+    pub cloth: Option<Cloth>,
 }
 
 #[derive(Clone, Debug, Default)]

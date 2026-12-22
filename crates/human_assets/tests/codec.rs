@@ -2,6 +2,7 @@
 use human_assets::{PackageLimits, codec, data::*, geometry::triangulate};
 use human_core::{
     AssetId, ContentDigest, Vec2, Vec3,
+    attachment::{Cloth, Fabric},
     geometry::{BaseModel, Corner, Polygon, SparseDelta, TargetSet},
 };
 use std::collections::BTreeMap;
@@ -49,6 +50,52 @@ fn quad() -> ImportedModel {
     };
     model.render = human_assets::geometry::build_topology(&model).unwrap();
     model
+}
+
+/// A garment with the vertices of the square, each on one vertex of a body with four.
+fn garment(cloth: Option<Cloth>) -> ImportedAttachment {
+    ImportedAttachment {
+        id: AssetId::new("test.core/clothes/cape").unwrap(),
+        source_uuid: "cape".into(),
+        base_digest: ContentDigest::of(b"body"),
+        mesh: quad(),
+        references: (0..4)
+            .map(|i| FitReference {
+                vertices: [i; 3],
+                weights: [1.0, 0.0, 0.0],
+                offset: Vec3::Z,
+            })
+            .collect(),
+        scale: [None, None, None],
+        delete_vertices: Vec::new(),
+        z_depth: 90,
+        material: AssetId::new("test.core/materials/cape").unwrap(),
+        affine_sum_tolerance: 2e-5,
+        cloth,
+    }
+}
+
+#[test]
+fn a_garment_file_holds_how_it_moves_and_a_garment_without_that_is_unchanged() {
+    let limits = PackageLimits::default();
+    let decode = |bytes: &[u8]| {
+        codec::attachment::decode_attachment(bytes, ContentDigest::of(b"body"), 4, &limits)
+    };
+    let cloth = Cloth {
+        free: vec![0.0, 0.0, 0.25, 1.0],
+        fabric: Fabric::WOOL,
+    };
+    let bytes = codec::attachment::encode_attachment(&garment(Some(cloth.clone()))).unwrap();
+    assert_eq!(decode(&bytes).unwrap().cloth, Some(cloth.clone()));
+    let plain = codec::attachment::encode_attachment(&garment(None)).unwrap();
+    assert_eq!(decode(&plain).unwrap().cloth, None);
+    let text = String::from_utf8_lossy(&plain);
+    assert!(!text.contains("fabric") && !text.contains("FREE"));
+    // A weight for a vertex is missing.
+    let mut short = cloth;
+    short.free.pop();
+    let bytes = codec::attachment::encode_attachment(&garment(Some(short))).unwrap();
+    assert!(decode(&bytes).is_err());
 }
 
 /// A delta component as an import of a decimal source value in decimetres made it.
