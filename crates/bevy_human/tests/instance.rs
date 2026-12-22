@@ -168,17 +168,7 @@ fn assert_ready_body(app: &mut App, entity: Entity, transform: Transform) {
     assert_eq!(handles.len(), 1);
     assert_finite_mesh(app.world(), &handles[0]);
     let child = body_child(app, entity);
-    let material_handle = app
-        .world()
-        .get::<MeshMaterial3d<StandardMaterial>>(child)
-        .expect("material")
-        .0
-        .clone();
-    let material = app
-        .world()
-        .resource::<Assets<StandardMaterial>>()
-        .get(&material_handle)
-        .expect("material asset");
+    let material = bevy_human::human_material(app.world(), child).expect("material");
     // The body has the painted skin: a colour image, a normal image and material maps of
     // 2048 x 2048. The roughness map gives the roughness, and the occlusion is in the same
     // image.

@@ -1,13 +1,16 @@
 //! The production plugin owns every generated surface and mutable material.
 #![cfg(feature = "render")]
 use bevy::{
-    asset::{AssetId, AssetPlugin},
+    asset::{AssetId, AssetPlugin, UntypedAssetId},
     mesh::VertexAttributeValues,
+    pbr::Material,
     prelude::*,
 };
 use bevy_human::{
     HumanActive, HumanBuildState, HumanDiagnostics, HumanInspection, HumanOwned,
-    HumanPackageRegistry, HumanPart, HumanPlugin, HumanRecipe, HumanRequest,
+    HumanPackageRegistry, HumanPart, HumanPlugin, HumanRecipe, HumanRequest, edit_human_material,
+    human_material,
+    shading::{ClothMaterial, EyeMaterial, SkinMaterial},
 };
 use std::{
     path::PathBuf,
@@ -40,19 +43,34 @@ fn pump(app: &mut App, roots: &[Entity]) {
     }
 }
 
-type PartRecord = (Entity, HumanPart, AssetId<Mesh>, AssetId<StandardMaterial>);
+/// The material of a surface, whatever its type is. The hair gives `None`.
+fn material_id(world: &World, entity: Entity) -> Option<UntypedAssetId> {
+    fn id<M: Material>(world: &World, entity: Entity) -> Option<UntypedAssetId> {
+        Some(world.get::<MeshMaterial3d<M>>(entity)?.id().untyped())
+    }
+    id::<StandardMaterial>(world, entity)
+        .or_else(|| id::<SkinMaterial>(world, entity))
+        .or_else(|| id::<EyeMaterial>(world, entity))
+        .or_else(|| id::<ClothMaterial>(world, entity))
+}
+/// The number of materials of all surfaces except the hair.
+fn material_count(world: &World) -> usize {
+    world.resource::<Assets<StandardMaterial>>().len()
+        + world.resource::<Assets<SkinMaterial>>().len()
+        + world.resource::<Assets<EyeMaterial>>().len()
+        + world.resource::<Assets<ClothMaterial>>().len()
+}
+
+type PartRecord = (Entity, HumanPart, AssetId<Mesh>, UntypedAssetId);
 fn parts(app: &mut App, root: Entity) -> Vec<PartRecord> {
-    let mut query = app.world_mut().query::<(
-        Entity,
-        &HumanOwned,
-        &HumanPart,
-        &Mesh3d,
-        &MeshMaterial3d<StandardMaterial>,
-    )>();
+    let mut query = app
+        .world_mut()
+        .query::<(Entity, &HumanOwned, &HumanPart, &Mesh3d)>();
+    let world = app.world();
     query
-        .iter(app.world())
-        .filter(|(_, owned, _, _, _)| owned.root == root)
-        .map(|(e, _, part, mesh, material)| (e, part.clone(), mesh.id(), material.id()))
+        .iter(world)
+        .filter(|(_, owned, _, _)| owned.root == root)
+        .filter_map(|(e, _, part, mesh)| Some((e, part.clone(), mesh.id(), material_id(world, e)?)))
         .collect()
 }
 /// The hair has its own material type, so `parts` does not list it.
@@ -67,12 +85,9 @@ fn hair_mesh(app: &mut App, root: Entity) -> AssetId<Mesh> {
         .2
         .id()
 }
-fn body_material(app: &mut App, root: Entity) -> AssetId<StandardMaterial> {
-    parts(app, root)
-        .iter()
-        .find(|p| p.1 == HumanPart::Body)
-        .unwrap()
-        .3
+fn body_of(app: &mut App, root: Entity) -> Entity {
+    let parts = parts(app, root);
+    parts.iter().find(|p| p.1 == HumanPart::Body).unwrap().0
 }
 fn assert_ready(app: &App, root: Entity) {
     assert!(
@@ -145,15 +160,12 @@ fn brow_material_follows_the_rig_and_the_recipe() {
             .insert(HumanRequest::from_recipe(recipe.clone()));
         pump(&mut app, &[root]);
         assert_ready(&app, root);
-        let (_, _, mesh, material) = parts(&mut app, root).into_iter().find(|(_, part, ..)| {
+        let (brows, _, mesh, _) = parts(&mut app, root).into_iter().find(|(_, part, ..)| {
             matches!(part, HumanPart::Attachment(id) if id.as_str() == "human.face/parts/eyebrows")
         }).unwrap();
         let world = app.world();
         let mesh = world.resource::<Assets<Mesh>>().get(mesh).unwrap();
-        let material = world
-            .resource::<Assets<StandardMaterial>>()
-            .get(material)
-            .unwrap();
+        let material = human_material(world, brows).unwrap();
         assert_eq!(material.alpha_mode, AlphaMode::Blend);
         assert!(material.double_sided && material.cull_mode.is_none());
         assert!(material.occlusion_texture.is_some());
@@ -270,36 +282,20 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
     }
     let hair = hair_mesh(&mut app, a);
     assert_eq!(hair, hair_mesh(&mut app, b));
-    let a_material = body_material(&mut app, a);
-    let b_material = body_material(&mut app, b);
-    let b_color = app
-        .world()
-        .resource::<Assets<StandardMaterial>>()
-        .get(b_material)
-        .unwrap()
-        .base_color;
-    app.world_mut()
-        .resource_mut::<Assets<StandardMaterial>>()
-        .get_mut(a_material)
-        .unwrap()
-        .base_color = Color::srgb(1.0, 0.0, 0.0);
+    let [a_body, b_body] = [a, b].map(|root| body_of(&mut app, root));
+    let b_color = human_material(app.world(), b_body).unwrap().base_color;
+    assert!(edit_human_material(app.world_mut(), a_body, |m| {
+        m.base_color = Color::srgb(1.0, 0.0, 0.0);
+    }));
     assert_eq!(
-        app.world()
-            .resource::<Assets<StandardMaterial>>()
-            .get(b_material)
-            .unwrap()
-            .base_color,
+        human_material(app.world(), b_body).unwrap().base_color,
         b_color
     );
     let b_state = app.world().get::<HumanActive>(b).unwrap().clone();
 
     let mut face_parts = 0;
-    for (_, part, mesh_id, material_id) in &a_parts {
-        let material = app
-            .world()
-            .resource::<Assets<StandardMaterial>>()
-            .get(*material_id)
-            .unwrap();
+    for (entity, part, mesh_id, _) in &a_parts {
+        let material = human_material(app.world(), *entity).unwrap();
         if let Some(texture) = &material.base_color_texture {
             assert!(
                 app.world()
@@ -420,11 +416,9 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
             b_state.position_digest
         );
         assert_eq!(parts(&mut app, b), b_parts);
-        let material_id = body_material(&mut app, a);
+        let a_body = body_of(&mut app, a);
         assert_eq!(
-            app.world()
-                .resource::<Assets<StandardMaterial>>()
-                .get(material_id)
+            human_material(app.world(), a_body)
                 .unwrap()
                 .perceptual_roughness,
             roughness as f32
@@ -433,7 +427,7 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
             app.world().get::<Transform>(a).unwrap().translation,
             Vec3::new(3.0, 2.0, 1.0)
         );
-        let count = app.world().resource::<Assets<StandardMaterial>>().len();
+        let count = material_count(app.world());
         assert_eq!(count, 22, "material assets grew in rebuild cycle {cycle}");
         // The changed attachment can need a different tangent layout.
         let mut live: std::collections::HashSet<_> =
@@ -484,7 +478,7 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
     assert_eq!(parts(&mut app, b), b_parts);
     // The eleven standard parts and the hair.
     assert_eq!(app.world().resource::<Assets<Mesh>>().len(), 12);
-    assert_eq!(app.world().resource::<Assets<StandardMaterial>>().len(), 11);
+    assert_eq!(material_count(app.world()), 11);
     assert_eq!(
         app.world_mut().query::<&Camera>().iter(app.world()).count(),
         0
@@ -576,11 +570,8 @@ fn whole_character_lod_keeps_the_walking_actor() {
     let crowd = parts(&mut app, root);
     assert!(crowd.len() < parts(&mut app, legacy).len());
     assert!(!crowd.iter().any(|(_,part,..)|matches!(part,HumanPart::Attachment(id) if id.as_str().starts_with("human.face/"))));
-    let mat = body_material(&mut app, root);
-    let image = app
-        .world()
-        .resource::<Assets<StandardMaterial>>()
-        .get(mat)
+    let distant = body_of(&mut app, root);
+    let image = human_material(app.world(), distant)
         .unwrap()
         .base_color_texture
         .as_ref()
@@ -719,11 +710,7 @@ fn whole_character_lod_keeps_the_walking_actor() {
         assert!(started.elapsed() < Duration::from_secs(60), "{state:?}");
         std::thread::sleep(Duration::from_millis(2));
     }
-    let mat = body_material(&mut app, root);
-    let restored = app
-        .world()
-        .resource::<Assets<StandardMaterial>>()
-        .get(mat)
-        .unwrap();
+    let distant = body_of(&mut app, root);
+    let restored = human_material(app.world(), distant).unwrap();
     assert_eq!(restored.base_color_texture.as_ref(), Some(&local));
 }

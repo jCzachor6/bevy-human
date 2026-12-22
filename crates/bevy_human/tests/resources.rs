@@ -100,15 +100,7 @@ fn part(world: &World, root: Entity, role: HumanPart) -> Entity {
 }
 
 fn material(world: &World, part: Entity) -> &StandardMaterial {
-    world
-        .resource::<Assets<StandardMaterial>>()
-        .get(
-            &world
-                .get::<MeshMaterial3d<StandardMaterial>>(part)
-                .unwrap()
-                .0,
-        )
-        .unwrap()
+    bevy_human::human_material(world, part).unwrap()
 }
 
 #[cfg(feature = "ips")]

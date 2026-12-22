@@ -1,7 +1,11 @@
 //! Reserve a complete replacement before the first upload. Stage assets over as
 //! many frames as necessary. Only the final commit changes the actor hierarchy.
 use super::*;
-use crate::{HumanOwned, HumanPart, HumanResourceLimits, registry::BuiltBody};
+use crate::{
+    HumanOwned, HumanPart, HumanResourceLimits,
+    registry::BuiltBody,
+    shading::{Shading, SurfaceMaterial},
+};
 use bevy::{mesh::skinning::SkinnedMesh, render::render_resource::Face};
 use bevy_human_hair::HairMaterial;
 use std::{
@@ -259,26 +263,6 @@ pub(crate) fn retire(world: &mut World, entity: Entity) {
     }
 }
 
-/// The material of a surface: a standard material, or the hair material.
-#[derive(Clone, PartialEq)]
-enum SurfaceMaterial {
-    Standard(Handle<StandardMaterial>),
-    Hair(Handle<HairMaterial>),
-}
-
-impl SurfaceMaterial {
-    fn of(world: &World, entity: Entity) -> Option<Self> {
-        world
-            .get::<MeshMaterial3d<StandardMaterial>>(entity)
-            .map(|m| Self::Standard(m.0.clone()))
-            .or_else(|| {
-                world
-                    .get::<MeshMaterial3d<HairMaterial>>(entity)
-                    .map(|m| Self::Hair(m.0.clone()))
-            })
-    }
-}
-
 struct PartUpload {
     part: HumanPart,
     keep: Option<Entity>,
@@ -435,11 +419,15 @@ impl Uploads {
                             world.resource_mut::<Assets<HairMaterial>>().add(material),
                         )
                     }
-                    None => SurfaceMaterial::Standard(
-                        world
-                            .resource_mut::<Assets<StandardMaterial>>()
-                            .add(material(&part.binding)),
-                    ),
+                    None => {
+                        let level = body.surfaces.spec.level;
+                        let shading = if surface.proxy {
+                            Shading::Standard
+                        } else {
+                            Shading::of(&surface.part, &surface.paint.material.id, level)
+                        };
+                        SurfaceMaterial::add(world, shading, material(&part.binding))
+                    }
                 });
             }
             if part.mesh.is_none() {
@@ -517,13 +505,9 @@ impl Uploads {
                     .map(|message| format!("{}: {message}", paint.material.id)),
             );
             let material = material.unwrap();
-            let transmits = match &material {
-                SurfaceMaterial::Standard(handle) => world
-                    .resource::<Assets<StandardMaterial>>()
-                    .get(handle)
-                    .is_some_and(|m| m.diffuse_transmission > 0.),
-                SurfaceMaterial::Hair(_) => false,
-            };
+            let transmits = material
+                .base(world)
+                .is_some_and(|m| m.diffuse_transmission > 0.);
             let owned = HumanOwned { root, generation };
             let old = world
                 .get::<Children>(root)
@@ -582,20 +566,7 @@ impl Uploads {
                 world.entity_mut(entity).insert(layers);
             }
             if SurfaceMaterial::of(world, entity).as_ref() != Some(&material) {
-                match material {
-                    SurfaceMaterial::Standard(material) => {
-                        world
-                            .entity_mut(entity)
-                            .remove::<MeshMaterial3d<HairMaterial>>()
-                            .insert(MeshMaterial3d(material));
-                    }
-                    SurfaceMaterial::Hair(material) => {
-                        world
-                            .entity_mut(entity)
-                            .remove::<MeshMaterial3d<StandardMaterial>>()
-                            .insert(MeshMaterial3d(material));
-                    }
-                }
+                material.install(world, entity);
                 if transmits {
                     world
                         .entity_mut(entity)
@@ -738,7 +709,7 @@ fn material(binding: &Binding) -> StandardMaterial {
 }
 
 /// Edit the base level of an RGBA8 texture on one generated surface. Pass the entity
-/// with HumanPart and a handle from its StandardMaterial. The first edit copies the
+/// with HumanPart and a handle from its [`human_material`](crate::human_material). The first edit copies the
 /// shared image. All slots of that material that use the packed image switch together.
 /// The callback receives row-major RGBA bytes. Mip levels are regenerated afterwards.
 pub fn edit_human_image(
@@ -754,11 +725,12 @@ pub fn edit_human_image(
     if binding.surface.paint.hair.is_some() {
         return Err(error("the hair material has no editable images"));
     }
-    let material = world
-        .get::<MeshMaterial3d<StandardMaterial>>(part)
-        .and_then(|m| world.resource::<Assets<StandardMaterial>>().get(&m.0))
-        .ok_or_else(|| error("missing surface material"))?;
-    let mut material = material.clone();
+    let surface =
+        SurfaceMaterial::of(world, part).ok_or_else(|| error("missing surface material"))?;
+    let mut material = surface
+        .base(world)
+        .ok_or_else(|| error("missing surface material"))?
+        .clone();
     let slots = [
         &mut material.base_color_texture,
         &mut material.normal_map_texture,
@@ -827,10 +799,7 @@ pub fn edit_human_image(
                 *slot = Some(handle.clone());
             }
         }
-        let material = world
-            .resource_mut::<Assets<StandardMaterial>>()
-            .add(material);
-        world.entity_mut(part).insert(MeshMaterial3d(material));
+        surface.edit(world, |base| *base = material);
         world
             .get_mut::<Binding>(part)
             .unwrap()

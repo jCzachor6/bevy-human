@@ -34,7 +34,10 @@ futures-lite = "2.6"
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
+# The tests on the real packages decode, paint and compress images. Without optimization that
+# takes most of their time.
 [profile.dev]
+opt-level = 1
 debug = 0
 incremental = false
 

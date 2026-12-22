@@ -27,6 +27,10 @@ mod simulation;
 #[cfg(any(feature = "tinynedo", feature = "hair-motion"))]
 pub use simulation::HumanSimulationReset;
 #[cfg(feature = "render")]
+pub mod shading;
+#[cfg(feature = "render")]
+pub use shading::{edit_human_material, human_material};
+#[cfg(feature = "render")]
 mod skin;
 mod sockets;
 #[cfg(feature = "render")]
@@ -191,6 +195,7 @@ impl Plugin for HumanPlugin {
             {
                 app.init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>();
             }
+            app.add_plugins(shading::ShadingPlugin);
             // A host may add the hair plugin itself, with its own order of plugins.
             if !app.is_plugin_added::<bevy_human_hair::HairPlugin>() {
                 app.add_plugins(bevy_human_hair::HairPlugin);
@@ -241,8 +246,6 @@ impl Plugin for HumanPlugin {
 pub mod prelude {
     #[cfg(any(feature = "tinynedo", feature = "hair-motion"))]
     pub use crate::HumanSimulationReset;
-    #[cfg(feature = "render")]
-    pub use crate::edit_human_image;
     pub use crate::{
         HumanAction, HumanActionCancel, HumanActionClips, HumanActionMask, HumanActionSet,
         HumanActions, HumanActive, HumanAnimation, HumanAnimationEvent, HumanAnimationEventKind,
@@ -268,5 +271,7 @@ pub mod prelude {
     };
     #[cfg(feature = "hair-motion")]
     pub use crate::{HumanHairMotion, HumanHairMotionStatus, HumanWind};
+    #[cfg(feature = "render")]
+    pub use crate::{edit_human_image, edit_human_material, human_material};
     pub use human_core::{HumanError, HumanRecipe, recipe::ValidatedRecipe};
 }
