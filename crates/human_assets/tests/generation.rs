@@ -1,4 +1,5 @@
 //! Real-package generation. Ignored unless HUMAN_TEST_PACKAGE_ROOT points at assets/packs.
+use bevy_human_hair::{HairKind, HairStyle};
 use human_assets::{PackageLimits, ValidatedPackage, body_assets, package::merge_catalogs};
 use human_core::{
     Capabilities, HumanRecipe,
@@ -247,7 +248,7 @@ fn hair_keys_follow_the_shape_and_the_generator() {
     let styled = resolve(json!({"style": "loose_waves"}), &supplied).unwrap();
     assert_eq!(styled.hair_generator, supplied.hair_generator);
     let keys = styled.product_keys().unwrap();
-    assert!(keys.hair.is_some());
+    assert!(keys.hair.contains_key(&HairKind::Scalp));
     // Colour and gray keep the build and each product.
     let coloured = resolve(
         json!({"style": "loose_waves", "tint": "#54382b", "gray": 0.3}),
@@ -288,7 +289,7 @@ fn hair_keys_follow_the_shape_and_the_generator() {
     );
     // A bare scalp has no hair key and does not depend on the generator.
     let bare = resolve(Value::Null, &supplied).unwrap();
-    assert_eq!(bare.product_keys().unwrap().hair, None);
+    assert!(bare.product_keys().unwrap().hair.is_empty());
     assert_eq!(
         bare.build_key,
         resolve(Value::Null, &next).unwrap().build_key
@@ -297,12 +298,12 @@ fn hair_keys_follow_the_shape_and_the_generator() {
     let built = &result.generated;
     #[cfg(feature = "ips")]
     {
-        let hair = result.hair.as_ref().unwrap();
+        let hair = &result.hair[&HairKind::Scalp];
         let layers = hair.strips.iter().map(|s| s.layer);
         assert_eq!(layers.collect::<std::collections::BTreeSet<_>>().len(), 4);
         assert!(built.diagnostics.iter().all(|d| d.pointer != "/hair"));
         let part = built.attachments.last().unwrap();
-        assert_eq!(part.asset, bevy_human_hair::asset());
+        assert_eq!(part.asset, HairKind::Scalp.part());
         assert!(part.skin_weights.is_empty());
         assert_eq!(part.geometry.positions.len(), hair.vertices());
         // The guides are small beside the surface.
@@ -310,10 +311,11 @@ fn hair_keys_follow_the_shape_and_the_generator() {
         assert!(built.rest_bounds.min.cmple(hair.bounds.min).all());
         assert!(built.rest_bounds.max.cmpge(hair.bounds.max).all());
         let again = assemble(&coloured, Some(&result)).unwrap();
-        assert!(Arc::ptr_eq(hair, again.hair.as_ref().unwrap()));
+        assert!(Arc::ptr_eq(hair, &again.hair[&HairKind::Scalp]));
         // The curl of a style moves the locks on the same head.
         let straight = resolve(json!({"style":"loose_waves","curl":0}), &supplied).unwrap();
-        let other = assemble(&straight, Some(&result)).unwrap().hair.unwrap();
+        let other = assemble(&straight, Some(&result)).unwrap();
+        let other = &other.hair[&HairKind::Scalp];
         assert_eq!(hair.bindings, other.bindings);
         assert_ne!(hair.guides[0].knots, other.guides[0].knots);
         for (binding, guide) in hair.bindings.iter().zip(&hair.guides) {
@@ -504,7 +506,10 @@ fn check_levels(
         let drawn = levels::reduce(hair, surface, &images, level);
         let g = &drawn.surface.geometry;
         let count = g.indices.len() / 3;
-        assert!(count <= levels::BUDGETS[level as usize], "{what}: {count}");
+        assert!(
+            count <= levels::budgets(hair.kind)[level as usize],
+            "{what}: {count}"
+        );
         assert_eq!(
             drawn.surface.weights.len(),
             surface.skin_weights.len().min(1) * g.positions.len()
@@ -576,16 +581,16 @@ fn every_style_fits_the_head_and_leaves_the_rest_of_the_human() {
         assert_eq!(a.indices, b.indices);
     };
     let bare = build(Value::Null);
-    for style in bevy_human_hair::STYLES.iter().map(|style| style.name()) {
+    for style in HairStyle::ALL.map(|style| style.name()) {
         for seed in [1289981416_u32, 295046640, 1037, 1333, 1851] {
             let built = build(json!({"style": style, "seed": seed}));
-            let hair = built.hair.as_ref().unwrap();
+            let hair = &built.hair[&HairKind::Scalp];
             // The body, the face and their normals and texture coordinates stay the same.
             let (with, without) = (&built.generated, &bare.generated);
             assert_eq!(with.logical_positions, without.logical_positions, "{style}");
             same(&with.body, &without.body);
             let (last, others) = with.attachments.split_last().unwrap();
-            assert_eq!(last.asset, bevy_human_hair::asset());
+            assert_eq!(last.asset, HairKind::Scalp.part());
             assert_eq!(others.len(), without.attachments.len());
             for (a, b) in others.iter().zip(&without.attachments) {
                 assert_eq!(a.asset, b.asset);
@@ -597,7 +602,7 @@ fn every_style_fits_the_head_and_leaves_the_rest_of_the_human() {
             let geometry = &last.geometry;
             let triangles = geometry.indices.len() / 3;
             assert!(
-                (9_000..=bevy_human_hair::build::MOST_TRIANGLES).contains(&triangles),
+                (9_000..=bevy_human_hair::levels::budgets(HairKind::Scalp)[0]).contains(&triangles),
                 "{style}: {triangles}"
             );
             let count = |side: f32| {

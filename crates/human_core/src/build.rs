@@ -102,12 +102,12 @@ impl ResolvedHuman {
             .is_ok()
             .then(crate::skin::programs_digest);
         // The capability check above requires a generator for a recipe with hair.
-        let hair_generator = match &recipe.recipe().hair {
-            Some(_) => {
-                crate::hair::check_scalp(&model)?;
-                capabilities.hair_generator
-            }
-            None => None,
+        let hairy = recipe.recipe().hair.is_some() || recipe.recipe().beard.is_some();
+        let hair_generator = if hairy {
+            crate::hair::check_scalp(&model)?;
+            capabilities.hair_generator
+        } else {
+            None
         };
         let build_key = build_key(
             effective.geometry_digest()?,

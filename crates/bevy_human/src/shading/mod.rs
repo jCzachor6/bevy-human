@@ -93,7 +93,7 @@ impl Shading {
         }
         match part {
             HumanPart::Body if *material == human_core::skin::material() => Self::Skin,
-            HumanPart::Body | HumanPart::Hair => Self::Standard,
+            HumanPart::Body | HumanPart::Hair | HumanPart::Beard => Self::Standard,
             HumanPart::Attachment(_) => match FaceKind::from_material(material) {
                 Some(FaceKind::Eyes) => Self::Eye,
                 Some(FaceKind::Eyebrows | FaceKind::Lashes) => Self::Strand,

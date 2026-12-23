@@ -48,6 +48,8 @@ pub struct HumanSnapshot {
     /// recipe.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     hair_hidden: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    beard_hidden: bool,
     transform: LocalTransform,
     equipment: Vec<Equipment>,
     character: HumanCharacter,
@@ -164,14 +166,15 @@ impl HumanSnapshot {
         let character = world
             .get::<HumanCharacter>(actor)
             .ok_or_else(|| error("missing HumanCharacter"))?;
+        let hidden = world.get::<HumanHiddenParts>(actor);
+        let hides = |part| hidden.is_some_and(|hidden| hidden.is_hidden(&part));
         let snapshot = Self {
             version: 1,
             id: id.clone(),
             sources: sources.to_vec(),
             recipe,
-            hair_hidden: world
-                .get::<HumanHiddenParts>(actor)
-                .is_some_and(|hidden| hidden.is_hidden(&HumanPart::Hair)),
+            hair_hidden: hides(HumanPart::Hair),
+            beard_hidden: hides(HumanPart::Beard),
             equipment,
             transform: local(
                 world
@@ -320,18 +323,25 @@ impl HumanSnapshot {
         Ok(root)
     }
 
-    /// Show or hide the hair as in the save. Other hidden parts stay as they are here.
+    /// Show or hide the hair and the beard as in the save. Other hidden parts stay as they are
+    /// here.
     fn show_hair(&self, actor: &mut EntityWorldMut) {
-        if let Some(mut hidden) = actor.get_mut::<HumanHiddenParts>() {
-            if hidden.is_hidden(&HumanPart::Hair) != self.hair_hidden {
-                if self.hair_hidden {
-                    hidden.hide(HumanPart::Hair);
-                } else {
-                    hidden.show(&HumanPart::Hair);
-                }
+        let mut hidden = actor.get::<HumanHiddenParts>().cloned().unwrap_or_default();
+        for (part, hide) in [
+            (HumanPart::Hair, self.hair_hidden),
+            (HumanPart::Beard, self.beard_hidden),
+        ] {
+            if hide {
+                hidden.hide(part);
+            } else {
+                hidden.show(&part);
             }
-        } else if self.hair_hidden {
-            actor.insert(HumanHiddenParts::new([HumanPart::Hair]));
+        }
+        if actor
+            .get::<HumanHiddenParts>()
+            .map_or(hidden != default(), |old| *old != hidden)
+        {
+            actor.insert(hidden);
         }
     }
 

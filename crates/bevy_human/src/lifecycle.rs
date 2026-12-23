@@ -668,7 +668,7 @@ fn install_body(
         world.entity_mut(entity).insert(Visibility::Inherited);
     }
     #[cfg(feature = "hair-motion")]
-    crate::hair_motion::install(world, entity, next.recipe().hair.as_ref(), keys);
+    crate::hair_motion::install(world, entity, next.recipe(), keys);
     #[cfg(feature = "tinynedo")]
     if reset_solver {
         world

@@ -27,7 +27,7 @@ const MAX_TILES: usize = 16;
 /// How fine each tile of the fiber atlas is, in the order of [`tile`]. Fine fibers let
 /// more light through and take softer shadows.
 const TILE_FINENESS: [f32; tile::COUNT as usize] =
-    [0.0, 0.35, 1.0, 0.3, 1.0, 0.0, 0.1, 0.15, 0.7, 0.3, 1.0, 1.0];
+    [0.0, 0.35, 1.0, 0.3, 1.0, 0.0, 0.1, 0.15, 0.7, 0.9, 0.9, 1.0];
 
 /// What the hair material shows. Every view other than [`HairView::Shaded`] is for
 /// inspection and keeps the coverage of the shaded hair.

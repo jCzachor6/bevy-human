@@ -86,6 +86,8 @@ fn g5_archive_rebuild_and_restore() {
     if cfg!(feature = "ips") {
         let hair = serde_json::json!({"style": "woven_braid", "seed": 91, "motion": true});
         r.hair = Some(serde_json::from_value(hair).unwrap());
+        let beard = serde_json::json!({"style": "full_beard", "gray": 0.3});
+        r.beard = Some(serde_json::from_value(beard).unwrap());
     }
     let recipe = r.validate().unwrap();
     let packages = packages_for_recipe(&root, &recipe, &limits).unwrap();
@@ -113,7 +115,8 @@ fn g5_archive_rebuild_and_restore() {
         .map(Arc::new);
     let built = assemble(&resolved, None).unwrap();
     let hair = built.hair.clone();
-    assert_eq!(hair.is_some(), cfg!(feature = "ips"));
+    // The hair and the beard, each with its guides.
+    assert_eq!(hair.len(), if cfg!(feature = "ips") { 2 } else { 0 });
     let mut live = Arc::unwrap_or_clone(built.core.generated);
     let mut compact = resolved.rig.as_deref().unwrap().clone();
     compact.id = "fixture.core/rigs/compact".parse().unwrap();
@@ -131,16 +134,17 @@ fn g5_archive_rebuild_and_restore() {
         notices(&packages).unwrap(),
     )
     .unwrap();
-    let bake = encode_prebuilt(&resolved, &live, hair.as_deref(), &export).unwrap();
+    let bake = encode_prebuilt(&resolved, &live, &hair, &export).unwrap();
     let deps = prebuilt_dependencies(&bake, &limits).unwrap();
     assert!(deps.brow_atlas.is_some() && deps.clip.is_some());
     assert_eq!(decode_baked(&bake, &limits).unwrap(), export);
     // A file needs the guides of its hair, and no others.
-    if let Some(hair) = &hair {
-        assert!(encode_prebuilt(&resolved, &live, None, &export).is_err());
-        let mut other = (**hair).clone();
-        other.key.0[0] ^= 1;
-        assert!(encode_prebuilt(&resolved, &live, Some(&other), &export).is_err());
+    for kind in hair.keys() {
+        let mut other = hair.clone();
+        Arc::make_mut(other.get_mut(kind).unwrap()).key.0[0] ^= 1;
+        assert!(encode_prebuilt(&resolved, &live, &other, &export).is_err());
+        other.remove(kind);
+        assert!(encode_prebuilt(&resolved, &live, &other, &export).is_err());
     }
     // Keep every identity unchanged but feed the baker an incompatible UV layout.
     let brow = human_core::face::FaceKind::Eyebrows.asset();
@@ -150,7 +154,7 @@ fn g5_archive_rebuild_and_restore() {
         .find(|p| p.asset == brow)
         .unwrap();
     part.geometry.uvs[0].x += 0.01;
-    assert!(encode_prebuilt(&resolved, &live, hair.as_deref(), &export).is_err());
+    assert!(encode_prebuilt(&resolved, &live, &hair, &export).is_err());
 
     let mut files = BTreeMap::new();
     for package in &packages {
@@ -231,8 +235,8 @@ fn g5_archive_rebuild_and_restore() {
     );
     // The file gives the same guides and the same surface as the live build.
     let human = app.world().get::<HumanInspection>(actor).unwrap();
-    assert_eq!(human.hair.as_deref(), hair.as_deref());
-    if hair.is_some() {
+    assert_eq!(human.hair, hair);
+    if !hair.is_empty() {
         let [read, made] = [&human.generated, &Arc::new(live)].map(|generated| {
             let part = generated.attachments.last().unwrap();
             let g = &part.geometry;
@@ -286,7 +290,7 @@ fn g5_archive_rebuild_and_restore() {
             Some(&HumanHiddenParts::new([HumanPart::Hair]))
         );
         let human = client.world().get::<HumanInspection>(root).unwrap();
-        assert_eq!(human.hair.as_deref(), hair.as_deref());
+        assert_eq!(human.hair, hair);
         assert_eq!(
             client.world().get::<HumanClock>(root).unwrap().tick(),
             saved.tick()

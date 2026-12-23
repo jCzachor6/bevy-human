@@ -55,6 +55,7 @@ All recipe numbers must be finite. Do not silently clamp invalid values.
 | `skin.inputs` | Empty | See "Painted skin" |
 | `skin.layers` | Empty: each layer is on with the seed of the skin | Map from a layer name to `enabled` (default `true`), `seed` (default `null`), and `inputs` (default empty) |
 | `hair` | Absent: a bare scalp | See "Scalp hair" |
+| `beard` | Absent: clean shaven | See "Beards" |
 | `attachments` | Empty | Explicit ordered choices |
 | `geometry.origin` | `feet` | `feet` or `source` |
 | `geometry.proxy` | `null` | Compatible selected proxy asset |
@@ -237,6 +238,27 @@ The hair grows on a scalp chart of the body topology of `hm08`. Reject a model w
 with `HUMAN_INCOMPATIBLE_ASSET` at `/hair`. A build of hair needs the identity of its generator, which the
 asset layer supplies. A build without it rejects the recipe with `HUMAN_UNSUPPORTED_FEATURE` at `/hair`.
 The embedded generator builds all five styles. A build without the programs gives a bare scalp, and the result has a diagnostic at `/hair`.
+
+## Beards
+
+The optional `beard` object selects facial hair. Without it the face is clean shaven. The generator of the hair draws it.
+
+| Field | Default | Range or rule |
+| --- | --- | --- |
+| `beard.style` | Required | `stubble`, `short_beard`, `full_beard`, `long_beard`, `moustache`, or `goatee` |
+| `beard.seed` | `null`, use `face.seed` | Integer from `0` to `4294967295` |
+| `beard.length` | `1` | `[0.7,1.3]`, scale of the length of the hairs |
+| `beard.density` | `1` | `[0.6,1.4]`, scale of the number of hairs |
+| `beard.curl` | `null`, use the curl of the style | `[0,1]` |
+| `beard.tint` | `null`, the colour of the hair | Colour `#rrggbb` |
+| `beard.gray` | `null`, that of the hair | `[0,1]`, the fraction of gray hairs |
+| `beard.motion` | `false` | Boolean. It requires a `rig`. Only `long_beard` moves. |
+
+The curl of a style is `0.20` for `stubble`, `0.40` for `short_beard`, `0.55` for `full_beard`, `0.50` for `long_beard`,
+`0.35` for `moustache`, and `0.45` for `goatee`.
+Without a `hair` object the colour is the one that the generator picks for the hair, and no hair is gray.
+The rules and the errors of `hair` apply, with pointers under `/beard`. The style, the effective seed, the length, the
+density, and the effective curl give the shape. The tint, gray, and motion do not change the rest geometry.
 
 ## Rig, pose, and animation
 

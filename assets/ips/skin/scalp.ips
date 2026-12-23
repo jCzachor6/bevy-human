@@ -87,9 +87,9 @@ asset Scalp {
   edge(a: f32, temples: f32) -> f32 {
     turn = a
     if (turn > 3.14159265) { turn = 6.2831853 - turn }
-    line = chart.Hairline(angle = turn, temples = temples)
     bays = noise.fbm({sin(a) * 7.0, cos(a) * 7.0}, 2, seed.initial().fork("bays"))
-    return line.limit + 0.035 * bays
+    line = chart.Hairline(angle = turn, temples = temples, bays = bays)
+    return line.limit
   }
 
   // The line of the part from the crown to the forehead.

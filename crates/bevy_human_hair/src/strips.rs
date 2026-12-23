@@ -312,7 +312,12 @@ pub fn strand_attributes(geometry: &RenderGeometry, atlas: &FiberImages) -> Stra
                 map.light(p),
             ];
             // The fibers of some tiles leave the skin one after another by themselves.
-            let soft = [tile::STRAND, tile::HAIRLINE, tile::BEARD, tile::BRISTLES];
+            let soft = [
+                tile::STRAND,
+                tile::HAIRLINE,
+                tile::BEARD,
+                tile::COILED_BEARD,
+            ];
             if !soft.contains(&(strands[i].tile as u32)) {
                 strands[i].edge = map.edge(p, n.cross(t) * w);
             }

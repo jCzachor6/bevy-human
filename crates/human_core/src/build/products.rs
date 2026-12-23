@@ -1,7 +1,9 @@
 //! Identities of independently reusable products. The public build key still identifies
 //! the complete rest build. Each smaller key includes only its own source packages.
 use super::ResolvedHuman;
-use crate::{AssetId, ContentDigest, HumanResult, face::FaceKind, recipe::canonical};
+use crate::{
+    AssetId, ContentDigest, HumanResult, face::FaceKind, hair::HairKind, recipe::canonical,
+};
 use std::collections::BTreeMap;
 
 fn digest(inputs: &impl serde::Serialize) -> HumanResult<ContentDigest> {
@@ -15,9 +17,9 @@ pub struct ProductKeys {
     pub fits: BTreeMap<AssetId, ContentDigest>,
     pub coverage: ContentDigest,
     pub face: BTreeMap<FaceKind, ContentDigest>,
-    /// The fitted hair of one shape on one body, rig and proxy, by one generator. Its
-    /// colour and motion do not change it. `None` for a bare scalp.
-    pub hair: Option<ContentDigest>,
+    /// The fitted hair and beard, each of one shape on one body, rig and proxy, by one
+    /// generator. Colour and motion do not change them. A bare scalp or face has none.
+    pub hair: BTreeMap<HairKind, ContentDigest>,
     pub pose: ContentDigest,
     /// Source clip, independent of the playhead and the target rig.
     pub clip: Option<ContentDigest>,
@@ -64,11 +66,13 @@ impl ResolvedHuman {
             })
             .transpose()?;
         let coverage = digest(&(rig, layers, proxy))?;
-        let hair = self
-            .recipe
-            .hair()
-            .map(|hair| digest(&(rig, proxy, hair.shape(), self.hair_generator)))
-            .transpose()?;
+        let mut hair = BTreeMap::new();
+        for kind in HairKind::ALL {
+            if let Some(spec) = self.recipe.hair_of(kind) {
+                let key = digest(&(rig, proxy, spec.shape(), self.hair_generator))?;
+                hair.insert(kind, key);
+            }
+        }
         let mut face = BTreeMap::new();
         for kind in FaceKind::ALL {
             if kind.part(&r.face).enabled && crate::face::supported(&self.model, kind) {

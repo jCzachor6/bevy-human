@@ -492,7 +492,10 @@ impl HumanPackageRegistry {
             let previous = self.inner.variants.best(|old| {
                 let prior = &old.products.keys;
                 (
-                    prior.hair == keys.hair && keys.hair.is_some(),
+                    keys.hair
+                        .iter()
+                        .filter(|(kind, key)| prior.hair.get(kind) == Some(key))
+                        .count(),
                     prior.coverage == keys.coverage,
                     prior.rig == keys.rig,
                     prior.body == keys.body,
@@ -802,9 +805,12 @@ fn prebuilt_key(recipe: &ValidatedRecipe) -> HumanResult<ContentDigest> {
     r.id.clear();
     r.metadata.clear();
     r.physics = Default::default();
-    // A file has no motion. The same bake serves a still and a moving hair.
+    // A file has no motion. The same bake serves still and moving hair.
     if let Some(hair) = &mut r.hair {
         hair.motion = false;
+    }
+    if let Some(beard) = &mut r.beard {
+        beard.motion = false;
     }
     Ok(ContentDigest::of(
         r.validate()?.canonical_json()?.as_bytes(),

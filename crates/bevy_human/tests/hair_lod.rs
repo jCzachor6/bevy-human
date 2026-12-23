@@ -6,7 +6,7 @@ use bevy::{
     time::TimeUpdateStrategy,
 };
 use bevy_human::{
-    bevy_human_hair::{HairMaterial, levels::BUDGETS},
+    bevy_human_hair::{HairKind, HairMaterial, levels::budgets},
     human_core::recipe::{HairStyle, Skinning},
     prelude::*,
 };
@@ -158,7 +158,11 @@ fn a_camera_moves_from_a_crowd_to_a_close_up() {
         }
         let generation = app.world().get::<HumanActive>(root).unwrap().generation;
         let far = drawn(&mut app, root);
-        assert!(far.triangles <= BUDGETS[3], "{}", far.triangles);
+        assert!(
+            far.triangles <= budgets(HairKind::Scalp)[3],
+            "{}",
+            far.triangles
+        );
         let look = |app: &App, drawn: &Drawn| {
             let materials = app.world().resource::<Assets<HairMaterial>>();
             materials.get(&drawn.material).unwrap().look
@@ -173,7 +177,10 @@ fn a_camera_moves_from_a_crowd_to_a_close_up() {
                 active(w, root) == Some(level)
             });
             let hair = drawn(&mut app, root);
-            assert!(hair.triangles <= BUDGETS[level as usize], "{level:?}");
+            assert!(
+                hair.triangles <= budgets(HairKind::Scalp)[level as usize],
+                "{level:?}"
+            );
             assert!(
                 hair.triangles > last * 3 / 2,
                 "{level:?}: {}",
@@ -260,7 +267,7 @@ fn a_crowd_shares_its_hair_and_leaves_nothing() {
         let mut images = HashSet::new();
         for &(root, _, level) in &crowd {
             let hair = drawn(&mut app, root);
-            assert!(hair.triangles <= BUDGETS[level as usize]);
+            assert!(hair.triangles <= budgets(HairKind::Scalp)[level as usize]);
             meshes.insert(hair.mesh.id());
             images.extend(hair.images.map(|image| image.id()));
         }

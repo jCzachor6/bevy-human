@@ -38,13 +38,13 @@ asset LooseWaves {
       stream.pop()
       a = a - floor((a + 3.14159265) / 6.2831853) * 6.2831853
       b = atan2({level, sqrt(max(0.0, 1.0 - level * level))})
-      line = chart.Hairline(angle = abs(a), temples = temples)
+      line = chart.Hairline(angle = a, polar = b, temples = temples, bays = bays(a))
       // The locks begin one after another behind the first hairs of the outline.
-      if (float(i) < places && rank < max(0.79, amount) * smoothstep(0.0, 0.13, line.limit - b) && first < 214) {
+      if (float(i) < places && rank < max(0.79, amount) * smoothstep(0.0, 0.13, line.inside) && first < 214) {
         s = chart.Scalp(azimuth = a, polar = b)
         kind = 1
         if (i % 3 != 0) { kind = 2 }
-        wave(s, i, kind, 0, first, knot, part, line.limit - b, length, fullness, curl)
+        wave(s, i, kind, 0, first, knot, part, line.inside, length, fullness, curl)
         first = first + 1
         knot = knot + whole
       }
@@ -85,7 +85,7 @@ asset LooseWaves {
       stream.push(seed.initial().fork("inner").fork(i))
       // The last ones hang on both sides of the middle, where the hair divides at the back.
       a = side * (1.46 + (float(i / 2) + (0.4 to 0.6)) * 0.187)
-      line = chart.Hairline(angle = abs(a), temples = temples)
+      line = chart.Hairline(angle = a, temples = temples, bays = bays(a))
       b = min(line.limit - 0.62, 1.02) - (0.0 to 0.10)
       stream.pop()
       s = chart.Scalp(azimuth = a, polar = b)
@@ -114,8 +114,8 @@ asset LooseWaves {
           // Two rows behind the hairline of the forehead.
           tier = (i - 105) / 9
           a = (float((i - 105) % 9) + 0.5 * float(tier) + (0.0 to 0.5)) / 9.0 * 2.5 - 1.25
-          line = chart.Hairline(angle = abs(a), temples = temples)
-          b = line.limit - 0.10 - 0.15 * float(tier) - (0.0 to 0.03)
+          line = chart.Hairline(angle = a, temples = temples, bays = bays(a))
+          b = line.limit - line.steep * (0.10 + 0.15 * float(tier) + (0.0 to 0.03))
         }
         if (i >= 123) {
           // Two more on each side of the forehead.
@@ -134,7 +134,7 @@ asset LooseWaves {
     for i in 0..26 {
       stream.push(seed.initial().fork("fly").fork(i))
       a = -3.1 to 3.1
-      line = chart.Hairline(angle = abs(a), temples = temples)
+      line = chart.Hairline(angle = a, temples = temples, bays = bays(a))
       b = line.limit * (0.10 to 0.85)
       stream.pop()
       s = chart.Scalp(azimuth = a, polar = b)
@@ -142,6 +142,11 @@ asset LooseWaves {
       first = first + 1
       knot = knot + whole
     }
+  }
+
+  // The small bays of the outline at an azimuth. All programs and the scalp draw the same.
+  bays(a: f32) -> f32 {
+    return noise.fbm({sin(a) * 7.0, cos(a) * 7.0}, 2, seed.initial().fork("bays"))
   }
 
   place(s: chart.Scalp, id: i32, lock: i32, kind: i32, tile: i32, order: i32, start: i32, count: i32) {

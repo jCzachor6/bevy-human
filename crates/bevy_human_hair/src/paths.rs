@@ -42,6 +42,22 @@ pub(super) struct Path {
     pub facing: Vec<(Vec3, f32)>,
     /// How far each point follows the axis of its bundle: 0 at the root, 1 from the tie on.
     pub tied: Vec<f32>,
+    /// The bone influences of the skin below each point, for hair on a face that moves. Empty
+    /// for hair that follows its root.
+    pub skins: Vec<Vec<Influence>>,
+}
+
+impl Path {
+    /// The influences of the skin at a place between two points. `None` for hair that follows
+    /// its root.
+    pub fn skin(&self, at: f32) -> Option<Vec<Influence>> {
+        let last = self.skins.len().checked_sub(1)?;
+        let (k, t) = ((at as usize).min(last), at.fract());
+        let next = (k + 1).min(last);
+        Some(blend(
+            [(&self.skins[k][..], 1.0 - t), (&self.skins[next][..], t)].into_iter(),
+        ))
+    }
 }
 
 /// The guides of a layout on a head, and the bundles that gather some of them.
@@ -96,6 +112,7 @@ pub(super) fn paths(
             facing: outside(&points, skin),
             tied,
             points,
+            skins: Vec::new(),
         });
     }
     let bundles = members

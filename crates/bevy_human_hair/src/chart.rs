@@ -62,7 +62,7 @@ pub(crate) fn barycentric([a, b, c]: [Vec2; 3], point: Vec2) -> Option<[f32; 3]>
 
 /// The point of a triangle nearest to `point`, for a point outside it: its barycentric weights
 /// and its distance.
-fn nearest(corners: [Vec2; 3], point: Vec2) -> ([f32; 3], f32) {
+pub(crate) fn nearest(corners: [Vec2; 3], point: Vec2) -> ([f32; 3], f32) {
     let edges = [(0, 1), (1, 2), (2, 0)].map(|(i, j)| {
         let (a, along) = (corners[i], corners[j] - corners[i]);
         let t = (point - a).dot(along) / along.length_squared().max(1e-12);
@@ -112,6 +112,22 @@ pub(crate) struct Chart<'a> {
     faces: Vec<(usize, [Vec2; 3])>,
     normals: Vec<Vec3>,
     pub carry: Carry,
+}
+
+/// The bone influences at a point of a triangle of the skin: none without a rig, and `None` where
+/// the skin has no influence at all.
+pub(crate) fn influences(
+    input: &ScalpInput<'_>,
+    vertices: [u32; 3],
+    barycentric: [f32; 3],
+) -> Option<Vec<Influence>> {
+    let Some(all) = input.weights else {
+        return Some(Vec::new());
+    };
+    let lists = vertices.map(|id| all[id as usize].as_slice());
+    let weights = crate::paths::blend(lists.into_iter().zip(barycentric));
+    let sum = weights.iter().map(|w| w.weight).sum::<f32>();
+    (sum.is_finite() && sum > 0.0).then_some(weights)
 }
 
 pub(crate) struct Root {
@@ -210,36 +226,16 @@ impl<'a> Chart<'a> {
         let ids = self.input.triangles[triangle];
         let mut point = Vec3::ZERO;
         let mut normal = Vec3::ZERO;
-        let mut weights = Vec::<Influence>::new();
         for (id, w) in ids.into_iter().zip(bary) {
             point += self.input.positions[id as usize] * w;
             normal += self.normals[id as usize] * w;
-            if let Some(all) = self.input.weights {
-                for &Influence { bone, weight } in &all[id as usize] {
-                    let add = w * weight;
-                    if add <= 0.0 {
-                        continue;
-                    }
-                    if let Some(inf) = weights.iter_mut().find(|inf| inf.bone == bone) {
-                        inf.weight += add;
-                    } else {
-                        weights.push(Influence { bone, weight: add });
-                    }
-                }
-            }
         }
-        if self.input.weights.is_some() {
-            let sum = weights.iter().map(|w| w.weight).sum::<f32>();
-            if !sum.is_finite() || sum <= 0.0 {
-                return Err(error(
-                    ErrorCode::HumanRig,
-                    format!("guide {} has no scalp weights", guide.id),
-                ));
-            }
-            for w in &mut weights {
-                w.weight /= sum;
-            }
-        }
+        let weights = influences(&self.input, ids, bary).ok_or_else(|| {
+            error(
+                ErrorCode::HumanRig,
+                format!("guide {} has no scalp weights", guide.id),
+            )
+        })?;
         let normal = normal.try_normalize().ok_or_else(|| {
             error(
                 ErrorCode::HumanGeometry,

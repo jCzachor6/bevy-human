@@ -21,8 +21,8 @@ use bevy_human::{
     HumanInspection, HumanOwned, HumanPackageRegistry, HumanPart, HumanPlugin, HumanRecipe,
     HumanRequest, HumanResourceLimits, HumanSimulationReset, HumanWind,
     bevy_human_hair::{
-        HairBody, HairFrame, HairMotion, HairMotionStatus, HairObstacle, HairRig, HairStyle,
-        HairSurface, ScalpLandmarks,
+        HairBody, HairFrame, HairKind, HairMotion, HairMotionStatus, HairObstacle, HairRig,
+        HairStyle, HairSurface, ScalpLandmarks, Style,
     },
     human_core::{self, build::GeneratedPart, recipe::Skinning},
 };
@@ -171,7 +171,7 @@ impl Bench {
         let mut app = render_app();
         let mut request = recipe(name);
         request.hair.as_mut().unwrap().motion = false;
-        let style = request.hair.as_ref().unwrap().style;
+        let style = Style::Hair(request.hair.as_ref().unwrap().style);
         let root = app
             .world_mut()
             .spawn(HumanRequest::from_recipe(request))
@@ -179,7 +179,7 @@ impl Bench {
         build(&mut app, root);
         let human = app.world().get::<HumanInspection>(root).unwrap().clone();
         let (_, handle) = hair_of(&mut app, root);
-        let build = human.hair.as_ref().unwrap();
+        let build = &human.hair[&HairKind::Scalp];
         let arcs = build.rows().flat_map(|row| [row.arc; 2]).collect();
         let hair = human.generated.attachments.last().unwrap().clone();
         let rig = {
@@ -314,7 +314,7 @@ impl Bench {
     }
 }
 
-fn rig(human: &HumanInspection, style: HairStyle, mesh: &Mesh, dressed: bool) -> HairRig {
+fn rig(human: &HumanInspection, style: Style, mesh: &Mesh, dressed: bool) -> HairRig {
     let generated = &human.generated;
     let clothes = &human.outfit.attachments;
     let garments = generated.attachments.iter().filter(|part| {
@@ -341,7 +341,7 @@ fn rig(human: &HumanInspection, style: HairStyle, mesh: &Mesh, dressed: bool) ->
         landmarks: ScalpLandmarks::hm08(&generated.logical_positions).unwrap(),
         surfaces: &surfaces,
     };
-    let build = human.hair.as_ref().unwrap();
+    let build = &human.hair[&HairKind::Scalp];
     let surface: &GeneratedPart = generated.attachments.last().unwrap();
     HairRig::new((build, surface), style, mesh, body).unwrap()
 }

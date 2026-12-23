@@ -71,6 +71,9 @@ pub struct HumanRecipe {
     // Serialization leaves out an absent object: a recipe without hair keeps its encoding.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hair: Option<Hair>,
+    /// Without it, the face is clean shaven.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beard: Option<Beard>,
     #[serde(default)]
     pub geometry: Geometry,
     #[serde(default)]
@@ -298,6 +301,87 @@ pub struct Hair {
     /// Request moving hair. It requires a rig.
     #[serde(default)]
     pub motion: bool,
+}
+
+/// Facial hair, with the same settings as the hair of the scalp and styles of its own.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Beard {
+    pub style: BeardStyle,
+    /// Seed of the shape and of the hairs. The default is the seed of the face.
+    #[serde(default)]
+    pub seed: Option<u32>,
+    /// Scale of the length of the hairs.
+    #[serde(default = "one")]
+    #[schemars(range(min = 0.7, max = 1.3))]
+    pub length: f64,
+    /// Scale of the number of hairs.
+    #[serde(default = "one")]
+    #[schemars(range(min = 0.6, max = 1.4))]
+    pub density: f64,
+    /// How much the hairs curl. The default is the curl of the style.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub curl: Option<f64>,
+    /// Colour of the beard as `#rrggbb`. The default is the colour of the hair.
+    #[serde(default)]
+    #[schemars(regex(pattern = "^#[0-9a-fA-F]{6}$"))]
+    pub tint: Option<String>,
+    /// Fraction of gray hairs. The default is that of the hair.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub gray: Option<f64>,
+    /// Request a moving beard. It requires a rig. Only a long one moves.
+    #[serde(default)]
+    pub motion: bool,
+}
+
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum BeardStyle {
+    Stubble,
+    ShortBeard,
+    FullBeard,
+    LongBeard,
+    Moustache,
+    Goatee,
+}
+
+impl BeardStyle {
+    pub const ALL: [Self; 6] = [
+        Self::Stubble,
+        Self::ShortBeard,
+        Self::FullBeard,
+        Self::LongBeard,
+        Self::Moustache,
+        Self::Goatee,
+    ];
+
+    /// The name in a recipe.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Stubble => "stubble",
+            Self::ShortBeard => "short_beard",
+            Self::FullBeard => "full_beard",
+            Self::LongBeard => "long_beard",
+            Self::Moustache => "moustache",
+            Self::Goatee => "goatee",
+        }
+    }
+
+    /// The curl of a recipe that gives none.
+    pub fn default_curl(self) -> f64 {
+        match self {
+            Self::Stubble => 0.2,
+            Self::ShortBeard => 0.4,
+            Self::FullBeard => 0.55,
+            Self::LongBeard => 0.5,
+            Self::Moustache => 0.35,
+            Self::Goatee => 0.45,
+        }
+    }
 }
 
 #[derive(
@@ -593,11 +677,13 @@ impl ValidatedRecipe {
                 .expect("attachment object")
                 .remove("material");
         }
-        // An absent object leaves the digest of a bare scalp unchanged.
-        object.remove("hair");
-        if let Some(hair) = self.hair() {
-            let shape = serde_json::to_value(hair.shape()).map_err(serialization_error)?;
-            object.insert("hair".into(), shape);
+        // An absent object leaves the digest of a bare scalp or face unchanged.
+        for kind in crate::hair::HairKind::ALL {
+            object.remove(kind.field());
+            if let Some(hair) = self.hair_of(kind) {
+                let shape = serde_json::to_value(hair.shape()).map_err(serialization_error)?;
+                object.insert(kind.field().into(), shape);
+            }
         }
         canonical(&value).map(|text| ContentDigest::of(text.as_bytes()))
     }
@@ -621,6 +707,7 @@ impl HumanRecipe {
             face,
             skin,
             hair,
+            beard,
             geometry,
             rig,
             pose,
@@ -637,6 +724,7 @@ impl HumanRecipe {
             && *face == other.face
             && *skin == other.skin
             && *hair == other.hair
+            && *beard == other.beard
             && *geometry == other.geometry
             && *rig == other.rig
             && *pose == other.pose

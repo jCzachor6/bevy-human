@@ -39,13 +39,13 @@ asset TexturedCrop {
         stream.pop()
         a = a - floor((a + 3.14159265) / 6.2831853) * 6.2831853
         b = atan2({level, sqrt(max(0.0, 1.0 - level * level))})
-        line = chart.Hairline(angle = abs(a), temples = temples)
+        line = chart.Hairline(angle = a, polar = b, temples = temples, bays = bays(a))
         // The locks begin one after another behind the first hairs of the outline.
-        keep = b < line.limit - 0.05
-        if (bed == 1) { keep = rank < (0.45 + 0.4 * fullness) * smoothstep(0.0, 0.15, line.limit - b) }
+        keep = line.inside > 0.05
+        if (bed == 1) { keep = rank < (0.45 + 0.4 * fullness) * smoothstep(0.0, 0.15, line.inside) }
         if (keep && first < 1300) {
           s = chart.Scalp(azimuth = a, polar = b)
-          grow(s, whorl, id, bed, first, 1.0 - b / line.limit, line.limit - b, turn, sweep, length, fullness, curl)
+          grow(s, whorl, id, bed, first, 1.0 - b / line.limit, line.inside, turn, sweep, length, fullness, curl)
           first = first + 1
         }
       }
@@ -66,28 +66,34 @@ asset TexturedCrop {
     }
     // The outline: strips whose fibers leave the skin one after another. They lie closer with the
     // distance from the outline, over two centimeters.
-    for i in 0..150 {
+    for i in 0..210 {
       stream.push(seed.initial().fork("soft").fork(i))
-      a = (float(i) + (0.0 to 1.0)) / 150.0 * 2.0 - 1.0
-      a = 3.14159265 * (0.7 * a + 0.3 * a * a * a)
-      line = chart.Hairline(angle = abs(a), temples = temples)
-      b = line.limit + 0.030 - 0.165 * sqrt(0.0 to 1.0)
+      place = chart.Along(t = (float(i) + (0.0 to 1.0)) / 210.0 * 2.0 - 1.0)
+      a = place.angle
+      line = chart.Hairline(angle = a, temples = temples, bays = bays(a))
+      b = line.limit + line.steep * (0.030 - 0.165 * sqrt(0.0 to 1.0))
       stream.pop()
       s = chart.Scalp(azimuth = a, polar = b)
-      grow(s, whorl, 4000 + i, 2, first, 0.0, line.limit - b, turn, sweep, length, fullness, curl)
+      grow(s, whorl, 4000 + i, 2, first, 0.0, (line.limit - b) / line.steep, turn, sweep, length, fullness, curl)
       first = first + 1
     }
     // Single short hairs before it.
     for i in 0..70 {
       stream.push(seed.initial().fork("fine").fork(i))
-      a = 3.14159265 * (-1.0 to 1.0)
-      line = chart.Hairline(angle = abs(a), temples = temples)
-      b = line.limit + 0.065 - 0.100 * sqrt(0.0 to 1.0)
+      place = chart.Along(t = -1.0 to 1.0)
+      a = place.angle
+      line = chart.Hairline(angle = a, temples = temples, bays = bays(a))
+      b = line.limit + line.steep * (0.060 - 0.095 * sqrt(0.0 to 1.0))
       stream.pop()
       s = chart.Scalp(azimuth = a, polar = b)
       grow(s, whorl, 5000 + i, 3, first, 0.0, 0.0, turn, sweep, length, fullness, curl)
       first = first + 1
     }
+  }
+
+  // The small bays of the outline at an azimuth. All programs and the scalp draw the same.
+  bays(a: f32) -> f32 {
+    return noise.fbm({sin(a) * 7.0, cos(a) * 7.0}, 2, seed.initial().fork("bays"))
   }
 
   // Each step turns with the flow away from the whorl and falls toward the scalp. The hair
@@ -109,7 +115,12 @@ asset TexturedCrop {
     // Long on top, shorter toward the outline, cropped at the sides and the nape.
     rim = lerp(0.14, 0.20, front)
     full = lerp(0.27, 0.48, top)
-    reach = lerp(rim, full, smoothstep(0.02, 0.62, deep)) * (0.62 to 1.16) * lerp(0.74, 1.22, bold) * size
+    // Locks that end over the skin have uneven ends: each strip has its own length there. Deep in
+    // the hair a tuft has one.
+    ends = 1.0 - smoothstep(0.12, 0.42, inside)
+    uneven = 0.0 to 1.0
+    own = lerp(lerp(0.62, 1.16, uneven), lerp(0.42, 1.34, uneven * uneven), ends)
+    reach = lerp(rim, full, smoothstep(0.02, 0.62, deep)) * own * lerp(lerp(0.74, 1.22, bold), 1.0, 0.75 * ends) * size
     // The angle to the scalp at the root and at the tip.
     rise = lerp(0.26, 0.56, top) + 0.18 * front + (-0.10 to 0.12)
     lay = lerp(0.0, 0.12, top) * lerp(-1.6, 1.4, bold) + (-0.08 to 0.08)
@@ -120,26 +131,35 @@ asset TexturedCrop {
     tile = 6
     narrow = 0.72
     swing = 0.9 * curl
+    if (kind == 1) {
+      // The ends over the skin are thin and stand apart.
+      meet = meet * (1.0 - 0.8 * ends)
+      stray = stray * (1.0 + 0.9 * ends)
+      width = width * (1.0 - 0.35 * ends)
+      if (ends > 0.35 && uneven > 0.55) { tile = 1; narrow = 0.35 }
+      if (ends > 0.35 && uneven > 0.82) { tile = 2; narrow = 0.0 }
+    }
     if (kind == 0) {
       // Curls bend the tufts. The bed below them stays closed.
       swing = 0.2 * curl
-      if (inside > 0.24) { tile = 5 }
+      if (inside > 0.36) { tile = 5 }
       narrow = 0.25
       // The bed lies on the scalp and ends a little past the outline.
-      reach = min(0.30, 0.12 + inside * 0.5) * (0.75 to 1.25)
+      reach = min(0.30, 0.12 + inside * 0.5 - 0.05 * front) * (0.75 to 1.25)
       rise = 0.05
       lay = 0.0
-      width = 0.088
+      // Beside the outline the hair of the forehead runs along it. A wide strip would show its side.
+      width = 0.088 * lerp(1.0, 0.5, front * (1.0 - smoothstep(0.15, 0.40, inside)))
       meet = 0.0
     }
     if (kind >= 2) {
       tile = 8
-      reach = (0.13 to 0.27) * size
+      reach = (0.11 to 0.27) * size
       rise = 0.08 to 0.30
       lay = -0.12
       swing = 0.3 * curl
-      stray = -0.22 to 0.22
-      width = 0.034 to 0.050
+      stray = -0.30 to 0.30
+      width = 0.022 to 0.042
       narrow = 0.0
       meet = 0.0
     }

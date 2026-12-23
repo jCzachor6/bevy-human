@@ -2,7 +2,8 @@
 //! the human. The file format around the lists checks that they arrive whole; this module
 //! checks that they describe a hair that belongs to the surface.
 use crate::{
-    GuideBinding, HairBuild, HairBundle, HairGuide, HairLayer, HairStrip, HairSurface, error,
+    GuideBinding, HairBuild, HairBundle, HairGuide, HairKind, HairLayer, HairStrip, HairSurface,
+    error,
     layout::{FIRST_AXIS, MAX_BUNDLES, MAX_GUIDES, MAX_KNOTS},
 };
 use human_core::{ContentDigest, ErrorCode, HumanResult, Vec3, geometry::Bounds, rig::Influence};
@@ -179,7 +180,9 @@ impl HairBuild {
         // Each strip has four integers, so the count is bounded by the list.
         let strips = read.count(1, packed.integers.len() / 4)?;
         let vertices = surface.geometry.positions.len();
+        let kind = HairKind::of_part(&surface.asset);
         let mut build = Self {
+            kind: kind.ok_or_else(|| invalid("the surface is no hair"))?,
             key,
             bindings: Vec::with_capacity(guides),
             guides: Vec::with_capacity(guides),
@@ -344,6 +347,7 @@ mod tests {
             rows,
         };
         let build = HairBuild {
+            kind: HairKind::Scalp,
             key: ContentDigest::of(b"key"),
             bindings: vec![binding(3), binding(9)],
             guides: vec![guide(3, None), guide(9, Some(FIRST_AXIS + 1))],
@@ -368,8 +372,8 @@ mod tests {
         };
         let count = build.vertices();
         let surface = HairSurface {
-            asset: crate::asset(),
-            material: crate::material(),
+            asset: HairKind::Scalp.part(),
+            material: HairKind::Scalp.material(),
             geometry: RenderGeometry {
                 positions: (0..count).map(|i| Vec3::splat(i as f32)).collect(),
                 uvs: vec![Vec2::splat(0.5); count],
