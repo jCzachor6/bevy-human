@@ -1076,3 +1076,52 @@ fn hair_needs_a_hair_generator_and_the_scalp_of_hm08() {
     assert_eq!(with.build_key, without.build_key);
     assert_eq!(with.product_keys().unwrap().hair, None);
 }
+
+#[test]
+fn a_fragment_changes_its_values_and_keeps_the_rest_of_the_recipe() {
+    let guard = HumanRecipe::from_json(include_str!("../../../assets/humans/dressed.human.json"))
+        .unwrap()
+        .into_recipe();
+    let fragment = r#"{"body": {"gender": 1, "weight": 0.9}, "modifiers": {"a/b": 0.5}}"#;
+    let heavy = guard.with_fragment(fragment).unwrap().into_recipe();
+    assert_eq!((heavy.body.gender, heavy.body.weight), (1.0, 0.9));
+    assert_eq!(heavy.body.height, guard.body.height);
+    assert_eq!(heavy.modifiers["a/b"], 0.5);
+    assert_eq!(heavy.attachments, guard.attachments);
+    // `null` takes a value away again.
+    let light = heavy
+        .with_fragment(r#"{"body": {"weight": null}, "modifiers": {"a/b": null}}"#)
+        .unwrap()
+        .into_recipe();
+    assert_eq!(light.body.weight, 0.5);
+    assert_eq!(light.modifiers, guard.modifiers);
+    // A fragment is checked like a recipe, with the place of the error.
+    for (fragment, code, pointer) in [
+        (
+            r#"{"body": {"weight": 2}}"#,
+            ErrorCode::HumanRange,
+            "/body/weight",
+        ),
+        (
+            r#"{"body": {"size": 1}}"#,
+            ErrorCode::HumanUnknownField,
+            "/body/size",
+        ),
+        (r#"{"body": "#, ErrorCode::HumanSyntax, ""),
+    ] {
+        let error = guard.with_fragment(fragment).unwrap_err();
+        assert_eq!((error.code, error.pointer.as_str()), (code, pointer));
+    }
+    // The ready bodies are fragments.
+    let bodies = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/humans/bodies");
+    let mut count = 0;
+    for file in std::fs::read_dir(bodies).unwrap() {
+        let path = file.unwrap().path();
+        let body = guard
+            .with_fragment(&std::fs::read_to_string(&path).unwrap())
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        assert!(body.recipe().body.age >= 0.5, "{}", path.display());
+        count += 1;
+    }
+    assert_eq!(count, 8);
+}

@@ -1,7 +1,7 @@
 # Bodies
 
 The section `body` of a recipe draws a body with a few controls, and `modifiers` changes single parts of it.
-This page says which sizes the controls give.
+This page says which sizes the controls give, and which bodies are ready to use.
 
 ## The default body
 
@@ -47,3 +47,57 @@ For the body the goals are the lean people of the survey: 770 men with a body ma
 | Foot length | 270 | 266 | 261 | 244 | 242 | 212 |
 
 The survey has no size for the narrowest place of the trunk. It lies between the hip bones and the lowest ribs, which are the two heights of the table.
+
+## The controls
+
+| Control | `0` | `0.5` | `1` |
+| --- | --- | --- | --- |
+| `gender` | Woman | Between both | Man |
+| `age` | 1 year | 25 years | 90 years |
+| `height` | 1.39 m, or 1.26 m for a woman | 1.75 m, or 1.63 m | 2.48 m, or 2.35 m |
+| `weight` | Thin | Lean | Stout |
+| `muscle` | Soft, with a wide waist | Fit | Defined, with a narrow waist |
+
+- `age` is not even: below `0.5` the body blends with that of a child, see the [contract](../schemas/human.contract.md#native-generation-rules).
+- `height` is steep: above `0.5` a step of `0.01` is 14 mm, and below it 7 mm. Most people lie between `0.4` and `0.58`.
+- `weight` and `muscle` change the girths less than their names say. From `0` to `1`, `weight` adds 16 cm to the waist of a man and 3 cm to
+  his chest, and `muscle` takes 17 cm off his waist and adds nothing to his chest or his arms. A strong or a heavy body also needs modifiers.
+
+## Modifiers of the figure
+
+The targets of `hm08` have no belly that hangs on a strong trunk, no bend of the upper back, and no muscle between the neck and the shoulders.
+The generator adds three modifiers with the prefix `sculpt/` for them, beside [those of the face](face.md). Each has the range from `-1` to `1` and the default `0`:
+
+| Modifier | Towards `1` | Towards `-1` |
+| --- | --- | --- |
+| `sculpt/belly` | A dome from the breastbone to the pubic bone, 9 cm deep at the navel, and wider flanks | A drawn in front of the trunk |
+| `sculpt/stoop` | The upper back bends by 17 degrees. The head comes 8 cm forward and stays level | A very straight back |
+| `sculpt/trapezius` | A thick slope from the neck to the shoulders, 13 mm higher | A flat, slim one |
+
+They are smooth fields on the base model ([figure.rs](../crates/human_core/src/profile/hm08/figure.rs)) and move the joints and the eyes with the skin, so a bent
+back stays bent in each clip.
+
+## Ready bodies
+
+[`assets/humans/bodies`](../assets/humans/bodies) has eight fragments of a recipe. Each holds the sections `body` and `modifiers` of one body:
+
+| Fragment | Body |
+| --- | --- |
+| `lean-man` | 1.81 m, long legs, little fat |
+| `strong-man` | 1.86 m, a deep chest, thick arms and thighs, a thick neck |
+| `heavy-man` | 1.77 m, a wide trunk with a big belly |
+| `old-man` | 1.72 m, about 80 years, thin limbs, a small belly and a stoop |
+| `slender-woman` | 1.71 m, long legs, a narrow waist, slim shoulders |
+| `curvy-woman` | 1.67 m, full hips and bust, a narrow waist |
+| `strong-woman` | 1.75 m, athletic arms and legs, wider shoulders |
+| `old-woman` | 1.58 m, about 80 years, thin limbs, a belly and a deep stoop |
+
+`HumanRecipe::with_fragment` puts a fragment into a recipe. An object goes into the one of the recipe key by key, `null` removes a
+key, and every other value replaces that of the recipe, as in [RFC 7396](https://www.rfc-editor.org/rfc/rfc7396):
+
+```rust,ignore
+let guard = HumanRecipe::from_json(include_str!("guard.human.json"))?.into_recipe();
+let strong = guard.with_fragment(include_str!("../assets/humans/bodies/strong-man.json"))?;
+```
+
+The clothes, the hair, the face and the motions of the recipe stay. The clothes fit themselves to the new body.

@@ -1,0 +1,93 @@
+{
+  "format": "bevy-human",
+  "id": "core-old-man",
+  "packages": [
+    {
+      "id": "human.core",
+      "revision": "hm08-v1"
+    },
+    {
+      "id": "human.motion",
+      "revision": "people-v1"
+    },
+    {
+      "id": "human.wardrobe",
+      "revision": "generated-hm08-v3"
+    },
+    {
+      "id": "ual.core",
+      "revision": "desktop-ual1-v3"
+    }
+  ],
+  "model": "human.core/models/hm08",
+  "body": {
+    "gender": 1.0,
+    "age": 0.92,
+    "muscle": 0.35,
+    "weight": 0.45,
+    "height": 0.501,
+    "phenotype": {
+      "african": 0.1,
+      "asian": 0.2,
+      "caucasian": 0.7
+    }
+  },
+  "attachments": [
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/tunic"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/trousers"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/shoes"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/belt"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/buckle"
+    }
+  ],
+  "rig": {
+    "asset": "ual.core/rigs/ual1",
+    "skinning": "gpu4"
+  },
+  "modifiers": {
+    "armslegs/l-lowerarm-fat-decr|incr": 0.24,
+    "armslegs/l-lowerleg-fat-decr|incr": -0.17,
+    "armslegs/l-lowerleg-muscle-decr|incr": -0.73,
+    "armslegs/l-upperarm-fat-decr|incr": 0.15,
+    "armslegs/l-upperleg-fat-decr|incr": 0.11,
+    "armslegs/r-lowerarm-fat-decr|incr": 0.24,
+    "armslegs/r-lowerleg-fat-decr|incr": -0.17,
+    "armslegs/r-lowerleg-muscle-decr|incr": -0.73,
+    "armslegs/r-upperarm-fat-decr|incr": 0.15,
+    "armslegs/r-upperleg-fat-decr|incr": 0.11,
+    "measure/measure-ankle-circ-decr|incr": 0.05,
+    "measure/measure-hips-circ-decr|incr": -0.61,
+    "measure/measure-knee-circ-decr|incr": 0.15,
+    "measure/measure-lowerleg-height-decr|incr": -0.4,
+    "measure/measure-neck-circ-decr|incr": 0.35,
+    "measure/measure-underbust-circ-decr|incr": 0.27,
+    "measure/measure-upperleg-height-decr|incr": 0.05,
+    "measure/measure-waist-circ-decr|incr": 0.43,
+    "measure/measure-wrist-circ-decr|incr": 0.13,
+    "sculpt/belly": 0.35,
+    "sculpt/stoop": 0.75
+  },
+  "hair": {
+    "style": "textured_crop",
+    "tint": "#a8a39c",
+    "seed": 103,
+    "gray": 0.85
+  },
+  "face": {
+    "seed": 43
+  }
+}
