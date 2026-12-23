@@ -3,26 +3,38 @@
 // that tone.ips rolled. A file without an asset: the programs that import it contain it.
 
 material Skin {
-  base = #c58c6a
+  base = #c89d85
   // The lightness of the tone: 0 is black, 1 is white.
   light = (float(base.r) * 0.299 + float(base.g) * 0.587 + float(base.b) * 0.114) / 255.0
+  // Most tints are the tone times a filter, as a pigment in the skin takes light away. So each
+  // of them belongs to its tone, from very light to very dark skin. Blood takes green and
+  // blue light. It shows less under the melanin of dark skin.
+  blood = color.mul(base, color.mix(#f1cdc4, #fb9fa6, clamp(1.35 * light, 0.0, 1.0)))
+  // Melanin takes the most blue and some red: freckles, sun, folds with much pigment.
+  brown = color.mul(base, #cda07a)
+  // Thick skin with little blood is yellower: the forehead, the jaw, the sole.
+  gold = color.mul(base, #fff3d8)
+  // Thin skin over veins: a little cooler and darker.
+  cool = color.mul(base, #cdbfc9)
+  // Skin that sees the sun: the neck, the forearm and the hand are darker than the chest.
+  sun = color.mul(base, #e6cdb8)
   // Darker and a little redder: folds, the navel, the nostrils.
-  shadow = color.mix(base, #3a1a12, 0.3)
+  shadow = color.mul(base, #b8958a)
   // Blood under thin skin: the nose, the ears, knees, elbows, knuckles.
-  warm = color.mix(base, #c4504c, 0.28)
+  warm = color.mix(base, blood, 0.62)
   // The skin under the eyes: darker and cooler.
-  under = color.mix(base, #5a3438, 0.22)
+  under = color.mul(base, #cbb2b6)
   // The eyelids: a little darker and redder.
-  lid = color.mix(base, #7a3a34, 0.18)
+  lid = color.mul(base, #dfbcb0)
   // Palms and soles: lighter and pinker, more so on dark skin.
-  palm = color.mix(base, #e6bba5, 0.16 + 0.42 * (1.0 - light))
+  palm = color.mix(color.mul(base, #ffe9e2), #dcae98, 0.10 + 0.52 * (1.0 - light))
   // The nail plate shows the pink nail bed; its free edge is near white.
-  nail = color.mix(base, #e8c0b8, 0.28 + 0.22 * (1.0 - light))
-  edge = color.mix(base, #f0e4da, 0.5)
+  nail = color.mix(base, #e2b8ac, 0.34 + 0.20 * (1.0 - light))
+  edge = color.mix(base, #ece0d2, 0.6)
   // The areola: darker and browner, a little pink on light skin.
-  areola = color.mix(color.mix(base, #5a2c20, 0.34), #c07068, 0.08 + 0.16 * light)
-  // The lips before the roll of the recipe.
-  lip = color.mix(color.scale(base, 0.75), #9a3a4a, 0.22 + 0.18 * light)
+  areola = color.mix(color.mul(base, #ae8272), #c07068, 0.04 + 0.16 * light)
+  // The lips before the roll of the recipe: a little darker and redder than the skin.
+  lip = color.mul(base, #f0c2ce)
 
   // The material maps, as greys: a grey of 0 to 255 is the value of the map (see
   // docs/skin.md). They do not depend on the tone, so all regions agree at the seams.
@@ -67,17 +79,16 @@ material Skin {
   grain_hand = #14f000
   grain_palm = #007800
   grain_none = #000000
-  // The layers multiply the maps under them. A blush makes the warm skin a little
-  // smoother; a freckle reflects a little less, as in the reflection maps of scanned skin.
+  // The layers multiply the maps under them. A blush makes the warm skin a little smoother.
   rough_flush = #d6d6d6
-  shine_freckle = #d0d0d0
 }
 
 // The inside of the mouth and of the eyelids, from the colour of the lips.
 material Mouth {
   base = #a04450
-  // Wet skin: pinker and lighter than the lips.
-  mucosa = color.mix(base, #d87080, 0.42)
+  light = (float(base.r) * 0.299 + float(base.g) * 0.587 + float(base.b) * 0.114) / 255.0
+  // Wet skin: pinker and lighter than the lips. Dark lips have more pigment there.
+  mucosa = color.mix(base, #d0727a, 0.12 + 0.42 * light)
   // The back of the mouth, where little light goes.
   deep = color.scale(color.mix(base, #401820, 0.5), 0.4)
 }

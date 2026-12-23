@@ -231,12 +231,14 @@ pub const LAYERS: &[Layer] = &[
         each_side: false,
         inputs: &[("lips", InputKind::Color)],
         programs: &[
-            program!("head", Head, 0),
+            program!("head", Head, 0, Color),
+            program!("head_maps", Head, 0, Maps),
             // The body is two bands, so that the two runs are at the same time. The cut is
             // between navel and crotch.
             program!("torso", Body, 0),
             program!("legs", Body, 1047),
-            program!("hand", Hand, 0),
+            program!("hand", Hand, 0, Color),
+            program!("hand_maps", Hand, 0, Maps),
             program!("foot", Foot, 0),
             program!("mouth", Mouth, 0),
             program!("socket", Socket, 0),
@@ -257,7 +259,10 @@ pub const LAYERS: &[Layer] = &[
             ("cavity", PART),
             ("fine_wrinkles", PART),
         ],
-        programs: &[program!("complexion_head", Head, 0)],
+        programs: &[
+            program!("complexion_head", Head, 0, Color),
+            program!("complexion_head_maps", Head, 0, Maps),
+        ],
     },
     // Redder cheeks, nose, ears, knuckles, elbows and knees: the same on both sides.
     Layer {
@@ -282,7 +287,7 @@ pub const LAYERS: &[Layer] = &[
         each_side: true,
         inputs: &[("amount", PART), ("tint", InputKind::Color)],
         programs: &[
-            program!("freckles_head", Head, 0),
+            program!("freckles_head", Head, 0, Color),
             program!("freckles_body", Body, 0),
             program!("freckles_hand", Hand, 0),
         ],
@@ -965,7 +970,7 @@ fn seams(
 /// island with both halves of a part, as the island of the lips, maps through its right
 /// side, which goes on over the centre line: its halves meet on the centre line of the
 /// head island.
-pub(crate) fn on_head(placement: &Placement, point: Vec2) -> Option<Vec2> {
+pub fn on_head(placement: &Placement, point: Vec2) -> Option<Vec2> {
     let part = atlas::part(placement.region)?;
     let islands = ISLANDS
         .iter()

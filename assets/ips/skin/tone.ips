@@ -16,8 +16,9 @@ asset SkinTone {
   output roughness finish
   output specular shine
 
-  // From very light to very dark skin.
-  palette depth = [#f3dbcb, #e9c3a7, #dcaa88, #c99271, #b17a57, #94613f, #764b30, #583725, #3e271c]
+  // From very light to very dark skin, after measured skin: the lightness L* goes from 79 to
+  // 23 and the chroma stays between 13 and 28. Skin is less yellow than most painters make it.
+  palette depth = [#dcbeac, #d2ad98, #c89d85, #b98c71, #a67a5f, #8f654d, #765240, #5e4133, #48332a]
 
   draw {
     // Roll in one named stream, whatever the input, so a tone that a recipe sets does
@@ -28,9 +29,9 @@ asset SkinTone {
     stream.pop()
     base = ramp(depth, t)
     if (under > 0.0) {
-      base = color.mix(base, #c4a058, under * 0.14)
+      base = color.mix(base, color.mul(base, #fff2cc), under * 0.7)
     } else {
-      base = color.mix(base, #d07c78, (0.0 - under) * 0.14)
+      base = color.mix(base, color.mul(base, #fde0dc), (0.0 - under) * 0.7)
     }
     if (tone.a != 0) {
       base = tone

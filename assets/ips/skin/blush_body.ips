@@ -29,7 +29,7 @@ asset BlushBody {
     }
     m = skin.Skin(base = base)
     level = blush_level(strength)
-    flush = blush_tint(m.base, tint)
+    flush = blush_tint(m.base, m.light, tint)
     layer marks(alpha = surface.source_over) {
       spots(flush, level)
     }
@@ -67,7 +67,7 @@ asset BlushBody {
     }
     m = skin.Skin(base = base)
     level = blush_level(strength)
-    flush = blush_tint(m.base, tint)
+    flush = blush_tint(m.base, m.light, tint)
     layer marks(alpha = surface.source_over) {
       glow(c, c, rx, ry, flush, int(level * most))
     }
@@ -89,14 +89,14 @@ asset BlushBody {
     return rolled
   }
 
-  blush_tint(tone_base: color, chosen: color) -> color {
+  blush_tint(tone_base: color, light: f32, chosen: color) -> color {
     stream.push(seed.initial().fork("blush tint"))
-    rose = #c8404c to #d86a5c
+    rose = #fc929a to #f8a29a
     stream.pop()
     if (chosen.a != 0) {
       return color.set_a(chosen, 255)
     }
-    return color.mix(rose, tone_base, 0.3)
+    return color.mul(tone_base, color.mix(#efc6ba, rose, clamp(1.35 * light, 0.0, 1.0)))
   }
 
   glow(x: f32, y: f32, rx: f32, ry: f32, tint_color: color, alpha: i32) {

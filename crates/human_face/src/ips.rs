@@ -178,7 +178,7 @@ mod tests {
     #[test]
     fn the_skin_programs_agree_with_the_table() {
         use human_core::skin::{
-            BAND_OVERLAP, COMMON_INPUTS, LAYERS, TONE,
+            BAND_OVERLAP, COMMON_INPUTS, LAYERS, Paints, TONE,
             mesh::RegionMesh,
             paint::{CHART, band},
         };
@@ -276,9 +276,15 @@ mod tests {
                     .map(|draw| draw.size)
                     .collect();
                 let (_, _, rows) = band(layer.programs, program);
+                // A colour program has twice the pixels of its region along each edge.
+                let scale = if program.paints == Paints::Color {
+                    2
+                } else {
+                    1
+                };
                 assert_eq!(
                     sizes,
-                    [Some([program.region.size().0, rows])],
+                    [Some([program.region.size().0 * scale, rows * scale])],
                     "{}: the canvas of the chart",
                     program.name
                 );
@@ -287,13 +293,13 @@ mod tests {
                 assert_eq!(declared(&job), expected, "{}", program.name);
                 let image = run(&job).expect(program.name);
                 let (width, height) = program.region.size();
-                assert_eq!(image.width, width, "{}", program.name);
-                let end = program.top + image.height;
+                assert_eq!(image.width, width * scale, "{}", program.name);
+                let end = program.top + image.height / scale;
                 // A band paints to the middle of the rows that it shares with the next
                 // band, or to the end of its canvas.
                 match layer.programs[place + 1..]
                     .iter()
-                    .find(|next| next.region == program.region)
+                    .find(|next| next.region == program.region && next.paints == program.paints)
                 {
                     Some(next) => assert!(
                         end >= next.top + BAND_OVERLAP / 2 && end <= height,
@@ -322,13 +328,10 @@ mod tests {
                 }
             }
         }
-        // With an age and with freckles, those layers paint their maps.
-        for (name, input, kind) in [
-            ("age", "age", MapKind::Ao),
-            ("freckles", "amount", MapKind::Specular),
-        ] {
-            let layer = LAYERS.iter().find(|layer| layer.name == name).expect(name);
-            let inputs = [(input, PaintInput::Number(1.0))];
+        // With an age, its layer paints a map.
+        {
+            let layer = LAYERS.iter().find(|layer| layer.name == "age").unwrap();
+            let inputs = [("age", PaintInput::Number(1.0))];
             let tiny = tiny_mesh(&[CHART.to_string()]);
             for program in layer.programs {
                 let job = PaintJob {
@@ -338,22 +341,22 @@ mod tests {
                 };
                 let image = run(&job).expect(program.name);
                 let kinds: Vec<MapKind> = image.maps.iter().map(|(kind, _)| *kind).collect();
-                assert_eq!(kinds, [kind], "{}", program.name);
+                assert_eq!(kinds, [MapKind::Ao], "{}", program.name);
             }
         }
     }
 
     /// The material maps of each skin program, in the order of the runtime. The kinds of
-    /// an age layer need an age to show, and those of the freckles need freckles.
+    /// the age layer need an age to show.
     fn skin_maps(name: &str) -> Vec<MapKind> {
         use MapKind::*;
         match name {
-            "head" => vec![
+            "head_maps" => vec![
                 Roughness, Ao, Pores, Furrows, Subsurface, Thickness, Specular,
             ],
             "torso" => vec![Roughness, Ao, Pores, Furrows, Specular],
             "legs" => vec![Roughness, Pores, Furrows, Specular],
-            "hand" => vec![
+            "hand_maps" => vec![
                 Roughness,
                 Ao,
                 Pores,
@@ -383,7 +386,7 @@ mod tests {
                 Specular,
             ],
             "mouth" | "socket" => vec![Roughness, Ao, Clearcoat, ClearcoatRoughness, Specular],
-            "complexion_head" => vec![Roughness, Ao, Pores, Furrows, Specular],
+            "complexion_head_maps" => vec![Roughness, Ao, Pores, Furrows, Specular],
             "moles_head" | "moles_body" => vec![Roughness],
             "blush_head" | "blush_body" | "blush_hand" => vec![Roughness],
             _ => Vec::new(),
@@ -393,13 +396,15 @@ mod tests {
     #[test]
     fn complexion_keeps_wet_margins_clear_and_puts_pores_on_the_nose() {
         use human_core::skin::{layer, mesh::RegionMesh, paint::CHART};
-        let program = &layer("complexion").unwrap().programs[0];
+        let [colour, maps] = layer("complexion").unwrap().programs else {
+            panic!("the complexion has a colour program and a program of maps");
+        };
         let mut mesh = RegionMesh::default();
         let [a, b, c, d] = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
         for triangle in [[a, b, c], [c, d, a]] {
             mesh.push(CHART, triangle, triangle);
         }
-        let paint = |side, cavity| {
+        let paint = |program: &human_core::skin::Program, side, cavity| {
             run(&PaintJob {
                 name: program.name,
                 program: program.bytes,
@@ -414,11 +419,15 @@ mod tests {
             })
             .unwrap()
         };
-        let right = paint(0., 1.);
-        let no_cavity = paint(0., 0.);
-        let left = paint(1., 1.);
-        assert!(right.rgba != left.rgba && right.normal != left.normal);
-        assert!(right.rgba == no_cavity.rgba && right.normal == no_cavity.normal);
+        // The sides have marks of their own. The shade of the cavities changes neither the
+        // colour nor the relief.
+        let marks = paint(colour, 0., 1.);
+        assert!(marks.rgba != paint(colour, 1., 1.).rgba);
+        assert!(marks.rgba == paint(colour, 0., 0.).rgba);
+        let right = paint(maps, 0., 1.);
+        let no_cavity = paint(maps, 0., 0.);
+        assert!(right.normal != paint(maps, 1., 1.).normal);
+        assert!(right.normal == no_cavity.normal);
         let map = |kind| {
             right
                 .maps
@@ -435,7 +444,10 @@ mod tests {
         let normal = right.normal.as_ref().unwrap();
         for (x, y) in [(617, 411), (678, 551), (673, 489), (300, 450)] {
             let i = (y * right.width as usize + x) * 4;
-            assert_eq!(right.rgba[i + 3], 0);
+            assert_eq!(
+                marks.rgba[(2 * y * marks.width as usize + 2 * x) * 4 + 3],
+                0
+            );
             assert_eq!(&normal[i..i + 3], &[128, 128, 255]);
             assert_eq!([ao[i], shine[i], rough[i]], [255; 3]);
             assert_eq!([pores[i], furrows[i]], [0; 2]);

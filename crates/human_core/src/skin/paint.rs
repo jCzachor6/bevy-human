@@ -346,16 +346,16 @@ pub(super) fn paints(
                 };
                 match &place.larger {
                     None => shown.push((&place.points, canvas(&place.points), place.placement)),
-                    // The base has no paint at the place on the head of a part with an
-                    // island of its own (see `Reduced`). A layer paints there, and it
-                    // shows the same paint on that island, unless it has a program for it.
-                    Some(_) if base => {}
+                    // At the place on the head of a part with an island of its own, the base
+                    // paints the shades that the painter carries over to that island. A layer
+                    // shows its paint on that island itself, unless it has a program for it.
                     Some((larger, own)) => {
                         shown.push((&place.points, canvas(&place.points), place.placement));
-                        if !layer
-                            .programs
-                            .iter()
-                            .any(|other| other.region == own.region)
+                        if !base
+                            && !layer
+                                .programs
+                                .iter()
+                                .any(|other| other.region == own.region)
                         {
                             shown.push((larger, canvas(&place.points), place.placement));
                         }

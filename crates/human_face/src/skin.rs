@@ -22,7 +22,7 @@ use human_core::{
     recipe::{FaceInput, Skin},
     skin::{
         FADE, INPUTS, LAYERS, Layer, Layout, NO_OWNER, PLACEMENTS, Paints, Program, Region, SIZE,
-        STITCH, SeamPixel, TONE, image_key,
+        STITCH, SeamPixel, TONE, image_key, on_head,
         paint::{Paint, Reduced, Side},
         seed,
     },
@@ -526,6 +526,45 @@ impl Grid<'_> {
         }
     }
 
+    /// Carry the paint of the head over to the larger islands of the lids and the lips: `change`
+    /// gets each painted pixel of those islands with the four pixels of the head around its
+    /// place there, and their weights. Those islands have programs of their own, which know only
+    /// the plain skin around the lids and the lips. The head has the shades there.
+    fn from_head(self, painted: &[bool], mut change: impl FnMut(usize, [(usize, f32); 4])) {
+        let size = self.size();
+        let owners = self.layout.owners();
+        for pixel in (0..painted.len()).filter(|pixel| painted[*pixel]) {
+            let Some(placement) = PLACEMENTS.get(owners[self.under(pixel)] as usize) else {
+                continue;
+            };
+            if !matches!(placement.region, Region::Lips | Region::Lids) {
+                continue;
+            }
+            let centre =
+                human_core::Vec2::new((pixel % size) as f32 + 0.5, (pixel / size) as f32 + 0.5);
+            let Some(at) = on_head(placement, centre / self.scale as f32) else {
+                continue;
+            };
+            let at = at * self.scale as f32 - 0.5;
+            let (left, top) = (at.x.floor(), at.y.floor());
+            let (fx, fy) = (at.x - left, at.y - top);
+            let (left, top) = (left as usize, top as usize);
+            if left + 1 >= size || top + 1 >= size {
+                continue;
+            }
+            let first = top * size + left;
+            let near = [
+                (first, (1.0 - fx) * (1.0 - fy)),
+                (first + 1, fx * (1.0 - fy)),
+                (first + size, (1.0 - fx) * fy),
+                (first + size + 1, fx * fy),
+            ];
+            if near.iter().all(|(pixel, _)| painted[*pixel]) {
+                change(pixel, near);
+            }
+        }
+    }
+
     /// The painted pixels of a larger island at the place of a pixel of the head island. The
     /// pixel shows their mean, so a proxy body has the same paint there.
     fn larger(self, reduced: &Reduced, painted: &[bool]) -> Vec<usize> {
@@ -542,6 +581,21 @@ impl Grid<'_> {
             .filter(|pixel| painted[*pixel])
             .collect()
     }
+}
+
+fn weighted(image: &[u8], pixels: [(usize, f32); 4], channel: usize) -> f32 {
+    pixels
+        .into_iter()
+        .map(|(pixel, weight)| f32::from(image[pixel * 4 + channel]) * weight)
+        .sum()
+}
+
+/// A value of the lids or the lips with the shade of the head: the ratio of the head there to
+/// the plain skin.
+fn shaded(own: u8, head: f32, plain: u8) -> u8 {
+    (f32::from(own) * head / f32::from(plain.max(1)))
+        .round()
+        .min(255.0) as u8
 }
 
 fn mean(image: &[u8], pixels: &[usize], channel: usize) -> u8 {
@@ -575,6 +629,13 @@ fn compose_color(layout: &Layout, scale: usize, tone: [u8; 3], runs: &[Vec<Run<'
             color[pixel * 4..pixel * 4 + 3].copy_from_slice(&source[..3]);
         }
     }
+    grid.from_head(&painted, |pixel, near| {
+        for channel in 0..3 {
+            let head = weighted(&color, near, channel);
+            let own = &mut color[pixel * 4 + channel];
+            *own = shaded(*own, head, tone[channel]);
+        }
+    });
     let mut filled = Vec::new();
     for reduced in layout.reduced() {
         let sources = grid.larger(reduced, &painted);
@@ -738,6 +799,20 @@ fn compose_maps(layout: &Layout, plain: &Plain, runs: &[Vec<Run<'_>>]) -> (Vec<u
             }
         }
     }
+    grid.from_head(&painted, |pixel, near| {
+        for (kind, (image, channel)) in &places {
+            let head = weighted(&packed[*image].1, near, *channel);
+            let own = &mut packed[*image].1[pixel * 4 + channel];
+            match kind {
+                MapKind::Ao | MapKind::Roughness | MapKind::Specular => {
+                    *own = shaded(*own, head, plain.value(*kind));
+                }
+                MapKind::Pores | MapKind::Furrows => *own = (*own).max(head.round() as u8),
+                // The wet film and the way of the light belong to the lids and the lips.
+                _ => {}
+            }
+        }
+    });
     let mut filled = Vec::new();
     for reduced in layout.reduced() {
         let sources = grid.larger(reduced, &painted);
