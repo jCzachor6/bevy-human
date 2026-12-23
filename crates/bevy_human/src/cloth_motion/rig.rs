@@ -17,7 +17,6 @@ use bevy::{
 };
 use human_core::{
     AssetId,
-    attachment::Cloth,
     build::GeneratedPart,
     geometry::Bounds,
     rig::{FittedRig, Influence},
@@ -133,12 +132,19 @@ pub(super) struct Garment {
 pub(crate) struct Wear<'a> {
     pub part: &'a GeneratedPart,
     /// The triangles of the whole garment, before the masks of other garments.
-    pub indices: &'a [u32],
+    pub indices: Vec<u32>,
     /// The place of the garment among the layers: a greater one lies above.
     pub depth: i32,
-    pub cloth: Option<&'a Cloth>,
-    /// The mesh that the views draw, for a garment that moves.
-    pub mesh: Option<Mesh>,
+    /// What a garment that moves has. The others follow the skin.
+    pub moving: Option<MovingWear>,
+}
+
+pub(crate) struct MovingWear {
+    /// How free each render vertex is.
+    pub free: Vec<f32>,
+    pub fabric: human_core::attachment::Fabric,
+    /// The mesh that the views draw.
+    pub mesh: Mesh,
 }
 
 /// The sizes of the buffers of moving cloth, in bytes.
@@ -170,8 +176,8 @@ pub(crate) struct ClothRig {
 
 /// A garment on the way to its particles.
 struct Draft<'a> {
-    wear: &'a Wear<'a>,
-    cloth: &'a Cloth,
+    part: &'a GeneratedPart,
+    moving: &'a MovingWear,
     surface: Surface,
     sheet: Sheet,
     first: u32,
@@ -183,17 +189,14 @@ impl ClothRig {
     /// where no garment has cloth that can move.
     pub fn new(body: BodySkin, wears: &[Wear], rig: &FittedRig) -> Result<Option<Self>, String> {
         let limbs = Limbs::new(rig);
-        let mut order = wears
-            .iter()
-            .filter(|w| w.mesh.is_some())
-            .collect::<Vec<_>>();
+        let mut order = wears.iter().collect::<Vec<_>>();
         order.sort_by_key(|wear| wear.depth);
         let surfaces = order
             .into_iter()
             .filter_map(|wear| {
-                let cloth = wear.cloth.filter(|cloth| cloth.moves())?;
-                let surface = Surface::new(&wear.part.geometry, wear.indices, &cloth.free);
-                Some((wear, cloth, surface))
+                let moving = wear.moving.as_ref()?;
+                let surface = Surface::new(&wear.part.geometry, &wear.indices, &moving.free);
+                Some((wear, moving, surface))
             })
             .collect::<Vec<_>>();
         let area = surfaces
@@ -204,7 +207,7 @@ impl ClothRig {
         let spacing = (area / (0.87 * PARTICLES)).sqrt().clamp(NEAREST, FARTHEST);
         let mut drafts = Vec::new();
         let mut first = 0;
-        for (wear, cloth, surface) in surfaces {
+        for (wear, moving, surface) in surfaces {
             let sheet = Sheet::new(&surface, spacing, |place| place - limbs.axis(place));
             if sheet.vertices.is_empty() {
                 continue;
@@ -230,8 +233,8 @@ impl ClothRig {
             }
             let count = sheet.vertices.len() as u32;
             drafts.push(Draft {
-                wear,
-                cloth,
+                part: wear.part,
+                moving,
                 surface,
                 sheet,
                 first,
@@ -275,10 +278,10 @@ impl ClothRig {
             surface,
             sheet,
             shape,
-            cloth,
+            moving,
             ..
         } = draft;
-        let fabric = cloth.fabric;
+        let fabric = moving.fabric;
         let garment = self.fabrics.len() as u32;
         let first = draft.first;
         let place = |i: u32| surface.places[sheet.vertices[i as usize] as usize];
@@ -325,7 +328,7 @@ impl ClothRig {
             }
             let vertex = sheet.vertices[k];
             let render = surface.render[vertex as usize] as usize;
-            let weights = draft.wear.part.skin_weights.get(render);
+            let weights = draft.part.skin_weights.get(render);
             let weights = weights.ok_or("moving cloth needs skin weights")?;
             self.skins.extend(packed_influences(weights)?);
             self.particles.push(Particle {
@@ -389,7 +392,7 @@ impl ClothRig {
             }
             found.sort_by(|a, b| a.0.total_cmp(&b.0));
             for (slot, (_, near)) in found.into_iter().take(2).enumerate() {
-                let thick = draft.cloth.fabric.thickness;
+                let thick = draft.moving.fabric.thickness;
                 let gap = self.over(near, place).map_or(thick, |high| thick.min(high));
                 self.particles[i].below[slot] = near;
                 self.particles[i].apart[slot] = gap;
@@ -420,16 +423,15 @@ impl ClothRig {
     /// Bind each vertex of a garment to the particles near it.
     fn dress(&self, draft: &Draft, spacing: f32) -> Result<Garment, String> {
         let Draft {
-            wear,
+            part,
+            moving,
             surface,
             sheet,
             first,
             shape,
-            ..
         } = draft;
-        let mut mesh = wear.mesh.clone().ok_or("a moving garment needs its mesh")?;
+        let mut mesh = moving.mesh.clone();
         let words = vertex_words(&mesh)?;
-        let part = wear.part;
         let count = part.geometry.positions.len();
         if [mesh.count_vertices(), part.skin_weights.len()] != [count; 2] {
             return Err("the mesh has other vertices than its garment".into());
@@ -565,6 +567,18 @@ impl ClothRig {
         all.filter(|b| b.min.is_finite() && b.max.is_finite())
     }
 
+    /// The joint that carries the rest shape at a start.
+    pub(super) fn hips(&self) -> usize {
+        self.limbs.first().map_or(0, |limb| limb.joint as usize)
+    }
+
+    /// The skin matrix of all joints for a body in its rest pose on hips with this skin matrix.
+    pub(super) fn rest(&self, hips: &Mat4) -> Mat4 {
+        let at = self.limbs.first().map_or(Vec3::ZERO, |limb| limb.origin);
+        let turn = super::solver::turn(hips);
+        Mat4::from_rotation_translation(turn, hips.transform_point3(at) - turn * at)
+    }
+
     /// The moving garments, the lower ones first.
     pub fn assets(&self) -> impl Iterator<Item = &AssetId> {
         self.garments.iter().map(|garment| &garment.asset)
@@ -617,14 +631,10 @@ pub(crate) struct BodySkin<'a> {
 
 /// The triangles of a garment that follow the skin.
 fn still_triangles(wear: &Wear) -> Vec<u32> {
-    let logical = &wear.part.geometry.render_to_logical;
-    let still = |i: &u32| {
-        let free = wear.cloth.and_then(|cloth| {
-            let logical = logical.get(*i as usize)?;
-            cloth.free.get(*logical as usize)
-        });
-        free.is_none_or(|free| *free <= PINNED)
+    let Some(moving) = &wear.moving else {
+        return wear.indices.clone();
     };
+    let still = |i: &u32| moving.free[*i as usize] <= PINNED;
     let triangles = wear.indices.as_chunks::<3>().0.iter();
     triangles
         .filter(|t| t.iter().all(still))

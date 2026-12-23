@@ -1,8 +1,11 @@
 // Moves the garments of one actor. The layouts match `rig.rs`, `limbs.rs` and `solver.rs`.
 //
 // The solver works in world directions and in units of the actor, from the place of its root.
-// The particles of all garments lie in one list, the lower garments first. The passes of a
-// frame:
+// The particles of all garments lie in one list, the lower garments first.
+//
+// A start lays the cloth out in its rest shape around the body in its rest pose, and carries the
+// body into its pose in the steps of the first frame. A leg that is raised then is under the
+// skirt, and an arm is on the side of the cloak where its maker put it. The passes of a frame:
 //   skin    carries all particles with the skin: where the cloth is held, and from where
 //   begin   lays the cloth out in its rest shape, in the first frame of a start
 //   track   looks for the nearest particle of the garments below
@@ -53,6 +56,9 @@ struct LimbPose {
 struct Step {
     // The turn of the root in the world, now.
     root: vec4<f32>,
+    // What carries the rest shape to the hips, for a start.
+    rest_turn: vec4<f32>,
+    rest_place: vec3<f32>,
     // What carries a place of the last frame into this frame.
     shift: vec3<f32>,
     // How far between the two poses the steps of the last frame came.
@@ -267,7 +273,10 @@ fn skin(@builtin(global_invocation_id) id: vec3<u32>) {
     let place = vec4(rotate(clock.root, carried(rows, particles[i].place)), 0.0);
     let old = goals[i];
     var goal = Goal(place, turn, place, turn);
-    if clock.start == 0u {
+    if clock.start == 1u {
+        goal.before = vec4(clock.rest_place + rotate(clock.rest_turn, particles[i].place), 0.0);
+        goal.before_turn = clock.rest_turn;
+    } else {
         goal.before = mix(old.before, old.now, clock.reached) + vec4(clock.shift, 0.0);
         goal.before_turn = between(old.before_turn, old.now_turn, clock.reached);
     }
@@ -280,11 +289,9 @@ fn begin(@builtin(global_invocation_id) id: vec3<u32>) {
     if i >= clock.particles {
         return;
     }
-    let anchor = particles[i].anchor;
-    let goal = goals[anchor];
-    let beside = particles[i].place - particles[anchor].place;
-    let place = vec4(goal.now.xyz + rotate(goal.now_turn, beside), 0.0);
-    state[i] = State(place, vec4(0.0), goal.now_turn, vec4(beside, 0.0), vec4(beside, 0.0));
+    let goal = goals[i];
+    let beside = vec4(particles[i].place - particles[particles[i].anchor].place, 0.0);
+    state[i] = State(goal.before, vec4(0.0), goal.before_turn, beside, beside);
     near[i] = particles[i].below;
 }
 
@@ -668,6 +675,8 @@ fn touch(@builtin(global_invocation_id) id: vec3<u32>) {
         let ride = (end.place + rotate(end.turn, beside) - was) / h;
         speed = way / h - ride;
         speed = ride + speed * min(1.0, FASTEST * clock.unit / max(length(speed), 1e-6));
+        // The body moves into its pose much faster than it ever does later.
+        speed *= 1.0 - 0.5 * f32(clock.start);
         if !finite(p) || !finite(speed) {
             atomicOr(&fault, 1u);
             p = end.place + rotate(end.turn, particles[i].place - particles[particle.anchor].place);

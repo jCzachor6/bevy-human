@@ -129,6 +129,8 @@ impl Clock {
 #[derive(Clone, Copy, Debug, Default, ShaderType)]
 struct Step {
     root: Vec4,
+    rest_turn: Vec4,
+    rest_place: Vec3,
     shift: Vec3,
     reached: f32,
     wind: Vec3,
@@ -762,11 +764,13 @@ impl Actor {
         // The state is in units of the actor, so a root that grows needs no new start.
         let same = self.start == Some(frame.start);
         let started = !same || steps.is_none();
+        let rest = rig.rest(&(turned * frame.joints[rig.hips()]));
         if started {
             self.start = Some(frame.start);
             self.starts += 1;
             self.since = 0;
-            self.before.clone_from(&now);
+            let limbs = rig.limbs.iter();
+            self.before = limbs.map(|limb| LimbPose::new(limb, &rest)).collect();
             self.root = root;
             self.speed = Vec3::ZERO;
             self.reached = 0.0;
@@ -811,6 +815,8 @@ impl Actor {
         let unit = root.scale.recip();
         let common = Step {
             root: root.turn.into(),
+            rest_turn: turn(&rest).into(),
+            rest_place: rest.w_axis.truncate(),
             shift,
             reached: self.reached,
             wind: frame.wind * unit,

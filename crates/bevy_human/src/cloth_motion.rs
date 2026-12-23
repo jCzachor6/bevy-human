@@ -40,7 +40,7 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task},
 };
 use human_core::{AssetId as HumanAssetId, ContentDigest, recipe::Skinning};
-use rig::{BodySkin, ClothRig, Wear};
+use rig::{BodySkin, ClothRig, MovingWear, Wear};
 use solver::{ClothFrame, Gpu, Input, Report, Solver};
 use std::{
     collections::{HashMap, HashSet},
@@ -197,21 +197,32 @@ fn rig(
         let Some(definition) = human.outfit.attachments.get(&part.asset) else {
             continue;
         };
-        let cloth = definition.cloth.as_ref();
-        let moves = cloth.is_some_and(|cloth| cloth.moves());
-        let mesh = (moves && !part.geometry.indices.is_empty())
-            .then(|| {
+        let finer = definition.refinement().map_err(|e| e.to_string())?;
+        let finer = finer.as_deref();
+        let cloth = definition.cloth.as_ref().filter(|cloth| cloth.moves());
+        let cloth = cloth.filter(|_| !part.geometry.indices.is_empty());
+        let moving = cloth
+            .map(|cloth| {
+                let logical = &part.geometry.render_to_logical;
+                let free = match finer {
+                    Some(finer) => finer.values(&cloth.free)?,
+                    None => logical.iter().map(|v| cloth.free[*v as usize]).collect(),
+                };
                 let tangents = tangents.contains(&part.asset);
-                crate::surfaces::garment_mesh(part, tangents, skinning)
+                human_core::HumanResult::Ok(MovingWear {
+                    free,
+                    fabric: cloth.fabric,
+                    mesh: crate::surfaces::garment_mesh(part, tangents, skinning)?,
+                })
             })
             .transpose()
             .map_err(|e| e.to_string())?;
+        let indices = finer.map_or(&definition.render.indices[..], |finer| finer.triangles());
         wears.push(Wear {
             part,
-            indices: &definition.render.indices,
+            indices: indices.to_vec(),
             depth: definition.z_depth,
-            cloth,
-            mesh,
+            moving,
         });
     }
     let whole = generated

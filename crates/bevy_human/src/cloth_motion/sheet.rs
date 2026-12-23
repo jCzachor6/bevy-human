@@ -39,7 +39,7 @@ pub(super) struct Surface {
 
 impl Surface {
     /// `indices` are the triangles of the whole garment: a mask of another garment must not cut
-    /// the cloth from the band that holds it.
+    /// the cloth from the band that holds it. `free` has a value for each render vertex.
     pub fn new(geometry: &RenderGeometry, indices: &[u32], free: &[f32]) -> Self {
         // Vertices at one place are one vertex, also where the garment has a seam.
         let mut known = HashMap::<[i32; 3], u32>::with_capacity(geometry.positions.len());
@@ -55,8 +55,7 @@ impl Surface {
             let key = (place * 20_000.0).round().to_array().map(|v| v as i32);
             let vertex = *known.entry(key).or_insert_with(|| {
                 surface.places.push(place);
-                let logical = geometry.render_to_logical[i] as usize;
-                surface.free.push(free.get(logical).copied().unwrap_or(0.0));
+                surface.free.push(free[i]);
                 surface.render.push(i as u32);
                 surface.places.len() as u32 - 1
             });
