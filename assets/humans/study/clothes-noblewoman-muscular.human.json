@@ -63,11 +63,15 @@
     {
       "slot": "clothes",
       "asset": "human.wardrobe/clothes/silver-circlet"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/silver-necklace"
     }
   ],
   "body": {
     "gender": 0.025,
-    "age": 0.33,
+    "age": 0.5,
     "weight": 0.5,
     "muscle": 1.0,
     "phenotype": {
