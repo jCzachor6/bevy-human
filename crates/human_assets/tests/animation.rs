@@ -427,7 +427,7 @@ fn sample_matrices(
 #[test]
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and ual.core"]
 fn fitted_lids_meet_over_a_turning_eye_and_carry_the_lashes() {
-    use human_core::face::{FaceKind, fitted_eyes};
+    use human_core::face::{CORNEA_HEIGHT, FaceKind, fitted_eyes};
 
     let mut recipe: Value =
         serde_json::from_str(include_str!("../../../assets/humans/rigged.human.json")).unwrap();
@@ -459,7 +459,7 @@ fn fitted_lids_meet_over_a_turning_eye_and_carry_the_lashes() {
     };
     let center = fitted_eyes(&human.attachments).unwrap()[1].center;
     let pole = part(FaceKind::Eyes).geometry.positions[0];
-    let radius = center.distance(pole);
+    let radius = center.distance(pole) / (1. + CORNEA_HEIGHT);
     let eye = rig.bones.iter().position(|b| b.name == "eye.R").unwrap();
     let sample = |close: f32, gaze: f32| {
         let values = BTreeMap::from([

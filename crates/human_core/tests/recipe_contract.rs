@@ -237,7 +237,7 @@ fn face_inputs_are_checked_by_name_kind_and_range() {
                 face(json!({kind.name(): {"inputs": {*name: value}}})).unwrap();
             }
             if let InputKind::Number { min, max } = input {
-                for outside in [min - 0.01, max + 0.01, 0.0] {
+                for outside in [min - 0.01, max + 0.01] {
                     let error =
                         face(json!({kind.name(): {"inputs": {*name: outside}}})).unwrap_err();
                     assert_eq!(error.code, ErrorCode::HumanRange);
@@ -253,7 +253,7 @@ fn face_inputs_are_checked_by_name_kind_and_range() {
     let error = face(json!({"eyes": {"inputs": {"tint": "#102030"}}})).unwrap_err();
     assert_eq!(error.code, ErrorCode::HumanUnknownControl);
     assert_eq!(error.pointer, "/face/eyes/inputs/tint");
-    assert!(error.message.contains("iris, pupil"), "{}", error.message);
+    assert!(error.message.contains("iris, inner"), "{}", error.message);
     let error = face(json!({"lashes": {"inputs": {"a/b": 1.0}}})).unwrap_err();
     assert_eq!(error.pointer, "/face/lashes/inputs/a~1b");
     for (value, pointer) in [

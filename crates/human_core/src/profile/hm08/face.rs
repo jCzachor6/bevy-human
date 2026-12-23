@@ -54,6 +54,11 @@ impl RestFace {
         }
     }
 
+    /// The rings of vertices around the opening of the mouth.
+    pub(super) fn mouth(&self) -> &[Vec<usize>] {
+        &self.mouth
+    }
+
     pub(crate) fn fit(&self, model: &BaseModel, points: &mut [Vec3], recipe: &HumanRecipe) {
         let control = |name: &str| recipe.modifiers.get(name).copied().unwrap_or_default() as f32;
         // A dropped jaw and independently positioned lips can have a

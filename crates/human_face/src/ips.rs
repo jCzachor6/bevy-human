@@ -439,8 +439,8 @@ mod tests {
             &loaded(&job(&[])).unwrap()
         ));
         let image = run(&job(&[("pupil", PaintInput::Number(0.5))])).expect("image");
-        assert_eq!((image.width, image.height), (256, 256));
-        assert_eq!(image.rgba.len(), 256 * 256 * 4);
+        assert_eq!((image.width, image.height), (1024, 1024));
+        assert_eq!(image.rgba.len(), 1024 * 1024 * 4);
         assert_eq!(image.normal, None);
         let unknown = run(&job(&[("colour", PaintInput::Number(1.0))])).unwrap_err();
         assert!(unknown.contains("no input `colour`"), "{unknown}");

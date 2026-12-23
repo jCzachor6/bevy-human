@@ -14,7 +14,7 @@ fn each_part_paints_the_same_image_for_the_same_seed() {
         ..Face::default()
     };
     for (kind, size) in [
-        (FaceKind::Eyes, (256, 256)),
+        (FaceKind::Eyes, (1024, 1024)),
         (FaceKind::Lashes, human_core::face::lashes::ATLAS),
         (FaceKind::Eyebrows, ATLAS),
         (FaceKind::Teeth, (256, 128)),
@@ -42,13 +42,13 @@ fn inputs_change_the_image_and_a_wrong_input_is_an_error() {
         .inputs
         .insert("iris".into(), FaceInput::Color("#2f6fd0".into()));
     let blue = human_face::paint(FaceKind::Eyes, &face).expect("image");
-    // The iris ring is blue: more blue than red at 20 pixels from the centre.
-    let pixel = ((128 * 256 + 148) * 4) as usize;
+    // The iris is blue in the middle between the collarette and the limbus.
+    let pixel = ((512 * 1024 + 512 + 190) * 4) as usize;
     assert!(blue.rgba[pixel + 2] > blue.rgba[pixel]);
     // The image is opaque, and its centre is the dark pupil.
     let (pixels, rest) = blue.rgba.as_chunks::<4>();
     assert!(rest.is_empty() && pixels.iter().all(|pixel| pixel[3] == 255));
-    let centre = ((128 * 256 + 128) * 4) as usize;
+    let centre = ((512 * 1024 + 512) * 4) as usize;
     assert!(
         blue.rgba[centre..centre + 3]
             .iter()
@@ -174,8 +174,8 @@ fn one_seed_gives_a_free_eye_colour_and_related_lashes_and_brows() {
                 ..Face::default()
             };
             let eye = human_face::paint(FaceKind::Eyes, &face).expect("eyes");
-            // A pixel of the iris ring, 28 pixels from the centre.
-            let at = ((128 * 256 + 156) * 4) as usize;
+            // Between the collarette and the limbus.
+            let at = ((512 * 1024 + 512 + 190) * 4) as usize;
             let (red, blue) = (i32::from(eye.rgba[at]), i32::from(eye.rgba[at + 2]));
             Sample {
                 brown_eyes: red > blue + 30,
@@ -465,17 +465,15 @@ fn brow_regions_have_soft_edges_relief_and_directional_highlights() {
     );
 }
 
-/// Each part publishes the material maps of its surface: a wet eye, hairs with
-/// stretched highlights, wet teeth that let light through their edges, a wet tongue.
+/// Each part publishes the material maps of its surface: hairs with stretched
+/// highlights, wet teeth that let light through their edges, a wet tongue.
 #[test]
 fn each_part_has_the_material_maps_of_its_surface() {
     use human_face::MapKind::*;
     let face = Face::default();
     let expected: [(FaceKind, &[human_face::MapKind]); 5] = [
-        (
-            FaceKind::Eyes,
-            &[Ao, Roughness, Clearcoat, ClearcoatRoughness],
-        ),
+        // The shader of the eye knows where the cornea is.
+        (FaceKind::Eyes, &[]),
         (FaceKind::Lashes, &[Anisotropy]),
         (FaceKind::Eyebrows, &[Ao, Roughness, Anisotropy]),
         (

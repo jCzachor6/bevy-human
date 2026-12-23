@@ -101,27 +101,27 @@ asset Pupil {
     white = #d9d1c8 to #e6dfd6 with typical
     far = color.mix(white, #c08d78, 0.62)
     rect(0, 0, 1024, 1024, far)
-    for step in 0..48 {
-      t = float(step) / 47.0
+    for step in 0..16 {
+      t = float(step) / 15.0
       r = 512.0 - t * 120.0
       oval(512.0, 512.0, r, r, color.mix(far, white, smoothstep(0.0, 1.0, t)))
     }
     // Pinker to the nose, where the vessels enter.
     layer glow(alpha=surface.source_over) {
-      for i in 0..24 {
-        k = 1.0 - float(i) / 24.0
-        oval(985.0, 520.0, 330.0 * k, 260.0 * k, color.set_a(#c9685c, int(5.0 + 6.0 * blood)))
+      for i in 0..12 {
+        k = 1.0 - float(i) / 12.0
+        oval(985.0, 520.0, 330.0 * k, 260.0 * k, color.set_a(#c9685c, int(10.0 + 12.0 * blood)))
       }
-      for i in 0..16 {
-        k = 1.0 - float(i) / 16.0
-        oval(30.0, 520.0, 260.0 * k, 230.0 * k, color.set_a(#c9685c, int(3.0 + 5.0 * blood)))
+      for i in 0..10 {
+        k = 1.0 - float(i) / 10.0
+        oval(30.0, 520.0, 260.0 * k, 230.0 * k, color.set_a(#c9685c, int(5.0 + 8.0 * blood)))
       }
     }
     surface.paint(glow, surface.source_over)
     // Broad patches: yellow fat and blue-gray thin places.
-    yellow = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.006, 0.006}, 0.08, seed.initial().fork("fat"), octaves = 3, softness = 0.8, comparison = noise.above, warp_amount = 0.0)
+    yellow = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.006, 0.006}, 0.08, seed.initial().fork("fat"), octaves = 2, softness = 0.8, comparison = noise.above, warp_amount = 0.0)
     surface.paint(yellow, #c9a86a24, blend = surface.source_over)
-    thin = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.008, 0.008}, 0.1, seed.initial().fork("thin"), octaves = 3, softness = 0.8, comparison = noise.above, warp_amount = 0.0)
+    thin = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.008, 0.008}, 0.1, seed.initial().fork("thin"), octaves = 2, softness = 0.8, comparison = noise.above, warp_amount = 0.0)
     surface.paint(thin, #8c98a828, blend = surface.source_over)
     stream.pop()
 
@@ -129,7 +129,7 @@ asset Pupil {
       vessels(blood, 0)
       vessels(blood, 1)
     }
-    surface.paint(web.blur(0.9), surface.source_over)
+    surface.paint(web.blur(0.8), surface.source_over)
   }
 
   // Vessels run from both corners of the eye toward the iris and fade out before it. The
@@ -188,8 +188,8 @@ asset Pupil {
     // The deep layer: the pigment behind the stroma, darker to the rim.
     deep = color.scale(zone, lerp(0.42, 0.56, light))
     oval(512.0, 512.0, RIM, RIM, deep)
-    for step in 0..40 {
-      t = float(step) / 39.0
+    for step in 0..20 {
+      t = float(step) / 19.0
       r = RIM - t * (RIM - collar)
       oval(512.0, 512.0, r, r, color.mix(color.scale(zone, 0.60), color.scale(zone, 0.86), smoothstep(0.0, 0.65, t)))
     }
@@ -291,14 +291,15 @@ asset Pupil {
 
     stream.push(seed.initial().fork("freckles"))
     if (chance(0.3)) {
-      layer spots(alpha=surface.source_over) {
-        for i in 0..(1 to 4) {
-          p = at(0.0 to TURN, lerp(collar, RIM * 0.92, 0.0 to 1.0))
-          size = 5.0 to 13.0
-          oval(p, size, size * (0.6 to 1.0), color.set_a(#4a2a14, 120 to 200))
+      for i in 0..(1 to 4) {
+        p = at(0.0 to TURN, lerp(collar, RIM * 0.92, 0.0 to 1.0))
+        size = 5.0 to 13.0
+        flat = 0.6 to 1.0
+        for soft in 0..5 {
+          reach = size + 3.0 - float(soft) * 1.6
+          oval(p, reach, reach * flat, #4a2a1440)
         }
       }
-      surface.paint(spots.blur(2.4), surface.source_over)
     }
     stream.pop()
   }

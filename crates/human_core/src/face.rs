@@ -550,7 +550,11 @@ fn eyes(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
             let uv = Vec2::new(0.5 - sign * reach * turn.cos(), 0.5 - reach * turn.sin());
             // The normals are those of the sphere. The eye shader bends them for the cornea.
             surface.normals.push(direction);
-            surface.push(center + direction * (radius * (1.0 + cornea(angle))), uv, pole)
+            surface.push(
+                center + direction * (radius * (1.0 + cornea(angle))),
+                uv,
+                pole,
+            )
         };
         let front = vertex(&mut surface, 0.0, 0.0);
         let mut rings = Vec::new();
@@ -1014,7 +1018,8 @@ mod tests {
             for index in first..first + half {
                 // Only the cornea stands out of the ball.
                 let height = surface.positions[index].distance(center) - 0.012;
-                let clear = (surface.uvs[index] - Vec2::splat(0.5)).length() < 0.99 * IRIS_UV_RADIUS;
+                let clear =
+                    (surface.uvs[index] - Vec2::splat(0.5)).length() < 0.99 * IRIS_UV_RADIUS;
                 assert_eq!(height > 1e-6, clear, "{index} {height}");
                 assert!(height < 0.012 * CORNEA_HEIGHT + 1e-6);
                 assert!((surface.normals[index].length() - 1.0).abs() < 1e-5);
