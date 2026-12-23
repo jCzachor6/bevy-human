@@ -29,6 +29,10 @@ const HELD: f32 = 0.75;
 
 /// How fast a bundle moves away from the back along its length, in meters per meter.
 const LEAD: f32 = 1.1;
+/// The length of loose hair that stays on the neck, in meters, and how far longer hair can move
+/// away from the body for each meter past it.
+const SHORT: f32 = 0.02;
+const COLLAR: f32 = 0.45;
 
 /// The path of a guide.
 pub(super) struct Path {
@@ -55,7 +59,12 @@ pub(super) fn paths(
         let tied = match guide.tie {
             None => {
                 let side = skin.side(points[points.len() - 1]);
-                let drape = |p| side.map_or(p, |side| skin.drape(p, side));
+                // Only hair that is long enough lies over a collar.
+                let drape = |p: Vec3| {
+                    let free = COLLAR * (p.distance(root.point) - SHORT).max(0.0);
+                    let push = side.map_or(Vec3::ZERO, |side| skin.drape(p, side) - p);
+                    p + push.clamp_length_max(free)
+                };
                 settle(&mut points, skin, root.point, drape);
                 // A coil turns as tightly as it is drawn.
                 if guide.tile != tile::COIL {

@@ -31,7 +31,8 @@ asset WovenBraid {
     stream.push(seed.initial().fork("braid"))
     lean = -0.20 to 0.20
     reach = (1.95 to 2.25) * length
-    turns = 4.6 to 5.4
+    // A longer braid has more crossings, not longer ones.
+    turns = (4.6 to 5.4) * lerp(0.45, 1.0, length)
     low = 1.88 to 2.06
     stream.pop()
     first = 0
