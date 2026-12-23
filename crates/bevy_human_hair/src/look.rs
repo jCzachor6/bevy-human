@@ -17,7 +17,7 @@ const WHITE: [u8; 3] = [0xc9, 0xc6, 0xc0];
 pub fn strand_width(kind: HairKind) -> f32 {
     match kind {
         HairKind::Scalp => 0.00024,
-        HairKind::Beard => 0.00016,
+        HairKind::Beard => 0.00018,
     }
 }
 

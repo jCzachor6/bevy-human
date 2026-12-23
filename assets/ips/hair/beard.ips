@@ -28,22 +28,22 @@ asset Beard {
   output list point profile
 
   // The host takes this many guides at most.
-  const i32 most = 4090
+  const i32 most = 6140
 
   draw {
     first = 0
     knot = 0
-    dense = min(1.0, 0.48 + 0.38 * fullness)
+    // The beard of an adult man is closed. Only a thin one is patchy.
+    dense = clamp(0.36 + 0.64 * fullness, 0.0, 1.0)
     // A full beard hides the chin: more strips lie there.
     if (style == 3 || style == 4) {
-      dense = min(1.0, 0.56 + 0.40 * fullness)
       for i in 0..520 {
         stream.push(seed.initial().fork("chin").fork(i))
         x = -0.34 to 0.34
         y = 0.02 to 0.34
         keep = 0.0 to 1.0
         stream.pop()
-        f = face.Face(x = x, y = y)
+        f = face.Face(x = x, y = y, gaps = gaps(fullness))
         if (keep < smoothstep(0.25, 0.95, f.cover) * (1.0 - smoothstep(0.20, 0.34, f.ax)) * dense) {
           hair(style, 40000 + i, 0, x, y, first, knot, length, fullness, curl)
           first = first + 1
@@ -52,16 +52,17 @@ asset Beard {
       }
     }
     if (style > 1) {
-      for row in 0..50 {
-        for column in 0..106 {
-          id = row * 106 + column
+      for row in 0..54 {
+        for column in 0..96 {
+          id = row * 96 + column
           stream.push(seed.initial().fork("strip").fork(id))
-          x = (float(column) - 52.5 + 0.5 * float(row % 2) + (-0.45 to 0.45)) * 0.0207
-          y = (float(row) + (-0.45 to 0.45)) * 0.0192 - 0.125
+          x = (float(column) - 47.5 + 0.5 * float(row % 2) + (-0.45 to 0.45)) * 0.0228
+          y = (float(row) + (-0.45 to 0.45)) * 0.0204 - 0.125
           keep = 0.0 to 1.0
           stream.pop()
-          // The strips begin a little inside the border. Single hairs go on to it.
-          if (keep < smoothstep(0.20, 0.90, cover(style, x, y)) * dense && first < most) {
+          // The strips begin a little inside the border and do not reach down the throat. Single
+          // hairs go on to it.
+          if (keep < smoothstep(0.38, 0.90, cover(style, x, y, fullness)) * dense && first < most) {
             hair(style, id, 0, x, y, first, knot, length, fullness, curl)
             first = first + 1
             knot = knot + 5
@@ -69,15 +70,15 @@ asset Beard {
         }
       }
     }
-    for row in 0..52 {
-      for column in 0..118 {
-        id = 10000 + row * 118 + column
+    for row in 0..58 {
+      for column in 0..114 {
+        id = 10000 + row * 114 + column
         stream.push(seed.initial().fork("single").fork(id))
-        x = (float(column) - 58.5 + 0.5 * float(row % 2) + (-0.5 to 0.5)) * 0.0182
-        y = (float(row) + (-0.5 to 0.5)) * 0.0180 - 0.125
+        x = (float(column) - 56.5 + 0.5 * float(row % 2) + (-0.5 to 0.5)) * 0.0192
+        y = (float(row) + (-0.5 to 0.5)) * 0.0190 - 0.125
         keep = 0.0 to 1.0
         stream.pop()
-        if (keep < cover(style, x, y) * dense && first < most) {
+        if (keep < cover(style, x, y, fullness) * dense && first < most) {
           hair(style, id, 1, x, y, first, knot, length, fullness, curl)
           first = first + 1
           knot = knot + 5
@@ -86,11 +87,11 @@ asset Beard {
     }
     // The row above the lip is narrow, and everybody looks at it: more of both. Most without the
     // rest of the beard, because the skin below a moustache alone has no dark ground.
-    more = 1150
-    if (style == 5) { more = 4600 }
-    if (style == 6) { more = 2300 }
+    more = 2300
+    if (style == 5) { more = 7200 }
+    if (style == 6) { more = 3200 }
     for i in 0..more {
-      single = int(i % 5 > 1)
+      single = i % 2
       stream.push(seed.initial().fork("lip").fork(i))
       x = -0.33 to 0.33
       y = -0.115 to 0.085
@@ -127,41 +128,46 @@ asset Beard {
   }
 
   // How dense the beard is at a place, from 0 to 1. The borders are soft curves with small bays.
-  cover(style: i32, x: f32, y: f32) -> f32 {
-    bays = 0.5 * noise.fbm({x * 8.0, y * 8.0}, 2, seed.initial().fork("border"))
+  cover(style: i32, x: f32, y: f32, fullness: f32) -> f32 {
+    bays = 0.6 * noise.fbm({x * 8.0, y * 8.0}, 2, seed.initial().fork("border"))
     patches = noise.fbm({x * 5.0 + 9.0, y * 5.0}, 2, seed.initial().fork("patches"))
-    // How far it goes down the neck.
-    reach = 0.24
-    if (style == 1) { reach = 0.36 }
-    if (style == 6) { reach = 0.16 }
-    f = face.Face(x = x, y = y, bays = bays, reach = reach)
-    // The line past the corner of the mouth that a moustache and a goatee share.
+    thin = gaps(fullness)
+    f = face.Face(x = x, y = y, bays = bays, gaps = thin)
+    // The line past the corner of the mouth, where a moustache ends.
     line = f.side * f.over * (1.0 - smoothstep(0.295, 0.350, f.ax))
     all = f.cover
-    // The throat below a full beard is hidden.
-    if (style == 3 || style == 4) { all = all * lerp(1.0, 0.45, smoothstep(f.edge + 0.04, f.edge + 0.13, y)) }
+    // On the throat the hairs stand farther apart. Below a full beard it is hidden.
+    throat = smoothstep(f.edge + 0.05, f.edge + 0.16, y)
+    if (style > 1) { all = all * lerp(1.0, 0.42, throat) }
     if (style == 5) { all = max(f.lip, line * (1.0 - smoothstep(0.03, 0.10, y))) }
-    if (style == 6) { all = max(max(f.chin * float(y > -0.02) * (1.0 - f.past), line) * f.neck, f.lip) }
-    return clamp(all * (0.94 + 0.2 * patches), 0.0, 1.0)
+    if (style == 6) { all = all * f.around }
+    return clamp(all * (1.0 - 0.1 * thin + lerp(0.12, 0.7, thin) * patches), 0.0, 1.0)
+  }
+
+  // How thin a beard is, from 0 at the usual density to 1 at the lowest.
+  gaps(fullness: f32) -> f32 {
+    return clamp((1.0 - fullness) / 0.4, 0.0, 1.0)
   }
 
   // The length of a hair at a place: full at the chin, less on the cheek, short at each border.
   long(style: i32, f: face.Face, y: f32) -> f32 {
     ax = f.ax
-    top = 0.062
+    top = 0.068
     if (style == 1) { top = 0.015 }
     if (style >= 3) { top = 0.140 }
-    if (style == 6) { top = 0.090 }
+    if (style == 6) { top = 0.100 }
     if (f.lip > 0.05 && y < 0.05) {
       // The moustache is short below the nose and longest at the corners of the mouth.
       if (style == 1) { return top }
-      return lerp(0.046, 0.058, smoothstep(0.02, 0.22, ax)) * lerp(0.62, 1.0, smoothstep(-0.10, -0.06, y)) * lerp(1.0, 1.55, float(style >= 3 && style < 6))
+      return lerp(0.050, 0.062, smoothstep(0.02, 0.22, ax)) * lerp(0.72, 1.0, smoothstep(-0.10, -0.06, y)) * lerp(1.0, 1.45, float(style >= 3 && style < 6))
     }
     cheek = lerp(smoothstep(-0.05, 0.13, y), smoothstep(f.upper - 0.03, f.upper + 0.20, y), f.past)
     whole = top * lerp(1.0, 0.62, smoothstep(0.12, 0.55, ax)) * lerp(1.0, 0.75, smoothstep(0.7, 1.0, ax))
     // Where the beard is thin its hairs are short.
     if (style > 1) { whole = whole * lerp(0.35, 1.0, smoothstep(0.1, 0.9, f.cover)) }
-    if (style > 1) { whole = whole * lerp(0.20, 1.0, cheek) * lerp(1.0, 0.28, smoothstep(f.edge + 0.04, f.edge + 0.28, y)) }
+    // That of a long beard hangs over the roots of its locks.
+    if (style == 4) { whole = whole * lerp(1.0, 1.7, (1.0 - smoothstep(0.16, 0.40, ax)) * smoothstep(0.02, 0.18, y)) }
+    if (style > 1) { whole = whole * lerp(0.20, 1.0, cheek) * lerp(1.0, 0.20, smoothstep(f.edge + 0.04, f.edge + 0.26, y)) }
     return whole
   }
 
@@ -171,16 +177,18 @@ asset Beard {
     ax = f.ax
     fold = lerp(0.50, 0.28, smoothstep(0.3, 0.7, ax)) * smoothstep(0.20, 0.42, y) * (1.0 - smoothstep(0.45, 0.70, y) * (1.0 - smoothstep(0.35, 0.7, ax)))
     down = -(0.10 + 0.56 * smoothstep(-0.1, 0.7, ax) + fold) * smoothstep(0.0, 0.10, ax)
-    if (f.lip > 0.05 || (ax > 0.21 && ax < 0.36 && y < 0.12)) {
-      // The moustache parts below the nose, sweeps to the corners of the mouth and goes on down.
-      // It leans outward most along the lip, and less below the nose.
-      sweep = lerp(0.22, 0.92, smoothstep(0.0, 0.17, ax)) * lerp(0.55, 1.0, smoothstep(-0.100, -0.035, y)) - 0.80 * smoothstep(0.18, 0.34, ax)
-      return lerp(sweep, down, smoothstep(0.02, 0.16, y) * smoothstep(0.22, 0.30, ax))
+    // The moustache parts below the nose, sweeps to the corners of the mouth and goes on down. It
+    // leans outward most along the lip, and less below the nose. Past the corner it joins the flow
+    // of the cheek and the chin without a jump.
+    joined = max(smoothstep(0.035, 0.115, y), smoothstep(0.24, 0.42, ax))
+    if (f.lip > 0.05 || (ax > 0.20 && joined < 1.0)) {
+      sweep = lerp(0.22, 0.92, smoothstep(0.0, 0.17, ax)) * lerp(0.55, 1.0, smoothstep(-0.100, -0.035, y))
+      return lerp(sweep, down, joined)
     }
     return down
   }
 
-  // A strip of fifteen hairs (`single` 0) or a single hair (`single` 1), of five knots.
+  // A strip of 21 hairs (`single` 0) or a single hair (`single` 1), of five knots.
   hair(style: i32, id: i32, single: i32, x: f32, y: f32, order: i32, start: i32, length: f32, volume: f32, curl: f32) {
     side = 1.0
     if (x < 0.0) { side = -1.0 }
@@ -200,7 +208,7 @@ asset Beard {
     up = (lerp(0.26, 0.42, chin) + 0.20 * brim + 0.45 * below) * (0.85 to 1.15)
     bow = -0.10 to 0.10
     rest = 0.0 to 0.0022
-    width = (0.0165 to 0.0230) * sqrt(volume)
+    width = (0.0195 to 0.0265) * sqrt(volume)
     if (over) { width = width * 0.75 }
     phase = 0.0 to 6.2831853
     rare = 0.0 to 1.0
@@ -271,10 +279,14 @@ asset Beard {
   lock(id: i32, i: i32, order: i32, start: i32, length: f32, volume: f32, curl: f32) {
     stream.push(seed.initial().fork("lock").fork(i))
     side = float(i % 2 * 2 - 1)
-    ax = 0.36 * pow((float(i / 2) + (0.0 to 1.0)) / 125.0, 0.85)
+    ax = 0.36 * pow((float(i / 2) + (0.0 to 1.0)) / 125.0, 1.25)
     jaw = face.Face(x = ax)
-    y = jaw.edge + (-0.115 to 0.095)
+    // From high on the chin to the throat.
+    y = jaw.edge + lerp(-0.170, 0.095, pow(0.0 to 1.0, 0.8))
     x = side * ax
+    // The first ones cross the middle and close it.
+    over = 0.0
+    if (i < 90) { over = -0.09 to 0.03 }
     reach = (0.90 to 1.34) * lerp(1.0, 0.42, smoothstep(0.06, 0.36, ax)) * length
     // Some end higher, so the beard gets thinner toward its point.
     if ((0.0 to 1.0) < 0.35) { reach = reach * (0.55 to 0.90) }
@@ -293,21 +305,21 @@ asset Beard {
     for k in 0..16 {
       if (k == 0) {
         path = {0.0, 0.0}
-        profile = {0.0, width * 0.8}
+        profile = {0.0, width * 0.3}
       } else if (k < 4) {
         s = float(k) * 0.022
         path = {sin(angle), cos(angle)} * s
-        profile = {out * sin(float(k) * 0.42), width * lerp(0.8, 1.0, float(k) / 3.0)}
+        profile = {out * sin(float(k) * 0.42), width * lerp(0.35, 0.8, float(k) / 3.0)}
       } else {
         q = float(k - 3) / 12.0
         d = q * reach
         swing = (0.010 + 0.060 * curl) * smoothstep(0.05, 0.4, q)
         // Together toward the tip, and a little forward before the beard falls straight.
         close = 1.0 - 0.52 * smoothstep(0.1, 1.0, q)
-        across = side * wx * 1.04 * close + 0.07 * deep * q + swing * sin(phase + d * rate)
+        across = side * (wx * 1.04 * close + over * smoothstep(0.0, 0.25, q)) + 0.07 * deep * q + swing * sin(phase + d * rate)
         ahead = wf * (1.0 - 0.45 * q) + 0.03 + 0.07 * sin(min(1.0, q * 1.5) * 3.14159265) + 0.06 * deep * (1.0 - 0.4 * q) + 0.8 * swing * cos(phase + d * rate)
         path = {across, wd + 0.05 + d}
-        profile = {ahead, width * (1.0 - 0.5 * smoothstep(0.6, 1.0, q))}
+        profile = {ahead, width * lerp(0.8, 1.0, smoothstep(0.0, 0.2, q)) * (1.0 - 0.5 * smoothstep(0.6, 1.0, q))}
       }
     }
   }
