@@ -4,7 +4,7 @@ use super::{
     pattern::{Hem, Join, Node, Panel, Pattern, Span, error},
 };
 use human_core::{HumanResult, Vec2};
-use std::{collections::BTreeMap, rc::Rc};
+use std::{collections::BTreeMap, sync::Arc};
 
 /// Two places on a side closer than this are the same place.
 const SAME: f32 = 2e-3;
@@ -91,7 +91,7 @@ pub(super) struct Piece {
     pub mirrored: bool,
     /// The first corner of the piece. The corners of all pieces have one numbering.
     pub first: usize,
-    pub blank: Rc<Blank>,
+    pub blank: Arc<Blank>,
 }
 
 /// All pieces of a garment. A corner is a vertex of one piece. Corners that a seam joins share
@@ -135,7 +135,7 @@ impl Sewn {
                 .iter()
                 .filter(|h| h.span.panel == id && h.band > 0.)
                 .collect();
-            let blank = Rc::new(blank(panel, id, &breaks, &counts, &bands, spacing));
+            let blank = Arc::new(blank(panel, id, &breaks, &counts, &bands, spacing));
             for mirrored in [false, true] {
                 if mirrored && !panel.mirrored {
                     continue;
@@ -144,7 +144,7 @@ impl Sewn {
                     panel: id,
                     mirrored,
                     first,
-                    blank: Rc::clone(&blank),
+                    blank: Arc::clone(&blank),
                 });
                 first += blank.flat.points.len();
             }

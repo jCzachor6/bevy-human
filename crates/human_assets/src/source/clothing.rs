@@ -35,7 +35,7 @@ const PROXY: &str = "proxies/male-generic";
 /// Converts a `human_core` or `human_clothes` error to an asset error, keeping the
 /// error code, pointer, and message. A present asset name goes into the message,
 /// because `AssetError` has no asset field.
-fn from_human(error: HumanError) -> AssetError {
+pub(super) fn from_human(error: HumanError) -> AssetError {
     let asset = error.asset.clone();
     let mut converted = AssetError::new(error.code.as_str(), error.pointer, error.message);
     if let Some(asset) = asset {
@@ -56,7 +56,7 @@ fn payload_kind(manifest: &PackageManifest, path: &str) -> AssetResult<PayloadKi
 
 /// Returns the only model asset of a package. A package with no model or with
 /// more than one model is an error.
-fn single_model_id(manifest: &PackageManifest) -> AssetResult<AssetId> {
+pub(super) fn single_model_id(manifest: &PackageManifest) -> AssetResult<AssetId> {
     let mut models = manifest
         .assets
         .iter()
@@ -153,7 +153,7 @@ fn imported_model(asset_id: &AssetId, mesh: &ClothingMesh) -> AssetResult<Import
 
 /// Builds the imported attachment of one fitted clothing mesh and validates it
 /// against the reference body vertex count.
-fn imported_attachment(
+pub(super) fn imported_attachment(
     asset_id: &AssetId,
     base: &BaseModel,
     mesh: &ClothingMesh,
@@ -232,6 +232,7 @@ fn default_materials(
         occlusion_texture: None,
         alpha_cutoff: None,
         flip_normal_y: false,
+        garment: None,
         diagnostics: Vec::new(),
     }
 }
@@ -330,6 +331,7 @@ pub fn fit_clothes_package(
             occlusion_texture: None,
             alpha_cutoff: None,
             flip_normal_y: false,
+            garment: None,
             diagnostics: vec![
                 "Fitted from GLB by fit-clothes; no textures in this build.".to_string(),
             ],
@@ -454,10 +456,14 @@ struct PreparedGarment {
 /// Generates the trousers, shoes, tunic, belt, and buckle, fits them to the hm08
 /// base of `core`, paints their texture programs, and writes a fresh wardrobe
 /// pack at `output` and `revision`. When a previous wardrobe pack is given, its
-/// male-generic body proxy carries over; nothing else of it does.
+/// male-generic body proxy carries over.
+///
+/// It also sews the garments of `human_clothes::wardrobe`. `only` limits them to these names;
+/// the others come from the previous pack as they are.
 pub fn build_generated_wardrobe(
     core: &ValidatedPackage,
     wardrobe_source: Option<&ValidatedPackage>,
+    only: Option<&[String]>,
     output: &Path,
     revision: &str,
     limits: &PackageLimits,
@@ -537,6 +543,19 @@ pub fn build_generated_wardrobe(
         });
     }
 
+    let (mut sewn, mut images) = super::wardrobe::sew(core, &package, only)?;
+    if let Some(source) = wardrobe_source {
+        for garment in human_clothes::wardrobe::GARMENTS {
+            if sewn.iter().any(|done| done.name == garment.name) {
+                continue;
+            }
+            let id =
+                AssetId::new(format!("{package}/clothes/{}", garment.name)).map_err(from_human)?;
+            sewn.extend(super::wardrobe::copy(source, &id, limits, &mut images)?);
+        }
+    }
+    sewn.sort_by(|a, b| a.asset.cmp(&b.asset));
+
     // Copy-through of the body proxy from a previous wardrobe pack: its payload, asset
     // location and catalog entry. Its material lives in the core package. Nothing else
     // of the source pack carries over.
@@ -610,9 +629,10 @@ pub fn build_generated_wardrobe(
             used_paths.insert(path.clone());
         }
     }
-    for (path, bytes) in &painted_textures {
-        writer.write(path, PayloadKind::Texture, bytes)?;
-        used_paths.insert(path.clone());
+    for (path, bytes) in painted_textures.iter().map(|(p, b)| (p, b)).chain(&images) {
+        if used_paths.insert(path.clone()) {
+            writer.write(path, PayloadKind::Texture, bytes)?;
+        }
     }
     writer.write_json(
         "compatibility.json",
@@ -701,6 +721,42 @@ pub fn build_generated_wardrobe(
         catalog.materials.insert(garment.material_id.clone());
     }
 
+    for garment in &sewn {
+        let attachment_path = format!("attachments/{}.hbin", garment.name);
+        let material_path = format!("materials/{}.json", garment.name);
+        writer.write(&attachment_path, PayloadKind::Attachment, &garment.payload)?;
+        writer.write_json(&material_path, PayloadKind::Material, &garment.material)?;
+        let material = garment.material.id.clone();
+        writer.manifest.assets.insert(
+            garment.asset.clone(),
+            AssetLocation {
+                kind: AssetKind::Attachment,
+                payloads: vec![attachment_path],
+                dependencies: vec![model_id.clone(), material.clone()],
+            },
+        );
+        writer.manifest.assets.insert(
+            material.clone(),
+            AssetLocation {
+                kind: AssetKind::Material,
+                payloads: vec![material_path],
+                dependencies: Vec::new(),
+            },
+        );
+        catalog.attachments.insert(
+            garment.asset.clone(),
+            AttachmentEntry {
+                compatibility: CompatibleAsset {
+                    models: BTreeSet::from([base.digest]),
+                },
+                slots: BTreeSet::from([AttachmentSlot::Clothes]),
+                default_material: material.clone(),
+                z_depth: garment.z_depth,
+            },
+        );
+        catalog.materials.insert(material);
+    }
+
     let mut inputs: Vec<SourceFile> = Vec::new();
     let model_location = core
         .manifest
@@ -733,6 +789,16 @@ pub fn build_generated_wardrobe(
             license_evidence: "notices/generated.txt".to_string(),
         });
     }
+    for (folder, name, bytes) in human_clothes::wardrobe::programs() {
+        inputs.push(SourceFile {
+            root: "human_clothes".to_string(),
+            path: format!("programs/{folder}/{name}.iprop"),
+            bytes: bytes.len() as u64,
+            digest: ContentDigest::of(bytes),
+            license: "MIT (this project)".to_string(),
+            license_evidence: "notices/generated.txt".to_string(),
+        });
+    }
     let provenance = Provenance {
         importer: format!("human_clothes {}", env!("CARGO_PKG_VERSION")),
         source_revision: Some(core.manifest.revision.clone()),
@@ -743,16 +809,17 @@ pub fn build_generated_wardrobe(
     let report = ImportReport {
         complete: true,
         counts: BTreeMap::from([
-            ("attachments".to_string(), prepared.len()),
-            ("materials".to_string(), prepared.len()),
+            ("attachments".to_string(), prepared.len() + sewn.len()),
+            ("materials".to_string(), prepared.len() + sewn.len()),
             ("proxies".to_string(), copied_proxies),
-            ("textures".to_string(), painted_textures.len()),
+            ("textures".to_string(), painted_textures.len() + images.len()),
         ]),
         imported: vec![
             "Generated trousers, shoes, tunic, belt and buckle fitted with human_clothes."
                 .to_string(),
+            "Garments sewn from pattern programs by human_clothes.".to_string(),
         ],
-        unsupported: vec!["Casual-suit and outer-coat are not in this revision.".to_string()],
+        unsupported: Vec::new(),
         diagnostics: Vec::new(),
     };
     writer.finish(&catalog, &provenance, &report)

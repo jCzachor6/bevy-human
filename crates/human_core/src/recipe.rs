@@ -191,6 +191,46 @@ pub struct Attachment {
     pub material: Option<AssetId>,
     #[serde(default = "yes")]
     pub enabled: bool,
+    /// Dyes, wear and dirt. The images of the garment stay shared.
+    // Serialization leaves out an empty object: a recipe without it keeps its encoding.
+    #[serde(default, skip_serializing_if = "GarmentInputs::is_empty")]
+    pub inputs: GarmentInputs,
+}
+
+/// The look of one garment. An absent value is the one of its material.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct GarmentInputs {
+    /// Dye of the first fabric as `#rrggbb`.
+    #[schemars(regex(pattern = "^#[0-9a-fA-F]{6}$"))]
+    pub primary: Option<String>,
+    /// Dye of the second fabric.
+    #[schemars(regex(pattern = "^#[0-9a-fA-F]{6}$"))]
+    pub secondary: Option<String>,
+    /// Dye of the third fabric: embroidery, thread and fittings.
+    #[schemars(regex(pattern = "^#[0-9a-fA-F]{6}$"))]
+    pub trim: Option<String>,
+    /// How much the garment is rubbed and faded: 0 is new.
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub wear: Option<f64>,
+    /// How soiled the garment is: 0 is clean.
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub dirt: Option<f64>,
+}
+
+impl GarmentInputs {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The dyes with their names, in the order of the fabrics.
+    pub fn dyes(&self) -> [(&'static str, Option<&str>); 3] {
+        [
+            ("primary", self.primary.as_deref()),
+            ("secondary", self.secondary.as_deref()),
+            ("trim", self.trim.as_deref()),
+        ]
+    }
 }
 
 /// Eyes, eyelashes, eyebrows, teeth and tongue that this project builds and paints
@@ -562,10 +602,9 @@ impl ValidatedRecipe {
             .as_array_mut()
             .expect("attachments array")
         {
-            attachment
-                .as_object_mut()
-                .expect("attachment object")
-                .remove("material");
+            let attachment = attachment.as_object_mut().expect("attachment object");
+            attachment.remove("material");
+            attachment.remove("inputs");
         }
         // An absent object leaves the digest of a bare scalp unchanged.
         object.remove("hair");

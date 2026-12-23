@@ -3,7 +3,7 @@
 //!
 //! Lengths are in millimeters. `docs/wardrobe.md` describes each list.
 use super::cut::Side;
-use human_core::{ErrorCode, HumanError, HumanResult, Vec2, Vec3};
+use human_core::{ErrorCode, HumanError, HumanResult, Vec2, Vec3, attachment::Fabric};
 use std::collections::BTreeMap;
 
 /// The lists of a program by name. Each row has the numbers of a point, a circle or a
@@ -163,6 +163,12 @@ pub struct Pattern {
     pub(super) cover: f32,
     /// The body stays visible this near to an open edge.
     pub(super) margin: f32,
+    /// How the cloth moves in the game.
+    pub(super) fabric: Fabric,
+    /// The dye of each fabric and its place in the list of fabrics.
+    pub dyes: Vec<([f32; 3], usize)>,
+    /// How worn and how dirty the garment is by default.
+    pub used: [f32; 2],
 }
 
 struct Reader<'a>(&'a Lists);
@@ -204,6 +210,11 @@ fn whole(value: f32, name: &str) -> HumanResult<usize> {
 }
 
 impl Pattern {
+    /// The size of the sheet in meters.
+    pub fn sheet(&self) -> [f32; 2] {
+        (self.size * 0.001).to_array()
+    }
+
     /// Read and check the lists of a program.
     pub fn from_lists(lists: &Lists) -> HumanResult<Self> {
         let read = Reader(lists);
@@ -347,6 +358,22 @@ impl Pattern {
             return Err(error("the sheet needs a size"));
         }
         let limits = read.need("limits", 3, 1)?[0];
+        let moves = read.need("fabric", 4, 1)?[0];
+        let fabric = Fabric {
+            thickness: moves[0] * 0.001,
+            mass: moves[1],
+            stretch: moves[2],
+            bend: moves[3],
+        };
+        let dyes = read
+            .rows("dyes", 4)?
+            .iter()
+            .map(|d| Ok(([d[0], d[1], d[2]].map(|v| v / 255.), whole(d[3], "dyes")?)))
+            .collect::<HumanResult<Vec<_>>>()?;
+        if dyes.is_empty() || dyes.len() > human_core::garment::SLOTS {
+            return Err(error("a garment has one to three dyes"));
+        }
+        let used = read.need("used", 2, 1)?[0];
         Ok(Self {
             panels,
             seams,
@@ -359,6 +386,9 @@ impl Pattern {
             triangles: whole(limits[0], "limits")?,
             cover: limits[1] * 0.001,
             margin: limits[2] * 0.001,
+            fabric,
+            dyes,
+            used: [used[0], used[1]],
         })
     }
 }

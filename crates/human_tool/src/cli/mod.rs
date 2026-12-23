@@ -121,6 +121,7 @@ pub(super) fn run() -> ToolResult<()> {
         Command::BuildWardrobe {
             package,
             source_wardrobe,
+            only,
             revision,
             output,
         } => text::write_import(
@@ -128,6 +129,7 @@ pub(super) fn run() -> ToolResult<()> {
                 &ImportRequest::BuildWardrobe {
                     package,
                     source_wardrobe,
+                    only,
                     output,
                     revision,
                 },

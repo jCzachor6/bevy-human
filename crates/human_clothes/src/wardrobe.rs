@@ -1,0 +1,104 @@
+//! The programs of the wardrobe: tiles of fabric, trims and the patterns of the garments.
+//!
+//! The sources are in `assets/ips/clothes` and compile to the files in `programs` with
+//! `scripts/build-ips.sh`. A package build runs each program once at seed 1; a game never
+//! runs them.
+
+/// A compiled program.
+#[derive(Clone, Copy, Debug)]
+pub struct Program {
+    pub name: &'static str,
+    pub bytes: &'static [u8],
+}
+
+macro_rules! programs {
+    ($folder:literal: $($name:literal),* $(,)?) => {
+        &[$(Program {
+            name: $name,
+            bytes: include_bytes!(concat!("../programs/", $folder, "/", $name, ".iprop")),
+        }),*]
+    };
+}
+
+/// The tiling fabrics. A pattern program names them by their place in this list.
+pub const FABRICS: &[Program] = programs!["fabrics": "linen", "wool", "thread", "leather", "iron"];
+
+/// The trims, in the order of their strips. `finishes` in a pattern program names them by
+/// their place in this list.
+pub const TRIMS: &[Program] =
+    programs!["trims": "hem", "lozenge", "scroll", "binding", "strap", "cord"];
+
+/// The tile that breaks up wear and dirt.
+pub const GRIME: Program = Program {
+    name: "grime",
+    bytes: include_bytes!("../programs/fabrics/grime.iprop"),
+};
+
+/// The body that a garment is sewn on. It fits every other body too, but looks best on bodies
+/// like this one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum FormKind {
+    Woman,
+    Man,
+}
+
+impl FormKind {
+    pub const ALL: [Self; 2] = [Self::Woman, Self::Man];
+
+    /// The values of `body.gender`, `body.muscle` and `body.weight` of the form.
+    pub fn body(self) -> [f64; 3] {
+        match self {
+            Self::Woman => [0.0, 0.5, 0.45],
+            Self::Man => [1.0, 0.65, 0.5],
+        }
+    }
+}
+
+/// A garment of the wardrobe.
+#[derive(Clone, Copy, Debug)]
+pub struct Garment {
+    /// The last part of its asset ID. The file of its program has underscores for the dashes.
+    pub name: &'static str,
+    pub program: &'static [u8],
+    pub form: FormKind,
+    /// The body part that scales the distances to the body: see `dimension_scales`.
+    pub dimension: &'static str,
+    /// Garments with a larger number lie outside of those with a smaller one.
+    pub z_depth: i32,
+    /// The garments that it is sewn over. It does not need them to be worn.
+    pub over: &'static [&'static str],
+}
+
+macro_rules! garment {
+    ($name:literal, $file:literal, $form:ident, $dimension:literal, $depth:literal, $over:expr) => {
+        Garment {
+            name: $name,
+            program: include_bytes!(concat!("../programs/patterns/", $file, ".iprop")),
+            form: FormKind::$form,
+            dimension: $dimension,
+            z_depth: $depth,
+            over: &$over,
+        }
+    };
+}
+
+/// All garments that are sewn from patterns. A garment comes after those that it lies over.
+pub const GARMENTS: &[Garment] = &[garment!(
+    "linen-underdress",
+    "linen_underdress",
+    Woman,
+    "Torso",
+    100,
+    []
+)];
+
+/// All programs of the wardrobe with their folders.
+pub fn programs() -> impl Iterator<Item = (&'static str, &'static str, &'static [u8])> {
+    let list = |folder, programs: &'static [Program]| {
+        programs.iter().map(move |p| (folder, p.name, p.bytes))
+    };
+    list("fabrics", FABRICS)
+        .chain([("fabrics", GRIME.name, GRIME.bytes)])
+        .chain(list("trims", TRIMS))
+        .chain(GARMENTS.iter().map(|g| ("patterns", g.name, g.program)))
+}

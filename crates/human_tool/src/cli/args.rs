@@ -98,6 +98,9 @@ pub(super) enum Command {
         /// The manifest of the existing wardrobe package. Omit it for a first wardrobe.
         #[arg(long)]
         source_wardrobe: Option<PathBuf>,
+        /// Sew only this garment and take the others from the source wardrobe. Repeat for more.
+        #[arg(long, value_name = "NAME", requires = "source_wardrobe")]
+        only: Vec<String>,
         /// The new revision. It must differ from the revision of the package.
         #[arg(long)]
         revision: String,

@@ -260,6 +260,7 @@ pub fn hair_material(
             occlusion_texture: None,
             alpha_cutoff: Some(0.33),
             flip_normal_y: false,
+            garment: None,
             diagnostics: Vec::new(),
         },
         color: Some(color),
@@ -310,6 +311,7 @@ fn face_material(kind: FaceKind, face: &Face) -> AssetResult<ResolvedMaterial> {
             occlusion_texture: None,
             alpha_cutoff,
             flip_normal_y: false,
+            garment: None,
             diagnostics: Vec::new(),
         },
         color: Some(MaterialTexture {
@@ -366,6 +368,7 @@ fn skin_material(
         occlusion_texture: None,
         alpha_cutoff: None,
         flip_normal_y: false,
+        garment: None,
         diagnostics: Vec::new(),
     };
     let mut maps = PaintedMaps::new("skin/", skin::SIZE, skin::SIZE, &image.maps);
@@ -549,6 +552,7 @@ mod tests {
             occlusion_texture: None,
             alpha_cutoff: None,
             flip_normal_y: false,
+            garment: None,
             diagnostics: Vec::new(),
         };
         apply_surface(&mut material, &Surface::default());

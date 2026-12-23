@@ -9,6 +9,9 @@ mod cut;
 mod field;
 mod finish;
 mod form;
+#[cfg(feature = "ips")]
+pub mod images;
+mod mesh;
 mod pattern;
 #[cfg(feature = "ips")]
 pub mod program;

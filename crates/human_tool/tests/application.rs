@@ -119,6 +119,7 @@ impl MaterialSource for NoClips {
                 occlusion_texture: None,
                 alpha_cutoff: None,
                 flip_normal_y: false,
+                garment: None,
                 diagnostics: Vec::new(),
             },
             color: None,

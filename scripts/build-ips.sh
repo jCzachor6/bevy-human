@@ -57,6 +57,17 @@ cat "$SOURCES"/skin/*.ips | shasum -a 256 | cut -d ' ' -f 1 >"$DEST/skin/sources
 
 CLOTHES_DEST="$ROOT/crates/human_clothes/programs"
 mkdir -p "$CLOTHES_DEST"
+# The fabrics, the trims and the patterns of the garments. They get one hash of all sources.
+for part in fabrics trims patterns; do
+    mkdir -p "$CLOTHES_DEST/$part"
+    for source in "$SOURCES/clothes/$part"/*.ips; do
+        name="$(basename "$source" .ips)"
+        grep -q '^asset ' "$source" || continue
+        "$IPC" "$source" -o "$CLOTHES_DEST/$part/$name.iprop" >/dev/null
+        echo "compiled clothes/$part/$name.ips"
+    done
+done
+cat "$SOURCES"/clothes/{fabrics,trims,patterns}/*.ips | shasum -a 256 | cut -d ' ' -f 1 >"$CLOTHES_DEST/sources.sha256"
 for name in trousers shoes tunic belt; do
     "$IPC" "$SOURCES/clothes/$name.ips" -o "$CLOTHES_DEST/$name.iprop" >/dev/null
     shasum -a 256 "$SOURCES/clothes/$name.ips" | cut -d ' ' -f 1 >"$CLOTHES_DEST/$name.sha256"

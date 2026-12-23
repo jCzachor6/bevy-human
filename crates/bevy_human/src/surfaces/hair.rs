@@ -134,6 +134,7 @@ fn native() -> NativeMaterial {
         occlusion_texture: None,
         alpha_cutoff: Some(bevy_human_hair::maps::CUTOFF),
         flip_normal_y: false,
+        garment: None,
         diagnostics: Vec::new(),
     }
 }

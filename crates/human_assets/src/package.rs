@@ -908,16 +908,16 @@ impl ValidatedPackage {
                     {
                         return Err(AssetError::data(&entry.path, "invalid alpha cutoff"));
                     }
-                    for texture in [
-                        material.color_texture,
-                        material.normal_texture,
-                        material.occlusion_texture,
-                    ]
-                    .into_iter()
-                    .flatten()
-                    {
-                        if self.kind(&texture) != Some(PayloadKind::Texture) {
-                            return Err(AssetError::data(&entry.path, "unresolved color texture"));
+                    if material.garment.as_ref().is_some_and(|garment| {
+                        !garment.is_valid()
+                            || material.color_texture.is_none()
+                            || material.normal_texture.is_none()
+                    }) {
+                        return Err(AssetError::data(&entry.path, "invalid garment material"));
+                    }
+                    for texture in material.textures() {
+                        if self.kind(texture) != Some(PayloadKind::Texture) {
+                            return Err(AssetError::data(&entry.path, "unresolved texture"));
                         }
                     }
                 }
