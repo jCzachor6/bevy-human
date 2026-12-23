@@ -125,11 +125,14 @@ fn fit_mouth_interior(points: &mut [Vec3], model: &BaseModel, seam: &[usize]) {
             .reduce(f32::min);
         if let Some(tip) = tip {
             let down = (tip - mid.y + 0.105 * width).clamp(0., 0.17 * width);
-            // A smile pulls the lips against the teeth. The arches of hm08 touch the skin already,
-            // and the lower one does not close behind the upper one as in a human bite.
+            // A smile pulls the lips and the cheeks against the teeth. The arches of hm08 are a
+            // tenth wider than those of a human and touch the skin at rest, and the lower one does
+            // not close behind the upper one.
             for (arch, back) in [(upper, 0.065), (lower, 0.135)] {
                 for &i in arch {
-                    points[i as usize] -= Vec3::new(0., down, back * width);
+                    let p = &mut points[i as usize];
+                    p.x = mid.x + (p.x - mid.x) * 0.9;
+                    *p -= Vec3::new(0., down, back * width);
                 }
             }
         }

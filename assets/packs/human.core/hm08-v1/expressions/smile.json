@@ -10,6 +10,7 @@
     "MouthRightPullSide": 0.5,
     "MouthRightPullVertical": 0.62,
     "RightCheekUp": 0.7,
-    "RightLowerLidUp": 0.5
+    "RightLowerLidUp": 0.5,
+    "lowerLipVertical": 0.3
   }
 }
