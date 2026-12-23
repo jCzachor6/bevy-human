@@ -174,10 +174,15 @@ pub(super) struct Sheet {
 
 impl Sheet {
     /// `outward` gives the way out of the body at a place.
-    pub fn new(surface: &Surface, spacing: f32, outward: impl Fn(Vec3) -> Vec3) -> Self {
+    ///
+    /// A piece that nothing holds rides on the cloth beside it when it is small, as a loop does on
+    /// a strap. Others hang from their highest points.
+    pub fn new(surface: &mut Surface, spacing: f32, outward: impl Fn(Vec3) -> Vec3) -> Self {
         let count = surface.places.len();
         let neighbors = surface.neighbors();
-        let on = carriers(surface, &neighbors, outward);
+        let mut on = carriers(surface, &neighbors, outward);
+        hold_loose(surface, &neighbors, &mut on);
+        let surface = &*surface;
         let sheet = |v: u32| on[v as usize] == v;
         // The moving cloth, and a band of the cloth that holds it.
         let mut region = vec![false; count];
@@ -195,7 +200,6 @@ impl Sheet {
         for v in 0..count {
             region[v] = band[v] < f32::INFINITY;
         }
-        drop_loose(surface, &neighbors, &mut region);
         let (vertices, owner) = sample(surface, &neighbors, &region, spacing);
         let mut sheet = Self {
             links: vec![Vec::new(); vertices.len()],
@@ -277,11 +281,19 @@ fn spread(
     }
 }
 
-/// Take pieces out of the region that no pinned vertex holds: they would fall off.
-fn drop_loose(surface: &Surface, neighbors: &[Vec<u32>], region: &mut [bool]) {
-    let mut seen = vec![false; region.len()];
-    for first in 0..region.len() {
-        if !region[first] || seen[first] {
+/// The greatest size of a loose piece that rides on the cloth beside it, how far away this cloth
+/// is at most, and how much of the top holds another loose piece, in meters.
+const SMALL: f32 = 0.12;
+const BESIDE: f32 = 0.04;
+const TOP: f32 = 0.008;
+
+/// Hold each piece that moves and that no vertex holds.
+fn hold_loose(surface: &mut Surface, neighbors: &[Vec<u32>], on: &mut [u32]) {
+    let mut seen = vec![false; on.len()];
+    let mut loose = Vec::new();
+    let mut held = Vec::new();
+    for first in 0..on.len() {
+        if seen[first] || neighbors[first].is_empty() {
             continue;
         }
         let mut piece = vec![first as u32];
@@ -289,16 +301,46 @@ fn drop_loose(surface: &Surface, neighbors: &[Vec<u32>], region: &mut [bool]) {
         let mut next = 0;
         while next < piece.len() {
             for &w in &neighbors[piece[next] as usize] {
-                if region[w as usize] && !seen[w as usize] {
+                if !seen[w as usize] {
                     seen[w as usize] = true;
                     piece.push(w);
                 }
             }
             next += 1;
         }
-        if piece.iter().all(|v| surface.free[*v as usize] > PINNED) {
+        if piece.iter().any(|v| surface.free[*v as usize] <= PINNED) {
+            held.extend(piece.into_iter().filter(|v| on[*v as usize] == *v));
+        } else if piece.iter().any(|v| on[*v as usize] == *v) {
+            loose.push(piece);
+        }
+    }
+    let held = held.into_iter().map(|v| (v, surface.places[v as usize]));
+    let held = Cells::new(BESIDE, held);
+    for piece in loose {
+        let place = |v: &u32| surface.places[*v as usize];
+        let low = piece.iter().map(place).fold(Vec3::INFINITY, Vec3::min);
+        let high = piece.iter().map(place).fold(Vec3::NEG_INFINITY, Vec3::max);
+        let small = low.distance(high) < SMALL;
+        let beside = piece.iter().filter(|_| small).flat_map(|v| {
+            let near = held.near(place(v));
+            near.map(|w| (place(&w).distance_squared(place(v)), w))
+        });
+        let order = |a: &(f32, u32), b: &(f32, u32)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
+        let nearest = beside.min_by(order);
+        if let Some((_, w)) = nearest.filter(|(far, _)| *far < BESIDE * BESIDE) {
+            // Each vertex rides on the place next to it, so that the piece bends with the cloth.
             for v in piece {
-                region[v as usize] = false;
+                let near = held.near(place(&v));
+                let near = near.map(|w| (place(&w).distance_squared(place(&v)), w));
+                let w = near.min_by(order).map_or(w, |(_, w)| w);
+                on[v as usize] = w;
+                surface.free[v as usize] = surface.free[w as usize];
+            }
+            continue;
+        }
+        for v in piece {
+            if surface.places[v as usize].y > high.y - TOP {
+                surface.free[v as usize] = 0.0;
             }
         }
     }
@@ -643,8 +685,8 @@ mod tests {
     }
 
     fn sheet(geometry: &RenderGeometry, free: &[f32], spacing: f32) -> (Surface, Sheet) {
-        let surface = Surface::new(geometry, &geometry.indices, free);
-        let sheet = Sheet::new(&surface, spacing, |p| Vec3::new(0.0, 0.0, p.z + 1.0));
+        let mut surface = Surface::new(geometry, &geometry.indices, free);
+        let sheet = Sheet::new(&mut surface, spacing, |p| Vec3::new(0.0, 0.0, p.z + 1.0));
         (surface, sheet)
     }
 
@@ -742,10 +784,10 @@ mod tests {
             place.y = place.y.max(-0.37);
         }
         let free = free_below(&geometry, -0.025);
-        let surface = Surface::new(&geometry, &geometry.indices, &free);
+        let mut surface = Surface::new(&geometry, &geometry.indices, &free);
         // Beside an arm the nearest limb is on the wrong side of the cloth.
         let outward = |p: Vec3| if p.x < 0.12 { -Vec3::Z } else { Vec3::Z };
-        let sheet = Sheet::new(&surface, 0.04, outward);
+        let sheet = Sheet::new(&mut surface, 0.04, outward);
         assert!(sheet.vertices.iter().all(|v| (*v as usize) < cloth));
         // All of it hangs together.
         let mut seen = vec![0];
@@ -762,21 +804,40 @@ mod tests {
     }
 
     #[test]
-    fn a_loose_piece_follows_the_skin() {
+    fn a_loose_piece_hangs_from_its_top() {
         let mut geometry = RenderGeometry::default();
         panel(10, 10, Vec3::ZERO, &mut geometry);
         panel(10, 10, Vec3::new(0.5, 0.0, 0.0), &mut geometry);
         let mut free = free_below(&geometry, -0.005);
         // Nothing holds the second piece.
         let second = geometry.positions.len() / 2;
-        free[second..].fill(1.0);
+        free[second..].fill(0.9);
         let (surface, sheet) = sheet(&geometry, &free, 0.03);
-        assert!(
-            sheet
-                .vertices
-                .iter()
-                .all(|v| surface.places[*v as usize].x < 0.2)
-        );
-        assert!(sheet.owner[second..].iter().all(|owner| *owner == NONE));
+        let place = |v: &u32| surface.places[*v as usize];
+        let loose = sheet.vertices.iter().filter(|v| place(v).x > 0.4);
+        let loose = loose.collect::<Vec<_>>();
+        assert!(loose.len() > 8, "{}", loose.len());
+        let held = |v: &&&u32| surface.free[***v as usize] == 0.0;
+        assert!(loose.iter().filter(held).count() > 1);
+        assert!(loose.iter().filter(held).all(|v| place(v).y > -0.008));
+        assert!(sheet.owner[second..].iter().all(|owner| *owner != NONE));
+    }
+
+    #[test]
+    fn a_small_loose_piece_rides_on_the_cloth_beside_it() {
+        let mut geometry = RenderGeometry::default();
+        panel(3, 40, Vec3::ZERO, &mut geometry);
+        let strap = geometry.positions.len();
+        // A loop, 2 cm in front of the strap.
+        panel(3, 5, Vec3::new(0.0, -0.2, 0.02), &mut geometry);
+        let mut free = free_below(&geometry, -0.005);
+        free[strap..].fill(0.9);
+        let (surface, sheet) = sheet(&geometry, &free, 0.03);
+        assert!(sheet.vertices.iter().all(|v| (*v as usize) < strap));
+        for v in strap..geometry.positions.len() {
+            let on = sheet.on[v] as usize;
+            assert!(on < strap && surface.places[on].distance(surface.places[v]) < 0.08);
+            assert!(surface.free[v] > PINNED);
+        }
     }
 }
