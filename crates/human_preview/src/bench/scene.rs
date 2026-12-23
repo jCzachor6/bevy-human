@@ -130,10 +130,10 @@ impl Name {
     }
 }
 
-/// The same frames with a part left out.
+/// The same frames with a part left out. The hair and the garments follow the skin in all of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Variant {
-    Whole,
+    Still,
     NoHair,
     NoClothes,
     Bare,
@@ -143,7 +143,7 @@ enum Variant {
 
 impl Variant {
     const ALL: [Self; 6] = [
-        Self::Whole,
+        Self::Still,
         Self::NoHair,
         Self::NoClothes,
         Self::Bare,
@@ -171,9 +171,15 @@ impl Round {
     }
 
     fn gpu(&self) -> Option<f64> {
-        let times = self.0.iter().map(|s| s.gpu).collect::<Option<Vec<_>>>()?;
-        Some(Time::of(times).median)
+        Some(gpu(&self.0)?.median)
     }
+}
+
+/// The time of the GPU over some frames. A frame without a time does not count, but most of them
+/// must have one.
+fn gpu(samples: &[Sample]) -> Option<Time> {
+    let times = samples.iter().filter_map(|s| s.gpu).collect::<Vec<_>>();
+    (2 * times.len() > samples.len()).then(|| Time::of(times))
 }
 
 struct Stage {
@@ -209,6 +215,26 @@ pub fn measure(name: Name, options: &Options) -> Result<Scene, super::Failure> {
         stage.frame();
     }
 
+    let several = |stage: &mut Stage| {
+        let rounds = 0..options.rounds;
+        let rounds = rounds.map(|_| stage.round(options.frames));
+        rounds.collect::<Vec<_>>()
+    };
+    let moving = several(&mut stage);
+    let seen = stage.counts();
+    let memory = stage.memory();
+    let process = process_memory(std::process::id());
+    let levels = stage.levels();
+    let mut notes = stage.notes();
+    if let Some(folder) = &options.pictures {
+        stage.keep(&folder.join(format!("{}.png", name.text())));
+    }
+    // The solvers of the hair and of the garments cannot come and go in each round, so the scene
+    // stops one after the other. The other parts come and go while nothing moves by itself.
+    stage.stop::<HumanHairMotion>();
+    let still_hair = several(&mut stage);
+    stage.stop::<HumanClothMotion>();
+    let still = several(&mut stage);
     let mut rounds = vec![Vec::new(); Variant::ALL.len()];
     let mut counts = [[Counts::default(); 2]; Variant::ALL.len()];
     for _ in 0..options.rounds {
@@ -218,34 +244,26 @@ pub fn measure(name: Name, options: &Options) -> Result<Scene, super::Failure> {
             counts[i] = stage.counts();
         }
     }
-    stage.show(Variant::Whole);
-    let memory = stage.memory();
-    let process = process_memory(std::process::id());
-    if let Some(folder) = &options.pictures {
-        stage.keep(&folder.join(format!("{}.png", name.text())));
-    }
-    let levels = stage.levels();
-    let notes = stage.notes();
-    // The solvers of the hair and of the garments cannot come and go in each round.
-    let mut moving = Vec::new();
-    let mut still = Vec::new();
-    for _ in 0..options.rounds {
-        moving.push(stage.round(options.frames));
-    }
-    stage.stop();
-    for _ in 0..options.rounds {
-        still.push(stage.round(options.frames));
-    }
 
-    let cost = |i: usize| {
-        let samples = || rounds[i].iter().flat_map(|round: &Round| &round.0);
-        let gpu = samples().map(|s| s.gpu).collect::<Option<Vec<_>>>();
+    let all = [&moving, &still_hair, &still].into_iter().chain(&rounds);
+    let all = all.flatten().flat_map(|round| &round.0);
+    let (frames, missing) = all.fold((0, 0), |(frames, missing), sample| {
+        (frames + 1, missing + usize::from(sample.gpu.is_none()))
+    });
+    if missing > 0 {
+        notes.push(format!(
+            "the GPU gave no time for {missing} of {frames} frames"
+        ));
+    }
+    let cost = |rounds: &[Round], [camera, shadows]: [Counts; 2]| {
+        let samples = rounds.iter().flat_map(|round| round.0.iter().copied());
+        let samples = samples.collect::<Vec<_>>();
         Cost {
-            main: Time::of(samples().map(|s| s.main).collect()),
-            render: Time::of(samples().map(|s| s.render).collect()),
-            gpu: gpu.map(Time::of),
-            camera: counts[i][0],
-            shadows: counts[i][1],
+            main: Time::of(samples.iter().map(|s| s.main).collect()),
+            render: Time::of(samples.iter().map(|s| s.render).collect()),
+            gpu: gpu(&samples),
+            camera,
+            shadows,
         }
     };
     let part = |name: &str, with: Variant, without: Variant| {
@@ -266,13 +284,15 @@ pub fn measure(name: Name, options: &Options) -> Result<Scene, super::Failure> {
     };
     let parts = vec![
         part("body and face", Variant::Bare, Variant::Empty),
-        part("clothes", Variant::Whole, Variant::NoClothes),
-        part("hair", Variant::Whole, Variant::NoHair),
-        added("motion", &moving, &still),
-        part("shadows", Variant::Whole, Variant::NoShadows),
+        part("clothes", Variant::Still, Variant::NoClothes),
+        part("hair", Variant::Still, Variant::NoHair),
+        added("garment motion", &still_hair, &still),
+        added("hair motion", &moving, &still_hair),
+        part("shadows", Variant::Still, Variant::NoShadows),
     ];
     let adapter = stage.app.sub_app(RenderApp).world();
     let adapter = adapter.resource::<RenderAdapterInfo>();
+    let empty = Variant::Empty as usize;
     Ok(Scene {
         name: name.text().into(),
         humans: name.humans(),
@@ -281,8 +301,8 @@ pub fn measure(name: Name, options: &Options) -> Result<Scene, super::Failure> {
         samples: SAMPLES.samples(),
         adapter: format!("{} ({:?})", adapter.name, adapter.backend),
         start,
-        whole: cost(Variant::Whole as usize),
-        empty: cost(Variant::Empty as usize),
+        whole: cost(&moving, seen),
+        empty: cost(&rounds[empty], counts[empty]),
         parts,
         memory: Memory {
             images: memory[0].saturating_sub(before[0]),
@@ -569,11 +589,10 @@ impl Stage {
         }
     }
 
-    /// Let the hair and the garments follow the skin.
-    fn stop(&mut self) {
+    /// Let the hair or the garments follow the skin.
+    fn stop<Motion: Component>(&mut self) {
         for root in &self.roots {
-            let mut root = self.app.world_mut().entity_mut(*root);
-            root.remove::<(HumanHairMotion, HumanClothMotion)>();
+            self.app.world_mut().entity_mut(*root).remove::<Motion>();
         }
         for _ in 0..30 {
             self.frame();

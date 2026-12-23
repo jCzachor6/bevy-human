@@ -143,7 +143,13 @@ impl Timer {
         pass.dispatch_workgroups(1, 1, 1);
     }
 
-    fn read(&self, device: &wgpu::Device) -> Option<f64> {
+    /// The time between the two marks, after the GPU has done the work of both. Metal writes a
+    /// time so late that a command in the same submission still reads the one of the last frame.
+    fn read(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<f64> {
+        let mut encoder = device.create_command_encoder(&default());
+        encoder.resolve_query_set(&self.set, 0..2, &self.ticks, 0);
+        encoder.copy_buffer_to_buffer(&self.ticks, 0, &self.copy, 0, 16);
+        queue.submit([encoder.finish()]);
         self.copy.slice(..).map_async(wgpu::MapMode::Read, drop);
         device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
         let ticks: [u64; 2] = {
@@ -179,7 +185,7 @@ fn end(
         gpu: None,
     };
     let picture = picture.and_then(|picture| images.get(&picture.0));
-    if let (Some(timer), Some(picture)) = (timer, picture) {
+    if let (Some(timer), Some(picture)) = (&timer, picture) {
         let mut encoder = device.create_command_encoder(&default());
         // The copy waits for the finished picture, and the mark for the copy.
         encoder.copy_texture_to_buffer(
@@ -191,14 +197,13 @@ fn end(
             wgpu::Extent3d::default(),
         );
         timer.mark(&mut encoder, 1);
-        encoder.resolve_query_set(&timer.set, 0..2, &timer.ticks, 0);
-        encoder.copy_buffer_to_buffer(&timer.ticks, 0, &timer.copy, 0, 16);
         queue.submit([encoder.finish()]);
-        drawn.gpu = timer.read(device.wgpu_device());
-    } else {
-        let _ = device
-            .wgpu_device()
-            .poll(wgpu::PollType::wait_indefinitely());
+    }
+    let done = device
+        .wgpu_device()
+        .poll(wgpu::PollType::wait_indefinitely());
+    if let Some(timer) = timer.filter(|_| picture.is_some() && done.is_ok()) {
+        drawn.gpu = timer.read(device.wgpu_device(), &queue);
     }
 }
 
