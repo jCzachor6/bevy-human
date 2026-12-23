@@ -19,6 +19,7 @@ All sizes are in millimeters, for `age: 0.5` and all other controls at `0.5`.
 | Length, from the brow to the back | 200 | 200 | 199 | 190 | 190 | 183 |
 | Eyes, or bridge of the nose, over the chin | 123 | 124 | 113 | 113 | 108 | 99 |
 | Height, from the chin to the top | | 241 | 221 | | 224 | 205 |
+| Girth of the neck, lean people | 378 | 377 | 374 | 317 | 307 | 306 |
 
 The survey has no height of the head. Ours is 1/7.3 of the stature of a man and 1/7.2 of that of a woman, a little more than in life, as in most characters of games and
 films. The neck keeps its length: the chin stands 88 mm over the breastbone of a man (86 in the survey), and 101 mm over that of
