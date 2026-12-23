@@ -655,6 +655,10 @@ fn prepare_mesh(
             .collect::<Vec<_>>(),
     );
     mesh.insert_indices(Indices::U32(geometry.indices.clone()));
+    if *id == human_core::skin::material() {
+        // The light in the skin turns around the bends of the surface.
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, crate::shading::bend(geometry));
+    }
     if skinning == Some(Skinning::Gpu4) {
         if weights.len() != geometry.positions.len() {
             return Err(error("skin weights do not match the prepared vertices").with_asset(id));

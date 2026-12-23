@@ -15,7 +15,8 @@ mod strand;
 
 pub use cloth::{ClothMaterial, ClothShading};
 pub use eye::{EyeMaterial, EyeShading};
-pub use skin::{SkinMaterial, SkinShading};
+pub(crate) use skin::bend;
+pub use skin::{SkinMaterial, SkinShading, SkinValues};
 pub use strand::{StrandMaterial, StrandShading};
 
 use crate::{HumanLodLevel as Level, HumanPart};
@@ -70,6 +71,8 @@ fn use_own_normals(descriptor: &mut RenderPipelineDescriptor) {
 pub(crate) enum Shading {
     Standard,
     Skin,
+    /// The teeth and the tongue: the material of the skin with values of their own.
+    Mouth,
     Eye,
     Strand,
     Cloth,
@@ -88,7 +91,7 @@ impl Shading {
             HumanPart::Attachment(_) => match FaceKind::from_material(material) {
                 Some(FaceKind::Eyes) => Self::Eye,
                 Some(FaceKind::Eyebrows | FaceKind::Lashes) => Self::Strand,
-                Some(FaceKind::Teeth | FaceKind::Tongue) => Self::Skin,
+                Some(FaceKind::Teeth | FaceKind::Tongue) => Self::Mouth,
                 None => Self::Cloth,
             },
         }
@@ -123,8 +126,12 @@ impl SurfaceMaterial {
         }
         match shading {
             Shading::Standard => Self::Standard(store(world, base)),
-            Shading::Skin => {
-                let extension = SkinShading::default();
+            Shading::Skin | Shading::Mouth => {
+                let values = match shading {
+                    Shading::Mouth => SkinValues::MOUTH,
+                    _ => SkinValues::BODY,
+                };
+                let extension = SkinShading { values };
                 Self::Skin(store(world, SkinMaterial { base, extension }))
             }
             Shading::Eye => {
@@ -242,7 +249,7 @@ mod tests {
             (&body, skin.clone(), Shading::Skin),
             (&body, cloth.clone(), Shading::Standard),
             (&eyes, FaceKind::Eyes.material(), Shading::Eye),
-            (&teeth, FaceKind::Teeth.material(), Shading::Skin),
+            (&teeth, FaceKind::Teeth.material(), Shading::Mouth),
             (&brows, FaceKind::Eyebrows.material(), Shading::Strand),
             (&HumanPart::Attachment(shirt), cloth, Shading::Cloth),
         ];
@@ -270,6 +277,7 @@ mod tests {
         for shading in [
             Shading::Standard,
             Shading::Skin,
+            Shading::Mouth,
             Shading::Eye,
             Shading::Strand,
             Shading::Cloth,
