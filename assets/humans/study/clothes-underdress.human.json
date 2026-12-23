@@ -1,0 +1,17 @@
+{
+  "format": "bevy-human",
+  "id": "clothes-underdress",
+  "packages": [
+    { "id": "human.core", "revision": "hm08-v1" },
+    { "id": "human.wardrobe", "revision": "sewn-hm08-v4" },
+    { "id": "ual.core", "revision": "desktop-ual1-v3" }
+  ],
+  "model": "human.core/models/hm08",
+  "face": { "seed": 295046640 },
+  "body": { "gender": 0.0, "age": 0.36, "weight": 0.45, "muscle": 0.5 },
+  "attachments": [
+    { "slot": "clothes", "asset": "human.wardrobe/clothes/linen-underdress" }
+  ],
+  "rig": { "asset": "ual.core/rigs/ual1", "skinning": "cpu_full" },
+  "hair": { "style": "woven_braid" }
+}

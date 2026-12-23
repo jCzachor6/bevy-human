@@ -65,17 +65,21 @@ pub fn sheet(generated: &Generated) -> HumanResult<[Picture; 2]> {
     Ok([picture(color), picture(relief)])
 }
 
-/// The tile of a fabric: slopes, brightness and roughness.
+/// The tile of a fabric: slopes, brightness and roughness. The mean brightness is 128, so a
+/// fabric has the color of its dye.
 pub fn tile(generated: &Generated) -> HumanResult<Picture> {
     let count = (generated.width * generated.height) as usize;
     let normal = map(generated, ImageKind::Normal)
         .ok_or_else(|| error("a fabric program needs a normal map"))?;
     let rough = map(generated, ImageKind::Roughness)
         .ok_or_else(|| error("a fabric program needs a roughness map"))?;
+    let sum: u64 = (0..count).map(|i| u64::from(generated.rgba[i * 4])).sum();
+    let mean = (sum as f32 / count as f32).max(1.);
     let rgba = (0..count)
         .flat_map(|i| {
             let [x, y] = slope(&normal.rgba[i * 4..i * 4 + 4]);
-            [x, y, generated.rgba[i * 4], rough.rgba[i * 4]]
+            let light = f32::from(generated.rgba[i * 4]) * 128. / mean + 0.5;
+            [x, y, light.min(255.) as u8, rough.rgba[i * 4]]
         })
         .collect();
     Ok(Picture {
@@ -85,12 +89,16 @@ pub fn tile(generated: &Generated) -> HumanResult<Picture> {
     })
 }
 
+/// The creases of worn cloth.
+pub fn crumple(generated: &Generated) -> HumanResult<Picture> {
+    tile(generated)
+}
+
 /// Clouds, streaks and spots in red, green and blue.
 pub fn grime(generated: &Generated) -> HumanResult<Picture> {
     let count = (generated.width * generated.height) as usize;
-    let part = |kind| {
-        map(generated, kind).ok_or_else(|| error("the grime program needs its two maps"))
-    };
+    let part =
+        |kind| map(generated, kind).ok_or_else(|| error("the grime program needs its two maps"));
     let (streaks, spots) = (part(ImageKind::Roughness)?, part(ImageKind::Metallic)?);
     Ok(Picture {
         width: generated.width,
@@ -113,7 +121,7 @@ pub fn fabric(lists: &Lists, dye: [f32; 3], tile: String) -> HumanResult<Garment
             .filter(|row| row.len() == 4)
             .ok_or_else(|| error(format!("a fabric program needs `{name}`")))
     };
-    let (traits, worn) = (row("traits")?, row("worn")?);
+    let (traits, worn, folds) = (row("traits")?, row("worn")?, row("folds")?);
     Ok(GarmentFabric {
         dye,
         tile,
@@ -121,6 +129,7 @@ pub fn fabric(lists: &Lists, dye: [f32; 3], tile: String) -> HumanResult<Garment
         sheen: traits[1],
         metallic: traits[2],
         relief: traits[3],
+        crease: folds[0],
         worn: [worn[0], worn[1], worn[2]].map(|v| v / 255.),
         polish: worn[3],
     })

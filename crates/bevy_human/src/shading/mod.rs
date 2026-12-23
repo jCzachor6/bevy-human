@@ -13,7 +13,7 @@ mod eye;
 mod skin;
 mod strand;
 
-pub use cloth::{ClothMaterial, ClothShading};
+pub use cloth::{ClothMaterial, ClothShading, ClothValues};
 pub use eye::{EyeMaterial, EyeShading};
 pub use skin::{SkinMaterial, SkinShading};
 pub use strand::{StrandMaterial, StrandShading};

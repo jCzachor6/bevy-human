@@ -111,6 +111,7 @@ pub(in crate::surfaces) struct Archive {
     images: [Option<ArchivedImage>; 7],
     /// The fiber images of a hair surface, shared with every other actor of its atlas.
     hair: Option<Arc<bevy_human_hair::FiberImages>>,
+    garment: Option<Arc<garment::GarmentPaint>>,
     pub(in crate::surfaces) decode_cost: usize,
 }
 
@@ -127,8 +128,14 @@ impl Archive {
             kinds: paint.kinds,
             images,
             hair: paint.hair.map(|hair| hair.atlas().clone()),
+            garment: paint.garment,
             decode_cost: paint.decode_cost,
         })
+    }
+
+    /// The look of a sewn garment with the values of a recipe.
+    pub(in crate::surfaces) fn dress(&self, inputs: &GarmentInputs) -> Option<GarmentLook> {
+        Some(self.garment.as_ref()?.data.look(inputs))
     }
 
     pub(super) fn fibers(&self) -> Option<&Arc<bevy_human_hair::FiberImages>> {
@@ -156,6 +163,7 @@ impl Archive {
                 bytes: atlas.bytes(),
                 decode_cost: self.decode_cost,
                 hair: Some(crate::surfaces::hair::HairPaint::new(atlas)),
+                garment: None,
             });
         }
         let mut images = std::array::from_fn(|_| None);
@@ -190,6 +198,7 @@ impl Archive {
             bytes,
             decode_cost: self.decode_cost,
             hair: None,
+            garment: self.garment.clone().filter(|_| level < Level::L2),
         })
     }
 }

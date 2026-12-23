@@ -9,7 +9,10 @@ use super::{
     sew::Piece,
     simplify::simplify,
 };
-use human_core::{Vec2, Vec3, garment::Tile};
+use human_core::{
+    Vec2, Vec3,
+    garment::{TRIM_LENGTH, Tile},
+};
 use std::collections::BTreeMap;
 
 /// The largest distance between the simple surface and the settled one.
@@ -118,6 +121,11 @@ fn read(ruler: &[f32], f: f32) -> f32 {
     ruler[i] + (ruler[i + 1] - ruler[i]) * (x - i as f32)
 }
 
+/// The other half of a garment lies one sheet further, where the tiles of the material differ.
+fn further(piece: &Piece) -> f32 {
+    f32::from(u8::from(piece.mirrored))
+}
+
 pub fn finish(pattern: &Pattern, settled: &Settled, form: &Form) -> Shell {
     let sewn = &settled.sewn;
     let corner_points: Vec<Vec3> = sewn
@@ -185,11 +193,11 @@ pub fn finish(pattern: &Pattern, settled: &Settled, form: &Form) -> Shell {
                 let uv = if region >= 0 {
                     let (hem, ruler) = &hems[piece.panel][region as usize];
                     let (f, d) = pattern.panels[piece.panel].over(hem.span.side, places[k]);
-                    let along = read(ruler, f) * 0.001;
+                    let along = read(ruler, f) * 0.001 + further(piece) * 7. * TRIM_LENGTH;
                     Tile::Trim(hem.strip as u32).uv(Vec2::new(along, d * 0.001))
                 } else {
                     let q = piece.blank.flat.points[t[k] as usize - piece.first];
-                    Tile::Sheet.uv(q / pattern.size)
+                    Tile::Sheet.uv(q / pattern.size) + Vec2::X * further(piece)
                 };
                 shell.uv(uv)
             });
@@ -264,7 +272,9 @@ fn turn(
         let out = -(into - n * n.dot(into)).normalize_or_zero();
         let base = name(shell, piece.first as u32 + id);
         let (anchor, swing) = (shell.anchors[base as usize], shell.swing[base as usize]);
-        let sheet = |shell: &mut Shell, q: Vec2| shell.uv(Tile::Sheet.uv(q / pattern.size));
+        let sheet = |shell: &mut Shell, q: Vec2| {
+            shell.uv(Tile::Sheet.uv(q / pattern.size) + Vec2::X * further(piece))
+        };
         let edge = panel.sheet(place);
         let mut row = vec![[base, sheet(shell, edge)]];
         for (k, (cos, sin)) in bows.iter().enumerate() {

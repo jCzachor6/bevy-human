@@ -1,9 +1,7 @@
 //! Sews the garments of the wardrobe and prepares them for a package.
 use super::clothing::{from_human, imported_attachment, single_model_id};
 use crate::{
-    AssetError, AssetResult, ValidatedPackage, codec,
-    data::NativeMaterial,
-    generate::body_assets,
+    AssetError, AssetResult, ValidatedPackage, codec, data::NativeMaterial, generate::body_assets,
     package::merge_catalogs,
 };
 use human_clothes::{
@@ -41,14 +39,15 @@ pub(super) type Textures = BTreeMap<String, Vec<u8>>;
 
 fn png(picture: &images::Picture) -> AssetResult<(String, Vec<u8>)> {
     let bytes = crate::export::encode_png(picture.width, picture.height, &picture.rgba)?;
-    Ok((
-        format!("textures/{}.png", ContentDigest::of(&bytes)),
-        bytes,
-    ))
+    Ok((format!("textures/{}.png", ContentDigest::of(&bytes)), bytes))
 }
 
 /// The body of a form, in the space of the reference body.
-fn form(core: &ValidatedPackage, model: &crate::data::ImportedModel, kind: FormKind) -> AssetResult<Form> {
+fn form(
+    core: &ValidatedPackage,
+    model: &crate::data::ImportedModel,
+    kind: FormKind,
+) -> AssetResult<Form> {
     let id = &model.base.id;
     let [gender, muscle, weight] = kind.body();
     let text = format!(
@@ -77,6 +76,7 @@ struct Shared {
     fabrics: Vec<Box<dyn Fn([f32; 3]) -> AssetResult<GarmentFabric> + Send + Sync>>,
     trims: [String; 2],
     grime: String,
+    crumple: String,
 }
 
 fn shared(textures: &mut Textures) -> AssetResult<Shared> {
@@ -108,10 +108,13 @@ fn shared(textures: &mut Textures) -> AssetResult<Shared> {
     ];
     let grime = program::run(wardrobe::GRIME.bytes, SEED).map_err(from_human)?;
     let grime = keep(&images::grime(&grime).map_err(from_human)?)?;
+    let crumple = program::run(wardrobe::CRUMPLE.bytes, SEED).map_err(from_human)?;
+    let crumple = keep(&images::crumple(&crumple).map_err(from_human)?)?;
     Ok(Shared {
         fabrics,
         trims,
         grime,
+        crumple,
     })
 }
 
@@ -182,7 +185,9 @@ pub(super) fn sew(
                     error.message = format!("{} (garment {})", error.message, garment.name);
                     error
                 };
-                let pattern = Pattern::from_lists(&lists).map_err(from_human).map_err(named)?;
+                let pattern = Pattern::from_lists(&lists)
+                    .map_err(from_human)
+                    .map_err(named)?;
                 let under: Vec<Under<'_>> = under
                     .iter()
                     .map(|(_, cloth)| Under {
@@ -220,7 +225,14 @@ pub(super) fn sew(
                         &form_of,
                     )
                     .and_then(|cloth| {
-                        prepare(garment, cloth, form_of(garment.form)?, &model.base, package, &shared)
+                        prepare(
+                            garment,
+                            cloth,
+                            form_of(garment.form)?,
+                            &model.base,
+                            package,
+                            &shared,
+                        )
                     });
                     let _ = results[k].set(result);
                 }
@@ -250,16 +262,14 @@ fn prepare(
     let [color, relief] = images::sheet(&generated).map_err(from_human)?;
     let (color_path, color) = png(&color)?;
     let (relief_path, relief) = png(&relief)?;
-    let id = |kind: &str| {
-        AssetId::new(format!("{package}/{kind}/{}", garment.name)).map_err(from_human)
-    };
+    let id =
+        |kind: &str| AssetId::new(format!("{package}/{kind}/{}", garment.name)).map_err(from_human);
     let (asset, material) = (id("clothes")?, id("materials")?);
     let (mesh, fitted) = finish(pattern, cloth, form)
         .fit(garment.name, garment.dimension, pattern, form)
         .map_err(from_human)?;
     human_clothes::fitting::validate_clothing_mesh(base, &mesh).map_err(from_human)?;
-    let attachment =
-        imported_attachment(&asset, base, &mesh, &fitted, &material, garment.z_depth)?;
+    let attachment = imported_attachment(&asset, base, &mesh, &fitted, &material, garment.z_depth)?;
     let fabrics = pattern
         .dyes
         .iter()
@@ -267,7 +277,9 @@ fn prepare(
             shared
                 .fabrics
                 .get(*fabric)
-                .ok_or_else(|| AssetError::data(garment.name, "an unknown fabric"))?(*dye)
+                .ok_or_else(|| AssetError::data(garment.name, "an unknown fabric"))?(
+                *dye
+            )
         })
         .collect::<AssetResult<Vec<_>>>()?;
     let first = &fabrics[0];
@@ -288,6 +300,7 @@ fn prepare(
             sheet: pattern.sheet(),
             trims: shared.trims.clone(),
             grime: shared.grime.clone(),
+            crumple: shared.crumple.clone(),
             wear: pattern.used[0],
             dirt: pattern.used[1],
         }),

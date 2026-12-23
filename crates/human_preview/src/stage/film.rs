@@ -248,6 +248,8 @@ fn direct(world: &mut World) {
     world.resource_scope(|world, mut film: Mut<Film>| {
         let film = &mut *film;
         if let Err(error) = film.advance(world) {
+            // The app is gone when `run` returns, and the film with it.
+            error!("{error}");
             film.error = Some(error);
             world.write_message(AppExit::error());
         }

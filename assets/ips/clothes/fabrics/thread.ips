@@ -5,9 +5,12 @@ asset Thread {
   output roughness finish
   output list rect traits
   output list rect worn
+  // How much the fabric creases.
+  output list rect folds
 
   draw {
     traits = {32.0, 0.18, 0.0, 0.8}
+    folds = {0.0, 0.0, 0.0, 0.0}
     worn = {214.0, 200.0, 170.0, 0.0}
     layer tone(alpha = surface.source_over) { strands(0) }
     surface.paint(tone)

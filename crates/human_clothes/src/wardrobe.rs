@@ -34,6 +34,12 @@ pub const GRIME: Program = Program {
     bytes: include_bytes!("../programs/fabrics/grime.iprop"),
 };
 
+/// The tile with the creases of worn cloth.
+pub const CRUMPLE: Program = Program {
+    name: "crumple",
+    bytes: include_bytes!("../programs/fabrics/crumple.iprop"),
+};
+
 /// The body that a garment is sewn on. It fits every other body too, but looks best on bodies
 /// like this one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -98,7 +104,7 @@ pub fn programs() -> impl Iterator<Item = (&'static str, &'static str, &'static 
         programs.iter().map(move |p| (folder, p.name, p.bytes))
     };
     list("fabrics", FABRICS)
-        .chain([("fabrics", GRIME.name, GRIME.bytes)])
+        .chain([GRIME, CRUMPLE].map(|p| ("fabrics", p.name, p.bytes)))
         .chain(list("trims", TRIMS))
         .chain(GARMENTS.iter().map(|g| ("patterns", g.name, g.program)))
 }

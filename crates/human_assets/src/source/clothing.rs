@@ -812,7 +812,10 @@ pub fn build_generated_wardrobe(
             ("attachments".to_string(), prepared.len() + sewn.len()),
             ("materials".to_string(), prepared.len() + sewn.len()),
             ("proxies".to_string(), copied_proxies),
-            ("textures".to_string(), painted_textures.len() + images.len()),
+            (
+                "textures".to_string(),
+                painted_textures.len() + images.len(),
+            ),
         ]),
         imported: vec![
             "Generated trousers, shoes, tunic, belt and buckle fitted with human_clothes."

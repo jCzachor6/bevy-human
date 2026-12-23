@@ -93,6 +93,7 @@ pub(super) fn plain(source: &NativeMaterial) -> Paint {
         bytes: 0,
         decode_cost: 0,
         hair: None,
+        garment: None,
     }
 }
 

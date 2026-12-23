@@ -1,5 +1,6 @@
 //! Worker-side preparation. No world assets change until every surface is ready.
 mod detail;
+mod garment;
 mod hair;
 mod uploads;
 use crate::cache::Cache;
@@ -21,8 +22,9 @@ use human_core::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult,
     build::GenerationProducts,
     face::FaceKind,
+    garment::GarmentLook,
     geometry::RenderGeometry,
-    recipe::{Skinning, Surface},
+    recipe::{GarmentInputs, Skinning, Surface},
     rig::{Influence, gpu4_weights},
 };
 use human_face::MapKind;
@@ -136,6 +138,8 @@ pub(crate) struct RenderCache {
     paints: Arc<Cache<PaintKey, Paint>>,
     archives: Option<Arc<Cache<PaintKey, detail::Archive>>>,
     meshes: Arc<Cache<MeshKey, RestMesh>>,
+    /// The fabrics and the trims of all garments, by package path. The path has the digest.
+    shared: Arc<Cache<String, garment::SharedImage>>,
     binds: Arc<Cache<ContentDigest, Upload<SkinnedMeshInverseBindposes>>>,
 }
 
@@ -145,6 +149,7 @@ impl Default for RenderCache {
             paints: Arc::new(Cache::new(0)),
             archives: None,
             meshes: Arc::new(Cache::new(0)),
+            shared: Arc::new(Cache::new(0)),
             binds: Arc::new(Cache::new(0)),
         }
     }
@@ -219,6 +224,18 @@ struct Paint {
     /// The fiber images of a hair surface. Its material is a hair material, and
     /// `images` is empty.
     hair: Option<hair::HairPaint>,
+    /// The fabrics and the trims of a sewn garment.
+    garment: Option<Arc<garment::GarmentPaint>>,
+}
+
+impl Paint {
+    /// A normal map and an anisotropy map need the directions of the texture coordinates. The
+    /// cloth shader finds them on its own.
+    fn needs_tangents(&self) -> bool {
+        self.hair.is_some()
+            || (self.garment.is_none() && self.material.normal_texture.is_some())
+            || self.kinds.contains(&MapKind::Anisotropy)
+    }
 }
 
 #[derive(Clone)]
@@ -231,6 +248,8 @@ struct PreparedSurface {
     overrides: Option<Surface>,
     /// The colour of the hair, for a surface with a hair paint.
     look: Option<bevy_human_hair::HairLook>,
+    /// The dyes, the wear and the dirt of a sewn garment.
+    dress: Option<GarmentLook>,
 }
 
 #[derive(Clone)]
@@ -331,7 +350,7 @@ pub(crate) fn prepare(
         None
     };
     let recipe = materials.human.recipe.recipe();
-    let mut inputs = Vec::new();
+    let mut sources = Vec::new();
     let body_id = body_material(materials.human);
     for index in 0..=generated.attachments.len() {
         crate::registry::check_cancelled(cancelled)?;
@@ -397,7 +416,16 @@ pub(crate) fn prepare(
         };
         let build_paint = || match &hair_atlas {
             Some(atlas) => Ok(hair::paint(atlas)),
-            None => paint(materials, id, body, maps, budget),
+            None => paint(materials, id, body, maps, budget, cache),
+        };
+        // The values of the recipe for this garment.
+        let inputs = match (index, recipe.attachments.as_slice()) {
+            (1.., list) => {
+                let asset = &generated.attachments[index - 1].asset;
+                let found = list.iter().find(|a| a.enabled && a.asset == *asset);
+                found.map(|a| a.inputs.clone()).unwrap_or_default()
+            }
+            _ => GarmentInputs::default(),
         };
         let part = if body {
             HumanPart::Body
@@ -415,8 +443,9 @@ pub(crate) fn prepare(
             budget = budget
                 .checked_sub(archive.decode_cost)
                 .ok_or_else(over_budget)?;
-            inputs.push(detail::Input::new(
-                part, key, fit, geometry, archive, overrides, look, recipe,
+            let dress = archive.dress(&inputs);
+            sources.push(detail::Input::new(
+                part, key, fit, geometry, archive, overrides, look, dress, recipe,
             ));
             continue;
         }
@@ -425,9 +454,7 @@ pub(crate) fn prepare(
             .checked_sub(paint.decode_cost)
             .ok_or_else(over_budget)?;
         crate::registry::check_cancelled(cancelled)?;
-        let tangents = paint.hair.is_some()
-            || paint.material.normal_texture.is_some()
-            || paint.kinds.contains(&MapKind::Anisotropy);
+        let tangents = paint.needs_tangents();
         // Coverage can change a subset of the surfaces. Only their index streams differ.
         let indices = ContentDigest::of(
             &geometry
@@ -450,6 +477,7 @@ pub(crate) fn prepare(
             let atlas = paint.hair.as_ref().map(|hair| &**hair.atlas());
             prepare_mesh(id, geometry, weights, skinning, tangents, atlas)
         })?;
+        let dress = paint.garment.as_ref().map(|g| g.data.look(&inputs));
         surfaces.push(PreparedSurface {
             paint_key: None,
             part,
@@ -458,9 +486,10 @@ pub(crate) fn prepare(
             paint,
             overrides,
             look,
+            dress,
         });
     }
-    let source = (!inputs.is_empty()).then(|| Arc::new(detail::Source(inputs)));
+    let source = (!sources.is_empty()).then(|| Arc::new(detail::Source(sources)));
     Ok(Prepared {
         surfaces,
         binds,
@@ -483,6 +512,7 @@ fn paint(
     body: bool,
     maps: [Option<ImagePolicy>; 7],
     initial_budget: usize,
+    cache: &RenderCache,
 ) -> HumanResult<Paint> {
     let mut remaining = initial_budget;
     let budget = &mut remaining;
@@ -491,6 +521,11 @@ fn paint(
             .map_err(|e| error(e.to_string()).with_asset(id))?;
     let material = resolved.material;
     let kinds = resolved.maps.kinds;
+    let garment = material
+        .garment
+        .as_ref()
+        .map(|data| garment::GarmentPaint::new(materials, id, data, cache).map(Arc::new))
+        .transpose()?;
     let mut images = [None, None, None, None, None, None, None];
     for (index, texture) in [
         resolved.color,
@@ -520,6 +555,11 @@ fn paint(
         else {
             continue;
         };
+        // The sheet of a garment holds data, also in its first image.
+        let (srgb, mips) = match garment {
+            Some(_) => (false, true),
+            None => (srgb, mips),
+        };
         images[index] = Some(match texture.image {
             TextureImage::Png(bytes) => {
                 // Package validation has checked PNG header and chunk bounds. Bound decoded pixels before allocation.
@@ -538,15 +578,11 @@ fn paint(
                     .and_then(|n| n.checked_mul(pixel_bytes))
                     .ok_or_else(|| error("texture allocation overflow"))?;
                 *budget = budget.checked_sub(estimate).ok_or_else(over_budget)?;
-                Image::from_buffer(
-                    &bytes,
-                    ImageType::Extension("png"),
-                    CompressedImageFormats::NONE,
-                    srgb,
-                    ImageSampler::linear(),
-                    usages,
-                )
-                .map_err(|e| error(format!("cannot decode {}: {e}", texture.path)))?
+                let mut image = decode(&bytes, srgb, &texture.path)?;
+                if garment.is_some() {
+                    add_mip_levels(&mut image, false);
+                }
+                image
             }
             // A painted image has its pixels. It needs no decoder.
             TextureImage::Rgba8 {
@@ -611,7 +647,20 @@ fn paint(
         bytes,
         decode_cost: initial_budget - remaining,
         hair: None,
+        garment,
     })
+}
+
+fn decode(bytes: &[u8], srgb: bool, path: &str) -> HumanResult<Image> {
+    Image::from_buffer(
+        bytes,
+        ImageType::Extension("png"),
+        CompressedImageFormats::NONE,
+        srgb,
+        ImageSampler::linear(),
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    )
+    .map_err(|e| error(format!("cannot decode {path}: {e}")))
 }
 
 fn prepare_mesh(

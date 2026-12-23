@@ -4,6 +4,8 @@
 //! has one set of texture coordinates. The whole part of `v` selects a tile:
 //!
 //! - 0 is the sheet of the garment: the pattern with all its panels, painted by its program.
+//!   `u` repeats. The other half of a mirrored panel lies one sheet further, so that the tiles
+//!   over it differ.
 //! - 1 to 63 are the trims, which all garments share: strips such as an embroidered border or a
 //!   stitched edge. `u` counts repeats along the strip and the fraction of `v` runs across it.
 //! - 64 to 66 have no image: a plain surface of the first, second or third fabric, such as a
@@ -72,6 +74,8 @@ pub struct GarmentFabric {
     pub metallic: f32,
     /// The strength of the relief of the tile.
     pub relief: f32,
+    /// How much the fabric creases, from 0 to 1.
+    pub crease: f32,
     /// The color that the fabric wears to, as an sRGB color.
     pub worn: [f32; 3],
     /// How much the roughness changes where the fabric is worn.
@@ -95,12 +99,17 @@ pub struct GarmentMaterial {
     pub trims: [String; 2],
     /// The package path of a tile with clouds, streaks and spots, which breaks up wear and dirt.
     pub grime: String,
+    /// The package path of a tile with creases: slopes in red and green, brightness in blue and
+    /// occlusion in alpha.
+    pub crumple: String,
     pub wear: f32,
     pub dirt: f32,
 }
 
 /// The size of the grime tile in meters.
 pub const GRIME_SIZE: f32 = 0.6;
+/// The size of the tile with creases in meters.
+pub const CRUMPLE_SIZE: f32 = 1.0;
 
 impl GarmentMaterial {
     /// Check the values, not the paths.
@@ -116,6 +125,7 @@ impl GarmentMaterial {
                     && part(f.sheen)
                     && part(f.metallic)
                     && (0.0..=4.0).contains(&f.relief)
+                    && part(f.crease)
                     && (-1.0..=1.0).contains(&f.polish)
             })
     }
@@ -126,7 +136,7 @@ impl GarmentMaterial {
             .iter()
             .map(|f| &f.tile)
             .chain(&self.trims)
-            .chain([&self.grime])
+            .chain([&self.grime, &self.crumple])
     }
 
     /// The values of one actor. A missing fabric has the values of the first one.
@@ -183,6 +193,7 @@ mod tests {
             sheen: 0.,
             metallic: 0.,
             relief: 1.,
+            crease: 0.5,
             worn: [1.; 3],
             polish: 0.,
         };
@@ -191,6 +202,7 @@ mod tests {
             sheet: [1., 1.],
             trims: ["textures/b.png".into(), "textures/c.png".into()],
             grime: "textures/d.png".into(),
+            crumple: "textures/e.png".into(),
             wear: 0.25,
             dirt: 0.5,
         };
@@ -207,6 +219,6 @@ mod tests {
         let mut broken = material.clone();
         broken.fabrics[0].size = 0.;
         assert!(!broken.is_valid());
-        assert_eq!(material.shared().count(), 4);
+        assert_eq!(material.shared().count(), 5);
     }
 }

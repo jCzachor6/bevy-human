@@ -6,9 +6,12 @@ asset Leather {
   output roughness finish
   output list rect traits
   output list rect worn
+  // How much the fabric creases.
+  output list rect folds
 
   draw {
     traits = {128.0, 0.03, 0.0, 0.9}
+    folds = {0.35, 0.0, 0.0, 0.0}
     worn = {196.0, 146.0, 98.0, -0.12}
     right = ramp_mask(0)
     down = ramp_mask(1)

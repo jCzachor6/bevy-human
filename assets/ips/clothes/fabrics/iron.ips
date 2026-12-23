@@ -5,9 +5,12 @@ asset Iron {
   output roughness finish
   output list rect traits
   output list rect worn
+  // How much the fabric creases.
+  output list rect folds
 
   draw {
     traits = {64.0, 0.0, 1.0, 0.8}
+    folds = {0.0, 0.0, 0.0, 0.0}
     worn = {214.0, 212.0, 206.0, -0.15}
     layer tone(alpha = surface.source_over) { metal(0) }
     surface.paint(tone)

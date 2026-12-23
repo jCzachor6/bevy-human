@@ -51,9 +51,9 @@ asset LinenUnderdress {
     // How it moves: thickness, mass, stretch and bend.
     fabric = {4.0, 0.25, 0.9, 0.12}
     // The dyes with their fabrics: linen, and thread for the embroidery.
-    dyes = {206.0, 192.0, 160.0, 0.0}
-    dyes = {206.0, 192.0, 160.0, 0.0}
-    dyes = {136.0, 112.0, 76.0, 2.0}
+    dyes = {192.0, 178.0, 148.0, 0.0}
+    dyes = {192.0, 178.0, 148.0, 0.0}
+    dyes = {120.0, 96.0, 64.0, 2.0}
     used = {0.25, 0.25}
     paint()
     // A light weave: grams, bend, shear, press.
@@ -172,23 +172,17 @@ asset LinenUnderdress {
     s = seed.initial()
     cloud = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.008, 0.008}, 0.0, s.fork("cloud"), 5, 0.8, noise.above, 0.2)
     fade = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.018, 0.012}, 0.12, s.fork("fade"), 4, 0.4, noise.above, 0.2)
-    // Creases of worn linen: fine ridges at two sizes.
-    crease = noise.mask({0, 0}, {1024, 1024}, noise.mode_ridge, {0.021, 0.015}, 0.74, s.fork("crease"), 3, 0.34, noise.above, 0.6)
-    fine = noise.mask({0, 0}, {1024, 1024}, noise.mode_ridge, {0.058, 0.046}, 0.76, s.fork("fine"), 2, 0.34, noise.above, 0.5)
     layer lines(alpha = surface.source_over) { seam_lines() }
     seam = mask.from(lines)
 
     rect(0, 0, 1024, 1024, #d6d6d6)
     surface.paint(cloud, #e6e6e666, blend = surface.source_over)
     surface.paint(fade, #bcbcbc50, blend = surface.source_over)
-    surface.paint(crease, #f2f2f238, blend = surface.source_over)
     surface.paint(seam.blur(2.0), #8c8c8c96, blend = surface.source_over)
     surface.paint(seam, #7c7c7c82, blend = surface.source_over)
 
     layer height(alpha = surface.source_over) {
       rect(0, 0, 1024, 1024, #505050)
-      surface.paint(crease, #c0c0c0b4)
-      surface.paint(fine, #a0a0a078)
       surface.paint(mask.expand(seam, 3).blur(1.4), #b4b4b4c8)
       surface.paint(seam, #202020)
     }
@@ -201,7 +195,6 @@ asset LinenUnderdress {
     shade = dark
     layer rub(alpha = surface.source_over) {
       rect(0, 0, 1024, 1024, #202020)
-      surface.paint(crease, #787878)
     }
     wear = rub
     layer soil(alpha = surface.source_over) {

@@ -116,6 +116,7 @@ pub(super) fn paint(atlas: &bevy_human_hair::FiberAtlas) -> Paint {
         bytes,
         decode_cost: bytes,
         hair: Some(hair),
+        garment: None,
     }
 }
 
