@@ -59,14 +59,14 @@ asset SkinTorso {
     broad = noise.mask({0, 0}, {766, 1051}, noise.mode_fbm, {0.024, 0.026}, 0.0, seed.initial().fork("broad"), octaves = 3, softness = 0.52, comparison = noise.above, warp_amount = 0.3)
     patches = noise.mask({0, 0}, {766, 1051}, noise.mode_fbm, {0.072, 0.078}, 0.04, seed.initial().fork("patches"), octaves = 3, softness = 0.34, comparison = noise.above, warp_amount = 0.4)
     clip(patches) {
-      glow(700.0, 120.0, 120.0, 90.0, m.blood, 60)
-      glow(720.0, 300.0, 130.0, 110.0, m.blood, 40)
+      glow(700.0, 120.0, 120.0, 90.0, m.blood, 26)
+      glow(720.0, 300.0, 130.0, 110.0, m.blood, 28)
       glow(470.0, 230.0, 110.0, 80.0, m.blood, 34)
       glow(250.0, 260.0, 130.0, 70.0, m.blood, 30)
     }
-    surface.paint(broad, color.set_a(m.blood, 20), blend = surface.source_over)
+    surface.paint(broad, color.set_a(m.blood, 15), blend = surface.source_over)
     surface.paint(mask.invert(broad), color.set_a(m.gold, 52), blend = surface.source_over)
-    surface.paint(patches, color.set_a(m.blood, 18), blend = surface.source_over)
+    surface.paint(patches, color.set_a(m.blood, 14), blend = surface.source_over)
     specks = noise.mask({0, 0}, {766, 1051}, noise.mode_fbm, {0.36, 0.40}, 0.12, seed.initial().fork("specks"), octaves = 2, softness = 0.28, comparison = noise.above, warp_amount = 0.0)
     surface.paint(specks, color.set_a(m.brown, 36), blend = surface.source_over)
 

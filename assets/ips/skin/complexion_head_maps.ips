@@ -90,7 +90,7 @@ asset ComplexionHeadMaps {
     }
     oil_mask = mask.intersect(mask.union(mask.from(film), fields), area)
     layer finish_map(alpha = surface.source_over) {
-      surface.paint(oil_mask, color.set_a(#c8c8c8, int(198.0 * oil)))
+      surface.paint(oil_mask, color.set_a(#8c8c8c, int(236.0 * oil)))
       surface.paint(texture, color.set_a(#dfdfdf, int(212.0 * oil)))
       surface.paint(creases, color.set_a(#ffffff, int(255.0 * lines)))
     }

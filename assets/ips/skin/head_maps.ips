@@ -37,6 +37,8 @@ asset SkinHeadMaps {
     rect(0, 0, 690, 730, m.base)
     layer fine(alpha = surface.source_over) {
       rect(0, 0, 690, 730, m.grain)
+      // The cheeks and the jaw have finer lines than the neck.
+      field(590.0, 500.0, 200.0, 170.0, #286a00, 0.96)
       // The edge of the lids and the red of the lips are smooth. bevy-human carries this over to
       // the islands of the lids and the lips.
       field(618.0, 407.0, 31.0, 10.0, m.grain_none, 0.98)

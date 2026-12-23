@@ -42,7 +42,7 @@ asset BlushHead {
 
   // The places of the blush, in `tint_color` with the alpha of `level`.
   spots(tint_color: color, level: f32) {
-    glow(594.0, 470.0, 54.0, 40.0, tint_color, int(level * 128.0))
+    glow(598.0, 476.0, 74.0, 56.0, tint_color, int(level * 128.0))
     glow(682.0, 468.0, 18.0, 16.0, tint_color, int(level * 104.0))
     glow(664.0, 487.0, 11.0, 9.0, tint_color, int(level * 92.0))
     glow(398.0, 425.0, 26.0, 44.0, tint_color, int(level * 88.0))

@@ -17,8 +17,8 @@ asset SkinTone {
   output specular shine
 
   // From very light to very dark skin, after measured skin: the lightness L* goes from 79 to
-  // 23 and the chroma stays between 13 and 28. Skin is less yellow than most painters make it.
-  palette depth = [#dcbeac, #d2ad98, #c89d85, #b98c71, #a67a5f, #8f654d, #765240, #5e4133, #48332a]
+  // 23 and the chroma stays between 12 and 22. Skin is less yellow than most painters make it.
+  palette depth = [#dcbeac, #d2ad99, #c69d87, #b68d76, #a37b64, #8d6752, #745342, #5d4235, #47342b]
 
   draw {
     // Roll in one named stream, whatever the input, so a tone that a recipe sets does

@@ -4,7 +4,8 @@
 //
 // The points of a wrapped lattice of diamonds are joined along both diagonals: deeper lines
 // one way, finer lines the other way, and now and then a line across. They divide the skin
-// into soft cushions. Finer lines divide the cushions again.
+// into soft cushions. Finer lines divide the cushions again. Slow waves bend the lattice and
+// change the depth of the lines, so from farther away no even net shows.
 //
 // The map `ao` holds the height: white on the cushions, dark in the lines.
 // Variety: low. bevy-human paints seed 0 for all humans.
@@ -32,12 +33,13 @@ asset SkinFurrows {
         odd = (y + ROWS) % 2
         for x in -2..COLUMNS + 2 {
           a = site(x, y, places)
+          deep = 0.30 + 0.70 * swell(a)
           right = site(x + odd, y + 1, places)
           left = site(x + odd - 1, y + 1, places)
           one = random(x, y, first)
           two = random(x, y, second)
-          line_of(a, right, one, lerp(0.35, 1.0, one.y))
-          line_of(a, left, two, lerp(0.05, 0.8, two.y))
+          line_of(a, right, one, lerp(0.18, 1.0, one.y) * deep)
+          line_of(a, left, two, lerp(0.05, 0.95, two.y) * (1.24 - deep))
           across = random(x, y, third)
           if (across.x < 0.22) {
             line_of(a, site(x + 1, y, places), across, 0.45 * across.y)
@@ -62,7 +64,18 @@ asset SkinFurrows {
   site(x: i32, y: i32, key: seed) -> vec2 {
     odd = (y + ROWS) % 2
     roll = random(x, y, key) - {0.5, 0.5}
-    return {(float(x) + 0.5 * float(odd) + 0.52 * roll.x) * WIDE, (float(y) + 0.62 * roll.y) * HIGH}
+    p = {(float(x) + 0.5 * float(odd) + 0.60 * roll.x) * WIDE, (float(y) + 0.74 * roll.y) * HIGH}
+    return p + {15.0 * wave(p, 2.0, 1.0, 0.0) + 9.0 * wave(p, -1.0, 4.0, 1.3), 13.0 * wave(p, 1.0, 2.0, 2.1) + 8.0 * wave(p, 4.0, -3.0, 0.4)}
+  }
+
+  // A wave from -1 to 1 with a whole number of periods over the tile each way.
+  wave(p: vec2, across: f32, down: f32, phase: f32) -> f32 {
+    return sin((p.x * across + p.y * down) * (6.2831853 / 1024.0) + phase)
+  }
+
+  // From 0 to 1: how deep the lines of the first direction are here.
+  swell(p: vec2) -> f32 {
+    return clamp(0.5 + 0.34 * wave(p, 3.0, 2.0, 0.7) + 0.30 * wave(p, -2.0, 5.0, 2.9), 0.0, 1.0)
   }
 
   // One line: a wide shallow part under a narrow one.
@@ -88,10 +101,15 @@ asset SkinFurrows {
   }
 
   rows(key: seed, top: i32) -> layer {
+    // Only the band is needed from the noise behind an edge.
+    high = 1024
+    if (top > 0) {
+      high = BAND
+    }
     layer row(alpha = surface.source_over) {
-      speckle(key, 0, top)
+      speckle(key, 0, top, 1024, high)
       layer over(alpha = surface.source_over) {
-        speckle(key, 1024, top)
+        speckle(key, 1024, top, BAND, high)
       }
       clip(band(1, 0)) {
         surface.paint(over)
@@ -100,12 +118,12 @@ asset SkinFurrows {
     return row
   }
 
-  // The grain of the tile that begins at `left` and `top`.
-  speckle(key: seed, left: i32, top: i32) {
+  // The grain of the tile that begins at `left` and `top`, in its left top corner.
+  speckle(key: seed, left: i32, top: i32, wide: i32, high: i32) {
     rect(0, 0, 1024, 1024, #bcbcbc)
-    fields = noise.mask({left, top}, {1024, 1024}, noise.mode_cell_edge, {0.074, 0.095}, 0.11, key.fork(2), octaves = 1, softness = 0.36, comparison = noise.below, warp_amount = 0.3)
+    fields = noise.mask({left, top}, {wide, high}, noise.mode_cell_edge, {0.074, 0.095}, 0.11, key.fork(2), octaves = 1, softness = 0.36, comparison = noise.below, warp_amount = 0.3)
     surface.paint(mask.offset(fields, 0 - left, 0 - top), #66666680)
-    fine = noise.mask({left, top}, {1024, 1024}, noise.mode_value, {0.20, 0.23}, 0.5, key, octaves = 1, softness = 0.9, comparison = noise.above, warp_amount = 0.0)
+    fine = noise.mask({left, top}, {wide, high}, noise.mode_value, {0.20, 0.23}, 0.5, key, octaves = 1, softness = 0.9, comparison = noise.above, warp_amount = 0.0)
     surface.paint(mask.offset(fine, 0 - left, 0 - top), #d8d8d85c)
   }
 

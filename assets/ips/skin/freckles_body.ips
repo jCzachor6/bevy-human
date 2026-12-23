@@ -43,7 +43,7 @@ asset FrecklesBody {
         }
       }
       marks = mask.intersect(spots, mask.from(area))
-      surface.paint(marks, color.set_a(dot, int(80.0 + 120.0 * share)), blend = surface.source_over)
+      surface.paint(marks, color.set_a(dot, int(40.0 + 66.0 * share)), blend = surface.source_over)
     }
   }
 

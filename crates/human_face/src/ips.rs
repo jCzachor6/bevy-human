@@ -328,7 +328,7 @@ mod tests {
                 }
             }
         }
-        // With an age, its layer paints a map.
+        // With an age, the programs of its layer paint their maps.
         {
             let layer = LAYERS.iter().find(|layer| layer.name == "age").unwrap();
             let inputs = [("age", PaintInput::Number(1.0))];
@@ -341,7 +341,12 @@ mod tests {
                 };
                 let image = run(&job).expect(program.name);
                 let kinds: Vec<MapKind> = image.maps.iter().map(|(kind, _)| *kind).collect();
-                assert_eq!(kinds, [MapKind::Ao], "{}", program.name);
+                let expected: &[MapKind] = match program.name {
+                    "age_head" => &[],
+                    "age_head_maps" => &[MapKind::Ao, MapKind::Pores, MapKind::Furrows],
+                    _ => &[MapKind::Ao],
+                };
+                assert_eq!(kinds, expected, "{}", program.name);
             }
         }
     }

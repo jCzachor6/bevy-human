@@ -280,7 +280,11 @@ pub const LAYERS: &[Layer] = &[
         name: "age",
         each_side: true,
         inputs: &[("strength", PART)],
-        programs: &[program!("age_head", Head, 0), program!("age_hand", Hand, 0)],
+        programs: &[
+            program!("age_head", Head, 0, Color),
+            program!("age_head_maps", Head, 0, Maps),
+            program!("age_hand", Hand, 0),
+        ],
     },
     Layer {
         name: "freckles",

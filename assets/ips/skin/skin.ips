@@ -9,15 +9,15 @@ material Skin {
   // Most tints are the tone times a filter, as a pigment in the skin takes light away. So each
   // of them belongs to its tone, from very light to very dark skin. Blood takes green and
   // blue light. It shows less under the melanin of dark skin.
-  blood = color.mul(base, color.mix(#f1cdc4, #fb9fa6, clamp(1.35 * light, 0.0, 1.0)))
+  blood = color.mul(base, color.mix(#f1cdc4, #fb9fa6, clamp(1.7 * light - 0.36, 0.0, 1.0)))
   // Melanin takes the most blue and some red: freckles, sun, folds with much pigment.
   brown = color.mul(base, #cda07a)
   // Thick skin with little blood is yellower: the forehead, the jaw, the sole.
-  gold = color.mul(base, #fff3d8)
+  gold = color.mul(base, #fff8e8)
   // Thin skin over veins: a little cooler and darker.
   cool = color.mul(base, #cdbfc9)
   // Skin that sees the sun: the neck, the forearm and the hand are darker than the chest.
-  sun = color.mul(base, #e6cdb8)
+  sun = color.mul(base, #e2d5c9)
   // Darker and a little redder: folds, the navel, the nostrils.
   shadow = color.mul(base, #b8958a)
   // Blood under thin skin: the nose, the ears, knees, elbows, knuckles.

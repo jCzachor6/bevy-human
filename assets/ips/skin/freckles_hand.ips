@@ -52,7 +52,7 @@ asset FrecklesHand {
         }
       }
       marks = mask.subtract(mask.subtract(mask.intersect(cells, keep), mask.from(palms).blur(3.0)), mask.from(nails))
-      surface.paint(marks, color.set_a(dot, int(70.0 + 110.0 * share)), blend = surface.source_over)
+      surface.paint(marks, color.set_a(dot, int(35.0 + 60.5 * share)), blend = surface.source_over)
     }
   }
 
