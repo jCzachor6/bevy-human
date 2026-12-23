@@ -44,7 +44,8 @@ fn compiled_skin_programs_match_their_sources() {
     // The script reads the files in the order of their names as bytes.
     files.sort();
     let mut all = Vec::new();
-    for file in &files {
+    // The scalp shares the hairline and the part with the hair programs.
+    for file in files.iter().chain([&sources.join("../hair/layout.ips")]) {
         all.extend(std::fs::read(file).expect("source"));
     }
     let recorded =

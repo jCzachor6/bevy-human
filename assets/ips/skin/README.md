@@ -30,6 +30,7 @@ left side, or runs the program a second time for the left side (`side` = 1).
 | `blush_head.ips`, `blush_body.ips`, `blush_hand.ips` | head, body, hand | medium | Soft redness: cheeks, nose, ears, chin, forehead; shoulder, upper chest, elbow, knee, buttock; the joints of the fingers. |
 | `age_head.ips`, `age_hand.ips` | head, hand | medium | Brown age spots and darker skin under the eye. Relief: wrinkles on the forehead, between the brows, at the corner of and under the eye, from the nose to the mouth, from the mouth down, over the upper lip, on the neck; fine crossed lines and wrinkles over the joints of the hand. |
 | `freckles_head.ips`, `freckles_body.ips`, `freckles_hand.ips` | head, body, hand | high | Freckles of two sizes in clusters, part of them faded: most on the nose and the cheeks, the arm, the shoulder, the upper back and chest, and the back of the hand. |
+| `scalp.ips` | 1536 x 1536, the scalp chart | medium | The roots of the hair through the mesh region `scalp`: the shade, a dot for each group of hairs, short stubs at the hairline and the part. It imports the hairline and the part from `../hair/layout.ips`. |
 | `moles_head.ips`, `moles_body.ips` | head, body | high | Small dark moles, most of them a little raised; rarely a light brown or a red birthmark on the body. Relief: the raised moles. |
 
 Use the tone and the layers to change the appearance of the skin.

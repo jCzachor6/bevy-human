@@ -22,6 +22,7 @@ asset ComplexionHead {
   output roughness finish
   output ao occluded
   output specular shine
+  output emission grain
 
   draw(chart, width = 690, height = 730, blend = surface.source_over) {
     base = #c58c6a
@@ -32,7 +33,7 @@ asset ComplexionHead {
     key = seed.initial().fork("complexion")
     local = key.fork(int(side))
     maturity = smoothstep(0.18, 0.87, age)
-    grain = level(pores, key.fork("pores"), 0.52 + 0.13 * maturity)
+    open = level(pores, key.fork("pores"), 0.52 + 0.13 * maturity)
     oil = level(oiliness, key.fork("oil"), 0.57 - 0.12 * maturity)
     blood = level(capillaries, key.fork("blood"), 0.43 + 0.13 * maturity)
     melanin = level(pigmentation, key.fork("pigment"), 0.5 + 0.13 * maturity)
@@ -60,28 +61,31 @@ asset ComplexionHead {
       vessels(m, local, area, blood)
     }
 
-    // One pore is a rounded pit. Its size, spacing and grouping are
-    // independent of the finer surface grain. Pores are deeper beside the nose.
-    layer coarse(alpha = surface.source_over) {
-      zone(681.0, 464.0, 43.0, 57.0, 0.96, 0.29)
-      zone(618.0, 466.0, 62.0, 41.0, 0.75, 0.22)
-      zone(681.0, 609.0, 54.0, 29.0, 0.59, 0.18)
-    }
+    // The pores and the fine lines come from the tiles of the shader. This map says how deep
+    // they are: open pores on the nose and beside it, on the chin and between the brows, and
+    // smaller ones out to the ear; lines on the forehead, around the eye and on the jaw.
     fields = noise.mask({445, 192}, {245, 480}, noise.mode_fbm, {0.077, 0.067}, 0.04, local.fork("clusters"), octaves = 2, softness = 0.45, comparison = noise.above, warp_amount = 0.0)
-    cells = noise.mask({445, 192}, {245, 480}, noise.mode_cell, {0.425, 0.495}, 0.215, local.fork("follicles"), octaves = 1, softness = 0.235, comparison = noise.below, warp_amount = 0.0)
-    grain_mask = noise.mask({445, 192}, {245, 480}, noise.mode_value, {0.81, 0.9}, 0.54, local.fork("grain"), octaves = 1, softness = 0.42, comparison = noise.above, warp_amount = 0.0)
-    pits = mask.intersect(mask.intersect(cells, area), mask.union(fields, mask.from(coarse)))
-    texture = mask.intersect(grain_mask, area)
-    // The skin between the pores has a network of shallow, interrupted lines.
-    edges = noise.mask({445, 192}, {245, 480}, noise.mode_cell_edge, {0.255, 0.37}, 0.075, local.fork("furrows"), octaves = 1, softness = 0.13, comparison = noise.below, warp_amount = 0.0)
-    furrows = mask.intersect(mask.intersect(edges, fields), area)
+    texture = mask.intersect(noise.mask({445, 192}, {245, 480}, noise.mode_value, {0.81, 0.9}, 0.54, local.fork("grain"), octaves = 1, softness = 0.42, comparison = noise.above, warp_amount = 0.0), area)
     creases = mask.intersect(wrinkles(local), area)
+    layer fine(alpha = surface.source_over) {
+      surface.paint(area, places(0.42, 0.55, open, lines))
+      spread(676.0, 320.0, 120.0, 86.0, places(0.52, 0.72, open, lines), 0.9, 0.3)
+      spread(600.0, 470.0, 92.0, 70.0, places(0.86, 0.30, open, lines), 0.95, 0.25)
+      spread(683.0, 452.0, 42.0, 70.0, places(1.0, 0.12, open, lines), 1.0, 0.45)
+      spread(666.0, 486.0, 26.0, 24.0, places(1.0, 0.10, open, lines), 1.0, 0.4)
+      spread(684.0, 612.0, 62.0, 36.0, places(0.92, 0.25, open, lines), 0.95, 0.3)
+      spread(617.0, 408.0, 62.0, 34.0, places(0.10, 0.95, open, lines), 1.0, 0.55)
+      spread(689.0, 553.0, 62.0, 34.0, places(0.30, 0.40, open, lines), 0.9, 0.5)
+    }
+    layer kept(alpha = surface.source_over) {
+      clip(mask.invert(mask.from(wet_margins()))) {
+        surface.paint(fine, blend = surface.source_over)
+      }
+    }
+    grain = kept
 
     layer height(alpha = surface.source_over) {
       rect(0, 0, 690, 730, #808080)
-      surface.paint(texture, color.set_a(#989898, int(199.0 * grain)))
-      surface.paint(pits, color.set_a(#454545, int(230.0 * grain)))
-      surface.paint(furrows, color.set_a(#585858, int(215.0 * lines)))
       surface.paint(creases, color.set_a(#303030, int(255.0 * lines)))
     }
     layer directions(encoding = surface.normal) {
@@ -101,23 +105,42 @@ asset ComplexionHead {
     layer finish_map(alpha = surface.source_over) {
       surface.paint(oil_mask, color.set_a(#c8c8c8, int(198.0 * oil)))
       surface.paint(texture, color.set_a(#dfdfdf, int(212.0 * oil)))
-      surface.paint(pits, color.set_a(#ffffff, int(230.0 * grain)))
       surface.paint(creases, color.set_a(#ffffff, int(255.0 * lines)))
     }
     finish = finish_map
     // Cavity occlusion only affects indirect light and the reflection.
     // The same features carry the normal, so the lit side can change.
     layer ambient(alpha = surface.source_over) {
-      surface.paint(pits, color.set_a(#999999, int(255.0 * grain * shade)))
-      surface.paint(furrows, color.set_a(#bababa, int(255.0 * lines * shade)))
       surface.paint(creases, color.set_a(#858585, int(255.0 * lines * shade)))
     }
     occluded = ambient
     layer reflection(alpha = surface.source_over) {
-      surface.paint(pits, color.set_a(#686868, int(255.0 * grain * shade)))
       surface.paint(creases, color.set_a(#888888, int(255.0 * lines * shade)))
     }
     shine = reflection
+  }
+
+  // The depth of the pores in red and of the fine lines in green.
+  places(open: f32, lined: f32, pores: f32, lines: f32) -> color {
+    return rgb(int(255.0 * clamp(open * (0.35 + 1.25 * pores), 0.0, 1.0)), int(255.0 * clamp(lined * (0.45 + 0.9 * lines), 0.0, 1.0)), 0)
+  }
+
+  // The edge of the lids, the red of the lips and the nostril have no fine relief.
+  wet_margins() -> layer {
+    layer wet(alpha = surface.source_over) {
+      zone(618.0, 407.0, 29.0, 8.0, 1.0, 0.62)
+      zone(689.0, 553.0, 42.0, 13.0, 1.0, 0.8)
+      zone(674.0, 488.0, 12.0, 9.0, 1.0, 0.5)
+    }
+    return wet
+  }
+
+  // A soft zone in one color: full in its core, nothing at its edge.
+  spread(x: f32, y: f32, rx: f32, ry: f32, tint: color, strength: f32, core: f32) {
+    layer shape(alpha = surface.source_over) {
+      zone(x, y, rx, ry, strength, core)
+    }
+    surface.paint(mask.from(shape), tint, blend = surface.source_over)
   }
 
   level(chosen: f32, rolls: seed, centre: f32) -> f32 {

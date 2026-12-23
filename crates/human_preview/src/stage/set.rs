@@ -688,6 +688,8 @@ fn fire(set: &mut Builder, bowl: &[Vec2], iron: &Handle<StandardMaterial>) -> Re
             base_color_texture: Some(picture.clone()),
             unlit: true,
             alpha_mode: AlphaMode::Add,
+            // Fog would add its colour to the empty part of the card.
+            fog_enabled: false,
             double_sided: true,
             cull_mode: None::<Face>,
             ..default()

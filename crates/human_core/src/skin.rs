@@ -150,6 +150,8 @@ pub struct Layer {
     /// The layer is painted for each side, with a different `side` input. A layer that
     /// is not is painted one time, and the left side shows its mirror image.
     pub each_side: bool,
+    /// The paint goes on over the seams of the body. Any other layer fades there.
+    pub over_seams: bool,
     /// The inputs that a recipe can set, by name. The layer rolls each input that the
     /// recipe does not set from its seed.
     pub inputs: &'static [(&'static str, InputKind)],
@@ -164,6 +166,19 @@ pub const COMMON_INPUTS: [&str; 3] = ["tone", "side", "age"];
 /// The program that rolls the skin tone from the seed, or takes it from its input
 /// `tone`. Its image is one pixel. Each other program gets that colour as `tone`.
 pub const TONE: &[u8] = include_bytes!("../programs/skin/tone.iprop");
+
+/// The programs of the two tiles of fine relief, which the shader of the skin repeats over the
+/// body: the pores of a face, and the crossed lines of the neck and the hands. The maps of the
+/// skin say how deep each one is at each place. All humans share the tiles.
+pub const RELIEF: [(&str, &[u8]); 2] = [
+    ("skin/pores", include_bytes!("../programs/skin/pores.iprop")),
+    (
+        "skin/furrows",
+        include_bytes!("../programs/skin/furrows.iprop"),
+    ),
+];
+/// The length of an edge of a relief tile on the skin, in meters.
+pub const RELIEF_EDGE: f32 = 0.04;
 
 /// The inputs that a recipe can set in `skin.inputs`: the tone, and the inputs of the
 /// base layer.
@@ -199,6 +214,7 @@ pub const LAYERS: &[Layer] = &[
     Layer {
         name: "base",
         each_side: false,
+        over_seams: false,
         inputs: &[("lips", InputKind::Color)],
         programs: &[
             program!("head", Head, 0),
@@ -219,6 +235,7 @@ pub const LAYERS: &[Layer] = &[
     Layer {
         name: "complexion",
         each_side: true,
+        over_seams: false,
         inputs: &[
             ("pores", PART),
             ("oiliness", PART),
@@ -233,6 +250,7 @@ pub const LAYERS: &[Layer] = &[
     Layer {
         name: "blush",
         each_side: false,
+        over_seams: false,
         inputs: &[("strength", PART), ("tint", InputKind::Color)],
         programs: &[
             program!("blush_head", Head, 0),
@@ -244,12 +262,14 @@ pub const LAYERS: &[Layer] = &[
     Layer {
         name: "age",
         each_side: true,
+        over_seams: false,
         inputs: &[("strength", PART)],
         programs: &[program!("age_head", Head, 0), program!("age_hand", Hand, 0)],
     },
     Layer {
         name: "freckles",
         each_side: true,
+        over_seams: false,
         inputs: &[("amount", PART), ("tint", InputKind::Color)],
         programs: &[
             program!("freckles_head", Head, 0),
@@ -261,11 +281,27 @@ pub const LAYERS: &[Layer] = &[
     Layer {
         name: "moles",
         each_side: true,
+        over_seams: false,
         inputs: &[("amount", PART)],
         programs: &[
             program!("moles_head", Head, 0),
             program!("moles_body", Body, 0),
         ],
+    },
+    // The roots of the hair, in its colour. `hair::rooted_skin` sets what the recipe does
+    // not. Both sides are one run on the chart of the scalp.
+    Layer {
+        name: crate::hair::SCALP,
+        each_side: false,
+        over_seams: true,
+        inputs: &[
+            ("strength", PART),
+            ("tint", InputKind::Color),
+            ("gray", PART),
+            ("part", PART),
+            ("bald", PART),
+        ],
+        programs: &[program!("scalp", Head, 0)],
     },
 ];
 
