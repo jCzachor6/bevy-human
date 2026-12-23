@@ -1,0 +1,117 @@
+// Layout 1. Distances are in head widths. The short fine hair at the outline of every style:
+// strips whose fibers leave the skin one after another, and single hairs between and before
+// them. They make the way from the skin to the full hair soft. A style combs them by four
+// angles: at the forehead, the temples, before the ears and at the nape. An angle of 0 leads up
+// to the crown, a quarter turn to the back of the head, a half turn down. With a part, the hair
+// beside it leaves it to both sides. Tied hair is long there, lies close and runs to the tie. The
+// part and the tie are those of the programs of the styles: they share their streams.
+import chart from "layout.ips"
+
+asset Hairline {
+  size 512x256
+  input f32 length = 1.0
+  input f32 fullness = 1.0
+  input f32 curl = 0.3
+  input f32 front = 0.5
+  input f32 temple = 1.3
+  input f32 side = 2.4
+  input f32 nape = 3.0
+  input f32 parted = 0.0
+  input f32 tied = 0.0
+  output list point roots
+  output list point groups
+  output list point ranges
+  output list point shape
+  output list point path
+  output list point profile
+
+  draw {
+    stream.push(seed.initial().fork("part"))
+    part = pick(-1.0, 1.0) * (0.06 to 0.24)
+    stream.pop()
+    first = 0
+    // The strips. Those of the forehead stand closer, because everybody looks there. More lie
+    // where the outline turns around the ears.
+    for i in 0..132 {
+      stream.push(seed.initial().fork("soft").fork(i))
+      a = (float(i) + (0.1 to 0.9)) / 104.0 * 2.0 - 1.0
+      a = 3.14159265 * (0.62 * a + 0.38 * a * a * a)
+      if (i >= 104) { a = float(i % 2 * 2 - 1) * (1.06 + (float((i - 104) / 2) + (0.0 to 0.9)) * 0.056) }
+      line = chart.Hairline(angle = abs(a))
+      b = line.limit + (-0.030 to 0.022)
+      size = (0.15 to 0.25) * length
+      width = (0.036 to 0.052) * sqrt(fullness)
+      stream.pop()
+      grow(4194304 + i, 2, 8, first, a, b, size, width, front, temple, side, nape, 0.16, curl, part, parted, tied)
+      first = first + 1
+    }
+    // Single hairs. A few stand before the outline.
+    for i in 0..int(110.0 * fullness) {
+      stream.push(seed.initial().fork("fine").fork(i))
+      a = -1.0 to 1.0
+      a = 3.14159265 * (0.70 * a + 0.30 * a * a * a)
+      line = chart.Hairline(angle = abs(a))
+      b = line.limit + (-0.05 to 0.045)
+      size = (0.07 to 0.22) * length
+      stream.pop()
+      grow(4195328 + i, 3, 4, first, a, b, size, 0.05, front, temple, side, nape, 0.5, curl, part, parted, tied)
+      first = first + 1
+    }
+  }
+
+  // A hair of five knots that bends along the head.
+  grow(id: i32, kind: i32, tile: i32, order: i32, a: f32, b: f32, size: f32, width: f32, front: f32, temple: f32, side: f32, nape: f32, wild: f32, curl: f32, part: f32, parted: f32, tied: f32) {
+    s = chart.Scalp(azimuth = a, polar = b)
+    far = abs(a)
+    way = lerp(lerp(lerp(front, temple, smoothstep(0.15, 1.05, far)), side, smoothstep(1.05, 1.42, far)), nape, smoothstep(1.5, 2.3, far))
+    stream.push(seed.initial().fork("hair").fork(id))
+    own = -wild to wild
+    bend = (-0.5 to 0.9) * (0.5 + curl)
+    rise = 0.10 to 0.34
+    stream.pop()
+    stream.push(seed.initial().fork("tie"))
+    tie = {-0.035 to 0.035, 0.60 to 0.86}
+    stream.pop()
+    goal = chart.Scalp(azimuth = 3.14159265 + tie.x, polar = tie.y)
+    long = size
+    if (tied > 0.5) { long = size * 2.3; own = own * 0.35; bend = bend * 0.2; rise = rise * 0.16 }
+    roots = {s.u, s.v}
+    groups = {float(id), float(id)}
+    ranges = {float(order * 5), 5.0}
+    shape = {float(kind), float(tile)}
+    oval(s.u * 512.0, s.v * 256.0, 1.5, 1.5, #e8c8a0)
+    turned = -1.0
+    if (a < 0.0) { turned = 1.0 }
+    if (parted > 0.5) {
+      // Away from the part. Beside it the hair lies down to its side at once.
+      half = chart.Side(at = part, polar = b, sx = s.sx, sz = s.sz)
+      turned = -half.sign
+      beside = abs(s.sx * s.down - half.line)
+      way = max(way, lerp(1.35, 0.0, smoothstep(0.02, 0.30, beside)))
+    }
+    x = s.px
+    y = s.py
+    z = s.pz
+    for k in 0..5 {
+      t = float(k) / 4.0
+      if (k == 0) {
+        path = {0.0, 0.0}
+        profile = {0.0, width * 0.92}
+      } else {
+        w = chart.Way(sx = s.sx, sz = s.sz, down = s.down, up = s.up, dx = x - s.px, dy = y - s.py, dz = z - s.pz)
+        path = {w.across, w.along}
+        profile = {w.lift, width}
+      }
+      n = chart.Out(px = x, py = y, pz = z)
+      f = chart.Flow(nx = n.x, ny = n.y, nz = n.z, dx = 0.0, dy = 1.0, dz = 0.0, turn = turned * (way + own + bend * t))
+      if (tied > 0.5) { f = chart.Flow(nx = n.x, ny = n.y, nz = n.z, dx = goal.px - x, dy = goal.py - y, dz = goal.pz - z, turn = own + bend * t) }
+      // The hair stands up a little and lies down again.
+      angle = lerp(rise, -0.22, t)
+      c = cos(angle) * long * 0.25
+      e = sin(angle) * long * 0.25
+      x = x + f.x * c + n.x * e
+      y = y + f.y * c + n.y * e
+      z = z + f.z * c + n.z * e
+    }
+  }
+}

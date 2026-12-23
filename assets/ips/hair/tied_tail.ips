@@ -39,7 +39,8 @@ asset TiedTail {
       a = a - floor((a + 3.14159265) / 6.2831853) * 6.2831853
       b = atan2({level, sqrt(max(0.0, 1.0 - level * level))})
       line = chart.Hairline(angle = abs(a))
-      if (b < line.limit - 0.015 && first < 296) {
+      // The hairline has the first hairs of the outline.
+      if (b < line.limit - 0.075 && first < 296) {
         s = chart.Scalp(azimuth = a, polar = b)
         // Two roots in three carry on into the tail, more in a fuller one. The others end
         // inside the tie.
@@ -57,36 +58,24 @@ asset TiedTail {
       }
     }
     bands = {1.0, float(drawn)}
-    // The hair beside the outline lies close and points to the tie. Single hairs soften it.
-    // With the loose hairs these are 216 of the 512 guides.
-    for i in 0..190 {
+    // Two denser rows behind the outline close the scalp between the long locks.
+    for i in 0..78 {
       stream.push(seed.initial().fork("rim").fork(i))
-      kind = 0
-      tile = 0
-      a = (float(i) + (0.0 to 1.0)) / 72.0 * 6.2831853 - 3.14159265
-      if (i >= 72) { kind = 3; tile = 4; a = (float(i - 72) + (0.0 to 1.0)) / 40.0 * 6.2831853 - 3.14159265 }
+      a = (float(i % 24) + 0.5 * float(i / 24) + (0.1 to 0.5)) / 24.0 * 6.2831853 - 3.14159265
       line = chart.Hairline(angle = abs(a))
-      b = line.limit - (0.0 to 0.03)
-      if (i >= 112) {
-        // Two denser rows behind the outline close the scalp between the long locks.
-        kind = 0
-        tile = 5
-        a = (float((i - 112) % 24) + 0.5 * float((i - 112) / 24) + (0.1 to 0.5)) / 24.0 * 6.2831853 - 3.14159265
+      b = line.limit - 0.10 - 0.13 * float(i / 24) - (0.0 to 0.03)
+      if (i >= 48) {
+        // The outline is steep at the temples and behind the ears. More strips stand close
+        // together there.
+        a = float(i % 2 * 2 - 1) * (0.84 + (float((i - 48) / 2) + (0.0 to 0.6)) * 0.066)
+        if (i >= 66) { a = float(i % 2 * 2 - 1) * (1.78 + (float((i - 66) / 2) + (0.0 to 0.6)) * 0.092) }
         line = chart.Hairline(angle = abs(a))
-        b = line.limit - 0.10 - 0.13 * float((i - 112) / 24) - (0.0 to 0.03)
-        if (i >= 160) {
-          // The outline is steep at the temples and behind the ears. More strips stand close
-          // together there.
-          a = float(i % 2 * 2 - 1) * (0.84 + (float((i - 160) / 2) + (0.0 to 0.6)) * 0.066)
-          if (i >= 178) { a = float(i % 2 * 2 - 1) * (1.78 + (float((i - 178) / 2) + (0.0 to 0.6)) * 0.092) }
-          line = chart.Hairline(angle = abs(a))
-          b = line.limit - (0.01 to 0.06)
-        }
+        b = line.limit - (0.05 to 0.10)
       }
       stream.pop()
       s = chart.Scalp(azimuth = a, polar = b)
-      place(s, 1000 + i, kind, tile, first, knot, 7)
-      rim(s, 1000 + i, kind, tie)
+      place(s, 1000 + i, 0, 5, first, knot, 7)
+      rim(s, 1000 + i, i >= 48, tie)
       ties = {0.0, 0.0}
       first = first + 1
       knot = knot + 7
@@ -201,16 +190,14 @@ asset TiedTail {
     }
   }
 
-  // Short hair at the outline, combed to the tie.
-  rim(s: chart.Scalp, id: i32, kind: i32, tie: vec2) {
+  // Short hair behind the outline, combed to the tie.
+  rim(s: chart.Scalp, id: i32, close: i32, tie: vec2) {
     t = chart.Scalp(azimuth = 3.14159265 + tie.x, polar = tie.y)
     stream.push(seed.initial().fork("strand").fork(id))
-    share = 0.16 to 0.30
-    width = 0.05 to 0.07
-    point = 0.22
-    if (kind == 3) { share = 0.10 to 0.22; width = 0.03 to 0.05 }
-    if (id >= 1112) { share = 0.20 to 0.34; width = 0.085 to 0.110; point = 0.5 }
-    if (id >= 1160) { width = 0.060 to 0.080; point = 0.35 }
+    share = 0.20 to 0.34
+    width = 0.085 to 0.110
+    point = 0.5
+    if (close) { width = 0.060 to 0.080; point = 0.35 }
     rise = 0.004 to 0.024
     stream.pop()
     for k in 0..7 {

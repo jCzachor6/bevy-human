@@ -26,8 +26,8 @@ asset TexturedCrop {
     // An even lattice for the bed of short hair that closes the scalp, and one for the
     // tufts over it. The outline of the hair cuts both.
     for bed in 0..2 {
-      count = 290
-      if (bed == 1) { count = 470 }
+      count = 330
+      if (bed == 1) { count = 640 }
       for i in 0..count {
         id = bed * 1000 + i
         stream.push(seed.initial().fork("root").fork(id))
@@ -40,7 +40,7 @@ asset TexturedCrop {
         line = chart.Hairline(angle = abs(a))
         keep = b < line.limit - 0.01
         if (bed == 1) { keep = keep && rank < 0.45 + 0.4 * fullness }
-        if (keep && first < 452) {
+        if (keep && first < 900) {
           s = chart.Scalp(azimuth = a, polar = b)
           grow(s, whorl, id, bed, first, 1.0 - b / line.limit, line.limit - b, turn, sweep, length, fullness, curl)
           first = first + 1
@@ -98,7 +98,7 @@ asset TexturedCrop {
     rise = lerp(0.30, 0.70, top) + 0.22 * front + (-0.10 to 0.10)
     lay = lerp(0.0, 0.12, top) * lerp(-1.6, 1.4, bold) + (-0.08 to 0.08)
     phase = float(tuft % 63) * 0.1 + (-0.3 to 0.3)
-    width = (0.042 to 0.066) * sqrt(volume)
+    width = (0.028 to 0.046) * sqrt(volume)
     stray = -0.14 to 0.14
     meet = 0.35 to 0.85
     tile = 6
@@ -113,7 +113,7 @@ asset TexturedCrop {
       reach = min(0.30, 0.12 + inside * 0.5) * (0.75 to 1.25)
       rise = 0.05
       lay = 0.0
-      width = 0.107
+      width = 0.088
       meet = 0.0
     }
     if (kind == 3) {

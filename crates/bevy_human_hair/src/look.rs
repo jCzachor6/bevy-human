@@ -67,8 +67,8 @@ impl HairLook {
     pub fn paint(&self, images: &FiberImages) -> Vec<u8> {
         let (width, height) = images.atlas_size();
         let (w, h) = (width as usize, height as usize);
-        let color = images.unpack(&images.color);
-        let surface = images.unpack(&images.surface);
+        let fibers = images.unpack(&images.fibers);
+        let flow = images.unpack(&images.flow);
         let mut rows = vec![0.5f32; w * h];
         for &[x, y, tw, th] in images.tiles() {
             for ty in 0..th as usize {
@@ -79,14 +79,14 @@ impl HairLook {
         }
         let mean = images.mean().max(1e-4);
         let mut pixels = Vec::with_capacity(w * h * 4);
-        let texels = color.as_chunks::<4>().0.iter();
-        for (i, (texel, surface)) in texels.zip(surface.as_chunks::<4>().0).enumerate() {
-            let [r, g, b] = [0, 1, 2].map(|c| srgb_to_linear(f32::from(texel[c]) / 255.0));
-            let lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / mean;
-            let [rank, spread] = [surface[2], surface[3]].map(|v| f32::from(v) / 255.0);
+        let texels = fibers.as_chunks::<4>().0.iter();
+        for (i, (fiber, flow)) in texels.zip(flow.as_chunks::<4>().0).enumerate() {
+            let [tone, _, rank, _] = fiber.map(|v| f32::from(v) / 255.0);
+            let spread = f32::from(flow[2]) / 255.0;
+            let lum = tone * tone / mean;
             let albedo = self.albedo(lum, rows[i], gray_share(rank, spread, self.gray));
             pixels.extend(albedo.map(|v| (linear_to_srgb(v) * 255.0).round() as u8));
-            pixels.push(texel[3]);
+            pixels.push(fiber[3]);
         }
         pixels
     }

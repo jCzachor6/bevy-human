@@ -11,6 +11,9 @@ use std::{
 /// the chart, in head widths. `Scalp` in `layout.ips` has the same values.
 pub(crate) const HEAD: Vec3 = Vec3::new(0.5, 0.64, 0.64);
 
+/// How far outside the scalp a root can lie, in radians. It grows from the nearest point.
+const OUTSIDE: f32 = 0.08;
+
 /// The radius over which [`Carry`] mixes the offsets of neighboring points of the scalp, and
 /// the height below which hair hangs and keeps its drawn shape, both in head widths.
 const BLEND: f32 = 0.09;
@@ -55,6 +58,21 @@ pub(crate) fn barycentric([a, b, c]: [Vec2; 3], point: Vec2) -> Option<[f32; 3]>
     let z = ab.perp_dot(point - a) / d;
     let x = 1.0 - y - z;
     (x.min(y).min(z) >= -1e-6).then_some([x.max(0.), y.max(0.), z.max(0.)])
+}
+
+/// The point of a triangle nearest to `point`, for a point outside it: its barycentric weights
+/// and its distance.
+fn nearest(corners: [Vec2; 3], point: Vec2) -> ([f32; 3], f32) {
+    let edges = [(0, 1), (1, 2), (2, 0)].map(|(i, j)| {
+        let (a, along) = (corners[i], corners[j] - corners[i]);
+        let t = (point - a).dot(along) / along.length_squared().max(1e-12);
+        let t = t.clamp(0.0, 1.0);
+        let mut weights = [0.0; 3];
+        (weights[i], weights[j]) = (1.0 - t, t);
+        (weights, (a + along * t).distance(point))
+    });
+    let nearer = |a: ([f32; 3], f32), b: ([f32; 3], f32)| if b.1 < a.1 { b } else { a };
+    nearer(nearer(edges[0], edges[1]), edges[2])
 }
 
 /// The outward direction and the direction of growing U at a point of the chart.
@@ -175,6 +193,11 @@ impl<'a> Chart<'a> {
             .faces
             .iter()
             .find_map(|&(i, uv)| barycentric(uv, p).map(|w| (i, w)))
+            .or_else(|| {
+                let all = self.faces.iter().map(|&(i, uv)| (i, nearest(uv, p)));
+                let (i, (weights, far)) = all.min_by(|a, b| a.1.1.total_cmp(&b.1.1))?;
+                (far < OUTSIDE).then_some((i, weights))
+            })
             .ok_or_else(|| {
                 error(
                     ErrorCode::HumanGeometry,

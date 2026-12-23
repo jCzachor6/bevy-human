@@ -577,12 +577,12 @@ fn every_style_fits_the_head_and_leaves_the_rest_of_the_human() {
                 same(&a.geometry, &b.geometry);
             }
             assert!(with.diagnostics.iter().all(|d| d.pointer != "/hair"));
-            // One surface of at most 60,000 triangles, with both sides of the head covered. A
+            // One surface of at most 55,000 triangles, with both sides of the head covered. A
             // tail can hang to one side.
             let geometry = &last.geometry;
             let triangles = geometry.indices.len() / 3;
             assert!(
-                (9_000..=60_000).contains(&triangles),
+                (9_000..=bevy_human_hair::build::MOST_TRIANGLES).contains(&triangles),
                 "{style}: {triangles}"
             );
             let count = |side: f32| {

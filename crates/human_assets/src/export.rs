@@ -238,7 +238,6 @@ pub fn hair_material(
     let maps = MaterialMaps::pack(
         (width * height) as usize,
         &[
-            (MapKind::Roughness, atlas.map(FiberMap::Roughness).to_vec()),
             (MapKind::Ao, atlas.map(FiberMap::Occlusion).to_vec()),
             (
                 MapKind::Anisotropy,

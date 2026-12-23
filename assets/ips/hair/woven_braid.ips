@@ -24,8 +24,10 @@ asset WovenBraid {
   const i32 hairs = 16
 
   draw {
+    stream.push(seed.initial().fork("part"))
+    part = pick(-1.0, 1.0) * (0.06 to 0.24)
+    stream.pop()
     stream.push(seed.initial().fork("braid"))
-    part = pick(-1.0, 1.0) * (0.08 to 0.26)
     lean = -0.20 to 0.20
     reach = (1.95 to 2.25) * length
     turns = 4.6 to 5.4

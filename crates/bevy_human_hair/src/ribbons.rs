@@ -8,9 +8,10 @@ use crate::{
     error,
     layout::tile,
     paths::{Path, blend},
+    strips::{START, smooth},
 };
 use human_core::{ErrorCode, HumanResult, Vec2, Vec3};
-use std::f32::consts::TAU;
+use std::f32::consts::{GOLDEN_RATIO, TAU};
 
 /// The layers by their numbers in a layout.
 const LAYERS: [HairLayer; 4] = [
@@ -20,15 +21,24 @@ const LAYERS: [HairLayer; 4] = [
     HairLayer::Strands,
 ];
 
-/// The tilt and the height of the side strips of a lock between its root and its tie, as a
-/// share of those of loose hair.
+/// The tilt and the height of the strips of a lock between its root and its tie, as a share of
+/// those of loose hair.
 const TIGHT: f32 = 0.3;
+/// Half of the thickness of a lock over half of its width.
+const THICK: f32 = 0.5;
 
-/// The hairs that a guide of single strands gives, and half of their width in meters.
-const SPRAY: usize = 6;
+/// Half of the width of a single hair, in meters.
 const STRAND: f32 = 0.00012;
-/// The longest piece of a ribbon that skips a row, in head widths. A longer one would stay
-/// straight where the hair around it bends.
+/// The distance between the points that a curve is first drawn with, in head widths.
+const FINE: f32 = 0.055;
+/// How far a curve may leave its rows, and the longest piece without a row, in head widths. A
+/// longer one would stay straight where the hair around it bends.
+const SLACK: f32 = 0.0022;
+const LONGEST: f32 = 0.22;
+/// The distances from the root at which every curve has a row, in meters. The hair gets its
+/// full density there, and the light changes fast.
+const ROOT_ROWS: [f32; 2] = [0.007, 0.02];
+/// The longest piece of a ribbon that skips a row, in head widths.
 const PIECE: f32 = 0.36;
 /// The widths that a row tries where its ribbon turns over, as shares of the full one.
 const NARROW: [f32; 4] = [1.0, 0.6, 0.3, 0.12];
@@ -45,7 +55,53 @@ struct Sample {
     tied: f32,
 }
 
+/// The smooth curve through the knots, with rows only where the hair bends or changes its
+/// width. `apart` lets the rows lie farther apart.
 fn sample(path: &Path, knots: &[Knot], head: f32, apart: f32) -> Vec<Sample> {
+    let fine = trace(path, knots, head);
+    let Some(last) = fine.len().checked_sub(1) else {
+        return fine;
+    };
+    let mut keep = vec![false; fine.len()];
+    (keep[0], keep[last]) = (true, true);
+    let mut open = vec![(0, last)];
+    for arc in ROOT_ROWS {
+        // Short hair needs no row of its own there.
+        let k = fine.partition_point(|s| s.arc < arc);
+        if k < last && fine[last].arc > 3.0 * arc && !keep[k] {
+            keep[k] = true;
+            let (from, to) = open.pop().expect("the last piece");
+            open.extend([(from, k), (k, to)]);
+        }
+    }
+    while let Some((a, b)) = open.pop() {
+        let (from, to) = (fine[a], fine[b]);
+        let whole = (to.arc - from.arc).max(1e-6);
+        let mut worst = (SLACK * head * apart, 0);
+        for (k, s) in fine.iter().enumerate().take(b).skip(a + 1) {
+            let t = (s.arc - from.arc) / whole;
+            let off = s.p.distance(from.p.lerp(to.p, t));
+            let wide = (s.width - (from.width + (to.width - from.width) * t)).abs();
+            let far = off.max(0.35 * wide);
+            if far > worst.0 {
+                worst = (far, k);
+            }
+        }
+        if worst.1 == 0 && whole > LONGEST * head * apart && b > a + 1 {
+            let middle = (from.arc + to.arc) * 0.5;
+            let k = fine.partition_point(|s| s.arc < middle);
+            worst.1 = k.clamp(a + 1, b - 1);
+        }
+        if worst.1 > 0 {
+            keep[worst.1] = true;
+            open.extend([(a, worst.1), (worst.1, b)]);
+        }
+    }
+    let kept = fine.into_iter().zip(keep);
+    kept.filter_map(|(s, keep)| keep.then_some(s)).collect()
+}
+
+fn trace(path: &Path, knots: &[Knot], head: f32) -> Vec<Sample> {
     let points = &path.points;
     let mut samples = vec![Sample {
         p: points[0],
@@ -66,7 +122,7 @@ fn sample(path: &Path, knots: &[Knot], head: f32, apart: f32) -> Vec<Sample> {
         let left = (b - prev).normalize_or_zero();
         let right = (next - a).normalize_or_zero();
         let turn = 1.0 - left.dot(right).clamp(-1., 1.);
-        let count = (len / (head * 0.174) + turn * 2.3) / apart;
+        let count = len / (head * FINE) + turn * 4.;
         let count = (count.ceil() as usize).clamp(1, 5);
         for j in 1..=count {
             let t = j as f32 / count as f32;
@@ -148,17 +204,23 @@ pub(super) fn forward((a, na): (Vec3, Vec3), (b, nb): (Vec3, Vec3), (c, nc): (Ve
     (b - a).cross(c - a).dot(na + nb + nc) > 1e-14
 }
 
+/// A strip of a lock, in the frame of its guide.
 #[derive(Clone, Copy)]
 struct Strip {
     layer: HairLayer,
     tile: u32,
-    /// The distance from the middle of the guide in its half widths.
+    /// The distance from the middle of the guide in its half widths, to the side and out.
     beside: f32,
-    /// How far the strip leaves the guide along its length.
-    shift: f32,
+    out: f32,
+    /// How far the strip leans to the side, in radians.
+    lean: f32,
+    /// How far the strip leaves its place along its length, in half widths of the guide.
+    sway: f32,
+    /// Its width over that of the guide, and its length.
     scale: f32,
-    lift: f32,
     length: f32,
+    /// Strips with other values sway at other places.
+    turn: f32,
 }
 
 /// Draw the ribbons of a guide and give the points of its curve. `apart` scales the distance
@@ -181,6 +243,7 @@ pub(super) fn emit(
     }
     let frames = transport(&samples, root);
     let phase = (guide.lock as f32 * 2.399963).rem_euclid(TAU);
+    let own = (guide.id as f32 * GOLDEN_RATIO).rem_euclid(1.0);
     let sign = if guide.id.is_multiple_of(2) {
         1.0
     } else {
@@ -205,23 +268,32 @@ pub(super) fn emit(
             } = frame.sample;
             let f = arc / total;
             let u = (f / s.length).min(1.0);
-            let spread = (u * 6.).min(1.) * (1. - 0.65 * u.powi(3));
-            // Hair that is pulled to a tie lies flat on the head. Strips that stand off it
-            // would show their edges as teeth on the outline.
+            // The strips of a lock begin together at the root, and come together to a point.
+            let open = (u * 7.).min(1.);
+            // Hair that is pulled to a tie lies flat on the head and covers it. Strips that
+            // stand off it would show their edges as teeth on the outline.
             let free = if bundle.is_some() {
                 TIGHT + (1. - TIGHT) * tied
             } else {
                 1.
             };
-            let angle = (0.24 * (phase + u * 5.).sin() + s.shift * 0.48) * spread * free;
+            // The strips of the bed stay side by side.
+            let gather = if s.layer == HairLayer::Roots {
+                1.
+            } else {
+                1. - 0.45 * free * smooth(0.05, 0.7, u)
+            };
+            let turn = phase + s.turn;
+            let angle = (s.lean + 0.14 * (turn + u * 5.).sin()) * open * free;
             let side = frame.side * angle.cos() + frame.normal * angle.sin();
             let normal = side.cross(frame.tangent);
-            let split = s.shift * (0.46 + (phase + u * 5.2).sin() * 0.43 + u * u * 1.35);
-            let shift = (frame.side * (split * skin.width * 0.043)
-                + frame.normal * (s.lift * skin.width * free))
-                * spread;
-            let center = p + shift + frame.side * (s.beside * width);
-            let taper = (1. - ((u - 0.8) * 5.).clamp(0., 1.) * 0.89).max(0.08);
+            let sway = 0.6 * (turn * 1.3 + u * 4.2).sin() + 0.4 * (turn * 2.9 + u * 8.7).sin();
+            let across = s.beside * gather + s.sway * sway * open;
+            let center = p
+                + frame.side * (across * width)
+                + frame.normal * (s.out * THICK * width * open * free);
+            // The fibers of the tiles end in points of their own.
+            let taper = 1. - 0.5 * smooth(0.7, 1., u);
             let half = if s.tile == tile::STRAND {
                 STRAND * taper
             } else {
@@ -293,8 +365,7 @@ pub(super) fn emit(
                 let px = x as f32 + 0.5 + (edge + 1.) * 0.5 * (w - 1) as f32;
                 // Keep the first sample in the covered part of each tile.
                 // A blank texel stretched over a long lock opens a gap at the part.
-                let start = if s.tile == 0 { 0.016 } else { 0.008 };
-                let py = y as f32 + 0.5 + (start + (1. - start) * u) * (h - 1) as f32;
+                let py = y as f32 + 0.5 + (START + (1. - START) * u) * (h - 1) as f32;
                 surface
                     .uvs
                     .push(Vec2::new(px / cols as f32, py / rows as f32));
@@ -317,72 +388,103 @@ pub(super) fn emit(
         layer,
         tile: main,
         beside: 0.,
-        shift: 0.,
+        out: 0.,
+        lean: 0.,
+        sway: 0.08,
         scale: 1.,
-        lift: 0.,
         length: 1.,
+        turn: 0.,
+    };
+    // An atlas of a host can have fewer tiles.
+    let count = atlas.tiles().len() as u32;
+    let known = |tile: u32| if tile < count { tile } else { main };
+    // A hair or a few of them on top of a lock.
+    let hair = |k: f32| Strip {
+        layer: HairLayer::Strands,
+        tile: tile::STRAND,
+        beside: (own * 5. + k * 0.618).rem_euclid(1.) * 1.8 - 0.9,
+        out: 1.4,
+        sway: 0.34,
+        length: 0.62 + 0.36 * (own * 7. + k * 0.37).rem_euclid(1.),
+        turn: k * 2.1 + own * TAU,
+        ..whole
     };
     match layer {
         // The bed on the scalp ends in many small points instead of a few broad ones.
         HairLayer::Roots => {
-            for part in 0..3 {
-                let place = part as f32 - 1.;
+            for place in [-1f32, 0., 1.] {
                 strip(Strip {
                     beside: 0.6 * place,
+                    out: 0.1 * place,
+                    sway: 0.05,
                     scale: 0.46,
-                    lift: 0.0015 * place,
                     length: 0.88 + 0.12 * (phase * 3. + place * 2.1).cos(),
+                    turn: place * 2.,
                     ..whole
                 });
             }
         }
+        // A lock is round: a broad strip below, two narrow ones that lean to its sides, and a
+        // few hairs on top.
         HairLayer::Strips => {
-            // An atlas of a host can have fewer tiles.
-            let count = atlas.tiles().len() as u32;
-            let split = if main == tile::DENSE && count > tile::SPLIT {
-                tile::SPLIT
+            let split = if main == tile::DENSE {
+                known(tile::SPLIT)
             } else {
                 main
             };
-            strip(whole);
-            strip(Strip {
-                shift: 0.68 * sign,
-                scale: 0.65,
-                lift: 0.012,
-                length: 0.90 + 0.07 * phase.cos(),
-                ..whole
-            });
-            strip(Strip {
-                layer: HairLayer::Wisps,
-                tile: split,
-                shift: -0.74 * sign,
-                scale: 0.46,
-                lift: 0.018,
-                length: 0.94,
-                ..whole
-            });
-            if count > tile::STRAND && guide.id.is_multiple_of(2) {
+            strip(Strip { out: -0.4, ..whole });
+            // On its way to a tie a lock lies flat and covers more of the head.
+            let wide = if bundle.is_some() { 0.8 } else { 0.46 };
+            for (place, tile) in [(-sign, split), (sign, main)] {
                 strip(Strip {
-                    layer: HairLayer::Strands,
-                    tile: tile::STRAND,
-                    shift: sign * 1.1,
-                    lift: 0.037,
-                    length: 0.87,
+                    layer: if tile == split && split != main {
+                        HairLayer::Wisps
+                    } else {
+                        layer
+                    },
+                    tile,
+                    beside: wide * place,
+                    out: 0.35,
+                    lean: 0.34 * place,
+                    sway: 0.15,
+                    scale: 0.6,
+                    length: 0.93 + 0.06 * (phase + place).cos(),
+                    turn: place * 1.9 + own * 2.,
+                });
+            }
+            if count > tile::SPARSE && main != tile::COIL {
+                strip(Strip {
+                    layer: HairLayer::Wisps,
+                    tile: tile::SPARSE,
+                    beside: 0.2 * (own * 2. - 1.),
+                    out: 1.05,
+                    sway: 0.3,
+                    scale: 0.62,
+                    length: 0.97,
+                    turn: own * TAU,
                     ..whole
                 });
             }
+            // Fewer single hairs than locks: each costs as much as a strip.
+            if count > tile::STRAND && guide.id.is_multiple_of(3) {
+                strip(hair(0.));
+            }
         }
-        HairLayer::Wisps => strip(whole),
-        // Separate hairs side by side over the width of the guide.
-        HairLayer::Strands if main == tile::STRAND => {
-            for hair in 0..SPRAY {
-                let place = (hair as f32 + 0.5) / SPRAY as f32 * 2. - 1.;
-                let turn = phase * 5. + hair as f32 * 2.399963;
+        HairLayer::Wisps => {
+            strip(whole);
+            if count > tile::STRAND && main == tile::DENSE && guide.id.is_multiple_of(3) {
+                strip(hair(1.));
+            }
+        }
+        // Separate hairs beside each other: two cards of them that cross.
+        HairLayer::Strands if main == tile::STRAND && count > tile::STRAYS => {
+            for side in [-1., 1.] {
                 strip(Strip {
-                    beside: place + 0.16 * turn.sin(),
-                    shift: 0.5 * (turn * 1.7).sin(),
-                    scale: 0.,
-                    length: 0.72 + 0.28 * (turn * 2.3).cos(),
+                    tile: tile::STRAYS,
+                    lean: 0.5 * side,
+                    sway: 0.4,
+                    length: 0.92 + 0.08 * side * sign,
+                    turn: phase * 5. + side,
                     ..whole
                 });
             }

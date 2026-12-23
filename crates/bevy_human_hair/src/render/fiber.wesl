@@ -116,5 +116,5 @@ fn through_hair(f: Fiber, L: vec3<f32>) -> f32 {
 
 // The share of light that goes on from fiber to fiber inside the hair.
 fn passed_on(f: Fiber) -> f32 {
-    return 0.06 + 0.5 * dot(f.albedo, LUMA);
+    return 0.13 + 0.45 * dot(f.albedo, LUMA);
 }

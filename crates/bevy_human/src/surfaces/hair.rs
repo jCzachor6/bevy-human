@@ -11,14 +11,14 @@ use bevy_human_hair::{FiberImages, HairLook, HairMaterial, HairView, StrandAttri
 /// The fiber images of a hair surface, ready to upload.
 pub(crate) struct HairPaint {
     atlas: Arc<FiberImages>,
-    /// Colour, surface data and flow, as [`FiberImages`] names them.
-    images: [Upload<Image>; 3],
+    /// Fibers and flow, as [`FiberImages`] names them.
+    images: [Upload<Image>; 2],
 }
 
 impl HairPaint {
     pub fn new(atlas: Arc<FiberImages>) -> Self {
         let (width, height) = atlas.layer_size();
-        let image = |data: &[u8], srgb: bool| {
+        let image = |data: &[u8]| {
             let mut image = Image::new_uninit(
                 Extent3d {
                     width,
@@ -26,11 +26,7 @@ impl HairPaint {
                     depth_or_array_layers: atlas.tiles().len() as u32,
                 },
                 TextureDimension::D2,
-                if srgb {
-                    TextureFormat::Rgba8UnormSrgb
-                } else {
-                    TextureFormat::Rgba8Unorm
-                },
+                TextureFormat::Rgba8Unorm,
                 // The atlas keeps the pixels for every level. No system edits them.
                 RenderAssetUsages::RENDER_WORLD,
             );
@@ -47,11 +43,7 @@ impl HairPaint {
             Upload::new(image)
         };
         Self {
-            images: [
-                image(&atlas.color, true),
-                image(&atlas.surface, false),
-                image(&atlas.flow, false),
-            ],
+            images: [image(&atlas.fibers), image(&atlas.flow)],
             atlas,
         }
     }
@@ -67,8 +59,8 @@ impl HairPaint {
 
     /// The material for these images. Call after [`Self::advance`] returned true.
     pub fn material(&self, world: &World, look: HairLook) -> HairMaterial {
-        let [color, surface, flow] = self.images.each_ref().map(|image| image.handle());
-        let mut material = HairMaterial::new(look, &self.atlas, color, surface, flow);
+        let [fibers, flow] = self.images.each_ref().map(|image| image.handle());
+        let mut material = HairMaterial::new(look, &self.atlas, fibers, flow);
         material.view = world
             .get_resource::<HairView>()
             .copied()
@@ -141,6 +133,7 @@ fn native() -> NativeMaterial {
 /// normals of the mesh are those of `attributes`.
 pub(super) fn add_strand_attributes(mesh: &mut Mesh, attributes: StrandAttributes) {
     mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, attributes.tangents);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, attributes.places);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, attributes.strands);
     // The hair material reads the shell of the hair from the colour of the vertices.
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, attributes.shells);
