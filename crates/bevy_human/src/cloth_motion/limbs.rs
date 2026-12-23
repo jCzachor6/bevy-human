@@ -65,6 +65,51 @@ const PARTS: [Part; MOST_LIMBS] = [
     part("foot_r", "ball_r", &[]),
 ];
 
+/// Bends that show how the skin and the clothes fold at the joints: a long step, and a deep bend.
+/// A turn in degrees at the start of a bone: forward, or backward where it is negative.
+const BENDS: [&[(&str, f32)]; 2] = [
+    &[
+        ("thigh_l", 50.0),
+        ("calf_l", -70.0),
+        ("thigh_r", -20.0),
+        ("calf_r", -45.0),
+        ("lowerarm_l", 70.0),
+        ("lowerarm_r", 70.0),
+    ],
+    &[
+        ("thigh_l", 85.0),
+        ("calf_l", -115.0),
+        ("thigh_r", 85.0),
+        ("calf_r", -115.0),
+        ("lowerarm_l", 110.0),
+        ("lowerarm_r", 110.0),
+    ],
+];
+/// The most that a map grows for these folds, in meters.
+const FOLDS: f32 = 0.02;
+
+/// The skin matrices of all joints in a bend.
+fn bent(rig: &FittedRig, bend: &[(&str, f32)]) -> Vec<Mat4> {
+    let place = |joint: usize| rig.rest_globals[joint].transform_point3(Vec3::ZERO);
+    let mut matrices = Vec::<Mat4>::with_capacity(rig.bones.len());
+    // The bones come after their parents.
+    for (i, bone) in rig.bones.iter().enumerate() {
+        let mut matrix = bone.parent.map_or(Mat4::IDENTITY, |p| matrices[p as usize]);
+        let child = rig.bones.iter().position(|b| b.parent == Some(i as _));
+        if let Some((_, turn)) = bend.iter().find(|(name, _)| *name == bone.name)
+            && let Some(child) = child
+        {
+            let at = place(i);
+            let axis = (place(child) - at).cross(Vec3::Z).normalize_or(Vec3::NEG_X);
+            matrix *= Mat4::from_translation(at)
+                * Mat4::from_axis_angle(axis, turn.to_radians())
+                * Mat4::from_translation(-at);
+        }
+        matrices.push(matrix);
+    }
+    matrices
+}
+
 /// A surface in the rest pose, with the bone influences of its vertices.
 #[derive(Clone, Copy)]
 pub(super) struct Skin<'a> {
@@ -87,6 +132,8 @@ pub(super) struct Limbs {
     pub list: Vec<Limb>,
     /// The part of each joint, or `u8::MAX`.
     of_joint: Vec<u8>,
+    /// The skin matrices of the joints in some bends.
+    bends: Vec<Vec<Mat4>>,
 }
 
 /// The surface of the parts for one garment: [`TURNS`] by [`ROWS`] distances for each part.
@@ -145,7 +192,11 @@ impl Limbs {
                 of_joint[i] = of_joint[parent as usize];
             }
         }
-        Self { list, of_joint }
+        Self {
+            list,
+            of_joint,
+            bends: BENDS.iter().map(|bend| bent(rig, bend)).collect(),
+        }
     }
 
     /// The nearest point on the bones, for the way out of the body.
@@ -173,7 +224,7 @@ impl Limbs {
         };
         let mut inside = vec![f32::INFINITY; self.list.len() * texels];
         if !over.is_empty() {
-            self.walk(garment, |limb, at| {
+            self.walk(garment, None, |limb, at| {
                 let least = &mut inside[nearest(limb, &at)];
                 *least = least.min(at.radius);
             });
@@ -182,7 +233,7 @@ impl Limbs {
         let mut points = Vec::new();
         for (skins, all) in [(under, true), (over, false)] {
             for skin in skins {
-                self.walk(*skin, |limb, at| {
+                self.walk(*skin, None, |limb, at| {
                     let i = nearest(limb, &at);
                     if all || at.radius < inside[i] {
                         maps[i] = maps[i].max(at.radius);
@@ -206,6 +257,21 @@ impl Limbs {
                 }
             }
         }
+        // The skin and the clothes fold out of their rest shape where a joint bends.
+        let rest = maps.clone();
+        for bend in &self.bends {
+            for (skins, all) in [(under, true), (over, false)] {
+                for skin in skins {
+                    self.walk(*skin, Some(bend), |limb, at| {
+                        let i = nearest(limb, &at);
+                        if all || at.radius < inside[i] {
+                            maps[i] = maps[i].max(at.radius.min(rest[i] + FOLDS));
+                        }
+                    });
+                }
+            }
+        }
+        maps.chunks_mut(texels).for_each(complete);
         let most = maps.chunks(texels);
         let most = most.map(|map| map.iter().copied().fold(0.0, f32::max));
         let most = most.collect();
@@ -213,8 +279,9 @@ impl Limbs {
     }
 
     /// Visit points of a surface, a centimeter apart, once for each part of the body that they
-    /// belong to. They leave no gap in a map.
-    fn walk(&self, skin: Skin, mut found: impl FnMut(usize, At)) {
+    /// belong to. They leave no gap in a map. In a bend, visit only what lies between two parts:
+    /// the rest does not change.
+    fn walk(&self, skin: Skin, bend: Option<&[Mat4]>, mut found: impl FnMut(usize, At)) {
         // The share of each part in the weights of a vertex.
         let shares = skin.weights.iter().map(|weights| {
             let mut shares = [0.0f32; MOST_LIMBS];
@@ -227,9 +294,32 @@ impl Limbs {
             shares
         });
         let shares = shares.collect::<Vec<_>>();
+        let between = |v: usize| shares[v].iter().fold(0.0, |a, b| f32::max(a, *b)) < 0.98;
+        // The places in the bend, and what brings them to the rest place of each part.
+        let posed = bend.map(|bend| {
+            let places = skin.places.iter().zip(skin.weights);
+            let places = places.map(|(place, weights)| {
+                let sum = weights.iter().map(|w| w.weight).sum::<f32>().max(1e-6);
+                let parts = weights.iter();
+                let parts =
+                    parts.map(|w| bend[w.bone as usize].transform_point3(*place) * w.weight);
+                parts.sum::<Vec3>() / sum
+            });
+            let back = self
+                .list
+                .iter()
+                .map(|limb| bend[limb.joint as usize].inverse());
+            (places.collect::<Vec<_>>(), back.collect::<Vec<_>>())
+        });
+        // Two parts share the skin at a joint. A fold belongs to one of them.
+        let least = if posed.is_some() { 0.5 } else { 0.35 };
         for t in skin.indices.as_chunks::<3>().0 {
             let ids = t.map(|i| i as usize);
-            let [a, b, c] = ids.map(|i| skin.places[i]);
+            if posed.is_some() && !ids.iter().any(|v| between(*v)) {
+                continue;
+            }
+            let places = posed.as_ref().map_or(skin.places, |(places, _)| places);
+            let [a, b, c] = ids.map(|i| places[i]);
             let long = a.distance(b).max(b.distance(c)).max(c.distance(a));
             let steps = ((long / 0.01).ceil() as usize).clamp(1, 12);
             for i in 0..=steps {
@@ -239,8 +329,9 @@ impl Limbs {
                     let place = a * w[0] + b * w[1] + c * w[2];
                     for (k, limb) in self.list.iter().enumerate() {
                         let share = (0..3).map(|n| shares[ids[n]][k] * w[n]).sum::<f32>();
-                        // Two parts share the skin at a joint.
-                        if share >= 0.35 {
+                        if share >= least {
+                            let back = posed.as_ref().map(|(_, back)| back[k]);
+                            let place = back.map_or(place, |back| back.transform_point3(place));
                             found(k, limb.at(place));
                         }
                     }
@@ -467,6 +558,7 @@ mod tests {
         let limbs = Limbs {
             list: vec![BONE],
             of_joint: vec![0],
+            bends: Vec::new(),
         };
         let under = under.iter().map(|c| c.skin()).collect::<Vec<_>>();
         let over = over.iter().map(|c| c.skin()).collect::<Vec<_>>();
@@ -529,6 +621,58 @@ mod tests {
                 "{y}: {below:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_map_holds_the_folds_of_a_bent_knee() {
+        // Two bones along Y, and trousers with folds that go over from one to the other.
+        let bone = |joint: u32, y: f32| Limb {
+            joint,
+            origin: Vec3::Y * y,
+            turn: Quat::IDENTITY,
+            length: 0.4,
+        };
+        let bend = Mat4::from_translation(Vec3::Y * 0.4)
+            * Mat4::from_rotation_x(1.7)
+            * Mat4::from_translation(Vec3::Y * -0.4);
+        let bends = vec![Mat4::IDENTITY, bend];
+        let mut column = Column::new([0.0, 0.8], |_, y| 0.08 + 0.012 * (90.0 * y).sin());
+        let turn = BONE.turn.inverse();
+        for (place, weights) in column.places.iter_mut().zip(&mut column.weights) {
+            *place = turn * (*place - BONE.origin);
+            let second = ((place.y - 0.3) / 0.2).clamp(0.0, 1.0);
+            *weights = vec![
+                Influence {
+                    bone: 0,
+                    weight: 1.0 - second,
+                },
+                Influence {
+                    bone: 1,
+                    weight: second,
+                },
+            ];
+        }
+        let out = |bends: Vec<Vec<Mat4>>| {
+            let limbs = Limbs {
+                list: vec![bone(0, 0.0), bone(1, 0.4)],
+                of_joint: vec![0, 1],
+                bends,
+            };
+            let shape = limbs.shape(column.skin(), &[column.skin()], &[]);
+            let maps = shape.maps.chunks(TURNS * ROWS).collect::<Vec<_>>();
+            let points = column.places.iter().zip(&column.weights);
+            let high = points.map(|(place, w)| {
+                let posed = *place * w[0].weight + bend.transform_point3(*place) * w[1].weight;
+                let near = [(0, posed), (1, bend.inverse().transform_point3(posed))];
+                let near = near
+                    .into_iter()
+                    .filter_map(|(k, p)| limbs.list[k].below(maps[k], shape.most[k], p, 0.3));
+                near.map(|below| below.height).fold(f32::MAX, f32::min)
+            });
+            high.fold(f32::MIN, f32::max)
+        };
+        let (before, after) = (out(Vec::new()), out(vec![bends]));
+        assert!(before > 0.004 && after < 0.6 * before, "{before} {after}");
     }
 
     #[test]

@@ -34,9 +34,9 @@ pub(super) const INFLUENCES: usize = 8;
 /// The words of a tie and of the influences of a particle.
 pub(super) const TIE: usize = 11;
 pub(super) const SKIN: usize = 6;
-/// The narrowest round part of the body that a garment lies on, as its radius in meters. Flat
-/// cloth between two particles cuts into it.
-const ROUND: f32 = 0.08;
+/// The narrowest round part of the body that a garment lies on, a bent knee, as its radius in
+/// meters. Flat cloth between two particles or two vertices cuts into it.
+const ROUND: f32 = 0.045;
 /// Cloth that is nearer to the body at rest lies on it, in meters.
 const CARRIES: f32 = 0.028;
 /// How far a vertex stays above the body, in meters, and how much farther for each moving garment
@@ -312,7 +312,7 @@ impl ClothRig {
             };
             let normal = sheet.normals[k];
             let mut load = balance.loads[k];
-            let mut gap = fabric.thickness + spacing * spacing / (8.0 * ROUND);
+            let mut gap = fabric.thickness + cut(spacing);
             if let Some(below) = below[k] {
                 gap = gap.min(below.height);
                 let held = load.dot(below.normal);
@@ -482,14 +482,18 @@ impl ClothRig {
         // How near to the body each vertex may come: not as near as it is at rest, where that is
         // less. Neighbors must agree, or the body lifts one and not the other.
         let layer = self.particles[*first as usize].garment as f32;
-        let above = CLEAR + LAYER * layer;
-        let rest = surface.places.iter().map(|at| {
+        let neighbors = surface.neighbors();
+        let rest = surface.places.iter().zip(&neighbors).map(|(at, near)| {
+            let edges = near
+                .iter()
+                .map(|w| surface.places[*w as usize].distance(*at));
+            let edge = edges.sum::<f32>() / near.len().max(1) as f32;
+            let above = CLEAR + LAYER * layer + cut(edge);
             let below = self.nearest(shape, *at, 0.05);
             below.map_or(above, |below| below.height.min(above))
         });
         let rest = rest.collect::<Vec<_>>();
         let mut clear = rest.clone();
-        let neighbors = surface.neighbors();
         for _ in 0..12 {
             let old = clear.clone();
             for (v, list) in neighbors.iter().enumerate().filter(|(_, n)| !n.is_empty()) {
@@ -652,6 +656,11 @@ impl ClothRig {
             meshes: 2 * (vertices + indices),
         }
     }
+}
+
+/// How deep flat cloth of this width cuts into the narrowest round part of the body.
+fn cut(wide: f32) -> f32 {
+    wide * wide / (8.0 * ROUND)
 }
 
 /// The whole skin of the body in the rest pose.
