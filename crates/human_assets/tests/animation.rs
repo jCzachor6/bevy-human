@@ -327,9 +327,7 @@ fn all_240_supplied_clip_variants_adapt_and_sample_with_fitted_lengths() {
             assert_eq!(adapted.source_name, source.source_name);
             assert_eq!(adapted.id, source.id);
             assert!((adapted.duration - source.duration).abs() < 1e-6);
-            let mut times = vec![0.0, source.duration * 0.125, source.duration * 0.5];
-            times.push(source.duration * 0.875);
-            times.push(source.duration);
+            // Most of these moments lie between two samples.
             let mut ankles = Vec::new();
             for time in times {
                 let sample = adapted.sample(time);

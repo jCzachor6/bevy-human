@@ -24,7 +24,7 @@ use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Bump whenever adapted output changes for the same source clip and fitted rig.
-pub const ANIMATION_ADAPTER_VERSION: u32 = 5;
+pub const ANIMATION_ADAPTER_VERSION: u32 = 6;
 /// Source samples closer than this are treated as one time.
 const TIME_TOLERANCE: f32 = 1e-6;
 /// A translation or scale channel with a smaller value range is static.
@@ -511,6 +511,9 @@ pub fn adapt_clip(
     if times.is_empty() {
         return Err(animation_error("clip has no sample times"));
     }
+    let times = limbs::finer(&times, |joint, time| {
+        channels[joint][1].map(|track| sample_rotation(track, time))
+    });
     // A source offset must never replace a fitted rest length. A track moves its
     // joint only by the difference from the source rest pose. That difference can
     // change with time, or stay constant as for the pelvis of a seated clip.

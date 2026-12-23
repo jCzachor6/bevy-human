@@ -97,8 +97,11 @@ Examples:
    An elbow and a knee are hinges. The library bends a limb in any plane, never rolls the upper arm or
    the thigh, and gives the difference to the forearm or the calf as a twist of up to 45 degrees. On a body with an elbow and a
    kneecap the crease then lies beside the bend. So both bones of a limb roll until their X axes lie
-   across the bend. The bones keep their directions, and the hand and the foot keep their rotations. A straight limb takes
-   the roll of the moments around it in which it is bent.
+   across the bend. The bones keep their directions, and the hand and the foot keep their rotations. A straight limb has no
+   such plane, and the bends before and after it can lie in opposite ones. So its roll goes evenly from the one to the other.
+
+   Each joint turns evenly from one sample to the next one. An arm that bends and rolls at once would leave the way of the source between both.
+   So the clip gets more samples wherever a bone of a limb turns by more than 20 degrees from one key to the next.
 
 4. Calibrate each clavicle in the fitted chest frame:
 
