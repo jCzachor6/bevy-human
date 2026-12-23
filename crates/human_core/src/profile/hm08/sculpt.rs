@@ -522,7 +522,7 @@ pub const CONTROLS: &[Control] = &[
             reach: 15.,
             push: [0.4, 2.4, 0.],
         }],
-        Opposite(0.9),
+        Opposite(0.7),
     ),
     // The corner of the mouth sinks between the muscles that meet beside it.
     control(
@@ -540,7 +540,7 @@ pub const CONTROLS: &[Control] = &[
                 push: [0.4, 0., 1.6],
             },
         ],
-        Opposite(0.7),
+        Opposite(0.4),
     ),
     // The fold between the lower lip and the chin.
     control(

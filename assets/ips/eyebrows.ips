@@ -6,6 +6,8 @@ asset Eyebrows {
   size 1024x512
   origin 0,0
   input color tint = #4a3524
+  // The share of gray hairs.
+  input f32 gray = 0.0
   // The line of the brow on the reference head, at even steps from the nose to the tail: the
   // distance from the middle of the face, the height above the eye, half of the height of the
   // brow and the rise of its arch, in micrometers.
@@ -23,18 +25,17 @@ asset Eyebrows {
     // The top half is the bed: the hairs and their shade on the skin, from above the brow
     // to below it. It shows between the raised hairs, and alone from afar.
     layer bed(alpha = surface.source_over) {
-      groom(tint)
+      groom(tint, gray)
     }
-    surface.paint(mask.from(bed).blur(9.0), color.set_a(color.shade(tint, -2), 120), blend = surface.source_over)
+    shade = color.mix(color.shade(tint, -2), #6e6862, 0.7 * gray)
+    surface.paint(mask.from(bed).blur(9.0), color.set_a(shade, 120), blend = surface.source_over)
     surface.paint(bed.blur(0.7), blend = surface.source_over)
 
-    // The bottom half holds eight rows of hair colour, from the root at the left to the tip
-    // at the right. The last two are for gray hairs.
+    // The bottom half holds eight rows of hair colour from dark to light, each from the root at
+    // the left to the tip at the right.
     layer rows(alpha = surface.source_over) {
       for row in 0..8 {
-        tone = color.shade(tint, row * 2 - 5)
-        if (row == 6) { tone = #8d8780 }
-        if (row == 7) { tone = #b8b3ab }
+        tone = hair(row, tint, gray)
         for step in 0..128 {
           t = (float(step) + 0.5) / 128.0
           ink = color.shade(tone, int(lerp(-2.6, 2.4, t)))
@@ -61,6 +62,17 @@ asset Eyebrows {
     }
   }
 
+  // The colour of the hairs of one row. They turn gray one row after the other, dark and light
+  // ones in turn. The mesh does not know which hairs are gray.
+  hair(row: i32, ink: color, share: f32) -> color {
+    dyed = color.shade(ink, int(round(float(row) * 1.43)) - 5)
+    silver = color.mix(#8d8780, #b8b3ab, float(row) / 7.0)
+    place = row * 3 + 2
+    if (place >= 8) { place = place - 8 }
+    if (place >= 8) { place = place - 8 }
+    return color.mix(dyed, silver, clamp(share * 8.0 - float(place), 0.0, 1.0))
+  }
+
   // The half height of the brow at a place along it, as a part of the largest.
   height(x: f32) -> f32 {
     return (0.70 + 0.30 * smoothstep(0.0, 0.18, x)) * (1.0 - 0.84 * smoothstep(0.44, 1.03, x))
@@ -71,7 +83,7 @@ asset Eyebrows {
     return {(x + 0.05) / 1.12 * 1024.0, 128.0 - y * 88.0}
   }
 
-  groom(ink: color) {
+  groom(ink: color, share: f32) {
     clumps = seed.initial().fork("clumps")
     stream.push(seed.initial().fork("hairs"))
     for i in 0..820 {
@@ -101,7 +113,7 @@ asset Eyebrows {
         width = width * (0.66 + 0.34 * fine)
         roots = {round(x * 1000.0), round(y * 1000.0), round(angle * 10.0), round(length * 1000.0)}
         shapes = {round(turn * 10.0), round(lift * 1000.0), round(width * 1000.0), round(tone * 999.0)}
-        stroke(x, y, angle, turn, length, width, color.shade(ink, int(tone * 5.0) - 3))
+        stroke(x, y, angle, turn, length, width, color.shade(hair(int(tone * 7.99), ink, share), -1))
       }
     }
     stream.pop()

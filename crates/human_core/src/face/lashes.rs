@@ -209,15 +209,15 @@ impl Ball {
     /// The direction from the contact of a lid over the ball to the other lid, and how far that
     /// is in radii.
     fn across(self, lid: &Lid<'_>, other: &Lid<'_>, u: f32) -> (Vec3, Vec3, f32) {
-        let [from, to] = [lid, other].map(|lid| lid.point(CONTACT, lid.at(u)));
+        let place = |lid: &Lid<'_>, u: f32| lid.point(CONTACT, lid.at(u));
+        let from = place(lid, u);
         let out = (from - self.center).normalize_or(Vec3::Z);
-        let way = (to - from) / self.radius;
-        let gap = way.length();
-        // At a corner both lids meet, and only the frame of the lid gives a direction.
-        let square = lid.along(CONTACT, u).cross(out);
-        let square = square * (way.dot(square) + 1e-4).signum();
-        let way = (way + square * 0.05).reject_from_normalized(out);
-        (out, way.normalize_or(square), gap)
+        let gap = from.distance(place(other, u)) / self.radius;
+        // Both lids meet at a corner. The direction there is that of the place beside it.
+        let beside = u.clamp(0.06, 0.94);
+        let way = place(other, beside) - place(lid, beside);
+        let way = way.reject_from_normalized(out);
+        (out, way.normalize_or(lid.along(CONTACT, u).cross(out)), gap)
     }
 
     /// The shade of a lid on the eye. It starts on the shelf of the lid, so no light shows
@@ -371,7 +371,7 @@ pub(super) fn build(
                         normal,
                     }
                 });
-                part.surface.ribbon(&knots, tone_row(tone * 0.001, 0.0));
+                part.surface.ribbon(&knots, tone_row(tone * 0.001));
                 part.bind(lid, place, 2 * KNOTS)?;
             }
         }

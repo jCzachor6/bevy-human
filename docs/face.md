@@ -80,7 +80,8 @@ A color is the string `#rrggbb`. Recipe validation finds these errors before a b
 - A number where a color is necessary, or a color where a number is necessary: `HUMAN_RANGE`.
 - A number outside its range, or a string that is not `#rrggbb`: `HUMAN_RANGE`.
 
-For enabled brows and lashes, the seed and all inputs except `tint` change the mesh. `tint` changes only the image.
+For enabled brows and lashes, the seed and the inputs change the mesh. `tint` and `gray` change only the image, so a
+new hair color keeps the geometry.
 Each part uses its own seed if set. Otherwise it uses `face.seed`.
 The geometry digest includes the effective seed and the resolved shape of each enabled hair part.
 It also includes the `enabled` flag of each part.
@@ -308,9 +309,10 @@ the inputs of a program.
 
 The meshes use these values of the images. Do not change them in a program only:
 
-- The iris is at the center of the eye image and has a radius of 256 pixels.
-- The bottom half of the images of the brows and the lashes holds eight rows of hair color, 32 pixels each, from the root
-  at the left to the tip at the right. The last two are for gray hairs.
+- The iris is at the center of the eye image and has a radius of 256 pixels. The seed changes it by up to 1.7%.
+- The bottom half of the images of the brows and the lashes holds eight rows of hair color from dark to light, 32 pixels
+  each, from the root at the left to the tip at the right. The hairs are even over the rows. The program of the brows
+  paints one row after the other gray with `gray`.
 - The top half of the lash image holds the strips: the shade of the upper lid (rows 0 to 127) and of the lower lid
   (128 to 191), the line of the roots (192 to 223), and the tears (224 to 255).
 - The top half of the brow image is the bed. It shows the brow from `x = -0.05` to `1.07` and from `y = 1.45` to `-1.45`,

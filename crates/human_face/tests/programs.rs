@@ -280,7 +280,7 @@ fn the_tables_of_hairs_are_the_lists_of_the_programs() {
     }
 }
 
-/// The tint colours the hairs and the bed below them. The last two rows are gray for every tint.
+/// The tint colours the hairs and the bed below them, except the hairs that are gray.
 #[test]
 fn a_tint_reaches_all_hairs_but_the_gray_ones() {
     let mut face = Face::default();
@@ -300,7 +300,7 @@ fn a_tint_reaches_all_hairs_but_the_gray_ones() {
     };
     for kind in [FaceKind::Lashes, FaceKind::Eyebrows] {
         let (red, blue) = (paint(kind, "#782611"), paint(kind, "#112678"));
-        for i in 0..6 {
+        for i in 0..8 {
             let ([r, _, b, a], [s, _, c, d]) = (row(&red, i), row(&blue, i));
             assert!(
                 r > b && s < c && a == 255 && d == 255,
@@ -316,8 +316,20 @@ fn a_tint_reaches_all_hairs_but_the_gray_ones() {
         paint(FaceKind::Eyebrows, "#782611"),
         paint(FaceKind::Eyebrows, "#112678"),
     );
-    for i in 6..8 {
-        assert_eq!(row(&red, i), row(&blue, i));
+    // Half of the hairs are gray, then all of them.
+    for (gray, rows) in [(0.5, 4), (1.0, 8)] {
+        let [red, blue] = ["#782611", "#112678"].map(|tint| {
+            let mut face = Face::default();
+            for (name, value) in [
+                ("tint", FaceInput::Color(tint.into())),
+                ("gray", FaceInput::Number(gray)),
+            ] {
+                face.eyebrows.inputs.insert(name.into(), value);
+            }
+            human_face::paint(FaceKind::Eyebrows, &face).expect("image")
+        });
+        let same = (0..8).filter(|i| row(&red, *i) == row(&blue, *i));
+        assert_eq!(same.count(), rows);
     }
     // The bed has the same hairs in another colour.
     let cover = |image: &human_face::FaceImage| -> Vec<u8> {

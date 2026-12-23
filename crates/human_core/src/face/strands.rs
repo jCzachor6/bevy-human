@@ -19,9 +19,8 @@ use crate::{
 pub const ATLAS: (u32, u32) = (1024, 512);
 /// The hairs use the bottom half of an image, the strips on the skin the top half.
 const HAIR_V: f32 = 0.5;
-/// The rows of hair colour in the bottom half. The last ones are the colours of gray hairs.
+/// The rows of hair colour in the bottom half, from the darkest hair to the lightest.
 const TONES: usize = 8;
-const GRAY_TONES: usize = 2;
 /// The variants of each list. The seed of a part selects one, and the other side of the face
 /// has the next one.
 pub const VARIANTS: usize = 4;
@@ -59,16 +58,9 @@ pub(super) fn smooth(a: f32, b: f32, value: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// The row of the image that colours a hair. `tone` and `gray` are from 0 to 1.
-pub(super) fn tone_row(tone: f32, gray: f32) -> usize {
-    let dyed = TONES - GRAY_TONES;
-    // The tones are even, so the first part of them can stand for the gray hairs.
-    let (first, rows, share) = if tone < gray {
-        (dyed, GRAY_TONES, tone / gray)
-    } else {
-        (0, dyed, (tone - gray) / (1.0 - gray).max(1e-6))
-    };
-    first + ((share * rows as f32) as usize).min(rows - 1)
+/// The row of the image that colours a hair. `tone` is from 0 to 1.
+pub(super) fn tone_row(tone: f32) -> usize {
+    ((tone * TONES as f32) as usize).min(TONES - 1)
 }
 
 /// A place along the middle of a hair, with half of its width as a vector to the side.

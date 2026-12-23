@@ -183,9 +183,8 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         assert!(left[strips..].iter().all(is_hair));
         // A strip runs from the nose to the temple on both sides.
         for index in 0..strips {
-            let row = |uv: human_core::Vec2| (uv.y, uv.x);
             let twin = (0..strips)
-                .find(|i| row(left[*i]) == row(right[index]))
+                .find(|i| left[*i].distance(right[index]) < 1e-5)
                 .unwrap();
             let [a, b] = [part.positions[index] * reflect, part.positions[half + twin]];
             assert!(a.distance(b) < tolerance, "{index}: {a} {b}");

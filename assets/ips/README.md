@@ -57,6 +57,7 @@ A seed rolls each property in a stream of its own. An input that is set does not
 | --- | --- | --- |
 | `pupil.ips` | `iris` | The color family: brown, hazel, green, gray, blue, amber. Then the mix of its two tones. |
 | `pupil.ips` | `pupil` | The pupil radius. |
+| `pupil.ips` | `size` | The radius of the iris, by up to 1.7%. |
 | `pupil.ips` | `fat`, `thin`, and the streams of the fibers and vessels | The patches of the sclera, the vessels, the fibers, crypts, and furrows. |
 | `lashes.ips` | `upper`, `lower` | The hairs of each lid. |
 | `lashes.ips` | `clumps` | Which neighbors meet at their tips. |
@@ -78,6 +79,7 @@ A seed rolls each property in a stream of its own. An input that is set does not
 | `pupil.ips` | `pupil` | `0` rolls. bevy-human accepts `0.15` to `0.8`, the pupil radius as a fraction of the iris radius. |
 | `lashes.ips` | `tint` | The lash color. bevy-human derives it from the hair when the recipe has none. |
 | `eyebrows.ips` | `tint` | The hair color. bevy-human gives the color of the hair when the recipe has none. |
+| `eyebrows.ips` | `gray` | `0` to `1`, the share of gray hairs. It changes colors only and no list. |
 | `teeth.ips` | `tint` | A transparent color rolls. A different color is the tooth color. |
 | `tongue.ips` | `tint` | A transparent color rolls. A different color is the tongue color. |
 
@@ -89,9 +91,9 @@ A test compares the names and kinds with the compiled programs.
 
 Do not change these values in a program only. The meshes in `crates/human_core/src/face.rs` use them.
 
-- The iris is at the center of the eye image and has a radius of 256 pixels.
+- The iris is at the center of the eye image and has a radius of 256 pixels. The stream `size` changes it by up to 1.7%.
 - Keep the rows of the images of the brows and the lashes: the strips in the top half, eight rows of 32 pixels with hair colors
-  in the bottom half, and the two gray ones last.
+  from dark to light in the bottom half. The hairs are even over the rows.
 - Keep the units and the order of the numbers in the lists of hairs.
 - For the other images the right edge is at the nose or at the center line of the mouth.
 - Each tooth has a column of 32 pixels. The central incisor is at the right edge.

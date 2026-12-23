@@ -85,7 +85,7 @@ const EYE_INPUTS: &[(&str, InputKind)] = &[
     ("limbus", number(0.0, 1.0)),
     ("redness", number(0.0, 1.0)),
 ];
-// The first input of the brows and of the lashes is the only one of their programs.
+// The first input of the lashes and the first two of the brows are those of their programs.
 const LASH_INPUTS: &[(&str, InputKind)] = &[
     ("tint", InputKind::Color),
     ("length", number(0.5, 1.4)),
@@ -280,7 +280,8 @@ impl FaceKind {
     /// The inputs of the program of this part. The mesh takes the others.
     pub fn painted_inputs(self) -> &'static [(&'static str, InputKind)] {
         match self {
-            Self::Lashes | Self::Eyebrows => &self.inputs()[..1],
+            Self::Lashes => &LASH_INPUTS[..1],
+            Self::Eyebrows => &BROW_INPUTS[..2],
             _ => self.inputs(),
         }
     }
@@ -1203,27 +1204,33 @@ mod tests {
         let mut last = usize::MAX;
         for level in DetailLevel::ALL {
             let g = reduce(&part, &[], kind, level).unwrap().geometry;
-            assert!(g.indices.len() < last, "{level:?}");
+            // The most distant level has the bed of the one before.
+            assert!(
+                g.indices.len() < last || level == DetailLevel::L3,
+                "{level:?}"
+            );
             last = g.indices.len();
             let strands = strands::Strands::of(&g);
-            let mut hairs = 0;
-            for (i, ([half, row], uv)) in strands.widths.iter().zip(&g.uvs).enumerate() {
-                if uv.y <= 0.5 {
-                    assert_eq!((*half, strands.positions[i]), (0.0, g.positions[i]));
-                    continue;
-                }
+            let (hairs, bed): (Vec<usize>, Vec<usize>) =
+                (0..g.uvs.len()).partition(|i| g.uvs[*i].y > 0.5);
+            for i in bed {
+                assert_eq!(strands.widths[i][0], 0.0);
+                assert_eq!(strands.positions[i], g.positions[i]);
+            }
+            for knot in hairs.chunks(2) {
                 // Both sides of a knot meet in the middle of the hair.
-                let j = i ^ 1;
-                assert_eq!(*half, -strands.widths[j][0]);
+                let [i, j] = [knot[0], knot[1]];
+                let [half, row] = strands.widths[i];
+                assert_eq!(half, -strands.widths[j][0]);
                 assert!((2e-6..6e-5).contains(&half.abs()), "{half}");
                 assert_eq!(strands.positions[i], strands.positions[j]);
-                assert!(((row - 0.5) * 16.0 - 0.5).rem_euclid(1.0) < 1e-3, "{row}");
+                let row = (row - 0.5) * 16.0 - 0.5;
+                assert!((row - row.round()).abs() < 1e-3, "{row}");
                 let along = Vec3::from_slice(&strands.tangents[i]);
                 assert!(along.is_normalized() && along.dot(strands.normals[i]).abs() < 1e-5);
-                hairs += usize::from(uv.x == 0.0);
             }
             // Far away only the bed is left.
-            assert_eq!(hairs > 0, level < DetailLevel::L2, "{level:?}");
+            assert_eq!(!hairs.is_empty(), level < DetailLevel::L2, "{level:?}");
         }
     }
 

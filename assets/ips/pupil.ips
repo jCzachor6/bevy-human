@@ -60,13 +60,18 @@ asset Pupil {
     // Pigment hides the fibres of a dark iris. A light one shows them almost white.
     light = clamp((float(zone.r) * 0.3 + float(zone.g) * 0.55 + float(zone.b) * 0.15) / 118.0, 0.0, 1.0)
 
+    // In life the iris varies by half a millimeter, and not with the size of the face.
+    stream.push(seed.initial().fork("size"))
+    border = RIM * (0.983 to 1.017)
+    stream.pop()
+
     stream.push(seed.initial().fork("pupil"))
     hole = pupil
     if (pupil <= 0.0) { hole = lerp(0.29, 0.44, 0.0 to 1.0 with typical) }
-    hole = clamp(hole, 0.15, 0.8) * RIM
+    hole = clamp(hole, 0.15, 0.8) * border
     ragged = seed.initial().fork("collarette")
     // The collarette stands about a quarter of the way from the pupil to the rim.
-    collar = hole + (RIM - hole) * (0.20 to 0.33)
+    collar = hole + (border - hole) * (0.20 to 0.33)
     stream.pop()
 
     stream.push(seed.initial().fork("white"))
@@ -77,8 +82,8 @@ asset Pupil {
     stream.pop()
 
     sclera(blood)
-    disc(zone, ring, ringing, light, hole, collar, ragged)
-    rim(zone, dark_ring)
+    disc(zone, ring, ringing, light, hole, collar, ragged, border)
+    rim(zone, dark_ring, border)
 
     // The ruff is the brown edge of the deep pigment layer. The pupil lies deeper than the
     // iris, so its edge is soft.
@@ -184,13 +189,13 @@ asset Pupil {
     return collar + 17.0 * noise.fbm(x, y, 2, ragged) + 11.0 * noise.fbm(x * 4.1, y * 4.1, 2, ragged.fork(1))
   }
 
-  disc(zone: color, ring: color, ringing: f32, light: f32, hole: f32, collar: f32, ragged: seed) {
+  disc(zone: color, ring: color, ringing: f32, light: f32, hole: f32, collar: f32, ragged: seed, border: f32) {
     // The deep layer: the pigment behind the stroma, darker to the rim.
     deep = color.scale(zone, lerp(0.42, 0.56, light))
-    oval(512.0, 512.0, RIM, RIM, deep)
+    oval(512.0, 512.0, border, border, deep)
     for step in 0..20 {
       t = float(step) / 19.0
-      r = RIM - t * (RIM - collar)
+      r = border - t * (border - collar)
       oval(512.0, 512.0, r, r, color.mix(color.scale(zone, 0.60), color.scale(zone, 0.86), smoothstep(0.0, 0.65, t)))
     }
     pale = color.mix(color.scale(zone, 1.42), #f0eee2, 0.08 + 0.34 * light)
@@ -205,16 +210,16 @@ asset Pupil {
         angle = float(i) / 480.0 * TURN + (-0.02 to 0.02)
         bend = -0.09 to 0.09
         a = at(angle, collar * (0.86 to 1.05))
-        b = at(angle + bend, (collar + RIM) * 0.5)
-        c = at(angle + bend * (0.2 to 1.0), RIM * (0.88 to 1.0))
+        b = at(angle + bend, (collar + border) * 0.5)
+        c = at(angle + bend * (0.2 to 1.0), border * (0.88 to 1.0))
         tone = color.mix(color.scale(zone, 0.72), pale, 0.0 to 0.62)
         curve(a, b, c, 1.4 to 3.6, color.set_a(tone, 70 to 150))
       }
       for i in 0..(30 to 46) {
         angle = 0.0 to TURN
         near = 0.0 to 1.0 with beta(alpha=1.3, beta=3.0)
-        r0 = collar + (RIM - collar) * (0.04 + 0.6 * near)
-        long = (RIM - collar) * (0.13 to 0.34) * (1.0 - 0.45 * near)
+        r0 = collar + (border - collar) * (0.04 + 0.6 * near)
+        long = (border - collar) * (0.13 to 0.34) * (1.0 - 0.45 * near)
         half = (0.024 to 0.062) * (1.0 - 0.3 * near)
         lens(angle, r0, r0 + long, half, color.set_a(color.scale(deep, 0.72), 50 to 140))
       }
@@ -228,7 +233,7 @@ asset Pupil {
     layer middle(alpha=surface.source_over) {
       for i in 0..18 {
         k = 1.0 - float(i) / 18.0
-        r = lerp(collar, collar + 0.66 * (RIM - collar), k)
+        r = lerp(collar, collar + 0.66 * (border - collar), k)
         oval(512.0, 512.0, r, r, color.set_a(ring, int(11.0 * ringing)))
       }
       for i in 0..720 {
@@ -239,7 +244,7 @@ asset Pupil {
         line(at(angle, hole * 0.9), at(angle, long), 3, color.set_a(tone, int((95.0 to 205.0) * ringing)))
       }
       for i in 0..(4 to 8) {
-        r = lerp(collar + 24.0, RIM - 26.0, 0.0 to 1.0)
+        r = lerp(collar + 24.0, border - 26.0, 0.0 to 1.0)
         start = 0.0 to TURN
         arc = 0.7 to 2.6
         for piece in 0..14 {
@@ -263,8 +268,8 @@ asset Pupil {
         bend = -0.07 to 0.07
         reach = 0.5 to 1.0 with beta(alpha=2.0, beta=1.4)
         a = at(angle, collar * (0.94 to 1.06))
-        b = at(angle + bend, collar + (RIM - collar) * reach * 0.5)
-        c = at(angle + bend * (-0.4 to 0.8), collar + (RIM * 0.985 - collar) * reach)
+        b = at(angle + bend, collar + (border - collar) * reach * 0.5)
+        c = at(angle + bend * (-0.4 to 0.8), collar + (border * 0.985 - collar) * reach)
         tone = color.mix(zone, pale, 0.15 to 1.0)
         curve(a, b, c, 0.9 to 2.6, color.set_a(tone, int((58.0 to 175.0) * (0.35 + 0.65 * light))))
       }
@@ -292,7 +297,7 @@ asset Pupil {
     stream.push(seed.initial().fork("freckles"))
     if (chance(0.3)) {
       for i in 0..(1 to 4) {
-        p = at(0.0 to TURN, lerp(collar, RIM * 0.92, 0.0 to 1.0))
+        p = at(0.0 to TURN, lerp(collar, border * 0.92, 0.0 to 1.0))
         size = 5.0 to 13.0
         flat = 0.6 to 1.0
         for soft in 0..5 {
@@ -317,17 +322,17 @@ asset Pupil {
 
   // The limbus: the iris gets darker to its rim, and its edge melts into the white, which is
   // blue-gray where it gets thin over the rim.
-  rim(zone: color, strength: f32) {
+  rim(zone: color, strength: f32, border: f32) {
     ink = color.mix(color.scale(zone, 0.26), #0e1216, 0.45)
     layer dusk(alpha=surface.source_over) {
       for i in 0..26 {
         t = float(i) / 25.0
-        band(lerp(RIM * 1.0, RIM * 1.16, t), 4, color.set_a(#6d7780, int(118.0 * (1.0 - t) * (1.0 - t))))
+        band(lerp(border * 1.0, border * 1.16, t), 4, color.set_a(#6d7780, int(118.0 * (1.0 - t) * (1.0 - t))))
       }
       for i in 0..44 {
         t = float(i) / 43.0
         dark = smoothstep(0.0, 1.0, t)
-        band(lerp(RIM * 0.70, RIM * 1.015, t), 3, color.set_a(ink, int(204.0 * strength * dark * dark)))
+        band(lerp(border * 0.70, border * 1.015, t), 3, color.set_a(ink, int(204.0 * strength * dark * dark)))
       }
     }
     surface.paint(dusk.blur(3.4), surface.source_over)

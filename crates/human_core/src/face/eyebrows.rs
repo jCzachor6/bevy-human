@@ -44,8 +44,6 @@ pub struct BrowShape {
     /// How high the brow sits, from -1 to 1.
     pub height: f32,
     pub fullness: f32,
-    /// The share of gray hairs.
-    pub gray: f32,
     seed: u32,
 }
 
@@ -60,7 +58,6 @@ impl BrowShape {
             arch: input("arch", 1.0),
             height: input("height", 0.0),
             fullness: input("fullness", 1.0),
-            gray: input("gray", 0.0),
             seed: FaceKind::Eyebrows.seed(face),
         }
     }
@@ -72,7 +69,6 @@ impl BrowShape {
             ("arch", self.arch),
             ("height", self.height),
             ("fullness", self.fullness),
-            ("gray", self.gray),
         ]
     }
 }
@@ -324,7 +320,7 @@ pub(super) fn build(
                     normal,
                 }
             });
-            surface.ribbon(&knots, tone_row(tone * 0.001, shape.gray));
+            surface.ribbon(&knots, tone_row(tone * 0.001));
         }
     }
     Ok(surface.finish(FaceKind::Eyebrows, skin_weights))

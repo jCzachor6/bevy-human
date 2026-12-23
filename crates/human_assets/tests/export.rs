@@ -514,9 +514,9 @@ fn a_real_baked_human_keeps_complete_weights_rig_and_provenance() {
         .find(|mesh| mesh.material.as_str() == "human.face/materials/eyebrows")
         .unwrap();
     assert_eq!(brows.positions.len(), brows.uvs.len());
-    // The baked file stores all three layers under one material.
-    for band in [0.0..0.375, 0.375..0.875, 0.875..1.0] {
-        assert!(brows.uvs.iter().any(|uv| band.contains(&uv.y)));
+    // The baked file stores the bed on the skin and the hairs under one material.
+    for half in [0.0..0.5, 0.5..1.0] {
+        assert!(brows.uvs.iter().any(|uv| half.contains(&uv.y)));
     }
     let rig = reopened.rig.as_ref().unwrap();
     assert_eq!(rig.names.len(), 126);
@@ -569,32 +569,35 @@ fn a_real_glb_has_the_fitted_skin_textures_and_the_adapted_clip() {
     assert_eq!(summary.animations, ["Walk_Loop"]);
     assert_eq!(summary.meshes, built.human.meshes.len());
 
-    let brow = glb.json["materials"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|mat| mat["name"] == "human.face/materials/eyebrows")
-        .unwrap();
-    assert_eq!(brow["alphaMode"], "BLEND");
-    assert_eq!(brow["doubleSided"], true);
-    let pbr = &brow["pbrMetallicRoughness"];
-    let anisotropy = &brow["extensions"]["KHR_materials_anisotropy"];
-    for (texture, name) in [
-        (&pbr["baseColorTexture"], "face/eyebrows.png"),
-        (&brow["normalTexture"], "face/eyebrows-normal.png"),
-        (&brow["occlusionTexture"], "face/eyebrows-surface.png"),
-        (
-            &pbr["metallicRoughnessTexture"],
-            "face/eyebrows-surface.png",
-        ),
-        (
-            &anisotropy["anisotropyTexture"],
-            "face/eyebrows-anisotropy.png",
-        ),
-    ] {
+    let material = |part: &str| {
+        let name = format!("human.face/materials/{part}");
+        let mut materials = glb.json["materials"].as_array().unwrap().iter();
+        materials.find(|material| material["name"] == name).unwrap()
+    };
+    let image = |texture: &serde_json::Value| {
         let index = texture["index"].as_u64().unwrap() as usize;
         let source = glb.json["textures"][index]["source"].as_u64().unwrap() as usize;
-        assert_eq!(glb.json["images"][source]["name"], name);
+        glb.json["images"][source]["name"].clone()
+    };
+    // The hairs of the brows and the lashes are geometry. Their images have only colours.
+    for part in ["eyebrows", "lashes"] {
+        let hairs = material(part);
+        assert_eq!(hairs["alphaMode"], "BLEND");
+        assert_eq!(hairs["doubleSided"], true);
+        let color = &hairs["pbrMetallicRoughness"]["baseColorTexture"];
+        assert_eq!(image(color), format!("face/{part}.png"));
+        assert!(hairs["normalTexture"].is_null() && hairs["occlusionTexture"].is_null());
+    }
+    let teeth = material("teeth");
+    let pbr = &teeth["pbrMetallicRoughness"];
+    let coat = &teeth["extensions"]["KHR_materials_clearcoat"]["clearcoatTexture"];
+    for (texture, name) in [
+        (&pbr["baseColorTexture"], "face/teeth.png"),
+        (&pbr["metallicRoughnessTexture"], "face/teeth-surface.png"),
+        (&teeth["occlusionTexture"], "face/teeth-surface.png"),
+        (coat, "face/teeth-coat.png"),
+    ] {
+        assert_eq!(image(texture), name);
     }
 
     let skin = glb.document.skins().next().unwrap();

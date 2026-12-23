@@ -135,8 +135,8 @@ The right side of the face shows the image. The left side shows its mirror image
 Each side is built on the anchors of that side, so a face that is not symmetric keeps its shape.
 
 The eyebrows and the lashes are hairs of mesh geometry. The effective seed of the part selects one of four variants, and the
-other side has the next variant. Both sides have the same shape. The inputs of these parts change the mesh, except `tint`,
-which changes only the image. One image serves both sides and every seed.
+other side has the next variant. Both sides have the same shape. The inputs of these parts change the mesh, except `tint` and `gray`,
+which change only the image. One image serves both sides and every seed.
 
 An input of the eyebrows or the lashes that the recipe omits follows from the other fields:
 
@@ -315,7 +315,7 @@ Use compact `serde_json` finite-number encoding from the locked dependency set a
 This is the project's own canonical encoding, not an RFC 8785 claim.
 Geometry digests exclude `id`, `metadata`, surface factors, attachment materials, initial playback,
 paint settings, and the `skin` and `physics` sections. Each face part contributes its `enabled` flag.
-Enabled eyebrows also contribute the effective brow seed and the resolved `arch` and `thickness`.
+Enabled eyebrows and lashes also contribute their effective seed and their resolved inputs except `tint` and `gray`.
 The digest excludes the other face seeds and inputs. The hair contributes its style, effective seed,
 length, density, and effective curl, and excludes `tint`, `gray`, and `motion`.
 Resolved build keys also fill catalog detail defaults, discard disabled attachments,

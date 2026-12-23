@@ -510,7 +510,7 @@ fn brow_and_lash_geometry_follow_only_the_active_seed_and_shape() {
     assert_eq!(
         seed,
         digest(
-            json!({"seed": 42, "eyebrows": {"inputs": {"tint": "#c89845"}}, "lashes": {"inputs": {"tint": "#432010"}}})
+            json!({"seed": 42, "eyebrows": {"inputs": {"tint": "#c89845", "gray": 0.4}}, "lashes": {"inputs": {"tint": "#432010"}}})
         )
     );
     for inputs in [
@@ -518,7 +518,6 @@ fn brow_and_lash_geometry_follow_only_the_active_seed_and_shape() {
         json!({"thickness": 0.5}),
         json!({"height": -1}),
         json!({"fullness": 1.5}),
-        json!({"gray": 0.4}),
     ] {
         assert_ne!(
             seed,
