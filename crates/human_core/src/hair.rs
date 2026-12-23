@@ -5,7 +5,7 @@ use crate::{
     face::{FaceKind, parse_color},
     geometry::BaseModel,
     profile::hm08::BODY,
-    recipe::{Face, FaceInput, HairStyle, HumanRecipe, Skin},
+    recipe::{Body, Face, FaceInput, HairStyle, HumanRecipe, Skin},
 };
 use serde::Serialize;
 
@@ -30,6 +30,9 @@ pub struct HairSpec {
     pub density: f32,
     /// The curl of the hair, or of its style when the hair has none.
     pub curl: f32,
+    /// How far the outline of the hair goes back at the temples, from 0 to 1. The body gives
+    /// it: a little on a woman, more on a man, and more with age.
+    pub temples: f32,
     /// The colour as sRGB: that of the recipe, or that of the brows.
     pub tint: [u8; 3],
     pub gray: f32,
@@ -44,6 +47,7 @@ pub struct HairShape {
     pub length: f32,
     pub density: f32,
     pub curl: f32,
+    pub temples: f32,
 }
 
 impl HairSpec {
@@ -55,6 +59,7 @@ impl HairSpec {
             length: hair.length as f32,
             density: hair.density as f32,
             curl: hair.curl.unwrap_or(hair.style.default_curl()) as f32,
+            temples: temples(&recipe.body),
             tint: (hair.tint.as_deref().and_then(parse_color))
                 .unwrap_or_else(|| default_tint(&recipe.face)),
             gray: hair.gray as f32,
@@ -69,8 +74,16 @@ impl HairSpec {
             length: self.length,
             density: self.density,
             curl: self.curl,
+            temples: self.temples,
         }
     }
+}
+
+/// How far the outline of the hair goes back at the temples of a body.
+fn temples(body: &Body) -> f32 {
+    let aged = ((body.age - 0.5) / 0.5).clamp(0.0, 1.0);
+    let (woman, man) = (0.18 + 0.2 * aged, 0.5 + 0.7 * aged);
+    (woman + (man - woman) * body.gender).clamp(0.0, 1.0) as f32
 }
 
 impl ValidatedRecipe {
@@ -175,6 +188,7 @@ pub fn rooted_skin(recipe: &HumanRecipe) -> Skin {
             number((0.62 + 0.3 * (hair.density - 1.0)).clamp(0.0, 1.0)),
         ),
         ("part", number(f32::from(u8::from(parted)))),
+        ("temples", number(hair.temples)),
     ] {
         layer.inputs.entry(name.into()).or_insert(value);
     }

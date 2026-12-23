@@ -39,14 +39,15 @@ const CELL: f32 = 0.004;
 const LOWEST: f32 = 2.0;
 /// How far the hair around a point counts as the hair above it, in meters.
 const ABOVE: f32 = 0.006;
-/// The depth below the outer hair at which half of the light remains, in meters.
-const HALF_DEPTH: f32 = 0.006;
+/// The depth below the outer hair at which half of the light remains, in meters. Fibers pass
+/// much of the light on forward, so it reaches farther than between opaque hairs.
+const HALF_DEPTH: f32 = 0.009;
 /// The heights above the shell between which a tail or a braid leaves the head, in meters.
 const FREE: (f32, f32) = (0.012, 0.028);
 /// The size of the cells in which the middle of a tail or a braid is found, in meters.
 const VOLUME_CELL: f32 = 0.03;
 /// The distance from the edge of the hair over which it thins out, in meters.
-const EDGE_BAND: f32 = 0.007;
+const EDGE_BAND: f32 = 0.012;
 /// The part of the reach of a cell of the map that `EDGE_BAND` takes.
 const BAND_IN_REACH: f32 = 0.69;
 /// The lengths between which a strip gains its full shine, in meters. Short hairs stand in

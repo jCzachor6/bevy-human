@@ -6,6 +6,10 @@ use human_core::{ErrorCode, HumanResult, Vec2, Vec3, geometry::RenderGeometry, h
 
 /// The height below which the map of the head says nothing, in head widths from its center.
 pub(crate) const SKULL_LOW: f32 = -0.75;
+/// How far the clearance can lift a root off the skin, in meters, and how much more for each
+/// meter from there.
+const LEAST: f32 = 0.0012;
+const RISE: f32 = 0.8;
 
 struct Depth {
     data: Vec<f32>,
@@ -198,6 +202,13 @@ impl Contact {
         }
         let radius = self.skull.sample(ScalpChart::disk(v));
         self.center + v.normalize_or_zero() * (v.length().max(radius + gap) * self.width)
+    }
+
+    /// Keep the hair of a root above the head. Beside an ear the map has the surface of the ear.
+    /// So the root stays on the skin, and the hair rises over the ear from there.
+    pub fn over(&self, point: Vec3, gap: f32, root: Vec3) -> Vec3 {
+        let push = self.scalp(point, gap) - point;
+        point + push.clamp_length_max(LEAST + RISE * point.distance(root))
     }
 
     /// The side of the body on which a lock with this tip hangs. `None` for hair that ends

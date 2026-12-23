@@ -7,8 +7,10 @@ use crate::{
 };
 use human_core::ContentDigest;
 
-/// The colour of a gray fiber, as sRGB.
-const GRAY: [u8; 3] = [0xc9, 0xc6, 0xc0];
+/// The colour of a gray fiber as sRGB: silver between dark hair, and nearly white on a head
+/// that has turned white.
+const SILVER: [u8; 3] = [0x93, 0x90, 0x8b];
+const WHITE: [u8; 3] = [0xc9, 0xc6, 0xc0];
 
 /// How the material colours the fibers of one recipe.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -24,9 +26,13 @@ pub struct HairLook {
 impl HairLook {
     /// The look of the hair of a recipe.
     pub fn new(spec: &HairSpec) -> Self {
+        let linear = |color: [u8; 3]| color.map(|c| srgb_to_linear(f32::from(c) / 255.0));
+        let (silver, white) = (linear(SILVER), linear(WHITE));
+        let turned = ((spec.gray - 0.5) / 0.5).clamp(0.0, 1.0);
+        let turned = turned * turned * (3.0 - 2.0 * turned);
         Self {
-            pigment: spec.tint.map(|c| srgb_to_linear(f32::from(c) / 255.0)),
-            gray_pigment: GRAY.map(|c| srgb_to_linear(f32::from(c) / 255.0)),
+            pigment: linear(spec.tint),
+            gray_pigment: std::array::from_fn(|c| silver[c] + (white[c] - silver[c]) * turned),
             gray: spec.gray.clamp(0.0, 1.0),
         }
     }
@@ -118,6 +124,7 @@ mod tests {
             length: 1.0,
             density: 1.0,
             curl: 0.35,
+            temples: 0.2,
             tint,
             gray,
             motion: false,

@@ -136,12 +136,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Light hair stays below the white point.
     let albedo = min(mix(dyed, grayed, gray), vec3(0.8));
 
-    // Roughness and tilt vary between groups of strips, between small locks and between
-    // fibers, so a highlight breaks up into strands that light up one after another.
+    // Roughness and tilt vary between groups of strips, a little between small locks and most
+    // between bunches of fibers, so a highlight breaks up into thin strands that light up one
+    // after another.
     let group_rough = mix(0.82, 1.22, fract(group * 5.37 + 0.13));
     let rough = clamp(0.115 * group_rough * mix(0.85, 1.15, fiber.b) * mix(0.9, 1.1, lock.y), 0.07, 0.2);
-    let tilt = 0.035 + 0.045 * fract(group * 3.71 + 0.29) + 0.07 * (flow.y - 0.5)
-        + 0.12 * (lock.y - 0.5);
+    let tilt = 0.035 + 0.045 * fract(group * 3.71 + 0.29) + 0.2 * (flow.y - 0.5)
+        + 0.05 * (lock.y - 0.5);
     let is_orthographic = view_bindings::view.clip_from_view[3].w == 1.0;
     let V = pbr_functions::calculate_view(in.world_position, is_orthographic);
     // Where the fibers of one pixel point in several directions or have several tilts, as
@@ -159,7 +160,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     f.albedo = albedo;
     f.width = width;
     f.tilt = tilt;
-    f.gloss = mix(0.3, 1.7, lock.x) * agrees;
+    f.gloss = mix(0.7, 1.3, lock.x) * mix(0.35, 1.65, fract(flow.y * 5.0 + lock.y)) * agrees;
     f.T = T;
     f.N = N;
     f.shell = shell;
@@ -257,7 +258,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 }
     let around = surroundings(f, V, P, &ranges);
     let n_dot_v = max(dot(N, V), 1e-4);
-    let deep = mix(0.45, 1.0, buried);
+    let deep = mix(0.55, 1.0, buried);
     let ambient = pbr_ambient::ambient_light(
         in.world_position, N, V, n_dot_v, albedo, vec3(0.0), 1.0, open * deep
     ) + view_bindings::lights.ambient_color.rgb * 0.018 * open_shine * deep;

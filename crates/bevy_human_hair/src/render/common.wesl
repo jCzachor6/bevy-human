@@ -179,14 +179,14 @@ fn strand_coverage(s: Strand, fiber: vec4<f32>, flow: vec4<f32>, light: f32) -> 
     // that the scalp does not show through.
     let outer = smoothstep(0.7, 1.0, light);
     let dense = 1.0 - s.fine;
-    // The fibers leave the scalp some way from the root of their strip, each at its own
-    // distance: up to 6 millimeters at the edge of the hair, which stays soft, and up to 2
-    // inside, so that a part is an irregular line and not a band.
+    // The fibers leave the scalp some way from the root of their strip, each bunch at its own
+    // distance: up to 9 millimeters at the edge of the hair and up to 5 inside, so that no strip
+    // begins on a line and a part is irregular.
     var root = 1.0;
-    if s.arc < 0.008 {
-        let far = mix(0.3, 1.0, smoothstep(0.0, 0.3, s.edge));
-        let start = 0.0002 + far * (0.0035 * grain + 0.0025 * flow.w);
-        root = mix(1.0, smoothstep(start, start + 0.0012 * far, s.arc), smoothstep(0.55, 0.85, light) * dense);
+    if s.arc < 0.012 {
+        let far = mix(0.55, 1.0, smoothstep(0.0, 0.3, s.edge));
+        let start = 0.0002 + far * (0.0065 * grain * grain + 0.0025 * flow.w);
+        root = mix(1.0, smoothstep(start, start + 0.0012, s.arc), smoothstep(0.55, 0.85, light) * dense);
     }
     // The outer fibers of a dense strip end at different distances from its side.
     let side = min(s.local.x, 1.0 - s.local.x);

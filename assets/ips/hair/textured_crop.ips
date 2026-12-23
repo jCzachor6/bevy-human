@@ -1,5 +1,6 @@
 // Layout 1. Distances are in head widths. The hair turns out of a whorl near the crown.
-// It is longest on top, where it fans to the front in tufts, and short at the sides.
+// It is longest on top, where many thin locks run to the front together, and short at the
+// sides. The first hairs of the outline run the same way.
 import chart from "layout.ips"
 
 asset TexturedCrop {
@@ -7,6 +8,7 @@ asset TexturedCrop {
   input f32 length = 1.0
   input f32 fullness = 1.0
   input f32 curl = 0.2
+  input f32 temples = 0.3
   output list point roots
   output list point groups
   output list point ranges
@@ -27,7 +29,7 @@ asset TexturedCrop {
     // tufts over it. The outline of the hair cuts both.
     for bed in 0..2 {
       count = 330
-      if (bed == 1) { count = 640 }
+      if (bed == 1) { count = 1120 }
       for i in 0..count {
         id = bed * 1000 + i
         stream.push(seed.initial().fork("root").fork(id))
@@ -37,10 +39,11 @@ asset TexturedCrop {
         stream.pop()
         a = a - floor((a + 3.14159265) / 6.2831853) * 6.2831853
         b = atan2({level, sqrt(max(0.0, 1.0 - level * level))})
-        line = chart.Hairline(angle = abs(a))
-        keep = b < line.limit - 0.01
-        if (bed == 1) { keep = keep && rank < 0.45 + 0.4 * fullness }
-        if (keep && first < 900) {
+        line = chart.Hairline(angle = abs(a), temples = temples)
+        // The locks begin one after another behind the first hairs of the outline.
+        keep = b < line.limit - 0.05
+        if (bed == 1) { keep = rank < (0.45 + 0.4 * fullness) * smoothstep(0.0, 0.15, line.limit - b) }
+        if (keep && first < 1300) {
           s = chart.Scalp(azimuth = a, polar = b)
           grow(s, whorl, id, bed, first, 1.0 - b / line.limit, line.limit - b, turn, sweep, length, fullness, curl)
           first = first + 1
@@ -61,15 +64,28 @@ asset TexturedCrop {
       grow(s, behind, 3000 + i, 0, first, 0.7, 0.5, 0.0, 0.0, length, fullness, curl)
       first = first + 1
     }
-    // Single hairs soften the outline.
-    for i in 0..42 {
-      stream.push(seed.initial().fork("rim").fork(i))
-      a = (float(i) + (0.0 to 1.0)) / 42.0 * 6.2831853 - 3.14159265
-      line = chart.Hairline(angle = abs(a))
-      b = line.limit + (-0.06 to 0.02)
+    // The outline: strips whose fibers leave the skin one after another. They lie closer with the
+    // distance from the outline, over two centimeters.
+    for i in 0..150 {
+      stream.push(seed.initial().fork("soft").fork(i))
+      a = (float(i) + (0.0 to 1.0)) / 150.0 * 2.0 - 1.0
+      a = 3.14159265 * (0.7 * a + 0.3 * a * a * a)
+      line = chart.Hairline(angle = abs(a), temples = temples)
+      b = line.limit + 0.030 - 0.165 * sqrt(0.0 to 1.0)
       stream.pop()
       s = chart.Scalp(azimuth = a, polar = b)
-      grow(s, whorl, 2000 + i, 3, first, 0.0, 0.0, turn, sweep, length, fullness, curl)
+      grow(s, whorl, 4000 + i, 2, first, 0.0, line.limit - b, turn, sweep, length, fullness, curl)
+      first = first + 1
+    }
+    // Single short hairs before it.
+    for i in 0..70 {
+      stream.push(seed.initial().fork("fine").fork(i))
+      a = 3.14159265 * (-1.0 to 1.0)
+      line = chart.Hairline(angle = abs(a), temples = temples)
+      b = line.limit + 0.065 - 0.100 * sqrt(0.0 to 1.0)
+      stream.pop()
+      s = chart.Scalp(azimuth = a, polar = b)
+      grow(s, whorl, 5000 + i, 3, first, 0.0, 0.0, turn, sweep, length, fullness, curl)
       first = first + 1
     }
   }
@@ -83,7 +99,7 @@ asset TexturedCrop {
     lock = chart.Lock(size = 0.235, near = near, nx = noise.cell(p + {0.01, 0.0}, tufts), nz = noise.cell(p + {0.0, 0.01}, tufts))
     tuft = noise.cell_id(p, tufts) & 0xffff
     stream.push(tufts.fork(tuft))
-    lean = -0.62 to 0.62
+    lean = -0.24 to 0.24
     bold = 0.0 to 1.0
     stream.pop()
     front = smoothstep(0.05, 0.62, s.z)
@@ -93,14 +109,14 @@ asset TexturedCrop {
     // Long on top, shorter toward the outline, cropped at the sides and the nape.
     rim = lerp(0.14, 0.20, front)
     full = lerp(0.27, 0.48, top)
-    reach = lerp(rim, full, smoothstep(0.02, 0.62, deep)) * (0.84 to 1.12) * lerp(0.72, 1.22, bold) * size
+    reach = lerp(rim, full, smoothstep(0.02, 0.62, deep)) * (0.62 to 1.16) * lerp(0.74, 1.22, bold) * size
     // The angle to the scalp at the root and at the tip.
-    rise = lerp(0.30, 0.70, top) + 0.22 * front + (-0.10 to 0.10)
+    rise = lerp(0.26, 0.56, top) + 0.18 * front + (-0.10 to 0.12)
     lay = lerp(0.0, 0.12, top) * lerp(-1.6, 1.4, bold) + (-0.08 to 0.08)
     phase = float(tuft % 63) * 0.1 + (-0.3 to 0.3)
-    width = (0.028 to 0.046) * sqrt(volume)
-    stray = -0.14 to 0.14
-    meet = 0.35 to 0.85
+    width = (0.017 to 0.031) * sqrt(volume)
+    stray = -0.13 to 0.13
+    meet = 0.10 to 0.60
     tile = 6
     narrow = 0.72
     swing = 0.9 * curl
@@ -116,14 +132,21 @@ asset TexturedCrop {
       width = 0.088
       meet = 0.0
     }
-    if (kind == 3) {
-      tile = 4
-      reach = (0.08 to 0.17) * size
-      rise = 0.12 to 0.4
-      lay = 0.0
-      width = 0.034 to 0.05
+    if (kind >= 2) {
+      tile = 8
+      reach = (0.13 to 0.27) * size
+      rise = 0.08 to 0.30
+      lay = -0.12
+      swing = 0.3 * curl
+      stray = -0.22 to 0.22
+      width = 0.034 to 0.050
       narrow = 0.0
       meet = 0.0
+    }
+    if (kind == 3) {
+      tile = 4
+      reach = 0.05 to 0.15
+      stray = -0.6 to 0.6
     }
     stream.pop()
     roots = {s.u, s.v}

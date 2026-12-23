@@ -304,7 +304,7 @@ pub(super) fn emit(
             let weights = blend([(&root.weights[..], 1. - tied), (bundle, tied)].into_iter());
             let row = |share: f32| {
                 [-1., 1.].map(|edge| {
-                    let pos = skin.scalp(center + side * (edge * half * share), 0.0025);
+                    let pos = skin.over(center + side * (edge * half * share), 0.0025, root.point);
                     let n = (normal + side * (0.14 * edge)).normalize_or(normal);
                     (pos, n)
                 })
@@ -474,19 +474,6 @@ pub(super) fn emit(
             strip(whole);
             if count > tile::STRAND && main == tile::DENSE && guide.id.is_multiple_of(3) {
                 strip(hair(1.));
-            }
-        }
-        // Separate hairs beside each other: two cards of them that cross.
-        HairLayer::Strands if main == tile::STRAND && count > tile::STRAYS => {
-            for side in [-1., 1.] {
-                strip(Strip {
-                    tile: tile::STRAYS,
-                    lean: 0.5 * side,
-                    sway: 0.4,
-                    length: 0.92 + 0.08 * side * sign,
-                    turn: phase * 5. + side,
-                    ..whole
-                });
             }
         }
         HairLayer::Strands => strip(whole),

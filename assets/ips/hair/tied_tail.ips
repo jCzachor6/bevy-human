@@ -8,6 +8,7 @@ asset TiedTail {
   input f32 length = 1.0
   input f32 fullness = 1.0
   input f32 curl = 0.3
+  input f32 temples = 0.3
   output list point roots
   output list point groups
   output list point ranges
@@ -31,16 +32,17 @@ asset TiedTail {
     first = 0
     knot = 0
     // Every root on the head runs to the tie. An even lattice covers the head at once.
-    for i in 0..440 {
+    for i in 0..300 {
       stream.push(seed.initial().fork("root").fork(i))
-      level = 1.0 - (float(i) + (0.2 to 0.8)) / 440.0 * 1.71
-      a = float(i) * 2.399963 + (-0.05 to 0.05)
+      level = 1.0 - (float(i) + (0.2 to 0.8)) / 300.0 * 1.71
+      a = float(i) * 2.399963 + (-0.06 to 0.06)
+      rank = 0.0 to 1.0
       stream.pop()
       a = a - floor((a + 3.14159265) / 6.2831853) * 6.2831853
       b = atan2({level, sqrt(max(0.0, 1.0 - level * level))})
-      line = chart.Hairline(angle = abs(a))
-      // The hairline has the first hairs of the outline.
-      if (b < line.limit - 0.075 && first < 296) {
+      line = chart.Hairline(angle = abs(a), temples = temples)
+      // The locks begin one after another behind the first hairs of the outline.
+      if (rank < smoothstep(0.01, 0.15, line.limit - b) && first < 200) {
         s = chart.Scalp(azimuth = a, polar = b)
         // Two roots in three carry on into the tail, more in a fuller one. The others end
         // inside the tie.
@@ -51,7 +53,7 @@ asset TiedTail {
         knots = drawn + 2
         if (long) { knots = drawn + fallen }
         place(s, i, 1, 5, first, knot, knots)
-        gather(s, i, long, tie, reach, lean, fullness, curl)
+        gather(s, i, long, tie, line.limit - b, reach, lean, fullness, curl)
         ties = {1.0, float(drawn - 1)}
         first = first + 1
         knot = knot + knots
@@ -62,14 +64,14 @@ asset TiedTail {
     for i in 0..78 {
       stream.push(seed.initial().fork("rim").fork(i))
       a = (float(i % 24) + 0.5 * float(i / 24) + (0.1 to 0.5)) / 24.0 * 6.2831853 - 3.14159265
-      line = chart.Hairline(angle = abs(a))
+      line = chart.Hairline(angle = abs(a), temples = temples)
       b = line.limit - 0.10 - 0.13 * float(i / 24) - (0.0 to 0.03)
       if (i >= 48) {
         // The outline is steep at the temples and behind the ears. More strips stand close
         // together there.
         a = float(i % 2 * 2 - 1) * (0.84 + (float((i - 48) / 2) + (0.0 to 0.6)) * 0.066)
         if (i >= 66) { a = float(i % 2 * 2 - 1) * (1.78 + (float((i - 66) / 2) + (0.0 to 0.6)) * 0.092) }
-        line = chart.Hairline(angle = abs(a))
+        line = chart.Hairline(angle = abs(a), temples = temples)
         b = line.limit - (0.05 to 0.10)
       }
       stream.pop()
@@ -87,13 +89,13 @@ asset TiedTail {
       a = side * (1.10 to 1.34)
       if (i >= 12) { a = side * (1.80 to 2.12) }
       if (i >= 20) { a = side * (2.2 to 3.1) }
-      line = chart.Hairline(angle = abs(a))
+      line = chart.Hairline(angle = abs(a), temples = temples)
       b = line.limit - (0.02 to 0.12)
       stream.pop()
       s = chart.Scalp(azimuth = a, polar = b)
       kind = 2
       tile = 2
-      if (i % 3 == 2) { kind = 3; tile = 4 }
+      if (i % 3 == 2) { kind = 3; tile = 11 }
       place(s, 2000 + i, kind, tile, first, knot, 9)
       stray(s, 2000 + i, kind, side, length, curl)
       ties = {0.0, 0.0}
@@ -122,7 +124,7 @@ asset TiedTail {
   }
 
   // Lay a root to the tie, then let it fall with its lock.
-  gather(s: chart.Scalp, id: i32, long: i32, tie: vec2, reach: f32, lean: f32, volume: f32, curl: f32) {
+  gather(s: chart.Scalp, id: i32, long: i32, tie: vec2, inside: f32, reach: f32, lean: f32, volume: f32, curl: f32) {
     // The place of the tie and the section of the hair through it.
     t = chart.Scalp(azimuth = 3.14159265 + tie.x, polar = tie.y)
     tx = t.px * 1.2
@@ -134,7 +136,7 @@ asset TiedTail {
     turn = atan2({s.x, s.up - t.up + 0.02}) + (-0.5 to 0.5)
     deep = sqrt(0.12 to 1.0)
     rise = 0.026 to 0.078
-    width = (0.052 to 0.074) * sqrt(volume)
+    width = (0.050 to 0.076) * sqrt(volume)
     own = 0.0 to 6.2831853
     far = sqrt(0.0 to 1.0)
     late = 0.80 to 1.04
@@ -165,7 +167,8 @@ asset TiedTail {
         y = lerp(y, ty + 0.062 * deep * cos(turn) * 0.8, into)
         z = lerp(z, tz + 0.062 * deep * cos(turn) * 0.6, into)
         // Wide enough that the hair over the head has no slits.
-        w = width * lerp(1.22, 0.40, smoothstep(0.35, 1.0, f)) * lerp(0.62, 1.0, smoothstep(0.0, 0.2, f))
+        // A lock near the outline begins narrow.
+        w = width * lerp(1.22, 0.40, smoothstep(0.35, 1.0, f)) * lerp(lerp(0.30, 0.62, smoothstep(0.05, 0.25, inside)), 1.0, smoothstep(0.0, 0.3, f))
         knot(s, x, y, z, w, k)
       } else {
         // The axis leaves the head, turns over and falls.

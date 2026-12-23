@@ -317,6 +317,7 @@ pub const LAYERS: &[Layer] = &[
             ("gray", PART),
             ("part", PART),
             ("bald", PART),
+            ("temples", PART),
         ],
         programs: &[program!("scalp", Head, 0)],
     },

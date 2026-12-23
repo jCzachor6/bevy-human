@@ -55,16 +55,19 @@ fn program(name: &str) -> HumanResult<&'static [u8]> {
         .ok_or_else(|| invalid(format!("no layout for {name}")))
 }
 
-/// How a style combs the short hair at its outline: the angles at the forehead, the temples,
-/// before the ears and at the nape, as `hairline.ips` has them.
-fn combed(style: HairStyle) -> [f32; 4] {
+/// How `hairline.ips` combs the short hair at the outline of a style: the angles at the forehead,
+/// the temples, before the ears and at the nape, and its mode. A crop draws its own.
+fn combed(style: HairStyle) -> Option<([f32; 4], i32)> {
+    const COILS: i32 = 0;
+    const PARTED: i32 = 1;
+    const TIED: i32 = 2;
     match style {
-        HairStyle::LooseWaves => [0.55, 1.35, 2.4, 3.0],
-        HairStyle::TexturedCrop => [2.75, 2.6, 2.85, 3.0],
-        HairStyle::WovenBraid => [0.45, 1.1, 1.35, 1.7],
-        // The hair runs to the tie.
-        HairStyle::TiedTail => [0.0; 4],
-        HairStyle::TightCoils => [0.4, 1.0, 1.9, 2.6],
+        HairStyle::LooseWaves => Some(([1.35, 1.7, 2.4, 3.0], PARTED)),
+        HairStyle::TexturedCrop => None,
+        HairStyle::WovenBraid => Some(([1.2, 1.2, 1.35, 1.7], PARTED)),
+        // The tie gives the direction.
+        HairStyle::TiedTail => Some(([0.0; 4], TIED)),
+        HairStyle::TightCoils => Some(([0.4, 1.0, 1.9, 2.6], COILS)),
     }
 }
 
@@ -76,6 +79,7 @@ pub fn guides(shape: HairShape, tiles: u32) -> HumanResult<GuideLayout> {
         ("length", shape.length, 0.7..=1.3),
         ("fullness", shape.density, 0.6..=1.4),
         ("curl", shape.curl, 0.0..=1.0),
+        ("temples", shape.temples, 0.0..=1.0),
     ] {
         if !range.contains(&value) {
             return Err(invalid(format!("invalid {name} input for {style}")));
@@ -83,17 +87,13 @@ pub fn guides(shape: HairShape, tiles: u32) -> HumanResult<GuideLayout> {
         request = request.input(name, InputValue::F32(value));
     }
     let mut own = lists(&run(program(style)?, request.clone())?)?;
-    let sides = ["front", "temple", "side", "nape"];
-    for (name, angle) in sides.into_iter().zip(combed(shape.style)) {
-        request = request.input(name, InputValue::F32(angle));
+    if let Some((angles, mode)) = combed(shape.style) {
+        for (name, angle) in ["front", "temple", "side", "nape"].into_iter().zip(angles) {
+            request = request.input(name, InputValue::F32(angle));
+        }
+        let request = request.input("mode", InputValue::i32(mode));
+        append(&mut own, lists(&run(program("hairline")?, request)?)?);
     }
-    let parted = [HairStyle::LooseWaves, HairStyle::WovenBraid].contains(&shape.style);
-    let tied = shape.style == HairStyle::TiedTail;
-    for (name, is) in [("parted", parted), ("tied", tied)] {
-        request = request.input(name, InputValue::F32(f32::from(u8::from(is))));
-    }
-    let hairline = lists(&run(program("hairline")?, request)?)?;
-    append(&mut own, hairline);
     GuideLayout::from_lists(&own, tiles)
 }
 
@@ -199,6 +199,7 @@ mod tests {
             length: 1.0,
             density: 1.0,
             curl: style.default_curl() as f32,
+            temples: 0.4,
         }
     }
 

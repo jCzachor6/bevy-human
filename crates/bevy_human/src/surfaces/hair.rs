@@ -3,7 +3,7 @@
 //! look of the recipe goes to the material.
 use super::*;
 use bevy::{
-    image::ImageSampler,
+    image::{ImageSampler, ImageSamplerDescriptor},
     render::render_resource::{TextureViewDescriptor, TextureViewDimension},
 };
 use bevy_human_hair::{FiberImages, HairLook, HairMaterial, HairView, StrandAttributes};
@@ -11,12 +11,14 @@ use bevy_human_hair::{FiberImages, HairLook, HairMaterial, HairView, StrandAttri
 /// The fiber images of a hair surface, ready to upload.
 pub(crate) struct HairPaint {
     atlas: Arc<FiberImages>,
-    /// Fibers and flow, as [`FiberImages`] names them.
+    /// Fibers and flow, as [`FiberImages`] names them, in the blocks of the device.
     images: [Upload<Image>; 2],
+    pub blocks: Blocks,
+    bytes: usize,
 }
 
 impl HairPaint {
-    pub fn new(atlas: Arc<FiberImages>) -> Self {
+    pub fn new(atlas: Arc<FiberImages>, blocks: Blocks) -> Self {
         let (width, height) = atlas.layer_size();
         let image = |data: &[u8]| {
             let mut image = Image::new_uninit(
@@ -39,13 +41,29 @@ impl HairPaint {
                 dimension: Some(TextureViewDimension::D2Array),
                 ..default()
             });
-            image.sampler = ImageSampler::linear();
-            Upload::new(image)
+            // On the outline of the hair the strips are seen from the side: many fibers across a
+            // pixel, but no change along them. A plain sampler would take a block of the map
+            // there and break the fibers into dashes.
+            image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+                anisotropy_clamp: 8,
+                ..ImageSamplerDescriptor::linear()
+            });
+            blocks::compress(&mut image, Content::Data, blocks, blocks::threads());
+            image
         };
+        let images = [image(&atlas.fibers), image(&atlas.flow)];
+        let size = |image: &Image| image.data.as_ref().map_or(0, Vec::len);
         Self {
-            images: [image(&atlas.fibers), image(&atlas.flow)],
+            bytes: images.iter().map(size).sum(),
+            images: images.map(Upload::new),
+            blocks,
             atlas,
         }
+    }
+
+    /// The memory that the images take on the GPU.
+    pub fn bytes(&self) -> usize {
+        self.bytes
     }
 
     pub fn atlas(&self) -> &Arc<FiberImages> {
@@ -96,16 +114,14 @@ pub(super) fn look(materials: &Materials<'_>) -> HumanResult<HairLook> {
 }
 
 /// The paint of a hair surface. It holds no images of a standard material.
-pub(super) fn paint(atlas: &bevy_human_hair::FiberAtlas) -> Paint {
-    let images = FiberImages::shared(atlas);
-    let hair = HairPaint::new(images);
-    let bytes = hair.atlas.bytes();
+pub(super) fn paint(atlas: &bevy_human_hair::FiberAtlas, blocks: Blocks) -> Paint {
+    let hair = HairPaint::new(FiberImages::shared(atlas), blocks);
     Paint {
         material: native(),
         images: std::array::from_fn(|_| None),
         kinds: BTreeSet::new(),
-        bytes,
-        decode_cost: bytes,
+        bytes: hair.bytes(),
+        decode_cost: hair.atlas.bytes(),
         hair: Some(hair),
     }
 }
