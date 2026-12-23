@@ -287,8 +287,11 @@ mod gpu {
     use super::*;
     use bevy::{
         app::PluginsState,
+        camera::CameraPlugin,
+        mesh::MeshPlugin,
+        pbr::StandardMaterialFlags,
         render::{
-            pipelined_rendering::PipelinedRenderingPlugin,
+            RenderPlugin,
             render_resource::*,
             renderer::{RenderDevice, RenderQueue},
         },
@@ -306,19 +309,25 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 }";
 
-    fn app_with(plugins: impl FnOnce(&mut App)) -> App {
+    /// An app with a GPU and the shader cache. It names its few plugins: where another crate of the
+    /// same build has a window, `DefaultPlugins` has the window backend, and this one runs only on
+    /// the main thread.
+    fn app() -> App {
         let mut app = App::new();
-        app.add_plugins(
-            DefaultPlugins
-                .build()
-                .set(WindowPlugin {
-                    primary_window: None,
-                    exit_condition: ExitCondition::DontExit,
-                    ..default()
-                })
-                .disable::<PipelinedRenderingPlugin>(),
-        );
-        plugins(&mut app);
+        app.add_plugins((
+            MinimalPlugins,
+            TransformPlugin,
+            WindowPlugin {
+                primary_window: None,
+                exit_condition: ExitCondition::DontExit,
+                ..default()
+            },
+            AssetPlugin::default(),
+            RenderPlugin::default(),
+            ImagePlugin::default(),
+            MeshPlugin,
+            CameraPlugin,
+        ));
         while app.plugins_state() != PluginsState::Ready {
             bevy::tasks::tick_global_task_pools_on_main_thread();
         }
@@ -445,7 +454,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     #[test]
     #[ignore = "needs a GPU"]
     fn the_gpu_reads_the_same_texels() {
-        let app = app_with(|_| {});
+        let app = app();
         let support = app
             .world()
             .resource::<bevy::image::CompressedImageFormatSupport>()
@@ -504,9 +513,15 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     #[test]
     #[ignore = "needs a GPU"]
     fn a_shader_module_reads_both_kinds_of_normal_maps() {
-        let mut app = app_with(|app| {
-            app.add_plugins(crate::shading::ShadingPlugin);
-        });
+        let mut app = app();
+        // The flags as Bevy sets them. Its own module comes only with all of its lighting.
+        let two = StandardMaterialFlags::TWO_COMPONENT_NORMAL_MAP.bits();
+        let flipped = StandardMaterialFlags::FLIP_NORMAL_MAP_Y.bits();
+        let flags = format!(
+            "const STANDARD_MATERIAL_FLAGS_TWO_COMPONENT_NORMAL_MAP: u32 = {two}u;
+             const STANDARD_MATERIAL_FLAGS_FLIP_NORMAL_MAP_Y: u32 = {flipped}u;"
+        );
+        let normal = include_str!("../../shading/normal.wesl");
         let source = "
 import bevy_human::shading::normal::direction_of;
 @group(0) @binding(0) var<storage, read_write> values: array<vec4<f32>>;
@@ -517,8 +532,13 @@ fn main() {
         values[i] = vec4(direction_of(vec4(values[i].xyz, 1.0), flags), 0.0);
     }
 }";
-        let shader = Shader::from_wesl(source, "test/directions.wesl");
-        let shader = app.world_mut().resource_mut::<Assets<Shader>>().add(shader);
+        let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
+        let [shader, _normal, _flags] = [
+            Shader::from_wesl(source, "test/directions.wesl"),
+            Shader::from_wesl(normal, "embedded://bevy_human/shading/normal.wesl"),
+            Shader::from_wesl(flags, "embedded://bevy_pbr/render/pbr_types.wesl"),
+        ]
+        .map(|shader| shaders.add(shader));
         let layout = BindGroupLayoutDescriptor::new(
             "directions",
             &[BindGroupLayoutEntry {
@@ -544,8 +564,6 @@ fn main() {
                 })
         };
         let id = cache(&app);
-        let two = 1u32 << 6;
-        let flipped = 1u32 << 7;
         let [z, half] = [0.9, 0.75];
         let input = [
             [half, half, z, f32::from_bits(0)],
