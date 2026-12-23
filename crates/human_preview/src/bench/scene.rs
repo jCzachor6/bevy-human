@@ -37,7 +37,7 @@ use bevy_human::{
     },
 };
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -639,7 +639,7 @@ impl Stage {
         self.app
             .world_mut()
             .spawn(Screenshot::image(self.picture.clone()))
-            .observe(save_to_disk(path.to_owned()));
+            .observe(save_to_disk(PathBuf::from(path)));
         let began = Instant::now();
         while !path.exists() && began.elapsed() < Duration::from_secs(20) {
             self.frame();
