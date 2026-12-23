@@ -689,7 +689,7 @@ mod tests {
             received: 0,
             followed: None,
             began: Instant::now(),
-            error: None,
+            early: BTreeMap::new(),
         });
         world.run_system_once(frame).unwrap();
         let place = GlobalTransform::from(*world.get::<Transform>(camera).unwrap());
