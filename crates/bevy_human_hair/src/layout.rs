@@ -5,7 +5,7 @@ use human_core::{ContentDigest, ErrorCode, HumanResult};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The most guides of one layout.
-pub const MAX_GUIDES: usize = 4096;
+pub const MAX_GUIDES: usize = 6144;
 /// The tiles of the fiber atlas, in the order of `fibers.ips`.
 pub mod tile {
     /// A dense lock.
@@ -471,7 +471,7 @@ mod tests {
     #[test]
     fn a_broken_layout_names_its_problem() {
         let knots = || [path(3), path(2)].concat();
-        assert!(rejected(vec![], vec![]).contains("1 to 4096 guides"));
+        assert!(rejected(vec![], vec![]).contains("1 to 6144 guides"));
         assert!(rejected(vec![guide(7, 0, 3), guide(7, 3, 2)], knots()).contains("repeats"));
         assert!(rejected(vec![guide(7, 0, 3), guide(9, 2, 3)], knots()).contains("previous"));
         assert!(rejected(vec![guide(7, 0, 3), guide(9, 3, 3)], knots()).contains("past the end"));

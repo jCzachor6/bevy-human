@@ -3,7 +3,7 @@
 
 use human_core::{
     ErrorCode,
-    face::{FaceKind, eyebrows::BrowShape, program, program_digest},
+    face::{FaceKind, program, program_digest},
     recipe::{Face, FaceInput},
 };
 use human_face::{PaintInput, PaintJob, Painted, Painter};
@@ -25,18 +25,7 @@ impl Painter for Recorder {
             .ok_or("an unknown part")?;
         assert_eq!(job.program, program(kind));
         assert_eq!(job.digest, program_digest(kind));
-        if kind == FaceKind::Eyebrows {
-            let mesh = job.mesh.expect("the brow program needs its mesh");
-            let names: Vec<_> = mesh.regions.iter().map(|region| region.name).collect();
-            assert_eq!(names, ["roots", "clusters", "fine_hairs"]);
-            assert!(
-                mesh.regions
-                    .iter()
-                    .all(|region| !region.triangles.is_empty())
-            );
-        } else {
-            assert!(job.mesh.is_none());
-        }
+        assert!(job.mesh.is_none());
         JOBS.lock().unwrap().push((
             job.name.into(),
             job.program.len(),
@@ -123,7 +112,8 @@ fn the_host_painter_gets_each_job_and_its_faults_are_errors() {
         ]
     );
 
-    // The host gets the same shape as the geometry, including the rolled arch.
+    // The shape of the brows is in the mesh. Their program gets the colour alone, and every
+    // seed has the same image.
     face.eyebrows.seed = Some(12);
     face.eyebrows
         .inputs
@@ -138,30 +128,9 @@ fn the_host_painter_gets_each_job_and_its_faults_are_errors() {
         &(
             "eyebrows".to_owned(),
             program(FaceKind::Eyebrows).len(),
-            12,
-            vec![
-                ("tint".to_owned(), PaintInput::Color([16, 32, 48, 255])),
-                ("thickness".to_owned(), PaintInput::Number(1.25)),
-                (
-                    "arch".to_owned(),
-                    PaintInput::Number(BrowShape::from_face(&face).arch)
-                ),
-            ],
+            0,
+            vec![("tint".to_owned(), PaintInput::Color([16, 32, 48, 255]))],
         )
-    );
-
-    // Lash tiles need the same length and fullness as the fitted strips.
-    face.lashes
-        .inputs
-        .insert("length".into(), FaceInput::Number(0.7));
-    let lashes = human_core::face::lashes::LashShape::from_face(&face);
-    human_face::paint(FaceKind::Lashes, &face).unwrap();
-    assert_eq!(
-        JOBS.lock().unwrap().last().unwrap().3,
-        vec![
-            ("length".to_owned(), PaintInput::Number(0.7)),
-            ("fullness".to_owned(), PaintInput::Number(lashes.fullness)),
-        ]
     );
 
     // An input that the part does not have is refused before the painter runs.
@@ -188,13 +157,12 @@ fn the_host_painter_gets_each_job_and_its_faults_are_errors() {
         (92, "wrong size"),
         (93, "wrong size"),
     ] {
-        face.lashes.seed = Some(seed);
-        let error = human_face::paint(FaceKind::Lashes, &face).unwrap_err();
+        face.eyes.seed = Some(seed);
+        let error = human_face::paint(FaceKind::Eyes, &face).unwrap_err();
         assert_eq!(error.code, ErrorCode::HumanInfrastructure, "{seed}");
-        assert_eq!(error.pointer, "/face/lashes");
+        assert_eq!(error.pointer, "/face/eyes");
         assert!(
-            error.message.starts_with("the lashes program failed: ")
-                && error.message.contains(text),
+            error.message.starts_with("the eyes program failed: ") && error.message.contains(text),
             "{}",
             error.message
         );

@@ -15,7 +15,7 @@ use super::{
     prepare::HumanMotionClips,
     set::LocomotionRole,
 };
-use crate::{HumanHostPose, HumanRootMotion, HumanSkeleton};
+use crate::{HumanHostPose, HumanRootMotion, HumanSkeleton, playback::ArmRoom};
 use bevy::prelude::*;
 #[cfg(test)]
 use human_core::rig::UAL1_JOINT_COUNT;
@@ -676,14 +676,18 @@ type Stepping = (
     &'static mut HumanClock,
     &'static mut HumanMotionPlayback,
     Ref<'static, HumanGameDriven>,
+    Option<&'static mut ArmRoom>,
 );
 
 /// The simulation step of each driven actor whose clock advanced. An actor that the game layer
 /// has just taken over fades from the pose that its joints show, the pose of its recipe clip.
 pub(super) fn step_motion(mut actors: Query<Stepping>, transforms: Query<&Transform>) {
-    for (locomotion, state, clips, skeleton, mut clock, mut playback, driven) in &mut actors {
+    for (locomotion, state, clips, skeleton, mut clock, mut playback, driven, room) in &mut actors {
         if driven.is_added() {
             playback.take_over(shown_pose(skeleton, &transforms));
+            if let Some(mut room) = room {
+                room.start_again();
+            }
         }
         if !clock.advanced() {
             continue;

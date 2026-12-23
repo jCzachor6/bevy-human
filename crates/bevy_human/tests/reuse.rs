@@ -117,7 +117,7 @@ fn g5_archive_rebuild_and_restore() {
     let hair = built.hair.clone();
     // The hair and the beard, each with its guides.
     assert_eq!(hair.len(), if cfg!(feature = "ips") { 2 } else { 0 });
-    let mut live = Arc::unwrap_or_clone(built.core.generated);
+    let live = Arc::unwrap_or_clone(built.core.generated);
     let mut compact = resolved.rig.as_deref().unwrap().clone();
     compact.id = "fixture.core/rigs/compact".parse().unwrap();
     let fitted =
@@ -136,7 +136,7 @@ fn g5_archive_rebuild_and_restore() {
     .unwrap();
     let bake = encode_prebuilt(&resolved, &live, &hair, &export).unwrap();
     let deps = prebuilt_dependencies(&bake, &limits).unwrap();
-    assert!(deps.brow_atlas.is_some() && deps.clip.is_some());
+    assert!(deps.clip.is_some());
     assert_eq!(decode_baked(&bake, &limits).unwrap(), export);
     // A file needs the guides of its hair, and no others.
     for kind in hair.keys() {
@@ -146,15 +146,6 @@ fn g5_archive_rebuild_and_restore() {
         other.remove(kind);
         assert!(encode_prebuilt(&resolved, &live, &other, &export).is_err());
     }
-    // Keep every identity unchanged but feed the baker an incompatible UV layout.
-    let brow = human_core::face::FaceKind::Eyebrows.asset();
-    let part = live
-        .attachments
-        .iter_mut()
-        .find(|p| p.asset == brow)
-        .unwrap();
-    part.geometry.uvs[0].x += 0.01;
-    assert!(encode_prebuilt(&resolved, &live, &hair, &export).is_err());
 
     let mut files = BTreeMap::new();
     for package in &packages {
@@ -214,7 +205,7 @@ fn g5_archive_rebuild_and_restore() {
                 velocity: Vec3::Z * 1.4,
                 ..default()
             },
-            HumanMotionSet::ual(),
+            HumanMotionSet::people(),
             HumanActionSet::new().with(
                 HumanAction::ual("attack", "Sword_Attack")
                     .with_marker("start", 0.1)

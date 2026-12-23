@@ -1,11 +1,16 @@
 {
   "id": "human.core/expressions/smile",
   "name": "Smile",
-  "description": "Native subtle smile.",
+  "description": "Native smile of the mouth, the cheeks and the lower lids. Half of its weight is a friendly face.",
   "units": {
-    "LeftCheekUp": 0.35,
-    "MouthLeftPullSide": 0.45,
-    "MouthRightPullSide": 0.45,
-    "RightCheekUp": 0.35
+    "LeftCheekUp": 0.7,
+    "LeftLowerLidUp": 0.5,
+    "MouthLeftPullSide": 0.5,
+    "MouthLeftPullVertical": 0.62,
+    "MouthRightPullSide": 0.5,
+    "MouthRightPullVertical": 0.62,
+    "RightCheekUp": 0.7,
+    "RightLowerLidUp": 0.5,
+    "lowerLipVertical": 0.3
   }
 }

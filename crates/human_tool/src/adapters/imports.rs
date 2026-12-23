@@ -1,9 +1,11 @@
 use super::{LocalPackages, local::package_report};
-use crate::{ToolResult, ports::PackageImporter, reports::ImportReport, requests::ImportRequest};
+use crate::{
+    ToolResult, motion, ports::PackageImporter, reports::ImportReport, requests::ImportRequest,
+};
 use human_assets::{
     ValidatedPackage,
     repack::repack,
-    source::{import_ual, ual::UalImportManifest},
+    source::{import_ual, motion::write_motions, ual::UalImportManifest},
 };
 
 impl PackageImporter for LocalPackages {
@@ -54,6 +56,21 @@ impl PackageImporter for LocalPackages {
                     output,
                     revision,
                     &locks.iter().cloned().collect(),
+                    limits,
+                )?
+            }
+            ImportRequest::BuildMotion {
+                rig_package,
+                output,
+                revision,
+            } => {
+                let rig = ValidatedPackage::open(rig_package, limits)?;
+                let profile = human_assets::generate::rig_profile(&rig)?;
+                write_motions(
+                    output,
+                    &motion::header(revision),
+                    &rig,
+                    &motion::clips(&profile),
                     limits,
                 )?
             }

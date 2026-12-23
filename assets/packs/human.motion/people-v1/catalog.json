@@ -1,0 +1,72 @@
+{
+  "packages": {},
+  "models": {},
+  "materials": [],
+  "attachments": {},
+  "proxies": {},
+  "rigs": {},
+  "pose_sets": {},
+  "expressions": {},
+  "animations": {
+    "human.motion/animations/in_place/Listen_F_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "human.motion/animations/in_place/Listen_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "human.motion/animations/in_place/Stand_Belt_F_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "human.motion/animations/in_place/Stand_Belt_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "human.motion/animations/in_place/Stand_Crossed_F_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "human.motion/animations/in_place/Stand_Crossed_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "human.motion/animations/in_place/Stand_Relaxed_F_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "human.motion/animations/in_place/Stand_Relaxed_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "human.motion/animations/in_place/Stand_Shift_F_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "human.motion/animations/in_place/Stand_Shift_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "human.motion/animations/in_place/Talk_F_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "human.motion/animations/in_place/Talk_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    }
+  }
+}

@@ -286,7 +286,11 @@ fn decide(
         // A request that equals the installed one needs no build, also when it was
         // submitted again. Only the solvers of the root start over.
         show_installed(world, entity);
-        #[cfg(any(feature = "tinynedo", feature = "hair-motion"))]
+        #[cfg(any(
+            feature = "tinynedo",
+            feature = "hair-motion",
+            feature = "cloth-motion"
+        ))]
         if resubmitted
             && let Some(mut epoch) = world.get_mut::<crate::simulation::SimulationEpoch>(entity)
         {
@@ -669,6 +673,11 @@ fn install_body(
     }
     #[cfg(feature = "hair-motion")]
     crate::hair_motion::install(world, entity, next.recipe(), keys);
+    #[cfg(feature = "cloth-motion")]
+    {
+        let wanted = next.recipe().physics.cloth.enabled;
+        crate::cloth_motion::install(world, entity, &variant.outfit, wanted, keys);
+    }
     #[cfg(feature = "tinynedo")]
     if reset_solver {
         world
@@ -836,6 +845,18 @@ fn install_skeleton(
     keep_pose: bool,
 ) -> crate::HumanRigChange {
     let generated = &plan.variant.products.generated;
+    // The clothes can change without the skeleton.
+    match &plan.variant.outline {
+        Some(outline) => {
+            let room = crate::playback::ArmRoom::new(outline.clone());
+            world.entity_mut(entity).insert(room);
+        }
+        None => {
+            world
+                .entity_mut(entity)
+                .remove::<crate::playback::ArmRoom>();
+        }
+    }
     if reuse && let Some(mut skeleton) = world.get_mut::<crate::HumanSkeleton>(entity) {
         skeleton.generation = generation;
         let joints = skeleton.joints.clone();
@@ -864,6 +885,7 @@ fn install_skeleton(
             crate::HumanFacialPose,
             crate::HumanRootMotion,
             crate::HumanJointRoles,
+            crate::playback::SkinHelpers,
         )>();
         (before, animation)
     };
@@ -925,7 +947,8 @@ fn install_skeleton(
     };
     let rig_change = crate::HumanRigChange::between(before.as_ref(), Some(&skeleton));
     let roles = crate::HumanJointRoles::resolve(rig.roles(), &skeleton);
-    world.entity_mut(entity).insert((skeleton, roles));
+    let helpers = crate::playback::SkinHelpers::new(rig, &joints);
+    world.entity_mut(entity).insert((skeleton, roles, helpers));
     if let Some(clip) = plan.animation.clone() {
         let base_local = generated
             .pose
@@ -1025,6 +1048,7 @@ fn commit_ready(
             in_flight: 0,
         },
         variant.skin_stats.clone(),
+        plan.times,
         crate::HumanInspection {
             hair: variant.products.hair.clone(),
             generated: generated.clone(),
@@ -1090,7 +1114,11 @@ pub(crate) fn swap_visuals(
         .collect();
     let orphans = host_children(world, root, &previous);
     keep_host_children(world, root, orphans);
-    #[cfg(any(feature = "tinynedo", feature = "hair-motion"))]
+    #[cfg(any(
+        feature = "tinynedo",
+        feature = "hair-motion",
+        feature = "cloth-motion"
+    ))]
     if let Some(mut epoch) = world.get_mut::<crate::simulation::SimulationEpoch>(root) {
         epoch.next();
     }

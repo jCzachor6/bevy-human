@@ -81,8 +81,7 @@ pub(crate) fn run(job: &PaintJob<'_>) -> Result<Painted, String> {
     if let Some((width, height)) = job.size {
         request = request.size(width, height);
     }
-    let generated = program
-        .generate(&request)
+    let generated = human_core::program_time::timed(|| program.generate(&request))
         .map_err(|error| error.to_string())?;
     let mut normal = None;
     let mut maps = Vec::new();
@@ -164,7 +163,7 @@ mod tests {
                 })
                 .collect();
             let table: Vec<(&str, bool)> = kind
-                .inputs()
+                .painted_inputs()
                 .iter()
                 .map(|(name, expected)| (*name, *expected == InputKind::Color))
                 .collect();
@@ -508,8 +507,8 @@ mod tests {
             &loaded(&job(&[])).unwrap()
         ));
         let image = run(&job(&[("pupil", PaintInput::Number(0.5))])).expect("image");
-        assert_eq!((image.width, image.height), (256, 256));
-        assert_eq!(image.rgba.len(), 256 * 256 * 4);
+        assert_eq!((image.width, image.height), (1024, 1024));
+        assert_eq!(image.rgba.len(), 1024 * 1024 * 4);
         assert_eq!(image.normal, None);
         let unknown = run(&job(&[("colour", PaintInput::Number(1.0))])).unwrap_err();
         assert!(unknown.contains("no input `colour`"), "{unknown}");

@@ -200,12 +200,14 @@ impl HairSpec {
 }
 
 /// The colour of a beard whose recipe gives none, from that of the hair: a little lighter and
-/// warmer, as beards are.
+/// warmer, as beards are. Below black hair the beard stays nearly black.
 fn warmer(tint: [u8; 3]) -> [u8; 3] {
     let share = [0.15, 0.085, 0.04];
+    let brightest = f32::from(tint[0].max(tint[1]).max(tint[2]));
+    let much = (brightest / 40.0).clamp(0.3, 1.0);
     std::array::from_fn(|c| {
         let value = f32::from(tint[c]);
-        (value + (255.0 - value) * share[c]).round() as u8
+        (value + (255.0 - value) * share[c] * much).round() as u8
     })
 }
 

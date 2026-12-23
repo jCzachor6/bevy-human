@@ -1,3 +1,7 @@
+mod helpers;
+
+pub use helpers::{Helper, helpers};
+
 pub use crate::profile::ual1::{
     UAL1_JOINT_COUNT, UAL1_JOINT_NAMES, UAL1_JOINT_PARENTS, UAL1_ROLES, canonical_pose_source,
     source_bone_target,
@@ -316,6 +320,34 @@ impl FittedRig {
         let parents = bones.iter().map(|bone| bone.parent).collect::<Vec<_>>();
         self.roles().upper_body_mask(&names, &parents)
     }
+    /// The joints of this rig that only shape the skin.
+    pub fn helpers(&self) -> Vec<Helper> {
+        let bones = self.bones.iter();
+        helpers(bones.map(|bone| (bone.name.as_str(), bone.rest_local)))
+    }
+    /// Let the helpers follow the joints of a pose. `locals` has a transform for each bone.
+    pub fn follow(&self, locals: &mut [LocalTransform]) {
+        for helper in self.helpers() {
+            locals[helper.joint] = helper.follow(&locals[helper.driver]);
+        }
+    }
+    /// The transforms of all joints in model space. `locals` has the first joints of a pose, such
+    /// as those of a clip. The other joints rest, and the helpers follow.
+    pub fn globals(&self, locals: &[LocalTransform]) -> Vec<Mat4> {
+        let mut all: Vec<_> = self.bones.iter().map(|bone| bone.rest_local).collect();
+        for (own, local) in all.iter_mut().zip(locals) {
+            *own = *local;
+        }
+        self.follow(&mut all);
+        let mut globals: Vec<Mat4> = Vec::with_capacity(all.len());
+        for (bone, local) in self.bones.iter().zip(&all) {
+            globals.push(match bone.parent {
+                Some(parent) => globals[parent as usize] * local.matrix(),
+                None => local.matrix(),
+            });
+        }
+        globals
+    }
     /// The fitted rest position of the joint with this name, in human-local mesh space.
     pub fn rest_point(&self, name: &str) -> Option<Vec3> {
         let index = self.bones.iter().position(|bone| bone.name == name)?;
@@ -499,9 +531,79 @@ fn direction(from: Vec3, to: Vec3, what: &str) -> HumanResult<Vec3> {
     Ok(value.normalize())
 }
 
-fn aligned_rotation(source: Quat, source_direction: Vec3, target_direction: Vec3) -> Quat {
-    let align = Quat::from_rotation_arc(source_direction, target_direction);
-    (align * source).normalize()
+/// The joint that a canonical joint points at. A hand points at its middle finger.
+fn pointed_joint(index: usize) -> Option<usize> {
+    let side = match UAL1_JOINT_NAMES[index] {
+        "hand_l" => "middle_01_l",
+        "hand_r" => "middle_01_r",
+        _ => return first_canonical_child(index, &UAL1_JOINT_PARENTS),
+    };
+    UAL1_JOINT_NAMES.iter().position(|name| *name == side)
+}
+
+/// How far each canonical joint of the body is turned in its rest pose from the rest pose of
+/// the library, in model space.
+///
+/// Skinning only sees the turn of a joint from its rest pose, so the frame of a joint can be
+/// chosen. The frames are chosen such that a joint has the same rotation in a clip and on the
+/// body when both do the same thing:
+///
+/// - Both rest poses stand upright on flat feet. The torso, the head and the feet keep the
+///   frames of the library. With frames along their own bones, a body would lean by the
+///   difference between the two spines, and its toes would sink into the ground.
+/// - The arms and the legs of the library are straight, and those of the body are not. Their
+///   frames follow the bones. The roll about a bone comes from the parent joint, and in the arm
+///   from what shows it: the hinge of the bent elbow, and the row of knuckles.
+fn rest_turns(source: &[Vec3], frames: &[Quat], target: &[Vec3]) -> HumanResult<Vec<Quat>> {
+    let index = |name: &str| UAL1_JOINT_NAMES.iter().position(|joint| *joint == name);
+    let mut turns = vec![Quat::IDENTITY; UAL1_JOINT_COUNT];
+    for (joint, name) in UAL1_JOINT_NAMES.into_iter().enumerate() {
+        let (base, side) = name.rsplit_once('_').unwrap_or((name, ""));
+        let limb = matches!(side, "l" | "r") && !matches!(base, "foot" | "ball" | "ball_leaf");
+        if !limb {
+            continue;
+        }
+        let parent = UAL1_JOINT_PARENTS[joint].ok_or_else(|| rig_error("a limb has no parent"))?;
+        // A leaf continues the bone before it.
+        let (from, to) = match pointed_joint(joint) {
+            Some(child) => (joint, child),
+            None => (parent as usize, joint),
+        };
+        let own = direction(source[from], source[to], name)?;
+        let wanted = direction(target[from], target[to], name)?;
+        let inherited = match base {
+            "clavicle" | "upperarm" | "thigh" => Quat::IDENTITY,
+            _ => turns[parent as usize],
+        };
+        let mut turn = Quat::from_rotation_arc(inherited * own, wanted) * inherited;
+        // A direction across the bone in both rest poses, which fixes the roll.
+        let at = |base: &str| index(&format!("{base}_{side}"));
+        let across = match base {
+            "upperarm" | "lowerarm" => at("upperarm").zip(at("lowerarm")).zip(at("hand")).map(
+                |((shoulder, elbow), hand)| {
+                    let upper = (target[elbow] - target[shoulder]).normalize_or_zero();
+                    let lower = (target[hand] - target[elbow]).normalize_or_zero();
+                    // The elbow bends about the X axis of its frame.
+                    (frames[joint] * Vec3::X, upper.cross(lower))
+                },
+            ),
+            "hand" => at("pinky_01").zip(at("index_01")).map(|(pinky, index)| {
+                let row = |points: &[Vec3]| (points[index] - points[pinky]).normalize_or_zero();
+                (row(source), row(target))
+            }),
+            _ => None,
+        };
+        if let Some((from, to)) = across {
+            let from = (turn * from).reject_from_normalized(wanted);
+            let to = to.reject_from_normalized(wanted);
+            // A straight elbow has no hinge to see.
+            if from.length() > 0.1 && to.length() > 0.17 {
+                turn = Quat::from_rotation_arc(from.normalize(), to.normalize()) * turn;
+            }
+        }
+        turns[joint] = turn.normalize();
+    }
+    Ok(turns)
 }
 
 fn orient_supplementary(
@@ -731,37 +833,15 @@ pub(crate) fn fit_with_model(
         return Err(rig_error("fitted joint positions must be finite"));
     }
 
-    let mut target_globals = vec![Mat4::IDENTITY; UAL1_JOINT_COUNT];
-    for index in 0..UAL1_JOINT_COUNT {
-        let name = assets.profile.joint_names[index].as_str();
-        let target_direction =
-            if let Some(child) = first_canonical_child(index, &UAL1_JOINT_PARENTS) {
-                direction(target_positions[index], target_positions[child], name)?
-            } else {
-                let parent = UAL1_JOINT_PARENTS[index]
-                    .ok_or_else(|| rig_error("root has no canonical child"))?;
-                direction(
-                    target_positions[parent as usize],
-                    target_positions[index],
-                    name,
-                )?
-            };
-        let source_direction =
-            if let Some(child) = first_canonical_child(index, &UAL1_JOINT_PARENTS) {
-                direction(source_positions[index], source_positions[child], name)?
-            } else {
-                let parent = UAL1_JOINT_PARENTS[index]
-                    .ok_or_else(|| rig_error("root has no canonical child"))?;
-                direction(
-                    source_positions[parent as usize],
-                    source_positions[index],
-                    name,
-                )?
-            };
-        let rotation =
-            aligned_rotation(source_rotations[index], source_direction, target_direction);
-        target_globals[index] = Mat4::from_rotation_translation(rotation, target_positions[index]);
-    }
+    let turns = rest_turns(&source_positions, &source_rotations, &target_positions)?;
+    let target_globals: Vec<Mat4> = turns
+        .iter()
+        .zip(&source_rotations)
+        .zip(&target_positions)
+        .map(|((turn, source), position)| {
+            Mat4::from_rotation_translation((*turn * *source).normalize(), *position)
+        })
+        .collect();
 
     let mut bones = Vec::with_capacity(assets.source_bones.len() + UAL1_JOINT_COUNT);
     for index in 0..UAL1_JOINT_COUNT {
@@ -977,7 +1057,16 @@ pub(crate) fn fit_with_model(
         && let Some(model) = model
         && let Some(face) = crate::skin::rest_face(model)
     {
-        face.lid_weights(model, positions, &bones, &rest_globals, &mut weights)?;
+        face.lid_weights(positions, &bones, &rest_globals, &mut weights)?;
+    }
+    if profile.supplementary {
+        helpers::add(
+            &mut bones,
+            &mut rest_globals,
+            &mut inverse_binds,
+            positions,
+            &mut weights,
+        )?;
     }
     let signature = fit_signature(assets, body_digest, &bones, &inverse_binds, &weights);
     let rig = FittedRig {
@@ -1019,9 +1108,6 @@ pub fn transfer_weights(
     bone_count: usize,
     asset: &AssetId,
 ) -> HumanResult<(Vec<Vec<Influence>>, Vec<HumanError>)> {
-    if bindings.len() > body.len() {
-        return Err(rig_error("attachment has more bindings than body vertices"));
-    }
     let mut result = Vec::with_capacity(bindings.len());
     let mut diagnostics = Vec::new();
     for (vertex, binding) in bindings.iter().enumerate() {

@@ -9,6 +9,7 @@ human_tool --help
 
 | Command | Function |
 | --- | --- |
+| `build-motion` | Write the motions of this project, such as the relaxed stands, as the package `human.motion` |
 | `import-ual`, `repack` | Make the animation package from the Universal Animation Library, or write a package again in the current package format. |
 | `validate`, `canonical`, `schema` | Check a recipe, write canonical JSON, write the JSON Schema. |
 | `generate`, `animation-suite`, `measure` | Build a human without a window and report the result. |

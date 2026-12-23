@@ -181,9 +181,11 @@ and the build result has a diagnostic at `/skin`.
 ## The lips
 
 The hm08 rest fit closes the mouth before the generator calculates the mesh normals. It uses
-the polygon rings even with a custom material. The lip color fades at the outer edge. Fine
-grooves break up the reflection. The wet coat is strongest near the opening. Use `lip_gloss`
-at 0 and 1 to compare the dry and wet surfaces. To inspect the contact
+the polygon rings even with a custom material. The red of a lip gets narrow toward the corner of
+the mouth and ends in a soft, uneven border. Grooves run across the lips. Between them the lip is a
+row of soft cushions, which break up the reflection. The wet coat is strongest on the round middle of
+the lower lip. The line where the lips meet is dark and has no reflection. Use `lip_gloss`
+at 0 and 1 with `material-maps` to compare the dry and wet surfaces. To inspect the contact
 line separately, disable `face.teeth.enabled` and use `--view lips`.
 
 On the head island the mouth of `hm08` is about 66 pixels wide. That is too few pixels for a close view,
@@ -202,12 +204,11 @@ triangles of each half of the island to the program, each with a place on the ca
 across the canvas from the corner of the mouth to the center line, by the length along the lip of the
 body at rest, and down the canvas by the ring. The program paints each lip as a flat strip of 256 by 144
 pixels, 16 rows for each ring, and Infinite Props puts the strip on the triangles. The red of a lip thus
-ends at one ring of the body, where the lip turns (ring 7 of `hm08`), for each shape that the modifiers
-`mouth/...` give the mouth. `draw(chart, ...)` of the program paints the skin around the lips on the canvas of the island.
+ends near one ring of the body, where the lip turns (ring 7 of `hm08`), for each shape that the modifiers
+`mouth/...` and `sculpt/...` give the mouth. `draw(chart, ...)` of the program paints the skin around the lips on the canvas of the island.
 
-The fine lines of the lips are in the color, the roughness, the ambient occlusion, and the relief, where
-they are grooves. The relief of a lip also has a slight ridge along the edge of the red, and no pores on the
-red. Each regional draw paints its relief on the flat strip, and Infinite Props turns each direction with the
+The grooves of the lips are in the color, the roughness, the clear coat, the ambient occlusion, and the relief.
+The red has no pores. The raised edge of the red is a part of the mesh: see [`sculpt/lip-border`](face.md#the-structure-of-the-face). Each regional draw paints its relief on the flat strip, and Infinite Props turns each direction with the
 triangle that carries it. The layers `complexion`, `blush`, `age`, `freckles`, and `moles` have no program for the lips:
 on the island a layer shows what its program of the head paints at the same place, 4 times as large.
 
@@ -218,23 +219,25 @@ eyelids.
 
 ## The eyelids
 
-The fitted lids keep their individual opening. The upper lid overlaps the iris in a relaxed gaze.
-The free edge of each lid turns toward the eye. The waterline uses the skin tone and a small
-amount of pink. The wider fold at the inner corner forms the lacrimal caruncle.
-The root strips give a narrow contact shadow. It is strongest under the upper lid.
+Every body shape of `hm08` has a narrow opening with both corners at the height of the pupil. The fit gives the
+opening the outline of a real eye and keeps what the body and its modifiers change around it. From the front it is
+28 to 30 mm long and at most 10 mm high, [on every head](face.md#the-size-of-the-eyes). Both corners lie below the pupil and
+beside the ball, the upper lid is an arch that covers the top of the iris, and the lower lid is nearly flat and touches its
+lower edge. The skin around the eye slides with the margin and keeps the shape of the brow bone. Above the
+lashes, the upper lid is a thin plate that ends in a crease. Fuller lids have a lower, softer crease.
+With `body.phenotype.asian` the crease gets low and faint, and a fold of skin covers a part of the inner corner.
+[`sculpt/lid-crease`](face.md#the-structure-of-the-face) raises the crease or removes it.
 
-The tear meniscus uses the curved contact surface of the lid. Its normals turn from the
-sphere toward the waterline. The lower roughness and the optional clear coat make the
-reflection move with the camera and the light. The color map has no fixed highlight.
-The meniscus moves with the skin. There is no separate fluid simulation or draw call.
+The free edge of each lid turns toward the eye. The waterline uses the skin tone and a small
+amount of pink. The lids leave the ball before they meet at the inner corner, and the lacrimal caruncle fills the
+space between them: a small mound of the lid that comes out of the ball.
+The shade of the lids on the eye, and the tears that glint along the lower lid, are strips of the
+[lashes](face.md#brows-and-lashes). They move with the lids.
+
+The contact surface of the lid is curved. Its normals turn from the sphere toward the waterline.
+The lower roughness and the optional clear coat make its reflection move with the camera and the light.
 Use the painted skin for these local material properties. A custom `surface.material`
 supplies its own maps.
-
-On the head, the fitted normals soften the transition into small folds. Both copies of a UV seam
-use the same direction. This is an approximation of light on skin. A single high light can still
-give deep shadows under the brow and the nose. The face and its detail views in `human_preview`
-use portrait lights by default. Use `--lighting reference` to compare earlier frames and
-`--lighting game` to check the light with shadows from the starter example.
 
 On the head island each eye opening of `hm08` is about 28 pixels wide. The polygons around each eye
 opening are a grid too: rings of 28 polygons. `human_core::skin::remap` moves the first 10 rings of each eye

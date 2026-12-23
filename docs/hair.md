@@ -29,17 +29,22 @@ gray of the hair and its colour, a little lighter and warmer, unless it sets the
 
 | `beard.style` | Curl | What grows |
 | --- | --- | --- |
-| `stubble` | 0.00 | Hairs of 2 mm on the cheeks, the chin, the lip and the neck |
-| `short_beard` | 0.10 | A trimmed beard: 9 mm at the chin, 6 mm on the jaw, 2 mm at the borders |
-| `full_beard` | 0.20 | Up to 19 mm at the chin, with a moustache over the edge of the lip |
+| `stubble` | 0.00 | Hairs of 2 mm on the cheeks, the chin, the lip and the throat |
+| `short_beard` | 0.10 | A trimmed beard: 10 mm at the chin, 6 mm on the jaw, 2 mm at the borders |
+| `full_beard` | 0.20 | Up to 21 mm at the chin, with a moustache over the edge of the lip |
 | `long_beard` | 0.30 | A full beard with locks that hang before the chest. With `beard.motion` the solver moves them |
-| `moustache` | 0.10 | The upper lip only |
-| `goatee` | 0.10 | The lip, the chin and the line between them |
+| `moustache` | 0.10 | From the nose to the lip and past the corners of the mouth |
+| `goatee` | 0.10 | The moustache, the chin and the line between them |
 
-A beard is an even field of fine hairs that follow one flow: down and slightly back on the cheeks and the chin, and from
-the middle to both sides over the lip. Below lie narrow strips with fifteen hairs each, flat on the skin. Over them grow
-about two thousand single hairs, each with its own tone and gray. The skin below has the layer `stubble`, which
-`human_core::hair::rooted_skin` switches on, so the border fades from a shadow over short hairs to full ones.
+It is the growth of an adult man: closed, high on the cheek, with a sideburn of two to three centimeters that joins the
+hair of the head, and down the throat to the Adam's apple with a rough border. A `density` below 1 makes it thinner,
+lower on the cheek and patchy, with bare places beside the tuft under the lip.
+
+The hairs follow one flow: down and slightly back on the cheeks and the chin, and from the middle to both sides over the
+lip. Below lie strips with 21 separate hairs each, flat on the skin. Over them grow up to three thousand single hairs,
+each with its own tone and gray. The skin below has the layer [`stubble`](skin.md#recipe), which
+`human_core::hair::rooted_skin` switches on, so the border fades from a shadow over short hairs to full ones. A man
+without a beard keeps the blue shade of a shaved one, and a woman has none.
 
 A beard is a surface of its own, `HumanPart::Beard`, so a helmet can hide the hair and leave the beard. It has at most
 20,000 triangles and shares the fiber images with the hair of the same seed.
@@ -143,7 +148,7 @@ Offsets and widths are in head widths. At the root, all three offsets are zero.
 The first segment sets the growth direction. The across axis follows increasing U.
 The down axis is the cross product of the across axis and the outward normal.
 Use consecutive ranges from index zero. Each guide has 2 to 64 knots. A layout
-has at most 4,096 guides and 8 bundles. Layers 0 to 3 are the root layer, main strips, wisps
+has at most 6,144 guides and 8 bundles. Layers 0 to 3 are the root layer, main strips, wisps
 and individual strands. A lock ID marks the guides that travel together. A root can lie up to
 0.08 radians outside the scalp: it grows from the nearest point of it.
 

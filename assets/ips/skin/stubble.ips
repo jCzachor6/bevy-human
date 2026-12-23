@@ -35,7 +35,7 @@ asset Stubble {
   const f32 UNIT = 900.0
   const i32 CELL = 15
   // How far the beard goes down the neck past the edge of the jaw, in widths of the head.
-  const f32 REACH = 0.36
+  const f32 REACH = 0.54
 
   draw(beard, width = 2160, height = 1170, blend = surface.source_over) {
     base = #c89d85
@@ -94,7 +94,7 @@ asset Stubble {
           c = f.below * lerp(1.0, 0.60, smoothstep(0.16, 0.70, f.ax)) * (0.80 + 0.42 * patches)
           if (part == 1) {
             cheek = lerp(1.0, smoothstep(f.upper - 0.01, f.upper + 0.12, y), smoothstep(0.27, 0.38, f.ax))
-            throat = 1.0 - smoothstep(f.edge + REACH - 0.22, f.edge + REACH - 0.03, y)
+            throat = 1.0 - smoothstep(f.edge + 0.06, f.low - 0.03, y)
             c = f.below * (0.92 + 0.10 * patches) * cheek * throat
           }
           if (c > 0.004) { rect(column * CELL, row * CELL, CELL, CELL, color.set_a(#ffffff, int(255.0 * clamp(c, 0.0, 1.0)))) }

@@ -28,7 +28,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
                     Transform::from_xyz(x, 0.0, z),
                     HumanRequest::from_recipe(recipe.clone()),
                     HumanCharacter::npc(),
-                    HumanMotionSet::ual(),
+                    HumanMotionSet::people(),
                     HumanLod::Automatic,
                 ));
             }

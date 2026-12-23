@@ -5,15 +5,16 @@ No package supplies these parts. `human_core` builds their meshes on the fitted 
 Five [Infinite Props](https://infiniteprops.dev) programs paint their images when the human is built.
 The skin of the body has programs of its own: see [painted skin](skin.md).
 
-The generator fits the lips and eyelids of the MakeHuman II `hm08` body before it builds the face parts.
-The source model and the recipe stay unchanged.
+The generator fits the lips, the eyelids and [the proportions of the eyes](#the-size-of-the-eyes) of the MakeHuman II
+`hm08` body before it builds the face parts. The source model and the recipe stay unchanged.
+[Modifiers of the generator](#the-structure-of-the-face) shape the bones, the muscles, and the lips of the face.
 
 ## One image for the two sides
 
 For eyes, teeth, and tongue, the program draws the right side of the human (negative `X`).
 The right edge of the image is at the center line of the face. The left side shows the mirror image.
-The two brows share one texture atlas. The two sets of lashes share a second atlas with the same tile layout.
-The position and direction of individual hairs can differ slightly between the two sides.
+The images of the brows and of the lashes hold colors of hair. Both sides use them, and the position
+and the direction of each hair is in the mesh. The two sides have different hairs.
 
 Each side is built on the anchors of that side. A face that is not symmetric keeps its shape on each side.
 
@@ -39,24 +40,37 @@ Each field is optional. A recipe without a `face` section gets the five parts wi
 
 `<part>` is `eyes`, `lashes`, `eyebrows`, `teeth`, or `tongue`.
 
-A seed selects the full look of a part: the color family and the tones of the iris, the size of the pupil,
-the color, the length, and the number of the lashes, the color and the shape of the brow.
-The same seed gives the same image on each platform.
-An input sets one property and does not change the others. Without the input, the seed selects that property.
+A seed selects the look of a part: the color family and the fibers of the iris, the size of the pupil,
+the hairs of the brows and the lashes, the shade of the teeth.
+The same seed gives the same result on each platform.
+An input sets one property and does not change the others.
 
-One seed gives lashes and brows of related tones: dark lashes with dark brows, and lighter lashes with light brows.
-The eye color does not depend on them. To change only one part, give that part a seed of its own.
+Brows and lashes belong to the hair and to the body of the human. Where the recipe has no input,
+`human_core::face::resolved` derives it:
+
+- The brows have the color of the [hair](hair.md). Beside light hair they are darker than the hair.
+  The lashes are darker than the brows. A human without hair gets a color from the seed.
+- Gray hair gives gray brow hairs.
+- The brows of a man are thicker, straighter, and lower than those of a woman. The lashes of a man are
+  shorter, and his lower lashes are hardly visible. Values between `0` and `1` of `body.gender` mix both.
 
 | Part | Input | Value | Function |
 | --- | --- | --- | --- |
-| `eyes` | `iris` | Color | Color of the iris. |
+| `eyes` | `iris` | Color | Color of the outer part of the iris. |
+| `eyes` | `inner` | Color | Color of the zone around the pupil. Without it, the zone follows from `iris`. |
 | `eyes` | `pupil` | `0.15` to `0.8` | Radius of the pupil as a fraction of the iris radius. |
+| `eyes` | `limbus` | `0` to `1` | Strength of the dark ring at the edge of the iris. Young eyes have a strong ring. |
+| `eyes` | `redness` | `0` to `1` | Blood in the white of the eye: vessels and a pink tone in the corners. |
 | `lashes` | `tint` | Color | Color of the lashes. |
-| `lashes` | `length` | `0.5` to `1.2` | Scale of the lash length. |
+| `lashes` | `length` | `0.5` to `1.4` | Scale of the lash length. |
 | `lashes` | `fullness` | `0.5` to `1.5` | Scale of the number of lashes. |
+| `lashes` | `lower` | `0` to `1.5` | How much of the lower lashes there is: their number, length, and width. |
 | `eyebrows` | `tint` | Color | Color of the brow hairs. |
-| `eyebrows` | `thickness` | `0.5` to `1.5` | Scale of the width of the brow and of the number of hairs. |
-| `eyebrows` | `arch` | `0.3` to `1.5` | Height of the arch. |
+| `eyebrows` | `gray` | `0` to `1` | Fraction of gray hairs. |
+| `eyebrows` | `thickness` | `0.5` to `1.5` | Scale of the height of the brow. |
+| `eyebrows` | `arch` | `0` to `1.5` | Height of the arch. `0` is a straight brow. |
+| `eyebrows` | `height` | `-1` to `1` | How high the brow sits on the brow bone. `1` is 3 mm. |
+| `eyebrows` | `fullness` | `0.5` to `1.5` | Scale of the number of hairs. |
 | `teeth` | `tint` | Color | Color of the teeth. The gums keep their color. |
 | `tongue` | `tint` | Color | Color of the tongue. |
 
@@ -66,12 +80,11 @@ A color is the string `#rrggbb`. Recipe validation finds these errors before a b
 - A number where a color is necessary, or a color where a number is necessary: `HUMAN_RANGE`.
 - A number outside its range, or a string that is not `#rrggbb`: `HUMAN_RANGE`.
 
-For enabled brows, the seed, `arch`, and `thickness` change the mesh and the image.
-For enabled lashes, the seed, `length`, and `fullness` change the mesh and the image.
+For enabled brows and lashes, the seed and the inputs change the mesh. `tint` and `gray` change only the image, so a
+new hair color keeps the geometry.
 Each part uses its own seed if set. Otherwise it uses `face.seed`.
-The geometry digest includes the effective seed and the two shape values of each enabled hair part.
-It also includes the `enabled` flag of each part. A change to `tint` changes only the image.
-Existing recipes use the same fields and ranges.
+The geometry digest includes the effective seed and the resolved shape of each enabled hair part.
+It also includes the `enabled` flag of each part.
 The build key also contains the content digest of the compiled program of each enabled part,
 as it contains the content digest of each package. A changed program thus gives a new build key.
 
@@ -83,9 +96,9 @@ see [build outputs and conversion](exports.md#recipe-conversion-between-releases
 
 | Part | Anchors on the base model | Mesh |
 | --- | --- | --- |
-| Eyes | The groups `helper-r-eye` and `helper-l-eye` | Each sphere uses the center and the mean radius of its helper group. It has 17 circles of 40 vertices and two poles. The gaze axis is `+Z`. The image center is on that axis. |
-| Lashes | The groups `helper-r-eyelashes-1`, `helper-r-eyelashes-2`, and the two `l` groups | Each eye has two root grids of 5 by 12 and 5 by 13 vertices. Curved strips carry 23 to 46 upper fans, 8 to 16 lower fans, and 16 single hairs. |
-| Eyebrows | The skin triangles above each eye | A soft base, 48 to 64 raised clusters of hairs, and 16 fine hairs on each side. Each cluster and each fine hair has a curved strip that gets narrower toward the tip. |
+| Eyes | The groups `helper-r-eye` and `helper-l-eye` | A sphere on its fitted helper group, with a diameter of 26.6 mm, and a cornea that stands out by 7% of the radius. It has 19 circles of 48 vertices and two poles. The gaze axis is `+Z`. The image center is on that axis. |
+| Lashes | The fitted eyelids of `hm08` | About 120 upper and 40 to 70 lower lashes for each eye, and four strips: the shade of each lid on the eye, the line of the roots, and the tears. |
+| Eyebrows | The skin triangles above each eye | About 600 hairs on each side over a strip on the skin that holds the shade between them. |
 | Teeth | The groups `helper-upper-teeth` and `helper-lower-teeth` | Each arch is a grid of 7 rows by 17 columns: the outer wall from the gum to the biting edge, the biting face, and the inner face, each with its own normals. The edge of the lower front teeth is higher than the helper strip by 17% of the height of the wall, and further in by 7% of it, so that the lower teeth show in an open mouth. `u` is 1 at the center and 0 at the last molar; the upper arch uses the top half of the image. |
 | Tongue | The group `helper-tongue` | The helper volume: 226 vertices, 224 quads. The image is projected from above on the rest positions; the center line of the tongue is the right edge of the image. |
 
@@ -98,25 +111,55 @@ The [eyelid margins](skin.md#the-eyelids) follow each fitted sphere. They use th
 of the skin mesh. The generator skips the correction when the model lacks these rings.
 A prebuilt model already has the fitted positions.
 
-The iris radius is 40 pixels on a 256-pixel image. It covers an angle of 0.42 radians from the gaze
-axis. The extra curvature is in the corneal normals. The eye stays spherical. A reflection follows
-the light. Contact shade follows both lids when the eye turns. It is lighter at the lower lid.
-The default renderer uses the local roughness and ambient occlusion.
-Enable `material-maps` for the wet coat and the highlights along the hairs.
-Bevy 0.20 draws these highlights white on brows and lashes when the camera has a normal
-prepass and MSAA is off. Screen-space ambient occlusion needs both. Build without
-`material-maps` for such a camera. The hair on the head has its own material and looks
-the same with a prepass.
+### The size of the eyes
 
-The generator places lash roots by distance along the fitted lid. Each hair leaves the skin
-in a forward direction and curves toward its tip. The lower hairs are shorter and more widely
-spaced. The generator keeps the inner corner clear. At L1, alternate fans remain with two
-segments each. At L2, only the two textured root grids remain. L3 uses the crowd atlas.
+In life the iris has 11.7 mm and the ball of the eye about 25 mm, on small and on large heads of every ancestry.
+The body shapes of `hm08` have balls of 28 to 32 mm that stand close together, in a face that is wide for a woman.
+A face with such eyes looks like a cartoon. The generator therefore sets four measures before it fits the lids:
 
-For each brow vertex the generator finds a triangle on the rest head. It uses the same three
-barycentric weights for the fitted position, skin normal, and joint influences. It then lifts
-the vertex along the normal. The base is 0.36 to 1 mm above the skin. The inner end has more
-clearance for the fold of the skin when the brow rises. Hairs rise up to 1.5 mm above the skin.
+| Measure | Value |
+| --- | --- |
+| Ball | 26.6 mm on every head. The front of the ball stays 0.5 mm behind its old place. |
+| Iris | 11.7 mm. The seed of the eyes changes it by up to 0.2 mm. |
+| Distance between the pupils | 62.5 mm for a woman and 64.5 mm for a man. A third of what the ancestry and the modifiers change stays. |
+| Width of the face at the cheekbones | 0.86 of the breadth of the head above the ears for a woman and 0.87 for a man. Two thirds of what the ancestry, the weight, and the modifiers change stay. |
+
+The generator measures the distance and both widths on the shaped body, so a larger head has the same eyes. The skin
+around each eye goes with it and gets the size that fits to the ball. The sides of the face go in together with the ears,
+from the temple to the jaw. The nose, the mouth, and the skull stay.
+
+### The eyes
+
+The iris takes the inner quarter of the image: a radius of 256 pixels on 1024. It covers an angle of 0.455 radians
+from the gaze axis, and the image ends at 1.7 radians. The cornea over it is a bulge of the mesh. The eye material
+bends the view at the cornea, so the iris lies behind it: it stays round from the side, and its fibers move against
+the reflections. A light that shines into the cornea brightens the opposite side of the iris. A wet film with its own
+normal carries the sharp reflections. It covers the iris and, thinner, the white.
+The normals of the mesh are those of the sphere. A viewer without the eye material thus shows a round, glossy eye.
+
+### Brows and lashes
+
+The programs of the brows and the lashes do not only paint. They also list hairs: for each hair the place of its root,
+its direction, length, bend, width, and tone. The script `build-ips.sh` keeps the lists of four variants in `human_core`,
+so the generator needs no runtime to build the mesh. The seed of the part selects the variant. The other side of
+the face has the next one.
+
+A brow hair starts at its place along the brow line and follows the skin. The generator finds the triangle of the rest
+head at each of the five knots of the hair and uses the same three barycentric weights for the fitted position,
+the normal, and the joint influences. The hair rises up to 1.5 mm. Beside the nose the hairs stand up. Along the
+brow, the lower hairs rise and the upper hairs lie down, so both meet above the middle.
+
+A lash grows from the edge of its fitted lid. It goes to the front first, then most of its turn follows in the last half.
+Lashes near the nose lean to the nose, and those near the temple to the temple. Some neighbors meet at their tips.
+The outer third has the most lashes. Each lash uses the joint influences of its root along its full length, so it goes with the lid.
+
+Each hair is a ribbon of quads with the real width of a hair, 0.04 to 0.10 mm at the root. The strand material of the plugin
+turns it to the viewer. It gives a hair that is narrower than a pixel one pixel, and makes it transparent by the same
+factor. A brow thus looks the same with and without MSAA, near and far. At L1, every second hair remains.
+From L2 on, only the strips remain: the image of the brow on the skin, and the shade and the root line of the lids.
+
+The shade strips lie over the cornea and move with their lids. A closing lid thus darkens the eye below it, and the eye
+turns below its shade.
 
 With a rig, each vertex of a face part takes the skin weights of its anchor. The eyes follow the eye joints,
 the lashes follow the lids, the brows follow the skin, the upper teeth follow the head, the lower teeth follow the jaw,
@@ -126,17 +169,20 @@ The parts are surfaces of the human, after the fitted attachments, in this order
 
 | Part ID | Material ID | Material | Material maps |
 | --- | --- | --- | --- |
-| `human.face/parts/eyes` | `human.face/materials/eyes` | Opaque | Roughness, ambient occlusion, clear coat and its roughness |
-| `human.face/parts/lashes` | `human.face/materials/lashes` | Alpha blending, two-sided, mipmaps, roughness `0.7` | The direction of the highlights |
-| `human.face/parts/eyebrows` | `human.face/materials/eyebrows` | Alpha blending, two-sided, mipmaps | Normal, roughness, ambient occlusion, direction of the highlights |
+| `human.face/parts/eyes` | `human.face/materials/eyes` | Opaque, roughness `0.12` | None |
+| `human.face/parts/lashes` | `human.face/materials/lashes` | Alpha blending, two-sided, roughness `0.7` | None |
+| `human.face/parts/eyebrows` | `human.face/materials/eyebrows` | Alpha blending, two-sided, roughness `0.7` | None |
 | `human.face/parts/teeth` | `human.face/materials/teeth` | Alpha cut-out at `0.5`, two-sided | Roughness, ambient occlusion, clear coat, subsurface scattering, thickness |
 | `human.face/parts/tongue` | `human.face/materials/tongue` | Opaque | Roughness, ambient occlusion, clear coat |
 
 A roughness map replaces the roughness of the material. A painter that gives no roughness map gives roughness
-`0.22` to the eyes, `0.7` to the brows, `0.3` to the teeth, and `0.5` to the tongue. The direction of the highlights makes the highlights
-of the hairs long, along each hair. The teeth and the tongue have the material of the
-[skin](skin.md#light), which shows all their maps. The clear coat of the eyes and the direction of the
-highlights need the feature `material-maps`.
+`0.22` to the eyes, `0.3` to the teeth and `0.5` to the tongue. The teeth and the tongue have the material
+of the [skin](skin.md#light), which shows all their maps. The clear coat of the eyes needs the feature
+`material-maps`.
+
+At the levels L0 and L1 the plugin gives the eyes an `EyeMaterial`, and the brows and lashes a `StrandMaterial`.
+Both are a `StandardMaterial` with an extension. `bevy_human::human_material` reads the standard material, and
+`edit_human_material` changes it. Brows and lashes cast no shadow.
 
 No package holds these IDs. The package ID `human.face` is reserved, and a recipe cannot select it.
 `human_assets::export::resolve_material` paints the image of a face material from the `face` section.
@@ -144,6 +190,55 @@ The plugin, the baked file, and the GLB writer use that function.
 
 A model without the helper groups of a part does not get that part. The build result then has a diagnostic
 at `/face` (eyes, lashes, eyebrows) or at `/face/teeth` or `/face/tongue`.
+
+## The structure of the face
+
+The macro shapes and the modifiers of MakeHuman give a head its proportions. They leave its structure soft:
+the bones, the muscles, and the edges of the lips. `human_core` therefore has modifiers of its own, with the
+prefix `sculpt/`. Each is a set of smooth fields along curves on the rest head. The generator computes the fields once when
+it loads the targets of `hm08`. After that a sculpted modifier behaves like every other modifier: it is in the catalog, it has
+a range of `-1` to `1`, and an unknown name or a value outside the range is an error.
+
+```json
+"modifiers": { "sculpt/cheekbone": 0.6, "sculpt/jaw-line": 0.5, "sculpt/lid-hood": -0.3 }
+```
+
+Some defaults are not `0`: they give every head a little more structure and a calm, friendly rest. Set `0` for the plain
+shape of MakeHuman.
+
+| Modifier | Default | `1` | `-1` |
+| --- | --- | --- | --- |
+| `sculpt/temple` | `0` | Full temples | Hollow temples behind the brow bone |
+| `sculpt/brow-ridge` | `0` | A strong bone over the eyes | A flat forehead |
+| `sculpt/brow-lift` | `0.3` | High brows | Low, stern brows |
+| `sculpt/socket-depth` | `0` | Deep eyes | Shallow sockets |
+| `sculpt/lid-hood` | `0` | Skin hangs over the crease of the upper lid | An open upper lid |
+| `sculpt/lid-crease` | `0` | A high crease of the upper lid | A lid without a crease |
+| `sculpt/tear-trough` | `0` | A groove from the inner corner of the eye to the cheek | A full lower lid |
+| `sculpt/nose-bridge` | `0` | A high, narrow bridge | A low, broad bridge |
+| `sculpt/nose-tip` | `0` | A tip with clear planes | A round, soft tip |
+| `sculpt/nose-wing` | `0.35` | Wings with a clear crease | Wings that blend into the cheek |
+| `sculpt/cheekbone` | `0.2` | High cheekbones | Flat cheekbones |
+| `sculpt/cheek-hollow` | `0.15` | A hollow below the cheekbone | Full cheeks |
+| `sculpt/nasolabial-fold` | `0.08` | A fold from the nose past the mouth | A smooth cheek |
+| `sculpt/philtrum` | `0.35` | A groove with ridges under the nose | A flat upper lip |
+| `sculpt/lip-border` | `0.25` | A raised edge of the red | A soft edge |
+| `sculpt/cupids-bow` | `0.35` | Two peaks and a dip | A plain arc |
+| `sculpt/upper-lip` | `0.1` | A full upper lip | A thin upper lip |
+| `sculpt/lower-lip` | `0.1` | A full lower lip | A thin lower lip |
+| `sculpt/mouth-width` | `0.45` | A wide mouth | A narrow mouth |
+| `sculpt/mouth-rise` | `0.35` | Raised corners of the mouth | Dropped corners |
+| `sculpt/mouth-corner` | `0.15` | Corners that sink in | Flat corners |
+| `sculpt/chin-fold` | `0.2` | A fold between the lower lip and the chin | A straight chin |
+| `sculpt/chin` | `0` | A strong, square chin | A small, round chin |
+| `sculpt/jaw-angle` | `0` | Wide angles of the jaw | Narrow angles |
+| `sculpt/jaw-line` | `0.3` | A clear edge of the jaw | A soft edge |
+| `sculpt/neck-muscles` | `0.25` | Visible muscles from the ear to the breastbone | A smooth neck |
+| `sculpt/adams-apple` | `0` | A visible larynx | A flat throat |
+| `sculpt/collar-bones` | `0.35` | Visible collar bones | Covered collar bones |
+
+The modifiers of `sculpt/` work with each other and with those of MakeHuman. A test builds four heads with six mixes at the
+ends of the range and looks for folded skin.
 
 ## Eye contact and blinking
 
@@ -200,9 +295,9 @@ Use `--view eye` to inspect the right lid margin and the lashes.
 
 | Source | Image | Compiled program |
 | --- | --- | --- |
-| `assets/ips/pupil.ips` | 256 by 256: sclera, iris, pupil | `crates/human_core/programs/pupil.iprop` |
-| `assets/ips/lashes.ips` | 1024 by 512, upper and lower roots and raised hairs | `crates/human_core/programs/lashes.iprop` |
-| `assets/ips/eyebrows.ips` | 1024 by 512, three mesh regions | `crates/human_core/programs/eyebrows.iprop` |
+| `assets/ips/pupil.ips` | 1024 by 1024: sclera, iris, pupil | `crates/human_core/programs/pupil.iprop` |
+| `assets/ips/lashes.ips` | 1024 by 512: the strips of the lids and eight colors of hair. It also lists the lashes. | `crates/human_core/programs/lashes.iprop` |
+| `assets/ips/eyebrows.ips` | 1024 by 512: the bed of a brow and eight colors of hair. It also lists the line and the hairs of the brow. | `crates/human_core/programs/eyebrows.iprop` |
 | `assets/ips/teeth.ips` | 256 by 128: the right half of both arches, with the gums | `crates/human_core/programs/teeth.iprop` |
 | `assets/ips/tongue.ips` | 128 by 256: the right half of the tongue, seen from above | `crates/human_core/programs/tongue.iprop` |
 
@@ -223,17 +318,22 @@ To change a program:
    cargo test --locked -p human_face -p human_core
    ```
 
-The script writes the hash of each source next to its program. A test fails when a source changed
-and the script did not run. A second test compares the inputs of the programs with the table
-`FaceKind::inputs` in `human_core::face`. Change that table together with the inputs of a program.
+The script writes the hash of each source next to its program, and the lists of hairs into `lashes.hairs` and
+`eyebrows.hairs`. It needs `ipgen` of the SDK for the lists. A test fails when a source changed
+and the script did not run. Two more tests compare the inputs of the programs with the table
+`FaceKind::painted_inputs` in `human_core::face`, and the lists with a run of the programs. Change that table together with
+the inputs of a program.
 
 The meshes use these values of the images. Do not change them in a program only:
 
-- The iris is at the center of the eye image and has a radius of 40 pixels.
-- The upper lashes grow up from row 76. The lower lashes grow down from row 117.
-  The contact shadows fade out at rows 107 and 109. Row 108 stays clear.
-- The brow atlas has the regions `roots` (rows 0 to 191), `clusters` (192 to 447), and `fine_hairs` (448 to 511).
-  Each raised brow or lash strip has a tile of 128 by 32 pixels. See the [atlas layout](../assets/ips/README.md#brow-atlas).
+- The iris is at the center of the eye image and has a radius of 256 pixels. The seed changes it by up to 1.7%.
+- The bottom half of the images of the brows and the lashes holds eight rows of hair color from dark to light, 32 pixels
+  each, from the root at the left to the tip at the right. The hairs are even over the rows. The program of the brows
+  paints one row after the other gray with `gray`.
+- The top half of the lash image holds the strips: the shade of the upper lid (rows 0 to 127) and of the lower lid
+  (128 to 191), the line of the roots (192 to 223), and the tears (224 to 255).
+- The top half of the brow image is the bed. It shows the brow from `x = -0.05` to `1.07` and from `y = 1.45` to `-1.45`,
+  with 88 pixels for half of the height of the brow.
 - Each crown of the teeth ends at the row `y = 60`; the rows 60 to 67 are clear, and the lower crowns start at the row 68.
   The mesh puts the biting edge at `v = 59 / 128`.
 - For the eyes, teeth and tongue the right edge of the image is at the center line of the face.
@@ -258,8 +358,8 @@ impl Painter for GamePainter {
     fn run(&self, job: &PaintJob<'_>) -> Result<Painted, String> {
         // Load `job.program` (keep it by `job.digest`), and generate one image with
         // `job.seed` and the inputs in `job.inputs` (`PaintInput::Color` or
-        // `PaintInput::Number`). Pass `job.mesh` to the brow and skin programs.
-        // Use `job.size` if set. The brow program uses its own image size.
+        // `PaintInput::Number`). Pass `job.mesh` to the skin programs.
+        // Use `job.size` if set.
         // Return the RGBA pixels, the normal pixels of a program that has a normal
         // output, and its material maps (`MapKind`).
         todo!()

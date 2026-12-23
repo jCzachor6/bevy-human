@@ -6,6 +6,7 @@ use crate::{
 use human_core::{
     AssetId, ContentDigest, PackageId,
     catalog::{HumanCatalog, NumericRange, PackageEntry},
+    profile::hm08::sculpt,
 };
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "source-import")]
@@ -473,8 +474,39 @@ impl ValidatedPackage {
         }
         Ok(model)
     }
+    /// The targets and the control program of a model: those of the package, and the modifiers
+    /// that the generator sculpts itself on a model that it knows.
     pub fn load_targets(&self, id: &AssetId) -> AssetResult<ImportedTargets> {
         let model = self.load_model(id)?;
+        let mut targets = self.packaged_targets(id, &model)?;
+        if sculpt::supports(id)
+            && let Some(sculpted) = sculpt::targets(&model.base)
+        {
+            for (control, deltas) in sculpt::CONTROLS.iter().zip(sculpted) {
+                let names = sculpt::target_names(control);
+                let [negative, positive] = names.clone();
+                targets.controls.details.insert(
+                    control.id.into(),
+                    DetailControl {
+                        id: control.id.into(),
+                        source_name: control.id.into(),
+                        negative: Some(negative),
+                        positive,
+                    },
+                );
+                targets
+                    .targets
+                    .targets
+                    .extend(names.into_iter().zip(deltas));
+            }
+        }
+        Ok(targets)
+    }
+    fn packaged_targets(
+        &self,
+        id: &AssetId,
+        model: &ImportedModel,
+    ) -> AssetResult<ImportedTargets> {
         let location = &self.manifest.assets[id];
         let path = location
             .payloads
@@ -502,6 +534,11 @@ impl ValidatedPackage {
             model.base.logical_positions.len(),
             &self.limits,
         )
+    }
+    /// True when the package has the source rigs that its clips move. A package of clips for the
+    /// rig of another package has none.
+    pub fn has_source_rigs(&self) -> bool {
+        self.kind("rigs/in_place.hbin") == Some(PayloadKind::UalRig)
     }
     pub fn load_ual_rig(&self, variant: &str) -> AssetResult<UalRig> {
         if !matches!(variant, "in_place" | "root_motion") {
@@ -586,14 +623,17 @@ impl ValidatedPackage {
             .ok_or_else(|| AssetError::data(path, "unlisted payload"))
     }
     /// The namespace of a clip (`in_place` or `root_motion`) and the digest of the bytes that a
-    /// read of the clip decodes: the payload of the clip and the payload of the source rig that
-    /// gives its joints. The digest changes when the clip data of a revision changes, even if
-    /// the clip keeps the digest of its source file. This reads the manifest only.
+    /// read of the clip decodes: the payload of the clip, and the payload of the source rig that
+    /// gives its joints when this package has it. The digest changes when the clip data of a
+    /// revision changes, even if the clip keeps the digest of its source file. This reads the
+    /// manifest only.
     pub fn clip_payload(&self, id: &AssetId) -> AssetResult<(&'static str, ContentDigest)> {
         let (path, variant) = self.clip_location(id)?;
-        let clip = self.payload_digest(path)?;
-        let rig = self.payload_digest(&format!("rigs/{variant}.hbin"))?;
-        Ok((variant, ContentDigest::of(&[clip.0, rig.0].concat())))
+        let mut bytes = self.payload_digest(path)?.0.to_vec();
+        if self.has_source_rigs() {
+            bytes.extend(self.payload_digest(&format!("rigs/{variant}.hbin"))?.0);
+        }
+        Ok((variant, ContentDigest::of(&bytes)))
     }
     /// What identifies a clip of this package: the digest of the source file that the clip
     /// came from, and the digest of its stored bytes ([`Self::clip_payload`]). This reads the
@@ -622,7 +662,8 @@ impl ValidatedPackage {
     /// Use this function to decode many clips without a rig decode for each one.
     pub fn load_clip_with_rig(&self, id: &AssetId, rig: &UalRig) -> AssetResult<ImportedClip> {
         let (path, variant) = self.clip_location(id)?;
-        let clip = codec::animation::decode_clip(&self.read_payload(path)?, rig, &self.limits)?;
+        let bytes = self.read_payload(path)?;
+        let clip = codec::animation::decode_clip(&bytes, Some(rig), &self.limits)?;
         if clip.id != *id {
             return Err(AssetError::data(
                 id,
@@ -734,7 +775,7 @@ impl ValidatedPackage {
             {
                 return Err(AssetError::data(id, "model digest mismatch"));
             }
-            let targets = self.load_targets(id)?;
+            let targets = self.packaged_targets(id, &model)?;
             let catalog = &self.catalog.models[id];
             if catalog.controls.len() != targets.controls.details.len()
                 || catalog
@@ -840,9 +881,11 @@ impl ValidatedPackage {
                     } else {
                         return Err(AssetError::data(&entry.path, "missing clip namespace"));
                     };
-                    let rig = rigs
-                        .get(variant)
-                        .ok_or_else(|| AssetError::data(&entry.path, "missing source rig"))?;
+                    // The clips of a package without rigs meet their rig when they are used.
+                    let rig = rigs.get(variant);
+                    if rig.is_none() && !rigs.is_empty() {
+                        return Err(AssetError::data(&entry.path, "missing source rig"));
+                    }
                     let clip = codec::animation::decode_clip(&bytes, rig, &self.limits)?;
                     if clip.variant != variant
                         || !self.catalog.animations.contains_key(&clip.id)
@@ -1139,6 +1182,7 @@ pub fn validate_png(bytes: &[u8], limits: &PackageLimits) -> AssetResult<()> {
     Ok(())
 }
 
+/// One catalog of all packages, with the sculpted modifiers of the models that the generator knows.
 pub fn merge_catalogs(packages: &[ValidatedPackage]) -> AssetResult<HumanCatalog> {
     let mut result = HumanCatalog::default();
     macro_rules! merge {
@@ -1164,6 +1208,14 @@ pub fn merge_catalogs(packages: &[ValidatedPackage]) -> AssetResult<HumanCatalog
             if !result.materials.insert(id.clone()) {
                 return Err(AssetError::data(id, "duplicate material identity"));
             }
+        }
+    }
+    for (id, model) in &mut result.models {
+        if sculpt::supports(id) {
+            let controls = sculpt::CONTROLS.iter();
+            model
+                .controls
+                .extend(controls.map(|c| (c.id.to_owned(), sculpt::spec(c))));
         }
     }
     for (id, entry) in &result.packages {
@@ -1200,6 +1252,29 @@ pub fn merge_catalogs(packages: &[ValidatedPackage]) -> AssetResult<HumanCatalog
         }
     }
     Ok(result)
+}
+
+/// Read a clip with the source rig that it moves. The rig is in the package of the clip, or in
+/// the package of a rig that the catalog names for the clip.
+pub fn load_clip_and_rig(
+    packages: &[ValidatedPackage],
+    id: &AssetId,
+) -> AssetResult<(UalRig, ImportedClip)> {
+    let owner = packages
+        .iter()
+        .find(|package| package.catalog.animations.contains_key(id))
+        .ok_or_else(|| AssetError::data(id, "required animation package is absent"))?;
+    let rigs = &owner.catalog.animations[id].rigs;
+    let source = std::iter::once(owner)
+        .chain(packages.iter().filter(|package| {
+            rigs.iter()
+                .any(|rig| package.catalog.rigs.contains_key(rig))
+        }))
+        .find(|package| package.has_source_rigs())
+        .ok_or_else(|| AssetError::data(id, "no selected package has the rig of this clip"))?;
+    let rig = source.load_ual_rig(owner.clip_variant(id)?)?;
+    let clip = owner.load_clip_with_rig(id, &rig)?;
+    Ok((rig, clip))
 }
 
 pub fn packages_for_recipe(

@@ -46,7 +46,7 @@ asset StubbleMaps {
       for column in 0..180 {
         x = (float(column) + 0.5) * float(CELL) / UNIT - 1.2
         y = (float(row) + 0.5) * float(CELL) / UNIT - 0.2
-        f = face.Face(x = x, y = y, reach = 0.36)
+        f = face.Face(x = x, y = y, reach = 0.54)
         if (f.cover > 0.002) {
           nose = max(smoothstep(0.24, 0.30, f.ax), smoothstep(-0.092, -0.076, y))
           low = max(smoothstep(0.238, 0.258, f.ax), 1.0 - smoothstep(-0.017, -0.007, y - f.rim))

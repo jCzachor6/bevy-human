@@ -7,7 +7,6 @@ use crate::{HumanHiddenParts, HumanLodShadows, registry::BuiltBody};
 pub(super) use archive::Archive;
 use human_core::{
     build::GeneratedHuman,
-    face::eyebrows::BrowShape,
     geometry::Bounds,
     lod::{REDUCTION_VERSION, ReducedSurface, SurfaceKind, reduce},
 };
@@ -81,7 +80,6 @@ impl Input {
             HumanPart::Body => SurfaceKind::Body,
             HumanPart::Hair | HumanPart::Beard => SurfaceKind::Garment,
             HumanPart::Attachment(_) => match FaceKind::from_material(&paint.id) {
-                Some(FaceKind::Eyebrows) => SurfaceKind::Brows(BrowShape::from_face(&recipe.face)),
                 Some(kind) => SurfaceKind::Face(kind),
                 None => SurfaceKind::Garment,
             },
@@ -143,6 +141,7 @@ impl Prepared {
     pub fn source_only(&self) -> Self {
         Self {
             source: self.source.clone(),
+            times: HumanBuildTimes::default(),
             binds: self.binds.clone(),
             spec: Spec::default(),
             surfaces: Vec::new(),
@@ -212,7 +211,7 @@ impl Builder<'_> {
         for (i, input) in self.inputs.iter().enumerate() {
             if self.spec.level == Level::L3 {
                 match input.kind {
-                    SurfaceKind::Face(_) | SurfaceKind::Brows(_) => {
+                    SurfaceKind::Face(_) => {
                         if !self.spec.hidden.contains(&input.part) {
                             groups[0].push(i);
                         }
@@ -302,9 +301,7 @@ impl Builder<'_> {
         };
         let hair = paint.hair.as_ref().filter(|_| !proxy);
         let hair = hair.map(|hair| &**hair.atlas());
-        let tangents = hair.is_some()
-            || paint.material.normal_texture.is_some()
-            || paint.kinds.contains(&MapKind::Anisotropy);
+        let tangents = hair.is_some() || paint.needs_tangents();
         let key = MeshKey {
             fit: if proxy {
                 ContentDigest::of(b"joint-shadow-boxes")
@@ -432,6 +429,7 @@ pub(crate) fn prepare_level(
         skinning: body.skinning,
         spec: &spec,
     };
+    let begin = std::time::Instant::now();
     let mut surfaces = Vec::new();
     for group in builder.groups() {
         if spec.level != Level::L0
@@ -451,7 +449,7 @@ pub(crate) fn prepare_level(
             .iter()
             .enumerate()
             .filter_map(|(i, input)| {
-                (!matches!(input.kind, SurfaceKind::Face(_) | SurfaceKind::Brows(_))
+                (!matches!(input.kind, SurfaceKind::Face(_))
                     && !builder.original(i).0.indices.is_empty())
                 .then_some(i)
             })
@@ -463,8 +461,14 @@ pub(crate) fn prepare_level(
     if surfaces.is_empty() {
         return Err(error("no visible triangles for this detail level"));
     }
+    // The images come out of the archive. Nearly all of the time is for the meshes.
+    let times = HumanBuildTimes {
+        meshes: begin.elapsed(),
+        ..Default::default()
+    };
     Ok(Prepared {
         source: Some(source.clone()),
+        times,
         surfaces,
         binds: body.surfaces.binds.clone(),
         spec,
