@@ -13,6 +13,7 @@ use human_assets::{
 use human_core::{
     animation::{ANIMATION_ADAPTER_VERSION, ClipVariant, SourceClip, adapt_clip},
     export::{BakedClip, ExportHuman, bake_clip, export_human},
+    outline::Outline,
     recipe::RootMotion,
 };
 
@@ -88,6 +89,7 @@ pub fn export_glb(
             .as_ref()
             .ok_or(ToolError::MissingRigProfile)?
             .profile;
+        let outline = Outline::of(&built.generated);
         // The recipe clip keeps the recipe policy in each kind of selection.
         let recipe_clip = recipe.pose.animation.as_ref();
         let mut add = |clip: &SourceClip| -> ToolResult<()> {
@@ -98,7 +100,11 @@ pub fn export_glb(
                 .root_motion
                 .or(recipe_policy)
                 .unwrap_or_else(|| default_policy(clip.variant));
-            clips.push(bake_clip(&adapt_clip(profile, clip, fitted)?, policy));
+            let mut adapted = adapt_clip(profile, clip, fitted)?;
+            if let Some(outline) = &outline {
+                adapted.clear_arms(outline);
+            }
+            clips.push(bake_clip(&adapted, policy));
             Ok(())
         };
         match &request.clips {

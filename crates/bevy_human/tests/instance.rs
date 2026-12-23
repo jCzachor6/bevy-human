@@ -65,9 +65,9 @@ fn default_recipe() -> HumanRecipe {
         .into_recipe()
 }
 
-fn age_zero() -> HumanRecipe {
+fn oldest() -> HumanRecipe {
     let mut recipe = default_recipe();
-    recipe.body.age = 0.0;
+    recipe.body.age = 1.0;
     recipe
 }
 
@@ -333,7 +333,7 @@ fn real_package_installs_reloads_and_isolates_humans() {
     );
     app.world_mut()
         .entity_mut(stale)
-        .insert(HumanRequest::from_recipe(age_zero()));
+        .insert(HumanRequest::from_recipe(oldest()));
     app.update();
     let inline = app
         .world_mut()
@@ -353,7 +353,7 @@ fn real_package_installs_reloads_and_isolates_humans() {
     let reference = app
         .world_mut()
         .spawn((
-            HumanRequest::from_recipe(age_zero()),
+            HumanRequest::from_recipe(oldest()),
             Transform::from_xyz(-2.0, 0.0, 1.0),
         ))
         .id();

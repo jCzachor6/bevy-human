@@ -9,6 +9,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 pub const GENERATION_PROFILE: &str = "human-default";
+/// The ages that the model has data for: about 1, 10, 25 and 90 years.
 pub const AGE_KNOTS: [f32; 4] = [0.0, 0.1875, 0.5, 1.0];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -100,6 +101,8 @@ pub struct PackagePin {
 pub struct Body {
     #[schemars(range(min = 0.0, max = 1.0))]
     pub gender: f64,
+    /// 0.5 is about 25 years and 1 is about 90. Below 0.5 the body blends with a child's:
+    /// 0.1875 is about 10 years, and 0 is about 1.
     #[schemars(range(min = 0.0, max = 1.0))]
     pub age: f64,
     #[schemars(range(min = 0.0, max = 1.0))]
@@ -648,6 +651,7 @@ impl ValidatedRecipe {
             object.remove(key);
         }
         // Keep the enabled flags and the same resolved shapes as the fitter.
+        let resolved = crate::face::resolved(&self.0);
         let face = object["face"].as_object_mut().expect("face object");
         face.remove("seed");
         for kind in crate::face::FaceKind::ALL {
@@ -657,10 +661,10 @@ impl ValidatedRecipe {
                 .expect("face part object");
             part.remove("seed");
             part.remove("inputs");
-            if kind.part(&self.0.face).enabled
-                && let Some(shape) = kind.shape_inputs(&self.0.face)
+            if kind.part(&resolved).enabled
+                && let Some((seed, shape)) = kind.shape(&resolved)
             {
-                part.insert("seed".into(), kind.seed(&self.0.face).into());
+                part.insert("seed".into(), seed.into());
                 for (key, value) in shape {
                     part.insert(key.into(), value.into());
                 }

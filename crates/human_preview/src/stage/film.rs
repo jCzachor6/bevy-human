@@ -30,9 +30,10 @@ use bevy::{
 };
 use bevy_human::{
     HumanAnimation, HumanBuildState, HumanCharacter, HumanDiagnostics, HumanDimensions,
-    HumanFaceMotion, HumanGamePlugin, HumanInspection, HumanLod, HumanLodLevel, HumanLodState,
-    HumanPackageRegistry, HumanPlaybackSet, HumanPlugin, HumanRecipe, HumanRequest,
-    HumanResourceLimits, HumanSet, HumanSkeleton,
+    HumanFaceMotion, HumanFacialPose, HumanGamePlugin, HumanInspection, HumanLocomotion, HumanLod,
+    HumanLodLevel, HumanLodState, HumanMotion, HumanMotionSet, HumanPackageRegistry,
+    HumanPlaybackSet, HumanPlugin, HumanRecipe, HumanRequest, HumanResourceLimits, HumanSet,
+    HumanSkeleton,
     human_core::{
         face::FaceKind,
         recipe::{Animation, RootMotion},
@@ -154,7 +155,7 @@ pub(super) fn shoot(
         bevy_human::HumanClothPlugin,
         bevy_human::HumanSoftBodyPlugin,
     ));
-    #[cfg(feature = "hair-motion")]
+    #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
     app.insert_resource(bevy_human::HumanWind(Vec3::from(script.wind)));
 
     let film = Film {
@@ -235,6 +236,10 @@ fn recipe(path: &Path, actor: &super::script::Actor) -> Result<HumanRecipe, Stri
             root_motion: RootMotion::InPlace,
         });
     }
+    if !actor.faces.is_empty() {
+        recipe.pose.expression = None;
+        recipe.pose.face_units.clear();
+    }
     Ok(recipe)
 }
 
@@ -301,11 +306,17 @@ impl Film {
                     ..default()
                 });
             }
+            if actor.walks {
+                let level = HumanLod::Fixed(HumanLodLevel::L0);
+                entity.insert((HumanCharacter::player(), HumanMotionSet::people(), level));
+            }
             if let Some(level) = actor.lod {
                 let level = HumanLodLevel::ALL
                     .get(level as usize)
                     .ok_or("a detail level is 0 to 3")?;
-                entity.insert((HumanCharacter::npc(), HumanLod::Fixed(*level)));
+                entity
+                    .insert_if_new(HumanCharacter::npc())
+                    .insert(HumanLod::Fixed(*level));
             }
             self.actors.push(entity.id());
         }
@@ -344,12 +355,20 @@ impl Film {
             }
         }
         for (entity, actor) in self.actors.iter().zip(&self.script.actors) {
+            if !actor.faces.is_empty()
+                && let Some(mut face) = world.get_mut::<HumanFacialPose>(*entity)
+            {
+                face.layer.set_values(actor.face(self.time));
+            }
             if !actor.moves.is_empty()
                 && let Some(mut transform) = world.get_mut::<Transform>(*entity)
             {
                 let (at, yaw) = actor.place(self.time);
                 transform.translation = at;
                 transform.rotation = Quat::from_rotation_y(yaw.to_radians());
+                if let Some(mut motion) = world.get_mut::<HumanMotion>(*entity) {
+                    motion.velocity = (actor.place(self.time + self.step).0 - at) / self.step;
+                }
             }
         }
         if self.state == State::Rolling {
@@ -373,11 +392,26 @@ impl Film {
                     return Ok(false);
                 }
             }
+            let plays = |motion: &HumanLocomotion| motion.playing.is_some();
+            if actor.walks && !world.get(*entity).is_some_and(plays) {
+                return Ok(false);
+            }
             #[cfg(feature = "hair-motion")]
             if world.get::<bevy_human::HumanHairMotionStatus>(*entity)
                 == Some(&bevy_human::HumanHairMotionStatus::Pending)
             {
                 return Ok(false);
+            }
+            #[cfg(feature = "cloth-motion")]
+            match world.get::<bevy_human::HumanClothMotionStatus>(*entity) {
+                Some(bevy_human::HumanClothMotionStatus::Pending) => return Ok(false),
+                Some(bevy_human::HumanClothMotionStatus::Skinned(reason)) => {
+                    eprintln!(
+                        "{}: the garments stand still: {reason}",
+                        actor.recipe.display()
+                    );
+                }
+                _ => {}
             }
         }
         Ok(true)
@@ -565,11 +599,15 @@ fn frame(
     }
     film.followed = followed;
     let (eye, target) = view;
+    let [width, height] = film.script.size.map(|n| n as f32);
     let mut camera = lens.entity(film.camera);
     camera.insert((
         Transform::from_translation(eye).looking_at(target, Vec3::Y),
         Projection::Perspective(PerspectiveProjection {
             fov: fov.to_radians(),
+            // Bevy can set the shape of the picture before this system runs. A lens without it is
+            // square, and the culling takes away what stands at the sides.
+            aspect_ratio: width / height,
             near: 0.05,
             far: 200.0,
             ..default()
@@ -614,4 +652,59 @@ fn direction(yaw: f32, pitch: f32) -> Vec3 {
 /// How far away a lens shows `height` meters from the top to the bottom of the picture.
 fn distance(height: f32, fov: f32) -> f32 {
     height * 0.5 / (fov.to_radians() * 0.5).tan()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::{camera::primitives::Sphere, ecs::system::RunSystemOnce};
+
+    #[test]
+    fn the_camera_sees_as_wide_as_the_picture() {
+        let script = serde_json::json!({
+            "size": [1600, 900],
+            "actors": [],
+            "camera": [
+                {"view": {"fixed": {"eye": [0, 1.3, 7], "target": [0, 1.3, 0]}}, "fov": 14}
+            ]
+        });
+        let script: Script = serde_json::from_value(script).unwrap();
+        let path = std::env::temp_dir().join("human-stage-view.png");
+        let mut world = World::new();
+        let camera = world.spawn_empty().id();
+        world.insert_resource(Film {
+            writer: Writer::new(path, script.size, 1, script.fps).unwrap(),
+            script,
+            probes: false,
+            start: 0.0,
+            pictures: 1,
+            step: 1.0 / 60.0,
+            scale: 1,
+            actors: Vec::new(),
+            camera,
+            target: Handle::default(),
+            state: State::Rolling,
+            time: 0.0,
+            requested: 0,
+            received: 0,
+            followed: None,
+            began: Instant::now(),
+            early: BTreeMap::new(),
+        });
+        world.run_system_once(frame).unwrap();
+        let place = GlobalTransform::from(*world.get::<Transform>(camera).unwrap());
+        let view = world.get::<Projection>(camera).unwrap();
+        let view = view.compute_frustum(&place);
+        // The picture shows 3.06 m from side to side at the place of the actors.
+        let seen = |x: f32| {
+            let center = Vec3::new(x, 1.3, 0.0).into();
+            let ball = Sphere {
+                center,
+                radius: 0.02,
+            };
+            view.intersects_sphere(&ball, true)
+        };
+        assert!(seen(-1.5) && seen(1.5));
+        assert!(!seen(-1.6) && !seen(1.6));
+    }
 }

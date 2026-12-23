@@ -358,6 +358,7 @@
       "type": "object",
       "properties": {
         "age": {
+          "description": "0.5 is about 25 years and 1 is about 90. Below 0.5 the body blends with a child's:\n0.1875 is about 10 years, and 0 is about 1.",
           "type": "number",
           "format": "double",
           "default": 0.5,

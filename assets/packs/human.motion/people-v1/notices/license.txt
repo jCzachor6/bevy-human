@@ -1,0 +1,11 @@
+CC0 1.0 Universal
+
+The clips of this package are dedicated to the public domain under CC0 1.0 Universal:
+https://creativecommons.org/publicdomain/zero/1.0/
+
+You can copy, change and distribute them, also for commercial use, without permission and
+without attribution.
+
+The program `human_tool` of the project bevy-human generated them from poses that the project
+wrote as code. They move the rest skeleton of the Universal Animation Library by Quaternius,
+which is also under CC0 1.0. No recorded or bought motion is in them.

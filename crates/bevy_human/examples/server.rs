@@ -53,7 +53,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             HumanGameId("player-1".into()),
             HumanRequest::from_recipe(recipe),
             HumanCharacter::player(),
-            HumanMotionSet::ual(),
+            HumanMotionSet::people(),
             HumanClock::manual(),
         ))
         .id();

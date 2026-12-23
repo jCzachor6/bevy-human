@@ -4,13 +4,13 @@ mod collapse;
 
 use crate::{
     ErrorCode, HumanError, HumanResult, Vec3,
-    face::{FaceKind, eyebrows::BrowShape, strands::Patch},
+    face::{FaceKind, eyebrows, lashes},
     geometry::RenderGeometry,
     rig::Influence,
 };
 
 /// Change this version when the topology, UV layout or the reduction rules change.
-pub const REDUCTION_VERSION: u32 = 4;
+pub const REDUCTION_VERSION: u32 = 5;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DetailLevel {
@@ -40,7 +40,6 @@ pub enum SurfaceKind {
     /// The remapped hm08 skin has separate eyelid and lip islands.
     Hm08Body,
     Garment,
-    Brows(BrowShape),
     Face(FaceKind),
 }
 
@@ -142,21 +141,27 @@ pub fn reduce(
     };
     let g = &mut surface.geometry;
     match kind {
-        SurfaceKind::Brows(shape) => {
-            g.indices = shape.detail_indices(level, n)?;
-            // The roots follow the normal field of the face.
+        SurfaceKind::Face(kind @ (FaceKind::Eyebrows | FaceKind::Lashes)) => {
+            let layout = match kind {
+                FaceKind::Lashes => lashes::LAYOUT,
+                _ => eyebrows::LAYOUT,
+            };
+            g.indices = layout.indices(n, level).ok_or_else(|| {
+                HumanError::new(
+                    ErrorCode::HumanGeometry,
+                    "",
+                    "the hairs of the face have another layout",
+                )
+            })?;
+            // Keep the order of the vertices along a hair, and the normals of the skin.
             surface.compact(false);
         }
         SurfaceKind::Face(FaceKind::Eyes) if n == 2 * crate::face::EYE_VERTICES => {
             g.indices = eyes(level);
             surface.compact(false);
         }
-        SurfaceKind::Face(FaceKind::Lashes | FaceKind::Teeth) => {
-            g.indices = strips(
-                g,
-                level,
-                matches!(kind, SurfaceKind::Face(FaceKind::Lashes)),
-            );
+        SurfaceKind::Face(FaceKind::Teeth) => {
+            g.indices = strips(g, level);
             surface.compact(true);
         }
         _ => {
@@ -174,9 +179,9 @@ pub fn reduce(
 fn eyes(level: DetailLevel) -> Vec<u32> {
     use crate::face::{EYE_SEGMENTS, EYE_VERTICES};
     let (rings, step): (&[usize], usize) = match level {
-        DetailLevel::L1 => (&[2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15], 2),
-        DetailLevel::L2 => (&[3, 5, 7, 9, 11, 14], 4),
-        _ => (&[5, 8, 12], 8),
+        DetailLevel::L1 => (&[2, 4, 6, 7, 8, 9, 10, 11, 12, 14, 17], 2),
+        DetailLevel::L2 => (&[3, 6, 8, 10, 12, 16], 4),
+        _ => (&[6, 9, 14], 8),
     };
     let mut indices = Vec::new();
     for first in [0, EYE_VERTICES] {
@@ -199,9 +204,9 @@ fn eyes(level: DetailLevel) -> Vec<u32> {
     indices
 }
 
-// Lashes and tooth bands are independent row-major quad strips. Never connect
-// different lids, the two jaws, or a wall to its hard-edged biting surface.
-fn strips(g: &RenderGeometry, level: DetailLevel, lashes: bool) -> Vec<u32> {
+// Tooth bands are independent row-major quad strips. Never connect the two jaws, or a wall to
+// its hard-edged biting surface.
+fn strips(g: &RenderGeometry, level: DetailLevel) -> Vec<u32> {
     let stride = [1, 2, 3, 5][level as usize];
     let mut out = Vec::new();
     let mut quads = g.indices.as_chunks::<6>().0.iter().peekable();
@@ -209,29 +214,6 @@ fn strips(g: &RenderGeometry, level: DetailLevel, lashes: bool) -> Vec<u32> {
         let first = q[0];
         let last = *q.iter().max().unwrap();
         let width = (last - first).saturating_sub(1);
-        // Use the brow reduction rules for the curved strips. Preserve
-        // the winding for each lid and never join neighbouring hairs.
-        if lashes
-            && width == 2
-            && let Some(patch) = Patch::from_root(g.uvs[first as usize])
-        {
-            let (columns, rows) = patch.grid();
-            if first as usize + ((columns + 1) * (rows + 1)) as usize > g.positions.len() {
-                return g.indices.clone();
-            }
-            for _ in 1..columns * rows {
-                if quads.next().is_none() {
-                    return g.indices.clone();
-                }
-            }
-            for mut triangle in patch.triangles_at(level) {
-                if q[1] != first + 2 {
-                    triangle.swap(1, 2);
-                }
-                out.extend(triangle.map(|i| first + i));
-            }
-            continue;
-        }
         if width < 2 {
             return g.indices.clone();
         }

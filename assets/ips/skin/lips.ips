@@ -6,13 +6,14 @@
 // bottom edge, the lower lip at its top edge. The red of a lip ends at one ring, so its
 // edge follows the edge of the lip of the mesh.
 //
-// Features: the red of the lips with a soft edge, darker where the lips meet and at
-// the corner of the mouth, lighter on the round middle of each lip, a lighter line of
-// skin over the upper lip, and fine lines across the lips. As relief: pores on the skin,
-// none on the red, a slight ridge along the edge of the red, and the fine lines as grooves.
+// Features: the red of the lips, which gets narrow toward the corner of the mouth and ends in
+// a soft, uneven border; dark where the lips meet, lighter on the round middle of the lower
+// lip, with patches of more and of less blood. Grooves run across the lips. Between them the
+// lip is a row of soft cushions, which break the highlight. No relief on the skin around.
 // Inputs: `lips` (a colour, or transparent: the same roll as head.ips), `lip_fullness`
 // from 0 to 1 (how far the red goes, -1 rolls it), `lip_gloss` from 0 to 1 (-1 rolls it).
-// Maps: smooth lips with a wet coat, rougher in the lines, and shade where they meet.
+// Maps: smooth cushions with a moist film on the lower lip, dry grooves, and shade without any
+// reflection where the lips meet.
 // Variety: medium
 enable mesh_regions
 import skin from "skin.ips"
@@ -88,88 +89,110 @@ asset SkinLips {
   }
 
   draw(upper_lip, width = 256, height = 144) {
-    m = skin.Skin(base = skin_tone(tone))
-    lip = lip_color(m.lip, lips)
-    mo = skin.Mouth(base = lip)
-    full = edge_ring(lip_fullness)
-    level = gloss_level(lip_gloss)
-
-    layer red(alpha = surface.source_over) {
-      paint(1.0, full, lip, m.base, mo.mucosa)
-    }
-    surface.paint(red, blend = surface.source_over)
-    relief = bumps(1.0, full)
-    light_path(1.0, full, thickness, subsurface)
-
-    layer rough(alpha = surface.source_over) {
-      shape(1.0, full, color.mix(#818181, #4a4a4a, level))
-      lines(1.0, full, #9a9a9a, 1.3)
-    }
-    finish = rough
-    layer reflection(alpha = surface.source_over) {
-      shape(1.0, full, color.mix(#c6c6c6, m.shine_wet, level))
-    }
-    shine = reflection
-    layer film(alpha = surface.source_over) {
-      coat(1.0, full, color.mix(#101010, #555555, level), color.mix(#282828, m.coat_lip, level))
-    }
-    wet = film
-    layer film_finish(alpha = surface.source_over) {
-      coat(1.0, full, color.mix(m.coat_rough_edge, #636363, level), color.mix(#707070, #3c3c3c, level))
-    }
-    wet_finish = film_finish
-    layer occlusion(alpha = surface.source_over) {
-      shade(1.0, full, m.shade_hole)
-    }
-    occluded = occlusion
+    one_lip(1.0, tone, lips, lip_fullness, lip_gloss, thickness, subsurface)
   }
 
   draw(lower_lip, width = 256, height = 144) {
+    one_lip(0.0, tone, lips, lip_fullness, lip_gloss, thickness, subsurface)
+  }
+
+  one_lip(upper: f32, tone: color, chosen: color, fullness: f32, gloss: f32, thickness: f32, subsurface: f32) {
     m = skin.Skin(base = skin_tone(tone))
-    lip = lip_color(m.lip, lips)
+    lip = lip_color(m.lip, chosen)
     mo = skin.Mouth(base = lip)
-    full = edge_ring(lip_fullness)
-    level = gloss_level(lip_gloss)
+    full = edge_ring(fullness)
+    level = gloss_level(gloss)
 
     layer red(alpha = surface.source_over) {
-      paint(0.0, full, lip, m.base, mo.mucosa)
+      outline(upper, full)
     }
-    surface.paint(red, blend = surface.source_over)
-    relief = bumps(0.0, full)
-    light_path(0.0, full, thickness, subsurface)
+    cover = mask.from(red)
+    layer lines(alpha = surface.source_over) {
+      grooves(upper, full)
+    }
+    valley = mask.from(lines).blur(0.8)
 
+    layer fill(alpha = surface.source_over) {
+      paint(upper, lip, m.base, mo.mucosa, m.light)
+      surface.paint(valley, color.set_a(color.scale(lip, 0.62), 118), blend = surface.source_over)
+    }
+    // The skin beside the corner of the mouth lies in its shade.
+    layer beside(alpha = surface.source_over) {
+      corner(upper, color.mix(m.shadow, #6a2f24, 0.35), 200)
+    }
+    surface.paint(beside, blend = surface.source_over)
+    clip(cover) {
+      surface.paint(fill, blend = surface.source_over)
+    }
+
+    // The film of moisture breaks at the grooves, and the relief bends the light there.
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 256, 144, #a0a0a0)
+      surface.paint(valley, #303030, blend = surface.source_over)
+    }
+    layer directions(encoding = surface.normal) {
+      clip(cover) {
+        surface.paint(height.normal(5.0, 1.1))
+      }
+    }
+    relief = directions
     layer rough(alpha = surface.source_over) {
-      shape(0.0, full, color.mix(#818181, #4a4a4a, level))
-      lines(0.0, full, #9a9a9a, 1.3)
+      clip(cover) {
+        rect(0, 0, 256, 144, color.mix(#7c7c7c, #484848, level))
+        surface.paint(valley, #b4b4b4cc, blend = surface.source_over)
+        seam(upper, #d0d0d0)
+      }
     }
     finish = rough
     layer reflection(alpha = surface.source_over) {
-      shape(0.0, full, color.mix(#c6c6c6, m.shine_wet, level))
+      clip(cover) {
+        rect(0, 0, 256, 144, color.mix(#c2c2c2, m.shine_wet, level))
+        surface.paint(valley, #707070aa, blend = surface.source_over)
+        border(upper, full, #8a8a8a)
+        seam(upper, #101010)
+      }
     }
     shine = reflection
     layer film(alpha = surface.source_over) {
-      coat(0.0, full, color.mix(#101010, #555555, level), color.mix(#282828, m.coat_lip, level))
+      clip(cover) {
+        rect(0, 0, 256, 144, color.mix(#080808, #404040, level))
+        // The lower lip is moist on its round middle, the upper lip hardly at all.
+        glow(214.0, row(3.7, upper), 96.0, 27.0, color.mix(#4c4c4c, #d8d8d8, level), 255 - int(150.0 * upper))
+        surface.paint(valley, #000000d8, blend = surface.source_over)
+        border(upper, full, #000000)
+        seam(upper, #000000)
+      }
     }
     wet = film
     layer film_finish(alpha = surface.source_over) {
-      coat(0.0, full, color.mix(m.coat_rough_edge, #636363, level), color.mix(#707070, #3c3c3c, level))
+      clip(cover) {
+        rect(0, 0, 256, 144, color.mix(#7a7a7a, #3e3e3e, level))
+      }
     }
     wet_finish = film_finish
     layer occlusion(alpha = surface.source_over) {
-      shade(0.0, full, m.shade_hole)
+      corner(upper, #707070, 235)
+      clip(cover) {
+        rect(0, 0, 256, 144, #ffffff)
+        surface.paint(valley, #a8a8a8c0, blend = surface.source_over)
+        corner(upper, #5a5a5a, 235)
+        seam(upper, #2a2a2a)
+      }
     }
     occluded = occlusion
-  }
 
-  // Follow the same edge as the lip colour. The lower lip has more volume.
-  light_path(upper: f32, full: f32, thickness: f32, subsurface: f32) {
-    lip = tissue.Tissue(base = color.mix(#565656, #494949, upper), thickness = thickness, subsurface = subsurface)
+    // The lower lip has more volume, so less light comes through it.
+    body = tissue.Tissue(base = color.mix(#565656, #494949, upper), thickness = thickness, subsurface = subsurface)
     layer scatter(alpha = surface.source_over) {
-      shape(upper, full, lip.flesh)
+      clip(cover) {
+        rect(0, 0, 256, 144, body.flesh)
+      }
     }
     flesh = scatter
     layer volume(alpha = surface.source_over) {
-      shape(upper, full, lip.depth)
+      clip(cover) {
+        rect(0, 0, 256, 144, body.depth)
+      }
     }
     depth = volume
   }
@@ -191,11 +214,13 @@ asset SkinLips {
     if (chosen.a != 0) {
       return color.set_a(chosen, 255)
     }
-    result = color.mix(color.scale(tone_lip, 1.08), color.scale(tone_lip, 0.86), shade)
+    result = color.mix(color.scale(tone_lip, 1.12), color.scale(tone_lip, 0.92), shade)
+    // Lips are red from the blood below them, not from paint: a warm red.
+    result = color.mix(result, #c04a3c, 0.24)
     if (red > 0.5) {
-      result = color.mix(result, #b8404c, (red - 0.5) * 0.3)
+      result = color.mix(result, #c03a38, (red - 0.5) * 0.4)
     } else {
-      result = color.mix(result, #7a4a50, (0.5 - red) * 0.3)
+      result = color.mix(result, #8a5648, (0.5 - red) * 0.4)
     }
     return result
   }
@@ -210,7 +235,7 @@ asset SkinLips {
     if (fullness >= 0.0) {
       part = fullness
     }
-    return 5.85 + 1.65 * clamp(part, 0.0, 1.0)
+    return 6.3 + 1.4 * clamp(part, 0.0, 1.0)
   }
 
   gloss_level(gloss: f32) -> f32 {
@@ -233,203 +258,127 @@ asset SkinLips {
 
   // The ring where the lips meet when the mouth is shut.
   meet(upper: f32) -> f32 {
-    if (upper > 0.5) {
-      return 2.0
-    }
-    return 1.0
+    return 1.0 + 0.55 * upper
   }
 
-  // The ring where the red ends at a place along the lip: it comes nearer to the
-  // opening at the corner of the mouth.
-  edge(u: f32, full: f32) -> f32 {
-    return lerp(3.75, full, smoothstep(0.0, 0.44, u))
+  // The ring where the red ends at a place along the lip, from the corner of the mouth (0) to
+  // the centre line (1). The rings of the mesh lie close together at the corner, so the red
+  // gets narrow there by itself. It only has to stay a little inside the edge of the lip.
+  edge(u: f32, full: f32, upper: f32) -> f32 {
+    return lerp(4.9, full, smoothstep(0.0, 0.46 - 0.04 * upper, u))
   }
 
-  // The red of one lip to `inside` rings before its edge, one column at a time.
-  body(upper: f32, full: f32, inside: f32, tint: color) {
+  // The cover of the red, one column at a time. The border is a little uneven, and sharper in
+  // the middle of the mouth than beside it.
+  outline(upper: f32, full: f32) {
+    ragged = seed.initial().fork("lip edge")
     for column in 0..256 {
       u = (float(column) + 0.5) / 256.0
-      ring = max(edge(u, full) - inside, 0.25)
+      end = edge(u, full, upper) + 0.55 * noise.fbm(u * 8.0, 0.5 + upper * 7.0, 3, ragged)
+      soft = lerp(2.4, 1.5, smoothstep(0.3, 1.0, u))
+      inner = max(end - soft * 0.60, 0.0)
+      last = int(inner * 16.0)
       if (upper > 0.5) {
-        soft_span(column, row(ring, upper), 144.0, tint)
+        rect(column, 144 - last, 1, last, #ffffff)
       } else {
-        soft_span(column, 0.0, row(ring, upper), tint)
+        rect(column, 0, 1, last, #ffffff)
+      }
+      for step in last..min(last + int(soft * 16.0) + 1, 144) {
+        cover = 1.0 - smoothstep(inner, inner + soft, (float(step) + 0.5) / 16.0)
+        y = step
+        if (upper > 0.5) { y = 143 - step }
+        pixel(column, y, color.set_a(#ffffff, int(255.0 * cover)))
       }
     }
   }
 
-  // The red of one lip in one colour, with a soft edge.
-  shape(upper: f32, full: f32, tint: color) {
-    for step in 0..4 {
-      body(upper, full, float(step) * 0.26 - 0.28, color.set_a(tint, 58))
-    }
-    body(upper, full, 0.65, tint)
-  }
-
-  // One column from `top` to `bottom`, with a partial pixel at each end.
-  soft_span(column: i32, top: f32, bottom: f32, tint: color) {
-    first = ceil(top)
-    last = floor(bottom)
-    if (last > first) {
-      rect(float(column), first, 1.0, last - first, tint)
-    }
-    pixel(column, int(first) - 1, color.set_a(tint, int(float(tint.a) * (first - top))))
-    pixel(column, int(last), color.set_a(tint, int(float(tint.a) * (bottom - last))))
-  }
-
-  // The colour at a ring: the wet inside of the lip, dark where the lips meet, the lip
-  // colour, lighter on the round middle of the lip, and the lip colour to the edge.
-  tone_at(ring: f32, upper: f32, lip: color, deep: color, light: color, inner: color) -> color {
-    line = meet(upper)
-    if (ring < line) {
-      return color.mix(inner, deep, smoothstep(0.0, line, ring))
-    }
-    if (ring < line + 1.6) {
-      return color.mix(deep, lip, smoothstep(line, line + 1.6, ring))
-    }
-    if (ring < line + 3.2) {
-      return color.mix(lip, light, smoothstep(line + 1.6, line + 3.2, ring))
-    }
-    return color.mix(light, lip, smoothstep(line + 3.2, line + 5.4, ring))
-  }
-
-  // One lip in colour.
-  paint(upper: f32, full: f32, lip: color, base: color, mucosa: color) {
-    deep = color.mix(color.scale(lip, 0.74), #5f2121, 0.25)
-    light = color.mix(lip, mucosa, 0.28)
-    inner = color.mix(mucosa, lip, 0.35)
-    layer outline(alpha = surface.source_over) {
-      shape(upper, full, #ffffff)
-    }
-    layer fill(alpha = surface.source_over) {
-      for y in 0..144 {
-        ring = (float(y) + 0.5) / 16.0
-        if (upper > 0.5) {
-          ring = (143.5 - float(y)) / 16.0
-        }
-        rect(0, y, 256, 1, tone_at(ring, upper, lip, deep, light, inner))
-      }
-      // Darker to the corner of the mouth.
-      glow(0.0, row(meet(upper), upper), 78.0, 70.0, deep, 150)
-      // The round middle of the lip is pinker.
-      if (upper > 0.5) {
-        glow(236.0, row(4.6, upper), 46.0, 22.0, light, 70)
-      } else {
-        glow(232.0, row(4.0, upper), 96.0, 30.0, light, 96)
-      }
-      // The edge of the red is a little darker.
-      body(upper, full, -0.3, color.set_a(deep, 18))
-      lines(upper, full, deep, 0.62)
-    }
-    clip(mask.from(outline)) {
-      surface.paint(fill, blend = surface.source_over)
-    }
-    // A lighter line of skin along the edge of the upper lip.
-    if (upper > 0.5) {
-      // Less on dark skin, where a light line would show as an outline.
-      pale = color.mix(base, #fff4ea, 0.04 + 0.2 * light_of(base))
-      for column in 70..256 {
-        u = (float(column) + 0.5) / 256.0
-        over = row(edge(u, full) + 0.42, upper)
-        strength = int(50.0 * smoothstep(0.27, 0.6, u))
-        soft_span(column, over - 2.2, over, color.set_a(pale, strength))
-      }
-    }
-  }
-
-  // The relief of one lip. The red is smooth: it has no pores of the skin. Its edge is a
-  // slight ridge, and the fine lines are grooves. The relief ends a little outside the
-  // red, where the pores of the skin show again.
-  bumps(upper: f32, full: f32) -> layer {
-    layer height(alpha = surface.source_over) {
-      rect(0, 0, 256, 144, #808080)
-      body(upper, full, -0.3, #8a8a8a)
-      body(upper, full, -0.1, #949494)
-      body(upper, full, 0.1, #8a8a8a)
-      body(upper, full, 0.3, #808080)
-      lines(upper, full, #404040, 0.8)
-    }
-    layer cover(alpha = surface.source_over) {
-      for step in 0..4 {
-        body(upper, full, float(step) * 0.06 - 0.66, #ffffff54)
-      }
-      body(upper, full, -0.42, #ffffff)
-    }
-    layer directions(encoding = surface.normal) {
-      clip(mask.from(cover)) {
-        surface.paint(height.normal(6.0, 1.5))
-      }
-    }
-    return directions
-  }
-
-  // The lightness of a colour: 0 is black, 1 is white.
-  light_of(tint: color) -> f32 {
-    return (float(tint.r) * 0.299 + float(tint.g) * 0.587 + float(tint.b) * 0.114) / 255.0
-  }
-
-  // Fine lines across one lip, from where the lips meet to near the edge.
-  lines(upper: f32, full: f32, tint: color, strength: f32) {
+  // Deep grooves from the line of the mouth outwards, and finer ones between them.
+  grooves(upper: f32, full: f32) {
     if (upper > 0.5) {
       stream.push(seed.initial().fork("upper lip lines"))
     } else {
       stream.push(seed.initial().fork("lower lip lines"))
     }
-    x = 14.0
-    while (x < 255.0) {
-      u = x / 256.0
-      start = meet(upper) + (0.2 to 0.9)
-      end = edge(u, full) - (0.5 to 1.7)
-      alpha = int(float(46 to 118) * strength)
-      lean = -2.5 to 2.5
-      wide = 1 to 2
-      if (end > start + 0.8) {
-        line(x, row(start, upper), x + lean, row(end, upper), wide, color.set_a(tint, min(alpha, 255)))
-      }
-      x = x + 4.0 + (0.0 to 8.0)
+    x = 5.0
+    while (x < 262.0) {
+      groove(x, upper, full, 150 to 250, 2 to 3, 0.55 to 0.98)
+      x = x + (7.0 to 17.0)
+    }
+    x = 3.0
+    while (x < 262.0) {
+      groove(x, upper, full, 45 to 130, 1, 0.35 to 0.9)
+      x = x + (2.5 to 7.5)
     }
     stream.pop()
   }
 
-  // The wet coat of one lip: thin on the lip, the most where the lips meet and on the
-  // round middle of the lip.
-  coat(upper: f32, full: f32, thin: color, thick: color) {
-    layer outline(alpha = surface.source_over) {
-      shape(upper, full, #ffffff)
-    }
-    layer fill(alpha = surface.source_over) {
-      rect(0, 0, 256, 144, thin)
-      glow(177.0, row(meet(upper) + 1.1, upper), 85.0, 28.0, thick, 135)
-      if (upper > 0.5) {
-        glow(202.0, row(4.4, upper), 50.0, 17.0, thick, 150)
-      } else {
-        glow(210.0, row(3.8, upper), 68.0, 18.0, thick, 206)
-      }
-    }
-    clip(mask.from(outline)) {
-      surface.paint(fill, blend = surface.source_over)
+  groove(x: f32, upper: f32, full: f32, force: i32, wide: i32, reach: f32) {
+    start = meet(upper) + (-0.3 to 0.8)
+    end = lerp(start, edge(x / 256.0, full, upper), reach)
+    lean = (x / 256.0 - 0.75) * 9.0 + (-2.5 to 2.5)
+    bend = -1.8 to 1.8
+    a = {x, row(start, upper)}
+    b = {x + lean * 0.5 + bend, row((start + end) * 0.5, upper)}
+    c = {x + lean, row(end, upper)}
+    if (end > start + 0.6) {
+      line(a, b, wide, color.set_a(#ffffff, force))
+      line(b, c, max(wide - 1, 1), color.set_a(#ffffff, force * 3 / 5))
     }
   }
 
-  // Less ambient light where the lips meet, at the corner of the mouth and in the lines.
-  shade(upper: f32, full: f32, hole: color) {
-    layer outline(alpha = surface.source_over) {
-      shape(upper, full, #ffffff)
+  // The last rings of the red. A film that shines up to its border would outline the lips.
+  border(upper: f32, full: f32, tint: color) {
+    for step in 0..144 {
+      ring = (float(step) + 0.5) / 16.0
+      y = step
+      if (upper > 0.5) { y = 143 - step }
+      cover = smoothstep(full - 2.4, full - 0.5, ring)
+      rect(0, y, 256, 1, color.set_a(tint, int(235.0 * cover)))
     }
-    layer fill(alpha = surface.source_over) {
-      for y in 0..144 {
-        ring = (float(y) + 0.5) / 16.0
-        if (upper > 0.5) {
-          ring = (143.5 - float(y)) / 16.0
-        }
-        rect(0, y, 256, 1, color.mix(hole, #ffffff, smoothstep(0.0, meet(upper) + 1.4, ring)))
-      }
-      glow(0.0, row(meet(upper), upper), 50.0, 50.0, hole, 200)
-      lines(upper, full, #a8a8a8, 1.2)
+  }
+
+  // Everything between the opening and the line where the lips touch, fading out over the lip.
+  seam(upper: f32, tint: color) {
+    for step in 0..56 {
+      ring = (float(step) + 0.5) / 16.0
+      y = step
+      if (upper > 0.5) { y = 143 - step }
+      cover = 1.0 - smoothstep(meet(upper) + 0.1, meet(upper) + 1.15, ring)
+      rect(0, y, 256, 1, color.set_a(tint, int(255.0 * cover)))
     }
-    clip(mask.from(outline)) {
-      surface.paint(fill, blend = surface.source_over)
+  }
+
+  // A soft spot around the corner of the mouth, on the lips and on the skin beside them.
+  corner(upper: f32, tint: color, alpha: i32) {
+    glow(0.0, row(meet(upper), upper), 50.0, 66.0, tint, alpha)
+  }
+
+  // One lip in colour, without its grooves.
+  paint(upper: f32, lip: color, base: color, mucosa: color, light: f32) {
+    deep = color.mix(color.scale(lip, 0.52), #4e1410, 0.45)
+    inner = color.mix(mucosa, lip, 0.35)
+    // The upper lip is darker than the lower lip, and light skin shows more blood.
+    body = color.scale(lip, 1.03 - 0.09 * upper)
+    line = meet(upper)
+    for y in 0..144 {
+      ring = (float(y) + 0.5) / 16.0
+      if (upper > 0.5) { ring = (143.5 - float(y)) / 16.0 }
+      tint = color.mix(inner, deep, smoothstep(0.0, line, ring))
+      if (ring > line) { tint = color.mix(deep, body, smoothstep(line, line + 1.3, ring)) }
+      // Toward its border the red gets the colour of the skin.
+      tint = color.mix(tint, base, 0.30 * smoothstep(line + 2.6, line + 6.0, ring))
+      rect(0, y, 256, 1, tint)
     }
+    patches = seed.initial().fork("lip patches")
+    rich = noise.mask({0, 0}, {256, 144}, noise.mode_fbm, {0.022, 0.05}, 0.05, patches, octaves = 3, softness = 0.7, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(rich, color.set_a(color.mix(lip, #a01c1c, 0.4), 58), blend = surface.source_over)
+    pale = noise.mask({0, 0}, {256, 144}, noise.mode_fbm, {0.03, 0.06}, 0.08, patches.fork(1), octaves = 3, softness = 0.7, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(pale, color.set_a(color.mix(lip, #ffd9cc, 0.5), 52), blend = surface.source_over)
+    if (upper < 0.5) {
+      glow(226.0, row(4.2, upper), 118.0, 38.0, color.mix(lip, #f6b0a4, 0.30 + 0.12 * light), 176)
+    }
+    // Shade toward the corner of the mouth.
+    glow(0.0, row(line, upper), 104.0, 62.0, deep, 176)
   }
 
   // A soft spot: the full alpha in the middle, nothing at the edge. Eight ovals, each

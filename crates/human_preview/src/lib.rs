@@ -7,6 +7,8 @@
 //! `session` core so that tests can run them separately.
 mod adapter;
 mod app;
+#[cfg(all(feature = "hair-motion", feature = "cloth-motion"))]
+pub mod bench;
 mod camera;
 mod cli;
 mod inspection;

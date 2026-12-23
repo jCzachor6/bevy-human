@@ -89,6 +89,19 @@ pub(super) enum Command {
         #[arg(long)]
         output: PathBuf,
     },
+    /// Write the motions of this project, people who stand, listen and talk, as a package of
+    /// clips.
+    BuildMotion {
+        /// The manifest of the package with the rig that the clips move, such as `ual.core`.
+        #[arg(long)]
+        rig_package: PathBuf,
+        /// The revision of the new package.
+        #[arg(long)]
+        revision: String,
+        /// New package folder. An existing folder is an error.
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// Build a generated wardrobe package from a core package and, optionally, an
     /// existing wardrobe package.
     BuildWardrobe {

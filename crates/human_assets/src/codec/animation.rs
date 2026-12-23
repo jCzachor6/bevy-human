@@ -52,9 +52,11 @@ pub fn encode_clip(clip: &ImportedClip) -> AssetResult<Vec<u8>> {
         floats_section(*b"VALU", F32, values),
     ])
 }
+/// Decode a clip and check it. A package can have clips for the rig of another package: without
+/// that rig the joints of the tracks are not checked.
 pub fn decode_clip(
     bytes: &[u8],
-    rig: &UalRig,
+    rig: Option<&UalRig>,
     limits: &PackageLimits,
 ) -> AssetResult<ImportedClip> {
     let bytes = unpack(bytes, limits)?;
@@ -108,8 +110,12 @@ pub fn decode_clip(
     validate_clip(&clip, rig, limits)?;
     Ok(clip)
 }
-pub fn validate_clip(clip: &ImportedClip, rig: &UalRig, limits: &PackageLimits) -> AssetResult<()> {
-    if clip.source_digest != rig.source_digest
+pub fn validate_clip(
+    clip: &ImportedClip,
+    rig: Option<&UalRig>,
+    limits: &PackageLimits,
+) -> AssetResult<()> {
+    if rig.is_some_and(|rig| clip.source_digest != rig.source_digest)
         || clip.tracks.len() != 195
         || !clip.duration.is_finite()
         || clip.duration < 0.0
@@ -121,7 +127,7 @@ pub fn validate_clip(clip: &ImportedClip, rig: &UalRig, limits: &PackageLimits) 
             "invalid UAL clip identity, duration, or channel count",
         ));
     }
-    let joints: BTreeSet<_> = rig.joint_nodes.iter().copied().collect();
+    let joints: Option<BTreeSet<_>> = rig.map(|rig| rig.joint_nodes.iter().copied().collect());
     let mut channels = BTreeSet::new();
     let mut max_time = 0.0f32;
     let mut total = 0usize;
@@ -130,7 +136,9 @@ pub fn validate_clip(clip: &ImportedClip, rig: &UalRig, limits: &PackageLimits) 
             .checked_add(track.times.len())
             .ok_or_else(|| AssetError::limit("clip samples"))?;
         if total > limits.samples
-            || !joints.contains(&track.node)
+            || joints
+                .as_ref()
+                .is_some_and(|joints| !joints.contains(&track.node))
             || !channels.insert((track.node, track.property))
             || track.times.is_empty()
             || track.values.len() != track.times.len() * track.property.width()

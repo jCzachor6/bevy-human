@@ -98,7 +98,7 @@ adapter also accepts `std::io::Write` for terminal or memory output.
 
 The command names, arguments, and successful text reports of earlier stages are
 unchanged. Release 0.6 removed `import`, `import-attachments`, and `import-mhm`, and
-added `repack`. The commands `bake`, `export-glb`, and `convert-recipe` add no recipe fields.
+added `repack`. Release 1.0 added `build-motion`. The commands `bake`, `export-glb`, and `convert-recipe` add no recipe fields.
 
 ## Verification
 
