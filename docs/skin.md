@@ -61,10 +61,12 @@ and all layers on.
 | `age` | `strength` (`0` to `1`) | Each side | Wrinkles as relief (forehead, between the brows, the corners of the eyes, under the eyes, from the nose to the mouth, from the mouth down, over the upper lip, the neck, the knuckles) and brown age spots on the face and the back of the hands. Without `strength`, the strength follows `body.age`: nothing before about 25 years, the full strength from about 75 years. |
 | `freckles` | `amount` (`0` to `1`), `tint` (color) | Each side | Freckles on the nose and the cheeks, the forehead, the arms, the shoulders, the upper back and chest, the backs of the hands, and the shins. Without `amount`, about half of the seeds have no freckles. |
 | `moles` | `amount` (`0` to `1`) | Each side | Small dark moles on the head and the body, most of them a little raised, and for about one seed in eight a birthmark on one side. |
+| `scalp` | `strength`, `gray`, `part`, `bald` (`0` to `1`), `tint` (color) | The whole scalp | The roots of the hair in its color: a soft shade, a dot for each hair and short stubs at the outline, with the part as a thin line of skin. The [hair](hair.md#roots) sets the seed and the inputs that the recipe does not. Without hair the layer is off, unless the recipe names it: that is a shaved head. |
 
 A layer that is painted for each side has a second run for the left side, with other places
 for its marks. The number of the marks and their color are the same on both sides.
 A layer that is the same on both sides is painted one time, and the left side shows its mirror image.
+The scalp has one run through a [chart](hair.md#chart-1) that covers both sides, so it goes on over the seam at the back of the head.
 
 The skin replaces nothing that a recipe names. A recipe that names `surface.material` gets that package material
 on the body and no painted skin. `surface.tint_srgba`, `surface.roughness`, and `surface.metallic` apply to
@@ -293,7 +295,8 @@ A seam is an edge of the body that has a place in the image at each side: the ne
 the wrists, the ankles, the cut along each arm and each leg, the sides of the fingers and the toes, the lips and the
 mouth, the eyelids and the sockets. At each seam the colors of the base go to the mean of both sides
 in a band of 8 pixels, and the relief of the base goes to flat. A layer over the base fades to nothing in 6 pixels
-before the border of its island. Thus no seam shows as a line, and the programs need no data about the seams.
+before the border of its island. The scalp goes on up to the border on both sides, and after it both sides go to
+their mean once more. Thus no seam shows as a line, and the programs need no data about the seams.
 
 ## Material maps
 
@@ -416,6 +419,7 @@ The library `tissue.ips` supplies the path and transmission profile for the thre
 | `freckles_head.ips`, `freckles_body.ips`, `freckles_hand.ips` | `freckles` | Head, body, hand |
 | `moles_head.ips`, `moles_body.ips` | `moles` | Head, body |
 | `pores.ips`, `furrows.ips` | (tiles) | 1024 by 1024: 40 mm of fine relief |
+| `scalp.ips` | `scalp` | The scalp chart, on the head |
 
 Rules for a program of the skin:
 

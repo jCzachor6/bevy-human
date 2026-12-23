@@ -39,11 +39,6 @@ pub fn relief() -> HumanResult<Arc<[ReliefTile; 2]>> {
     Ok(painted)
 }
 
-/// The tiles when `relief` has painted them already. It does not wait.
-pub fn painted_relief() -> Option<Arc<[ReliefTile; 2]>> {
-    TILES.try_lock().ok()?.clone()
-}
-
 fn tile((name, program): (&str, &[u8]), runner: Runner<'_>) -> HumanResult<ReliefTile> {
     let job = PaintJob {
         name,
@@ -158,6 +153,7 @@ mod tests {
                 "{across} {down} {inside}"
             );
         }
-        assert!(painted_relief().is_some());
+        // They are painted one time.
+        assert!(Arc::ptr_eq(&relief().unwrap(), &relief().unwrap()));
     }
 }

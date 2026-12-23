@@ -309,7 +309,7 @@ pub(super) fn dispatch(world: &mut World) {
         let registry = job.registry.clone();
         #[cfg(feature = "render")]
         let render = {
-            let mut render = world.resource::<crate::surfaces::RenderCache>().clone();
+            let mut render = crate::surfaces::RenderCache::of(world);
             render.fine_skin = job
                 .subscribers
                 .iter()

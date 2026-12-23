@@ -22,6 +22,7 @@ import bevy_pbr::render::{
     utils,
     view_transformations as transforms,
 };
+import bevy_human::shading::normal::direction_of;
 import bevy_human::shading::skin_shadow::{
     Seen, spot_place, directional_place, visible, way_through, point_visible,
 };
@@ -138,19 +139,18 @@ fn maps_at(in: VertexOutput, values: SkinValues) -> Maps {
     return maps;
 }
 
-// The painted relief at a level of its image, as a direction: x to the right, y up. The image
-// holds these two; the third follows from them.
+// The painted relief at a level of its image, as a direction: x to the right, y up.
 @if(STANDARD_MATERIAL_NORMAL_MAP)
-fn relief(in: VertexOutput, level: f32) -> vec3<f32> {
+fn relief(in: VertexOutput, flags: u32, level: f32) -> vec3<f32> {
 @if(BINDLESS) {
     let own = material_indices[mesh[in.instance_index].material_and_lightmap_bind_group_slot & 0xffffu];
-    let xy = textureSampleLevel(bindless_textures_2d[own.normal_map_texture],
-        bindless_samplers_filtering[own.normal_map_sampler], in.uv, level).rg * 2.0 - 1.0;
+    let texel = textureSampleLevel(bindless_textures_2d[own.normal_map_texture],
+        bindless_samplers_filtering[own.normal_map_sampler], in.uv, level);
 }
 @else {
-    let xy = textureSampleLevel(pbr_bindings::normal_map_texture, pbr_bindings::normal_map_sampler, in.uv, level).rg * 2.0 - 1.0;
+    let texel = textureSampleLevel(pbr_bindings::normal_map_texture, pbr_bindings::normal_map_sampler, in.uv, level);
 }
-    return vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
+    return direction_of(texel, flags);
 }
 
 @if(STANDARD_MATERIAL_NORMAL_MAP)
@@ -409,8 +409,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // The relief that red light sees is blurred over its way in the skin.
     let texels = sqrt(abs(du.x * dv.y - du.y * dv.x) * size.x * size.y / max(length(cross(step_x, step_y)), 1e-12));
     let blur = max(log2(max(3.0 * s.width.r * texels, 1e-3)), own);
-    var sharp = relief(in, own + view_bindings::view.mip_bias);
-    var soft = relief(in, blur);
+    var sharp = relief(in, maps.flags, own + view_bindings::view.mip_bias);
+    let soft = relief(in, maps.flags, blur);
 @if(VERTEX_UVS_B) {
     let fine = fine_relief(in, in.uv_b.y, maps.surface.ba * vec2(values.through.w, values.fine.x), du, dv);
     // The slopes of the two add up.
@@ -420,10 +420,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pit = fine.pit * values.fine.y;
     s.albedo *= mix(vec3(1.0), vec3(0.74, 0.58, 0.52), pit);
 }
-    if (maps.flags & pbr_types::STANDARD_MATERIAL_FLAGS_FLIP_NORMAL_MAP_Y) != 0u {
-        sharp.y = -sharp.y;
-        soft.y = -soft.y;
-    }
     let frame = pbr_functions::calculate_tbn_mikktspace(pbr.world_normal, in.world_tangent);
     s.N = normalize(frame * sharp);
     s.soft = normalize(frame * soft);

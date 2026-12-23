@@ -366,14 +366,6 @@ fn install_runtime(app: &mut App) {
 #[derive(Resource)]
 pub(crate) struct RenderAvailable(pub bool);
 
-/// Keep fitted tangents for the supported profile only when the renderer is installed.
-#[cfg(test)]
-fn live_renderer(world: &World) -> bool {
-    world
-        .get_resource::<RenderAvailable>()
-        .is_some_and(|available| available.0)
-}
-
 // Removing a marker in Bevy normally leaves its required components on the entity.
 // Check the final state so a remove and insert in the same frame keeps the new status.
 pub(crate) type PhysicsRoot = Or<(With<HumanCloth>, With<HumanSoftBody>)>;
@@ -905,18 +897,6 @@ pub(crate) struct SolverNeeds<'w, 's> {
 }
 
 impl SolverNeeds<'_, '_> {
-    pub fn physics(&self, root: Entity) -> bool {
-        if self.displays.get(root).is_ok_and(|d| d.suspended()) {
-            return false;
-        }
-        self.roots
-            .get(root)
-            .is_ok_and(|(cloth, soft, support, settings)| {
-                ((cloth && support.cloth.is_ok()) || (soft && support.jelly.is_ok()))
-                    && settings.is_none_or(|s| s.enabled)
-            })
-    }
-
     pub fn requires(&self, root: Entity, surface: Entity) -> bool {
         if self.displays.get(root).is_ok_and(|d| d.suspended()) {
             return false;

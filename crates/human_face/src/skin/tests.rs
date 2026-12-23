@@ -151,6 +151,8 @@ static LAYERS: [Layer; 3] = [
     Layer {
         name: "base",
         each_side: false,
+        over_seams: false,
+        on_request: false,
         inputs: &[("lips", InputKind::Color)],
         programs: &[
             program("head", Region::Head, 0),
@@ -165,12 +167,16 @@ static LAYERS: [Layer; 3] = [
     Layer {
         name: "glaze",
         each_side: false,
+        over_seams: false,
+        on_request: false,
         inputs: &[("amount", InputKind::Number { min: 0.0, max: 1.0 })],
         programs: &[program("blush_head", Region::Head, 0)],
     },
     Layer {
         name: "marks",
         each_side: true,
+        over_seams: false,
+        on_request: false,
         inputs: &[],
         programs: &[program("freckles_body", Region::Body, 0)],
     },

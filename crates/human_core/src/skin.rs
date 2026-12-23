@@ -163,10 +163,22 @@ pub struct Layer {
     /// The layer is painted for each side, with a different `side` input. A layer that
     /// is not is painted one time, and the left side shows its mirror image.
     pub each_side: bool,
+    /// The paint goes on over the seams of the body. Any other layer fades there.
+    pub over_seams: bool,
+    /// The layer is on only when a skin names it. Any other layer is on unless a skin
+    /// disables it.
+    pub on_request: bool,
     /// The inputs that a recipe can set, by name. The layer rolls each input that the
     /// recipe does not set from its seed.
     pub inputs: &'static [(&'static str, InputKind)],
     pub programs: &'static [Program],
+}
+
+impl Layer {
+    /// Whether the layer paints, for what a skin says about it.
+    pub fn paints(&self, chosen: Option<&crate::recipe::SkinLayer>) -> bool {
+        chosen.map_or(!self.on_request, |chosen| chosen.enabled)
+    }
 }
 
 /// The inputs that each program of a layer has, before the inputs of its layer: the
@@ -229,6 +241,8 @@ pub const LAYERS: &[Layer] = &[
     Layer {
         name: "base",
         each_side: false,
+        over_seams: false,
+        on_request: false,
         inputs: &[("lips", InputKind::Color)],
         programs: &[
             program!("head", Head, 0, Color),
@@ -251,6 +265,8 @@ pub const LAYERS: &[Layer] = &[
     Layer {
         name: "complexion",
         each_side: true,
+        over_seams: false,
+        on_request: false,
         inputs: &[
             ("pores", PART),
             ("oiliness", PART),
@@ -268,6 +284,8 @@ pub const LAYERS: &[Layer] = &[
     Layer {
         name: "blush",
         each_side: false,
+        over_seams: false,
+        on_request: false,
         inputs: &[("strength", PART), ("tint", InputKind::Color)],
         programs: &[
             program!("blush_head", Head, 0),
@@ -279,6 +297,8 @@ pub const LAYERS: &[Layer] = &[
     Layer {
         name: "age",
         each_side: true,
+        over_seams: false,
+        on_request: false,
         inputs: &[("strength", PART)],
         programs: &[
             program!("age_head", Head, 0, Color),
@@ -289,6 +309,8 @@ pub const LAYERS: &[Layer] = &[
     Layer {
         name: "freckles",
         each_side: true,
+        over_seams: false,
+        on_request: false,
         inputs: &[("amount", PART), ("tint", InputKind::Color)],
         programs: &[
             program!("freckles_head", Head, 0, Color),
@@ -300,11 +322,29 @@ pub const LAYERS: &[Layer] = &[
     Layer {
         name: "moles",
         each_side: true,
+        over_seams: false,
+        on_request: false,
         inputs: &[("amount", PART)],
         programs: &[
             program!("moles_head", Head, 0),
             program!("moles_body", Body, 0),
         ],
+    },
+    // The roots of the hair, in its colour. `hair::rooted_skin` sets what the recipe does
+    // not. Both sides are one run on the chart of the scalp.
+    Layer {
+        name: crate::hair::SCALP,
+        each_side: false,
+        over_seams: true,
+        on_request: true,
+        inputs: &[
+            ("strength", PART),
+            ("tint", InputKind::Color),
+            ("gray", PART),
+            ("part", PART),
+            ("bald", PART),
+        ],
+        programs: &[program!("scalp", Head, 0, Color)],
     },
 ];
 
@@ -351,7 +391,7 @@ pub fn image_key(
         .skip(1)
         .filter_map(|layer| {
             let chosen = skin.layers.get(layer.name);
-            if chosen.is_some_and(|s| !s.enabled) {
+            if !layer.paints(chosen) {
                 return None;
             }
             Some((
@@ -639,7 +679,7 @@ pub(crate) fn rest_face(model: &BaseModel) -> Option<Arc<crate::profile::hm08::f
                 eyes::opening_grid(model, &found, island(eyes::RIGHT_ISLAND)?, false).ok()?;
             let left =
                 eyes::opening_grid(model, &found, island(eyes::RIGHT_ISLAND + 1)?, true).ok()?;
-            Some(Arc::new(RestFace::new(lips, [right, left])))
+            Some(Arc::new(RestFace::new(model, lips, [right, left])))
         })
         .clone()
 }

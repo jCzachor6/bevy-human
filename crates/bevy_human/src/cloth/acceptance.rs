@@ -22,7 +22,11 @@ fn removing_the_marker_clears_the_status_on_a_headless_host() {
         HumanPlugin,
         HumanClothPlugin,
     ));
-    assert!(!live_renderer(app.world()));
+    assert!(
+        app.world()
+            .get_resource::<RenderAvailable>()
+            .is_none_or(|available| !available.0)
+    );
     let root = app.world_mut().spawn(HumanCloth).id();
     let other = app.world_mut().spawn(HumanCloth).id();
     app.update();

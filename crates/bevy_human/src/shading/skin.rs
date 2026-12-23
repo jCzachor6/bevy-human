@@ -1,5 +1,8 @@
 //! The material of the painted skin of the body, and of the teeth and the tongue.
-use crate::{HumanCharacter, HumanCharacterKind};
+use crate::{
+    HumanCharacter, HumanCharacterKind,
+    surfaces::blocks::{Blocks, Content, compress, threads},
+};
 use bevy::{
     asset::{AssetPath, RenderAssetUsages, embedded_asset, embedded_path},
     image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
@@ -16,7 +19,10 @@ use bevy::{
 use human_assets::export::{COAT_ROUGHNESS, MaterialTexture, PaintedMaps, TextureImage};
 use human_core::{geometry::RenderGeometry, skin::RELIEF_EDGE};
 use human_face::{MapKind, skin::ReliefTile};
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+};
 
 /// A standard material with the painted maps, shaded as skin.
 pub type SkinMaterial = ExtendedMaterial<StandardMaterial, SkinShading>;
@@ -71,7 +77,22 @@ pub(crate) fn has_fine_skin(world: &World, root: Entity) -> bool {
     }
 }
 
-/// The images of the relief tiles: all humans of a world share them.
+/// The tiles of the fine relief as images, for each set of formats of a device.
+static RELIEF: Mutex<BTreeMap<Blocks, [Image; 2]>> = Mutex::new(BTreeMap::new());
+
+/// Paint and compress the tiles of the fine relief, unless an earlier call did. It takes about a
+/// second, so a worker calls it. A host that brings painted skins and no painter gets no tiles:
+/// its skin is smooth.
+pub(crate) fn prepare_relief(blocks: Blocks) {
+    let mut images = RELIEF.lock().unwrap_or_else(|e| e.into_inner());
+    if !images.contains_key(&blocks)
+        && let Ok(tiles) = human_face::skin::relief()
+    {
+        images.insert(blocks, [0, 1].map(|i| relief_image(&tiles[i], blocks)));
+    }
+}
+
+/// The handles of these images: all humans of a world share them.
 #[derive(Resource)]
 struct ReliefImages([Handle<Image>; 2]);
 
@@ -83,10 +104,11 @@ impl SkinShading {
             ..default()
         };
         if !world.contains_resource::<ReliefImages>()
-            && let Some(tiles) = human_face::skin::painted_relief()
+            && let Ok(tiles) = RELIEF.try_lock()
+            && let Some(tiles) = tiles.get(&Blocks::of_device(world))
             && let Some(mut images) = world.get_resource_mut::<Assets<Image>>()
         {
-            let handles = [0, 1].map(|i| images.add(relief_image(&tiles[i])));
+            let handles = [0, 1].map(|i| images.add(tiles[i].clone()));
             world.insert_resource(ReliefImages(handles));
         }
         match world.get_resource::<ReliefImages>() {
@@ -112,7 +134,7 @@ impl SkinShading {
     }
 }
 
-fn relief_image(tile: &ReliefTile) -> Image {
+fn relief_image(tile: &ReliefTile, blocks: Blocks) -> Image {
     let size = Extent3d {
         width: tile.edge,
         height: tile.edge,
@@ -136,6 +158,7 @@ fn relief_image(tile: &ReliefTile) -> Image {
         anisotropy_clamp: 4,
         ..default()
     });
+    compress(&mut image, Content::Data, blocks, threads());
     image
 }
 
@@ -404,6 +427,7 @@ mod tests {
                 .iter()
                 .map(|index| index as u32)
                 .collect(),
+            coarse: Vec::new(),
             positions,
             render_to_logical,
         };

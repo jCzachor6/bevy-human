@@ -251,6 +251,7 @@ pub fn parse_clothing_glb(
                     polygons,
                     groups,
                     cloth: None,
+                    subdivision: 0,
                 },
             ));
         }

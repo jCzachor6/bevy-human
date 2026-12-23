@@ -8,6 +8,9 @@
 //!
 //! [`human_material`] reads the base of any of these materials, and [`edit_human_material`]
 //! changes it. Use them instead of a query for one material type.
+//!
+//! A normal map can have two channels. A shader that samples one itself finds the direction with
+//! `direction_of` in `normal.wesl`.
 mod cloth;
 mod eye;
 mod skin;
@@ -16,7 +19,7 @@ mod strand;
 pub use cloth::{ClothMaterial, ClothShading};
 pub use eye::{EyeMaterial, EyeShading};
 pub use skin::{HumanSkinDetail, SkinMaterial, SkinShading, SkinValues};
-pub(crate) use skin::{has_fine_skin, pack, shape};
+pub(crate) use skin::{has_fine_skin, pack, prepare_relief, shape};
 pub use strand::{StrandMaterial, StrandShading};
 
 use crate::{HumanLodLevel as Level, HumanPart};
@@ -34,6 +37,9 @@ pub(crate) struct ShadingPlugin;
 impl Plugin for ShadingPlugin {
     fn build(&self, app: &mut App) {
         let draws = app.get_sub_app(bevy::render::RenderApp).is_some();
+        if draws {
+            bevy::shader::load_shader_library!(app, "normal.wesl");
+        }
         skin::install(app, draws);
         eye::install(app, draws);
         strand::install(app, draws);

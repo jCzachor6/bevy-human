@@ -41,7 +41,7 @@ type Preparation = Task<HumanResult<Prepared>>;
 
 fn start(world: &World, body: &BuiltBody, spec: Spec) -> Preparation {
     let source = body.clone();
-    let cache = world.resource::<RenderCache>().clone();
+    let cache = RenderCache::of(world);
     AsyncComputeTaskPool::get().spawn(async move { prepare_level(&source, &cache, spec) })
 }
 

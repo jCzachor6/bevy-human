@@ -72,6 +72,7 @@ fn garment(cloth: Option<Cloth>) -> ImportedAttachment {
         material: AssetId::new("test.core/materials/cape").unwrap(),
         affine_sum_tolerance: 2e-5,
         cloth,
+        subdivision: 0,
     }
 }
 
@@ -91,6 +92,15 @@ fn a_garment_file_holds_how_it_moves_and_a_garment_without_that_is_unchanged() {
     assert_eq!(decode(&plain).unwrap().cloth, None);
     let text = String::from_utf8_lossy(&plain);
     assert!(!text.contains("fabric") && !text.contains("FREE"));
+    // A garment that its program wants refined says so; the others say nothing.
+    let mut smooth = garment(None);
+    smooth.subdivision = 1;
+    let bytes = codec::attachment::encode_attachment(&smooth).unwrap();
+    assert_eq!(decode(&bytes).unwrap().subdivision, 1);
+    assert!(!text.contains("subdivision") && decode(&plain).unwrap().subdivision == 0);
+    smooth.subdivision = 3;
+    let bytes = codec::attachment::encode_attachment(&smooth).unwrap();
+    assert!(decode(&bytes).is_err());
     // A weight for a vertex is missing.
     let mut short = cloth;
     short.free.pop();

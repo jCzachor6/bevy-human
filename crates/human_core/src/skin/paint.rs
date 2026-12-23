@@ -10,11 +10,44 @@ use super::{
     BAND_OVERLAP, Islands, LAYERS, PLACEMENTS, Placement, Program, Region, SIZE, decal, details,
     eyes, lips, mesh::RegionMesh, on_head,
 };
-use crate::{Vec2, geometry::BaseModel};
+use crate::{Vec2, Vec3, geometry::BaseModel, hair::ScalpChart};
 use std::collections::BTreeMap;
 
 /// The region of a mesh that has each triangle of the program.
 pub const CHART: &str = "chart";
+
+/// The region of a mesh that has the scalp, on the canvas of the scalp chart. The middle of
+/// the canvas is the crown, the forehead is up, and an edge is `SCALP_REACH` radians away.
+pub const SCALP: &str = "scalp";
+const SCALP_REACH: f32 = 2.6;
+
+/// The scalp of a model on the skin image. It is empty for a model without the scalp chart.
+fn scalp(model: &BaseModel, places: &[Place]) -> RegionMesh {
+    let mut mesh = RegionMesh::default();
+    let Some(chart) = ScalpChart::new(&model.logical_positions) else {
+        return mesh;
+    };
+    for place in places.iter().filter(|p| p.placement.region == Region::Head) {
+        let ray = |vertex: &u32| chart.ray(model.logical_positions[*vertex as usize]);
+        let rays = place.vertices.iter().map(ray).collect::<Vec<_>>();
+        if place.larger.is_some() || !ScalpChart::holds(&rays) {
+            continue;
+        }
+        let canvas = |ray: Vec3| {
+            let at = ScalpChart::disk(ray) * Vec2::new(1.0, -1.0);
+            (at / (2.0 * SCALP_REACH) + Vec2::splat(0.5)).to_array()
+        };
+        for corner in 1..rays.len() - 1 {
+            let triangle = [0, corner, corner + 1];
+            mesh.push(
+                SCALP,
+                triangle.map(|at| place.points[at].to_array()),
+                triangle.map(|at| canvas(rays[at])),
+            );
+        }
+    }
+    mesh
+}
 
 /// The side of the body that one run of a program paints. A layer that is painted for
 /// each side has a run for the right side and a run for the left side.
@@ -331,6 +364,9 @@ pub(super) fn paints(
                 None => features,
             };
             let mut mesh = features.unwrap_or_default();
+            if layer.name == crate::hair::SCALP {
+                mesh.extend(scalp(model, places));
+            }
             // Each polygon that shows the program: its corners on the image, and on the
             // canvas of the region.
             let mut shown: Vec<(&[Vec2], Vec<Vec2>, &Placement)> = Vec::new();

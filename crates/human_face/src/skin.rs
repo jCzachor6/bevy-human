@@ -12,7 +12,7 @@
 
 mod relief;
 
-pub use relief::{ReliefTile, painted_relief, relief};
+pub use relief::{ReliefTile, relief};
 
 use crate::{
     Failure, MapKind, MaterialMaps, Packed, PaintInput, PaintJob, Painted, run, typed_inputs,
@@ -123,6 +123,8 @@ impl Task<'_> {
 struct Run<'a> {
     paint: &'a Paint,
     paints: Paints,
+    /// See `Layer::over_seams`.
+    over_seams: bool,
     painted: Painted,
 }
 
@@ -223,7 +225,7 @@ fn paint_with(
             (skin_seed, inputs)
         } else {
             let chosen = request.skin.layers.get(layer.name);
-            if chosen.is_some_and(|chosen| !chosen.enabled) {
+            if !layer.paints(chosen) {
                 continue;
             }
             let inputs = typed_inputs(
@@ -287,6 +289,7 @@ fn paint_with(
         runs[task.layer].push(Run {
             paint,
             paints: task.program.paints,
+            over_seams: layers[task.layer].over_seams,
             painted,
         });
     }
@@ -452,17 +455,22 @@ impl Grid<'_> {
     /// Call `change` for each pixel that a run of a layer over the base reaches: the pixel of
     /// the image, the pixel of the run, and how much of the layer shows there, from 1 to `FADE`.
     /// A pixel of the margin has the layer of the pixel that lent it its paint.
-    fn over(self, paint: &Paint, margin: &[(u32, u32)], mut change: impl FnMut(usize, usize, u32)) {
+    fn over(self, run: &Run<'_>, margin: &[(u32, u32)], mut change: impl FnMut(usize, usize, u32)) {
         let fade = self.layout.fade();
+        let paint = run.paint;
         let count = paint.size.0 as usize * paint.size.1 as usize * self.scale * self.scale;
         let own = (0..count).map(|index| (self.pixel_of(paint, index), index));
         let lent = margin.iter().filter_map(|(pixel, source)| {
             Some((*pixel as usize, self.index_of(paint, *source as usize)?))
         });
         for (pixel, index) in own.chain(lent) {
-            let near = u32::from(fade[self.under(pixel)]);
+            let near = if run.over_seams {
+                FADE
+            } else {
+                fade[self.under(pixel)]
+            };
             if near > 0 {
-                change(pixel, index, near);
+                change(pixel, index, u32::from(near));
             }
         }
     }
@@ -612,7 +620,9 @@ fn mean(image: &[u8], pixels: &[usize], channel: usize) -> u8 {
 /// First the base: each program gives the pixels that it painted on its rectangle. A pixel of
 /// an island or of the margin around it that no program painted gets the paint of the nearest
 /// painted pixel. At a seam of the body the colours of both sides go to their mean. Then each
-/// other layer over it, which fades to nothing at the border of its island.
+/// other layer over it, which fades to nothing at the border of its island. After a layer that
+/// goes on over the seams, both sides go to their mean once more: they get the same paint, but
+/// each side rounds the fine marks to its own pixels.
 fn compose_color(layout: &Layout, scale: usize, tone: [u8; 3], runs: &[Vec<Run<'_>>]) -> Vec<u8> {
     let grid = Grid { layout, scale };
     let pixels = grid.size() * grid.size();
@@ -656,17 +666,16 @@ fn compose_color(layout: &Layout, scale: usize, tone: [u8; 3], runs: &[Vec<Run<'
     for pixel in filled {
         painted[pixel] = true;
     }
-    let mut margin = grid.margins(&mut painted);
+    let margin = grid.margins(&mut painted);
     for (pixel, source) in &margin {
         let from = *source as usize * 4;
         color.copy_within(from..from + 3, *pixel as usize * 4);
     }
     grid.stitch(&mut color, 3);
-    margin.retain(|(pixel, _)| layout.fade()[grid.under(*pixel as usize)] > 0);
     let fade = u32::from(FADE);
     for run in runs[1..].iter().flatten().filter(colored) {
         let source = run.painted.rgba.as_chunks::<4>().0;
-        grid.over(run.paint, &margin, |pixel, index, near| {
+        grid.over(run, &margin, |pixel, index, near| {
             let source = source[index];
             let alpha = (u32::from(source[3]) * near + fade / 2) / fade;
             if alpha == 0 {
@@ -677,6 +686,14 @@ fn compose_color(layout: &Layout, scale: usize, tone: [u8; 3], runs: &[Vec<Run<'
                 *under = ((mixed + 127) / 255) as u8;
             }
         });
+    }
+    if runs
+        .iter()
+        .flatten()
+        .filter(colored)
+        .any(|run| run.over_seams)
+    {
+        grid.stitch(&mut color, 3);
     }
     color
 }
@@ -841,7 +858,7 @@ fn compose_maps(layout: &Layout, plain: &Plain, runs: &[Vec<Run<'_>>]) -> (Vec<u
     for pixel in filled {
         painted[pixel] = true;
     }
-    let mut margin = grid.margins(&mut painted);
+    let margin = grid.margins(&mut painted);
     for (pixel, source) in &margin {
         let (from, target) = (*source as usize * 4, *pixel as usize * 4);
         direction.copy_within(from..from + 3, target);
@@ -866,10 +883,9 @@ fn compose_maps(layout: &Layout, plain: &Plain, runs: &[Vec<Run<'_>>]) -> (Vec<u
     for (_, image) in &mut packed {
         grid.stitch(image, 4);
     }
-    margin.retain(|(pixel, _)| layout.fade()[*pixel as usize] > 0);
     let fade = u32::from(FADE);
     for run in runs[1..].iter().flatten().filter(mapped) {
-        grid.over(run.paint, &margin, |pixel, index, near| {
+        grid.over(run, &margin, |pixel, index, near| {
             let (at, target) = (index * 4, pixel * 4);
             if let Some(normal) = &run.painted.normal {
                 let own: [u8; 3] = normal[at..at + 3].try_into().expect("three bytes");
@@ -899,6 +915,16 @@ fn compose_maps(layout: &Layout, plain: &Plain, runs: &[Vec<Run<'_>>]) -> (Vec<u
                 };
             }
         });
+    }
+    if runs
+        .iter()
+        .flatten()
+        .filter(mapped)
+        .any(|run| run.over_seams)
+    {
+        for (_, image) in &mut packed {
+            grid.stitch(image, 4);
+        }
     }
     let mut maps = MaterialMaps {
         kinds,

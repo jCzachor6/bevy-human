@@ -282,9 +282,11 @@ mod tests {
                 } else {
                     1
                 };
+                // The roots of the hair paint on the chart of the scalp only.
+                let own = [Some([program.region.size().0 * scale, rows * scale])];
                 assert_eq!(
                     sizes,
-                    [Some([program.region.size().0 * scale, rows * scale])],
+                    if layer.over_seams { &[] } else { &own[..] },
                     "{}: the canvas of the chart",
                     program.name
                 );
