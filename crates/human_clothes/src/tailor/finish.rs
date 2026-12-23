@@ -62,6 +62,44 @@ impl Shell {
         self.uvs.len() as u32 - 1
     }
 
+    /// Remove triangles without an area, which have no normal, and then the points and the
+    /// texture coordinates that no triangle uses.
+    fn compact(&mut self) {
+        let points = &self.points;
+        self.triangles.retain(|t| {
+            let [a, b, c] = t.map(|corner| points[corner[0] as usize]);
+            (b - a).cross(c - a).length() > 1e-10
+        });
+        let mut names = [
+            vec![u32::MAX; self.points.len()],
+            vec![u32::MAX; self.uvs.len()],
+        ];
+        for [point, uv] in self.triangles.iter().flatten() {
+            names[0][*point as usize] = 0;
+            names[1][*uv as usize] = 0;
+        }
+        for list in &mut names {
+            let used = list.iter_mut().filter(|name| **name == 0);
+            for (k, name) in used.enumerate() {
+                *name = k as u32;
+            }
+        }
+        fn keep<T>(list: &mut Vec<T>, names: &[u32]) {
+            let mut i = 0;
+            list.retain(|_| {
+                i += 1;
+                names[i - 1] != u32::MAX
+            });
+        }
+        keep(&mut self.points, &names[0]);
+        keep(&mut self.anchors, &names[0]);
+        keep(&mut self.swing, &names[0]);
+        keep(&mut self.uvs, &names[1]);
+        for corner in self.triangles.iter_mut().flatten() {
+            *corner = [names[0][corner[0] as usize], names[1][corner[1] as usize]];
+        }
+    }
+
     /// A triangle, turned so that it faces `out`.
     pub(super) fn triangle(&mut self, t: [[u32; 2]; 3], out: Vec3) {
         let [a, b, c] = t.map(|c| self.points[c[0] as usize]);
@@ -256,6 +294,7 @@ pub fn finish(pattern: &Pattern, settled: &Settled, form: &Form) -> Shell {
     }
     shell.hidden.sort_unstable();
     shell.hidden.dedup();
+    shell.compact();
     shell
 }
 

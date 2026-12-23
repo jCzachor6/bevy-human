@@ -15,7 +15,9 @@ use human_core::{
     geometry::BaseModel,
 };
 use std::{
+    borrow::Cow,
     collections::BTreeMap,
+    path::Path,
     sync::{Mutex, OnceLock},
 };
 
@@ -23,6 +25,49 @@ use std::{
 const SEED: u32 = 1;
 /// The roughness of a garment material that has no garment images, far away.
 const ROUGHNESS: f32 = 0.85;
+
+/// What a wardrobe build sews. The default is each garment with its built-in program.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sewing<'a> {
+    /// Sew only the garments with these names, unless it is empty.
+    pub only: &'a [String],
+    /// A folder with the folders `fabrics`, `trims` and `patterns`, to try changed programs
+    /// without a new build of this crate.
+    pub programs: Option<&'a Path>,
+}
+
+impl Sewing<'_> {
+    fn sews(&self, garment: &Garment) -> bool {
+        self.only.is_empty() || self.only.iter().any(|name| name == garment.name)
+    }
+
+    /// A program from the folder, or the one that this crate has.
+    fn program(
+        &self,
+        folder: &str,
+        name: &str,
+        built_in: &'static [u8],
+    ) -> AssetResult<Cow<'static, [u8]>> {
+        let Some(root) = self.programs else {
+            return Ok(Cow::Borrowed(built_in));
+        };
+        let file = format!("{}.iprop", name.replace('-', "_"));
+        let path = root.join(folder).join(file);
+        std::fs::read(&path)
+            .map(Cow::Owned)
+            .map_err(|error| AssetError::new("HUMAN_ASSET_IO", path.display(), error))
+    }
+
+    fn pattern(&self, garment: &Garment) -> AssetResult<Cow<'static, [u8]>> {
+        self.program("patterns", garment.name, garment.program)
+    }
+}
+
+/// The error with the garment that it is about.
+fn named(mut error: AssetError, garment: &Garment) -> AssetError {
+    error.message = format!("{} (garment {})", error.message, garment.name);
+    error
+}
 
 /// A garment that is ready to write.
 pub(super) struct Prepared {
@@ -79,7 +124,11 @@ struct Shared {
     crumple: String,
 }
 
-fn shared(textures: &mut Textures) -> AssetResult<Shared> {
+fn shared(sewing: &Sewing<'_>, textures: &mut Textures) -> AssetResult<Shared> {
+    let run = |folder: &str, program: &wardrobe::Program| {
+        program::run(&sewing.program(folder, program.name, program.bytes)?, SEED)
+            .map_err(from_human)
+    };
     let mut keep = |picture: &images::Picture| -> AssetResult<String> {
         let (path, bytes) = png(picture)?;
         textures.insert(path.clone(), bytes);
@@ -88,7 +137,7 @@ fn shared(textures: &mut Textures) -> AssetResult<Shared> {
     let mut fabrics: Vec<Box<dyn Fn([f32; 3]) -> AssetResult<GarmentFabric> + Send + Sync>> =
         Vec::new();
     for fabric in wardrobe::FABRICS {
-        let generated = program::run(fabric.bytes, SEED).map_err(from_human)?;
+        let generated = run("fabrics", fabric)?;
         let lists = program::lists(&generated).map_err(from_human)?;
         let path = keep(&images::tile(&generated).map_err(from_human)?)?;
         fabrics.push(Box::new(move |dye| {
@@ -97,7 +146,7 @@ fn shared(textures: &mut Textures) -> AssetResult<Shared> {
     }
     let (mut color, mut relief) = (Vec::new(), Vec::new());
     for trim in wardrobe::TRIMS {
-        let generated = program::run(trim.bytes, SEED).map_err(from_human)?;
+        let generated = run("trims", trim)?;
         let [a, b] = images::sheet(&generated).map_err(from_human)?;
         color.push(a);
         relief.push(b);
@@ -106,9 +155,9 @@ fn shared(textures: &mut Textures) -> AssetResult<Shared> {
         keep(&images::stack(color).map_err(from_human)?)?,
         keep(&images::stack(relief).map_err(from_human)?)?,
     ];
-    let grime = program::run(wardrobe::GRIME.bytes, SEED).map_err(from_human)?;
+    let grime = run("fabrics", &wardrobe::GRIME)?;
     let grime = keep(&images::grime(&grime).map_err(from_human)?)?;
-    let crumple = program::run(wardrobe::CRUMPLE.bytes, SEED).map_err(from_human)?;
+    let crumple = run("fabrics", &wardrobe::CRUMPLE)?;
     let crumple = keep(&images::crumple(&crumple).map_err(from_human)?)?;
     Ok(Shared {
         fabrics,
@@ -118,19 +167,19 @@ fn shared(textures: &mut Textures) -> AssetResult<Shared> {
     })
 }
 
-/// Sew the garments with these names, or all of them. The result does not depend on the
-/// number of threads: a garment waits for the garments that it lies over.
+/// Sew garments. The result does not depend on the number of threads: a garment waits for the
+/// garments that it lies over.
 pub(super) fn sew(
     core: &ValidatedPackage,
     package: &str,
-    only: Option<&[String]>,
+    sewing: &Sewing<'_>,
 ) -> AssetResult<(Vec<Prepared>, Textures)> {
     let mut textures = Textures::new();
     let list: Vec<&Garment> = wardrobe::GARMENTS
         .iter()
-        .filter(|g| only.is_none_or(|names| names.iter().any(|n| n == g.name)))
+        .filter(|g| sewing.sews(g))
         .collect();
-    if let Some(name) = only.into_iter().flatten().find(|name| {
+    if let Some(name) = sewing.only.iter().find(|name| {
         wardrobe::GARMENTS
             .iter()
             .all(|garment| garment.name != name.as_str())
@@ -140,7 +189,7 @@ pub(super) fn sew(
     if list.is_empty() {
         return Ok((Vec::new(), textures));
     }
-    let shared = shared(&mut textures)?;
+    let shared = shared(sewing, &mut textures)?;
     let model = core.load_model(&single_model_id(&core.manifest)?)?;
     let forms: BTreeMap<FormKind, OnceLock<AssetResult<Form>>> = FormKind::ALL
         .into_iter()
@@ -166,6 +215,7 @@ pub(super) fn sew(
         settled: &'a [OnceLock<AssetResult<(Pattern, Settled)>>],
         place: &(dyn Fn(&str) -> Option<usize> + Sync),
         form_of: &(dyn Fn(FormKind) -> Result<&'a Form, AssetError> + Sync),
+        sewing: &Sewing<'_>,
     ) -> Result<&'a (Pattern, Settled), AssetError> {
         settled[index]
             .get_or_init(|| {
@@ -176,18 +226,13 @@ pub(super) fn sew(
                     .map(|name| {
                         let other = place(name)
                             .ok_or_else(|| AssetError::data(name, "an unknown garment"))?;
-                        cloth(other, settled, place, form_of)
+                        cloth(other, settled, place, form_of, sewing)
                     })
                     .collect::<Result<Vec<_>, _>>()?;
-                let generated = program::run(garment.program, SEED).map_err(from_human)?;
+                let generated =
+                    program::run(&sewing.pattern(garment)?, SEED).map_err(from_human)?;
                 let lists = program::lists(&generated).map_err(from_human)?;
-                let named = |mut error: AssetError| {
-                    error.message = format!("{} (garment {})", error.message, garment.name);
-                    error
-                };
-                let pattern = Pattern::from_lists(&lists)
-                    .map_err(from_human)
-                    .map_err(named)?;
+                let pattern = Pattern::from_lists(&lists).map_err(from_human)?;
                 let hanging: Vec<_> = under
                     .iter()
                     .map(|(_, cloth)| (cloth, cloth.hanging()))
@@ -200,9 +245,7 @@ pub(super) fn sew(
                         hanging,
                     })
                     .collect();
-                let cloth = settle(&pattern, form_of(garment.form)?, &under)
-                    .map_err(from_human)
-                    .map_err(named)?;
+                let cloth = settle(&pattern, form_of(garment.form)?, &under).map_err(from_human)?;
                 Ok((pattern, cloth))
             })
             .as_ref()
@@ -227,17 +270,20 @@ pub(super) fn sew(
                         &settled,
                         &place,
                         &form_of,
+                        sewing,
                     )
                     .and_then(|cloth| {
                         prepare(
                             garment,
+                            &sewing.pattern(garment)?,
                             cloth,
                             form_of(garment.form)?,
                             &model.base,
                             package,
                             &shared,
                         )
-                    });
+                    })
+                    .map_err(|error| named(error, garment));
                     let _ = results[k].set(result);
                 }
             });
@@ -256,13 +302,14 @@ pub(super) fn sew(
 
 fn prepare(
     garment: &Garment,
+    program: &[u8],
     (pattern, cloth): &(Pattern, Settled),
     form: &Form,
     base: &BaseModel,
     package: &str,
     shared: &Shared,
 ) -> AssetResult<(Prepared, Vec<(String, Vec<u8>)>)> {
-    let generated = program::run(garment.program, SEED).map_err(from_human)?;
+    let generated = program::run(program, SEED).map_err(from_human)?;
     let [color, relief] = images::sheet(&generated).map_err(from_human)?;
     let (color_path, color) = png(&color)?;
     let (relief_path, relief) = png(&relief)?;

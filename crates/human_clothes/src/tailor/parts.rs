@@ -618,29 +618,21 @@ impl Shape {
             (1. - f * f).max(0.).sqrt()
         };
         let depths: Vec<f32> = flat.points.iter().map(|p| depth(*p)).collect();
-        let mut names: Vec<[u32; 2]> = Vec::new();
-        for (i, p) in flat.points.iter().enumerate() {
-            let id = stand.point(shell, p.extend(thickness * depths[i]));
-            names.push([id, shell.uv(self.flat_uv(*p, size, stand.scale))]);
-        }
-        for t in &flat.triangles {
-            shell.triangle(t.map(|i| names[i as usize]), stand.out);
-        }
-        let backs: Vec<[u32; 2]> = flat
-            .points
-            .iter()
-            .enumerate()
-            .map(|(i, p)| {
-                if i < n {
-                    names[i]
-                } else {
-                    let id = stand.point(shell, p.extend(-thickness * back * depths[i]));
-                    [id, names[i][1]]
-                }
-            })
-            .collect();
-        for t in &flat.triangles {
-            shell.triangle(t.map(|i| backs[i as usize]), -stand.out);
+        // Each side has its own border: where the bag is thin, one normal for both sides would
+        // vanish.
+        for (height, facing) in [(thickness, stand.out), (-thickness * back, -stand.out)] {
+            let names: Vec<[u32; 2]> = flat
+                .points
+                .iter()
+                .zip(&depths)
+                .map(|(p, depth)| {
+                    let id = stand.point(shell, p.extend(height * depth));
+                    [id, shell.uv(self.flat_uv(*p, size, stand.scale))]
+                })
+                .collect();
+            for t in &flat.triangles {
+                shell.triangle(t.map(|i| names[i as usize]), facing);
+            }
         }
     }
 }

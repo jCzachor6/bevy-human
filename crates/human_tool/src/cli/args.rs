@@ -101,6 +101,10 @@ pub(super) enum Command {
         /// Sew only this garment and take the others from the source wardrobe. Repeat for more.
         #[arg(long, value_name = "NAME", requires = "source_wardrobe")]
         only: Vec<String>,
+        /// A folder with compiled programs in `fabrics`, `trims` and `patterns`, in place of the
+        /// built-in ones.
+        #[arg(long)]
+        programs: Option<PathBuf>,
         /// The new revision. It must differ from the revision of the package.
         #[arg(long)]
         revision: String,

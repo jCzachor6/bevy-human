@@ -122,6 +122,7 @@ pub(super) fn run() -> ToolResult<()> {
             package,
             source_wardrobe,
             only,
+            programs,
             revision,
             output,
         } => text::write_import(
@@ -130,6 +131,7 @@ pub(super) fn run() -> ToolResult<()> {
                     package,
                     source_wardrobe,
                     only,
+                    programs,
                     output,
                     revision,
                 },

@@ -785,21 +785,25 @@ impl ValidatedPackage {
                 | PayloadKind::UalRig => {}
                 PayloadKind::Attachment => {
                     let mut decoded = None;
+                    let mut reason = "there is no model".to_string();
                     for (digest, vertices) in &models {
-                        if let Ok(asset) = codec::attachment::decode_attachment(
+                        match codec::attachment::decode_attachment(
                             &bytes,
                             *digest,
                             *vertices,
                             &self.limits,
                         ) {
-                            decoded = Some(asset);
-                            break;
+                            Ok(asset) => {
+                                decoded = Some(asset);
+                                break;
+                            }
+                            Err(error) => reason = error.message,
                         }
                     }
                     let attachment = decoded.ok_or_else(|| {
                         AssetError::data(
                             &entry.path,
-                            "attachment is corrupt or has no compatible model",
+                            format!("attachment is corrupt or has no compatible model: {reason}"),
                         )
                     })?;
                     let location = self.manifest.assets.get(&attachment.id).ok_or_else(|| {

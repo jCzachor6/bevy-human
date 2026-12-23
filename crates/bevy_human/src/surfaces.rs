@@ -493,11 +493,7 @@ fn paint(
 }
 
 /// The first level of a texture as RGBA8. Its memory comes out of the budget of the build.
-fn pixels(
-    texture: MaterialTexture,
-    content: Content,
-    budget: &mut usize,
-) -> HumanResult<Image> {
+fn pixels(texture: MaterialTexture, content: Content, budget: &mut usize) -> HumanResult<Image> {
     let usages = RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD;
     let format = Blocks::None.format(content);
     match texture.image {

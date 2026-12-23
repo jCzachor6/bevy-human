@@ -26,8 +26,9 @@ pub const FABRICS: &[Program] =
 
 /// The trims, in the order of their strips. `finishes` in a pattern program names them by
 /// their place in this list.
-pub const TRIMS: &[Program] =
-    programs!["trims": "hem", "lozenge", "scroll", "binding", "strap", "cord", "sole", "fur"];
+pub const TRIMS: &[Program] = programs![
+    "trims": "hem", "lozenge", "scroll", "binding", "strap", "cord", "sole", "fur", "vine",
+];
 
 /// The tile that breaks up wear and dirt.
 pub const GRIME: Program = Program {
@@ -98,6 +99,7 @@ pub const GARMENTS: &[Garment] = garments![
     "satchel-belt" "satchel_belt" Woman "Torso" 400 ["linen-underdress", "wool-dress"];
     "hooded-cloak" "hooded_cloak" Woman "Torso" 500 ["wool-dress"];
     "silver-circlet" "silver_circlet" Woman "Head" 600 [];
+    "silver-necklace" "silver_necklace" Woman "Torso" 80 [];
     "linen-shirt" "linen_shirt" Man "Torso" 90 [];
     "wool-trousers" "wool_trousers" Man "Leg" 100 [];
     "cuffed-boots" "cuffed_boots" Man "Foot" 150 [];

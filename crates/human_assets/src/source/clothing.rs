@@ -6,6 +6,7 @@
 //! fits them to the hm08 rest pose, paints their texture programs once, and
 //! writes a fresh wardrobe pack. Neither function writes a `.mhclo` file.
 
+use super::Sewing;
 use crate::{
     AssetError, AssetResult, PackageLimits, ValidatedPackage, codec,
     data::{
@@ -459,12 +460,12 @@ struct PreparedGarment {
 /// pack at `output` and `revision`. When a previous wardrobe pack is given, its
 /// male-generic body proxy carries over.
 ///
-/// It also sews the garments of `human_clothes::wardrobe`. `only` limits them to these names;
-/// the others come from the previous pack as they are.
+/// It also sews the garments of `human_clothes::wardrobe`. Those that `sewing` leaves out come
+/// from the previous pack as they are.
 pub fn build_generated_wardrobe(
     core: &ValidatedPackage,
     wardrobe_source: Option<&ValidatedPackage>,
-    only: Option<&[String]>,
+    sewing: &Sewing<'_>,
     output: &Path,
     revision: &str,
     limits: &PackageLimits,
@@ -544,7 +545,7 @@ pub fn build_generated_wardrobe(
         });
     }
 
-    let (mut sewn, mut images) = super::wardrobe::sew(core, &package, only)?;
+    let (mut sewn, mut images) = super::wardrobe::sew(core, &package, sewing)?;
     if let Some(source) = wardrobe_source {
         for garment in human_clothes::wardrobe::GARMENTS {
             if sewn.iter().any(|done| done.name == garment.name) {
