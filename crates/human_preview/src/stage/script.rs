@@ -80,6 +80,9 @@ pub struct Actor {
     /// Later places of the actor. Between two of them it moves at an even pace.
     #[serde(default)]
     pub moves: Vec<Move>,
+    /// Stand, walk and run by the speed of the moves, blended as in a game, in place of one clip.
+    #[serde(default)]
+    pub walks: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -183,6 +186,7 @@ impl Actor {
             blink: None,
             lod: None,
             moves: Vec::new(),
+            walks: false,
         }
     }
 

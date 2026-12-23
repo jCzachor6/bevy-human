@@ -30,9 +30,9 @@ use bevy::{
 };
 use bevy_human::{
     HumanAnimation, HumanBuildState, HumanCharacter, HumanDiagnostics, HumanDimensions,
-    HumanFaceMotion, HumanGamePlugin, HumanInspection, HumanLod, HumanLodLevel, HumanLodState,
-    HumanPackageRegistry, HumanPlaybackSet, HumanPlugin, HumanRecipe, HumanRequest,
-    HumanResourceLimits, HumanSet, HumanSkeleton,
+    HumanFaceMotion, HumanGamePlugin, HumanInspection, HumanLocomotion, HumanLod, HumanLodLevel,
+    HumanLodState, HumanMotion, HumanMotionSet, HumanPackageRegistry, HumanPlaybackSet,
+    HumanPlugin, HumanRecipe, HumanRequest, HumanResourceLimits, HumanSet, HumanSkeleton,
     human_core::{
         face::FaceKind,
         recipe::{Animation, RootMotion},
@@ -306,11 +306,17 @@ impl Film {
                     ..default()
                 });
             }
+            if actor.walks {
+                let level = HumanLod::Fixed(HumanLodLevel::L0);
+                entity.insert((HumanCharacter::player(), HumanMotionSet::ual(), level));
+            }
             if let Some(level) = actor.lod {
                 let level = HumanLodLevel::ALL
                     .get(level as usize)
                     .ok_or("a detail level is 0 to 3")?;
-                entity.insert((HumanCharacter::npc(), HumanLod::Fixed(*level)));
+                entity
+                    .insert_if_new(HumanCharacter::npc())
+                    .insert(HumanLod::Fixed(*level));
             }
             self.actors.push(entity.id());
         }
@@ -354,6 +360,9 @@ impl Film {
                 let (at, yaw) = actor.place(self.time);
                 transform.translation = at;
                 transform.rotation = Quat::from_rotation_y(yaw.to_radians());
+                if let Some(mut motion) = world.get_mut::<HumanMotion>(*entity) {
+                    motion.velocity = (actor.place(self.time + self.step).0 - at) / self.step;
+                }
             }
         }
         if self.state == State::Rolling {
@@ -376,6 +385,10 @@ impl Film {
                 if state.is_none_or(|s| s.active as u8 != level) {
                     return Ok(false);
                 }
+            }
+            let plays = |motion: &HumanLocomotion| motion.playing.is_some();
+            if actor.walks && !world.get(*entity).is_some_and(plays) {
+                return Ok(false);
             }
             #[cfg(feature = "hair-motion")]
             if world.get::<bevy_human::HumanHairMotionStatus>(*entity)
