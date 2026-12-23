@@ -126,8 +126,7 @@ pub fn material() -> AssetId {
 pub fn image_key(spec: &HairSpec) -> ContentDigest {
     let mut bytes = crate::generator().0.to_vec();
     bytes.extend(spec.seed.to_le_bytes());
-    bytes.extend(spec.tint.unwrap_or_default());
-    bytes.push(spec.tint.is_some() as u8);
+    bytes.extend(spec.tint);
     bytes.extend(spec.gray.to_le_bytes());
     ContentDigest::of(&bytes)
 }

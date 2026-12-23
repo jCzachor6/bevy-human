@@ -376,7 +376,8 @@ pub(crate) fn prepare(
         } else if *id == human_core::skin::material() {
             let layout = human_core::skin::layout(&materials.human.model);
             let layout = layout.as_ref().as_ref().map_err(|why| error(why.clone()))?;
-            human_core::skin::image_key(&recipe.skin, recipe.face.seed, recipe.body.age, layout)?
+            let skin = human_core::hair::rooted_skin(recipe);
+            human_core::skin::image_key(&skin, recipe.face.seed, recipe.body.age, layout)?
         } else {
             materials
                 .packages

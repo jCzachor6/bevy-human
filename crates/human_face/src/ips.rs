@@ -276,9 +276,11 @@ mod tests {
                     .map(|draw| draw.size)
                     .collect();
                 let (_, _, rows) = band(layer.programs, program);
+                // The roots of the hair paint on the chart of the scalp only.
+                let own = [Some([program.region.size().0, rows])];
                 assert_eq!(
                     sizes,
-                    [Some([program.region.size().0, rows])],
+                    if layer.over_seams { &[] } else { &own[..] },
                     "{}: the canvas of the chart",
                     program.name
                 );
