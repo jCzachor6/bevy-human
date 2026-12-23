@@ -117,6 +117,21 @@ material Sweep {
   z = az * a + bz * b
 }
 
+// Hair that leaves the head in a direction (tx, ty, tz) and turns down: the way from there after
+// a length `d`. It has turned most of the way after a length `bend`.
+material Fall {
+  base = #ffffff
+  tx = 0.0
+  ty = -1.0
+  tz = 0.0
+  bend = 0.16
+  d = 0.0
+  on = bend * (1.0 - exp(-d / bend))
+  x = tx * on
+  y = (1.0 + ty) * on - d
+  z = tz * on
+}
+
 // The part: a line from the crown to the forehead, `at` beside the middle, that wavers. `x` is
 // its place in the direction of +X at an angle from the crown. `open` tells from 0 to 1 how far
 // the hair leaves the skin free there: hair crosses the line in places, and most at the crown.
