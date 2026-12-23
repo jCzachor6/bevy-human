@@ -144,9 +144,7 @@ impl Timer {
     }
 
     fn read(&self, device: &wgpu::Device) -> Option<f64> {
-        self.copy
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, |result| drop(result));
+        self.copy.slice(..).map_async(wgpu::MapMode::Read, drop);
         device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
         let ticks: [u64; 2] = {
             let view = self.copy.slice(..).get_mapped_range().ok()?;
