@@ -486,6 +486,11 @@ fn paint(
 ) -> HumanResult<Paint> {
     let mut remaining = initial_budget;
     let budget = &mut remaining;
+    if *id == human_core::skin::material() {
+        // The first skin of the process paints the tiles that its shader needs, on this thread.
+        // A host that brings painted skins and no painter has none: its skin is smooth.
+        let _ = human_face::skin::relief();
+    }
     let resolved =
         human_assets::export::resolve_material(materials, id, body.then_some(&Surface::default()))
             .map_err(|e| error(e.to_string()).with_asset(id))?;
@@ -655,6 +660,9 @@ fn prepare_mesh(
             .collect::<Vec<_>>(),
     );
     mesh.insert_indices(Indices::U32(geometry.indices.clone()));
+    if *id == human_core::skin::material() {
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, crate::shading::shape(geometry));
+    }
     if skinning == Some(Skinning::Gpu4) {
         if weights.len() != geometry.positions.len() {
             return Err(error("skin weights do not match the prepared vertices").with_asset(id));

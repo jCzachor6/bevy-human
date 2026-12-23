@@ -165,6 +165,19 @@ pub const COMMON_INPUTS: [&str; 3] = ["tone", "side", "age"];
 /// `tone`. Its image is one pixel. Each other program gets that colour as `tone`.
 pub const TONE: &[u8] = include_bytes!("../programs/skin/tone.iprop");
 
+/// The programs of the two tiles of fine relief, which the shader of the skin repeats over the
+/// body: the pores of a face, and the crossed lines of the neck and the hands. The maps of the
+/// skin say how deep each one is at each place. All humans share the tiles.
+pub const RELIEF: [(&str, &[u8]); 2] = [
+    ("skin/pores", include_bytes!("../programs/skin/pores.iprop")),
+    (
+        "skin/furrows",
+        include_bytes!("../programs/skin/furrows.iprop"),
+    ),
+];
+/// The length of an edge of a relief tile on the skin, in meters.
+pub const RELIEF_EDGE: f32 = 0.04;
+
 /// The inputs that a recipe can set in `skin.inputs`: the tone, and the inputs of the
 /// base layer.
 pub const INPUTS: &[(&str, InputKind)] = &[

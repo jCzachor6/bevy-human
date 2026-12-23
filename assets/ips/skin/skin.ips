@@ -61,6 +61,12 @@ material Skin {
   shade_ear = #9a9a9a
   shade_fold = #b4b4b4
   shade_nail = #c8c8c8
+  // Where the fine relief goes: the depth of the pores in red, of the fine lines in green.
+  // The back of the hand has the deepest lines. Nails and wet skin have neither.
+  grain = #28a800
+  grain_hand = #14f000
+  grain_palm = #007800
+  grain_none = #000000
   // The layers multiply the maps under them. A blush makes the warm skin a little
   // smoother; a freckle reflects a little less, as in the reflection maps of scanned skin.
   rough_flush = #d6d6d6

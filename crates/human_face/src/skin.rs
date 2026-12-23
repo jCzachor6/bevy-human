@@ -8,6 +8,10 @@
 //! it and fades at the borders of its island. The result has the colour, the normal
 //! directions and the material maps.
 
+mod relief;
+
+pub use relief::{ReliefTile, painted_relief, relief};
+
 use crate::{
     Failure, MapKind, MaterialMaps, Packed, PaintInput, PaintJob, Painted, run, typed_inputs,
 };

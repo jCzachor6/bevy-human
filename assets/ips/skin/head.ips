@@ -38,6 +38,7 @@ asset SkinHead {
   output ao occluded
   output subsurface flesh
   output thickness depth
+  output emission grain
   input mesh {
     region chart
     region nostril
@@ -77,6 +78,10 @@ asset SkinHead {
       surface.paint(height.normal(0.66))
     }
     relief = directions
+    layer fine(alpha = surface.source_over) {
+      rect(0, 0, 690, 730, m.grain)
+    }
+    grain = fine
 
     // The jaw and the temples are drier. Keep a soft highlight on the
     // cheekbone and a continuous one along the bridge of the nose.
@@ -142,6 +147,10 @@ asset SkinHead {
       }
     }
     relief = directions
+    layer smooth(alpha = surface.source_over) {
+      glow(100.0, 100.0, 92.0, 76.0, m.grain_none, 255)
+    }
+    grain = smooth
     layer rough(alpha = surface.source_over) {
       glow(100.0, 100.0, 50.0, 40.0, m.rough_wet, 220)
     }
