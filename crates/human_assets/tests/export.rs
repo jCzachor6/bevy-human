@@ -11,7 +11,7 @@ use human_assets::{
 };
 use human_core::{
     AssetId, ContentDigest, HumanRecipe, Mat4, Quat, Vec2, Vec3,
-    animation::{AdaptedClip, ClipVariant, adapt_clip},
+    animation::{ANIMATION_ADAPTER_VERSION, AdaptedClip, ClipVariant, adapt_clip},
     build::{ResolvedHuman, generate},
     export::{
         BakedClip, ExportHuman, ExportIdentity, ExportMesh, ExportNotice, ExportRig, RigIdentity,
@@ -519,10 +519,10 @@ fn a_real_baked_human_keeps_complete_weights_rig_and_provenance() {
         assert!(brows.uvs.iter().any(|uv| band.contains(&uv.y)));
     }
     let rig = reopened.rig.as_ref().unwrap();
-    assert_eq!(rig.names.len(), 126);
+    assert_eq!(rig.names.len(), 146);
     assert_eq!(&rig.names[..65], &UAL1_JOINT_NAMES[..]);
-    assert_eq!(reopened.identity.packages.len(), 3);
-    assert_eq!(reopened.identity.notices.len(), 3);
+    assert_eq!(reopened.identity.packages.len(), 4);
+    assert_eq!(reopened.identity.notices.len(), 4);
     assert!(
         reopened
             .identity
@@ -675,8 +675,20 @@ fn a_real_glb_has_the_fitted_skin_textures_and_the_adapted_clip() {
 
     // The stored clip gives the same joint transforms as the live adapted clip
     // with the recipe root policy, at key times and between them.
+    let helpers = rig.helpers();
+    assert_eq!(helpers.len(), 20);
     for time in [0.0, 0.123, 0.5, adapted.duration * 0.77, adapted.duration] {
-        let file = glb.sample("Walk_Loop", time, 65);
+        let file = glb.sample("Walk_Loop", time, rig.names.len());
+        // A viewer finds the joints that shape the skin where the plugin puts them.
+        for helper in &helpers {
+            let turn = helper.follow(&file[helper.driver]).rotation;
+            let own = file[helper.joint].rotation;
+            assert!(
+                own.dot(turn).abs() > 1.0 - 1e-4,
+                "{}",
+                rig.names[helper.joint]
+            );
+        }
         let mut live = adapted.sample(time).local;
         let start = adapted.root_at(0.0);
         let rise = live[0].translation.y - start.translation.y;
@@ -692,8 +704,11 @@ fn a_real_glb_has_the_fitted_skin_textures_and_the_adapted_clip() {
     }
     let extras = &glb.json["asset"]["extras"]["bevy_human"];
     assert_eq!(extras["rig"]["signature"], rig.signature.to_string());
-    assert_eq!(extras["packages"].as_array().unwrap().len(), 3);
-    assert_eq!(extras["animation"]["adapter_version"], 4);
+    assert_eq!(extras["packages"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        extras["animation"]["adapter_version"],
+        ANIMATION_ADAPTER_VERSION
+    );
 }
 
 /// The painted maps go to the glTF textures and material extensions that read their

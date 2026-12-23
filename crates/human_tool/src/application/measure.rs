@@ -131,11 +131,7 @@ pub fn measure(
         // One frame of the complete-weight path: sample, joint matrices, all surfaces.
         repeat("cpu_full_frame", runs, &mut stages, |run| {
             let time = baked_clip.duration * (run as f32 + 0.5) / runs as f32;
-            let mut locals = export_rig.pose_local.clone();
-            for (local, sample) in locals.iter_mut().zip(baked_clip.sample(time)) {
-                *local = sample;
-            }
-            let matrices = export_rig.joint_matrices(&locals)?;
+            let matrices = export_rig.joint_matrices(&export_rig.posed(&baked_clip, time))?;
             let mut vertices = 0;
             for (geometry, mesh) in rest.iter().zip(&human.meshes) {
                 vertices += skin_render_geometry_with_matrices(geometry, &mesh.weights, &matrices)?

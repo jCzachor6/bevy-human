@@ -16,7 +16,7 @@ use human_assets::{
     data::TrackProperty,
 };
 use human_core::{AssetId, ContentDigest, ErrorCode, animation::AdaptedClip, recipe::PackagePin};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
@@ -92,7 +92,7 @@ fn turned_clip(real: &ValidatedPackage, id: &AssetId) -> Vec<u8> {
     let path = &real.manifest.assets[id].payloads[0];
     let mut clip = decode_clip(
         &real.read_payload(path).unwrap(),
-        &rig,
+        Some(&rig),
         &PackageLimits::default(),
     )
     .unwrap();
@@ -203,10 +203,14 @@ fn test_app() -> App {
     app
 }
 
-/// The walking recipe with `ual.core` pinned to `revision`, with or without its clip.
+/// The walking recipe with `ual.core` pinned to `revision`, with or without its clip. The
+/// motions of this project lock the real revision, so the recipe has no pin for them.
 fn walker(revision: &str, with_clip: bool) -> HumanRequest {
     let mut recipe: Value = serde_json::from_str(WALK_RECIPE).unwrap();
-    recipe["packages"][1]["revision"] = revision.into();
+    recipe["packages"] = json!([
+        {"id": "human.core", "revision": "hm08-v1"},
+        {"id": "ual.core", "revision": revision}
+    ]);
     if !with_clip {
         recipe["pose"].as_object_mut().unwrap().remove("animation");
     }

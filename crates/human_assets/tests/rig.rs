@@ -13,7 +13,7 @@ use human_core::{
         gpu4_weights, skin_position,
     },
 };
-use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
+use std::{path::PathBuf, sync::Arc};
 
 fn package_root() -> PathBuf {
     PathBuf::from(std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"))
@@ -60,39 +60,19 @@ fn weight_sum(influences: &[human_core::rig::Influence]) -> f32 {
     influences.iter().map(|influence| influence.weight).sum()
 }
 
-fn descendant_set(rig: &human_core::rig::FittedRig, joint: usize) -> BTreeSet<usize> {
-    let mut result = BTreeSet::from([joint]);
-    for index in 0..rig.bones.len() {
-        let mut parent = rig.bones[index].parent;
-        while let Some(value) = parent {
-            if value as usize == joint {
-                result.insert(index);
-                break;
-            }
-            parent = rig.bones[value as usize].parent;
-        }
-    }
-    result
-}
-
+/// The joints of the rest pose with one of them turned in model space.
 fn pose_with_joint_rotation(
     rig: &human_core::rig::FittedRig,
     joint: usize,
     rotation: Quat,
 ) -> Vec<Mat4> {
-    let descendants = descendant_set(rig, joint);
-    let mut pose = rig.rest_globals.clone();
-    let rest = rig.rest_globals[joint];
-    let (_, rest_rotation, translation) = rest.to_scale_rotation_translation();
-    pose[joint] = Mat4::from_rotation_translation(rotation * rest_rotation, translation);
-    for index in joint + 1..rig.bones.len() {
-        if descendants.contains(&index)
-            && let Some(parent) = rig.bones[index].parent
-        {
-            pose[index] = pose[parent as usize] * rig.bones[index].rest_local.matrix();
-        }
-    }
-    pose
+    let mut locals: Vec<_> = rig.bones.iter().map(|bone| bone.rest_local).collect();
+    let turn = |index: usize| Quat::from_mat4(&rig.rest_globals[index]).normalize();
+    let parent = rig.bones[joint]
+        .parent
+        .map_or(Quat::IDENTITY, |parent| turn(parent as usize));
+    locals[joint].rotation = (parent.inverse() * rotation * turn(joint)).normalize();
+    rig.globals(&locals)
 }
 
 #[test]
@@ -101,7 +81,7 @@ fn fitted_ual_rig_has_canonical_slots_normalized_weights_and_rest_identity() {
     let generated = build(default_recipe());
     let rig = generated.rig.as_ref().expect("selected rig was fitted");
     assert_eq!(rig.canonical_joints, UAL1_JOINT_COUNT);
-    assert_eq!(rig.bones.len(), 126);
+    assert_eq!(rig.bones.len(), 146);
     assert!(
         rig.bones[UAL1_JOINT_COUNT..]
             .iter()

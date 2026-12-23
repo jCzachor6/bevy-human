@@ -184,7 +184,7 @@ struct ClipSelection {
     /// The package that has the rig of the human and so the source rest profile.
     rig_package: Arc<ValidatedPackage>,
     /// The source rig of the clip, if the selection had to read it for the key.
-    variant: Option<human_assets::data::UalRig>,
+    source: Option<human_assets::data::UalRig>,
     key: ClipKey,
 }
 
@@ -448,14 +448,15 @@ impl HumanPackageRegistry {
         }
         let package = &selection.package;
         let source = (|| {
-            let variant = match selection.variant {
-                Some(variant) => variant,
-                None => package.load_ual_rig(package.clip_variant(clip)?)?,
+            let rig = match selection.source {
+                Some(rig) => rig,
+                None => rig_owner(package, &selection.rig_package)
+                    .load_ual_rig(package.clip_variant(clip)?)?,
             };
-            let imported = package.load_clip_with_rig(clip, &variant)?;
+            let imported = package.load_clip_with_rig(clip, &rig)?;
             Ok((
                 human_assets::generate::rig_profile(&selection.rig_package)?,
-                human_assets::generate::source_clip(&variant, imported)?,
+                human_assets::generate::source_clip(&rig, imported)?,
             ))
         })()
         .map_err(human_error)?;
@@ -685,24 +686,26 @@ impl HumanPackageRegistry {
             .unwrap_or_else(|poison| poison.into_inner())
             .get(&memo)
             .copied();
-        let (source, variant) = match known {
+        let (source, rig_data) = match known {
             Some(source) => (source, None),
             None => {
-                let variant = package.load_ual_rig(namespace).map_err(human_error)?;
-                let source = variant.source_digest;
+                let rig_data = rig_owner(package, rig_package)
+                    .load_ual_rig(namespace)
+                    .map_err(human_error)?;
+                let source = rig_data.source_digest;
                 self.inner
                     .sources
                     .lock()
                     .unwrap_or_else(|poison| poison.into_inner())
                     .insert(memo, source);
-                (source, Some(variant))
+                (source, Some(rig_data))
             }
         };
         let identity = ClipIdentity { source, payload };
         Ok(ClipSelection {
             package: Arc::clone(package),
             rig_package: Arc::clone(rig_package),
-            variant,
+            source: rig_data,
             key: ClipKey::new(clip, identity, profile, rig.signature),
         })
     }
@@ -836,6 +839,12 @@ impl HumanPackageRegistry {
     }
 }
 
+/// The package with the source rig of a clip: a package of clips alone uses the rig of the
+/// human.
+fn rig_owner<'a>(clip: &'a ValidatedPackage, rig: &'a ValidatedPackage) -> &'a ValidatedPackage {
+    if clip.has_source_rigs() { clip } else { rig }
+}
+
 /// Products shared by actors whose initial pose and rest build match. Playback,
 /// physics and the editable material factors are outside this snapshot.
 pub(crate) struct Variant {
@@ -849,6 +858,8 @@ pub(crate) struct Variant {
     pub position_digest: ContentDigest,
     pub skin_stats: crate::HumanSkinning,
     pub outfit: Arc<human_core::attachment::OutfitAssets>,
+    /// What the arms keep out of: the body with the clothes of this variant.
+    pub outline: Option<Arc<human_core::outline::Outline>>,
 }
 
 fn prebuilt_key(recipe: &ValidatedRecipe) -> HumanResult<ContentDigest> {
@@ -977,10 +988,15 @@ fn build_variant(
         Some(old) => old.skin_stats.clone(),
         None => crate::lifecycle::skin_statistics(generated, skinning)?,
     };
+    let outline = match same_coverage {
+        Some(old) => old.outline.clone(),
+        None => human_core::outline::Outline::of(generated).map(Arc::new),
+    };
     Ok(Variant {
         source,
         rebuild_reason,
         products,
+        outline,
         rig: resolved.rig.clone(),
         inverse_binds,
         visible_min_y,

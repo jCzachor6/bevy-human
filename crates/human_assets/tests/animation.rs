@@ -91,20 +91,30 @@ fn tailored(base: &str, variant: &str, pose: Option<Value>) -> String {
     serde_json::to_string(&value).unwrap()
 }
 
+/// The ankles of the source and of the body at one time: `[side][source, body]`.
+type Ankles = [[Vec3; 2]; 2];
+
+/// Check the pose of a body against the source clip. The result has the ankles relative to the
+/// root, for [`assert_feet_follow`].
 fn assert_limb_directions(
     profile: &Ual1Profile,
     clip: &SourceClip,
     fitted: &FittedRig,
     local: &[human_core::rig::LocalTransform],
     time: f32,
-) {
+) -> Ankles {
     let mut rotations = profile
         .source_rest_local
         .iter()
         .map(|local| local.rotation)
         .collect::<Vec<_>>();
+    let mut places = profile
+        .source_rest_local
+        .iter()
+        .map(|local| local.translation)
+        .collect::<Vec<_>>();
     for track in &clip.tracks {
-        if track.property != SourceTrackProperty::Rotation {
+        if track.property == SourceTrackProperty::Scale {
             continue;
         }
         let last = track.times.len() - 1;
@@ -118,43 +128,63 @@ fn assert_limb_directions(
         } else {
             ((time - track.times[lo]) / (track.times[hi] - track.times[lo])).clamp(0.0, 1.0)
         };
+        if track.property == SourceTrackProperty::Translation {
+            let place = |i| Vec3::from_slice(&track.values[i * 3..i * 3 + 3]);
+            places[track.joint] = place(lo).lerp(place(hi), factor);
+            continue;
+        }
         let rotation = |i| Quat::from_slice(&track.values[i * 4..i * 4 + 4]).normalize();
         rotations[track.joint] = rotation(lo).slerp(rotation(hi), factor).normalize();
     }
     let source_local = rotations.clone();
     for index in 0..UAL1_JOINT_COUNT {
-        let parent = UAL1_JOINT_PARENTS[index]
-            .map(|parent| rotations[parent as usize])
-            .unwrap_or(profile.source_armature_rotation);
+        let (parent, origin) = UAL1_JOINT_PARENTS[index]
+            .map(|parent| (rotations[parent as usize], places[parent as usize]))
+            .unwrap_or((profile.source_armature_rotation, Vec3::ZERO));
         rotations[index] = (parent * rotations[index]).normalize();
+        places[index] = origin + parent * places[index];
     }
-    let globals = sample_globals(fitted, local);
-    for (clavicle, shoulder) in [(7, 8), (31, 32)] {
-        let parent = fitted.bones[clavicle].parent.unwrap() as usize;
-        let rest_anchor = (fitted.rest_globals[parent].inverse() * fitted.rest_globals[shoulder])
-            .transform_point3(Vec3::ZERO);
-        let posed_anchor =
-            (globals[parent].inverse() * globals[shoulder]).transform_point3(Vec3::ZERO);
-        let articulation =
-            source_local[clavicle].angle_between(profile.source_rest_local[clavicle].rotation);
-        let radius = fitted.bones[shoulder].rest_local.translation.length();
-        // A rotation can move an endpoint by at most this chord length.
-        // A source bind-angle difference must not add another displacement.
-        let maximum_displacement = 2.0 * radius * (articulation * 0.5).sin() + 1e-4;
+    let globals = fitted.globals(local);
+    // A collar bone turns like that of the source, and it follows the arm: a quarter of the way
+    // that the arm sinks below its rest pose, and an eighth of the way that it rises above it.
+    for (outward, [chest, collar, shoulder]) in [(1.0, [4, 7, 8]), (-1.0, [4, 31, 32])] {
+        let rotation = |matrix: &Mat4| Quat::from_mat4(matrix).normalize();
+        let turn = |joint: usize| {
+            rotation(&globals[joint]) * rotation(&fitted.rest_globals[joint]).inverse()
+        };
+        let body = turn(chest);
+        let rest = rotation(&fitted.rest_globals[collar]);
+        let source = profile.source_rest_local[collar].rotation.inverse() * source_local[collar];
+        let arm =
+            |joints: &[Mat4]| (joints[shoulder + 1].w_axis - joints[shoulder].w_axis).truncate();
+        let below = |arm: Vec3| arm.angle_between(Vec3::NEG_Y);
+        let way = below(body.inverse() * arm(&globals)) - below(arm(&fitted.rest_globals));
+        let (share, tolerance) = if way < 0.0 {
+            (0.25, 0.02)
+        } else {
+            (0.12, 0.06)
+        };
+        let follow = Quat::from_rotation_z(outward * share * way);
+        let expected = follow * (rest * source * rest.inverse());
+        let actual = body.inverse() * turn(collar);
         assert!(
-            rest_anchor.distance(posed_anchor) <= maximum_displacement,
-            "{} at {time}: {} moved the shoulder beyond its articulation: {} > {maximum_displacement}",
+            actual.angle_between(expected) < tolerance,
+            "{} at {time}: {} turns by {actual:?}, expected {expected:?} for an arm {way} rad away",
             clip.id,
-            fitted.bones[clavicle].name,
-            rest_anchor.distance(posed_anchor)
+            fitted.bones[collar].name,
         );
+        // The shoulder stays at the end of its collar bone.
+        let place = |joints: &[Mat4], joint: usize| joints[joint].w_axis.truncate();
+        let bone = |joints: &[Mat4]| place(joints, shoulder) - place(joints, collar);
+        let error = bone(&globals) - turn(collar) * bone(&fitted.rest_globals);
+        assert!(error.length() < 1e-4, "{} at {time}: {error}", clip.id);
     }
-    // Follow each limb and every finger. A finite, normalized transform can
+    // Follow each arm and every finger. A finite, normalized transform can
     // still put a forearm through the chest or twist a wrist backwards.
     for (joint, child) in [
         (8, 9),
         (9, 10),
-        (10, 11),
+        (10, 15),
         (11, 12),
         (12, 13),
         (15, 16),
@@ -167,7 +197,7 @@ fn assert_limb_directions(
         (28, 29),
         (32, 33),
         (33, 34),
-        (34, 35),
+        (34, 39),
         (35, 36),
         (36, 37),
         (39, 40),
@@ -178,12 +208,6 @@ fn assert_limb_directions(
         (48, 49),
         (51, 52),
         (52, 53),
-        (55, 56),
-        (56, 57),
-        (57, 58),
-        (60, 61),
-        (61, 62),
-        (62, 63),
     ] {
         let source_direction = profile.source_rest_global[child].transform_point3(Vec3::ZERO)
             - profile.source_rest_global[joint].transform_point3(Vec3::ZERO);
@@ -199,6 +223,66 @@ fn assert_limb_directions(
             fitted.bones[joint].name,
             fitted.bones[child].name,
         );
+    }
+    // The torso, the head and the feet turn from the rest pose like those of the source: both
+    // rest poses are upright on flat feet.
+    for joint in [1, 2, 3, 4, 5, 6, 57, 58, 62, 63] {
+        let turn = |now: Quat, rest: &Mat4| now * Quat::from_mat4(rest).normalize().inverse();
+        let expected = turn(rotations[joint], &profile.source_rest_global[joint]);
+        let actual = turn(
+            Quat::from_mat4(&globals[joint]).normalize(),
+            &fitted.rest_globals[joint],
+        );
+        assert!(
+            actual.dot(expected).abs() > 0.99999,
+            "{} at {time}: {} turns by {actual:?}, the source by {expected:?}",
+            clip.id,
+            fitted.bones[joint].name
+        );
+    }
+    let root = Quat::from_mat4(&globals[0]).normalize();
+    [57, 62].map(|ankle| {
+        [
+            rotations[0].inverse() * (places[ankle] - places[0]),
+            root.inverse() * (globals[ankle].w_axis - globals[0].w_axis).truncate(),
+        ]
+    })
+}
+
+/// A foot covers the way of the source foot in units of the leg length, so it stands still
+/// when the source foot does. Its sole is on the ground when the source sole is.
+fn assert_feet_follow(
+    profile: &Ual1Profile,
+    fitted: &FittedRig,
+    id: &human_core::AssetId,
+    poses: &[Ankles],
+) {
+    let length = |rest: &[Mat4], joints: [usize; 3]| -> f32 {
+        let place = |joint: usize| rest[joint].w_axis.truncate();
+        place(joints[0]).distance(place(joints[1])) + place(joints[1]).distance(place(joints[2]))
+    };
+    let legs = [[55, 56, 57], [60, 61, 62]];
+    let total = |rest: &[Mat4]| legs.iter().map(|leg| length(rest, *leg)).sum::<f32>();
+    let scale = total(&fitted.rest_globals) / total(&profile.source_rest_global);
+    let up = Quat::from_mat4(&profile.source_rest_global[0]).inverse() * Vec3::Y;
+    for (side, [_, _, ankle]) in legs.into_iter().enumerate() {
+        for pose in poses {
+            let way = |i: usize| pose[side][i] - poses[0][side][i];
+            // A stretched leg can miss its place by a little.
+            assert!(
+                (way(1) - way(0) * scale).length() < 0.012,
+                "{id}: the foot {ankle} covers {:?}, the source {:?}",
+                way(1),
+                way(0) * scale
+            );
+            let height = |i: usize, rest: &[Mat4]| pose[side][i].dot(up) - rest[ankle].w_axis.y;
+            let source = height(0, &profile.source_rest_global);
+            let own = height(1, &fitted.rest_globals);
+            assert!(
+                (own - source * scale).abs() < 0.012,
+                "{id}: the foot {ankle} is {own} m above the ground, the source {source} m"
+            );
+        }
     }
 }
 
@@ -246,9 +330,16 @@ fn all_240_supplied_clip_variants_adapt_and_sample_with_fitted_lengths() {
             let mut times = vec![0.0, source.duration * 0.125, source.duration * 0.5];
             times.push(source.duration * 0.875);
             times.push(source.duration);
+            let mut ankles = Vec::new();
             for time in times {
                 let sample = adapted.sample(time);
-                assert_limb_directions(profile, &source, fitted, &sample.local, time);
+                ankles.push(assert_limb_directions(
+                    profile,
+                    &source,
+                    fitted,
+                    &sample.local,
+                    time,
+                ));
                 assert_eq!(sample.local.len(), UAL1_JOINT_COUNT);
                 for (joint, local) in sample.local.iter().enumerate() {
                     assert!(local.is_valid(), "{} {time} joint {joint}", source.id);
@@ -263,7 +354,7 @@ fn all_240_supplied_clip_variants_adapt_and_sample_with_fitted_lengths() {
                         );
                     }
                 }
-                let height = sample_globals(fitted, &sample.local)[1]
+                let height = fitted.globals(&sample.local)[1]
                     .transform_point3(Vec3::ZERO)
                     .y;
                 if let Some((_, drop)) =
@@ -275,15 +366,14 @@ fn all_240_supplied_clip_variants_adapt_and_sample_with_fitted_lengths() {
                         source.id
                     );
                 } else if source.source_name == "A_TPose" {
-                    assert!(
-                        (sample.local[1].translation - fitted.bones[1].rest_local.translation)
-                            .length()
-                            < 1e-5,
-                        "{} moved the pelvis from the fitted rest pose",
-                        source.id
-                    );
+                    // The body only closes its legs, which stand apart at rest.
+                    let move_of_pelvis =
+                        sample.local[1].translation - fitted.bones[1].rest_local.translation;
+                    assert!(move_of_pelvis.length() < 0.03, "{}", source.id);
+                    assert!((height - rest_height).abs() > 1e-4 || move_of_pelvis.length() < 1e-4);
                 }
             }
+            assert_feet_follow(profile, fitted, &source.id, &ankles);
             if lowered.iter().any(|(name, _)| *name == source.source_name) {
                 lowered_cases += 1;
             }
@@ -397,31 +487,11 @@ fn native_body_face_and_expression_layers_work_across_supported_shapes() {
     );
 }
 
-fn sample_globals(
-    fitted: &human_core::rig::FittedRig,
-    local: &[human_core::rig::LocalTransform],
-) -> Vec<Mat4> {
-    let mut globals = Vec::with_capacity(fitted.bones.len());
-    for (index, bone) in fitted.bones.iter().enumerate() {
-        // A body clip omits the supplementary face joints. A sampled
-        // face layer supplies their actual local transforms.
-        let transform = local.get(index).copied().unwrap_or(bone.rest_local);
-        let matrix = match bone.parent {
-            Some(parent) => globals[parent as usize] * transform.matrix(),
-            None => transform.matrix(),
-        };
-        globals.push(matrix);
-    }
-    globals
-}
-
 fn sample_matrices(
     fitted: &human_core::rig::FittedRig,
     local: &[human_core::rig::LocalTransform],
 ) -> Vec<Mat4> {
-    fitted
-        .joint_matrices(&sample_globals(fitted, local))
-        .unwrap()
+    fitted.joint_matrices(&fitted.globals(local)).unwrap()
 }
 
 #[test]
@@ -673,7 +743,7 @@ fn posed_joints(units: Value) -> (Vec<Vec3>, Vec<Quat>, Vec<Vec3>, Vec<Quat>) {
                 .collect::<Vec<_>>(),
         )
     };
-    let posed = sample_globals(fitted, &built.generated.pose.as_ref().unwrap().local);
+    let posed = fitted.globals(&built.generated.pose.as_ref().unwrap().local);
     let (positions, rotations) = split(&posed);
     let (rest_positions, rest_rotations) = split(&fitted.rest_globals);
     (positions, rotations, rest_positions, rest_rotations)

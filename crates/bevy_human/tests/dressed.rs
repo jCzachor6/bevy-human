@@ -69,12 +69,12 @@ fn parts(app: &mut App, root: Entity) -> Vec<PartRecord> {
         .world_mut()
         .query::<(Entity, &HumanOwned, &HumanPart, &Mesh3d)>();
     let world = app.world();
-    let mut parts: Vec<_> = query
+    let mut parts: Vec<PartRecord> = query
         .iter(world)
         .filter(|(_, owned, _, _)| owned.root == root)
         .filter_map(|(e, _, part, mesh)| Some((e, part.clone(), mesh.id(), material_id(world, e)?)))
         .collect();
-    // The order of a query changes with the components of the entities.
+    // A component that arrives later moves an entity in the order of the query.
     parts.sort_by_key(|part| part.0);
     parts
 }

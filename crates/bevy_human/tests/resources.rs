@@ -23,6 +23,7 @@ fn app() -> App {
     let path = PathBuf::from(std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").unwrap());
     let registry = HumanPackageRegistry::from_manifests([
         path.join("human.core/hm08-v1/manifest.human.pack.json"),
+        path.join("human.motion/people-v1/manifest.human.pack.json"),
         path.join("ual.core/desktop-ual1-v3/manifest.human.pack.json"),
     ])
     .unwrap()

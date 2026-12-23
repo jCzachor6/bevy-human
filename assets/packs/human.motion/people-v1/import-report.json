@@ -1,0 +1,12 @@
+{
+  "complete": true,
+  "counts": {
+    "clips": 12,
+    "sample_keys": 115540
+  },
+  "imported": [
+    "Clips that the generator of this project wrote as poses."
+  ],
+  "unsupported": [],
+  "diagnostics": []
+}
