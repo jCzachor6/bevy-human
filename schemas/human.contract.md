@@ -58,6 +58,7 @@ All recipe numbers must be finite. Do not silently clamp invalid values.
 | `attachments` | Empty | Explicit ordered choices |
 | `geometry.origin` | `feet` | `feet` or `source` |
 | `geometry.proxy` | `null` | Compatible selected proxy asset |
+| `geometry.subdivision` | `1` | `0`, `1` or `2`: how often the drawn surface of the body is refined at full detail |
 | `rig` | `null` | No skeleton unless selected |
 | `rig.skinning` | `cpu_full` | `cpu_full` or `gpu4` |
 | `pose.body_units`, `face_units` | Empty | Imported unit IDs and catalog ranges |
@@ -105,8 +106,13 @@ Each asset must support its slot and model digest. An omitted material uses the 
 Their selected references must still be valid catalog entries.
 A proxy belongs in `geometry.proxy` and cannot also be an enabled attachment.
 
+`geometry.subdivision` changes the drawn surface only. Controls, fits, masks, weights, and landmarks use the logical mesh of the model.
+Each step makes four polygons of one. With `0` the polygons of the model are drawn as they are.
+A proxy replaces the refined body. The package of a garment says how often the garment is refined.
+
 Process active layers by imported `z_depth`. Input attachment order breaks equal-depth ties.
 Hide a body triangle only when all three logical vertices are masked.
+Hide a polygon of a refined surface only when all of its logical corners are masked.
 For an attachment, only contributing affine reference slots affect masking.
 Tint multiplies material color and texture after the correct color-space conversion.
 Report approximate legacy material conversion rather than claim identical source shading.

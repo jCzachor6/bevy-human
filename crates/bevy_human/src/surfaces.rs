@@ -676,14 +676,11 @@ fn prepare_mesh(
         hair::add_strand_attributes(&mut mesh, strands);
     } else if tangents && !geometry.indices.is_empty() {
         // A normal map and an anisotropy map need the directions of the UV axes.
-        generate_tangents(&mut mesh, normals)
-            .map_err(|e| error(format!("cannot generate UV tangents for {id}: {e}")))?;
-        if let Some(bevy::mesh::VertexAttributeValues::Float32x4(values)) =
-            mesh.attribute(Mesh::ATTRIBUTE_TANGENT)
-            && values.iter().flatten().any(|v| !v.is_finite())
-        {
+        let tangents = geometry.tangents();
+        if tangents.iter().flatten().any(|v| !v.is_finite()) {
             return Err(error("material has invalid UV tangents").with_asset(id));
         }
+        mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, tangents);
     }
     let bytes = mesh.get_vertex_buffer_size()
         + mesh.get_index_buffer_bytes().map_or(0, |bytes| bytes.len());
@@ -730,30 +727,6 @@ pub(crate) fn hair_mesh(
         MeshBuffer::Cpu { template, .. } => template,
         MeshBuffer::Shared(mesh) => mesh.into_buffer(),
     })
-}
-
-/// A degenerate UV triangle can get a fallback tangent from MikkTSpace.
-/// Project it onto the actual surface before using the normal or anisotropy maps.
-pub(crate) fn generate_tangents(
-    mesh: &mut Mesh,
-    normals: &[Vec3],
-) -> Result<(), bevy::mesh::GenerateTangentsError> {
-    mesh.generate_tangents()?;
-    if let Some(VertexAttributeValues::Float32x4(values)) =
-        mesh.attribute_mut(Mesh::ATTRIBUTE_TANGENT)
-    {
-        for (tangent, &normal) in values.iter_mut().zip(normals) {
-            let t = Vec3::from_slice(tangent);
-            let dot = normal.dot(t);
-            if dot.abs() > 1e-5 {
-                let projected = (t - normal * dot)
-                    .try_normalize()
-                    .unwrap_or_else(|| normal.any_orthonormal_vector());
-                *tangent = projected.extend(tangent[3]).to_array();
-            }
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -838,6 +811,60 @@ mod tests {
             },
             RenderAssetUsages::RENDER_WORLD,
         )
+    }
+
+    /// The normal maps are painted for the axes that Bevy gives a mesh.
+    #[test]
+    fn the_tangents_agree_with_those_of_bevy() {
+        // A bent sheet, with the second half of its texture mirrored.
+        let side = 12u32;
+        let mut geometry = RenderGeometry::default();
+        for y in 0..=side {
+            for x in 0..=side {
+                let (u, v) = (x as f32 / side as f32, y as f32 / side as f32);
+                let angle = u * 2.0;
+                geometry
+                    .positions
+                    .push(Vec3::new(angle.sin(), v + 0.2 * u, angle.cos()));
+                geometry
+                    .normals
+                    .push(Vec3::new(angle.sin(), 0.0, angle.cos()));
+                geometry.uvs.push(Vec2::new(u * (1.0 + 0.3 * v), 1.0 - v));
+            }
+        }
+        let first = geometry.positions.len() as u32;
+        for (position, uv) in geometry
+            .positions
+            .clone()
+            .into_iter()
+            .zip(geometry.uvs.clone())
+        {
+            geometry.positions.push(position - Vec3::Y * 3.0);
+            geometry.uvs.push(Vec2::new(-uv.x, uv.y));
+        }
+        geometry.normals.extend_from_within(..);
+        for start in [0, first] {
+            for i in (0..side * side).map(|i| start + i / side * (side + 1) + i % side) {
+                let (a, b, c, d) = (i, i + 1, i + side + 2, i + side + 1);
+                geometry.indices.extend([a, b, c, a, c, d]);
+            }
+        }
+        let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::all());
+        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, geometry.positions.clone());
+        mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, geometry.normals.clone());
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, geometry.uvs.clone());
+        mesh.insert_indices(Indices::U32(geometry.indices.clone()));
+        mesh.generate_tangents().unwrap();
+        let Some(VertexAttributeValues::Float32x4(expected)) =
+            mesh.attribute(Mesh::ATTRIBUTE_TANGENT)
+        else {
+            panic!("no tangents");
+        };
+        for (own, expected) in geometry.tangents().iter().zip(expected) {
+            assert_eq!(own[3], expected[3]);
+            let (own, expected) = (Vec3::from_slice(own), Vec3::from_slice(expected));
+            assert!(own.dot(expected) > 0.999, "{own} {expected}");
+        }
     }
 
     #[test]

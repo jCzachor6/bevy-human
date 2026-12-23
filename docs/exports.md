@@ -69,12 +69,13 @@ of CPU time and needs a painter (the feature `ips`, or `human_face::set_painter`
 
 `decode_baked` applies the package limits and checks each index, weight, parent, and transform.
 The weights of a vertex must sum to 1 within `1e-4`. A joint must come after its parent.
-`decode_baked` reads versions 1 and 3 as compact exports. `encode_baked` still writes version 1
-for portable meshes. Version 1 has no runtime sections or logical body weights. Version 3 has the
+`decode_baked` reads versions 1 and 4 as compact exports. `encode_baked` still writes version 1
+for portable meshes. Version 1 has no runtime sections or logical body weights. Version 4 has the
+refined surfaces with the triangles of their logical meshes for the lower detail levels, and the
 guides behind the scalp hair: their roots, curves and influences, the bundle of a tail or a braid, the guide
 of each strip, and the digests of the generator, the fitted hair and the fiber atlas. So a baked human moves
 its hair and changes its detail level like a live one. The file holds no state of the solver. The loader checks
-every count, index and influence, and the texture coordinates. It rejects a file of version 2, and hair from
+every count, index and influence, and the texture coordinates. It rejects a file of an earlier runtime version, and hair from
 another generator; the registry then rebuilds the actor from its recipe.
 Use `encode_prebuilt` for runtime builds. Use `prebuilt_dependencies` to inspect the material,
 atlas and clip keys. A clip dependency gives the asset ID, package digest and animation adapter

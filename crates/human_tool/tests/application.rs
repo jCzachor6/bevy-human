@@ -152,6 +152,7 @@ impl HumanResolver for MemoryResolver {
             render_to_logical: vec![0, 1, 2],
             uvs: vec![Vec2::ZERO, Vec2::X, Vec2::Y],
             indices: vec![0, 1, 2],
+            ..Default::default()
         };
         let model = BaseModel {
             id: recipe.recipe().model.clone(),

@@ -338,7 +338,8 @@ fn clothes_leave_the_dimensions_unchanged() {
         app.world().get::<HumanActive>(bare).unwrap(),
         app.world().get::<HumanActive>(dressed).unwrap(),
     );
-    assert!(dressed_active.triangles > bare_active.triangles);
+    // The garments add triangles and hide more of the refined body.
+    assert_ne!(dressed_active.triangles, bare_active.triangles);
     assert_ne!(bare_active.rest_bounds, dressed_active.rest_bounds);
     // The dimensions are the same, bit for bit.
     assert_eq!(dimensions(&app, bare), dimensions(&app, dressed));
