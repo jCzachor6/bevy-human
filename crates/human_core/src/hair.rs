@@ -1,11 +1,11 @@
 //! Scalp hair of a recipe after defaults, and the scalp that the hair supports. The
 //! `bevy_human_hair` crate generates the hair.
 use crate::{
-    ContentDigest, ErrorCode, HumanError, HumanResult, ValidatedRecipe,
-    face::parse_color,
+    ContentDigest, ErrorCode, HumanError, HumanResult, ValidatedRecipe, Vec2, Vec3,
+    face::{FaceKind, parse_color},
     geometry::BaseModel,
     profile::hm08::BODY,
-    recipe::{HairStyle, HumanRecipe},
+    recipe::{Face, FaceInput, HairStyle, HumanRecipe, Skin, SkinLayer},
 };
 use serde::Serialize;
 
@@ -30,7 +30,8 @@ pub struct HairSpec {
     pub density: f32,
     /// The curl of the hair, or of its style when the hair has none.
     pub curl: f32,
-    pub tint: Option<[u8; 3]>,
+    /// The colour as sRGB: that of the recipe, or that of the brows.
+    pub tint: [u8; 3],
     pub gray: f32,
     pub motion: bool,
 }
@@ -54,7 +55,8 @@ impl HairSpec {
             length: hair.length as f32,
             density: hair.density as f32,
             curl: hair.curl.unwrap_or(hair.style.default_curl()) as f32,
-            tint: hair.tint.as_deref().and_then(parse_color),
+            tint: (hair.tint.as_deref().and_then(parse_color))
+                .unwrap_or_else(|| default_tint(&recipe.face)),
             gray: hair.gray as f32,
             motion: hair.motion,
         })
@@ -104,5 +106,215 @@ pub fn check_scalp(model: &BaseModel) -> HumanResult<()> {
             "the model has no supported scalp: hair needs the body topology of hm08",
         )
         .with_asset(&model.id))
+    }
+}
+
+/// The hair colours of the brows (`assets/ips/eyebrows.ips`): the two ends of each
+/// range as sRGB, and the weight of each range.
+const FAMILIES: [([u8; 3], [u8; 3], u32); 4] = [
+    ([0x17, 0x10, 0x0c], [0x2a, 0x1c, 0x14], 45),
+    ([0x2e, 0x1f, 0x14], [0x54, 0x38, 0x1f], 35),
+    ([0x5a, 0x41, 0x28], [0x8a, 0x6a, 0x44], 14),
+    ([0x6f, 0x6a, 0x66], [0x9a, 0x95, 0x90], 6),
+];
+
+/// The colour of untinted hair, as sRGB: the tint of the brows, or a colour of the brow
+/// palette rolled from the seed of the brows.
+pub fn default_tint(face: &Face) -> [u8; 3] {
+    let brows = FaceKind::Eyebrows;
+    if let Some(FaceInput::Color(text)) = brows.part(face).inputs.get("tint")
+        && let Some(color) = parse_color(text)
+    {
+        return color;
+    }
+    let seed = brows.seed(face);
+    let total: u32 = FAMILIES.iter().map(|f| f.2).sum();
+    let mut pick = (mix(seed ^ 0x4841_4952) % u64::from(total)) as u32;
+    let (low, high, _) = FAMILIES
+        .iter()
+        .find(|(.., weight)| {
+            let found = pick < *weight;
+            pick = pick.saturating_sub(*weight);
+            found
+        })
+        .copied()
+        .unwrap_or(FAMILIES[0]);
+    let t = (mix(seed ^ 0x5348_4144) % 1024) as f32 / 1023.0;
+    std::array::from_fn(|c| {
+        (f32::from(low[c]) + (f32::from(high[c]) - f32::from(low[c])) * t).round() as u8
+    })
+}
+
+/// A well mixed 64-bit value of a seed.
+fn mix(seed: u32) -> u64 {
+    let mut x = u64::from(seed).wrapping_add(0x9e37_79b9_7f4a_7c15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
+}
+
+/// The skin of a recipe with the roots of its hair. The layer [`SCALP`] takes the seed, the
+/// colour and the shape of the hair, unless the recipe sets them. Without hair the layer is
+/// off, unless the recipe names it: that is the skin of a shaved head.
+pub fn rooted_skin(recipe: &HumanRecipe) -> Skin {
+    let mut skin = recipe.skin.clone();
+    let Some(hair) = HairSpec::of(recipe) else {
+        skin.layers
+            .entry(SCALP.into())
+            .or_insert_with(|| SkinLayer {
+                enabled: false,
+                ..SkinLayer::default()
+            });
+        return skin;
+    };
+    let layer = skin.layers.entry(SCALP.into()).or_default();
+    layer.seed.get_or_insert(hair.seed);
+    let [r, g, b] = hair.tint;
+    let parted = matches!(hair.style, HairStyle::LooseWaves | HairStyle::WovenBraid);
+    let number = |value: f32| FaceInput::Number(f64::from(value));
+    for (name, value) in [
+        ("tint", FaceInput::Color(format!("#{r:02x}{g:02x}{b:02x}"))),
+        ("gray", number(hair.gray)),
+        // Thin hair shows more of the skin.
+        (
+            "strength",
+            number((0.62 + 0.3 * (hair.density - 1.0)).clamp(0.0, 1.0)),
+        ),
+        ("part", number(f32::from(u8::from(parted)))),
+    ] {
+        layer.inputs.entry(name.into()).or_insert(value);
+    }
+    skin
+}
+
+/// The layer of the skin that shows the roots of the hair.
+pub const SCALP: &str = "scalp";
+
+/// The scalp chart: directions from the middle of the reference head of `hm08`, on which the
+/// head is about a ball. A point of the scalp keeps its place on the chart on every body.
+///
+/// The chart unrolls around the crown. Its x axis runs to the left of the human and its y
+/// axis to the forehead, and the distance from the middle is the angle from the crown.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScalpChart {
+    center: Vec3,
+    axes: Vec3,
+}
+
+/// Vertices of `hm08` that lie at the ends of the axes of the chart: the tops of the ears,
+/// the crown and the back of the head.
+const EARS: [usize; 2] = [979, 7675];
+const CROWN: usize = 881;
+const BACK: usize = 962;
+
+impl ScalpChart {
+    /// The chart of the reference head. `None` for a model of another topology.
+    pub fn new(reference: &[Vec3]) -> Option<Self> {
+        if reference.len() != 18958 {
+            return None;
+        }
+        let ears = EARS.map(|id| reference[id]);
+        let width = ears[0].distance(ears[1]);
+        let center = Self::center(ears);
+        let axes = Vec3::new(
+            0.5 * width,
+            reference[CROWN].y - center.y,
+            center.z - reference[BACK].z,
+        );
+        (axes.min_element() > 0.0).then_some(Self { center, axes })
+    }
+
+    /// The middle of a head, from the tops of its ears.
+    pub fn center(ears: [Vec3; 2]) -> Vec3 {
+        ears[0].midpoint(ears[1]) + Vec3::Z * ears[0].distance(ears[1]) * 0.037
+    }
+
+    /// The direction of a point of the reference head. It is about one long on the scalp.
+    pub fn ray(&self, point: Vec3) -> Vec3 {
+        (point - self.center) / self.axes
+    }
+
+    /// Whether a polygon with these directions lies on the scalp. The face, the neck and the
+    /// folds of the ears do not. One ring of polygons past the hairline does.
+    pub fn holds(rays: &[Vec3]) -> bool {
+        !rays.iter().any(|p| {
+            p.y < -1.02
+                || p.x.abs() > 1.055
+                || (p.y < -0.23 && p.z > -0.20)
+                || (p.y < 0.04 && p.z > 0.48)
+        })
+    }
+
+    /// The place of a direction on the unrolled chart, in radians.
+    pub fn disk(ray: Vec3) -> Vec2 {
+        let horizontal = Vec2::new(ray.x, ray.z);
+        horizontal.normalize_or_zero() * horizontal.length().atan2(ray.y)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn recipe(hair: &str) -> HumanRecipe {
+        let text = format!(
+            r##"{{"format":"bevy-human","id":"a","packages":[{{"id":"human.core","revision":"hm08-v1"}}],
+            "model":"human.core/models/hm08"{hair}}}"##
+        );
+        HumanRecipe::from_json(&text).unwrap().into_recipe()
+    }
+
+    #[test]
+    fn untinted_hair_follows_the_brows() {
+        let mut face = Face {
+            seed: 1289981416,
+            ..Face::default()
+        };
+        let rolled = default_tint(&face);
+        assert_eq!(rolled, default_tint(&face), "repeatable");
+        assert!(
+            FAMILIES
+                .iter()
+                .any(|(low, high, _)| (0..3).all(|c| (low[c]..=high[c]).contains(&rolled[c]))),
+            "{rolled:?} is a brow colour"
+        );
+        let families = (0..64)
+            .map(|seed| {
+                default_tint(&Face {
+                    seed,
+                    ..Face::default()
+                })
+            })
+            .collect::<std::collections::BTreeSet<_>>();
+        assert!(families.len() > 32, "the seed rolls varied colours");
+        // An explicit brow tint wins, and the brows keep their inputs.
+        face.eyebrows
+            .inputs
+            .insert("tint".into(), FaceInput::Color("#A06030".into()));
+        assert_eq!(default_tint(&face), [0xa0, 0x60, 0x30]);
+        assert_eq!(face.eyebrows.inputs.len(), 1);
+    }
+
+    #[test]
+    fn the_scalp_has_the_roots_of_the_hair() {
+        let layer = |recipe: &HumanRecipe| rooted_skin(recipe).layers[SCALP].clone();
+        // A bare head has no roots, but a recipe can ask for those of a shaved one.
+        assert!(!layer(&recipe("")).enabled);
+        let shaved = recipe(r##","skin":{"layers":{"scalp":{"inputs":{"strength":0.5}}}}"##);
+        assert_eq!(rooted_skin(&shaved), shaved.skin);
+        let hair = r##","hair":{"style":"loose_waves","seed":7,"tint":"#a06030"}"##;
+        let own = layer(&recipe(hair));
+        assert_eq!((own.enabled, own.seed), (true, Some(7)));
+        assert_eq!(own.inputs["tint"], FaceInput::Color("#a06030".into()));
+        // What the recipe sets stays.
+        let both = format!(
+            r##"{hair},"skin":{{"layers":{{"scalp":{{"seed":9,"inputs":{{"part":0}}}}}}}}"##
+        );
+        let set = layer(&recipe(&both));
+        assert_eq!(
+            (set.seed, &set.inputs["part"]),
+            (Some(9), &FaceInput::Number(0.0))
+        );
+        assert_eq!(set.inputs["tint"], own.inputs["tint"]);
     }
 }

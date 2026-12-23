@@ -660,7 +660,7 @@ fn hair_report(
         "length": spec.length,
         "density": spec.density,
         "curl": spec.curl,
-        "tint": spec.tint.map(hex),
+        "tint": hex(spec.tint),
         "gray": spec.gray,
         "generator": bevy_human_hair::generator().to_string(),
         "programs": serde_json::Map::from_iter(programs),

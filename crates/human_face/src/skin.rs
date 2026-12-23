@@ -253,7 +253,7 @@ fn paint_with(
             })?;
         runs[task.layer].push((paint, painted));
     }
-    Ok(compose(request.layout, layers.len(), &plain, &runs))
+    Ok(compose(request.layout, layers, &plain, &runs))
 }
 
 /// Run each task. At most `threads` programs run at the same time; the results have
@@ -317,7 +317,7 @@ fn run_all(
 /// nothing, it changes nothing.
 fn compose(
     layout: &Layout,
-    layers: usize,
+    layers: &[Layer],
     plain: &Plain,
     runs: &[Vec<(&Paint, Painted)>],
 ) -> SkinImage {
@@ -505,8 +505,13 @@ fn compose(
     // of its island, where the other side of a seam has another image. A pixel that has
     // its paint from another pixel has the layer of that pixel.
     let fade = u32::from(FADE);
-    margin.retain(|pixel| layout.fade()[*pixel] > 0);
-    for (paint, painted) in runs[1..layers].iter().flatten() {
+    let over = layers.iter().zip(runs).skip(1);
+    for (layer, (paint, painted)) in over.flat_map(|(l, runs)| runs.iter().map(move |r| (l, r))) {
+        // How much of the layer shows at a pixel.
+        let near = |pixel: usize| match layer.over_seams {
+            true => fade,
+            false => u32::from(layout.fade()[pixel]),
+        };
         let maps = maps_of(&painted.maps, &places);
         let (width, height) = (paint.size.0 as usize, paint.size.1 as usize);
         let own = (0..width * height).map(|index| (pixel_of(paint, index), index));
@@ -517,7 +522,7 @@ fn compose(
             (column < width && row < height).then_some((*pixel, row * width + column))
         });
         for (pixel, index) in own.chain(lent) {
-            let near = u32::from(layout.fade()[pixel]);
+            let near = near(pixel);
             if near == 0 {
                 continue;
             }

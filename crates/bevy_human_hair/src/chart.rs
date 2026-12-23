@@ -1,7 +1,7 @@
 //! The chart is a polar disk on the unmodified hm08 head. The lookup is in
 //! logical topology. Neither UV splits nor visibility masks enter a binding.
 use crate::{Guide, GuideBinding, ScalpInput, ScalpLandmarks, error};
-use human_core::{ErrorCode, HumanResult, Vec2, Vec3, rig::Influence};
+use human_core::{ErrorCode, HumanResult, Vec2, Vec3, hair::ScalpChart, rig::Influence};
 use std::{
     collections::BTreeSet,
     f32::consts::{PI, TAU},
@@ -35,14 +35,8 @@ impl ScalpLandmarks {
     }
 
     pub(crate) fn center(&self) -> Vec3 {
-        let mid = self.ears[0].midpoint(self.ears[1]);
-        mid + Vec3::Z * self.head_width() * 0.037
+        ScalpChart::center(self.ears)
     }
-}
-
-pub(crate) fn disk(ray: Vec3) -> Vec2 {
-    let horizontal = Vec2::new(ray.x, ray.z);
-    horizontal.normalize_or_zero() * horizontal.length().atan2(ray.y)
 }
 
 fn uv_disk([u, v]: [f32; 2]) -> Vec2 {
@@ -118,34 +112,20 @@ impl<'a> Chart<'a> {
                 "hm08 rest and reference heads do not match",
             ));
         }
-        let base = ScalpLandmarks::hm08(reference)?;
-        let center = base.center();
-        let scale = Vec3::new(
-            0.5 * base.head_width(),
-            base.crown.y - center.y,
-            center.z - reference[962].z,
-        );
-        if scale.min_element() <= 0.0 {
+        let Some(chart) = ScalpChart::new(reference) else {
             return Err(error(
                 ErrorCode::HumanGeometry,
-                "invalid reference head axes",
+                "the reference is no head of hm08",
             ));
-        }
+        };
         let mut normals = vec![Vec3::ZERO; reference.len()];
         let mut faces = Vec::new();
         for (i, &tri) in input.triangles.iter().enumerate() {
-            let rays = tri.map(|id| (reference[id as usize] - center) / scale);
-            // Remove the face, neck and ear folds before chart projection.
-            // Keep a margin of one ring at the hairline for interpolation.
-            if rays.iter().any(|p| {
-                p.y < -1.02
-                    || p.x.abs() > 1.055
-                    || (p.y < -0.23 && p.z > -0.20)
-                    || (p.y < 0.04 && p.z > 0.48)
-            }) {
+            let rays = tri.map(|id| chart.ray(reference[id as usize]));
+            if !ScalpChart::holds(&rays) {
                 continue;
             }
-            let uv = rays.map(disk);
+            let uv = rays.map(ScalpChart::disk);
             if (uv[1] - uv[0]).perp_dot(uv[2] - uv[0]) >= -1e-8 {
                 continue;
             }
@@ -166,7 +146,7 @@ impl<'a> Chart<'a> {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .map(|id| {
-                let ray = (reference[id as usize] - center) / scale;
+                let ray = chart.ray(reference[id as usize]);
                 let at = ray.normalize_or(Vec3::Y) * HEAD;
                 (at, (input.positions[id as usize] - fitted) / width - at)
             })

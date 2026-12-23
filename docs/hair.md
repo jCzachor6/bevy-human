@@ -119,6 +119,14 @@ beside knot `k` of the others. The fitter pushes that part as one piece, so a ta
 keeps its section on every body. `HairBundle` holds the axis from the tie on, its radius
 at each knot and one set of bone influences for the bundle. A band belongs to its bundle.
 
+## Roots
+
+The skin under the hair has the layer [`scalp`](skin.md#recipe) in the colour of the hair. It
+closes the small gaps between the locks and makes the hairline soft: the skin gets darker over
+the last centimeter before the hair. Its program shares the hairline and the part with the hair
+programs and gets their seed. `human_core::hair::rooted_skin` fills in what the recipe does not
+set, so a new colour of the hair paints the skin again.
+
 ## Fiber maps
 
 [fibers.ips](../assets/ips/hair/fibers.ips) draws one 2048 × 512 atlas. The eight tiles
