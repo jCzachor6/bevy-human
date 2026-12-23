@@ -191,7 +191,7 @@ fn paint_with(
             (skin_seed, inputs)
         } else {
             let chosen = request.skin.layers.get(layer.name);
-            if chosen.is_some_and(|chosen| !chosen.enabled) {
+            if !layer.paints(chosen) {
                 continue;
             }
             let inputs = typed_inputs(
@@ -311,10 +311,11 @@ fn run_all(
 /// pixel of an island or of the margin around it that no program painted gets the paint
 /// of the nearest painted pixel. At a seam of the body the colours and the maps of both
 /// sides go to their mean, and the relief goes to flat.
-/// Then each other layer over it, which fades to nothing at the border of its island. A
-/// layer moves a map toward its own value: it multiplies a map whose neutral value is
-/// 255, and keeps the larger value of a map whose neutral value is 0. Where it paints
-/// nothing, it changes nothing.
+/// Then each other layer over it, which fades to nothing at the border of its island. After
+/// a layer that goes on over the seams, both sides go to their mean once more. A layer
+/// moves a map toward its own value: it multiplies a map whose neutral value is 255, and
+/// keeps the larger value of a map whose neutral value is 0. Where it paints nothing, it
+/// changes nothing.
 fn compose(
     layout: &Layout,
     layers: &[Layer],
@@ -561,6 +562,15 @@ fn compose(
                     (*out).max(value as u8)
                 };
             }
+        }
+    }
+    // Both sides of a seam get the same paint of a layer that goes on over it, but each side
+    // rounds the fine marks to its own pixels.
+    let mut painted = layers.iter().zip(runs).filter(|(_, runs)| !runs.is_empty());
+    if painted.any(|(layer, _)| layer.over_seams) {
+        stitch_seams(&mut color, layout.seams(), 3);
+        for (_, image) in &mut packed {
+            stitch_seams(image, layout.seams(), 4);
         }
     }
     let mut maps = MaterialMaps {

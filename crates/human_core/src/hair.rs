@@ -5,7 +5,7 @@ use crate::{
     face::{FaceKind, parse_color},
     geometry::BaseModel,
     profile::hm08::BODY,
-    recipe::{Face, FaceInput, HairStyle, HumanRecipe, Skin, SkinLayer},
+    recipe::{Face, FaceInput, HairStyle, HumanRecipe, Skin},
 };
 use serde::Serialize;
 
@@ -159,12 +159,6 @@ fn mix(seed: u32) -> u64 {
 pub fn rooted_skin(recipe: &HumanRecipe) -> Skin {
     let mut skin = recipe.skin.clone();
     let Some(hair) = HairSpec::of(recipe) else {
-        skin.layers
-            .entry(SCALP.into())
-            .or_insert_with(|| SkinLayer {
-                enabled: false,
-                ..SkinLayer::default()
-            });
         return skin;
     };
     let layer = skin.layers.entry(SCALP.into()).or_default();
@@ -299,7 +293,9 @@ mod tests {
     fn the_scalp_has_the_roots_of_the_hair() {
         let layer = |recipe: &HumanRecipe| rooted_skin(recipe).layers[SCALP].clone();
         // A bare head has no roots, but a recipe can ask for those of a shaved one.
-        assert!(!layer(&recipe("")).enabled);
+        let bare = recipe("");
+        assert_eq!(rooted_skin(&bare), bare.skin);
+        assert!(!crate::skin::layer(SCALP).unwrap().paints(None));
         let shaved = recipe(r##","skin":{"layers":{"scalp":{"inputs":{"strength":0.5}}}}"##);
         assert_eq!(rooted_skin(&shaved), shaved.skin);
         let hair = r##","hair":{"style":"loose_waves","seed":7,"tint":"#a06030"}"##;
