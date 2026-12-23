@@ -1,8 +1,8 @@
 # Skin programs
 
 The [Infinite Props](https://infiniteprops.dev) programs paint the skin of a generated human.
-One program sets the tone. Eleven programs paint the base. Fourteen programs add the complexion,
-blush, age marks, freckles, moles and the roots of the hair. Three programs paint the tiles of the pores and the fine lines. A program can
+One program sets the tone. Eleven programs paint the base. Fifteen programs add the complexion,
+blush, age marks, freckles, moles, a shaved beard and the roots of the hair. Three programs paint the tiles of the pores and the fine lines. A program can
 also supply the normal map `relief` and [material maps](#material-maps). See
 [painted skin](../../../docs/skin.md) for the recipe, regions, seams and light.
 
@@ -40,6 +40,7 @@ places in it are in pixels of the region.
 | `age_head_maps.ips` | 690 x 730 | medium | Relief: wrinkles on the forehead, between the brows, at the corner of and under the eye, from the nose to the mouth, from the mouth down, over the upper lip, on the cheek and on the neck, and bags under the eyes. Deeper fine lines and pores. |
 | `age_hand.ips` | 403 x 389 | medium | Age spots, fine crossed lines and wrinkles over the joints of the hand. |
 | `freckles_head.ips`, `freckles_body.ips`, `freckles_hand.ips` | head (1380 x 1460), body, hand | high | Freckles of two or three sizes in clusters, part of them faded: most on the nose and the cheeks, the arm, the shoulder, the upper back and chest, and the back of the hand. |
+| `stubble.ips` | 2160 x 1170, the chart of the beards | medium | A shaved beard through the mesh region `beard`: the shade of the hair in the skin, a dot for each root, and short tips along the growth of a beard, the most on the lip and the chin. Near the full `amount` a warm shade closes the skin, as the ground of a grown beard. It imports the borders of a beard from `../hair/face.ips`. |
 | `scalp.ips` | 1536 x 1536, the scalp chart | medium | The roots of the hair through the mesh region `scalp`: the shade, a dot for each group of hairs, short stubs at the hairline and the part. It imports the hairline and the part from `../hair/layout.ips`. |
 | `moles_head.ips`, `moles_body.ips` | head, body | high | Small dark moles, most of them a little raised; rarely a light brown or a red birthmark on the body. Relief: the raised moles. |
 | `pores.ips` | 1024 x 1024 | low | The tile of the pores, 40 by 40 mm, without a seam: a round pit in each cell of a wrapped lattice, some large and most small, furrows between them, and grain. |
@@ -100,6 +101,8 @@ fork on `side`, so both sides and all regions of one human agree.
 | `blush_*.ips` | `blush`, `blush tint` | The strength (0.04 to 0.7, mostly light) and the color. |
 | `age_head_maps.ips` | `wrinkles`, `crease breaks` | The long folds meet at the center line. Short folds and breaks vary on each side. |
 | `age_head.ips` | `age` with the side | The spots and the vessels. |
+| `stubble.ips` | `border`, `patches` | The bays in the borders of the beard, and its thin places. |
+| `stubble.ips` | `tips` | The place, length and way of each hair. |
 | `pores.ips`, `furrows.ips`, `swell.ips` | `places`, `sizes`, `turns`, `first`, `second`, `across`, `grain` | One seed for all humans. |
 | `freckles_*.ips` | `freckles`, `freckle tint` | Whether there are freckles (for half of the seeds), how many, and their color. |
 | `freckles_*.ips` | `freckle spots`, `small freckles`, `freckle keep`, `freckle clusters`, with the side | The places of the freckles. |
@@ -126,6 +129,8 @@ Each program has the inputs `tone` (a transparent color paints with a default to
 | `freckles_*.ips` | `amount` | `-1` rolls. bevy-human accepts `0` to `1`. |
 | `freckles_*.ips` | `tint` | A transparent color rolls a brown of the tone. |
 | `moles_*.ips` | `amount` | `-1` rolls. bevy-human accepts `0` to `1`. |
+| `stubble.ips` | `amount`, `length`, `gray` | `0` to `1`. |
+| `stubble.ips` | `tint` | The color of the hair. A transparent color is a dark brown. |
 
 The tables `human_core::skin::INPUTS` and `human_core::skin::LAYERS` specify the names and ranges. A test compares the names and the
 kinds with the compiled programs, and the size of the image of each program with its canvas: the canvas of its region, or twice

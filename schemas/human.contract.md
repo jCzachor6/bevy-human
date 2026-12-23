@@ -169,9 +169,10 @@ with a color image, a normal image, and material maps of 2048 by 2048 pixels in 
 A model with another texture layout gets its default material, and the result has a diagnostic at `/skin`.
 The package ID `human.skin` is reserved. Reject it in `packages`.
 
-The skin is a base and the layers `blush`, `age`, `freckles`, `moles`, and `scalp`, painted in this order.
+The skin is a base and the layers `complexion`, `blush`, `age`, `freckles`, `moles`, `stubble`, and `scalp`, painted in this order.
 The base uses `skin.seed`, or `face.seed` when `skin.seed` is `null`. A layer uses its own `seed`;
-if that seed is `null`, the layer uses the seed of the skin. A layer that `skin.layers` does not name is on.
+if that seed is `null`, the layer uses the seed of the skin. A layer that `skin.layers` does not name is on,
+except `stubble`, which is off, and `scalp`, which follows the hair.
 A disabled layer is not painted. Its inputs are still checked. Reject an unknown layer name, `base` included,
 with `HUMAN_UNKNOWN_CONTROL`. Inputs follow the rules of the face parts.
 
@@ -183,12 +184,16 @@ with `HUMAN_UNKNOWN_CONTROL`. Inputs follow the rules of the face parts.
 | `skin` | `lip_gloss` | `[0,1]`: how wet the lips are |
 | `skin` | `lid_shade` | `[0,1]`: how dark the upper eyelids are |
 | `skin` | `under_eye` | `[0,1]`: how dark the skin under the eyes is |
+| `complexion` | `pores`, `oiliness`, `capillaries`, `pigmentation`, `cavity`, `fine_wrinkles` | `[0,1]` each |
 | `blush` | `strength` | `[0,1]` |
 | `blush` | `tint` | Color of the blush |
 | `age` | `strength` | `[0,1]`; without it, the strength follows `body.age` |
 | `freckles` | `amount` | `[0,1]` |
 | `freckles` | `tint` | Color of the freckles |
 | `moles` | `amount` | `[0,1]` |
+| `stubble` | `amount` | `[0,1]`: how dense and how dark the shaved beard is; `1` is the ground of a grown beard |
+| `stubble` | `length` | `[0,1]`: from hair that ends at the skin to tips of about 1 mm |
+| `stubble` | `tint`, `gray` | Color of the hair, and the fraction of gray hair |
 | `scalp` | `strength` | `[0,1]`: how dark the roots of the hair make the skin; `0` hides them |
 | `scalp` | `tint`, `gray` | Color of the hair, and the fraction of gray hair |
 | `scalp` | `part` | `[0,1]`: `0` for no part, `1` for a clear one |

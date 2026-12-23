@@ -282,11 +282,16 @@ mod tests {
                 } else {
                     1
                 };
-                // The roots of the hair paint on the chart of the scalp only.
+                // The roots of the hair and of a beard paint on charts of their own only.
                 let own = [Some([program.region.size().0 * scale, rows * scale])];
+                let elsewhere = [human_core::hair::SCALP, human_core::skin::STUBBLE];
                 assert_eq!(
                     sizes,
-                    if layer.over_seams { &[] } else { &own[..] },
+                    if elsewhere.contains(&layer.name) {
+                        &[]
+                    } else {
+                        &own[..]
+                    },
                     "{}: the canvas of the chart",
                     program.name
                 );
