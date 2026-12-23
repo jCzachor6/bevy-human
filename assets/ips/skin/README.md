@@ -142,7 +142,8 @@ bevy-human sets them for each run. `tone.ips` has only `tone` and `gender`.
 | `freckles_*.ips` | `amount` | `-1` rolls. bevy-human accepts `0` to `1`. |
 | `freckles_*.ips` | `tint` | A transparent color rolls a brown of the tone. |
 | `moles_*.ips` | `amount` | `-1` rolls. bevy-human accepts `0` to `1`. |
-| `stubble.ips` | `amount`, `length`, `gray` | `0` to `1`. |
+| `stubble.ips`, `stubble_maps.ips` | `amount`, `length`, `gray` | `0` to `1`. |
+| `stubble.ips`, `stubble_maps.ips` | `lip`, `chin` | `0` to `1` for the moustache and the goatee. `-1`: as `amount`. |
 | `stubble.ips` | `tint` | The color of the hair. A transparent color is a dark brown. |
 | `dirt_*.ips` | `amount` | `0` to `1`. |
 | `dirt_*.ips` | `tint` | The color of the dirt. A transparent color is a brown soot. |

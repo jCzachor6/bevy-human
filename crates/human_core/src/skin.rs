@@ -358,6 +358,8 @@ pub const LAYERS: &[Layer] = &[
         on_request: true,
         inputs: &[
             ("amount", PART),
+            ("lip", PART),
+            ("chin", PART),
             ("length", PART),
             ("tint", InputKind::Color),
             ("gray", PART),
