@@ -149,6 +149,7 @@ fn rest_pose_is_identity_and_child_rotation_deforms_only_its_region() {
         uvs: vec![Default::default(); 2],
         indices: vec![0, 1, 0],
         render_to_logical: vec![0, 1],
+        ..Default::default()
     };
     let posed =
         human_core::rig::skin_render_geometry_with_matrices(&geometry, &rig.weights, &matrices)

@@ -107,20 +107,8 @@ impl Color {
         if let Some(overrides) = &input.overrides {
             human_assets::export::apply_surface(&mut m, overrides);
         }
-        let mut image = input.archive.color(limit)?;
-        if let Some(img) = &image
-            && !matches!(
-                img.texture_descriptor.format,
-                TextureFormat::Rgba8UnormSrgb | TextureFormat::Rgba8Unorm
-            )
-        {
-            image = Some(
-                img.convert(TextureFormat::Rgba8UnormSrgb)
-                    .ok_or_else(|| error("unsupported atlas texture"))?,
-            );
-        }
         Ok(Self {
-            image,
+            image: input.archive.color(limit)?,
             factor: m.color_srgba,
         })
     }
@@ -136,7 +124,7 @@ impl Color {
             let offset = 4 * (y * image.width() as usize + x);
             pixel.copy_from_slice(&data[offset..offset + 4]);
         }
-        let (linear, srgb) = srgb_tables();
+        let (linear, srgb) = blocks::tables();
         for (c, v) in pixel.iter_mut().enumerate() {
             if self.factor[c] == 1. {
                 continue;
@@ -279,7 +267,8 @@ pub(super) fn paint(builder: &Builder<'_>, group: &[usize]) -> HumanResult<Paint
         RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
     );
     image.sampler = ImageSampler::linear();
-    add_mip_levels(&mut image, true);
+    blocks::add_levels(&mut image, Content::Color, 1);
+    blocks::compress(&mut image, Content::Color, builder.cache.blocks, 1);
     paint.bytes = image.data.as_ref().map_or(0, Vec::len);
     paint.images[0] = Some(Upload::new(image));
     Ok(paint)

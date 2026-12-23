@@ -126,13 +126,19 @@ pub fn reduce(
             "incomplete render surface for reduction",
         ));
     }
-    let mut surface = ReducedSurface {
-        geometry: geometry.clone(),
-        weights: weights.to_vec(),
-    };
     if level == DetailLevel::L0 {
-        return Ok(surface);
+        return Ok(ReducedSurface {
+            geometry: geometry.clone(),
+            weights: weights.to_vec(),
+        });
     }
+    // A refined surface has its logical mesh inside: a better start than the fine triangles.
+    let geometry = geometry.unrefined().into_owned();
+    let n = geometry.positions.len();
+    let mut surface = ReducedSurface {
+        weights: weights[..n.min(weights.len())].to_vec(),
+        geometry,
+    };
     let g = &mut surface.geometry;
     match kind {
         SurfaceKind::Face(kind @ (FaceKind::Eyebrows | FaceKind::Lashes)) => {

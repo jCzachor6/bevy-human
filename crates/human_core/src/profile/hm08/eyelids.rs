@@ -11,6 +11,7 @@ use crate::{
     face::globe,
     geometry::{BaseModel, RenderGeometry},
     profile::ual1::{LID_JOINTS, LID_UNITS},
+    refine::Refinement,
     rig::{BoneDefinition, FittedRig, Influence, merge_weights},
 };
 
@@ -344,26 +345,40 @@ impl RestFace {
         body: &mut RenderGeometry,
         positions: &[Vec3],
         [left, right]: [Vec3; 2],
+        finer: Option<&Refinement>,
     ) {
-        let mut wet = std::collections::BTreeMap::new();
+        let mut wet = vec![None; positions.len()];
         for (rings, center) in self.lids.iter().zip([right, left]) {
             let at = |i: usize| positions[rings[1][i]];
             for i in 0..N {
                 let along = at((i + 1) % N) - at((i + N - 1) % N);
                 let radial = (at(i) - center).normalize_or(Vec3::Z);
                 let into = -center.x.signum() * along.cross(radial).normalize_or_zero();
-                wet.insert(rings[0][i] as u32, radial);
-                wet.insert(
-                    rings[1][i] as u32,
-                    (radial + 0.71 * into).normalize_or(radial),
-                );
+                wet[rings[0][i]] = Some(radial);
+                wet[rings[1][i]] = Some((radial + 0.71 * into).normalize_or(radial));
             }
         }
+        if let Some(finer) = finer {
+            // A vertex between the film and the dry skin turns from one to the other.
+            for ((film, share), normal) in finer.between(&wet).into_iter().zip(&mut body.normals) {
+                if share > 0. {
+                    *normal = (film + *normal * (1. - share)).normalize_or(*normal);
+                }
+            }
+            return;
+        }
         for (&logical, normal) in body.render_to_logical.iter().zip(&mut body.normals) {
-            if let Some(&n) = wet.get(&logical) {
+            if let Some(n) = wet[logical as usize] {
                 *normal = n;
             }
         }
+    }
+
+    /// The vertices whose influences meet at the contact line of a closed eye.
+    pub(crate) fn lid_margin(&self) -> impl Iterator<Item = usize> {
+        self.lids
+            .iter()
+            .flat_map(|rings| rings.iter().take(4).flatten().copied())
     }
 
     /// The source weights vary sharply across the free margin. A blink then

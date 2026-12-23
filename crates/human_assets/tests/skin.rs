@@ -362,7 +362,8 @@ fn the_painted_skin_of_the_real_body_is_whole_and_the_same_with_each_number_of_t
                 "blush": { "inputs": { "strength": 0.6 } },
                 "age": { "inputs": { "strength": 0.8 } },
                 "freckles": { "inputs": { "amount": 0.8 } },
-                "moles": { "inputs": { "amount": 0.5 } }
+                "moles": { "inputs": { "amount": 0.5 } },
+                "scalp": {}
             }
         }"##,
     )

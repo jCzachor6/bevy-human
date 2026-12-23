@@ -289,7 +289,8 @@ A seam is an edge of the body that has a place in the image at each side: the ne
 the wrists, the ankles, the cut along each arm and each leg, the sides of the fingers and the toes, the lips and the
 mouth, the eyelids and the sockets. At each seam the colors of the base go to the mean of both sides
 in a band of 8 pixels, and the relief of the base goes to flat. A layer over the base fades to nothing in 6 pixels
-before the border of its island. Thus no seam shows as a line, and the programs need no data about the seams.
+before the border of its island. The scalp goes on up to the border on both sides, and after it both sides go to
+their mean once more. Thus no seam shows as a line, and the programs need no data about the seams.
 
 ## Material maps
 

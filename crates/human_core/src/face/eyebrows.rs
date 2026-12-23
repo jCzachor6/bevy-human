@@ -10,6 +10,7 @@ use crate::{
     build::GeneratedPart,
     geometry::BaseModel,
     recipe::{Face, FaceInput},
+    refine,
     rig::Influence,
 };
 use glam::Mat2;
@@ -278,9 +279,8 @@ pub(super) fn build(
                 let x = BED_ALONG[0] + (BED_ALONG[1] - BED_ALONG[0]) * u;
                 let anchor = skin.anchor(line.place(x, BED_ACROSS * (1.0 - 2.0 * v)))?;
                 let normal = blend(&skin.normals, &anchor).normalize_or(Vec3::Z);
-                surface
-                    .positions
-                    .push(blend(positions, &anchor) + normal * 0.0002);
+                let place = refine::between(anchor.0, anchor.1, positions, &skin.normals);
+                surface.positions.push(place + normal * 0.0002);
                 surface.normals.push(normal);
                 surface.uvs.push(Vec2::new(u, 0.5 * v));
                 influence(&anchor, 1)?;
@@ -305,10 +305,8 @@ pub(super) fn build(
                 let normal = blend(&skin.normals, &anchor).normalize_or(Vec3::Z);
                 // The hair leaves the skin steeply and lies down to its tip.
                 let height = 0.15 + lift * 0.001 * t * (1.75 - 0.75 * t);
-                *place = (
-                    blend(positions, &anchor) + normal * (height * 0.001),
-                    normal,
-                );
+                let on_skin = refine::between(anchor.0, anchor.1, positions, &skin.normals);
+                *place = (on_skin + normal * (height * 0.001), normal);
                 influence(&anchor, 2)?;
                 at += Vec2::from_angle(first + turn * (t + 0.5 / (KNOTS - 1) as f32)) * step;
             }

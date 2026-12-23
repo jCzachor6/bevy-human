@@ -164,6 +164,8 @@ pub struct ImportedAttachment {
     pub material: AssetId,
     pub affine_sum_tolerance: f32,
     pub cloth: Option<Cloth>,
+    /// How often the drawn surface is refined at full detail, from 0 to 2.
+    pub subdivision: u8,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct NativeMaterial {
