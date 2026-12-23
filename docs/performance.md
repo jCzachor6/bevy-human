@@ -2,7 +2,47 @@
 
 These are measurements, not guarantees. They apply to the named machine, build, and data.
 
-## Measure
+## Measure humans in a scene
+
+```sh
+cargo run --release --locked -p human_preview --features hair-motion,cloth-motion --bin human_bench -- \
+  --json bench.json
+```
+
+`human_bench` draws generated humans without a window and prints a table. Use it on a machine that does nothing else.
+
+| Scene | What it shows |
+| --- | --- |
+| `close-up` | The head and the shoulders of one hero fill the picture. |
+| `hero` | One hero from head to foot, walking. |
+| `line` | Eight heroes in a line at full detail, walking. |
+| `crowd` | 100 characters at the detail that the plugin chooses, in twelve looks. |
+
+The picture has 1920 x 1080 pixels and four samples per pixel, with one light and its shadow maps. Hair and garments move.
+
+| Option | Meaning |
+| --- | --- |
+| `--scene NAME` | Measure this scene. Give it several times for several scenes. |
+| `--recipe FILE` | Use this recipe. Give it several times: the actors take turns. |
+| `--rounds N`, `--frames N` | How often, and how many frames. The defaults are 5 and 60. |
+| `--json FILE` | Write all values. |
+| `--pictures FOLDER` | Write a picture of each scene, to see what was measured. |
+
+How the values come about:
+
+- Each scene runs in a process of its own. The start is the time from the request to the first complete picture, with all
+  shaders compiled. The files are in the memory of the operating system.
+- `build` gives the stages of the first build on its worker: reading, shape, paint, blocks (smaller levels and compression)
+  and meshes. A host reads them from the component `HumanBuildTimes`.
+- The app and the renderer take turns, and each frame ends before the next begins. So the time of each part is its own. A
+  game lets them overlap, and its frame is as long as the slowest of the three.
+- The time of the GPU goes from the first to the last work of a frame. The cost of a part is the difference between frames
+  with it and without it, side by side in several rounds. Apple chips give no time between the passes of a frame, and this
+  way needs none.
+- `draws` counts different meshes. Bevy draws all surfaces with the same mesh and material in one call for each pass.
+- `memory` gives the images and meshes that the humans added on the GPU, and the memory of the whole process.
+
+## Measure a build without a renderer
 
 ```sh
 cargo run --release --locked -p human_tool -- measure assets/humans/dressed-rigged.human.json \

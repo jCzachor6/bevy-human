@@ -81,8 +81,7 @@ pub(crate) fn run(job: &PaintJob<'_>) -> Result<Painted, String> {
     if let Some((width, height)) = job.size {
         request = request.size(width, height);
     }
-    let generated = program
-        .generate(&request)
+    let generated = human_core::program_time::timed(|| program.generate(&request))
         .map_err(|error| error.to_string())?;
     let mut normal = None;
     let mut maps = Vec::new();
