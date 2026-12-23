@@ -8,6 +8,7 @@ use crate::{
     recipe::{Body, Face, FaceInput, HairStyle, HumanRecipe, Skin},
 };
 use serde::Serialize;
+use std::{collections::BTreeMap, sync::OnceLock};
 
 /// The package ID of the hair. No package has it.
 pub const PACKAGE: &str = "human.hair";
@@ -260,9 +261,63 @@ impl ScalpChart {
     }
 }
 
+/// The chart of the beard: the lower face of the reference head of `hm08`, unrolled flat like a
+/// mask. The mouth is a hole in it. The x axis runs to the left of the human and the y axis from
+/// the nose over the chin and the throat to the neck. The unit is the width of the head, and a
+/// length on the chart is about the length on the skin: a part of the skin gets longer or
+/// shorter by a third at most. `scripts/beard-chart.py` made the table.
+#[derive(Debug)]
+pub struct BeardChart(BTreeMap<u32, Vec2>);
+
+impl BeardChart {
+    /// The first corner of the unit square of the chart, and its size.
+    const CORNER: Vec2 = Vec2::new(-1.2, -0.2);
+    const SIZE: Vec2 = Vec2::new(2.4, 1.3);
+
+    pub fn hm08() -> &'static Self {
+        static CHART: OnceLock<BeardChart> = OnceLock::new();
+        CHART.get_or_init(|| {
+            let table = include_bytes!("profile/hm08/beard.bin").as_chunks::<6>().0;
+            let rows = table.iter().map(|&[a, b, c, d, e, f]| {
+                let at = [[c, d], [e, f]].map(|v| f32::from(i16::from_le_bytes(v)) / 16384.0);
+                (u32::from(u16::from_le_bytes([a, b])), Vec2::from(at))
+            });
+            Self(rows.collect())
+        })
+    }
+
+    /// The place of a vertex of the body, or `None` for a vertex outside the chart.
+    pub fn place(&self, vertex: u32) -> Option<Vec2> {
+        self.0.get(&vertex).copied()
+    }
+
+    /// The place of a point of the unit square, which roots and canvases use.
+    pub fn from_unit(at: Vec2) -> Vec2 {
+        Self::CORNER + at * Self::SIZE
+    }
+
+    pub fn to_unit(place: Vec2) -> Vec2 {
+        (place - Self::CORNER) / Self::SIZE
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_beard_chart_is_the_same_on_both_sides() {
+        let chart = BeardChart::hm08();
+        assert_eq!(chart.0.len(), 1089);
+        let places = chart.0.values().copied().collect::<Vec<_>>();
+        for place in &places {
+            let unit = BeardChart::to_unit(*place);
+            assert!(unit.cmpge(Vec2::ZERO).all() && unit.cmple(Vec2::ONE).all());
+            assert!(BeardChart::from_unit(unit).distance(*place) < 1e-6);
+            let twin = *place * Vec2::new(-1.0, 1.0);
+            assert!(places.iter().any(|p| p.distance(twin) < 1e-4), "{place}");
+        }
+    }
 
     fn recipe(hair: &str) -> HumanRecipe {
         let text = format!(
