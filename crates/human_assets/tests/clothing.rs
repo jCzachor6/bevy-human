@@ -115,6 +115,7 @@ fn parse_obj(text: &str) -> ClothingMesh {
         polygons,
         groups,
         cloth: None,
+        subdivision: 0,
     }
 }
 

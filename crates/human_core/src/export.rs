@@ -282,7 +282,7 @@ impl ExportHuman {
                 normals: std::mem::take(&mut mesh.normals),
                 uvs: std::mem::take(&mut mesh.uvs),
                 indices: std::mem::take(&mut mesh.indices),
-                render_to_logical: Vec::new(),
+                ..Default::default()
             };
             *mesh = compact(
                 mesh.name.clone(),
@@ -497,6 +497,7 @@ mod tests {
             normals: vec![Vec3::Y; 5],
             uvs: (0..5).map(|i| Vec2::splat(i as f32)).collect(),
             indices: vec![4, 2, 1],
+            coarse: Vec::new(),
             render_to_logical: (0..5).collect(),
         };
         let weights: Vec<_> = (0..5)

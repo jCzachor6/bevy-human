@@ -17,16 +17,18 @@ pub(crate) struct SharedImage {
 }
 
 impl SharedImage {
-    fn new(image: Image) -> Self {
+    fn new(mut image: Image, blocks: Blocks) -> Self {
         let data = image.data.as_deref().unwrap_or_default();
         let layer = data.len() / image.texture_descriptor.size.depth_or_array_layers as usize;
+        // The last mip level has one pixel.
+        let means = data
+            .chunks_exact(layer.max(4))
+            .filter_map(|layer| layer.last_chunk::<4>().copied())
+            .collect();
+        blocks::compress(&mut image, Content::Data, blocks, blocks::threads());
         Self {
-            bytes: data.len(),
-            // The last mip level has one pixel.
-            means: data
-                .chunks_exact(layer.max(4))
-                .filter_map(|layer| layer.last_chunk::<4>().copied())
-                .collect(),
+            bytes: image.data.as_ref().map_or(0, Vec::len),
+            means,
             upload: Upload::new(image),
         }
     }
@@ -58,12 +60,18 @@ impl GarmentPaint {
                 let bytes = package
                     .read_payload(path)
                     .map_err(|e| error(e.to_string()))?;
-                let image = decode(&bytes, false, path)?;
-                Ok(SharedImage::new(if trims {
+                let texture = MaterialTexture {
+                    path: path.clone(),
+                    image: TextureImage::Png(bytes),
+                };
+                // All garments of a world share this image, so no build pays for it.
+                let image = pixels(texture, Content::Data, &mut usize::MAX.clone())?;
+                let image = if trims {
                     strips(image)?
                 } else {
                     repeating(image)
-                }))
+                };
+                Ok(SharedImage::new(image, cache.blocks))
             })
         };
         Ok(Self {
@@ -192,7 +200,7 @@ fn sampler(v: ImageAddressMode) -> ImageSampler {
 }
 
 fn repeating(mut image: Image) -> Image {
-    add_mip_levels(&mut image, false);
+    blocks::add_levels(&mut image, Content::Data, blocks::threads());
     image.sampler = sampler(ImageAddressMode::Repeat);
     image
 }
@@ -221,7 +229,7 @@ fn strips(image: Image) -> HumanResult<Image> {
             TextureFormat::Rgba8Unorm,
             RenderAssetUsages::RENDER_WORLD,
         );
-        add_mip_levels(&mut layer, false);
+        blocks::add_levels(&mut layer, Content::Data, 1);
         levels = layer.texture_descriptor.mip_level_count;
         all.extend(layer.data.unwrap_or_default());
     }

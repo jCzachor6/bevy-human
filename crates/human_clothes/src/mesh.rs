@@ -34,6 +34,10 @@ pub struct ClothingMesh {
     pub groups: BTreeMap<String, Vec<u32>>,
     /// The free weight of each position and the fabric, for a garment that moves on its own.
     pub cloth: Option<Cloth>,
+    /// How often the drawn surface is refined at full detail, from 0 to 2. The polygons then
+    /// give the shape of a smooth surface: a border stays a smooth curve, and a turn needs a
+    /// row of polygons at each side to stay tight.
+    pub subdivision: u8,
 }
 
 /// The fitted binding of one clothing vertex.

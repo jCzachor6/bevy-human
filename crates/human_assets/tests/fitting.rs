@@ -89,7 +89,8 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
     assert_eq!(dressed.attachments.len(), 10);
     assert!(!dressed.masked_body_indices.is_empty());
     // The full helper surface remains available, but its extra triangles are absent from production.
-    assert!(dressed.base_surface.indices.len() > dressed.body.indices.len());
+    assert!(dressed.base_surface.indices.len() > dressed.body.coarse.len());
+    let logical = dressed.logical_positions.len() as u32;
     let visible: std::collections::BTreeSet<_> = imported
         .base
         .visible_body_vertices
@@ -101,7 +102,8 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
             .body
             .indices
             .iter()
-            .all(|i| visible.contains(&dressed.body.render_to_logical[*i as usize]))
+            .map(|i| dressed.body.render_to_logical[*i as usize])
+            .all(|vertex| vertex >= logical || visible.contains(&vertex))
     );
     assert_surface(&dressed.body);
     for part in &dressed.attachments {
@@ -493,6 +495,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         &mut expected,
         &outfit.attachments[&inner_id].bindings,
         &mask,
+        None,
     )
     .unwrap();
     assert!(

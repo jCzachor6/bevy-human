@@ -758,7 +758,8 @@ fn valid_hair_takes_its_defaults_from_the_style_and_the_face() {
         (spec.style, spec.seed, spec.length, spec.density, spec.curl),
         (HairStyle::LooseWaves, 77, 1.0, 1.0, 0.35)
     );
-    assert_eq!((spec.tint, spec.gray, spec.motion), (None, 0.0, false));
+    let brows = human_core::hair::default_tint(&checked.recipe().face);
+    assert_eq!((spec.tint, spec.gray, spec.motion), (brows, 0.0, false));
     for (style, curl) in HairStyle::ALL
         .into_iter()
         .zip([0.35, 0.20, 0.25, 0.30, 0.85])
@@ -785,7 +786,7 @@ fn valid_hair_takes_its_defaults_from_the_style_and_the_face() {
     let spec = example.hair().unwrap();
     assert_eq!(
         (spec.seed, spec.tint, spec.gray),
-        (1289981416, Some([0x54, 0x38, 0x2b]), 0.05)
+        (1289981416, [0x54, 0x38, 0x2b], 0.05)
     );
     let canonical = example.canonical_json().unwrap();
     assert_eq!(

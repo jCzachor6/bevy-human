@@ -53,7 +53,8 @@ for source in "$SOURCES"/skin/*.ips; do
     "$IPC" "$source" -o "$DEST/skin/$name.iprop" >/dev/null
     echo "compiled skin/$name.ips"
 done
-cat "$SOURCES"/skin/*.ips | shasum -a 256 | cut -d ' ' -f 1 >"$DEST/skin/sources.sha256"
+# The scalp shares the hairline and the part with the hair programs.
+cat "$SOURCES"/skin/*.ips "$SOURCES/hair/layout.ips" | shasum -a 256 | cut -d ' ' -f 1 >"$DEST/skin/sources.sha256"
 
 CLOTHES_DEST="$ROOT/crates/human_clothes/programs"
 mkdir -p "$CLOTHES_DEST"

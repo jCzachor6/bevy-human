@@ -33,6 +33,8 @@ impl Plugin for HairPlugin {
         }
         if app.get_sub_app(bevy::render::RenderApp).is_some() {
             bevy::shader::load_shader_library!(app, "common.wesl");
+            bevy::shader::load_shader_library!(app, "fiber.wesl");
+            bevy::shader::load_shader_library!(app, "light.wesl");
             bevy::asset::embedded_asset!(app, "vertex.wesl");
             bevy::asset::embedded_asset!(app, "hair.wesl");
             bevy::asset::embedded_asset!(app, "prepass.wesl");

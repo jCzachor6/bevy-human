@@ -1279,6 +1279,7 @@ mod tests {
             polygons: vec![polygon(&[0, 1, 2, 3], "torso")],
             groups: BTreeMap::from([("torso".to_string(), vec![0, 1, 2, 3])]),
             cloth: None,
+            subdivision: 0,
         }
     }
 
@@ -1377,6 +1378,7 @@ mod tests {
             polygons: vec![polygon(&[0, 1, 2], "sole")],
             groups: BTreeMap::from([("sole".to_string(), vec![0, 1, 2])]),
             cloth: None,
+            subdivision: 0,
         };
         let error = fit_clothing(&reference, &clothing, "Body")
             .expect_err("collinear rigid triangle must fail");

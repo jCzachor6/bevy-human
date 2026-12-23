@@ -3,59 +3,49 @@
 use super::*;
 use miniz_oxide::{deflate::compress_to_vec, inflate::decompress_to_vec_with_limit};
 
+/// The levels of one image, the largest first. RGBA8 is packed without loss. Block formats are
+/// as small as they get: a level is a copy away from the GPU.
+struct ArchivedImage {
+    header: Image,
+    levels: Vec<Mip>,
+}
+
 struct Mip {
     length: usize,
     bytes: Vec<u8>,
 }
 
-struct ArchivedImage {
-    header: Image,
-    levels: Vec<Mip>,
-    authored_mips: u32,
-}
-
 impl ArchivedImage {
     fn new(mut image: Image) -> HumanResult<Self> {
-        let authored_mips = image.texture_descriptor.mip_level_count;
-        let rgba = matches!(
-            image.texture_descriptor.format,
-            TextureFormat::Rgba8UnormSrgb | TextureFormat::Rgba8Unorm
-        );
-        if rgba && authored_mips == 1 && image.width().max(image.height()) > 1 {
-            let srgb = image.texture_descriptor.format.is_srgb();
-            add_mip_levels(&mut image, srgb);
-        }
         let data = image
             .data
             .take()
             .ok_or_else(|| error("missing source pixels"))?;
-        let mut start = 0;
+        let packed = !image.texture_descriptor.format.is_compressed();
+        let mut rest = &data[..];
         let mut levels = Vec::new();
-        for mip in 0..image.texture_descriptor.mip_level_count {
-            let bytes = if rgba {
-                let w = (image.width() >> mip).max(1);
-                let h = (image.height() >> mip).max(1);
-                (w * h) as usize * 4
-            } else {
-                data.len()
-            };
-            let pixels = data
-                .get(start..start + bytes)
+        for level in 0..image.texture_descriptor.mip_level_count {
+            let (bytes, after) = blocks::level_bytes(&image, level)
+                .and_then(|length| rest.split_at_checked(length))
                 .ok_or_else(|| error("invalid texture mip chain"))?;
+            rest = after;
             levels.push(Mip {
-                length: bytes,
-                bytes: compress_to_vec(pixels, 1),
+                length: bytes.len(),
+                bytes: if packed {
+                    compress_to_vec(bytes, 1)
+                } else {
+                    bytes.to_vec()
+                },
             });
-            start += bytes;
         }
         Ok(Self {
             header: image,
             levels,
-            authored_mips,
         })
     }
 
-    fn read(&self, limit: Option<u32>, base_only: bool) -> HumanResult<Image> {
+    /// The levels from the first one that is not larger than a limit, or only that one.
+    fn read(&self, limit: Option<u32>, single: bool) -> HumanResult<Image> {
         let mut image = self.header.clone();
         let size = &mut image.texture_descriptor.size;
         let mut first = 0;
@@ -66,16 +56,14 @@ impl ArchivedImage {
             size.width = (size.width / 2).max(1);
             size.height = (size.height / 2).max(1);
         }
-        let end = if base_only {
-            first + 1
-        } else if limit.is_none() {
-            self.authored_mips as usize
-        } else {
-            self.levels.len()
-        };
-        let levels = &self.levels[first..end];
+        let levels = &self.levels[first..];
+        let levels = if single { &levels[..1] } else { levels };
         let mut data = Vec::with_capacity(levels.iter().map(|m| m.length).sum());
         for mip in levels {
+            if mip.bytes.len() == mip.length {
+                data.extend_from_slice(&mip.bytes);
+                continue;
+            }
             let pixels = decompress_to_vec_with_limit(&mip.bytes, mip.length)
                 .map_err(|_| error("invalid archived texture"))?;
             if pixels.len() != mip.length {
@@ -85,22 +73,6 @@ impl ArchivedImage {
         }
         image.texture_descriptor.mip_level_count = levels.len() as u32;
         image.data = Some(data);
-        if let Some(cap) = limit
-            && image.width().max(image.height()) > cap
-        {
-            // High-bit-depth package PNGs have no RGBA8 mip chain. Preserve
-            // the original at L0 and downsample a converted copy for display.
-            let srgb = image.texture_descriptor.format.is_srgb();
-            let sampler = image.sampler.clone();
-            let mut converted = image
-                .convert(TextureFormat::Rgba8UnormSrgb)
-                .ok_or_else(|| error("unsupported reduced texture format"))?;
-            if !srgb {
-                converted.texture_descriptor.format = TextureFormat::Rgba8Unorm;
-            }
-            converted.sampler = sampler;
-            return Self::new(converted)?.read(limit, base_only);
-        }
         Ok(image)
     }
 }
@@ -146,11 +118,15 @@ impl Archive {
         self.hair.as_ref()
     }
 
+    /// The colour at a small size, as RGBA8 pixels.
     pub(super) fn color(&self, limit: u32) -> HumanResult<Option<Image>> {
-        self.images[0]
-            .as_ref()
-            .map(|a| a.read(Some(limit), true))
-            .transpose()
+        let Some(archived) = &self.images[0] else {
+            return Ok(None);
+        };
+        let mut image = archived.read(Some(limit), true)?;
+        image.data = Some(blocks::first_level(&image)?);
+        image.texture_descriptor.format = TextureFormat::Rgba8UnormSrgb;
+        Ok(Some(image))
     }
 
     pub(super) fn restore(&self, level: Level, kind: SurfaceKind) -> HumanResult<Paint> {

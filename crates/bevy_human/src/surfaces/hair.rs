@@ -95,13 +95,12 @@ pub(super) fn atlas(materials: &Materials<'_>) -> HumanResult<Arc<bevy_human_hai
 
 /// The look of the hair of the recipe.
 pub(super) fn look(materials: &Materials<'_>) -> HumanResult<HairLook> {
-    let recipe = materials.human.recipe.recipe();
     let spec = materials
         .human
         .recipe
         .hair()
         .ok_or_else(|| error("hair needs a recipe"))?;
-    Ok(HairLook::new(&spec, &recipe.face))
+    Ok(HairLook::new(&spec))
 }
 
 /// The paint of a hair surface. It holds no images of a standard material.

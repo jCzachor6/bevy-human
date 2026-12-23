@@ -65,6 +65,7 @@ fn affine_scale_and_translation_work_for_single_and_negative_references() {
             render_to_logical: vec![0, 1, 2, 0],
             uvs: vec![Vec2::ZERO, Vec2::X, Vec2::Y, Vec2::ONE],
             indices: vec![0, 1, 2, 3, 1, 2],
+            ..Default::default()
         },
         bindings: references,
         scale: [
@@ -82,6 +83,7 @@ fn affine_scale_and_translation_work_for_single_and_negative_references() {
         z_depth: 0,
         material: "test.core/materials/plain".parse().unwrap(),
         cloth: None,
+        subdivision: 0,
     };
     let fitted = definition.fit(&body, digest).unwrap();
     assert!((fitted.positions[0] - Vec3::new(0.2, 0.1, 0.2)).length() < 1e-6);
@@ -129,14 +131,18 @@ fn geometry() -> RenderGeometry {
 #[test]
 fn conservative_body_masks_leave_partial_and_unrelated_triangles_visible() {
     let mut surface = geometry();
-    let hidden = mask_body(&mut surface, &[true, true, true, false, true, true]).unwrap();
+    let hidden = mask_body(&mut surface, &[true, true, true, false, true, true], None).unwrap();
     assert_eq!(hidden, [0, 1, 2]);
     assert_eq!(surface.indices, [3, 4, 5]);
     let mut surface = geometry();
     assert!(
-        mask_body(&mut surface, &[true, false, true, false, false, false])
-            .unwrap()
-            .is_empty()
+        mask_body(
+            &mut surface,
+            &[true, false, true, false, false, false],
+            None
+        )
+        .unwrap()
+        .is_empty()
     );
     assert_eq!(surface.indices.len(), 6);
 }
@@ -145,7 +151,7 @@ fn conservative_body_masks_leave_partial_and_unrelated_triangles_visible() {
 fn inner_layers_use_only_contributing_slots_and_keep_negative_contributions() {
     let references = vec![binding([0, 6, 6], [1.0, 0.0, 0.0], Vec3::ZERO); 6];
     let mut surface = geometry();
-    mask_fitted(&mut surface, &references, &[true]).unwrap();
+    mask_fitted(&mut surface, &references, &[true], None).unwrap();
     assert!(
         surface.indices.is_empty(),
         "zero slots must not read an irrelevant reference"
@@ -153,7 +159,7 @@ fn inner_layers_use_only_contributing_slots_and_keep_negative_contributions() {
     let mut references = references;
     references[0] = binding([0, 1, 0], [1.5, -0.5, 0.0], Vec3::ZERO);
     let mut surface = geometry();
-    mask_fitted(&mut surface, &references, &[true, false]).unwrap();
+    mask_fitted(&mut surface, &references, &[true, false], None).unwrap();
     assert_eq!(
         surface.indices,
         [0, 1, 2],

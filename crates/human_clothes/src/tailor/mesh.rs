@@ -62,6 +62,7 @@ impl Shell {
             polygons,
             groups: BTreeMap::from([("helper-tights".to_string(), (0..count).collect())]),
             cloth,
+            subdivision: 0,
         };
         let fitted = FittedClothing {
             bindings,

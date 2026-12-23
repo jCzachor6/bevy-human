@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 /// Bump when a fitted body, its rig or its surfaces change for the same inputs.
 /// This versions derived products only. Keep the recipe and export identity stable.
-pub const GEOMETRY_CACHE_VERSION: u32 = 3;
+pub const GEOMETRY_CACHE_VERSION: u32 = 4;
 
 /// Bump when image processing changes independently of the embedded paint programs.
 pub const PAINT_CACHE_VERSION: u32 = 2;
@@ -183,6 +183,7 @@ pub struct GeneratedPart {
 pub struct GeneratedHuman {
     pub build_key: ContentDigest,
     pub logical_positions: Vec<glam::Vec3>,
+    /// The drawn body, refined as the recipe asks.
     pub body: RenderGeometry,
     /// Full original rest surface, including helpers. Inspection only; never draw as the body.
     pub base_surface: Arc<RenderGeometry>,
@@ -190,7 +191,8 @@ pub struct GeneratedHuman {
     /// fitting references. Empty when no rig is selected.
     pub body_weights: Vec<Vec<Influence>>,
     pub attachments: Vec<GeneratedPart>,
-    /// Hidden triangles in the complete base surface, for inspection only.
+    /// The triangles of the body that garments hide, on the vertices of `body`. When a proxy
+    /// replaces the body, they are on the vertices of `base_surface`.
     pub masked_body_indices: Vec<u32>,
     pub rig: Option<FittedRig>,
     /// Evaluated initial body/face pose. Rest geometry and inverse binds stay unchanged.
@@ -257,10 +259,11 @@ fn fit(
             rig.bones.len(),
             &definition.id,
         )?;
-        (
-            render_influences(&logical, &geometry, &definition.id)?,
-            diagnostics,
-        )
+        let weights = match definition.refinement()? {
+            Some(finer) => finer.influences(&logical, |_| false)?,
+            None => render_influences(&logical, &geometry, &definition.id)?,
+        };
+        (weights, diagnostics)
     } else {
         (Vec::new(), Vec::new())
     };
@@ -330,6 +333,10 @@ pub fn generate_reusing(
             request.build_key,
         )?),
     };
+    let refinement = assets
+        .render
+        .subdivision
+        .level(recipe.geometry.body_level())?;
     let mut generated = (*base).clone();
     generated.build_key = request.build_key;
     if let Some(selected_rig) = &recipe.rig {
@@ -488,7 +495,14 @@ pub fn generate_reusing(
         let mut masked = vec![false; generated.logical_positions.len()];
         for (order, part, definition, fitted) in layers.into_iter().rev() {
             let mut geometry = fitted.geometry.clone();
-            mask_fitted(&mut geometry, &definition.bindings, &masked).map_err(|mut error| {
+            let finer = definition.refinement()?;
+            mask_fitted(
+                &mut geometry,
+                &definition.bindings,
+                &masked,
+                finer.as_deref(),
+            )
+            .map_err(|mut error| {
                 error.pointer = format!("/attachments/{order}");
                 error
             })?;
@@ -512,10 +526,17 @@ pub fn generate_reusing(
             });
         }
         generated.attachments.reverse();
-        generated.masked_body_indices = mask_body(&mut generated.body, &masked)?;
+        generated.masked_body_indices =
+            mask_body(&mut generated.body, &masked, refinement.as_deref())?;
         if let Some((proxy, fitted)) = proxy {
             generated.body = fitted.geometry.clone();
-            mask_fitted(&mut generated.body, &proxy.bindings, &masked)?;
+            let finer = proxy.refinement()?;
+            mask_fitted(
+                &mut generated.body,
+                &proxy.bindings,
+                &masked,
+                finer.as_deref(),
+            )?;
             generated.body_weights = fitted.weights.clone();
             coverage_diagnostics.extend_from_slice(&fitted.diagnostics);
         }
@@ -529,7 +550,16 @@ pub fn generate_reusing(
     if generated.body_weights.is_empty()
         && let Some(rig) = &generated.rig
     {
-        generated.body_weights = rig.render_weights(&generated.body)?;
+        generated.body_weights = match &refinement {
+            Some(finer) => {
+                let mut margin = vec![false; rig.weights.len()];
+                if let Some(face) = crate::skin::rest_face(&request.model) {
+                    face.lid_margin().for_each(|vertex| margin[vertex] = true);
+                }
+                finer.influences(&rig.weights, |vertex| margin[vertex as usize])?
+            }
+            None => rig.render_weights(&generated.body)?,
+        };
     }
     for (&kind, key) in &keys.face {
         let reused = previous
@@ -648,6 +678,7 @@ impl GenerationProducts {
             positions,
             render,
             Some(visible_indices),
+            request.recipe.recipe().geometry.body_level(),
             request.build_key,
             face.as_deref().map(|f| (f, request.model.as_ref())),
         )?);

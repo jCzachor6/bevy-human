@@ -96,6 +96,36 @@ rest_pose_global[j] * inverse_bind[j] * rest_vertex = rest_vertex
 The native checks calculate the maximum error over the logical body and every attachment vertex.
 The accepted limit is `1e-5` meters.
 
+## The drawn surface
+
+The logical mesh of `hm08` has 13,378 polygons. Controls, landmarks, painted regions, fits, masks, and
+weights use its vertices. The drawn surface is made from it as the last step: `geometry.subdivision` says how often
+each polygon becomes four. The default `1` gives 107,024 triangles, `2` is for close shots of a film, and `0`
+draws the polygons as they are.
+
+It is the Catmull–Clark surface of the polygons. Each vertex is at the exact limit position with the exact limit
+normal, so all levels lie on one smooth surface. The plain Catmull–Clark surface lies inside its polygons: it makes a
+finger 1 mm thinner. The control points therefore first move out in six steps until the surface
+meets the logical vertices again: nine of ten vertices to within 0.12 mm, and the rings of the eyelids all to within that.
+What sits on the logical vertices thus sits on the drawn surface. Between them the surface
+is a little higher than the flat polygons; `refine::between` gives that height for a point of a triangle.
+
+- Texture coordinates stay on the straight edges of the painted layout. The two sides of a seam share position and normal.
+- The influences of a new vertex are the same smooth means as its position. Around the free margin of the eyelids they are straight
+  means, so the lids still meet.
+- A garment hides a polygon when all of its logical corners are masked.
+- The detail levels `L1` to `L3` start from the polygons of the logical mesh. Their vertices are the first
+  vertices of the refined surface, so no level needs a second fit.
+- `RenderGeometry::render_to_logical` keeps the ID of each logical vertex. The IDs of the vertices between them follow
+  after the last one.
+- The stencils depend on the topology only. They are made once for a model, in about 70 ms. A build applies them in
+  about 9 ms.
+
+A garment can ask for the same refinement with `ClothingMesh::subdivision`. A border then becomes a smooth curve,
+and the corner of a sheet stays a corner. Two parts that only touch come apart at their common edge, because
+each has a border of its own there: let them share the vertices. A fold or a hem stays tight when it
+has a row of polygons at each side.
+
 ## Weight rules
 
 Raw MakeHuman influences are non-negative. Duplicate target bones are aggregated.

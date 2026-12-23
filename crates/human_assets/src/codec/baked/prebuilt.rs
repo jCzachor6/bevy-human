@@ -15,8 +15,8 @@ use human_core::{
     skin,
 };
 
-/// Version 3 has the guides of the scalp hair beside its surface.
-pub const PREBUILT_VERSION: u32 = 3;
+/// Version 4 has refined surfaces with the triangles of their logical mesh.
+pub const PREBUILT_VERSION: u32 = 4;
 
 /// The hair that a file was baked with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,6 +47,8 @@ pub struct PrebuiltDependencies {
 pub(super) struct GameData {
     dependencies: PrebuiltDependencies,
     render_to_logical: Vec<Vec<u32>>,
+    /// The triangles of the logical mesh of each surface that is refined.
+    coarse: Vec<Vec<u32>>,
     masked: Vec<u32>,
     landmarks: Vec<Vec<u32>>,
     source_to_target: Vec<u32>,
@@ -124,7 +126,8 @@ fn dependencies(
         } else if id == skin::material() {
             let layout = skin::layout(&request.model);
             let layout = layout.as_ref().as_ref().map_err(|why| invalid(why))?;
-            skin::image_key(&r.skin, r.face.seed, r.body.age, layout)?
+            let skin = human_core::hair::rooted_skin(r);
+            skin::image_key(&skin, r.face.seed, r.body.age, layout)?
         } else {
             package(&id)?
         };
@@ -187,6 +190,7 @@ pub fn encode_prebuilt(
     }
     let mut raw = human.clone();
     let mut maps = Vec::new();
+    let mut coarse = Vec::new();
     let surfaces = std::iter::once((&generated.body, &generated.body_weights)).chain(
         generated
             .attachments
@@ -200,11 +204,13 @@ pub fn encode_prebuilt(
         mesh.indices.clone_from(&g.indices);
         mesh.weights.clone_from(weights);
         maps.push(g.render_to_logical.clone());
+        coarse.push(g.coarse.clone());
     }
     let rig = generated.rig.as_ref();
     let data = GameData {
         dependencies: dependencies(request, &raw.meshes)?,
         render_to_logical: maps,
+        coarse,
         masked: generated.masked_body_indices.clone(),
         landmarks: rig
             .into_iter()
@@ -273,6 +279,7 @@ pub fn decode_prebuilt(
         return Err(invalid("stale prebuilt hair"));
     }
     if data.render_to_logical.len() != raw.meshes.len()
+        || data.coarse.len() != raw.meshes.len()
         || data.masked.len() / 3 > limits.polygons
         || data.source_to_target.len() > limits.joints
     {
@@ -312,18 +319,26 @@ pub fn decode_prebuilt(
             })
         })
         .transpose()?;
+    // A refined surface has vertices between those of its logical mesh.
+    let own = |d: &human_core::attachment::AttachmentDefinition| {
+        let finer = d.refinement()?;
+        Ok::<_, AssetError>(finer.map_or(d.bindings.len(), |finer| finer.logical_vertices()))
+    };
+    let body = topology.render.subdivision.level(r.geometry.subdivision)?;
     let mut surfaces = raw
         .meshes
         .into_iter()
-        .zip(data.render_to_logical)
-        .map(|(mesh, map)| {
+        .zip(data.render_to_logical.into_iter().zip(data.coarse))
+        .map(|(mesh, (map, coarse))| {
             let size = match &mesh.asset {
-                None if r.geometry.proxy.is_none() => data.positions.len(),
+                None if r.geometry.proxy.is_none() => body
+                    .as_ref()
+                    .map_or(data.positions.len(), |finer| finer.logical_vertices()),
                 None => request
                     .outfit
                     .as_ref()
                     .and_then(|o| o.proxy.as_ref())
-                    .map_or(0, |d| d.bindings.len()),
+                    .map_or(Ok(0), own)?,
                 Some(_)
                     if FaceKind::from_material(&mesh.material).is_some()
                         || mesh.material == bevy_human_hair::material() =>
@@ -334,16 +349,22 @@ pub fn decode_prebuilt(
                     .outfit
                     .as_ref()
                     .and_then(|o| o.attachments.get(id))
-                    .map_or(0, |d| d.bindings.len()),
+                    .map_or(Ok(0), own)?,
             };
             if map.len() != mesh.positions.len() || map.iter().any(|&v| v as usize >= size) {
                 return Err(invalid("invalid render-to-logical mapping"));
+            }
+            if !coarse.len().is_multiple_of(3)
+                || coarse.iter().any(|&v| v as usize >= mesh.positions.len())
+            {
+                return Err(invalid("invalid coarse triangles"));
             }
             let geometry = RenderGeometry {
                 positions: mesh.positions,
                 normals: mesh.normals,
                 uvs: mesh.uvs,
                 indices: mesh.indices,
+                coarse,
                 render_to_logical: map,
             };
             Ok((mesh.asset, mesh.material, geometry, mesh.weights))

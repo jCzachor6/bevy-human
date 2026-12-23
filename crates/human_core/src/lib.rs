@@ -17,6 +17,7 @@ pub mod lod;
 pub mod markers;
 pub mod profile;
 pub mod recipe;
+pub mod refine;
 pub mod rig;
 pub mod skin;
 pub mod validation;

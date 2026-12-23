@@ -400,11 +400,36 @@ pub enum Origin {
     Source,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Geometry {
     pub origin: Origin,
     pub proxy: Option<AssetId>,
+    /// How often the surface of the body is refined at full detail: each step makes four
+    /// polygons of one. A proxy replaces the body as it is.
+    #[schemars(range(min = 0, max = 2))]
+    pub subdivision: u8,
+}
+
+impl Default for Geometry {
+    fn default() -> Self {
+        Self {
+            origin: Origin::default(),
+            proxy: None,
+            subdivision: 1,
+        }
+    }
+}
+
+impl Geometry {
+    /// The level of the body surface that a build makes. A body behind a proxy is not drawn.
+    pub(crate) fn body_level(&self) -> u8 {
+        if self.proxy.is_some() {
+            0
+        } else {
+            self.subdivision
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -566,6 +591,7 @@ impl ValidatedRecipe {
             &r.body,
             modifiers,
             r.geometry.origin,
+            r.geometry.body_level(),
         ))?;
         Ok(ContentDigest::of(text.as_bytes()))
     }

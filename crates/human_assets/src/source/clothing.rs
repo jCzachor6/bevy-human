@@ -194,6 +194,7 @@ pub(super) fn imported_attachment(
         material: material.clone(),
         affine_sum_tolerance: 2e-5,
         cloth: mesh.cloth.clone(),
+        subdivision: mesh.subdivision,
     };
     codec::attachment::validate_attachment(&attachment, base.logical_positions.len())?;
     Ok(attachment)
@@ -880,6 +881,7 @@ mod tests {
             polygons: vec![polygon],
             groups: BTreeMap::from([("body".to_string(), vec![0, 1, 2])]),
             cloth: None,
+            subdivision: 0,
         };
         let fitted = FittedClothing {
             bindings: vec![

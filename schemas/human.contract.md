@@ -59,6 +59,7 @@ All recipe numbers must be finite. Do not silently clamp invalid values.
 | `attachments[].inputs` | Absent: the look of the garment | See "Dyes, wear and dirt" |
 | `geometry.origin` | `feet` | `feet` or `source` |
 | `geometry.proxy` | `null` | Compatible selected proxy asset |
+| `geometry.subdivision` | `1` | `0`, `1` or `2`: how often the drawn surface of the body is refined at full detail |
 | `rig` | `null` | No skeleton unless selected |
 | `rig.skinning` | `cpu_full` | `cpu_full` or `gpu4` |
 | `pose.body_units`, `face_units` | Empty | Imported unit IDs and catalog ranges |
@@ -106,8 +107,13 @@ Each asset must support its slot and model digest. An omitted material uses the 
 Their selected references must still be valid catalog entries.
 A proxy belongs in `geometry.proxy` and cannot also be an enabled attachment.
 
+`geometry.subdivision` changes the drawn surface only. Controls, fits, masks, weights, and landmarks use the logical mesh of the model.
+Each step makes four polygons of one. With `0` the polygons of the model are drawn as they are.
+A proxy replaces the refined body. The package of a garment says how often the garment is refined.
+
 Process active layers by imported `z_depth`. Input attachment order breaks equal-depth ties.
 Hide a body triangle only when all three logical vertices are masked.
+Hide a polygon of a refined surface only when all of its logical corners are masked.
 For an attachment, only contributing affine reference slots affect masking.
 Tint multiplies material color and texture after the correct color-space conversion.
 Report approximate legacy material conversion rather than claim identical source shading.
@@ -176,7 +182,7 @@ with a color image, a normal image, and material maps of 2048 by 2048 pixels in 
 A model with another texture layout gets its default material, and the result has a diagnostic at `/skin`.
 The package ID `human.skin` is reserved. Reject it in `packages`.
 
-The skin is a base and the layers `blush`, `age`, `freckles`, and `moles`, painted in this order.
+The skin is a base and the layers `blush`, `age`, `freckles`, `moles`, and `scalp`, painted in this order.
 The base uses `skin.seed`, or `face.seed` when `skin.seed` is `null`. A layer uses its own `seed`;
 if that seed is `null`, the layer uses the seed of the skin. A layer that `skin.layers` does not name is on.
 A disabled layer is not painted. Its inputs are still checked. Reject an unknown layer name, `base` included,
@@ -196,6 +202,14 @@ with `HUMAN_UNKNOWN_CONTROL`. Inputs follow the rules of the face parts.
 | `freckles` | `amount` | `[0,1]` |
 | `freckles` | `tint` | Color of the freckles |
 | `moles` | `amount` | `[0,1]` |
+| `scalp` | `strength` | `[0,1]`: how dark the roots of the hair make the skin; `0` hides them |
+| `scalp` | `tint`, `gray` | Color of the hair, and the fraction of gray hair |
+| `scalp` | `part` | `[0,1]`: `0` for no part, `1` for a clear one |
+| `scalp` | `bald` | `[0,1]`: `0` for a full head, `1` for hair only at the sides and the back |
+
+The layer `scalp` shows the roots of the hair. With a `hair` object, its seed and each input that the recipe
+does not set follow the hair. Without a `hair` object the layer is off, unless `skin.layers` names it: that is
+a shaved head.
 
 The base and `blush` show on the left side the mirror image of the right side. `age`, `freckles`, and `moles`
 are painted for each side: the number and the color of their marks are the same on both sides, their places are not.

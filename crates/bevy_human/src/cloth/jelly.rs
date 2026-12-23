@@ -198,31 +198,35 @@ impl Jelly {
             .copied()
             .collect();
         let logical = |r: u32| body.render_to_logical[r as usize] as usize;
-        let visible: BTreeSet<_> = triangles.iter().flatten().copied().map(logical).collect();
-        let weights: Vec<_> = rig
-            .weights
+        // A refined body has vertices between the logical ones. Read each from the drawn skin.
+        let mut drawn = BTreeMap::new();
+        for &r in triangles.iter().flatten() {
+            drawn.entry(logical(r)).or_insert(r as usize);
+        }
+        let weights: BTreeMap<_, _> = drawn
             .iter()
-            .map(|list| {
-                sides.map(|side| {
+            .map(|(&i, &r)| {
+                let list = &human.body_weights[r];
+                let share = |side| {
                     list.iter()
                         .find(|i| i.bone as usize == side)
                         .map_or(0., |i| i.weight)
-                })
+                };
+                (i, sides.map(share))
             })
             .collect();
         let mut domains = Vec::new();
         for side in [0, 1] {
-            let points = visible
+            let points = drawn
                 .iter()
-                .copied()
-                .filter(|&i| weights[i][side] >= 0.15)
-                .map(|i| human.logical_positions[i]);
+                .filter(|(i, _)| weights[i][side] >= 0.15)
+                .map(|(_, &r)| body.positions[r]);
             domains.push(result.domain(
                 points,
                 (4900. + 13500. * profile.firmness) * settings.stiffness,
             )?);
         }
-        let active = |i: usize| weights[i].into_iter().any(|w| w > 0.065);
+        let active = |i: usize| weights[&i].into_iter().any(|w| w > 0.065);
         let mut patch = BTreeSet::new();
         for face in &triangles {
             let ids = face.map(logical);
@@ -244,7 +248,7 @@ impl Jelly {
                 let i = logical(r);
                 ids[k] = *local.entry(i).or_insert_with(|| {
                     result.surface.push(r as usize);
-                    result.positions.push(human.logical_positions[i]);
+                    result.positions.push(body.positions[r as usize]);
                     (result.surface.len() - 1) as u32
                 });
                 uv[k] = *uv_ids.entry(r).or_insert_with(|| {
@@ -281,7 +285,7 @@ impl Jelly {
             ]);
         }
         for (&r, &p) in result.surface.iter().zip(&result.positions) {
-            let w = weights[logical(r as u32)];
+            let w = weights[&logical(r as u32)];
             let side = usize::from(w[1] > w[0]);
             let t = ((w[side] - 0.065) / 0.48).clamp(0., 1.);
             result
