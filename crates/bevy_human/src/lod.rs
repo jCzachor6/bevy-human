@@ -235,7 +235,11 @@ impl Actor {
                 continue;
             }
             let face = matches!(part, Some(HumanPart::Attachment(id)) if FaceKind::ALL.iter().any(|k| k.asset()==*id));
+            // The hairs of the face are finer than a shadow map, and the strips below them are
+            // shade already.
+            let shade = part.is_some_and(crate::surfaces::is_face_hair);
             let cast = match shadows {
+                _ if shade => false,
                 HumanLodShadows::Disabled => false,
                 HumanLodShadows::Geometry => !proxy,
                 HumanLodShadows::Proxy => proxy || !self.active.proxy,

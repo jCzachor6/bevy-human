@@ -24,13 +24,15 @@ fn real_packages_resolve_the_native_body_and_all_240_ual_clips() {
     // The hm08 base without the genital helper: 200 vertices and 182 polygons less.
     assert_eq!(model.base.logical_positions.len(), 18958);
     assert_eq!(model.base.polygons.len(), 18304);
+    // The targets of the package, and one pair for each modifier of the sculpting layer.
+    let sculpted = 2 * human_core::profile::hm08::sculpt::CONTROLS.len();
     assert_eq!(
         mh.load_targets(&model.base.id)
             .unwrap()
             .targets
             .targets
             .len(),
-        856
+        856 + sculpted
     );
     let pose_id = "human.core/poses/hm08".parse().unwrap();
     assert!(mh.catalog.pose_sets.contains_key(&pose_id));

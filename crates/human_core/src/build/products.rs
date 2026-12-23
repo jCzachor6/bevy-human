@@ -69,12 +69,11 @@ impl ResolvedHuman {
             .hair()
             .map(|hair| digest(&(rig, proxy, hair.shape(), self.hair_generator)))
             .transpose()?;
+        let resolved = crate::face::resolved(r);
         let mut face = BTreeMap::new();
         for kind in FaceKind::ALL {
             if kind.part(&r.face).enabled && crate::face::supported(&self.model, kind) {
-                let shape = kind
-                    .shape_inputs(&r.face)
-                    .map(|[(_, a), (_, b)]| (kind.seed(&r.face), a, b));
+                let shape = kind.shape(&resolved);
                 face.insert(kind, digest(&(rig, kind.name(), shape))?);
             }
         }

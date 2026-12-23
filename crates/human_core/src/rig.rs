@@ -1057,7 +1057,7 @@ pub(crate) fn fit_with_model(
         && let Some(model) = model
         && let Some(face) = crate::skin::rest_face(model)
     {
-        face.lid_weights(model, positions, &bones, &rest_globals, &mut weights)?;
+        face.lid_weights(positions, &bones, &rest_globals, &mut weights)?;
     }
     if profile.supplementary {
         helpers::add(

@@ -144,7 +144,7 @@ impl Archive {
         let cap = level.map_size().map(|size| match kind {
             SurfaceKind::Body | SurfaceKind::Hm08Body => size,
             SurfaceKind::Garment => size / 2,
-            SurfaceKind::Brows(_) | SurfaceKind::Face(FaceKind::Lashes) => size / 2,
+            SurfaceKind::Face(FaceKind::Eyebrows | FaceKind::Lashes) => size / 2,
             SurfaceKind::Face(_) => size / 4,
         });
         if level >= Level::L2 {

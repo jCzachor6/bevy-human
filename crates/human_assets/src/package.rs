@@ -6,6 +6,7 @@ use crate::{
 use human_core::{
     AssetId, ContentDigest, PackageId,
     catalog::{HumanCatalog, NumericRange, PackageEntry},
+    profile::hm08::sculpt,
 };
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "source-import")]
@@ -473,8 +474,39 @@ impl ValidatedPackage {
         }
         Ok(model)
     }
+    /// The targets and the control program of a model: those of the package, and the modifiers
+    /// that the generator sculpts itself on a model that it knows.
     pub fn load_targets(&self, id: &AssetId) -> AssetResult<ImportedTargets> {
         let model = self.load_model(id)?;
+        let mut targets = self.packaged_targets(id, &model)?;
+        if sculpt::supports(id)
+            && let Some(sculpted) = sculpt::targets(&model.base)
+        {
+            for (control, deltas) in sculpt::CONTROLS.iter().zip(sculpted) {
+                let names = sculpt::target_names(control);
+                let [negative, positive] = names.clone();
+                targets.controls.details.insert(
+                    control.id.into(),
+                    DetailControl {
+                        id: control.id.into(),
+                        source_name: control.id.into(),
+                        negative: Some(negative),
+                        positive,
+                    },
+                );
+                targets
+                    .targets
+                    .targets
+                    .extend(names.into_iter().zip(deltas));
+            }
+        }
+        Ok(targets)
+    }
+    fn packaged_targets(
+        &self,
+        id: &AssetId,
+        model: &ImportedModel,
+    ) -> AssetResult<ImportedTargets> {
         let location = &self.manifest.assets[id];
         let path = location
             .payloads
@@ -743,7 +775,7 @@ impl ValidatedPackage {
             {
                 return Err(AssetError::data(id, "model digest mismatch"));
             }
-            let targets = self.load_targets(id)?;
+            let targets = self.packaged_targets(id, &model)?;
             let catalog = &self.catalog.models[id];
             if catalog.controls.len() != targets.controls.details.len()
                 || catalog
@@ -1150,6 +1182,7 @@ pub fn validate_png(bytes: &[u8], limits: &PackageLimits) -> AssetResult<()> {
     Ok(())
 }
 
+/// One catalog of all packages, with the sculpted modifiers of the models that the generator knows.
 pub fn merge_catalogs(packages: &[ValidatedPackage]) -> AssetResult<HumanCatalog> {
     let mut result = HumanCatalog::default();
     macro_rules! merge {
@@ -1175,6 +1208,14 @@ pub fn merge_catalogs(packages: &[ValidatedPackage]) -> AssetResult<HumanCatalog
             if !result.materials.insert(id.clone()) {
                 return Err(AssetError::data(id, "duplicate material identity"));
             }
+        }
+    }
+    for (id, model) in &mut result.models {
+        if sculpt::supports(id) {
+            let controls = sculpt::CONTROLS.iter();
+            model
+                .controls
+                .extend(controls.map(|c| (c.id.to_owned(), sculpt::spec(c))));
         }
     }
     for (id, entry) in &result.packages {

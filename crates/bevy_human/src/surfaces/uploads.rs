@@ -556,6 +556,11 @@ impl Uploads {
                 ));
             } else if keep.is_none() {
                 world.entity_mut(entity).insert(part.clone());
+                if is_face_hair(&part) {
+                    world
+                        .entity_mut(entity)
+                        .insert(bevy::light::NotShadowCaster);
+                }
                 if required {
                     world.entity_mut(entity).insert(crate::HumanMeshRequired);
                 }

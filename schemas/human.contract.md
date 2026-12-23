@@ -45,7 +45,7 @@ All recipe numbers must be finite. Do not silently clamp invalid values.
 | --- | --- | --- |
 | `body.gender`, `age`, `muscle`, `weight`, `height`, `proportions`, `breast_size`, `breast_firmness` | `0.5` each | `[0,1]`, normalized shape controls, not physical measurements |
 | `body.phenotype` | Equal thirds for `african`, `asian`, `caucasian` | Each `[0,1]`, sum within `1e-6` of one; normalize only this rounding difference |
-| `modifiers` | Empty | Catalog detail IDs and ranges. Paired controls normally `[-1,1]`, single controls normally `[0,1]`. Reject macros in this map. Missing details use catalog defaults. |
+| `modifiers` | Empty | Catalog detail IDs and ranges. Paired controls normally `[-1,1]`, single controls normally `[0,1]`. Reject macros in this map. Missing details use catalog defaults. A model with the ID `human.core/models/hm08` also has the controls `sculpt/...` of the generator: see [the structure of the face](../docs/face.md#the-structure-of-the-face). Some of their defaults are not `0`. |
 | `surface.material` | `null`: the painted skin, or the model default for a model without the skin layout | Selected material ID |
 | `surface.tint_srgba` | `[1,1,1,1]` | Four `[0,1]` components; RGB is sRGB, alpha is linear |
 | `surface.roughness`, `metallic` | `null`, no override | `[0,1]` when present; replace scalar factors |
@@ -73,7 +73,7 @@ All recipe numbers must be finite. Do not silently clamp invalid values.
 Partial `body`, `phenotype`, `surface`, `face`, face part, `skin`, skin layer, `hair`, `geometry`, and `pose` objects fill omitted fields from these defaults. A `hair` object requires `style`.
 For example, an explicitly changed phenotype channel must still produce a valid total with the remaining channels.
 There is no implicit symmetry, randomization, LOD, subdivision, or fallback to a similar asset.
-The face parts and painted skin use seeds and the symmetry rules below. The brow seed also selects mesh geometry.
+The face parts and painted skin use seeds and the symmetry rules below. The seeds of the brows and the lashes select their hairs, which are mesh geometry.
 
 ## Native generation rules
 
@@ -131,15 +131,21 @@ A disabled part produces no geometry and no image. Its inputs are still checked.
 A part uses its own `seed`. If that seed is `null`, the part uses `face.seed`.
 The same seed and inputs give the same image on each supported platform.
 
-For eyes, lashes, teeth, and tongue, an image shows the right side of the human as seen from the front.
+For eyes, teeth, and tongue, an image shows the right side of the human as seen from the front.
 The right side is the side of negative `X`. The right edge of the image is thus at the center line of the face.
 The right side of the face shows the image. The left side shows its mirror image.
 Each side is built on the anchors of that side, so a face that is not symmetric keeps its shape.
 
-The eyebrows share one atlas for the roots, raised clusters, and fine hairs. The two sides have
-the same arch and thickness. The hairs can differ between sides. The effective brow seed selects
-the shape and placement of the hairs. The inputs `arch` and `thickness` override the values from
-the seed for both mesh and paint. The input `tint` changes only the color.
+The eyebrows and the lashes are hairs of mesh geometry. The effective seed of the part selects one of four variants, and the
+other side has the next variant. Both sides have the same shape. The inputs of these parts change the mesh, except `tint` and `gray`,
+which change only the image. One image serves both sides and every seed.
+
+An input of the eyebrows or the lashes that the recipe omits follows from the other fields:
+
+- `eyebrows.tint` is `hair.tint`, darker by up to 36% beside light hair. `lashes.tint` is darker again. Without a hair tint, both follow
+  the color that the generator gives to the hair.
+- `eyebrows.gray` is `0.7 * hair.gray^1.5`.
+- The shapes run between the values of a woman and of a man with `body.gender`. The seed varies those of the brows.
 
 A seed selects each property of an image. An input replaces one property and does not change the others.
 A color is the string `#rrggbb` with hexadecimal digits in upper or lower case.
@@ -148,14 +154,21 @@ Reject a value of the incorrect kind and a number outside its range with `HUMAN_
 
 | Part | Input | Value |
 | --- | --- | --- |
-| `eyes` | `iris` | Color of the iris |
+| `eyes` | `iris` | Color of the outer part of the iris |
+| `eyes` | `inner` | Color of the zone around the pupil |
 | `eyes` | `pupil` | `[0.15,0.8]`, pupil radius as a fraction of the iris radius |
+| `eyes` | `limbus` | `[0,1]`, strength of the dark ring at the edge of the iris |
+| `eyes` | `redness` | `[0,1]`, blood in the white of the eye |
 | `lashes` | `tint` | Color of the lashes |
-| `lashes` | `length` | `[0.5,1.2]`, scale of the lash length |
+| `lashes` | `length` | `[0.5,1.4]`, scale of the lash length |
 | `lashes` | `fullness` | `[0.5,1.5]`, scale of the number of lashes |
+| `lashes` | `lower` | `[0,1.5]`, scale of the lower lashes |
 | `eyebrows` | `tint` | Color of the brow hairs |
-| `eyebrows` | `thickness` | `[0.5,1.5]`, scale of the width of the brow and number of hair clusters |
-| `eyebrows` | `arch` | `[0.3,1.5]`, height of the arch |
+| `eyebrows` | `gray` | `[0,1]`, fraction of gray hairs |
+| `eyebrows` | `thickness` | `[0.5,1.5]`, scale of the height of the brow |
+| `eyebrows` | `arch` | `[0,1.5]`, height of the arch |
+| `eyebrows` | `height` | `[-1,1]`, place of the brow above the eye, in steps of 3 mm |
+| `eyebrows` | `fullness` | `[0.5,1.5]`, scale of the number of hairs |
 | `teeth` | `tint` | Color of the teeth |
 | `tongue` | `tint` | Color of the tongue |
 
@@ -306,7 +319,7 @@ Use compact `serde_json` finite-number encoding from the locked dependency set a
 This is the project's own canonical encoding, not an RFC 8785 claim.
 Geometry digests exclude `id`, `metadata`, surface factors, attachment materials, initial playback,
 paint settings, and the `skin` and `physics` sections. Each face part contributes its `enabled` flag.
-Enabled eyebrows also contribute the effective brow seed and the resolved `arch` and `thickness`.
+Enabled eyebrows and lashes also contribute their effective seed and their resolved inputs except `tint` and `gray`.
 The digest excludes the other face seeds and inputs. The hair contributes its style, effective seed,
 length, density, and effective curl, and excludes `tint`, `gray`, and `motion`.
 Resolved build keys also fill catalog detail defaults, discard disabled attachments,

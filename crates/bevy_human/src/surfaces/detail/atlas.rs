@@ -26,7 +26,7 @@ fn tiles(builder: &Builder<'_>, group: &[usize]) -> Vec<(usize, Tile)> {
         .filter(|&i| {
             !matches!(
                 builder.inputs[i].kind,
-                SurfaceKind::Brows(_) | SurfaceKind::Face(FaceKind::Lashes | FaceKind::Tongue)
+                SurfaceKind::Face(FaceKind::Eyebrows | FaceKind::Lashes | FaceKind::Tongue)
             )
         })
         .collect();
@@ -240,7 +240,7 @@ pub(super) fn paint(builder: &Builder<'_>, group: &[usize]) -> HumanResult<Paint
     for &i in group {
         if matches!(
             builder.inputs[i].kind,
-            SurfaceKind::Brows(_) | SurfaceKind::Face(FaceKind::Lashes)
+            SurfaceKind::Face(FaceKind::Eyebrows | FaceKind::Lashes)
         ) {
             bake_marks(
                 &mut pixels,
