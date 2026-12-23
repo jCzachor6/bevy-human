@@ -379,7 +379,7 @@ fn hair_keys_follow_the_shape_and_the_generator() {
                 .map(|(&i, w)| built.logical_positions[i as usize] * w)
                 .sum::<human_core::Vec3>();
             assert!(
-                guide.knots[0].distance(p) < 0.006,
+                guide.knots[0].distance(p) < 0.002,
                 "guide {} lifted off scalp",
                 guide.id
             );
@@ -646,12 +646,12 @@ fn every_style_fits_the_head_and_leaves_the_rest_of_the_human() {
                 same(&a.geometry, &b.geometry);
             }
             assert!(with.diagnostics.iter().all(|d| d.pointer != "/hair"));
-            // One surface of at most 60,000 triangles, with both sides of the head covered. A
+            // One surface of at most 55,000 triangles, with both sides of the head covered. A
             // tail can hang to one side.
             let geometry = &last.geometry;
             let triangles = geometry.indices.len() / 3;
             assert!(
-                (9_000..=60_000).contains(&triangles),
+                (9_000..=bevy_human_hair::build::MOST_TRIANGLES).contains(&triangles),
                 "{style}: {triangles}"
             );
             let count = |side: f32| {
@@ -667,7 +667,7 @@ fn every_style_fits_the_head_and_leaves_the_rest_of_the_human() {
                 let root = binding.vertices.iter().zip(binding.barycentric);
                 let root = root.map(on).sum::<Vec3>();
                 let lift = guide.knots[0].distance(root);
-                assert!(lift < 0.006, "{style}: guide {} at {lift}", guide.id);
+                assert!(lift < 0.002, "{style}: guide {} at {lift}", guide.id);
             }
             let tied = matches!(style, "tied_tail" | "woven_braid");
             assert_eq!(hair.bundles.len(), usize::from(tied), "{style}");

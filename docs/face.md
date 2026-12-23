@@ -176,9 +176,9 @@ The parts are surfaces of the human, after the fitted attachments, in this order
 | `human.face/parts/tongue` | `human.face/materials/tongue` | Opaque | Roughness, ambient occlusion, clear coat |
 
 A roughness map replaces the roughness of the material. A painter that gives no roughness map gives roughness
-`0.3` to the teeth and `0.5` to the tongue. The plugin shows the maps as it shows the maps of the
-[painted skin](skin.md#material-maps): the clear coat, the subsurface scattering, and the thickness
-need the feature `material-maps`.
+`0.22` to the eyes, `0.3` to the teeth and `0.5` to the tongue. The teeth and the tongue have the material
+of the [skin](skin.md#light), which shows all their maps. The clear coat of the eyes needs the feature
+`material-maps`.
 
 At the levels L0 and L1 the plugin gives the eyes an `EyeMaterial`, and the brows and lashes a `StrandMaterial`.
 Both are a `StandardMaterial` with an extension. `bevy_human::human_material` reads the standard material, and

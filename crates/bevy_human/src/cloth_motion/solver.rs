@@ -255,8 +255,8 @@ impl Pass {
             Self::Touch => &[
                 STEP, PARTICLES, LINKS, FABRICS, MAPS, GOALS, STATE, GUESS, FAULT,
             ],
-            Self::Show => &[STEP, PARTICLES, GOALS, STATE, SHOWN],
-            Self::Turn => &[STEP, PARTICLES, LINKS, GOALS, SHOWN],
+            Self::Show => &[STEP, PARTICLES, GOALS, STATE, NEXT],
+            Self::Turn => &[STEP, PARTICLES, LINKS, GOALS, STATE, GUESS, SHOWN],
             Self::Dress => &[
                 PARTICLES, MAPS, JOINTS, NEAR, SHOWN, GARMENT, TIES, REST, VERTICES, BODY,
             ],
@@ -702,7 +702,11 @@ impl Actor {
                 .collect::<Vec<_>>();
             device.create_bind_group(pass.name(), &layouts[pass as usize], &entries)
         };
-        let groups = std::array::from_fn(|i| group(Pass::ALL[i], false, None));
+        // The turns come from what the pass before them wrote.
+        let groups = std::array::from_fn(|i| {
+            let pass = Pass::ALL[i];
+            group(pass, pass == Pass::Turn, None)
+        });
         let swapped = group(Pass::Pull, true, None);
         let vertices = rig.garments.iter().map(|garment| {
             let size = garment.mesh.get_vertex_buffer_size() as u64;

@@ -79,30 +79,33 @@ fn compiled_skin_programs_match_their_sources() {
     assert_eq!(programs, assets);
 }
 
-/// The table of the skin layers: the base paints each region, the bands of a region
-/// follow each other, and each program has its own name and bytes.
+/// The table of the skin layers: the base paints the colours and the maps of each region, the
+/// bands of a region follow each other, and each program has its own name and bytes.
 #[test]
 fn the_skin_table_is_consistent() {
-    use human_core::skin::{BAND_OVERLAP, LAYERS, Region, TONE, programs_digest};
+    use human_core::skin::{BAND_OVERLAP, LAYERS, Paints, Region, TONE, programs_digest};
     assert!(!TONE.is_empty());
     let base = &LAYERS[0];
     assert_eq!(base.name, "base");
     assert!(!base.each_side);
-    for region in Region::ALL {
-        assert!(base.programs.iter().any(|program| program.region == region));
-    }
     let mut names = std::collections::BTreeSet::new();
     let mut digests = std::collections::BTreeSet::from([ContentDigest::of(TONE)]);
     for (index, layer) in LAYERS.iter().enumerate() {
         assert!(LAYERS[..index].iter().all(|other| other.name != layer.name));
         assert!(!layer.programs.is_empty(), "{}", layer.name);
-        for region in Region::ALL {
+        // One program can paint both, or a region has one for its colours and one for its maps.
+        for (region, kind) in Region::ALL
+            .into_iter()
+            .flat_map(|r| [(r, Paints::Color), (r, Paints::Maps)])
+        {
             let bands: Vec<_> = layer
                 .programs
                 .iter()
                 .filter(|program| program.region == region)
+                .filter(|program| program.paints == kind || program.paints == Paints::All)
                 .collect();
             let Some(first) = bands.first() else {
+                assert_ne!(index, 0, "the base does not paint {region:?}: {kind:?}");
                 continue;
             };
             assert_eq!(first.top, 0, "{}", first.name);

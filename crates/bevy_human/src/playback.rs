@@ -6,7 +6,7 @@ use crate::{
 use bevy::prelude::*;
 use human_core::{
     animation::RootMotionDelta,
-    outline::Outline,
+    outline::{Clearances, Outline},
     rig::{FittedRig, Helper, LocalTransform, UAL1_JOINT_COUNT},
 };
 use std::sync::Arc;
@@ -79,18 +79,41 @@ pub(crate) fn update_animations(
     }
 }
 
-/// The dressed body that the arms of a human keep out of.
+/// The dressed body that the arms of a human keep out of, and how far they are moved now.
 #[derive(Component)]
-pub(crate) struct ArmRoom(pub Arc<Outline>);
+pub(crate) struct ArmRoom {
+    outline: Arc<Outline>,
+    /// Nothing before the first pose, which gets its whole clearance at once.
+    shown: Option<Clearances>,
+}
+
+impl ArmRoom {
+    pub fn new(outline: Arc<Outline>) -> Self {
+        Self {
+            outline,
+            shown: None,
+        }
+    }
+
+    /// The pose of the next frame has the clearance of the last one in itself, or needs none.
+    pub fn start_again(&mut self) {
+        self.shown = Some(Clearances::default());
+    }
+}
 
 /// The arms of a clip lie on the clothes of this human, not in them. This runs on the pose of the
 /// clips and of the game layer, before the corrections of the host. A pose that the host makes itself stays.
 pub(crate) fn clear_arms(
-    actors: Query<(&ArmRoom, &crate::HumanSkeleton), Without<HumanHostPose>>,
+    time: Res<Time>,
+    mut actors: Query<(&mut ArmRoom, &crate::HumanSkeleton, Has<HumanHostPose>)>,
     mut transforms: Query<&mut Transform>,
 ) {
     let mut locals = Vec::with_capacity(UAL1_JOINT_COUNT);
-    for (ArmRoom(outline), skeleton) in &actors {
+    for (mut room, skeleton, hosted) in &mut actors {
+        if hosted {
+            room.start_again();
+            continue;
+        }
         let mut moved = false;
         locals.clear();
         for joint in skeleton.joints.iter().take(UAL1_JOINT_COUNT) {
@@ -107,8 +130,9 @@ pub(crate) fn clear_arms(
         if !moved || locals.len() < UAL1_JOINT_COUNT {
             continue;
         }
-        outline.clear(&mut locals);
-        for index in outline.joints() {
+        let before = room.shown.map(|shown| (shown, time.delta_secs()));
+        room.shown = Some(room.outline.clear(&mut locals, before));
+        for index in room.outline.joints() {
             if let Ok(mut joint) = transforms.get_mut(skeleton.joints[index]) {
                 let turned = joint.with_rotation(locals[index].rotation);
                 joint.set_if_neq(turned);

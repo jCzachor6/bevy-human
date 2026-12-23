@@ -1,4 +1,8 @@
 //! The material of the painted skin of the body, and of the teeth and the tongue.
+use crate::{
+    HumanCharacter, HumanCharacterKind,
+    surfaces::blocks::{Blocks, Content, compress, threads},
+};
 use bevy::{
     asset::{AssetPath, RenderAssetUsages, embedded_asset, embedded_path},
     image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
@@ -12,9 +16,13 @@ use bevy::{
     },
     shader::ShaderRef,
 };
+use human_assets::export::{COAT_ROUGHNESS, MaterialTexture, PaintedMaps, TextureImage};
 use human_core::{geometry::RenderGeometry, skin::RELIEF_EDGE};
-use human_face::skin::ReliefTile;
-use std::collections::BTreeMap;
+use human_face::{MapKind, skin::ReliefTile};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+};
 
 /// A standard material with the painted maps, shaded as skin.
 pub type SkinMaterial = ExtendedMaterial<StandardMaterial, SkinShading>;
@@ -26,9 +34,15 @@ pub type SkinMaterial = ExtendedMaterial<StandardMaterial, SkinShading>;
 /// bind group. The index table of this extension starts at 50. Its first binding is 100.
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug, Default)]
 #[data(50, SkinValues, binding_array(101))]
-#[bindless(index_table(range(50..54), binding(100)))]
+#[bindless(index_table(range(50..56), binding(100)))]
 pub struct SkinShading {
     pub values: SkinValues,
+    /// The wet film in red, its roughness in green, the thickness of the tissue in blue and the
+    /// share of light that comes through it in alpha. The occlusion texture of the base has
+    /// the other maps: occlusion, roughness, the depth of the pores and of the fine lines.
+    #[texture(54)]
+    #[sampler(55)]
+    pub tissue: Option<Handle<Image>>,
     /// The tile of the pores, which repeats over the skin. See `human_face::skin::relief`.
     #[texture(51)]
     #[sampler(52)]
@@ -38,19 +52,63 @@ pub struct SkinShading {
     pub furrows: Option<Handle<Image>>,
 }
 
-/// The images of the relief tiles: all humans of a world share them.
+/// Which humans get a skin whose colour image has 4096 pixels along each edge in place of 2048.
+/// Freckles, vessels and scars stay sharp in a close view with it. It takes four times the
+/// memory of the colour image and about twice the paint time. A change applies to the humans
+/// that are built after it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HumanSkinDetail {
+    /// Every human but an NPC, that is a root whose [`HumanCharacter`] is of the kind
+    /// [`HumanCharacterKind::Npc`].
+    #[default]
+    Heroes,
+    All,
+    None,
+}
+
+pub(crate) fn has_fine_skin(world: &World, root: Entity) -> bool {
+    let detail = world.get_resource::<HumanSkinDetail>();
+    match detail.copied().unwrap_or_default() {
+        HumanSkinDetail::Heroes => world
+            .get::<HumanCharacter>(root)
+            .is_none_or(|character| character.kind != HumanCharacterKind::Npc),
+        HumanSkinDetail::All => true,
+        HumanSkinDetail::None => false,
+    }
+}
+
+/// The tiles of the fine relief as images, for each set of formats of a device.
+static RELIEF: Mutex<BTreeMap<Blocks, [Image; 2]>> = Mutex::new(BTreeMap::new());
+
+/// Paint and compress the tiles of the fine relief, unless an earlier call did. It takes about a
+/// second, so a worker calls it. A host that brings painted skins and no painter gets no tiles:
+/// its skin is smooth.
+pub(crate) fn prepare_relief(blocks: Blocks) {
+    let mut images = RELIEF.lock().unwrap_or_else(|e| e.into_inner());
+    if !images.contains_key(&blocks)
+        && let Ok(tiles) = human_face::skin::relief()
+    {
+        images.insert(blocks, [0, 1].map(|i| relief_image(&tiles[i], blocks)));
+    }
+}
+
+/// The handles of these images: all humans of a world share them.
 #[derive(Resource)]
 struct ReliefImages([Handle<Image>; 2]);
 
 impl SkinShading {
     /// The skin of a body. It has the fine relief as soon as a build has painted the tiles.
-    pub(super) fn body(world: &mut World) -> Self {
-        let mut shading = Self::default();
+    pub(super) fn body(world: &mut World, tissue: Option<Handle<Image>>) -> Self {
+        let mut shading = Self {
+            tissue,
+            ..default()
+        };
         if !world.contains_resource::<ReliefImages>()
-            && let Some(tiles) = human_face::skin::painted_relief()
+            && let Ok(tiles) = RELIEF.try_lock()
+            && let Some(tiles) = tiles.get(&Blocks::of_device(world))
             && let Some(mut images) = world.get_resource_mut::<Assets<Image>>()
         {
-            let handles = [0, 1].map(|i| images.add(relief_image(&tiles[i])));
+            let handles = [0, 1].map(|i| images.add(tiles[i].clone()));
             world.insert_resource(ReliefImages(handles));
         }
         match world.get_resource::<ReliefImages>() {
@@ -67,15 +125,16 @@ impl SkinShading {
     }
 
     /// The teeth and the tongue.
-    pub(super) fn mouth() -> Self {
+    pub(super) fn mouth(tissue: Option<Handle<Image>>) -> Self {
         Self {
             values: SkinValues::MOUTH,
+            tissue,
             ..default()
         }
     }
 }
 
-fn relief_image(tile: &ReliefTile) -> Image {
+fn relief_image(tile: &ReliefTile, blocks: Blocks) -> Image {
     let size = Extent3d {
         width: tile.edge,
         height: tile.edge,
@@ -99,6 +158,7 @@ fn relief_image(tile: &ReliefTile) -> Image {
         anisotropy_clamp: 4,
         ..default()
     });
+    compress(&mut image, Content::Data, blocks, threads());
     image
 }
 
@@ -126,6 +186,8 @@ pub struct SkinValues {
     pub furrows: f32,
     /// How much darker the skin is at the bottom of a pore or a line, from 0 to 1.
     pub pits: f32,
+    /// 1 with a `tissue` image. The material sets it.
+    pub film: f32,
 }
 
 impl SkinValues {
@@ -136,12 +198,13 @@ impl SkinValues {
         least_bend: 24.0,
         tight: 0.72,
         wide: 1.28,
-        wide_share: 0.3,
-        glow: 1.0 / 0.3,
+        wide_share: 0.26,
+        glow: 1.0,
         through: Vec3::new(0.0037, 0.0014, 0.0007),
         pores: 1.0,
         furrows: 0.8,
         pits: 0.5,
+        film: 0.0,
     };
     /// The teeth and the tongue: all colors go about as far, so an edge of a shadow is soft
     /// without a red line.
@@ -151,11 +214,12 @@ impl SkinValues {
         tight: 0.6,
         wide: 1.3,
         wide_share: 0.35,
-        glow: 1.0 / 0.3,
+        glow: 1.0,
         through: Vec3::new(0.0030, 0.0018, 0.0012),
         pores: 0.0,
         furrows: 0.0,
         pits: 0.0,
+        film: 0.0,
     };
 }
 
@@ -167,8 +231,53 @@ impl Default for SkinValues {
 
 impl From<&SkinShading> for SkinValues {
     fn from(shading: &SkinShading) -> Self {
-        shading.values
+        let film = if shading.tissue.is_some() { 1.0 } else { 0.0 };
+        Self {
+            film,
+            ..shading.values
+        }
     }
+}
+
+/// Pack the painted maps for this shader: two images in place of three, without the strength
+/// of the reflections. Skin has nearly one reflectance, and where it is wet, the film reflects.
+/// The base keeps the kinds that a standard material reads from the first image.
+pub(crate) fn pack(maps: &mut PaintedMaps) {
+    fn pixels(texture: &mut Option<MaterialTexture>) -> Option<&mut Vec<u8>> {
+        match &mut texture.as_mut()?.image {
+            TextureImage::Rgba8 { pixels, .. } => Some(Arc::make_mut(pixels)),
+            TextureImage::Png(_) => None,
+        }
+    }
+    let thickness = maps.thickness.take();
+    let depth = match &thickness {
+        Some(MaterialTexture {
+            image: TextureImage::Rgba8 { pixels, .. },
+            ..
+        }) => pixels.as_chunks::<4>().0,
+        _ => &[],
+    };
+    if let Some(surface) = pixels(&mut maps.surface) {
+        for (index, pixel) in surface.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let [pores, _, furrows, _] = depth.get(index).copied().unwrap_or_default();
+            [pixel[2], pixel[3]] = [pores, furrows];
+        }
+    }
+    let rough = maps.has(MapKind::ClearcoatRoughness);
+    let thick = maps.has(MapKind::Thickness);
+    if let Some(coat) = pixels(&mut maps.coat) {
+        for (index, pixel) in coat.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            if !rough {
+                pixel[1] = (COAT_ROUGHNESS * 255.0) as u8;
+            }
+            pixel[2] = match depth.get(index) {
+                Some(own) if thick => own[1],
+                _ => 255,
+            };
+        }
+    }
+    maps.kinds
+        .retain(|kind| matches!(kind, MapKind::Ao | MapKind::Roughness));
 }
 
 pub(super) fn install(app: &mut App, draws: bool) {

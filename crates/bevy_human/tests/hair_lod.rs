@@ -52,7 +52,7 @@ fn recipe(style: HairStyle) -> HumanRecipe {
 struct Drawn {
     mesh: Handle<Mesh>,
     material: Handle<HairMaterial>,
-    images: [Handle<Image>; 3],
+    images: [Handle<Image>; 2],
     triangles: usize,
     /// The width of a layer of the fiber images.
     width: u32,
@@ -75,10 +75,10 @@ fn drawn(app: &mut App, root: Entity) -> Drawn {
     let (_, _, mesh, material) = found[0];
     let data = world.resource::<Assets<HairMaterial>>();
     let look = data.get(&material.0).unwrap();
-    let images = [&look.color, &look.surface, &look.flow].map(Clone::clone);
+    let images = [&look.fibers, &look.flow].map(Clone::clone);
     let store = world.resource::<Assets<Image>>();
     let widths = images.each_ref().map(|i| store.get(i).unwrap().width());
-    assert_eq!(widths, [widths[0]; 3]);
+    assert_eq!(widths, [widths[0]; 2]);
     let indices = world.resource::<Assets<Mesh>>().get(&mesh.0).unwrap();
     Drawn {
         triangles: indices.indices().unwrap().len() / 3,
@@ -266,7 +266,7 @@ fn a_crowd_shares_its_hair_and_leaves_nothing() {
         }
         // Four near actors have four styles.
         assert_eq!(meshes.len(), 4 + 5 + 5);
-        assert_eq!(images.len(), 3 * 3);
+        assert_eq!(images.len(), 3 * 2);
 
         // A change of the colour keeps the mesh and the images. The handles of this check must not
         // outlive it, or they would count as a leak below.

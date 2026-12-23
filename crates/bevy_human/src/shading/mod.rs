@@ -18,8 +18,8 @@ mod strand;
 
 pub use cloth::{ClothMaterial, ClothShading};
 pub use eye::{EyeMaterial, EyeShading};
-pub(crate) use skin::shape;
-pub use skin::{SkinMaterial, SkinShading, SkinValues};
+pub use skin::{HumanSkinDetail, SkinMaterial, SkinShading, SkinValues};
+pub(crate) use skin::{has_fine_skin, pack, prepare_relief, shape};
 pub use strand::{StrandMaterial, StrandShading, StrandValues};
 
 use crate::{HumanLodLevel as Level, HumanPart};
@@ -127,8 +127,14 @@ type EveryMaterial = (
 );
 
 impl SurfaceMaterial {
-    /// Add a material with this base and the default values of its shading model.
-    pub fn add(world: &mut World, shading: Shading, base: StandardMaterial) -> Self {
+    /// Add a material with this base and the default values of its shading model. `tissue` is
+    /// the image of the same name of [`SkinShading`], for the skin and the mouth.
+    pub fn add(
+        world: &mut World,
+        shading: Shading,
+        mut base: StandardMaterial,
+        tissue: Option<Handle<Image>>,
+    ) -> Self {
         fn store<M: Asset>(world: &mut World, material: M) -> Handle<M> {
             world.resource_mut::<Assets<M>>().add(material)
         }
@@ -136,8 +142,12 @@ impl SurfaceMaterial {
             Shading::Standard => Self::Standard(store(world, base)),
             Shading::Skin | Shading::Mouth => {
                 let extension = match shading {
-                    Shading::Mouth => SkinShading::mouth(),
-                    _ => SkinShading::body(world),
+                    Shading::Mouth => SkinShading::mouth(tissue),
+                    _ => {
+                        // The reflectance of skin, 2.8 percent at a right angle.
+                        base.reflectance = 0.42;
+                        SkinShading::body(world, tissue)
+                    }
                 };
                 Self::Skin(store(world, SkinMaterial { base, extension }))
             }
@@ -299,7 +309,7 @@ mod tests {
                 metallic: 0.25,
                 ..default()
             };
-            let material = SurfaceMaterial::add(world, shading, base);
+            let material = SurfaceMaterial::add(world, shading, base, None);
             material.clone().install(world, entity);
             assert!(SurfaceMaterial::of(world, entity) == Some(material));
             assert_eq!(human_material(world, entity).unwrap().metallic, 0.25);

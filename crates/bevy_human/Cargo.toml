@@ -42,6 +42,10 @@ name = "server"
 name = "frame_cost"
 required-features = ["render"]
 
+[[example]]
+name = "skin_cost"
+required-features = ["example-window", "ips"]
+
 [features]
 default = ["render", "ips"]
 # Keep window and glTF support out of the server, including its dev dependencies.
@@ -98,6 +102,10 @@ human_face.workspace = true
 bevy_human_hair.workspace = true
 thiserror.workspace = true
 futures-lite.workspace = true
+
+[dev-dependencies]
+# The timestamps of `skin_cost`.
+wgpu = { version = "30.0.2", default-features = false, features = ["wgsl"] }
 
 [lints]
 workspace = true

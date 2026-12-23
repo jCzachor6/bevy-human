@@ -1,0 +1,47 @@
+// The lower face, unrolled flat like a mask: the chart of the beards and of the skin below
+// them. X runs to the left of the human from -1.2 to 1.2 and y from the nose at -0.2 over the
+// chin to the neck at 1.1, in head widths along the skin. The mouth is a hole around (0, 0), its
+// corners lie at (0.235, 0.045), the lowest point of the chin at (0, 0.215), the front of the
+// ear at (1.06, 0.2), its lobe at (0.82, 0.42) and the corner of the jaw at (0.60, 0.56).
+
+// The upper border on the cheek at x from 0.25 to 1.05, the edge of the jaw at x from 0 to 0.6,
+// and the red edge of the upper lip at x from 0 to 0.24.
+palette cheek = [-0.045, 0.050, 0.120, 0.170, 0.207, 0.234, 0.246, 0.240, 0.216, 0.176, 0.122]
+palette jaw = [0.215, 0.250, 0.332, 0.405, 0.463, 0.507, 0.580]
+palette red = [-0.036, -0.043, -0.047, -0.040, -0.022, 0.002, 0.045]
+
+// How a beard grows at a place of the chart. `cover` tells from 0 to 1 how dense a full beard is
+// there. `bays` moves its borders at this place, from -1 to 1, so that they are no lines.
+// `reach` tells how far the beard goes down the neck past the edge of the jaw.
+material Face {
+  base = #ffffff
+  x = 0.0
+  y = 0.0
+  bays = 0.0
+  reach = 0.30
+  ax = abs(x)
+  // The upper border on the cheek, and the edge of the jaw.
+  upper = ramp(cheek, (ax - 0.25) / 0.8) + 0.05 * bays * smoothstep(0.26, 0.45, ax)
+  edge = ramp(jaw, ax / 0.6)
+  // From 0 beside the mouth to 1 past its corner. The parts on both sides overlap there.
+  past = smoothstep(0.234, 0.264, ax)
+  over = smoothstep(0.208, 0.240, ax)
+  // The moustache: from below the nose down to the red of the lip. Its border runs from the
+  // wing of the nose around the corner of the mouth. In the middle it is a little thinner.
+  top = -0.104 + 0.155 * smoothstep(0.16, 0.36, ax) + 0.012 * bays
+  lip = smoothstep(top - 0.010, top + 0.022, y) * (1.0 - smoothstep(-0.018, -0.003, y - ramp(red, ax / 0.24))) * lerp(0.74, 1.0, smoothstep(0.0, 0.035, ax)) * (1.0 - smoothstep(0.255, 0.285, ax))
+  // Past the corner of the mouth and over the cheek.
+  soft = lerp(0.030, 0.085, smoothstep(0.27, 0.48, ax))
+  side = smoothstep(upper - 0.4 * soft, upper + soft, y)
+  // Under the mouth: a tuft in the middle that gets narrower down, two bare places beside it, and
+  // the chin.
+  tuft = 0.85 * smoothstep(-0.014, 0.014, y) * (1.0 - smoothstep(0.022, 0.098 - 0.5 * clamp(y, 0.0, 0.08), ax))
+  bare = 0.045 * smoothstep(0.03, 0.10, ax) * (1.0 - smoothstep(0.17, 0.235, ax))
+  chin = max(tuft, smoothstep(0.048, 0.118, y + 0.03 * bays - bare))
+  // It ends on the neck, before the ear, and on a line from the lobe down behind the jaw.
+  neck = 1.0 - smoothstep(edge + reach - 0.14, edge + reach + 0.05, y + 0.05 * bays)
+  behind = ax - 1.064 + 1.13 * clamp(y - 0.211, 0.0, 0.209) + 0.8 * max(0.0, y - 0.42) + 0.03 * bays
+  back = 1.0 - smoothstep(-0.050 - 0.080 * smoothstep(0.38, 0.50, y), -0.014, behind)
+  below = max(chin * float(y > -0.02) * (1.0 - past), side * over) * neck * back
+  cover = max(below, lip)
+}

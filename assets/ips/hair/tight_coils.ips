@@ -8,6 +8,7 @@ asset TightCoils {
   input f32 length = 1.0
   input f32 fullness = 1.0
   input f32 curl = 0.85
+  input f32 temples = 0.3
   output list point roots
   output list point groups
   output list point ranges
@@ -25,13 +26,15 @@ asset TightCoils {
       for i in 0..count {
         id = bed * 1000 + i
         stream.push(seed.initial().fork("bed").fork(id))
+        rank = 0.0 to 1.0
         level = 1.0 - (float(i) + (0.2 to 0.8)) / float(count) * 1.71
         a = float(i) * 2.399963 + float(bed) * 1.7 + (-0.05 to 0.05)
         stream.pop()
         a = a - floor((a + 3.14159265) / 6.2831853) * 6.2831853
         b = atan2({level, sqrt(max(0.0, 1.0 - level * level))})
-        line = chart.Hairline(angle = abs(a))
-        if (b < line.limit - 0.01 - 0.06 * float(bed)) {
+        line = chart.Hairline(angle = abs(a), temples = temples)
+        // The hair begins one after another behind the first curls of the outline.
+        if (rank < smoothstep(0.0, 0.14, line.limit - b - 0.06 * float(bed))) {
           s = chart.Scalp(azimuth = a, polar = b)
           loop(s, id, bed, first, knot, line.limit - b, length, fullness)
           first = first + 1
@@ -57,11 +60,11 @@ asset TightCoils {
       stream.pop()
       a = a - floor((a + 3.14159265) / 6.2831853) * 6.2831853
       b = atan2({level, sqrt(max(0.0, 1.0 - level * level))})
-      line = chart.Hairline(angle = abs(a))
+      line = chart.Hairline(angle = abs(a), temples = temples)
       if (b < line.limit - lerp(0.010, 0.025, smoothstep(0.1, 0.6, cos(a))) && rank < 0.54 + 0.42 * fullness && first < 462) {
         s = chart.Scalp(azimuth = a, polar = b)
         stream.push(seed.initial().fork("turns").fork(id))
-        turns = (2.7 to 4.6) * (0.35 + 0.65 * length) * lerp(0.62, 1.07, curl) * lerp(0.62, 1.0, smoothstep(0.0, 0.35, line.limit - b))
+        turns = (2.7 to 4.6) * (0.12 + 0.88 * length) * lerp(0.62, 1.07, curl) * lerp(0.62, 1.0, smoothstep(0.0, 0.35, line.limit - b))
         stream.pop()
         count = clamp(int(turns * 8.0) + 1, 12, 52)
         coil(s, id, first, knot, count, line.limit - b, length, fullness, curl)
@@ -74,7 +77,7 @@ asset TightCoils {
       id = 3000 + i
       stream.push(seed.initial().fork("rim").fork(i))
       a = (float(i) + (0.0 to 1.0)) / 50.0 * 4.6 - 2.3
-      line = chart.Hairline(angle = abs(a))
+      line = chart.Hairline(angle = abs(a), temples = temples)
       b = line.limit - (0.005 to 0.085)
       count = 14 to 22
       stream.pop()
@@ -103,7 +106,7 @@ asset TightCoils {
     over = lerp(0.075, 0.035, smoothstep(0.1, 0.7, s.sz))
     reach = min(0.28, over + inside * 0.80) * (0.85 to 1.15)
     tall = 0.010 to 0.024
-    width = lerp(0.080, 0.122, smoothstep(0.0, 0.25, inside)) * (0.9 to 1.1)
+    width = lerp(0.034, 0.122, smoothstep(0.03, 0.27, inside)) * (0.9 to 1.1)
     narrow = 0.2
     if (inside < 0.30) { tile = 3; narrow = 0.35 }
     if (bed == 2) { turn = 3.14159265 + turn * 0.4; reach = 0.32; width = 0.122 }
@@ -143,7 +146,7 @@ asset TightCoils {
     stream.push(seed.initial().fork("hair").fork(id))
     // The volume is round: tall on top and at the sides, lower toward the outline.
     deep = smoothstep(0.0, 0.42, inside)
-    tall = lerp(0.070, 0.190, deep) * lerp(0.80, 1.18, bold) * (0.66 to 1.26) * size
+    tall = lerp(0.070, 0.190, deep) * lerp(0.80, 1.18, bold) * (0.66 to 1.26) * pow(size, 1.7)
     radius = (0.028 to 0.058) * lerp(0.72, 1.05, curl) * lerp(0.56, 1.0, deep)
     width = (0.022 to 0.036) * sqrt(volume) * lerp(0.7, 1.0, deep)
     phase = offset + (-0.9 to 0.9)

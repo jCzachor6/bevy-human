@@ -308,7 +308,14 @@ pub(super) fn dispatch(world: &mut World) {
         let recipe = job.recipe.clone();
         let registry = job.registry.clone();
         #[cfg(feature = "render")]
-        let render = crate::surfaces::RenderCache::of(world);
+        let render = {
+            let mut render = crate::surfaces::RenderCache::of(world);
+            render.fine_skin = job
+                .subscribers
+                .iter()
+                .any(|sub| crate::shading::has_fine_skin(world, sub.root));
+            render
+        };
         job.stage = Stage::Running(pool.spawn(async move {
             registry
                 .build(

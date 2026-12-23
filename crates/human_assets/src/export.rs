@@ -151,6 +151,8 @@ pub struct Materials<'a> {
     pub human: &'a ResolvedHuman,
     /// Painted skins that are kept between builds. Without it, each call paints.
     pub skins: Option<&'a SkinCache>,
+    /// Paint the colour of the skin with 4096 pixels along each edge in place of 2048.
+    pub fine_skin: bool,
     /// The largest number of skin programs that run at the same time.
     pub threads: usize,
 }
@@ -162,6 +164,7 @@ impl<'a> Materials<'a> {
             packages,
             human,
             skins: None,
+            fine_skin: false,
             threads: paint_threads(),
         }
     }
@@ -238,7 +241,6 @@ pub fn hair_material(
     let maps = MaterialMaps::pack(
         (width * height) as usize,
         &[
-            (MapKind::Roughness, atlas.map(FiberMap::Roughness).to_vec()),
             (MapKind::Ao, atlas.map(FiberMap::Occlusion).to_vec()),
             (
                 MapKind::Anisotropy,
@@ -341,6 +343,7 @@ fn skin_material(
         face_seed: recipe.face.seed,
         age: recipe.body.age,
         layout,
+        fine: materials.fine_skin,
         threads: materials.threads,
     };
     let image = match materials.skins {
@@ -370,19 +373,19 @@ fn skin_material(
             maps.kinds.remove(&MapKind::Roughness);
         }
     }
-    let texture = |path: &Option<String>, pixels: &Arc<Vec<u8>>| {
+    let texture = |path: &Option<String>, size: u32, pixels: &Arc<Vec<u8>>| {
         Some(MaterialTexture {
             path: path.clone().expect("the skin has both images"),
             image: TextureImage::Rgba8 {
-                width: skin::SIZE,
-                height: skin::SIZE,
+                width: size,
+                height: size,
                 pixels: Arc::clone(pixels),
             },
         })
     };
     Ok(ResolvedMaterial {
-        color: texture(&material.color_texture, &image.color),
-        normal: texture(&material.normal_texture, &image.normal),
+        color: texture(&material.color_texture, image.color_size, &image.color),
+        normal: texture(&material.normal_texture, skin::SIZE, &image.normal),
         occlusion: None,
         maps,
         material,

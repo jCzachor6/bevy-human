@@ -149,21 +149,22 @@ fn through(at: f32, late: f32, keys: &[Key]) -> Pose {
     }
 }
 
-/// A loose hand: each finger bends a little more than the one before it.
+/// The hand of an arm that hangs: each finger bends a little more than the one before it, and the thumb
+/// lies beside the index finger. So the hand lies flat on the thigh.
 const fn loose(curl: f32) -> Hand {
     Hand {
-        pronation: 14.0,
-        flex: 5.0,
-        tilt: 2.0,
+        pronation: 30.0,
+        flex: -2.0,
+        tilt: 0.0,
         curl: [curl * 0.72, curl, curl * 1.16, curl * 1.28],
         spread: 3.0,
-        thumb: 0.35,
-        across: 0.45,
+        thumb: 0.30,
+        across: 0.15,
     }
 }
 
-/// An arm that hangs from the shoulder, a little bent.
-const fn hanging(out: f32, front: f32, bend: f32) -> Arm {
+/// An arm that hangs from the shoulder, a little bent. The elbow points back, and out by `elbow` degrees.
+const fn hanging(out: f32, front: f32, bend: f32, elbow: f32) -> Arm {
     Arm {
         hang: 1.0,
         from_shoulder: Vec3::new(out, bend - 0.545, front),
@@ -171,7 +172,7 @@ const fn hanging(out: f32, front: f32, bend: f32) -> Arm {
         from_hips: Vec3::ZERO,
         show: 0.0,
         from_chest: Vec3::ZERO,
-        elbow: 8.0,
+        elbow,
     }
 }
 
@@ -207,6 +208,8 @@ const fn hand(pronation: f32, flex: f32, tilt: f32, curl: f32) -> Hand {
         pronation,
         flex,
         tilt,
+        thumb: 0.35,
+        across: 0.45,
         ..loose(curl)
     }
 }
@@ -227,7 +230,7 @@ const fn shoulder(up: f32, front: f32) -> Shoulder {
 }
 
 /// A man at ease. His hips lie over the right leg and his shoulders lean back against them. The
-/// left knee is loose and its foot points out.
+/// left knee is loose, its foot points out, and the left hand lies on the front of that thigh.
 const MAN: Pose = Pose {
     shift: Vec3::new(-0.088, -0.022, 0.010),
     hips: Turn::new(8.0, 1.5, -8.0),
@@ -235,13 +238,13 @@ const MAN: Pose = Pose {
     head: Turn::new(8.0, 1.5, -3.0),
     left: Side {
         shoulder: shoulder(1.0, 0.0),
-        arm: hanging(0.062, -0.008, 0.009),
+        arm: hanging(0.050, 0.085, 0.023, 14.0),
         hand: loose(0.30),
-        foot: foot(0.120, 0.085, 32.0, 12.0),
+        foot: foot(0.098, 0.085, 32.0, 10.0),
     },
     right: Side {
         shoulder: shoulder(0.0, 1.0),
-        arm: hanging(0.036, -0.018, 0.007),
+        arm: hanging(0.048, 0.022, 0.012, 12.0),
         hand: loose(0.34),
         foot: foot(0.075, -0.020, 12.0, 0.0),
     },
@@ -255,13 +258,13 @@ const WOMAN: Pose = Pose {
     head: Turn::new(-7.0, 1.0, 3.5),
     left: Side {
         shoulder: shoulder(0.0, 0.0),
-        arm: hanging(0.028, -0.018, 0.009),
+        arm: hanging(0.045, -0.030, 0.010, 8.0),
         hand: loose(0.24),
         foot: foot(0.050, -0.010, 10.0, 0.0),
     },
     right: Side {
         shoulder: shoulder(1.0, 0.0),
-        arm: hanging(0.050, -0.010, 0.011),
+        arm: hanging(0.050, -0.010, 0.011, 8.0),
         hand: loose(0.27),
         foot: foot(0.075, 0.085, 30.0, -10.0),
     },

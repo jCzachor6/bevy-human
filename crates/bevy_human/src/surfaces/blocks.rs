@@ -13,7 +13,7 @@ mod mips;
 
 use super::error;
 use bevy::{
-    image::CompressedImageFormats,
+    image::{CompressedImageFormatSupport, CompressedImageFormats},
     prelude::*,
     render::render_resource::{AstcBlock, AstcChannel, TextureFormat},
 };
@@ -49,6 +49,12 @@ pub(crate) enum Content {
 }
 
 impl Blocks {
+    /// The formats of the device that draws a world.
+    pub fn of_device(world: &World) -> Self {
+        let formats = world.get_resource::<CompressedImageFormatSupport>();
+        formats.map_or(Self::None, |formats| Self::of(formats.0))
+    }
+
     pub fn of(formats: CompressedImageFormats) -> Self {
         if formats.contains(CompressedImageFormats::BC) {
             Self::Bc
@@ -321,7 +327,7 @@ fn depth(texels: &Texels) -> [i32; 16] {
 }
 
 /// The threads that may work on one image.
-pub(super) fn threads() -> usize {
+pub(crate) fn threads() -> usize {
     std::thread::available_parallelism().map_or(1, |n| n.get().min(10))
 }
 

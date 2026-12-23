@@ -70,6 +70,7 @@ const CHART_VERSION: u32 = 1;
 const FIBERS: &[u8] = include_bytes!("../programs/fibers.iprop");
 const PROGRAMS: &[(&str, &[u8])] = &[
     ("fibers", FIBERS),
+    ("hairline", include_bytes!("../programs/hairline.iprop")),
     (
         "loose_waves",
         include_bytes!("../programs/loose_waves.iprop"),

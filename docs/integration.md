@@ -23,7 +23,7 @@ It needs Rust 1.97.1 or later and builds on stable and nightly toolchains. The c
 | `animation` | no | Enables `bevy/bevy_animation`. Clip playback of the plugin does not need it. |
 | `tinynedo` | no | Enables GPU simulation of hm08 Jelly and the tunic. Includes `render`. |
 | `hair-motion` | no | Moves the scalp hair on the GPU. Includes `render`. It is independent of `tinynedo`. |
-| `material-maps` | no | Shows the specular reflection, the clear coat, the light through thin parts, and the direction of the brow and lash highlights from the painted material maps. It enables the Bevy features `pbr_specular_textures`, `pbr_multi_layer_material_textures`, `pbr_transmission_textures`, and `pbr_anisotropy_texture`. These add textures to each `StandardMaterial` of the app, and an older GPU can go over its limit of textures. Without this feature the plugin shows only the roughness and the ambient occlusion of the maps. Includes `render`. |
+| `material-maps` | no | Shows the clear coat of the eyes and the direction of the brow and lash highlights from the painted material maps. The skin, the teeth and the tongue have a [material of their own](skin.md#light) that shows all their maps without it. It enables the Bevy features `pbr_specular_textures`, `pbr_multi_layer_material_textures`, `pbr_transmission_textures`, and `pbr_anisotropy_texture`. These add textures to each `StandardMaterial` of the app, and an older GPU can go over its limit of textures. Without this feature the plugin shows only the roughness and the ambient occlusion of the maps. Includes `render`. |
 | `example-window` | no | Adds `render`, logging, a window and keyboard input to the client examples. |
 | `example-gltf` | no | Adds `render`, glTF and scene support for the export loader. |
 | `debug` | no | Enables `bevy/bevy_gizmos`. |
@@ -438,15 +438,16 @@ The pose of a human is made in `PostUpdate`, in this order. Each step reads what
 | Step | Set | What runs there |
 | --- | --- | --- |
 | 1 | `HumanGameSet` (with `HumanGamePlugin`) | `Clock`, `Motion`, `Prepare`, `Locomotion`, `Actions`, `Pose`: the tick, the locomotion, the actions and their events, and the joints of each actor that the game layer drives. |
-| 2 | `HumanPlaybackSet::Animation` | The clip of each `HumanAnimation` that the game layer does not drive, and `HumanRootMotion`. |
+| 2 | `HumanPlaybackSet::Animation` | The clip of each `HumanAnimation` that the game layer does not drive, and `HumanRootMotion`. Then the arms of both layers [move out of the body and its clothes](poses-and-animation.md#arms-and-clothes). |
 | 3 | `HumanPlaybackSet::Face` | The joints of the face. |
 | 4 | `HumanPlaybackSet::Corrections` | Your changes to the pose: an aim offset, a lean, a hit reaction. |
 | 5 | `HumanPlaybackSet::Ik` | Your inverse kinematics: a hand on a target, a foot on the ground. |
-| 6 | `HumanPlaybackSet::Sockets` | The items with a `HumanSocket` follow their joints. |
-| 7 | `TransformSystems::Propagate` (Bevy) | Every joint, item and child of an item gets its `GlobalTransform`. |
-| 8 | `HumanPlaybackSet::Skinning` | The CPU-skinned meshes (`cpu_full`) take the pose. |
+| 6 | `HumanPlaybackSet::Helpers` | The joints that only shape the skin take [their parts of the turns](rig-and-skinning.md#helpers) of the joints that they follow. |
+| 7 | `HumanPlaybackSet::Sockets` | The items with a `HumanSocket` follow their joints. |
+| 8 | `TransformSystems::Propagate` (Bevy) | Every joint, item and child of an item gets its `GlobalTransform`. |
+| 9 | `HumanPlaybackSet::Skinning` | The CPU-skinned meshes (`cpu_full`) take the pose. |
 
-Steps 2 to 6 run one after the other before the propagation, and step 8 after it. `HumanPlaybackSet::Skinning` is
+Steps 2 to 7 run one after the other before the propagation, and step 9 after it. `HumanPlaybackSet::Skinning` is
 configured with and without the `render` feature, so your systems can order against it in both builds; without `render`
 it is empty.
 

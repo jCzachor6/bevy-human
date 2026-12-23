@@ -127,6 +127,18 @@ impl Region {
     }
 }
 
+/// What a program paints.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Paints {
+    /// The colour alone. Such a program has a canvas with twice the pixels of its region along
+    /// each edge, for the colour image of a human near the camera.
+    Color,
+    /// The relief and the material maps. A program of the base also fills its canvas with one
+    /// colour, which marks the pixels that it paints.
+    Maps,
+    All,
+}
+
 /// One compiled program of a layer. The sources are in `assets/ips/skin` of the
 /// repository; `scripts/build-ips.sh` compiles them. This crate does not run a
 /// program: the crate `human_face` does. A program paints through mesh regions: each
@@ -140,6 +152,7 @@ pub struct Program {
     /// canvas. Two programs of a layer can share a region: each paints a band of rows,
     /// and two bands that follow have some rows in common.
     pub top: u32,
+    pub paints: Paints,
     pub bytes: &'static [u8],
 }
 
@@ -177,15 +190,17 @@ pub const COMMON_INPUTS: [&str; 3] = ["tone", "side", "age"];
 /// `tone`. Its image is one pixel. Each other program gets that colour as `tone`.
 pub const TONE: &[u8] = include_bytes!("../programs/skin/tone.iprop");
 
-/// The programs of the two tiles of fine relief, which the shader of the skin repeats over the
-/// body: the pores of a face, and the crossed lines of the neck and the hands. The maps of the
-/// skin say how deep each one is at each place. All humans share the tiles.
-pub const RELIEF: [(&str, &[u8]); 2] = [
+/// The programs of the fine relief, which the shader of the skin repeats over the body in two
+/// tiles: the pores of a face, and the crossed lines of the neck and the hands. The maps of the
+/// skin say how deep each one is at each place. The third program has slow bumps, which are a
+/// part of both tiles. All humans share them.
+pub const RELIEF: [(&str, &[u8]); 3] = [
     ("skin/pores", include_bytes!("../programs/skin/pores.iprop")),
     (
         "skin/furrows",
         include_bytes!("../programs/skin/furrows.iprop"),
     ),
+    ("skin/swell", include_bytes!("../programs/skin/swell.iprop")),
 ];
 /// The length of an edge of a relief tile on the skin, in meters.
 pub const RELIEF_EDGE: f32 = 0.04;
@@ -205,10 +220,14 @@ pub const INPUTS: &[(&str, InputKind)] = &[
 
 macro_rules! program {
     ($name:literal, $region:ident, $top:literal) => {
+        program!($name, $region, $top, All)
+    };
+    ($name:literal, $region:ident, $top:literal, $paints:ident) => {
         Program {
             name: $name,
             region: Region::$region,
             top: $top,
+            paints: Paints::$paints,
             bytes: include_bytes!(concat!("../programs/skin/", $name, ".iprop")),
         }
     };
@@ -228,12 +247,14 @@ pub const LAYERS: &[Layer] = &[
         on_request: false,
         inputs: &[("lips", InputKind::Color)],
         programs: &[
-            program!("head", Head, 0),
+            program!("head", Head, 0, Color),
+            program!("head_maps", Head, 0, Maps),
             // The body is two bands, so that the two runs are at the same time. The cut is
             // between navel and crotch.
             program!("torso", Body, 0),
             program!("legs", Body, 1047),
-            program!("hand", Hand, 0),
+            program!("hand", Hand, 0, Color),
+            program!("hand_maps", Hand, 0, Maps),
             program!("foot", Foot, 0),
             program!("mouth", Mouth, 0),
             program!("socket", Socket, 0),
@@ -256,7 +277,10 @@ pub const LAYERS: &[Layer] = &[
             ("cavity", PART),
             ("fine_wrinkles", PART),
         ],
-        programs: &[program!("complexion_head", Head, 0)],
+        programs: &[
+            program!("complexion_head", Head, 0, Color),
+            program!("complexion_head_maps", Head, 0, Maps),
+        ],
     },
     // Redder cheeks, nose, ears, knuckles, elbows and knees: the same on both sides.
     Layer {
@@ -278,7 +302,11 @@ pub const LAYERS: &[Layer] = &[
         over_seams: false,
         on_request: false,
         inputs: &[("strength", PART)],
-        programs: &[program!("age_head", Head, 0), program!("age_hand", Hand, 0)],
+        programs: &[
+            program!("age_head", Head, 0, Color),
+            program!("age_head_maps", Head, 0, Maps),
+            program!("age_hand", Hand, 0),
+        ],
     },
     Layer {
         name: "freckles",
@@ -287,7 +315,7 @@ pub const LAYERS: &[Layer] = &[
         on_request: false,
         inputs: &[("amount", PART), ("tint", InputKind::Color)],
         programs: &[
-            program!("freckles_head", Head, 0),
+            program!("freckles_head", Head, 0, Color),
             program!("freckles_body", Body, 0),
             program!("freckles_hand", Hand, 0),
         ],
@@ -317,8 +345,9 @@ pub const LAYERS: &[Layer] = &[
             ("gray", PART),
             ("part", PART),
             ("bald", PART),
+            ("temples", PART),
         ],
-        programs: &[program!("scalp", Head, 0)],
+        programs: &[program!("scalp", Head, 0, Color)],
     },
 ];
 
@@ -350,13 +379,14 @@ pub fn programs_digest() -> ContentDigest {
     })
 }
 
-/// The identity of the images of one painted skin: the programs, the layout, and each
-/// value that a program gets.
+/// The identity of the images of one painted skin: the programs, the layout, each value that
+/// a program gets, and whether the colour is fine.
 pub fn image_key(
     skin: &Skin,
     face_seed: u32,
     age: f64,
     layout: &Layout,
+    fine: bool,
 ) -> crate::HumanResult<ContentDigest> {
     let base = seed(skin, face_seed);
     let layers: Vec<_> = LAYERS
@@ -384,6 +414,7 @@ pub fn image_key(
         age as f32,
         crate::recipe::paint_inputs(&skin.inputs),
         layers,
+        fine,
     ))?;
     Ok(ContentDigest::of(text.as_bytes()))
 }
@@ -986,7 +1017,7 @@ fn seams(
 /// island with both halves of a part, as the island of the lips, maps through its right
 /// side, which goes on over the centre line: its halves meet on the centre line of the
 /// head island.
-pub(crate) fn on_head(placement: &Placement, point: Vec2) -> Option<Vec2> {
+pub fn on_head(placement: &Placement, point: Vec2) -> Option<Vec2> {
     let part = atlas::part(placement.region)?;
     let islands = ISLANDS
         .iter()
