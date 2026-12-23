@@ -33,8 +33,13 @@ const FARTHEST: f32 = 0.055;
 /// The influences of a vertex. The least ones of a longer list count less than a hair.
 pub(super) const INFLUENCES: usize = 8;
 /// The words of a tie and of the influences of a particle.
-pub(super) const TIE: usize = 10;
+pub(super) const TIE: usize = 11;
 pub(super) const SKIN: usize = 6;
+/// The narrowest round part of the body that a garment lies on, as its radius in meters. Flat
+/// cloth between two particles cuts into it.
+const ROUND: f32 = 0.08;
+/// How far a vertex stays above the body, in meters.
+const CLEAR: f32 = 0.004;
 /// How far a cloth keeps its distance from the garment below, beside a particle of it, as a part
 /// of the spacing.
 pub(super) const COVERS: f32 = 1.6;
@@ -99,10 +104,6 @@ pub(super) struct Fabric {
     pub drag: f32,
     /// The distance between particles.
     pub spacing: f32,
-    /// The parts of the body, as bits, that the garment goes around, and those that touch it from
-    /// outside, as an arm beside a skirt.
-    pub inside: u32,
-    pub outside: u32,
     /// The first value of its maps of the body, and the greatest distance in each of them.
     pub maps: u32,
     pub first: u32,
@@ -123,7 +124,8 @@ pub(super) struct Garment {
     pub asset: AssetId,
     pub mesh: Mesh,
     pub words: VertexWords,
-    /// How each vertex moves: four particles and their shares, then eight joints and theirs.
+    /// How each vertex moves: four particles and their shares, then eight joints and theirs, and
+    /// the least distance from the body.
     pub ties: Vec<u32>,
 }
 
@@ -300,7 +302,7 @@ impl ClothRig {
             };
             let normal = sheet.normals[k];
             let mut load = balance.loads[k];
-            let mut gap = fabric.thickness;
+            let mut gap = fabric.thickness + spacing * spacing / (8.0 * ROUND);
             if let Some(below) = below[k] {
                 gap = gap.min(below.height);
                 // The body carries this part: it is no load.
@@ -340,7 +342,6 @@ impl ClothRig {
                 apart: Vec2::ZERO,
             });
         }
-        let (inside, outside) = self.sides(shape, sheet, place);
         let bend = fabric.bend;
         self.fabrics.push(Fabric {
             stretch: 0.6 + 0.4 * fabric.stretch,
@@ -348,8 +349,6 @@ impl ClothRig {
             bend: (30.0 + 1500.0 * bend * bend) * (0.04 / spacing).powi(2),
             drag: 0.6 * 1.2 / fabric.mass,
             spacing,
-            inside,
-            outside,
             maps: self.maps.len() as u32,
             first,
         });
@@ -369,31 +368,6 @@ impl ClothRig {
         let all = self.limbs.iter().zip(maps);
         let near = all.filter_map(|(limb, (map, most))| limb.below(map, *most, place, reach));
         near.min_by(|a, b| a.height.total_cmp(&b.height))
-    }
-
-    /// On which side of the cloth the parts of the body are.
-    fn sides(&self, shape: &Shape, sheet: &Sheet, place: impl Fn(u32) -> Vec3) -> (u32, u32) {
-        let texels = super::limbs::TURNS * super::limbs::ROWS;
-        let (mut inside, mut outside) = (0, 0);
-        for (k, limb) in self.limbs.iter().enumerate() {
-            let map = &shape.maps[k * texels..][..texels];
-            let (mut votes, mut nearest) = (0.0, f32::INFINITY);
-            for (i, normal) in (0u32..).zip(&sheet.normals) {
-                let Some(below) = limb.below(map, shape.most[k], place(i), 0.35) else {
-                    continue;
-                };
-                nearest = nearest.min(below.height);
-                let near = 1.0 / (0.02 + below.height.max(0.0)).powi(2);
-                votes += below.normal.dot(*normal) * near;
-            }
-            // A part that is far at rest comes from inside, as a knee does.
-            if votes >= 0.0 || nearest == f32::INFINITY {
-                inside |= 1 << k;
-            } else {
-                outside |= 1 << k;
-            }
-        }
-        (inside, outside)
     }
 
     /// Find the garments below each particle of a garment.
@@ -450,6 +424,7 @@ impl ClothRig {
             surface,
             sheet,
             first,
+            shape,
             ..
         } = draft;
         let mut mesh = wear.mesh.clone().ok_or("a moving garment needs its mesh")?;
@@ -474,7 +449,8 @@ impl ClothRig {
                 }
                 near.sort_unstable();
                 near.dedup();
-                Some(shares(surface.places[v], &near, spacing, place))
+                let normal = sheet.normals[owner as usize];
+                Some(shares(surface.places[v], normal, &near, spacing, place))
             })
             .collect::<Vec<_>>();
         // A part that rides on the cloth moves as the place under it does.
@@ -510,8 +486,14 @@ impl ClothRig {
             let ids = ids.map(|i| i + first);
             ties.push(ids[0] | ids[1] << 16);
             ties.push(ids[2] | ids[3] << 16);
-            ties.extend(unorm(&parts.map(|w| w * blend)));
+            ties.extend(signed(&parts.map(|w| w * blend)));
             ties.extend(packed_influences(weights)?);
+            // The lining stays under its cloth, and a trim above it, where the body lifts them.
+            let at = surface.places[vertex];
+            let high = (at - surface.places[carrier]).dot(surface.normals[carrier]);
+            let clear = CLEAR + high.clamp(-0.003, 0.004);
+            let rest = self.nearest(shape, at, 0.05).map_or(clear, |b| b.height);
+            ties.push(clear.min(rest).to_bits());
         }
         if mesh.contains_attribute(Mesh::ATTRIBUTE_JOINT_INDEX) {
             let joints = VertexAttributeValues::Uint16x4(vec![[0; 4]; count]);
@@ -818,10 +800,12 @@ fn turn_of([a, b]: [Vec3; 2], chain: bool) -> Quat {
     Quat::from_mat3(&Mat3::from_cols(x, normal.cross(x), normal)).normalize()
 }
 
-/// The four particles that carry a place, and their shares. A share fades to nothing before
-/// another particle takes its place, so neighbors never differ much.
+/// The four particles that carry a place on the cloth, and their shares. The shares put the place
+/// where it is in the plane of the cloth, also when the cloth stretches. A share fades to nothing
+/// before another particle takes its place, so neighbors never differ much.
 fn shares(
     at: Vec3,
+    normal: Vec3,
     near: &[u32],
     spacing: f32,
     place: impl Fn(u32) -> Vec3,
@@ -842,11 +826,31 @@ fn shares(
         parts[slot] = share - last;
     }
     let sum = parts.iter().sum::<f32>();
-    if sum > 1e-6 {
-        (ids, parts.map(|w| w / sum))
-    } else {
-        (ids, [1.0, 0.0, 0.0, 0.0])
+    if sum <= 1e-6 {
+        return (ids, [1.0, 0.0, 0.0, 0.0]);
     }
+    let parts = parts.map(|w| w / sum);
+    // The ways to the particles in the plane, in spacings.
+    let x = normal.any_orthonormal_vector();
+    let y = normal.cross(x);
+    let ways = ids.map(|i| {
+        let way = (place(i) - at) / spacing;
+        Vec3::new(1.0, way.dot(x), way.dot(y))
+    });
+    // Where the particles do not surround the place, exact shares are large. They give way.
+    for slack in [1e-4, 0.01, 0.1, 1.0] {
+        let mut m = Mat3::from_diagonal(Vec3::new(0.0, slack, slack));
+        for (way, part) in ways.iter().zip(&parts) {
+            m += Mat3::from_cols(*way * way.x, *way * way.y, *way * way.z) * *part;
+        }
+        let to = m.inverse() * Vec3::X;
+        let exact: [f32; 4] = std::array::from_fn(|i| parts[i] * ways[i].dot(to));
+        let sum = exact.iter().sum::<f32>();
+        if sum.is_finite() && sum > 0.5 && exact.iter().all(|w| w.abs() < 1.5 * sum) {
+            return (ids, exact.map(|w| w / sum));
+        }
+    }
+    (ids, parts)
 }
 
 /// Shares from 0 to 1 with 16 bits, two in a word.
@@ -856,6 +860,15 @@ fn unorm<const N: usize>(values: &[f32; N]) -> Vec<u32> {
         .chunks(2)
         .map(|pair| bits(pair[0]) | bits(pair[1]) << 16)
         .collect()
+}
+
+/// Shares from -2 to 2 with 16 bits, two in a word.
+fn signed(values: &[f32; 4]) -> [u32; 2] {
+    let bits = |v: f32| {
+        let v = (v * 0.5).clamp(-1.0, 1.0) * 32767.0;
+        u32::from((v.round() as i16).cast_unsigned())
+    };
+    [0, 2].map(|i| bits(values[i]) | bits(values[i + 1]) << 16)
 }
 
 /// The joints of a vertex with 8 bits, and their shares with 16.

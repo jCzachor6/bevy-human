@@ -559,7 +559,6 @@ impl HumanPackageRegistry {
                 &cached,
                 &keys,
                 previous.as_deref(),
-                skinning,
                 prebuilt.map(|(_, bake)| bake),
                 &mut times,
             )
@@ -869,12 +868,12 @@ fn build_variant(
     cached: &CachedModel,
     keys: &ProductKeys,
     previous: Option<&Variant>,
-    skinning: Option<Skinning>,
     prebuilt: Option<&Prebuilt>,
     times: &mut HumanBuildTimes,
 ) -> HumanResult<Variant> {
     let begin = Instant::now();
     let recipe = &resolved.recipe;
+    let skinning = recipe.recipe().rig.as_ref().map(|rig| rig.skinning);
     let same_rig = previous.filter(|old| old.products.keys.rig == keys.rig);
     let same_coverage = same_rig.filter(|old| old.products.keys.coverage == keys.coverage);
     let outfit = match same_coverage {

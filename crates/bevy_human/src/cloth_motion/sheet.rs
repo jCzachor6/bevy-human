@@ -191,7 +191,7 @@ impl Sheet {
             &moving,
             1.6 * spacing,
             &mut band,
-            |v| sheet(v),
+            sheet,
         );
         for v in 0..count {
             region[v] = band[v] < f32::INFINITY;

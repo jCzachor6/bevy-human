@@ -18,7 +18,7 @@
 const LINKS: u32 = 8u;
 const LIMBS: u32 = 16u;
 const SKIN: u32 = 6u;
-const TIE: u32 = 10u;
+const TIE: u32 = 11u;
 const TURNS: u32 = 24u;
 const CAP: u32 = 4u;
 const SHAFT: u32 = 12u;
@@ -36,10 +36,8 @@ const RUB: f32 = 14.0;
 const RELAX: f32 = 1.25;
 const SQUEEZE: f32 = 0.3;
 const FRICTION: f32 = 0.35;
-// How far a contact lifts cloth that is already under the surface in one part of a step, and
-// how fast cloth goes through a limb that is on its wrong side.
+// How far a contact lifts cloth that is already under the surface in one part of a step.
 const PUSH: f32 = 0.0012;
-const THROUGH: f32 = 0.004;
 // How far from a limb the cloth asks for its surface.
 const REACH: f32 = 0.03;
 const COVERS: f32 = 1.6;
@@ -63,6 +61,8 @@ struct Step {
     wind: vec3<f32>,
     // The units of the actor in a meter.
     unit: f32,
+    // The speed that the cloth takes over from the body at the begin of a frame.
+    carry: vec3<f32>,
     // Where this part begins and ends between the two poses.
     begin: f32,
     end: f32,
@@ -110,8 +110,6 @@ struct Fabric {
     bend: f32,
     drag: f32,
     spacing: f32,
-    inside: u32,
-    outside: u32,
     maps: u32,
     first: u32,
 }
@@ -140,13 +138,20 @@ struct Shown {
     turn: vec4<f32>,
 }
 
-// The mesh of a garment: its vertices, and the first words of the values in a vertex.
+// The mesh of a garment: its vertices, the first words of the values in a vertex, and the first
+// value of its maps of the body.
 struct Garment {
     vertices: u32,
     stride: u32,
     position: u32,
     normal: u32,
     tangent: u32,
+    maps: u32,
+}
+
+// The parts of the body in the frame, in the space of the root.
+struct Body {
+    limbs: array<LimbPose, LIMBS>,
 }
 
 @group(0) @binding(0) var<uniform> clock: Step;
@@ -168,6 +173,7 @@ struct Garment {
 @group(0) @binding(15) var<storage, read> ties: array<u32>;
 @group(0) @binding(16) var<storage, read> rest: array<f32>;
 @group(0) @binding(17) var<storage, read_write> vertices: array<f32>;
+@group(0) @binding(18) var<uniform> body: Body;
 
 fn rotate(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
     let t = 2.0 * cross(q.xyz, v);
@@ -367,7 +373,7 @@ fn fall(@builtin(global_invocation_id) id: vec3<u32>) {
     let old = state[i];
     let here = old.place.xyz;
     let h = clock.delta;
-    var speed = old.speed.xyz;
+    var speed = old.speed.xyz + clock.carry;
     var force = vec3(0.0, -GRAVITY * clock.unit, 0.0);
     let carrier = frame(particle.anchor, clock.begin);
     let normal = rotate(old.turn, rotate(particle.frame, vec3(0.0, 0.0, 1.0)));
@@ -534,7 +540,7 @@ fn texel(map: u32, row: u32, turn: u32) -> f32 {
     return maps[map + row * TURNS + turn % TURNS];
 }
 
-// The surface of a part of the body under a place. `rig.rs` has the same rule.
+// The surface of a part of the body under a place. `limbs.rs` has the same rule.
 fn limb_below(limb: LimbPose, map: u32, most: f32, p: vec3<f32>) -> Below {
     let q = rotate(back(limb.turn), p - limb.origin);
     let foot = clamp(q.y, 0.0, limb.length);
@@ -622,7 +628,6 @@ fn touch(@builtin(global_invocation_id) id: vec3<u32>) {
     if particle.hold >= 0.0 {
         let fabric = fabrics[particle.garment];
         let first = fabric.maps + LIMBS;
-        let normal = rotate(old.turn, rotate(particle.frame, vec3(0.0, 0.0, 1.0)));
         let free = p - was;
         var planes: array<Plane, 3>;
         var count = 0u;
@@ -637,13 +642,6 @@ fn touch(@builtin(global_invocation_id) id: vec3<u32>) {
             }
             let below = limb_below(limb, first + k * TURNS * ROWS, most, p);
             if below.height > particle.gap {
-                continue;
-            }
-            let side = select(-1.0, 1.0, (fabric.inside & (1u << k)) != 0u);
-            let facing = dot(normal, below.normal) * side;
-            if facing < -0.5 {
-                // The limb came through the cloth: go around it to the right side.
-                p += normal * (side * THROUGH);
                 continue;
             }
             let start = clock.before[k];
@@ -753,12 +751,12 @@ fn dress(@builtin(global_invocation_id) id: vec3<u32>) {
         tangent = read3(base + garment.tangent);
     }
     let w = id.x * TIE;
-    let shares = vec4(unpack2x16unorm(ties[w + 2u]), unpack2x16unorm(ties[w + 3u]));
-    let share = min(dot(shares, vec4(1.0)), 1.0);
+    let shares = 2.0 * vec4(unpack2x16snorm(ties[w + 2u]), unpack2x16snorm(ties[w + 3u]));
+    let share = clamp(dot(shares, vec4(1.0)), 0.0, 1.0);
     var p = vec3(0.0);
     var n = vec3(0.0);
     var t = vec3(0.0);
-    if share < 0.9999 {
+    if share < 0.999 {
         var rows = Rows(vec4(0.0), vec4(0.0), vec4(0.0));
         rows = mixed(rows, ties[w + 4u], vec4(unpack2x16unorm(ties[w + 6u]), unpack2x16unorm(ties[w + 7u])));
         let more = vec4(unpack2x16unorm(ties[w + 8u]), unpack2x16unorm(ties[w + 9u]));
@@ -776,14 +774,28 @@ fn dress(@builtin(global_invocation_id) id: vec3<u32>) {
         n = unit_or(n, normal) * rest_share;
         t = vec3(dot(rows.x.xyz, tangent), dot(rows.y.xyz, tangent), dot(rows.z.xyz, tangent)) * rest_share;
     }
-    let ids = vec4(ties[w] & 0xffffu, ties[w] >> 16u, ties[w + 1u] & 0xffffu, ties[w + 1u] >> 16u);
-    for (var k = 0u; k < 4u; k++) {
-        if shares[k] > 0.0 {
-            let particle = shown[ids[k]];
-            p += (particle.place.xyz + rotate(particle.turn, place - particles[ids[k]].place)) * shares[k];
-            n += rotate(particle.turn, normal) * shares[k];
-            t += rotate(particle.turn, tangent) * shares[k];
+    if share > 0.0 {
+        let ids = vec4(ties[w] & 0xffffu, ties[w] >> 16u, ties[w + 1u] & 0xffffu, ties[w + 1u] >> 16u);
+        // The shares put the vertex on the plane through its particles. The way from this plane
+        // turns with the cloth. Half of what the turns differ gives the bend between particles.
+        let first = shown[ids.x].turn;
+        var turn = vec4(0.0);
+        var off = vec3(0.0);
+        for (var k = 0u; k < 4u; k++) {
+            if shares[k] != 0.0 {
+                let particle = shown[ids[k]];
+                let way = place - particles[ids[k]].place;
+                let q = select(particle.turn, -particle.turn, dot(particle.turn, first) < 0.0);
+                p += (particle.place.xyz + 0.5 * rotate(q, way)) * shares[k];
+                off += way * shares[k];
+                turn += q * max(shares[k], 0.0);
+            }
         }
+        turn = normalize(turn);
+        p += 0.5 * rotate(turn, off);
+        n += rotate(turn, normal) * share;
+        t += rotate(turn, tangent) * share;
+        p = lift(p, bitcast<f32>(ties[w + 10u]), share);
     }
     n = unit_or(n, normal);
     write3(base + garment.position, p);
@@ -791,4 +803,24 @@ fn dress(@builtin(global_invocation_id) id: vec3<u32>) {
     if garment.tangent != NONE {
         write3(base + garment.tangent, unit_or(t - n * dot(n, t), tangent));
     }
+}
+
+// Take a vertex out of the body. The particles stay outside, but the cloth between them can cut
+// into a knee.
+fn lift(place: vec3<f32>, least: f32, share: f32) -> vec3<f32> {
+    var p = place;
+    for (var k = 0u; k < LIMBS; k++) {
+        let most = maps[garment.maps + k];
+        if most == 0.0 {
+            continue;
+        }
+        let limb = body.limbs[k];
+        let middle = limb.origin + rotate(limb.turn, vec3(0.0, limb.length * 0.5, 0.0));
+        let wide = most + limb.length * 0.5;
+        if dot(p - middle, p - middle) < wide * wide {
+            let below = limb_below(limb, garment.maps + LIMBS + k * TURNS * ROWS, most, p);
+            p += below.normal * (max(least - below.height, 0.0) * share);
+        }
+    }
+    return p;
 }

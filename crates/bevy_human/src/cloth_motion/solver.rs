@@ -43,6 +43,9 @@ const MOST_STEPS: usize = 8;
 const LONGEST: f64 = 0.25;
 /// The steps in which the cloth finds its folds in the first pose, before a view shows it.
 const SETTLES: u64 = 40;
+/// The part of a change of the speed of the body that the cloth takes over at once. The clips
+/// bob more than a walker does, and all of it would throw a skirt up to the waist.
+const CARRIED: f32 = 0.4;
 
 /// A pose for the cloth of one actor.
 #[derive(Clone, Debug, Default)]
@@ -130,6 +133,7 @@ struct Step {
     reached: f32,
     wind: Vec3,
     unit: f32,
+    carry: Vec3,
     begin: f32,
     end: f32,
     delta: f32,
@@ -151,6 +155,13 @@ struct Dressing {
     position: u32,
     normal: u32,
     tangent: u32,
+    maps: u32,
+}
+
+/// The parts of the body in a frame, in the space of the root.
+#[derive(Clone, Copy, Debug, Default, ShaderType)]
+struct Body {
+    limbs: [LimbPose; MOST_LIMBS],
 }
 
 /// The bindings of the shader.
@@ -173,6 +184,11 @@ mod slot {
     pub const TIES: u32 = 15;
     pub const REST: u32 = 16;
     pub const VERTICES: u32 = 17;
+    pub const BODY: u32 = 18;
+
+    pub fn uniform(slot: u32) -> bool {
+        matches!(slot, STEP | GARMENT | BODY)
+    }
 
     pub fn written(slot: u32) -> bool {
         matches!(slot, GOALS | STATE | NEXT..=FAULT | VERTICES)
@@ -234,7 +250,9 @@ impl Pass {
             ],
             Self::Show => &[STEP, PARTICLES, GOALS, STATE, SHOWN],
             Self::Turn => &[STEP, PARTICLES, LINKS, GOALS, SHOWN],
-            Self::Dress => &[PARTICLES, JOINTS, SHOWN, GARMENT, TIES, REST, VERTICES],
+            Self::Dress => &[
+                PARTICLES, MAPS, JOINTS, SHOWN, GARMENT, TIES, REST, VERTICES, BODY,
+            ],
         }
     }
 
@@ -247,7 +265,7 @@ impl Pass {
                 visibility: ShaderStages::COMPUTE,
                 ty: BindingType::Buffer {
                     ty: match binding {
-                        slot::STEP | slot::GARMENT => BufferBindingType::Uniform,
+                        _ if slot::uniform(binding) => BufferBindingType::Uniform,
                         _ => BufferBindingType::Storage {
                             read_only: !slot::written(binding),
                         },
@@ -348,7 +366,8 @@ impl Shared {
         let storage =
             |label: &str, contents: &[u8]| filled(device, label, contents, BufferUsages::STORAGE);
         let maps = rig.maps.iter().flat_map(|v| v.to_le_bytes());
-        let garments = rig.garments.iter().map(|garment| {
+        let garments = rig.garments.iter().zip(&rig.fabrics);
+        let garments = garments.map(|(garment, fabric)| {
             let words_of = garment.words;
             let dressing = Dressing {
                 vertices: garment.mesh.count_vertices() as u32,
@@ -356,6 +375,7 @@ impl Shared {
                 position: words_of.position,
                 normal: words_of.normal,
                 tangent: words_of.tangent.unwrap_or(u32::MAX),
+                maps: fabric.maps,
             };
             SharedGarment {
                 dressing: filled(
@@ -399,9 +419,12 @@ struct Actor {
     /// The poses of the parts of the body at the last step, and the root then.
     before: Vec<LimbPose>,
     root: Root,
+    /// The speed of the first part of the body in the last frame, in units per second.
+    speed: Vec3,
     /// How far the last steps came between the poses of their frame.
     reached: f32,
     uniforms: Buffer,
+    body: Buffer,
     joints: Buffer,
     fault: Buffer,
     readback: Buffer,
@@ -604,6 +627,12 @@ impl Actor {
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let body = device.create_buffer(&BufferDescriptor {
+            label: Some("cloth body pose"),
+            size: Body::min_size().get(),
+            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let joints = empty(
             "cloth joints",
             rig.joints as u64 * 48,
@@ -637,6 +666,7 @@ impl Actor {
                         slot::SKINS => &shared.skins,
                         slot::FABRICS => &shared.fabrics,
                         slot::MAPS => &shared.maps,
+                        slot::BODY => &body,
                         slot::JOINTS => &joints,
                         slot::GOALS => &goals,
                         slot::STATE => &state,
@@ -695,8 +725,10 @@ impl Actor {
                 scale: 1.0,
                 place: Vec3::ZERO,
             },
+            speed: Vec3::ZERO,
             reached: 0.0,
             uniforms,
+            body,
             joints,
             fault,
             readback,
@@ -736,6 +768,7 @@ impl Actor {
             self.since = 0;
             self.before.clone_from(&now);
             self.root = root;
+            self.speed = Vec3::ZERO;
             self.reached = 0.0;
         }
         let steps = steps
@@ -757,6 +790,23 @@ impl Actor {
             .flat_map(f32::to_le_bytes);
         gpu.queue
             .write_buffer(&self.joints, 0, &rows.collect::<Vec<_>>());
+
+        let limbs = rig.limbs.iter();
+        let limbs = limbs.map(|limb| LimbPose::new(limb, &frame.joints[limb.joint as usize]));
+        let mut body = Body::default();
+        for (pose, limb) in body.limbs.iter_mut().zip(limbs) {
+            *pose = limb;
+        }
+        gpu.queue.write_buffer(&self.body, 0, &bytes(&body));
+
+        // The cloth takes over a part of each jolt of the body.
+        let mut carry = Vec3::ZERO;
+        if steps.count > 0 && steps != Steps::SETTLE && !now.is_empty() {
+            let time = STEP as f32 / steps.each;
+            let speed = (now[0].origin - self.before[0].origin) / time;
+            carry = (speed - self.speed) * CARRIED;
+            self.speed = speed;
+        }
 
         let unit = root.scale.recip();
         let common = Step {
@@ -785,6 +835,7 @@ impl Actor {
                 begin: at(k),
                 end: at(k + 1),
                 last: (k % PARTS == PARTS - 1).into(),
+                carry: if k == 0 { carry } else { Vec3::ZERO },
                 ..common
             };
             for (i, (before, now)) in self.before.iter().zip(&now).enumerate() {
