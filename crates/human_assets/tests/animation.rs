@@ -145,25 +145,39 @@ fn assert_limb_directions(
         places[index] = origin + parent * places[index];
     }
     let globals = fitted.globals(local);
-    for (clavicle, shoulder) in [(7, 8), (31, 32)] {
-        let parent = fitted.bones[clavicle].parent.unwrap() as usize;
-        let rest_anchor = (fitted.rest_globals[parent].inverse() * fitted.rest_globals[shoulder])
-            .transform_point3(Vec3::ZERO);
-        let posed_anchor =
-            (globals[parent].inverse() * globals[shoulder]).transform_point3(Vec3::ZERO);
-        let articulation =
-            source_local[clavicle].angle_between(profile.source_rest_local[clavicle].rotation);
-        let radius = fitted.bones[shoulder].rest_local.translation.length();
-        // A rotation can move an endpoint by at most this chord length.
-        // A source bind-angle difference must not add another displacement.
-        let maximum_displacement = 2.0 * radius * (articulation * 0.5).sin() + 1e-4;
+    // A collar bone turns like that of the source, and it follows the arm: a quarter of the way
+    // that the arm sinks below its rest pose, and an eighth of the way that it rises above it.
+    for (outward, [chest, collar, shoulder]) in [(1.0, [4, 7, 8]), (-1.0, [4, 31, 32])] {
+        let rotation = |matrix: &Mat4| Quat::from_mat4(matrix).normalize();
+        let turn = |joint: usize| {
+            rotation(&globals[joint]) * rotation(&fitted.rest_globals[joint]).inverse()
+        };
+        let body = turn(chest);
+        let rest = rotation(&fitted.rest_globals[collar]);
+        let source = profile.source_rest_local[collar].rotation.inverse() * source_local[collar];
+        let arm =
+            |joints: &[Mat4]| (joints[shoulder + 1].w_axis - joints[shoulder].w_axis).truncate();
+        let below = |arm: Vec3| arm.angle_between(Vec3::NEG_Y);
+        let way = below(body.inverse() * arm(&globals)) - below(arm(&fitted.rest_globals));
+        let (share, tolerance) = if way < 0.0 {
+            (0.25, 0.02)
+        } else {
+            (0.12, 0.06)
+        };
+        let follow = Quat::from_rotation_z(outward * share * way);
+        let expected = follow * (rest * source * rest.inverse());
+        let actual = body.inverse() * turn(collar);
         assert!(
-            rest_anchor.distance(posed_anchor) <= maximum_displacement,
-            "{} at {time}: {} moved the shoulder beyond its articulation: {} > {maximum_displacement}",
+            actual.angle_between(expected) < tolerance,
+            "{} at {time}: {} turns by {actual:?}, expected {expected:?} for an arm {way} rad away",
             clip.id,
-            fitted.bones[clavicle].name,
-            rest_anchor.distance(posed_anchor)
+            fitted.bones[collar].name,
         );
+        // The shoulder stays at the end of its collar bone.
+        let place = |joints: &[Mat4], joint: usize| joints[joint].w_axis.truncate();
+        let bone = |joints: &[Mat4]| place(joints, shoulder) - place(joints, collar);
+        let error = bone(&globals) - turn(collar) * bone(&fitted.rest_globals);
+        assert!(error.length() < 1e-4, "{} at {time}: {error}", clip.id);
     }
     // Follow each arm and every finger. A finite, normalized transform can
     // still put a forearm through the chest or twist a wrist backwards.

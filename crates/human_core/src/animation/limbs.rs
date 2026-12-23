@@ -62,7 +62,7 @@ pub(super) fn hinge(times: &[f32], poses: &mut [Vec<Quat>]) {
             .collect();
         for (pose, time) in poses.iter_mut().zip(times) {
             // A limb that is always straight keeps the roll of the source.
-            let mut way = Vec3::X * 0.02;
+            let mut way = Vec3::X * 0.005;
             for ([x, z], other) in ways.iter().zip(times) {
                 let mut away = (other - time).abs();
                 if closed {

@@ -163,6 +163,13 @@ fn limb(index: usize) -> bool {
         .any(|name| UAL1_JOINT_NAMES[index].starts_with(name))
 }
 
+/// The joints of the torso, the head and the feet.
+fn upright(index: usize) -> bool {
+    ["root", "pelvis", "spine", "neck", "Head", "foot", "ball"]
+        .iter()
+        .any(|name| UAL1_JOINT_NAMES[index].starts_with(name))
+}
+
 /// Different source/target rest axes expose errors hidden by an identity-axis rig.
 fn oriented_rigs() -> (Ual1Profile, FittedRig) {
     let mut source = chain_profile(1.0);
@@ -173,8 +180,12 @@ fn oriented_rigs() -> (Ual1Profile, FittedRig) {
         let tilt = if limb(index) { 0.0 } else { index as f32 };
         let source_rotation =
             Quat::from_rotation_z(tilt * 0.07) * Quat::from_rotation_y(index as f32 * 0.13);
-        let target_rotation =
-            Quat::from_rotation_x(tilt * -0.11) * Quat::from_rotation_y(index as f32 * 0.19);
+        // A fit keeps the frames of the library where both rest poses are the same.
+        let target_rotation = if upright(index) {
+            source_rotation
+        } else {
+            Quat::from_rotation_x(tilt * -0.11) * Quat::from_rotation_y(index as f32 * 0.19)
+        };
         let source_position = source.source_rest_global[index].transform_point3(Vec3::ZERO);
         let target_position = target.rest_globals[index].transform_point3(Vec3::ZERO);
         source.source_rest_global[index] =

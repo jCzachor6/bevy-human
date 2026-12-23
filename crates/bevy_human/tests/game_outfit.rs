@@ -1026,7 +1026,13 @@ fn host_pose(twin: &[Transform], frame: u32) -> Vec<Transform> {
 struct Written {
     frame: u32,
     twin: Option<Entity>,
-    poses: Vec<(Entity, Vec<Transform>)>,
+    poses: Vec<HostPose>,
+}
+
+struct HostPose {
+    root: Entity,
+    joints: Vec<Entity>,
+    pose: Vec<Transform>,
 }
 
 /// The host: while it owns the pose of an actor, it writes the canonical joints of the skeleton
@@ -1039,7 +1045,7 @@ fn host_writes(
 ) {
     written.frame += 1;
     let frame = written.frame;
-    written.poses.clear();
+    let before = std::mem::take(&mut written.poses);
     let Some(twin) = written.twin.and_then(|twin| skeletons.get(twin).ok()) else {
         return;
     };
@@ -1048,11 +1054,20 @@ fn host_writes(
         .map(|joint| *transforms.get(*joint).unwrap())
         .collect();
     for (root, skeleton) in &actors {
+        let joints = skeleton.joints[..UAL1_JOINT_COUNT].to_vec();
+        // Nothing but the host moves a joint of its pose: no clip, no game layer, and no clothes that
+        // would push an arm out.
+        let last = before
+            .iter()
+            .find(|last| last.root == root && last.joints == joints);
+        for (joint, pose) in last.iter().flat_map(|last| joints.iter().zip(&last.pose)) {
+            assert_eq!(transforms.get(*joint).unwrap(), pose);
+        }
         let pose = host_pose(&twin, frame);
-        for (joint, transform) in skeleton.joints[..UAL1_JOINT_COUNT].iter().zip(&pose) {
+        for (joint, transform) in joints.iter().zip(&pose) {
             *transforms.get_mut(*joint).unwrap() = *transform;
         }
-        written.poses.push((root, pose));
+        written.poses.push(HostPose { root, joints, pose });
     }
 }
 
@@ -1061,8 +1076,8 @@ fn written(app: &App, root: Entity) -> Option<Vec<Transform>> {
         .resource::<Written>()
         .poses
         .iter()
-        .find(|(entity, _)| *entity == root)
-        .map(|(_, pose)| pose.clone())
+        .find(|own| own.root == root)
+        .map(|own| own.pose.clone())
 }
 
 #[test]
@@ -1228,7 +1243,35 @@ fn a_host_that_owns_the_pose_through_a_rebuild_writes_the_new_joints_and_gives_i
             .unwrap()
             .fading()
     );
-    // The pose of the actor is the pose of the game layer again, bit for bit, as on the twin.
+    // The pose of the actor is the pose of the game layer again, bit for bit, as on the twin. Only
+    // the arms can differ: they keep out of the clothes, and the twin still wears its shirt.
+    let arm = |joint: usize| {
+        ["upperarm", "lowerarm", "hand"]
+            .iter()
+            .any(|name| human_core::rig::UAL1_JOINT_NAMES[joint].starts_with(name))
+    };
+    let [own, other] = [game, twin].map(|root| local_pose(&app, root));
+    for (joint, (own, other)) in own.iter().zip(&other).enumerate() {
+        assert!(
+            own == other || arm(joint),
+            "joint {joint}: {own:?} {other:?}"
+        );
+    }
+    // Without the shirt the twin has the same arms too.
+    let worn = generation(&app, twin);
+    app.world_mut()
+        .entity_mut(twin)
+        .insert(request(WALK, Shirt::Off));
+    let waited = Instant::now();
+    while generation(&app, twin) == worn {
+        app.update();
+        assert!(
+            waited.elapsed() < Duration::from_secs(120),
+            "the rebuild timed out"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    app.update();
     assert_eq!(local_pose(&app, game), local_pose(&app, twin));
     // A cut would turn the joints that the host turned by the turn of the host at once.
     let cut = largest_turn(&host_last, &twin_last).0;
