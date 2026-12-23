@@ -42,8 +42,8 @@ fn png(picture: &images::Picture) -> AssetResult<(String, Vec<u8>)> {
     Ok((format!("textures/{}.png", ContentDigest::of(&bytes)), bytes))
 }
 
-/// The body of a form, in the space of the reference body.
-fn form(
+/// The body that a garment is sewn on, in the space of the reference body.
+pub fn dress_form(
     core: &ValidatedPackage,
     model: &crate::data::ImportedModel,
     kind: FormKind,
@@ -157,7 +157,7 @@ pub(super) fn sew(
     };
     let form_of = |kind: FormKind| -> Result<&Form, AssetError> {
         forms[&kind]
-            .get_or_init(|| form(core, &model, kind))
+            .get_or_init(|| dress_form(core, &model, kind))
             .as_ref()
             .map_err(Clone::clone)
     };
@@ -188,12 +188,16 @@ pub(super) fn sew(
                 let pattern = Pattern::from_lists(&lists)
                     .map_err(from_human)
                     .map_err(named)?;
-                let under: Vec<Under<'_>> = under
+                let hanging: Vec<_> = under
                     .iter()
-                    .map(|(_, cloth)| Under {
+                    .map(|(_, cloth)| (cloth, cloth.hanging()))
+                    .collect();
+                let under: Vec<Under<'_>> = hanging
+                    .iter()
+                    .map(|(cloth, hanging)| Under {
                         points: &cloth.points,
                         triangles: &cloth.triangles,
-                        thickness: 0.003,
+                        hanging,
                     })
                     .collect();
                 let cloth = settle(&pattern, form_of(garment.form)?, &under)

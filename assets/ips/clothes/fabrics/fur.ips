@@ -1,0 +1,45 @@
+// The hide under long fur: dense soft hair that lies in one direction. The tile covers 96 mm.
+asset FurHide {
+  size 512x512
+  output normal relief
+  output roughness finish
+  output list rect traits
+  output list rect worn
+  output list rect folds
+
+  draw {
+    traits = {96.0, 0.55, 0.0, 0.8}
+    folds = {0.0, 0.0, 0.0, 0.0}
+    worn = {150.0, 128.0, 104.0, 0.0}
+    rect(0, 0, 512, 512, #989898)
+    layer tone(alpha = surface.source_over) { hair() }
+    surface.paint(tone, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 512, 512, #505050)
+      hair()
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(2.6, 1.0)) }
+    relief = n
+    layer rough(alpha = surface.source_over) { rect(0, 0, 512, 512, #c0c0c0) }
+    finish = rough
+  }
+  hair() {
+    for i in 0..2600 {
+      stream.push(seed.initial().fork("hair").fork(i))
+      x = 0.0 to 512.0
+      y = 0.0 to 512.0
+      long = 34.0 to 74.0
+      sway = -9.0 to 9.0
+      tone = int(90.0 to 235.0)
+      thick = 1.2 to 2.8
+      stream.pop()
+      c = rgb(tone, tone, tone)
+      for k in 0..2 {
+        for m in 0..2 {
+          p = {x - 512.0 * float(k), y - 512.0 * float(m)}
+          if (p.x > -20.0 && p.y > -80.0) { curve(p, p + {sway * 0.7, long * 0.5}, p + {sway, long}, thick, c) }
+        }
+      }
+    }
+  }
+}

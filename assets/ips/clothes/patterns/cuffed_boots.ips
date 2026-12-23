@@ -1,0 +1,378 @@
+// Riding boots up to the knee with a wide turned cuff, a strap at the ankle, and three small
+// straps on the outside. All lengths are in millimeters.
+import body from "body.ips"
+
+asset CuffedBoots {
+  size 1024x1024
+  output list rect panels
+  output list rect traits
+  output list point sheet
+  output list circle place
+  output list circle fit
+  output list point motion
+  output list rect weaves
+  output list rect seams
+  output list rect spans
+  output list rect hems
+  output list rect finishes
+  output list point cut
+  output list point size
+  output list point limits
+  output list rect fabric
+  output list rect dyes
+  output list point used
+  output list rect ribbons
+  output list rect ribbon_points
+  output list rect shapes
+  output list rect shape_looks
+  output list rect shape_points
+  output list rect parts
+  output list circle part_fits
+  output list rect soles
+  output list point sole_fits
+  output normal relief
+  output ao shade
+  output clearcoat wear
+  output subsurface dirt
+
+  // Pixels for a millimeter of the sheet.
+  const f32 scale = 1.2
+  const i32 rows = 10
+  const i32 cuff_rows = 5
+  const i32 foot_rows = 8
+  palette along = [312.0, 350.0, 390.0, 430.0, 470.0, 510.0, 546.0, 576.0, 602.0, 0.0]
+  palette loose = [12.0, 11.0, 10.0, 10.0, 10.0, 11.0, 12.0, 13.0, 12.0, 9.0]
+  // The cuff hangs outside, from the upper edge of the shaft down.
+  palette cuff_along = [306.0, 334.0, 368.0, 402.0, 434.0]
+  palette cuff_loose = [15.0, 21.0, 24.0, 27.0, 32.0]
+  // How far down on the last each row of the foot lies.
+  palette down = [0.12, 0.25, 0.38, 0.5, 0.625, 0.77, 0.9, 1.0]
+
+  draw {
+    // Soft cowhide: it bends, but it does not stretch.
+    weaves = {1.1, 26.0, 260.0, 220.0}
+    weaves = {1.2, 120.0, 420.0, 420.0}
+    cut = {5.5, 2.5}
+    size = {853.333, 853.333}
+    limits = {15000, 60.0}
+    fabric = {2.5, 1.2, 0.95, 0.9}
+    dyes = {74.0, 58.0, 44.0, 3.0}
+    dyes = {150.0, 142.0, 130.0, 4.0}
+    dyes = {150.0, 118.0, 78.0, 2.0}
+    used = {0.55, 0.60}
+
+    // The shaft, from the seam at the back around the outside.
+    panels = {rows, 17, 1, 0}
+    traits = {0.0, 0.0, 0.0, 26.0}
+    for r in 0..rows {
+      for c in 0..17 {
+        a = float(c) / 16.0
+        sheet = shaft_at(a, float(r) / float(rows - 1))
+        if (r < rows - 1) {
+          // The leg leans: move each place along it until the upper edge is level.
+          lean = (17.0 * sin(a * 6.2831853) + 15.0 * cos(a * 6.2831853)) * smoothstep(4.0, 0.0, float(r))
+          leg = body.Leg(along = along[r] + lean, turn = 0.5 + a, out = loose[r])
+          place = {leg.x, leg.y, leg.z}
+        } else {
+          foot = body.Foot(down = down[0], around = a, out = loose[r])
+          place = {foot.x, foot.y, foot.z}
+        }
+        // The shaft is longer than the leg, so it sinks into folds above the ankle.
+        long = 1.0 + 0.13 * smoothstep(3.0, 6.0, float(r))
+        fit = {loose[r] - 3.0, 1.03, long}
+        held = 0.0
+        if (r == 0) { held = 1.0 }
+        motion = {held, 0.0}
+      }
+    }
+    // The foot. Its lower edge is held above the sole.
+    panels = {foot_rows, 17, 1, 1}
+    traits = {1.0, 45.0, 0.0, 26.0}
+    for r in 0..foot_rows {
+      for c in 0..17 {
+        a = float(c) / 16.0
+        sheet = foot_at(a, r)
+        toe = exp(0.0 - (a - 0.5) * (a - 0.5) * 230.0) * smoothstep(3.0, 6.0, float(r))
+        // The toes of the last are blunt; the boot is rounder.
+        beside = exp(0.0 - (abs(a - 0.5) - 0.075) * (abs(a - 0.5) - 0.075) * 900.0) * smoothstep(3.0, 6.0, float(r))
+        out = lerp(8.0, 5.0, float(r) / float(foot_rows - 1)) + 17.0 * toe - 5.0 * beside
+        p = last(a, r, out)
+        q = last_z(a, r, out)
+        place = {p.x, p.y, q.x}
+        fit = {out, 1.0, 1.0}
+        held = 0.15
+        if (r == foot_rows - 1) { held = 1.0 }
+        motion = {held, 0.0}
+      }
+    }
+    // The cuff. It stays open at the back.
+    panels = {cuff_rows, 17, 1, 1}
+    traits = {0.0, 0.0, 0.0, 26.0}
+    for r in 0..cuff_rows {
+      for c in 0..17 {
+        a = float(c) / 16.0
+        lean = 17.0 * sin(a * 6.2831853) + 15.0 * cos(a * 6.2831853)
+        // The slit gets wider toward its end.
+        b = 0.5 + (a - 0.5) * (1.0 - 0.15 * float(r) / 4.0)
+        sheet = cuff_at(a, float(r) / float(cuff_rows - 1))
+        leg = body.Leg(along = cuff_along[r] + lean, turn = 0.5 + b, out = cuff_loose[r])
+        if (r == 0) { leg = body.Leg(along = along[0] + lean, turn = 0.5 + a, out = loose[0]) }
+        place = {leg.x, leg.y, leg.z}
+        fit = {cuff_loose[r] - 2.0, 1.0, 1.0}
+        held = 0.35
+        if (r == 0) { held = 1.0 }
+        motion = {held, 0.0}
+      }
+    }
+    // The seams at the back, and the shaft on the foot.
+    seams = {3, 1, 0, 0}
+    spans = {0, rows - 1, 0, rows - 1}
+    seams = {7, 5, 0, 0}
+    spans = {0, foot_rows - 1, 0, foot_rows - 1}
+    seams = {2, 4, 0, 0}
+    spans = {0, 16, 0, 16}
+    seams = {0, 8, 0, 0}
+    spans = {0, 16, 0, 16}
+    hems = {10, 0, 16, 0}
+    finishes = {4.2, 14.0, 0.0, 0}
+    hems = {9, 0, cuff_rows - 1, 0}
+    finishes = {4.2, 10.0, 0.0, 0}
+    hems = {11, 0, cuff_rows - 1, 0}
+    finishes = {4.2, 10.0, 0.0, 0}
+    // The sole: the trim on its side, the fabric below, the welt, the arch and the heel.
+    soles = {6, 6, 0, 4.0}
+    sole_fits = {8.0, 6.0}
+    straps()
+    paint()
+  }
+
+  // A strap around the ankle, and three short ones on the outside of the shaft.
+  straps() {
+    ribbons = {15, 4, 19.0, 2.8}
+    for i in 0..15 {
+      a = float(i) / 14.0
+      // Low at the heel and high over the instep.
+      p = foot_line(a, 0.12 + 0.14 * cos(a * 6.2831853))
+      ribbon_points = {p.x, p.y, 0.8, 1.0}
+    }
+    buckle()
+    p = foot_line(0.30, 0.12 + 0.14 * cos(0.30 * 6.2831853))
+    parts = {1, p.x, p.y, -12.0}
+    part_fits = {3.8, 1.0, 0.0}
+    for k in 0..3 {
+      t = 0.50 + 0.17 * float(k)
+      ribbons = {5, 4, 15.0, 2.6}
+      for i in 0..5 {
+        p = shaft_at(0.12 + 0.08 * float(i), t)
+        wide = 1.0
+        if (i == 4) { wide = 0.7 }
+        ribbon_points = {p.x, p.y, 0.8, wide}
+      }
+      p = shaft_at(0.25, t)
+      parts = {1, p.x, p.y, 0.0}
+      part_fits = {3.6, 0.82, 0.0}
+    }
+  }
+  // Shape 1: a frame with round corners, its tongue, and the loop that holds the end.
+  buckle() {
+    frame(1, 0.0, 0.0, 0.6, 11.5, 13.5, 4.0, 1.5)
+    shapes = {1, 1, 4, 101}
+    shape_looks = {6, 0.8, 0.0, 0.0}
+    shape_points = {-11.6, 0.0, 1.4, 1.5}
+    shape_points = {-3.0, 0.0, 2.9, 1.3}
+    shape_points = {6.0, 0.0, 2.7, 1.1}
+    shape_points = {13.4, 0.0, 1.6, 0.8}
+    shapes = {1, 4, 5, 100}
+    shape_looks = {0, 1.8, 0.0, 0.0}
+    for i in 0..5 {
+      f = 0.5 - float(i) / 4.0
+      shape_points = {21.0, f * 23.0, 2.4 * sqrt(max(1.0 - 4.0 * f * f, 0.0)) - 1.4, 3.6}
+    }
+  }
+  // A closed wire as a rectangle with round corners.
+  frame(group: i32, x: f32, y: f32, z: f32, half: f32, high: f32, round: f32, wire: f32) {
+    shapes = {group, 2, 16, 101}
+    shape_looks = {8, 0.8, 0.0, 0.0}
+    for i in 0..16 {
+      side = i / 4
+      t = (float(side) + float(i % 4) / 3.0) * 1.5707963
+      cx = half - round
+      cy = high - round
+      if (side == 1 || side == 2) { cx = 0.0 - cx }
+      if (side >= 2) { cy = 0.0 - cy }
+      shape_points = {x + cx + round * cos(t), y + cy + round * sin(t), z, wire}
+    }
+  }
+
+  // The sheet: worn leather with creases over the toes, seams and stitches.
+  paint() {
+    s = seed.initial()
+    cloud = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.007, 0.007}, 0.0, s.fork("cloud"), 5, 0.8, noise.above, 0.2)
+    stain = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.016, 0.012}, 0.12, s.fork("stain"), 4, 0.35, noise.above, 0.3)
+    crease = noise.mask({0, 0}, {1024, 1024}, noise.mode_ridge, {0.009, 0.030}, 0.84, s.fork("crease"), 3, 0.12, noise.above, 0.4)
+    layer lines(alpha = surface.source_over) { seam_lines() }
+    seam = mask.from(lines)
+    layer runs(alpha = surface.source_over) { stitch_lines() }
+    stitch = mask.from(runs)
+    layer bends(alpha = surface.source_over) { toe_creases() }
+    bend = mask.from(bends).blur(1.2)
+    layer low(alpha = surface.source_over) { lower_edge() }
+    edge = mask.from(low).blur(16.0)
+    layer cap(alpha = surface.source_over) { toe_cap() }
+    toe = mask.from(cap).blur(6.0)
+    rect(0, 0, 1024, 1024, #cccccc)
+    surface.paint(cloud, #ececec8c, blend = surface.source_over)
+    surface.paint(stain, #8c8c8c8c, blend = surface.source_over)
+    surface.paint(edge, #6e6e6ebe, blend = surface.source_over)
+    surface.paint(crease, #7878786e, blend = surface.source_over)
+    surface.paint(bend, #6e6e6ea0, blend = surface.source_over)
+    surface.paint(seam.blur(3.0), #6464648c, blend = surface.source_over)
+    surface.paint(seam, #464646b4, blend = surface.source_over)
+    surface.paint(stitch, #e6e6e6c8, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #909090)
+      surface.paint(mask.expand(seam, 7).blur(3.0), #b4b4b4dc)
+      surface.paint(crease.blur(1.5), #50505096)
+      surface.paint(bend, #303030dc)
+      surface.paint(seam.blur(0.8), #181818)
+      surface.paint(mask.expand(stitch, 1).blur(0.8), #686868b4)
+      surface.paint(stitch.blur(0.5), #c8c8c8c8)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(5.0, 1.0)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #ffffff)
+      surface.paint(seam.blur(2.5), #6e6e6e)
+      surface.paint(bend.blur(2.0), #8c8c8c)
+    }
+    shade = dark
+    layer rub(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #404040)
+      surface.paint(crease, #8c8c8c96)
+      surface.paint(mask.expand(seam, 5).blur(2.5), #aaaaaa)
+      surface.paint(edge, #d2d2d2c8)
+      surface.paint(toe, #dcdcdcc8)
+    }
+    wear = rub
+    layer soil(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #505050)
+      surface.paint(edge, #e6e6e6)
+    }
+    dirt = soil
+  }
+  // The front of the toes, where the leather is rubbed bare.
+  toe_cap() {
+    for i in 0..12 {
+      p = foot_line(0.40 + 0.20 * float(i) / 11.0, 0.80) * scale
+      oval(p.x, p.y, 22.0, 20.0, #ffffff30)
+    }
+  }
+  lower_edge() {
+    for i in 0..60 {
+      a = float(i) / 60.0
+      line(foot_line(a, 0.98) * scale, foot_line(a + 1.0 / 60.0, 0.98) * scale, 16, #ffffff)
+    }
+  }
+  seam_lines() {
+    for i in 0..48 {
+      f = float(i) / 48.0
+      g = float(i + 1) / 48.0
+      // The shaft on the foot, and the seam at the back.
+      line(foot_line(f, 0.0) * scale, foot_line(g, 0.0) * scale, 2, #ffffff)
+      line(shaft_at(f, 1.0) * scale, shaft_at(g, 1.0) * scale, 2, #ffffff)
+      for k in 0..2 {
+        a = 0.002 + 0.996 * float(k)
+        line(foot_line(a, f) * scale, foot_line(a, g) * scale, 2, #ffffff)
+        line(shaft_at(a, f) * scale, shaft_at(a, g) * scale, 2, #ffffff)
+      }
+      // The vamp on the quarters.
+      for k in 0..2 {
+        line(vamp(k, f) * scale, vamp(k, g) * scale, 2, #ffffff)
+      }
+    }
+  }
+  vamp(side: i32, f: f32) -> vec2 {
+    a = lerp(0.40, 0.27, f * f)
+    if (side == 1) { a = 1.0 - a }
+    return foot_line(a, f)
+  }
+  stitch_lines() {
+    for i in 0..64 {
+      f = float(i) / 64.0
+      g = f + 0.6 / 64.0
+      for k in 0..2 {
+        side = 1.0 - 2.0 * float(k)
+        for row in 0..2 {
+          d = {side * (3.0 + 3.2 * float(row)), 0.0}
+          line((vamp(k, f) + d) * scale, (vamp(k, g) + d) * scale, 1, #ffffff)
+        }
+      }
+    }
+    for i in 0..150 {
+      f = float(i) / 150.0
+      g = f + 0.6 / 150.0
+      d = {0.0, 4.0}
+      line((foot_line(f, 0.0) + d) * scale, (foot_line(g, 0.0) + d) * scale, 1, #ffffff)
+      line((cuff_at(f, 1.0) - {0.0, 7.0}) * scale, (cuff_at(g, 1.0) - {0.0, 7.0}) * scale, 1, #ffffff)
+    }
+  }
+  // The folds that walking leaves over the toes.
+  toe_creases() {
+    for i in 0..9 {
+      stream.push(seed.initial().fork("toes").fork(i))
+      d = 0.52 + 0.16 * float(i) / 8.0 + (-0.012 to 0.012)
+      half = 0.05 to 0.11
+      mid = 0.5 + (-0.02 to 0.02)
+      bow = -0.03 to 0.03
+      stream.pop()
+      for k in 0..10 {
+        f = float(k) / 10.0
+        g = float(k + 1) / 10.0
+        p = foot_line(mid + half * (2.0 * f - 1.0), d + bow * (1.0 - 4.0 * (f - 0.5) * (f - 0.5)))
+        q = foot_line(mid + half * (2.0 * g - 1.0), d + bow * (1.0 - 4.0 * (g - 0.5) * (g - 0.5)))
+        line(p * scale, q * scale, 2, #ffffff)
+      }
+    }
+  }
+
+  shaft_at(a: f32, t: f32) -> vec2 {
+    wide = lerp(400.0, 272.0, smoothstep(0.0, 0.9, t))
+    return {212.0 + (a - 0.5) * wide, 20.0 + 352.0 * t}
+  }
+  cuff_at(a: f32, t: f32) -> vec2 {
+    return {642.0 + (a - 0.5) * (400.0 - 16.0 * t), 24.0 + 132.0 * t}
+  }
+  // A point of the last above the sole.
+  last(a: f32, r: i32, out: f32) -> vec2 {
+    f = body.Foot(down = down[r], around = a, out = out)
+    y = f.y
+    if (r == foot_rows - 1) {
+      // The edge lies higher at the heel.
+      y = lerp(-796.0, -807.0, smoothstep(-20.0, 60.0, f.z))
+    }
+    return {f.x, y}
+  }
+  last_z(a: f32, r: i32, out: f32) -> vec2 {
+    f = body.Foot(down = down[r], around = a, out = out)
+    return {f.z, 0.0}
+  }
+  // The foot is a horseshoe on the sheet. Its columns have the length that they have on the last.
+  foot_at(a: f32, r: i32) -> vec2 {
+    way = 0.0
+    for k in 0..r {
+      p = last(a, k, 6.0)
+      q = last(a, k + 1, 6.0)
+      pz = last_z(a, k, 6.0)
+      qz = last_z(a, k + 1, 6.0)
+      way = way + sqrt((p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y) + (pz.x - qz.x) * (pz.x - qz.x))
+    }
+    turn = (a - 0.5) * 2.9
+    reach = 88.0 + way
+    return {500.0 + reach * sin(turn), 440.0 + reach * cos(turn)}
+  }
+  foot_line(a: f32, t: f32) -> vec2 {
+    f = clamp(t, 0.0, 1.0) * float(foot_rows - 1)
+    r = min(int(f), foot_rows - 2)
+    return lerp(foot_at(a, r), foot_at(a, r + 1), f - float(r))
+  }
+}

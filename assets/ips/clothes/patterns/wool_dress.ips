@@ -1,0 +1,451 @@
+// A fitted wool dress over a linen one: a front laced through eyelets, sleeves that are open
+// below the elbow band, and a skirt that is open in front. All lengths are in millimeters.
+import body from "body.ips"
+
+asset WoolDress {
+  size 1024x1024
+  output list rect panels
+  output list rect traits
+  output list point sheet
+  output list circle place
+  output list circle fit
+  output list point motion
+  output list circle creases
+  output list rect weaves
+  output list rect seams
+  output list rect spans
+  output list rect hems
+  output list rect finishes
+  output list circle belts
+  output list point cut
+  output list point size
+  output list point limits
+  output list rect fabric
+  output list rect dyes
+  output list point used
+  output list rect cords
+  output list rect cord_points
+  output list rect shapes
+  output list rect shape_looks
+  output list rect shape_points
+  output list rect parts
+  output list circle part_fits
+  output normal relief
+  output ao shade
+  output clearcoat wear
+  output subsurface dirt
+
+  // Pixels for a millimeter of the sheet.
+  const f32 scale = 0.7
+  const f32 waist = 226.0
+  const f32 length = 690.0
+  // The widths of the front and of the back quarter of the skirt at the waist and at the hem.
+  palette top_widths = [198.0, 220.0]
+  palette hem_widths = [262.0, 505.0]
+  const f32 out = 8.0
+  // The way from the armpit down to the band of the sleeve.
+  const f32 band = 70.0
+
+  // The bodice. Front: the edge at the neck and along the lacing, and the edge at the arm.
+  palette neck_x = [108.0, 107.0, 100.0, 76.0, 22.0, 0.044, 0.038, 0.030, 0.022]
+  palette neck_t = [88.0, 70.0, 50.0, 30.0, 16.0, 0.0, 0.0, 0.0, 0.0]
+  palette arm_edge_x = [170.0, 163.0, 154.0, 150.0, 151.0, 0.5, 0.5, 0.5, 0.5]
+  palette arm_edge_t = [88.0, 66.0, 46.0, 28.0, 12.0, 0.0, 0.0, 0.0, 0.0]
+  palette nape_x = [108.0, 98.0, 56.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
+  palette nape_t = [88.0, 102.0, 118.0, 124.0, 142.0, 0.0, 0.0, 0.0, 0.0]
+  palette back_edge_x = [170.0, 166.0, 160.0, 156.0, 155.0, 0.5, 0.5, 0.5, 0.5]
+  palette back_edge_t = [88.0, 108.0, 126.0, 144.0, 162.0, 0.0, 0.0, 0.0, 0.0]
+  palette levels = [0.0, 0.0, 0.0, 0.0, 0.0, 432.0, 370.0, 295.0, 226.0]
+
+  draw {
+    // Fulled wool: grams, bend, shear, press.
+    weaves = {0.45, 6.0, 60.0, 60.0}
+    cut = {10.0, 6.0}
+    size = {1462.857, 1462.857}
+    limits = {30000, 90.0}
+    fabric = {6.0, 0.55, 0.85, 0.3}
+    dyes = {82.0, 58.0, 46.0, 1.0}
+    dyes = {62.0, 42.0, 30.0, 3.0}
+    dyes = {158.0, 134.0, 98.0, 2.0}
+    used = {0.30, 0.35}
+
+    for side in 0..2 {
+      panels = {9, 6, 1, 0}
+      traits = {1.0, 110.0, 0.0, 26.0}
+      for r in 0..9 {
+        for c in 0..6 {
+          s = float(c) / 5.0
+          p = bodice(side, r, s)
+          q = bodice_z(side, r, s)
+          sheet = bodice_sheet(side, r, c)
+          place = {p.x, p.y, q.x}
+          fit = {out, 1.0, 1.0}
+          held = 0.30
+          if (r == 0) { held = 1.0 }
+          motion = {held, 0.0}
+        }
+      }
+    }
+    creases = {0, 0, 4}
+    creases = {0, 0, 5}
+    creases = {1, 0, 3}
+    creases = {1, 0, 5}
+
+    // The sleeve as far as its band, and the open part below it. Both begin on the outside of
+    // the arm and go around over the front.
+    panels = {5, 13, 1, 0}
+    traits = {1.0, 0.0, 0.0, 26.0}
+    for r in 0..5 {
+      for c in 0..13 {
+        a = float(c) / 12.0
+        p = sleeve(r, a)
+        q = sleeve_z(r, a)
+        along = sleeve_along(r)
+        sheet = sleeve_sheet(a, along)
+        place = {p.x, p.y, q.x}
+        fit = {out + 4.0, lerp(1.04, 1.16, smoothstep(-80.0, 60.0, along)), 1.02}
+        motion = {0.0, 0.0}
+      }
+    }
+    panels = {4, 13, 1, 0}
+    traits = {0.6, 0.0, 0.0, 60.0}
+    for r in 0..4 {
+      for c in 0..13 {
+        a = float(c) / 12.0
+        along = band + float(r) * 30.0
+        open = float(r) / 3.0
+        arm = body.Arm(along = along, turn = 0.03 + a * 0.94, out = out + 8.0 + 10.0 * open)
+        // The open edges fall to both sides.
+        sheet = sleeve_sheet(a, along) + {0.0, 40.0}
+        place = {arm.x, arm.y, arm.z}
+        fit = {out + 4.0, 1.18 + 0.18 * open, 1.0}
+        motion = {0.0, 0.7 * open}
+      }
+    }
+
+    // The skirt: two sectors of a ring. The front one begins at the opening.
+    for side in 0..2 {
+      panels = {8, 6, 1, 0}
+      traits = {0.0, 0.0, 1.0, 150.0}
+      for r in 0..8 {
+        for c in 0..6 {
+          t = float(r) / 7.0
+          s = float(c) / 5.0
+          p = skirt(side, t, s)
+          q = skirt_z(side, t, s)
+          sheet = skirt_at(side, s, t)
+          place = {p.x, p.y, q.x}
+          fit = {out, 0.0, 0.0}
+          motion = {0.0, smoothstep(0.0, 0.35, t)}
+        }
+      }
+    }
+    belts = {waist, 22.0, 13.0}
+
+    // Edge numbers: four for each panel in the order top, right, bottom, left.
+    // The middle of the back.
+    seams = {7, 7, 1, 0}
+    spans = {3, 8, 3, 8}
+    // Shoulder and side.
+    seams = {0, 4, 0, 0}
+    spans = {0, 5, 0, 5}
+    seams = {1, 5, 0, 0}
+    spans = {5, 8, 5, 8}
+    // The sleeve into the armhole, its own seam and its open part.
+    seams = {8, 1, 0, 0}
+    spans = {0, 6, 0, 5}
+    seams = {8, 5, 0, 0}
+    spans = {6, 12, 5, 0}
+    seams = {11, 9, 0, 0}
+    spans = {0, 4, 0, 4}
+    seams = {10, 12, 0, 0}
+    spans = {0, 12, 0, 12}
+    // Waist, the back of the skirt and its side.
+    seams = {2, 16, 0, 0}
+    spans = {0, 5, 0, 5}
+    seams = {6, 20, 0, 0}
+    spans = {0, 5, 0, 5}
+    seams = {23, 23, 1, 0}
+    spans = {0, 7, 0, 7}
+    seams = {17, 21, 0, 0}
+    spans = {0, 7, 0, 7}
+
+    // The front edges of the skirt first: their border runs through to the hem.
+    hems = {19, 0, 7, 0}
+    finishes = {3.6, 14.0, 33.0, 2}
+    hems = {18, 0, 5, 0}
+    finishes = {3.6, 14.0, 33.0, 2}
+    hems = {22, 0, 5, 0}
+    finishes = {3.6, 14.0, 33.0, 2}
+    // Neck and lacing, the band of the sleeve, and the open edges below it.
+    hems = {3, 0, 4, 0}
+    finishes = {3.2, 10.0, 16.0, 0}
+    hems = {3, 4, 8, 0}
+    finishes = {3.2, 10.0, 16.0, 0}
+    hems = {7, 0, 3, 0}
+    finishes = {3.2, 10.0, 16.0, 0}
+    hems = {10, 0, 12, 0}
+    finishes = {0.0, 0.0, 33.0, 1}
+    hems = {15, 0, 3, 0}
+    finishes = {3.0, 10.0, 14.0, 0}
+    hems = {13, 0, 3, 0}
+    finishes = {3.0, 10.0, 14.0, 0}
+    hems = {14, 0, 12, 0}
+    finishes = {3.0, 10.0, 14.0, 0}
+    lacing()
+    paint()
+  }
+
+  // Eyelets along both front edges, and a thong that crosses between them.
+  lacing() {
+    // Shape 1: a small worked ring.
+    shapes = {1, 2, 8, 101}
+    shape_looks = {6, 1.0, 0.0, 0.0}
+    for i in 0..8 {
+      a = float(i) * 0.7853982
+      shape_points = {3.1 * cos(a), 3.1 * sin(a), 0.4, 1.0}
+    }
+    rows = 8
+    for i in 0..rows {
+      p = eyelet(i, rows)
+      for half in 0..2 {
+        parts = {1, p.x + float(half) * 1462.857, p.y, 0.0}
+        part_fits = {0.2, 1.0, 0.0}
+      }
+    }
+    // Two thongs cross over the opening and dive into the eyelets.
+    for i in 0..rows - 1 {
+      for way in 0..2 {
+        p = eyelet(i, rows)
+        q = eyelet(i + 1, rows)
+        left = float((i + way) % 2)
+        cords = {4, 101, 6, 4}
+        cord_points = {p.x + 1.0 + left * 1462.857, p.y, -1.4, 1.7}
+        cord_points = {p.x - 4.0 + left * 1462.857, p.y + 3.0, 2.6 + 1.6 * float(way), 1.8}
+        cord_points = {q.x - 4.0 + (1.0 - left) * 1462.857, q.y - 3.0, 2.6 + 1.6 * float(way), 1.8}
+        cord_points = {q.x + 1.0 + (1.0 - left) * 1462.857, q.y, -1.4, 1.7}
+      }
+    }
+    // The loose ends hang down from the upper eyelets.
+    for half in 0..2 {
+      p = eyelet(0, rows)
+      cords = {5, 101, 6, 5}
+      for i in 0..5 {
+        f = float(i) / 4.0
+        cord_points = {p.x + 4.0 * sin(f * 5.0) + float(half) * 1462.857 - f * 6.0, p.y + f * (92.0 + 26.0 * float(half)), 2.0 + 3.6 * sin(f * 2.6), 1.7 - 0.2 * f}
+      }
+    }
+  }
+  eyelet(i: i32, rows: i32) -> vec2 {
+    t = 0.535 + 0.43 * float(i) / float(rows - 1)
+    return bodice_at(0, 0.0, t) + {9.0, 0.0}
+  }
+
+  // The sheet: shades of the dye, seams, and where the wool wears and soils.
+  paint() {
+    s = seed.initial()
+    cloud = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.008, 0.008}, 0.0, s.fork("cloud"), 5, 0.8, noise.above, 0.2)
+    fade = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.026, 0.011}, 0.10, s.fork("fade"), 4, 0.4, noise.above, 0.3)
+    layer lines(alpha = surface.source_over) { seam_lines() }
+    seam = mask.from(lines)
+    layer runs(alpha = surface.source_over) { stitch_lines() }
+    stitch = mask.from(runs)
+    rect(0, 0, 1024, 1024, #d6d6d6)
+    surface.paint(cloud, #ecececa0, blend = surface.source_over)
+    surface.paint(fade, #aaaaaa64, blend = surface.source_over)
+    surface.paint(seam.blur(2.5), #7878788c, blend = surface.source_over)
+    surface.paint(seam, #6464648c, blend = surface.source_over)
+    surface.paint(stitch, #9c9c9cb4, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #606060)
+      surface.paint(mask.expand(seam, 5).blur(2.0), #a8a8a8dc)
+      surface.paint(seam.blur(0.8), #202020)
+      surface.paint(stitch.blur(0.6), #38383896)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(4.0, 1.0)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #ffffff)
+      surface.paint(seam.blur(3.0), #6e6e6e)
+    }
+    shade = dark
+    layer rub(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #181818)
+      surface.paint(mask.expand(seam, 4).blur(3.0), #a0a0a0)
+    }
+    wear = rub
+    layer soil(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #303030)
+      for i in 0..70 {
+        v = 48 + i * i / 25
+        rect(0, 30 + i * 7, 1024, 7, rgb(v, v, v))
+      }
+    }
+    dirt = soil
+  }
+
+  seam_lines() {
+    for k in 0..32 {
+      f = float(k) / 32.0
+      g = float(k + 1) / 32.0
+      for side in 0..2 {
+        // The side seam, and the princess seam over the bust and the shoulder blade.
+        line(bodice_at(side, 1.0, f) * scale, bodice_at(side, 1.0, g) * scale, 2, #ffffff)
+        line(bodice_at(side, princess(f), f) * scale, bodice_at(side, princess(g), g) * scale, 2, #ffffff)
+        // Three gores in each quarter of the skirt.
+        for q in 0..4 {
+          x = float(q) / 3.0
+          if (q > 0 || side == 1) { line(skirt_at(side, x, f) * scale, skirt_at(side, x, g) * scale, 2, #ffffff) }
+        }
+        line(skirt_at(side, f, 0.0) * scale, skirt_at(side, g, 0.0) * scale, 3, #ffffff)
+        line(bodice_at(side, f, 1.0) * scale, bodice_at(side, g, 1.0) * scale, 3, #ffffff)
+      }
+      line(sleeve_sheet(f, -118.0) * scale, sleeve_sheet(g, -118.0) * scale, 2, #ffffff)
+    }
+  }
+  // Rows of small stitches beside the seams.
+  stitch_lines() {
+    for k in 0..220 {
+      f = float(k) / 220.0
+      g = f + 0.6 / 220.0
+      for side in 0..2 {
+        for q in 0..2 {
+          d = {4.0 - 8.0 * float(q), 0.0}
+          if (k < 130) {
+            a = f * 1.69
+            b = g * 1.69
+            line((bodice_at(side, princess(a), a) + d) * scale, (bodice_at(side, princess(b), b) + d) * scale, 1, #ffffff)
+          }
+          for x in 1..3 {
+            line((skirt_at(side, float(x) / 3.0, f) + d) * scale, (skirt_at(side, float(x) / 3.0, g) + d) * scale, 1, #ffffff)
+          }
+        }
+      }
+    }
+  }
+  princess(t: f32) -> f32 { return 0.42 + 0.10 * smoothstep(0.55, 0.0, t) - 0.06 * smoothstep(0.7, 1.0, t) }
+
+  skirt_at(side: i32, s: f32, t: f32) -> vec2 {
+    angle = (hem_widths[side] - top_widths[side]) / length
+    inner = top_widths[side] / angle
+    reach = inner + length * t
+    return {306.0 + 610.0 * float(side) + reach * sin(angle * (s - 0.5)), 28.0 + reach * cos(angle * (s - 0.5)) - inner}
+  }
+  // The skirt starts as a smooth cone with the size of the pattern.
+  skirt_turn(side: i32, t: f32, s: f32) -> f32 {
+    first = lerp(0.05, 0.42, smoothstep(0.0, 1.0, t))
+    if (side == 1) { return 3.1415927 - 1.5707963 * s }
+    return lerp(first, 1.5707963, s)
+  }
+  skirt(side: i32, t: f32, s: f32) -> vec2 {
+    turn = skirt_turn(side, t, s)
+    slope = 0.34
+    w = body.Torso(share = share_of(side, s, 8), height = waist, out = out + 2.0)
+    r = w.girth / 6.2831853 + length * t * slope
+    x = lerp(w.x, r * sin(turn), smoothstep(0.0, 0.3, t))
+    return {x, waist - length * t * sqrt(1.0 - slope * slope)}
+  }
+  skirt_z(side: i32, t: f32, s: f32) -> vec2 {
+    turn = skirt_turn(side, t, s)
+    slope = 0.34
+    w = body.Torso(share = share_of(side, s, 8), height = waist, out = out + 2.0)
+    r = w.girth / 6.2831853 + length * t * slope
+    return {lerp(w.z, 40.0 + r * cos(turn), smoothstep(0.0, 0.3, t)), 0.0}
+  }
+
+  // The part of the half girth at a row below the armpit.
+  share_of(side: i32, s: f32, r: i32) -> f32 {
+    if (side == 0) { return lerp(neck_x[r], arm_edge_x[r], s) }
+    return lerp(nape_x[r], back_edge_x[r], s)
+  }
+  yoke(side: i32, r: i32, s: f32) -> vec2 {
+    if (side == 0) { return {lerp(neck_x[r], arm_edge_x[r], s), lerp(neck_t[r], arm_edge_t[r], s)} }
+    return {lerp(nape_x[r], back_edge_x[r], s), lerp(nape_t[r], back_edge_t[r], s)}
+  }
+  bodice(side: i32, r: i32, s: f32) -> vec2 {
+    if (r >= 5) {
+      t = body.Torso(share = share_of(side, s, r), height = levels[r], out = out)
+      return {t.x, t.y}
+    }
+    y = yoke(side, r, s)
+    p = body.Yoke(beside = y.x, turn = y.y, out = out)
+    return {p.x, p.y}
+  }
+  bodice_z(side: i32, r: i32, s: f32) -> vec2 {
+    if (r >= 5) {
+      t = body.Torso(share = share_of(side, s, r), height = levels[r], out = out)
+      return {t.z, 0.0}
+    }
+    y = yoke(side, r, s)
+    p = body.Yoke(beside = y.x, turn = y.y, out = out)
+    return {p.z, 0.0}
+  }
+  distance(side: i32, r0: i32, s0: f32, r1: i32, s1: f32) -> f32 {
+    a = bodice(side, r0, s0)
+    b = bodice(side, r1, s1)
+    c = bodice_z(side, r0, s0)
+    d = bodice_z(side, r1, s1)
+    return sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (c.x - d.x) * (c.x - d.x))
+  }
+  // The place on the sheet: the way along the row from the middle, and the way down to the waist.
+  bodice_sheet(side: i32, r: i32, c: i32) -> vec2 {
+    x = neck_x[r]
+    if (side == 1) { x = nape_x[r] }
+    if (r >= 5) {
+      if (side == 0) { x = neck_x[r] * 430.0 } else { x = 0.0 }
+    }
+    for k in 0..c { x = x + distance(side, r, float(k) / 5.0, r, float(k + 1) / 5.0) }
+    y = 1390.0
+    s = float(c) / 5.0
+    for k in r..8 { y = y - distance(side, k, s, k + 1, s) }
+    return {14.0 + 250.0 * float(side) + x, y}
+  }
+  bodice_at(side: i32, s: f32, t: f32) -> vec2 {
+    r = min(int(t * 8.0), 7)
+    c = min(int(s * 5.0), 4)
+    u = s * 5.0 - float(c)
+    v = t * 8.0 - float(r)
+    return lerp(lerp(bodice_sheet(side, r, c), bodice_sheet(side, r, c + 1), u), lerp(bodice_sheet(side, r + 1, c), bodice_sheet(side, r + 1, c + 1), u), v)
+  }
+
+  sleeve_along(r: i32) -> f32 {
+    if (r == 0) { return 0.0 - 118.0 }
+    return band * float(r - 1) / 3.0 - 30.0 * float(4 - r) / 3.0
+  }
+  sleeve_sheet(a: f32, along: f32) -> vec2 {
+    cap = 52.0 * (1.0 - cos(a * 6.2831853)) * smoothstep(110.0, -118.0, along)
+    return {1010.0 + (a - 0.5) * lerp(400.0, 372.0, smoothstep(-118.0, 200.0, along)), 960.0 + 118.0 + along + cap}
+  }
+  // The armhole goes from the shoulder (a = 0) down the front to the side (0.5) and up the back.
+  hole(a: f32) -> vec2 {
+    f = 10.0 * a
+    side = 0
+    if (a > 0.5) { f = 10.0 * (1.0 - a); side = 1 }
+    i = int(min(f, 4.999))
+    return {float(i + side * 100), f - float(i)}
+  }
+  sleeve(r: i32, a: f32) -> vec2 {
+    h = hole(a)
+    i = int(h.x)
+    side = i / 100
+    i = i % 100
+    edge = lerp(bodice(side, i, 1.0), bodice(side, i + 1, 1.0), h.y)
+    if (r == 0) { return edge }
+    arm = body.Arm(along = max(sleeve_along(r), 0.0), turn = a, out = out + 6.0)
+    if (r == 1) { return lerp(edge, {arm.x, arm.y}, 0.55) }
+    return {arm.x, arm.y}
+  }
+  sleeve_z(r: i32, a: f32) -> vec2 {
+    h = hole(a)
+    i = int(h.x)
+    side = i / 100
+    i = i % 100
+    p = bodice_z(side, i, 1.0)
+    q = bodice_z(side, i + 1, 1.0)
+    edge = lerp(p.x, q.x, h.y)
+    if (r == 0) { return {edge, 0.0} }
+    arm = body.Arm(along = max(sleeve_along(r), 0.0), turn = a, out = out + 6.0)
+    if (r == 1) { return {lerp(edge, arm.z, 0.55), 0.0} }
+    return {arm.z, 0.0}
+  }
+}

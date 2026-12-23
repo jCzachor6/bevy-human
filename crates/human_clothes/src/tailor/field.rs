@@ -140,6 +140,24 @@ impl Field {
         }
     }
 
+    /// Add a limb: a cone with round ends between two balls.
+    pub fn add_limb(&mut self, a: (Vec3, f32), b: (Vec3, f32)) {
+        let [nx, ny, nz] = self.size;
+        let d = b.0 - a.0;
+        let length = d.length_squared().max(1e-9);
+        for y in 0..ny {
+            for z in 0..nz {
+                for x in 0..nx {
+                    let p = self.min + Vec3::new(x as f32, y as f32, z as f32) * self.cell;
+                    let f = ((p - a.0).dot(d) / length).clamp(0., 1.);
+                    let distance = p.distance(a.0 + d * f) - (a.1 + (b.1 - a.1) * f);
+                    let v = &mut self.values[(y * nz + z) * nx + x];
+                    *v = v.min(distance);
+                }
+            }
+        }
+    }
+
     /// Exact distances near the surface, and `FAR` elsewhere. The slabs of the grid are
     /// independent, so the number of threads does not change a value.
     fn band(&self, solid: &Solid<'_>, signed: bool) -> Vec<f32> {

@@ -12,12 +12,15 @@ mod form;
 #[cfg(feature = "ips")]
 pub mod images;
 mod mesh;
+mod parts;
 mod pattern;
+mod pile;
 #[cfg(feature = "ips")]
 pub mod program;
 mod settle;
 mod sew;
 mod simplify;
+mod wrap;
 
 pub use finish::{Shell, finish};
 pub use form::Form;
@@ -42,14 +45,40 @@ pub struct Settled {
     corners: Vec<[u32; 3]>,
     /// The largest and the mean stretch of the cloth.
     pub strain: (f32, f32),
+    /// The layers under the garment, when it has parts that lie on them.
+    ground: Option<Field>,
+}
+
+impl Settled {
+    /// The triangles of the parts that swing. Another garment lies over them. It covers the
+    /// parts that lie on the body and the gathers at a waist, so it can ignore those.
+    pub fn hanging(&self) -> Vec<[u32; 3]> {
+        let mut free = vec![true; self.points.len()];
+        for piece in &self.sewn.pieces {
+            for (i, node) in piece.blank.nodes.iter().enumerate() {
+                if node.swing < 0.1 {
+                    free[self.sewn.points[piece.first + i] as usize] = false;
+                }
+            }
+        }
+        self.triangles
+            .iter()
+            .filter(|t| t.iter().all(|i| free[*i as usize]))
+            .copied()
+            .collect()
+    }
 }
 
 /// The cloth that another garment lies on.
 pub struct Under<'a> {
     pub points: &'a [Vec3],
     pub triangles: &'a [[u32; 3]],
-    pub thickness: f32,
+    /// The triangles that `Settled::hanging` gives.
+    pub hanging: &'a [[u32; 3]],
 }
+
+/// The distance that a garment keeps from the cloth under it, in meters.
+const UNDER: f32 = 0.004;
 
 /// The outward side of a panel cannot follow from its nodes: count which side of the
 /// triangles looks away from the body.
@@ -253,15 +282,37 @@ impl sew::Piece {
 
 /// Sew a garment on a form and let it settle over the garments under it.
 pub fn settle(pattern: &Pattern, form: &Form, under: &[Under<'_>]) -> HumanResult<Settled> {
-    let mut field = form.field.clone();
+    let mut field = if pattern.stays.is_empty() {
+        form.field.clone()
+    } else {
+        form.posed(&pattern.stays)
+    };
     for cloth in under {
         field.add_cloth(
             &Solid {
                 positions: cloth.points,
-                triangles: cloth.triangles,
+                triangles: if pattern.whole {
+                    cloth.triangles
+                } else {
+                    cloth.hanging
+                },
             },
-            cloth.thickness,
+            UNDER,
         );
+    }
+    let ground = |field| {
+        let used = !pattern.straps.is_empty() || !pattern.fixtures.is_empty();
+        used.then_some(field)
+    };
+    if pattern.panels.is_empty() {
+        return Ok(Settled {
+            sewn: Sewn::new(pattern, pattern.spacing)?,
+            points: Vec::new(),
+            triangles: Vec::new(),
+            corners: Vec::new(),
+            strain: (0., 0.),
+            ground: ground(field),
+        });
     }
     let mut last: Option<(Sewn, Vec<Vec3>)> = None;
     let mut strain = (0., 0.);
@@ -344,7 +395,6 @@ pub fn settle(pattern: &Pattern, form: &Form, under: &[Under<'_>]) -> HumanResul
             },
             friction: 0.35,
         };
-        let start = std::time::Instant::now();
         cloth.settle(
             &field,
             [
@@ -366,13 +416,6 @@ pub fn settle(pattern: &Pattern, form: &Form, under: &[Under<'_>]) -> HumanResul
             ][level],
         );
         strain = cloth.strain();
-        eprintln!(
-            "  level {level}: {} points, {} triangles, {:.2} s, strain {:?}",
-            cloth.positions.len(),
-            cloth.triangles.len(),
-            start.elapsed().as_secs_f32(),
-            strain
-        );
         if cloth.positions.iter().any(|p| !p.is_finite()) {
             return Err(error("the cloth did not settle"));
         }
@@ -387,5 +430,6 @@ pub fn settle(pattern: &Pattern, form: &Form, under: &[Under<'_>]) -> HumanResul
         triangles,
         corners,
         strain,
+        ground: ground(field),
     })
 }

@@ -1,0 +1,145 @@
+// A circlet of two silver wires that wind around each other, with a small lily over the brow, and
+// two earrings. All lengths are in millimeters.
+asset SilverCirclet {
+  size 64x64
+  output list rect weaves
+  output list point cut
+  output list point size
+  output list point limits
+  output list rect fabric
+  output list rect dyes
+  output list point used
+  output list rect shapes
+  output list rect shape_looks
+  output list rect shape_points
+  output list rect straps
+  output list rect strap_points
+  output list rect strap_fits
+  output list rect strap_ties
+  output list rect fixtures
+  output list rect fixture_fits
+  output list rect fixture_ties
+  output normal relief
+
+  const f32 brow = 768.0
+  const i32 points = 144
+
+  draw {
+    weaves = {1.0, 100.0, 800.0, 800.0}
+    cut = {10.0, 0.0}
+    size = {64.0, 64.0}
+    limits = {100, 0.0}
+    fabric = {2.0, 8.0, 0.1, 1.0}
+    dyes = {204.0, 200.0, 192.0, 4.0}
+    used = {0.15, 0.30}
+    rect(0, 0, 64, 64, #d6d6d6)
+    layer n(encoding = surface.normal) { rect(0, 0, 64, 64, #8080ff) }
+    relief = n
+
+    wire(0.0, 2.5)
+    wire(3.1415927, 2.5)
+    lily()
+    small_ring()
+    earring()
+
+    fixtures = {1, 0.0, brow - 4.0, 153.0}
+    fixture_fits = {0.0, 2.2, 1.0, 8.0}
+    fixture_ties = {3.0, 0.0, 0.0, 0.0}
+    // Small rings where the wires cross.
+    for i in 0..2 {
+      turn = 0.42 + 0.55 * float(i)
+      fixtures = {2, 78.0 * sin(turn), brow + 3.6, 35.0 + 118.0 * cos(turn)}
+      fixture_fits = {0.0, 1.8, 1.0, 0.0}
+      fixture_ties = {3.0, 1.0, 0.0, 0.0}
+    }
+    fixtures = {3, 73.5, 689.0, 49.0}
+    fixture_fits = {0.0, 0.6, 1.0, 0.0}
+    fixture_ties = {3.0, 1.0, 0.0, 1.0}
+  }
+
+  // One wire around the head. It swings up and down, and both dip to the lily.
+  wire(phase: f32, thick: f32) {
+    straps = {points, 100, thick, thick}
+    for i in 0..points {
+      a = float(i) / float(points) * 6.2831853
+      front = 35.0 + 117.0 * cos(a)
+      if (cos(a) < 0.0) { front = 35.0 + 73.0 * cos(a) }
+      near = 3.1415927 - abs(3.1415927 - a)
+      dip = 15.0 * exp(0.0 - near * near * 26.0)
+      wave = 4.4 * sin(a * 11.0 + phase) * smoothstep(0.04, 0.22, near)
+      strap_points = {76.0 * sin(a), brow + wave - dip + 4.0 * (1.0 - cos(a)), front, 1.0}
+    }
+    strap_fits = {0.5, 0, 1.0, 1.0}
+    strap_ties = {3.0, 0.0, 0.0, 0.0}
+  }
+
+  // Shape 1: three petals over a pointed bow.
+  lily() {
+    shapes = {1, 1, 7, 100}
+    shape_looks = {8, 0.8, 0.0, 0.0}
+    shape_points = {-25.0, 2.0, -1.0, 1.3}
+    shape_points = {-14.0, -2.6, 0.0, 1.7}
+    shape_points = {-5.5, -10.5, 0.6, 2.2}
+    shape_points = {0.0, -17.0, 0.8, 2.6}
+    shape_points = {5.5, -10.5, 0.6, 2.2}
+    shape_points = {14.0, -2.6, 0.0, 1.7}
+    shape_points = {25.0, 2.0, -1.0, 1.3}
+    for k in 0..2 {
+      side = 1.0 - 2.0 * float(k)
+      shapes = {1, 1, 6, 100}
+      shape_looks = {7, 0.8, 0.0, 0.0}
+      shape_points = {0.0, -11.0, 1.2, 1.4}
+      shape_points = {5.2 * side, -4.0, 1.4, 1.2}
+      shape_points = {7.6 * side, 2.6, 1.2, 1.1}
+      shape_points = {5.0 * side, 6.6, 1.2, 1.0}
+      shape_points = {2.4 * side, 4.4, 1.4, 1.0}
+      shape_points = {3.4 * side, 1.2, 1.4, 1.2}
+    }
+    shapes = {1, 1, 5, 100}
+    shape_looks = {8, 0.8, 0.0, 0.0}
+    shape_points = {0.0, -11.0, 1.4, 1.1}
+    shape_points = {0.0, 0.0, 1.8, 1.1}
+    shape_points = {0.0, 6.0, 2.0, 2.4}
+    shape_points = {0.0, 11.0, 1.8, 1.4}
+    shape_points = {0.0, 15.0, 1.4, 0.4}
+  }
+  // Shape 2: a thin ring.
+  small_ring() {
+    shapes = {2, 2, 8, 100}
+    shape_looks = {6, 1.0, 0.0, 0.0}
+    for i in 0..8 {
+      a = float(i) * 0.7853982
+      shape_points = {4.0 * cos(a), 4.0 * sin(a), 0.0, 0.8}
+    }
+  }
+  // Shape 3: a hook through the lobe, a bead and a leaf.
+  earring() {
+    shapes = {3, 1, 6, 100}
+    shape_looks = {6, 1.0, 0.0, 0.0}
+    shape_points = {0.0, 3.0, -7.0, 0.4}
+    shape_points = {0.0, 6.4, -3.4, 0.4}
+    shape_points = {0.0, 5.0, 0.6, 0.4}
+    shape_points = {0.0, 1.0, 1.4, 0.4}
+    shape_points = {0.0, -4.0, 0.2, 0.4}
+    shape_points = {0.0, -8.0, -0.6, 0.4}
+    shapes = {3, 1, 5, 100}
+    shape_looks = {8, 1.0, 0.0, 0.0}
+    shape_points = {0.0, -7.6, -0.6, 0.4}
+    shape_points = {0.0, -8.6, -0.6, 1.4}
+    shape_points = {0.0, -9.8, -0.6, 1.7}
+    shape_points = {0.0, -11.0, -0.6, 1.4}
+    shape_points = {0.0, -12.0, -0.6, 0.4}
+    shapes = {3, 5, 10, 100}
+    shape_looks = {90, 3.0, 0.0, 0.0}
+    shape_points = {0.0, -11.6, 0.9, 1.8}
+    shape_points = {-1.8, -14.4, 0.0, 0.0}
+    shape_points = {-3.0, -18.4, 0.0, 0.0}
+    shape_points = {-2.6, -22.6, 0.0, 0.0}
+    shape_points = {-1.2, -26.4, 0.0, 0.0}
+    shape_points = {0.0, -28.6, 0.0, 0.0}
+    shape_points = {1.2, -26.4, 0.0, 0.0}
+    shape_points = {2.6, -22.6, 0.0, 0.0}
+    shape_points = {3.0, -18.4, 0.0, 0.0}
+    shape_points = {1.8, -14.4, 0.0, 0.0}
+  }
+}

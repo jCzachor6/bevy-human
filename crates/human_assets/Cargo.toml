@@ -15,10 +15,11 @@ license.workspace = true
 default = []
 # Paint the face parts and run the hair programs with the embedded Infinite Props runtime
 # (C++, MPL-2.0).
-ips = ["human_face/ips", "bevy_human_hair/ips", "human_clothes?/ips"]
+ips = ["human_face/ips", "bevy_human_hair/ips"]
 # The package writer, the rewrite of a package in the current format, and the import of the
-# Universal Animation Library. The writer compresses binary payloads with libzstd (C).
-source-import = ["dep:gltf", "dep:zstd", "dep:human_clothes"]
+# Universal Animation Library. The writer compresses binary payloads with libzstd (C), and the
+# garments of the wardrobe come from Infinite Props programs (C++).
+source-import = ["dep:gltf", "dep:zstd", "dep:human_clothes", "human_clothes/ips"]
 # Portable build output. PNG support is necessary only to convert normal maps.
 export = ["dep:png"]
 

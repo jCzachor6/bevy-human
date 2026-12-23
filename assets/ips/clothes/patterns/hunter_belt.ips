@@ -1,0 +1,335 @@
+// The belt of a hunter: a wide belt with a second one across it, whose end hangs down. It
+// carries a pouch, an iron ring with a hook, and three vials. All lengths are in millimeters.
+import body from "body.ips"
+
+asset HunterBelt {
+  size 512x512
+  output list rect weaves
+  output list point cut
+  output list point size
+  output list point limits
+  output list rect fabric
+  output list rect dyes
+  output list point used
+  output list point whole
+  output list rect shapes
+  output list rect shape_looks
+  output list rect shape_points
+  output list rect straps
+  output list rect strap_points
+  output list rect strap_fits
+  output list rect strap_ties
+  output list rect fixtures
+  output list rect fixture_fits
+  output list rect fixture_ties
+  output normal relief
+  output ao shade
+  output clearcoat wear
+  output subsurface dirt
+
+  // Pixels for a millimeter of the sheet.
+  const f32 scale = 1.6
+
+  draw {
+    weaves = {1.5, 200.0, 800.0, 800.0}
+    cut = {10.0, 0.0}
+    size = {320.0, 320.0}
+    limits = {1000, 0.0}
+    whole = {1.0, 0.0}
+    fabric = {3.0, 1.4, 0.96, 0.6}
+    dyes = {92.0, 55.0, 37.0, 3.0}
+    dyes = {166.0, 158.0, 146.0, 4.0}
+    dyes = {104.0, 78.0, 22.0, 7.0}
+    used = {0.55, 0.40}
+
+    // The wide belt, and the narrow one that leans down to the left side of the human.
+    loop_strap(204.0, 0.0, 48.0, 3.8, 2.4)
+    loop_strap(184.0, -17.0, 36.0, 3.2, 5.6)
+    // The end of the belt hangs down in front.
+    straps = {5, 4, 34.0, 3.0}
+    strap_points = {58.0, 190.0, 200.0, 1.0}
+    strap_points = {62.0, 150.0, 240.0, 1.0}
+    strap_points = {66.0, 80.0, 270.0, 1.0}
+    strap_points = {68.0, 20.0, 300.0, 1.0}
+    strap_points = {70.0, -40.0, 320.0, 0.8}
+    strap_fits = {7.0, 24, 0.0, 1.0}
+    strap_ties = {2.0, 0.0, 0.0, 0.7}
+
+    ring_buckle()
+    satchel()
+    hook()
+    vial()
+
+    fixtures = {1, 20.0, 204.0, 200.0}
+    fixture_fits = {0.0, 5.0, 1.0, 0.0}
+    fixture_ties = {0.0, 0.0, 0.0, 100.0}
+    fixtures = {3, -148.0, 204.0, 90.0}
+    fixture_fits = {0.0, 0.0, 0.96, -14.0}
+    fixture_ties = {0.0, 0.0, 0.0, 200.0}
+    fixtures = {4, -64.0, 204.0, 180.0}
+    fixture_fits = {0.0, 0.0, 1.0, -12.0}
+    fixture_ties = {0.0, 0.0, 0.0, 200.0}
+    for i in 0..3 {
+      turn = 0.95 + 0.17 * float(i)
+      fixtures = {5, 176.0 * sin(turn), 184.0, 30.0 + 150.0 * cos(turn)}
+      fixture_fits = {0.0, 13.0, 1.0 - 0.06 * float(i % 2), -12.0}
+      fixture_ties = {0.0, 0.0, 0.0, 201.0}
+    }
+    paint()
+  }
+
+  // A strap around the whole waist. `lean` lowers its right side.
+  loop_strap(height: f32, lean: f32, width: f32, thick: f32, lift: f32) {
+    straps = {24, 4, width, thick}
+    for i in 0..24 {
+      f = float(i) / 12.0
+      share = f
+      side = 1.0
+      if (f > 1.0) { share = 2.0 - f; side = 0.0 - 1.0 }
+      t = body.Torso(share = share, height = height, out = 75.0)
+      strap_points = {t.x * side, height + lean * t.x * side / 140.0, t.z, 1.0}
+    }
+    strap_fits = {lift, 60, 1.0, 1.0}
+    strap_ties = {0.0, 0.0, 0.0, 0.0}
+  }
+  // Shape 1: a square frame of iron with its tongue, and the loop after it.
+  ring_buckle() {
+    frame(1, 0.0, 0.0, 1.0, 22.0, 30.0, 6.0, 3.0)
+    shapes = {1, 1, 4, 101}
+    shape_looks = {7, 0.8, 0.0, 0.0}
+    shape_points = {-22.0, 0.0, 2.0, 2.8}
+    shape_points = {-6.0, 0.0, 5.0, 2.4}
+    shape_points = {12.0, 0.0, 4.8, 2.1}
+    shape_points = {25.0, 0.0, 3.0, 1.3}
+    shapes = {1, 4, 5, 100}
+    shape_looks = {0, 2.4, 0.0, 0.0}
+    for i in 0..5 {
+      f = 0.5 - float(i) / 4.0
+      shape_points = {46.0, f * 54.0, 6.0 * sqrt(max(1.0 - 4.0 * f * f, 0.0)) - 2.6, 6.0}
+    }
+  }
+  // Shape 4: a leather loop around the belt, an iron ring in it, and a hook on the ring.
+  hook() {
+    shapes = {4, 4, 8, 4}
+    shape_looks = {0, 2.6, 0.0, 0.0}
+    shape_points = {0.0, -46.0, 4.0, 11.0}
+    shape_points = {0.0, -20.0, -3.0, 11.0}
+    shape_points = {0.0, 20.0, -3.0, 11.0}
+    shape_points = {0.0, 27.0, 3.0, 11.0}
+    shape_points = {0.0, 22.0, 9.0, 11.0}
+    shape_points = {0.0, 0.0, 11.0, 11.0}
+    shape_points = {0.0, -30.0, 12.0, 11.0}
+    shape_points = {0.0, -48.0, 9.0, 11.0}
+    stud(4, 0.0, -32.0, 15.4, 3.2)
+    shapes = {4, 2, 14, 101}
+    shape_looks = {8, 1.0, 0.0, 0.0}
+    for i in 0..14 {
+      t = float(i) / 14.0 * 6.2831853
+      shape_points = {21.0 * cos(t), 21.0 * sin(t) - 64.0, 14.0, 2.4}
+    }
+    shapes = {4, 1, 8, 101}
+    shape_looks = {8, 1.0, 0.0, 0.0}
+    shape_points = {0.0, -80.0, 12.0, 2.2}
+    shape_points = {4.0, -86.0, 15.0, 2.4}
+    shape_points = {2.0, -100.0, 16.0, 2.4}
+    shape_points = {-3.0, -126.0, 16.0, 2.3}
+    shape_points = {4.0, -140.0, 16.0, 2.2}
+    shape_points = {16.0, -138.0, 16.0, 2.1}
+    shape_points = {20.0, -126.0, 16.0, 1.9}
+    shape_points = {17.0, -114.0, 16.0, 1.2}
+  }
+  // Shape 5: a vial of dark glass in a leather loop, with a cork. It stands upright, so its
+  // profile is a stack of rings.
+  vial() {
+    ring_stack()
+    shapes = {5, 4, 7, 4}
+    shape_looks = {0, 2.0, 0.0, 0.0}
+    for i in 0..7 {
+      t = (float(i) / 6.0 - 0.5) * 3.6
+      shape_points = {15.6 * sin(t), -34.0, 15.6 * cos(t) - 2.0, 7.0}
+    }
+  }
+  ring_stack() {
+    // Thick wires along the height make the round body, the neck and the cork.
+    shapes = {5, 1, 9, 102}
+    shape_looks = {12, 1.0, 0.0, 0.0}
+    shape_points = {0.0, -70.0, 0.0, 9.0}
+    shape_points = {0.0, -68.0, 0.0, 12.6}
+    shape_points = {0.0, -60.0, 0.0, 13.4}
+    shape_points = {0.0, -40.0, 0.0, 13.4}
+    shape_points = {0.0, -20.0, 0.0, 13.2}
+    shape_points = {0.0, -11.0, 0.0, 10.0}
+    shape_points = {0.0, -6.0, 0.0, 6.0}
+    shape_points = {0.0, 1.0, 0.0, 5.6}
+    shape_points = {0.0, 4.0, 0.0, 7.0}
+    shapes = {5, 1, 4, 100}
+    shape_looks = {9, 1.0, 0.0, 0.0}
+    shape_points = {0.0, 2.0, 0.0, 4.6}
+    shape_points = {0.0, 5.0, 0.0, 5.0}
+    shape_points = {0.0, 12.0, 0.0, 5.6}
+    shape_points = {0.0, 13.0, 0.0, 5.0}
+  }
+  stud(group: i32, x: f32, y: f32, z: f32, r: f32) {
+    // A round head: a ring of wire filled with a small dome is one lathe around the part, so
+    // a stud beside the middle is a short thick wire.
+    shapes = {group, 1, 2, 101}
+    shape_looks = {8, 1.0, 0.0, 0.0}
+    shape_points = {x, y, z - 1.0, r}
+    shape_points = {x, y, z + 0.9, r * 0.8}
+  }
+
+  // Shape 3: a satchel of thick leather. Its flap closes with a strap and a buckle.
+  satchel() {
+    shapes = {3, 5, 28, 200}
+    shape_looks = {25, 9.0, 80.0, 100.0}
+    for i in 0..28 {
+      t = float(i) / 28.0 * 6.2831853
+      k = 1.0 / pow(pow(abs(cos(t)), 5.0) + pow(abs(sin(t)), 5.0), 0.2)
+      // Wider at the bottom.
+      y = 59.0 * k * sin(t)
+      shape_points = {(56.0 - y * 0.05) * k * cos(t), y - 96.0, 36.0, 26.0}
+    }
+    // The flap goes from the back over the top to the front.
+    shapes = {3, 4, 11, 200}
+    shape_looks = {0, 2.6, 240.0, 24.0}
+    shape_points = {0.0, -50.0, -6.0, 56.0}
+    shape_points = {0.0, -37.0, -4.0, 57.0}
+    shape_points = {0.0, -31.0, 5.0, 58.0}
+    shape_points = {0.0, -33.0, 17.0, 59.0}
+    shape_points = {0.0, -42.0, 28.0, 60.0}
+    shape_points = {0.0, -58.0, 36.0, 60.0}
+    shape_points = {0.0, -78.0, 39.0, 59.0}
+    shape_points = {0.0, -94.0, 39.4, 54.0}
+    shape_points = {0.0, -104.0, 39.2, 45.0}
+    shape_points = {0.0, -111.0, 39.0, 31.0}
+    shape_points = {0.0, -114.0, 38.6, 14.0}
+    // The strap on it, with its buckle.
+    shapes = {3, 4, 6, 4}
+    shape_looks = {0, 2.4, 0.0, 0.0}
+    shape_points = {0.0, -64.0, 40.4, 8.0}
+    shape_points = {0.0, -82.0, 43.0, 8.0}
+    shape_points = {0.0, -100.0, 43.4, 8.0}
+    shape_points = {0.0, -118.0, 42.0, 8.0}
+    shape_points = {0.0, -132.0, 38.6, 8.0}
+    shape_points = {0.0, -140.0, 36.0, 5.0}
+    frame(3, 0.0, -112.0, 45.6, 11.5, 9.5, 3.5, 1.6)
+    shapes = {3, 1, 3, 101}
+    shape_looks = {6, 1.0, 0.0, 0.0}
+    shape_points = {0.0, -103.0, 46.4, 1.4}
+    shape_points = {0.0, -113.0, 47.6, 1.2}
+    shape_points = {0.0, -123.0, 45.6, 0.8}
+    // Two loops around the belts.
+    for i in 0..2 {
+      x = 74.0 * (float(i) - 0.5)
+      shapes = {3, 4, 9, 4}
+      shape_looks = {0, 2.6, 0.0, 0.0}
+      shape_points = {x, -56.0, -8.0, 9.0}
+      shape_points = {x, -26.0, -8.0, 9.0}
+      shape_points = {x, 6.0, -7.0, 9.0}
+      shape_points = {x, 24.0, -4.0, 9.0}
+      shape_points = {x, 28.0, 4.0, 9.0}
+      shape_points = {x, 22.0, 11.0, 9.0}
+      shape_points = {x, 2.0, 13.0, 9.0}
+      shape_points = {x, -22.0, 14.0, 9.0}
+      shape_points = {x, -38.0, 19.0, 9.0}
+      stud(3, x, -28.0, 18.0, 3.4)
+    }
+  }
+
+  // A closed wire as a rectangle with round corners.
+  frame(group: i32, x: f32, y: f32, z: f32, half: f32, high: f32, round: f32, wire: f32) {
+    shapes = {group, 2, 16, 101}
+    shape_looks = {8, 0.8, 0.0, 0.0}
+    for i in 0..16 {
+      side = i / 4
+      t = (float(side) + float(i % 4) / 3.0) * 1.5707963
+      cx = half - round
+      cy = high - round
+      if (side == 1 || side == 2) { cx = 0.0 - cx }
+      if (side >= 2) { cy = 0.0 - cy }
+      shape_points = {x + cx + round * cos(t), y + cy + round * sin(t), z, wire}
+    }
+  }
+
+  // The sheet: the front of the satchel around (80, 100) and its flap below (240, 24).
+  paint() {
+    s = seed.initial()
+    cloud = noise.mask({0, 0}, {512, 512}, noise.mode_fbm, {0.012, 0.012}, 0.0, s.fork("cloud"), 5, 0.8, noise.above, 0.2)
+    stain = noise.mask({0, 0}, {512, 512}, noise.mode_fbm, {0.03, 0.022}, 0.12, s.fork("stain"), 4, 0.35, noise.above, 0.3)
+    crease = noise.mask({0, 0}, {512, 512}, noise.mode_ridge, {0.018, 0.045}, 0.84, s.fork("crease"), 3, 0.12, noise.above, 0.4)
+    layer runs(alpha = surface.source_over) { stitch_lines() }
+    stitch = mask.from(runs)
+    layer cuts(alpha = surface.source_over) { grooves() }
+    groove = mask.from(cuts)
+    rect(0, 0, 512, 512, #cccccc)
+    surface.paint(cloud, #ececec8c, blend = surface.source_over)
+    surface.paint(stain, #8c8c8c96, blend = surface.source_over)
+    surface.paint(crease, #7878786e, blend = surface.source_over)
+    surface.paint(groove.blur(2.0), #70707096, blend = surface.source_over)
+    surface.paint(groove, #505050b4, blend = surface.source_over)
+    surface.paint(stitch, #e6e6e6, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 512, 512, #909090)
+      surface.paint(crease.blur(1.0), #50505096)
+      surface.paint(groove.blur(0.8), #282828)
+      surface.paint(mask.expand(stitch, 1).blur(0.8), #686868b4)
+      surface.paint(stitch.blur(0.5), #d8d8d8)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(5.0, 1.0)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 512, 512, #ffffff)
+      surface.paint(groove.blur(2.0), #7c7c7c)
+    }
+    shade = dark
+    layer rub(alpha = surface.source_over) {
+      rect(0, 0, 512, 512, #484848)
+      surface.paint(crease, #96969696)
+      surface.paint(mask.expand(groove, 4).blur(3.0), #b4b4b4)
+    }
+    wear = rub
+    layer soil(alpha = surface.source_over) { rect(0, 0, 512, 512, #505050) }
+    dirt = soil
+  }
+  stitch_lines() {
+    // The front: a row inside its border. The flap: a row along its edge.
+    for i in 0..110 {
+      t = float(i) / 110.0 * 6.2831853
+      u = t + 0.6 / 110.0 * 6.2831853
+      line(bag_edge(t, 0.86) * scale, bag_edge(u, 0.86) * scale, 1, #ffffff)
+    }
+    for i in 0..90 {
+      f = float(i) / 90.0
+      line(flap_edge(f, 0.90) * scale, flap_edge(f + 0.6 / 90.0, 0.90) * scale, 1, #ffffff)
+    }
+  }
+  grooves() {
+    for i in 0..64 {
+      f = float(i) / 64.0
+      g = float(i + 1) / 64.0
+      line(bag_edge(f * 6.2831853, 0.80) * scale, bag_edge(g * 6.2831853, 0.80) * scale, 1, #ffffff)
+      line(flap_edge(f, 0.84) * scale, flap_edge(g, 0.84) * scale, 1, #ffffff)
+    }
+    // A knot is cut into the flap.
+    for i in 0..48 {
+      t = float(i) / 48.0 * 6.2831853
+      u = float(i + 1) / 48.0 * 6.2831853
+      line(knot(t) * scale, knot(u) * scale, 2, #ffffff)
+    }
+  }
+  bag_edge(t: f32, k: f32) -> vec2 {
+    m = k / pow(pow(abs(cos(t)), 5.0) + pow(abs(sin(t)), 5.0), 0.2)
+    return {80.0 + 57.0 * m * cos(t), 162.0 - 59.0 * m * sin(t)}
+  }
+  // The flap is 128 mm long; it narrows to a round end.
+  flap_edge(f: f32, k: f32) -> vec2 {
+    if (f < 0.35) { return {240.0 - 59.0 * k, 24.0 + 90.0 * f / 0.35} }
+    if (f > 0.65) { return {240.0 + 59.0 * k, 24.0 + 90.0 * (1.0 - f) / 0.35} }
+    t = (f - 0.35) / 0.30 * 3.1415927
+    return {240.0 - 59.0 * k * cos(t), 114.0 + 40.0 * k * sin(t)}
+  }
+  knot(t: f32) -> vec2 {
+    r = 15.0 + 6.5 * cos(3.0 * t)
+    return {240.0 + r * sin(2.0 * t), 100.0 + r * cos(2.0 * t)}
+  }
+}

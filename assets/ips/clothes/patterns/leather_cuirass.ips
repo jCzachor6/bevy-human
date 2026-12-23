@@ -1,0 +1,329 @@
+// Armor of thick leather: a plate for the chest and one for the back, and four lames over each
+// shoulder and upper arm. Rivets run along the edges. All lengths are in millimeters.
+import body from "body.ips"
+
+asset LeatherCuirass {
+  size 1024x1024
+  output list rect panels
+  output list rect traits
+  output list point sheet
+  output list circle place
+  output list circle fit
+  output list point motion
+  output list circle creases
+  output list rect weaves
+  output list rect seams
+  output list rect spans
+  output list rect hems
+  output list rect finishes
+  output list point cut
+  output list point size
+  output list point limits
+  output list point whole
+  output list rect fabric
+  output list rect dyes
+  output list point used
+  output list rect shapes
+  output list rect shape_looks
+  output list rect shape_points
+  output list rect parts
+  output list circle part_fits
+  output normal relief
+  output ao shade
+  output clearcoat wear
+  output subsurface dirt
+
+  // Pixels for a millimeter of the sheet.
+  const f32 scale = 1.28
+  const f32 whole_size = 800.0
+  // The distance from which the plates are laid on the coat.
+  const f32 out = 46.0
+  const i32 rows = 8
+  const i32 lames = 4
+
+  // Beside the middle and around the chest at the neck, and at the arm, from the shoulder down.
+  // Below the armpit the values are a part of the half girth.
+  palette neck_x = [78.0, 78.0, 70.0, 48.0, 0.0, 0.0, 0.0, 0.0]
+  palette neck_t = [88.0, 70.0, 50.0, 36.0, 28.0, 14.0, 0.0, 0.0]
+  palette arm_edge_x = [142.0, 138.0, 134.0, 136.0, 150.0, 0.0, 0.0, 0.0]
+  palette arm_edge_t = [88.0, 66.0, 46.0, 28.0, 10.0, 0.0, 0.0, 0.0]
+  palette nape_x = [78.0, 74.0, 60.0, 30.0, 0.0, 0.0, 0.0, 0.0]
+  palette nape_t = [88.0, 104.0, 118.0, 128.0, 138.0, 152.0, 0.0, 0.0]
+  palette back_edge_x = [142.0, 140.0, 138.0, 140.0, 152.0, 0.0, 0.0, 0.0]
+  palette back_edge_t = [88.0, 108.0, 126.0, 144.0, 164.0, 0.0, 0.0, 0.0]
+  // The heights of the last three rows at the middle and at the side: the lower edge is an arch.
+  palette mid_y = [0.0, 0.0, 0.0, 0.0, 0.0, 440.0, 408.0, 378.0]
+  palette side_y = [0.0, 0.0, 0.0, 0.0, 0.0, 424.0, 374.0, 318.0]
+
+  draw {
+    weaves = {3.0, 400.0, 900.0, 900.0}
+    cut = {11.0, 0.0}
+    size = {whole_size, whole_size}
+    limits = {9000, 34.0}
+    whole = {1.0, 0.0}
+    fabric = {5.0, 3.0, 0.98, 0.95}
+    dyes = {76.0, 50.0, 36.0, 3.0}
+    dyes = {138.0, 130.0, 118.0, 4.0}
+    dyes = {110.0, 82.0, 56.0, 2.0}
+    used = {0.60, 0.50}
+
+    for side in 0..2 {
+      panels = {rows, 7, 1, 0}
+      traits = {1.0, 90.0, 0.0, 24.0}
+      for r in 0..rows {
+        for c in 0..7 {
+          s = float(c) / 6.0
+          p = plate(side, r, s)
+          q = plate_z(side, r, s)
+          sheet = plate_sheet(side, r, c)
+          place = {p.x, p.y, q.x}
+          // It lies on the coat, whose surface is the ground here.
+          fit = {5.0, 1.0, 1.0}
+          motion = {1.0, 0.0}
+        }
+      }
+    }
+    creases = {0, 0, 4}
+    creases = {1, 0, 4}
+    seams = {3, 3, 1, 0}
+    spans = {4, rows - 1, 4, rows - 1}
+    seams = {7, 7, 1, 0}
+    spans = {4, rows - 1, 4, rows - 1}
+    seams = {0, 4, 0, 0}
+    spans = {0, 6, 0, 6}
+    // The rolled edges: neck, arm, side and the lower edge.
+    for side in 0..2 {
+      e = side * 4
+      hems = {e + 3, 0, 4, 0}
+      finishes = {6.0, 14.0, 0.0, 0}
+      hems = {e + 1, 0, rows - 1, 0}
+      finishes = {6.0, 14.0, 0.0, 0}
+      hems = {e + 2, 0, 6, 0}
+      finishes = {6.0, 14.0, 0.0, 0}
+    }
+    for k in 0..lames { lame(k) }
+    rivets()
+    paint()
+  }
+
+  // One lame: a curved plate around the outside of the arm.
+  lame(k: i32) {
+    panels = {4, 9, 1, 0}
+    traits = {1.0, 0.0, 0.0, 14.0}
+    for r in 0..4 {
+      for c in 0..9 {
+        s = float(c) / 8.0
+        t = float(r) / 3.0
+        sheet = lame_at(k, s, t)
+        // Upper lames lie over the lower ones, and each stands out at its lower edge.
+        lift = 27.0 - 2.5 * float(k) + 5.0 * t
+        p = shoulder(k, s, t, lift + 22.0)
+        place = {p.x, p.y, shoulder_z(k, s, t, lift + 22.0)}
+        fit = {lift, 1.0, 1.0}
+        motion = {1.0, 0.0}
+      }
+    }
+    e = 8 + 4 * k
+    for i in 0..4 {
+      long = 8
+      if (i % 2 == 1) { long = 3 }
+      hems = {e + i, 0, long, 0}
+      finishes = {5.0, 12.0, 0.0, 0}
+    }
+  }
+  lame_turn(k: i32, s: f32) -> f32 { return (s - 0.5) * lerp(0.62, 0.70, float(k) / 3.0) }
+  lame_along(k: i32, s: f32, t: f32) -> f32 {
+    // The ends of a lame are narrower than its middle.
+    e = (s - 0.5) * 2.0
+    high = lerp(60.0, 50.0, float(k) / 3.0) * (1.0 - 0.25 * e * e)
+    return 0.0 - 74.0 + 41.0 * float(k) + (t - 0.4) * high
+  }
+  shoulder(k: i32, s: f32, t: f32, lift: f32) -> vec2 {
+    along = lame_along(k, s, t)
+    up = max(0.0 - along, 0.0)
+    arm = body.Arm(along = max(along, 0.0), turn = lame_turn(k, s), out = lift)
+    return {arm.x - 0.62 * up, arm.y + 0.78 * up}
+  }
+  shoulder_z(k: i32, s: f32, t: f32, lift: f32) -> f32 {
+    along = lame_along(k, s, t)
+    arm = body.Arm(along = max(along, 0.0), turn = lame_turn(k, s), out = lift)
+    return arm.z
+  }
+  lame_at(k: i32, s: f32, t: f32) -> vec2 {
+    e = (s - 0.5) * 2.0
+    high = lerp(60.0, 50.0, float(k) / 3.0) * (1.0 - 0.25 * e * e)
+    return {590.0 + (s - 0.5) * lerp(330.0, 290.0, float(k) / 3.0), 60.0 + 84.0 * float(k) + (t - 0.4) * high}
+  }
+
+  // Rivets: a low head on a ring.
+  rivets() {
+    shapes = {1, 0, 5, 101}
+    shape_looks = {9, 0.0, 0.0, 0.0}
+    shape_points = {0.0, 2.4, 0.0, 0.0}
+    shape_points = {2.2, 2.0, 0.0, 0.0}
+    shape_points = {3.6, 0.8, 0.0, 0.0}
+    shape_points = {4.2, 0.0, 0.0, 0.0}
+    shape_points = {4.2, -1.0, 0.0, 0.0}
+    for half in 0..2 {
+      right = float(half) * whole_size
+      for side in 0..2 {
+        for i in 0..9 {
+          p = plate_at(side, 0.93, 0.10 + 0.84 * float(i) / 8.0)
+          rivet(p, right)
+          p = plate_at(side, 0.05 + 0.80 * float(i) / 8.0, 0.955)
+          rivet(p, right)
+        }
+        for i in 0..4 {
+          p = plate_at(side, 0.10, 0.06 + 0.42 * float(i) / 3.0)
+          rivet(p, right)
+        }
+      }
+      for k in 0..lames {
+        for i in 0..5 {
+          p = lame_at(k, 0.06 + 0.88 * float(i) / 4.0, 0.20)
+          rivet(p, right)
+        }
+      }
+    }
+  }
+  rivet(p: vec2, right: f32) {
+    parts = {1, p.x + right, p.y, 0.0}
+    part_fits = {0.0, 1.0, 0.0}
+  }
+
+  // The sheet: tooled lines along the edges, cracks, scratches and dark burns.
+  paint() {
+    s = seed.initial()
+    cloud = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.007, 0.007}, 0.0, s.fork("cloud"), 5, 0.8, noise.above, 0.2)
+    burn = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.011, 0.011}, 0.16, s.fork("burn"), 5, 0.25, noise.above, 0.3)
+    crack = noise.mask({0, 0}, {1024, 1024}, noise.mode_ridge, {0.014, 0.014}, 0.90, s.fork("crack"), 4, 0.08, noise.above, 0.5)
+    layer cuts(alpha = surface.source_over) { tooling() }
+    groove = mask.from(cuts)
+    layer marks(alpha = surface.source_over) { scratches() }
+    scratch = mask.from(marks)
+    rect(0, 0, 1024, 1024, #c8c8c8)
+    surface.paint(cloud, #ececec96, blend = surface.source_over)
+    surface.paint(burn, #707070b4, blend = surface.source_over)
+    surface.paint(crack, #5a5a5a96, blend = surface.source_over)
+    surface.paint(groove.blur(3.0), #787878a0, blend = surface.source_over)
+    surface.paint(groove, #484848c8, blend = surface.source_over)
+    surface.paint(scratch, #f0f0f0a0, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #a0a0a0)
+      surface.paint(cloud.blur(6.0), #c0c0c096)
+      surface.paint(crack.blur(0.7), #303030dc)
+      surface.paint(groove.blur(1.2), #181818)
+      surface.paint(scratch, #505050c8)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(6.0, 1.1)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #ffffff)
+      surface.paint(groove.blur(2.5), #6e6e6e)
+    }
+    shade = dark
+    layer rub(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #505050)
+      surface.paint(cloud, #90909096)
+      surface.paint(mask.expand(groove, 5).blur(3.0), #b4b4b4)
+      surface.paint(scratch, #ffffff)
+    }
+    wear = rub
+    layer soil(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #606060)
+      surface.paint(burn, #dcdcdc)
+    }
+    dirt = soil
+  }
+  // Two lines run inside each edge, and a vine is cut into the chest.
+  tooling() {
+    for i in 0..40 {
+      f = float(i) / 40.0
+      g = float(i + 1) / 40.0
+      for side in 0..2 {
+        for row in 0..2 {
+          e = 0.84 - 0.030 * float(row)
+          line(plate_at(side, e, 0.05 + 0.84 * f) * scale, plate_at(side, e, 0.05 + 0.84 * g) * scale, 2, #ffffff)
+          line(plate_at(side, 0.84 * f, 0.895 - 0.022 * float(row)) * scale, plate_at(side, 0.84 * g, 0.895 - 0.022 * float(row)) * scale, 2, #ffffff)
+        }
+        a = float(i) * 0.21
+        b = float(i + 1) * 0.21
+        for k in 0..2 {
+          mid = plate_at(side, 0.36 + 0.28 * float(k), 0.70)
+          flip = 1.0 - 2.0 * float(k)
+          r = 24.0 * (1.0 - float(i) / 46.0)
+          q = 24.0 * (1.0 - float(i + 1) / 46.0)
+          line((mid + {flip * r * cos(a), r * sin(a)}) * scale, (mid + {flip * q * cos(b), q * sin(b)}) * scale, 3, #ffffff)
+        }
+      }
+      for k in 0..lames {
+        line(lame_at(k, f, 0.78) * scale, lame_at(k, g, 0.78) * scale, 2, #ffffff)
+        line(lame_at(k, f, 0.70) * scale, lame_at(k, g, 0.70) * scale, 1, #ffffff)
+      }
+    }
+  }
+  scratches() {
+    for i in 0..150 {
+      stream.push(seed.initial().fork("scratch").fork(i))
+      p = {0.0 to 1024.0, 0.0 to 1024.0}
+      a = 0.0 to 3.14159
+      long = 8.0 to 46.0
+      stream.pop()
+      line(p, p + {long * cos(a), long * sin(a)}, 1, #ffffff)
+    }
+  }
+
+  yoke(side: i32, r: i32, s: f32) -> vec2 {
+    if (side == 0) { return {lerp(neck_x[r], arm_edge_x[r], s), lerp(neck_t[r], arm_edge_t[r], s)} }
+    return {lerp(nape_x[r], back_edge_x[r], s), lerp(nape_t[r], back_edge_t[r], s)}
+  }
+  share(side: i32, s: f32) -> f32 {
+    if (side == 0) { return 0.485 * s }
+    return 1.0 - 0.485 * s
+  }
+  plate(side: i32, r: i32, s: f32) -> vec2 {
+    if (r >= 5) {
+      t = body.Torso(share = share(side, s), height = lerp(mid_y[r], side_y[r], smoothstep(0.0, 0.8, s)), out = out)
+      return {t.x, t.y}
+    }
+    y = yoke(side, r, s)
+    p = body.Yoke(beside = y.x, turn = y.y, out = out)
+    return {p.x, p.y}
+  }
+  plate_z(side: i32, r: i32, s: f32) -> vec2 {
+    if (r >= 5) {
+      t = body.Torso(share = share(side, s), height = lerp(mid_y[r], side_y[r], smoothstep(0.0, 0.8, s)), out = out)
+      return {t.z, 0.0}
+    }
+    y = yoke(side, r, s)
+    p = body.Yoke(beside = y.x, turn = y.y, out = out)
+    return {p.z, 0.0}
+  }
+  distance(side: i32, r0: i32, s0: f32, r1: i32, s1: f32) -> f32 {
+    a = plate(side, r0, s0)
+    b = plate(side, r1, s1)
+    c = plate_z(side, r0, s0)
+    d = plate_z(side, r1, s1)
+    return sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (c.x - d.x) * (c.x - d.x))
+  }
+  plate_sheet(side: i32, r: i32, c: i32) -> vec2 {
+    x = 0.0
+    if (r < 5) {
+      x = neck_x[r]
+      if (side == 1) { x = nape_x[r] }
+    }
+    for k in 0..c { x = x + distance(side, r, float(k) / 6.0, r, float(k + 1) / 6.0) }
+    y = 30.0
+    s = float(c) / 6.0
+    for k in 0..r { y = y + distance(side, k, s, k + 1, s) }
+    return {20.0 + x, y + 380.0 * float(side)}
+  }
+  plate_at(side: i32, s: f32, t: f32) -> vec2 {
+    f = t * float(rows - 1)
+    r = min(int(f), rows - 2)
+    c = min(int(s * 6.0), 5)
+    u = s * 6.0 - float(c)
+    v = f - float(r)
+    return lerp(lerp(plate_sheet(side, r, c), plate_sheet(side, r, c + 1), u), lerp(plate_sheet(side, r + 1, c), plate_sheet(side, r + 1, c + 1), u), v)
+  }
+}

@@ -21,12 +21,13 @@ macro_rules! programs {
 }
 
 /// The tiling fabrics. A pattern program names them by their place in this list.
-pub const FABRICS: &[Program] = programs!["fabrics": "linen", "wool", "thread", "leather", "iron"];
+pub const FABRICS: &[Program] =
+    programs!["fabrics": "linen", "wool", "thread", "leather", "iron", "mail", "fur", "glass"];
 
 /// The trims, in the order of their strips. `finishes` in a pattern program names them by
 /// their place in this list.
 pub const TRIMS: &[Program] =
-    programs!["trims": "hem", "lozenge", "scroll", "binding", "strap", "cord"];
+    programs!["trims": "hem", "lozenge", "scroll", "binding", "strap", "cord", "sole", "fur"];
 
 /// The tile that breaks up wear and dirt.
 pub const GRIME: Program = Program {
@@ -75,28 +76,39 @@ pub struct Garment {
     pub over: &'static [&'static str],
 }
 
-macro_rules! garment {
-    ($name:literal, $file:literal, $form:ident, $dimension:literal, $depth:literal, $over:expr) => {
-        Garment {
+macro_rules! garments {
+    ($($name:literal $file:literal $form:ident $dimension:literal $depth:literal [$($over:literal),*];)*) => {
+        &[$(Garment {
             name: $name,
             program: include_bytes!(concat!("../programs/patterns/", $file, ".iprop")),
             form: FormKind::$form,
             dimension: $dimension,
             z_depth: $depth,
-            over: &$over,
-        }
+            over: &[$($over),*],
+        }),*]
     };
 }
 
-/// All garments that are sewn from patterns. A garment comes after those that it lies over.
-pub const GARMENTS: &[Garment] = &[garment!(
-    "linen-underdress",
-    "linen_underdress",
-    Woman,
-    "Torso",
-    100,
-    []
-)];
+/// All garments that are sewn from patterns: the name, the program, the form, the dimension,
+/// the depth, and the garments under it. A garment comes after those that it lies over.
+pub const GARMENTS: &[Garment] = garments![
+    "leather-boots" "leather_boots" Woman "Foot" 150 [];
+    "linen-underdress" "linen_underdress" Woman "Torso" 160 ["leather-boots"];
+    "wool-dress" "wool_dress" Woman "Torso" 200 ["linen-underdress"];
+    "satchel-belt" "satchel_belt" Woman "Torso" 400 ["linen-underdress", "wool-dress"];
+    "hooded-cloak" "hooded_cloak" Woman "Torso" 500 ["wool-dress"];
+    "silver-circlet" "silver_circlet" Woman "Head" 600 [];
+    "linen-shirt" "linen_shirt" Man "Torso" 90 [];
+    "wool-trousers" "wool_trousers" Man "Leg" 100 [];
+    "cuffed-boots" "cuffed_boots" Man "Foot" 150 [];
+    "quilted-coat" "quilted_coat" Man "Torso" 200 [];
+    "mail-skirt" "mail_skirt" Man "Torso" 250 ["quilted-coat"];
+    "leather-cuirass" "leather_cuirass" Man "Torso" 300 ["quilted-coat"];
+    "leather-bracers" "leather_bracers" Man "Arm" 310 [];
+    "fur-mantle" "fur_mantle" Man "Torso" 350 ["quilted-coat", "leather-cuirass"];
+    "crossed-straps" "crossed_straps" Man "Torso" 380 ["quilted-coat", "leather-cuirass", "fur-mantle"];
+    "hunter-belt" "hunter_belt" Man "Torso" 400 ["quilted-coat", "mail-skirt"];
+];
 
 /// All programs of the wardrobe with their folders.
 pub fn programs() -> impl Iterator<Item = (&'static str, &'static str, &'static [u8])> {

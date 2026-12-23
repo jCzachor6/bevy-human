@@ -18,7 +18,8 @@ asset LinenUnderdress {
   output list circle belts
   output list point cut
   output list point size
-  output list circle limits
+  output list point limits
+  output list point whole
   output list rect fabric
   output list rect dyes
   output list point used
@@ -30,10 +31,10 @@ asset LinenUnderdress {
   // Pixels for a millimeter of the sheet.
   const f32 scale = 0.7
   const f32 waist = 215.0
-  const f32 length = 850.0
+  const f32 length = 800.0
   // A quarter of the skirt at the waist and at the hem.
-  const f32 top_width = 290.0
-  const f32 hem_width = 680.0
+  const f32 top_width = 214.0
+  const f32 hem_width = 530.0
 
   // The rows of the bodice: the turn over the shoulder, or the height below the armpit.
   // Front: the edge at the neck (beside, turn) and at the arm (beside, turn).
@@ -60,18 +61,20 @@ asset LinenUnderdress {
     weaves = {0.22, 0.9, 25.0, 30.0}
     cut = {9.0, 5.0}
     size = {1462.857, 1462.857}
-    // The triangles of the cloth, the reach over the body and the margin at the edges.
-    limits = {26000, 260.0, 45.0}
+    // The triangles of the cloth, and the reach over the body that it covers.
+    limits = {26000, 260.0}
+    // The skirt hangs outside of the boots.
+    whole = {1.0, 0.0}
     for side in 0..2 {
       panels = {9, 6, 1, 0}
-      traits = {1.0, 40.0, 0.0, 0.0}
+      traits = {1.0, 40.0, 0.0, 32.0}
       for r in 0..9 {
         for c in 0..6 {
           p = bodice(side, r, float(c) / 5.0)
           q = bodice_z(side, r, float(c) / 5.0)
           sheet = bodice_sheet(side, r, c)
           place = {p.x, p.y, q.x}
-          fit = {4.0, 1.10, 1.0}
+          fit = {lerp(2.5, 4.0, min(float(r) / 4.0, 1.0)), 1.06, 1.0}
           held = 0.0
           if (r == 0) { held = 1.0 }
           motion = {held, 0.0}
@@ -85,7 +88,7 @@ asset LinenUnderdress {
     creases = {1, 0, 5}
     // The sleeve: from the armhole to the wrist.
     panels = {10, 13, 1, 0}
-    traits = {1.0, 0.0, 0.0, 0.0}
+    traits = {1.0, 0.0, 0.0, 40.0}
     for r in 0..10 {
       for c in 0..13 {
         a = float(c) / 12.0
@@ -106,7 +109,7 @@ asset LinenUnderdress {
     // The skirt: two sectors of a ring, from the middle of the front and of the back to the side.
     for side in 0..2 {
       panels = {8, 6, 1, 0}
-      traits = {0.0, 0.0, 1.0, 0.0}
+      traits = {0.0, 0.0, 1.0, 90.0}
       for r in 0..8 {
         for c in 0..6 {
           t = float(r) / 7.0
@@ -123,7 +126,7 @@ asset LinenUnderdress {
         }
       }
     }
-    belts = {waist, 20.0, 9.0}
+    belts = {waist, 20.0, 7.0}
     // Edge numbers: four for each panel in the order top, right, bottom, left.
     // The middle of the front and of the back.
     seams = {3, 3, 1, 0}
@@ -251,7 +254,7 @@ asset LinenUnderdress {
       return {t.x, t.y}
     }
     y = yoke(side, r, s)
-    p = body.Yoke(beside = y.x, turn = y.y, out = 4.0)
+    p = body.Yoke(beside = y.x, turn = y.y, out = 2.5)
     return {p.x, p.y}
   }
   bodice_z(side: i32, r: i32, s: f32) -> vec2 {
@@ -262,7 +265,7 @@ asset LinenUnderdress {
       return {t.z, 0.0}
     }
     y = yoke(side, r, s)
-    p = body.Yoke(beside = y.x, turn = y.y, out = 4.0)
+    p = body.Yoke(beside = y.x, turn = y.y, out = 2.5)
     return {p.z, 0.0}
   }
   yoke(side: i32, r: i32, s: f32) -> vec2 {

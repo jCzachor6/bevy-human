@@ -1,12 +1,25 @@
-//! Sews garments on a body and draws them as clay, without a GPU. For authors of patterns.
+//! Sews garments on their forms and draws them as clay, without a GPU. For authors of patterns.
 //!
-//! `clay OUT.png [--body RECIPE] [--spacing MM] [--view YAW,PITCH,CX,CY,CZ,HEIGHT]... PROGRAM.iprop...`
+//! `clay OUT.png [--body RECIPE] [--keep DIR] [--wire] [--view YAW,PITCH,CX,CY,CZ,HEIGHT]... PROGRAM.iprop...`
+//!
+//! The programs come in the order of their layers. A garment of the wardrobe is sewn over the
+//! same garments as in the package; another one is sewn over all garments before it. `--keep`
+//! stores the garments, so that the next run sews only those that changed.
 use human_assets::{
     PackageLimits, ValidatedPackage, body_assets, export::encode_png, package::merge_catalogs,
+    source::dress_form,
 };
-use human_clothes::tailor::{Form, Pattern, Settled, Under, finish, program, settle};
+use human_clothes::{
+    tailor::{Form, Pattern, Under, finish, program, settle},
+    wardrobe::{FormKind, GARMENTS},
+};
 use human_core::{AssetId, ContentDigest, HumanRecipe, Vec2, Vec3, deform::deform_recipe};
-use std::path::Path;
+use std::{
+    path::{Path, PathBuf},
+    sync::OnceLock,
+};
+
+type Failure = Box<dyn std::error::Error + Send + Sync>;
 
 struct Model<'a> {
     points: &'a [Vec3],
@@ -112,12 +125,184 @@ fn draw(models: &[Model<'_>], view: View, wire: bool) -> Vec<[f32; 3]> {
     out
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// A sewn garment: the cloth for the garments over it, and the finished mesh.
+#[derive(Default)]
+struct Made {
+    digest: String,
+    cloth: Vec<Vec3>,
+    whole: Vec<[u32; 3]>,
+    hanging: Vec<[u32; 3]>,
+    points: Vec<Vec3>,
+    triangles: Vec<[u32; 3]>,
+    /// The three vertices of the model that each point follows.
+    bound: Vec<[u32; 3]>,
+    hidden: Vec<u32>,
+}
+
+impl Made {
+    fn save(&self, path: &Path) -> std::io::Result<()> {
+        let mut words: Vec<u32> = Vec::new();
+        for list in [&self.cloth, &self.points] {
+            words.push(list.len() as u32);
+            words.extend(list.iter().flat_map(|p| p.to_array().map(f32::to_bits)));
+        }
+        for list in [&self.whole, &self.hanging, &self.triangles, &self.bound] {
+            words.push(list.len() as u32);
+            words.extend(list.iter().flatten());
+        }
+        words.push(self.hidden.len() as u32);
+        words.extend(&self.hidden);
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        std::fs::write(path, bytes)
+    }
+
+    fn load(path: &Path, digest: String) -> Option<Self> {
+        let bytes = std::fs::read(path).ok()?;
+        let mut words = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| u32::from_le_bytes(*b));
+        let mut list = |width: usize| -> Option<Vec<u32>> {
+            let count = words.next()? as usize * width;
+            Some(words.by_ref().take(count).collect())
+        };
+        let points = |list: Vec<u32>| -> Vec<Vec3> {
+            let point = |p: &[u32; 3]| Vec3::from_array(p.map(f32::from_bits));
+            list.as_chunks::<3>().0.iter().map(point).collect()
+        };
+        let triples = |list: Vec<u32>| list.as_chunks::<3>().0.to_vec();
+        Some(Self {
+            digest,
+            cloth: points(list(3)?),
+            points: points(list(3)?),
+            whole: triples(list(3)?),
+            hanging: triples(list(3)?),
+            triangles: triples(list(3)?),
+            bound: triples(list(3)?),
+            hidden: list(1)?,
+        })
+    }
+}
+
+struct Room {
+    model: human_assets::data::ImportedModel,
+    core: ValidatedPackage,
+    /// One body for all garments, in place of their forms.
+    body: Option<Vec<Vec3>>,
+    forms: [OnceLock<Result<Form, String>>; 2],
+    programs: Vec<(String, Vec<u8>)>,
+    made: Vec<OnceLock<Result<Made, String>>>,
+    keep: Option<PathBuf>,
+    /// Part of each digest: the tailor itself and the body.
+    base: Vec<u8>,
+}
+
+impl Room {
+    fn kind(&self, k: usize) -> FormKind {
+        let name = &self.programs[k].0;
+        GARMENTS
+            .iter()
+            .find(|g| g.name == name)
+            .map_or(FormKind::Woman, |g| g.form)
+    }
+
+    fn form(&self, kind: FormKind) -> Result<&Form, String> {
+        self.forms[kind as usize]
+            .get_or_init(|| match &self.body {
+                Some(body) => Form::new(&self.model.base, body).map_err(|e| e.to_string()),
+                None => dress_form(&self.core, &self.model, kind).map_err(|e| e.to_string()),
+            })
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+
+    /// The garments under this one, by their place in the list.
+    fn under(&self, k: usize) -> Vec<usize> {
+        let garment = GARMENTS.iter().find(|g| g.name == self.programs[k].0);
+        (0..k)
+            .filter(|&i| garment.is_none_or(|g| g.over.contains(&self.programs[i].0.as_str())))
+            .collect()
+    }
+
+    fn made(&self, k: usize) -> Result<&Made, String> {
+        self.made[k]
+            .get_or_init(|| {
+                self.sew(k)
+                    .map_err(|e| format!("{}: {e}", self.programs[k].0))
+            })
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+
+    fn sew(&self, k: usize) -> Result<Made, Failure> {
+        let start = std::time::Instant::now();
+        let (name, bytes) = &self.programs[k];
+        let below = self
+            .under(k)
+            .into_iter()
+            .map(|i| self.made(i))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut all = self.base.clone();
+        all.extend(bytes);
+        for other in &below {
+            all.extend(other.digest.as_bytes());
+        }
+        let digest = ContentDigest::of(&all).to_string();
+        let path = self
+            .keep
+            .as_ref()
+            .map(|dir| dir.join(format!("{digest}.cloth")));
+        if let Some(made) = path.as_ref().and_then(|p| Made::load(p, digest.clone())) {
+            return Ok(made);
+        }
+        let generated = program::run(bytes, 1)?;
+        let pattern = Pattern::from_lists(&program::lists(&generated)?)?;
+        let form = self.form(self.kind(k))?;
+        let under: Vec<Under<'_>> = below
+            .iter()
+            .map(|m| Under {
+                points: &m.cloth,
+                triangles: &m.whole,
+                hanging: &m.hanging,
+            })
+            .collect();
+        let settled = settle(&pattern, form, &under)?;
+        let shell = finish(&pattern, &settled, form);
+        eprintln!(
+            "{name}: {} triangles from {}, strain {:.0}% mean {:.2}%, {:.1} s",
+            shell.triangles.len(),
+            settled.triangles.len(),
+            settled.strain.0 * 100.,
+            settled.strain.1 * 100.,
+            start.elapsed().as_secs_f32()
+        );
+        let triangles = shell.triangles.iter().map(|t| t.map(|c| c[0])).collect();
+        let (mesh, fitted) = shell.fit(name, "Torso", &pattern, form)?;
+        let made = Made {
+            digest,
+            hanging: settled.hanging(),
+            whole: settled.triangles,
+            cloth: settled.points,
+            points: mesh.positions,
+            triangles,
+            bound: fitted.bindings.iter().map(|b| b.vertices).collect(),
+            hidden: fitted.delete_vertices,
+        };
+        if let Some(path) = path {
+            made.save(&path)?;
+        }
+        Ok(made)
+    }
+}
+
+fn main() -> Result<(), Failure> {
     let mut args = std::env::args().skip(1);
     let output = args.next().ok_or("no output")?;
     let mut programs = Vec::new();
     let mut views = Vec::new();
     let mut body = None;
+    let mut keep = None;
     let mut wire = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -136,8 +321,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 });
             }
             "--body" => body = args.next(),
+            "--keep" => keep = args.next().map(PathBuf::from),
             "--wire" => wire = true,
-            _ => programs.push(arg),
+            path => {
+                let name = Path::new(path)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .ok_or("a program needs a name")?
+                    .replace('_', "-");
+                programs.push((name, std::fs::read(path)?));
+            }
         }
     }
     if views.is_empty() {
@@ -157,98 +350,110 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let id: AssetId = "human.core/models/hm08".parse()?;
     let model = core.load_model(&id)?;
-    let positions = match body {
-        None => model.base.logical_positions.clone(),
+    let body = match body {
+        None => None,
         Some(path) => {
             let recipe = HumanRecipe::from_json(&std::fs::read_to_string(path)?)?;
             let catalog = merge_catalogs(std::slice::from_ref(&core))?;
             let assets = body_assets(&model, &core.load_targets(&id)?)?;
             let mut recipe = recipe.into_recipe();
             recipe.geometry.origin = human_core::recipe::Origin::Source;
-            deform_recipe(
+            let body = deform_recipe(
                 &recipe,
                 &catalog.models[&id],
                 &model.base.logical_positions,
                 &model.base.visible_body_vertices,
                 &assets,
                 ContentDigest([0; 32]),
-            )?
-            .logical_positions
+            )?;
+            Some(body.logical_positions)
         }
     };
-    let start = std::time::Instant::now();
-    let form = Form::new(&model.base, &positions)?;
-    eprintln!("form {:.2} s", start.elapsed().as_secs_f32());
-    let mut made: Vec<Settled> = Vec::new();
-    let mut shells = Vec::new();
-    for path in &programs {
-        let start = std::time::Instant::now();
-        let generated = program::run(&std::fs::read(path)?, 1)?;
-        let pattern = Pattern::from_lists(&program::lists(&generated)?)?;
-        let under: Vec<Under<'_>> = made
-            .iter()
-            .map(|m| Under {
-                points: &m.points,
-                triangles: &m.triangles,
-                thickness: 0.003,
-            })
-            .collect();
-        let settled = settle(&pattern, &form, &under)?;
-        eprintln!(
-            "{path}: {} points, {} triangles, strain {:.1}% mean {:.2}%, {:.2} s",
-            settled.points.len(),
-            settled.triangles.len(),
-            settled.strain.0 * 100.,
-            settled.strain.1 * 100.,
-            start.elapsed().as_secs_f32()
-        );
-        let start = std::time::Instant::now();
-        let shell = finish(&pattern, &settled, &form);
-        eprintln!(
-            "  finished: {} points, {} triangles, {} hidden vertices, {:.2} s",
-            shell.points.len(),
-            shell.triangles.len(),
-            shell.hidden.len(),
-            start.elapsed().as_secs_f32()
-        );
-        let triangles: Vec<[u32; 3]> = shell.triangles.iter().map(|t| t.map(|c| c[0])).collect();
-        shells.push((shell.points, triangles));
-        made.push(settled);
+    let mut base = std::fs::read(std::env::current_exe()?)?;
+    for p in body.iter().flatten() {
+        base.extend(p.to_array().iter().flat_map(|v| v.to_le_bytes()));
     }
-    let skin: Vec<[u32; 3]> = model
+    let room = Room {
+        made: programs.iter().map(|_| OnceLock::new()).collect(),
+        base: ContentDigest::of(&base).0.to_vec(),
+        forms: Default::default(),
+        programs,
+        model,
+        core,
+        body,
+        keep,
+    };
+    std::thread::scope(|scope| {
+        for k in 0..room.programs.len() {
+            let room = &room;
+            scope.spawn(move || room.made(k).map(|_| ()));
+        }
+    });
+    // A garment hides the parts of the body and of the garments that it covers.
+    let kind = room.kind(0);
+    let positions = room.form(kind)?.positions().to_vec();
+    let mut masked = vec![false; positions.len()];
+    let colors = [
+        Vec3::new(0.93, 0.90, 0.82),
+        Vec3::new(0.62, 0.47, 0.40),
+        Vec3::new(0.50, 0.56, 0.62),
+        Vec3::new(0.70, 0.66, 0.50),
+        Vec3::new(0.46, 0.38, 0.36),
+        Vec3::new(0.72, 0.55, 0.42),
+    ];
+    let mut visible: Vec<(Vec<[u32; 3]>, &[Vec3], Vec3)> = Vec::new();
+    for k in (0..room.programs.len()).rev() {
+        let made = room.made(k)?;
+        let covered: Vec<bool> = made
+            .bound
+            .iter()
+            .map(|b| b.iter().all(|v| masked[*v as usize]))
+            .collect();
+        let kept = made.triangles.iter().copied();
+        let kept = kept.filter(|t| !t.iter().all(|i| covered[*i as usize]));
+        visible.push((kept.collect(), &made.points, colors[k % colors.len()]));
+        for v in &made.hidden {
+            masked[*v as usize] = true;
+        }
+    }
+    let skin = room
+        .model
         .base
         .polygons
         .iter()
-        .filter(|p| p.group == "body")
+        .filter(|p| p.group == "body");
+    let skin: Vec<[u32; 3]> = skin
         .flat_map(|p| {
             let ids: Vec<u32> = p.corners.iter().map(|c| c.logical_vertex).collect();
             (1..ids.len() - 1)
                 .map(|k| [ids[0], ids[k], ids[k + 1]])
                 .collect::<Vec<_>>()
         })
+        .filter(|t| !t.iter().all(|i| masked[*i as usize]))
         .collect();
-    let colors = [
-        Vec3::new(0.93, 0.90, 0.82),
-        Vec3::new(0.62, 0.47, 0.40),
-        Vec3::new(0.50, 0.56, 0.62),
-        Vec3::new(0.70, 0.66, 0.50),
-    ];
-    let mut models = vec![Model {
-        points: &positions,
-        triangles: &skin,
-        color: Vec3::new(0.86, 0.70, 0.60),
-    }];
-    for (i, (points, triangles)) in shells.iter().enumerate() {
-        models.push(Model {
+    visible.push((skin, &positions, Vec3::new(0.86, 0.70, 0.60)));
+    let models: Vec<Model<'_>> = visible
+        .iter()
+        .map(|(triangles, points, color)| Model {
             points,
             triangles,
-            color: colors[i % colors.len()],
-        });
-    }
+            color: *color,
+        })
+        .collect();
+    let images: Vec<Vec<[f32; 3]>> = std::thread::scope(|scope| {
+        let threads: Vec<_> = views
+            .iter()
+            .map(|view| scope.spawn(|| draw(&models, *view, wire)))
+            .collect();
+        threads
+            .into_iter()
+            .map(|t| t.join().unwrap_or_default())
+            .collect()
+    });
     let (w, h) = (SIZE.0 * views.len(), SIZE.1);
     let mut rgba = vec![255u8; w * h * 4];
-    for (k, view) in views.iter().enumerate() {
-        for (i, pixel) in draw(&models, *view, wire).into_iter().enumerate() {
+    for (k, image) in images.into_iter().enumerate() {
+        for (i, pixel) in image.into_iter().enumerate() {
             let (x, y) = (i % SIZE.0 + k * SIZE.0, i / SIZE.0);
             for c in 0..3 {
                 let v = pixel[c].clamp(0., 1.).powf(1. / 1.6);

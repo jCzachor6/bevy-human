@@ -1,0 +1,222 @@
+// Close trousers of thick wool, from the waist to the ankle. All lengths are in millimeters.
+import body from "body.ips"
+
+asset WoolTrousers {
+  size 1024x1024
+  output list rect panels
+  output list rect traits
+  output list point sheet
+  output list circle place
+  output list circle fit
+  output list point motion
+  output list rect weaves
+  output list rect seams
+  output list rect spans
+  output list rect hems
+  output list rect finishes
+  output list circle belts
+  output list point cut
+  output list point size
+  output list point limits
+  output list rect fabric
+  output list rect dyes
+  output list point used
+  output normal relief
+  output ao shade
+  output clearcoat wear
+  output subsurface dirt
+
+  // Pixels for a millimeter of the sheet.
+  const f32 scale = 0.95
+  const i32 rows = 13
+  // The heights above the crotch, and then the way down the leg.
+  palette levels = [212.0, 150.0, 85.0, 20.0, 0.0, 45.0, 130.0, 215.0, 290.0, 350.0, 440.0, 540.0, 636.0]
+
+  draw {
+    weaves = {0.42, 3.0, 45.0, 40.0}
+    cut = {10.0, 4.0}
+    size = {1077.895, 1077.895}
+    limits = {16000, 60.0}
+    fabric = {4.0, 0.45, 0.85, 0.3}
+    dyes = {66.0, 58.0, 48.0, 1.0}
+    used = {0.45, 0.50}
+    for side in 0..2 {
+      panels = {rows, 7, 1, 0}
+      traits = {1.0, 25.0, 0.0, 26.0}
+      for r in 0..rows {
+        for c in 0..7 {
+          s = float(c) / 6.0
+          p = leg(side, r, s)
+          q = leg_z(side, r, s)
+          sheet = {250.0 + 420.0 * float(side) + (s - 0.5) * wide(side, r) + shift(side, r, s), 20.0 + way(r)}
+          place = {p.x, p.y, q.x}
+          across = 1.08
+          if (r >= 4) { across = lerp(1.14, 1.22, smoothstep(4.0, 9.0, float(r))) }
+          // The cloth is longer than the leg around the knee and above the ankle.
+          long = 1.03 + 0.12 * exp(0.0 - (float(r) - 7.5) * (float(r) - 7.5) * 0.16) + 0.14 * smoothstep(9.5, 11.5, float(r))
+          fit = {4.0, across, long}
+          held = 0.0
+          if (r == 0) { held = 1.0 }
+          if (r == rows - 1) { held = 1.0 }
+          motion = {held, 0.0}
+        }
+      }
+    }
+    belts = {206.0, 18.0, 8.0}
+    // The middle of the front and of the back down to the crotch.
+    seams = {3, 3, 1, 0}
+    spans = {0, 4, 0, 4}
+    seams = {7, 7, 1, 0}
+    spans = {0, 4, 0, 4}
+    // The inside and the outside of the leg.
+    seams = {3, 7, 0, 0}
+    spans = {4, rows - 1, 4, rows - 1}
+    seams = {1, 5, 0, 0}
+    spans = {0, rows - 1, 0, rows - 1}
+    hems = {0, 0, 6, 0}
+    finishes = {3.0, 12.0, 0.0, 0}
+    hems = {4, 0, 6, 0}
+    finishes = {3.0, 12.0, 0.0, 0}
+    hems = {2, 0, 6, 0}
+    finishes = {3.0, 12.0, 0.0, 0}
+    hems = {6, 0, 6, 0}
+    finishes = {3.0, 12.0, 0.0, 0}
+    paint()
+  }
+
+  // A node: above the crotch around the trunk, below it around the leg. `s` goes from the middle
+  // or the inside (0) to the outside (1).
+  leg(side: i32, r: i32, s: f32) -> vec2 {
+    share = 0.5 * s
+    turn = 0.25 - 0.5 * s
+    if (side == 1) { share = 1.0 - 0.5 * s; turn = 0.25 + 0.5 * s }
+    if (r < 4) {
+      t = body.Torso(share = share, height = levels[r], out = 5.0)
+      return {t.x, t.y}
+    }
+    if (r == 4) {
+      // The crotch lies lower than the hip.
+      t = body.Torso(share = share, height = -28.0, out = 5.0)
+      l = body.Leg(along = 0.0, turn = turn, out = 5.0)
+      f = smoothstep(0.0, 0.75, s)
+      return {lerp(2.0, lerp(l.x, t.x, 0.5), f), lerp(-74.0, -52.0, f)}
+    }
+    l = body.Leg(along = levels[r], turn = turn, out = 6.0)
+    return {l.x, l.y}
+  }
+  leg_z(side: i32, r: i32, s: f32) -> vec2 {
+    share = 0.5 * s
+    turn = 0.25 - 0.5 * s
+    middle = 34.0
+    if (side == 1) { share = 1.0 - 0.5 * s; turn = 0.25 + 0.5 * s; middle = 0.0 }
+    if (r < 4) {
+      t = body.Torso(share = share, height = levels[r], out = 5.0)
+      return {t.z, 0.0}
+    }
+    if (r == 4) {
+      t = body.Torso(share = share, height = -28.0, out = 5.0)
+      l = body.Leg(along = 0.0, turn = turn, out = 5.0)
+      f = smoothstep(0.0, 0.75, s)
+      return {lerp(middle, lerp(l.z, t.z, 0.5), f), 0.0}
+    }
+    l = body.Leg(along = levels[r], turn = turn, out = 6.0)
+    return {l.z, 0.0}
+  }
+
+  // The panels on the sheet.
+  way(r: i32) -> f32 {
+    if (r < 4) { return 212.0 - levels[r] }
+    if (r == 4) { return 272.0 }
+    return 310.0 + levels[r]
+  }
+  wide(side: i32, r: i32) -> f32 {
+    if (r < 4) { return lerp(215.0, 275.0, float(r) / 3.0) + 20.0 * float(side) }
+    return lerp(330.0, 170.0, smoothstep(4.0, 11.0, float(r))) + 24.0 * float(side) * smoothstep(9.0, 4.0, float(r))
+  }
+  // The seat reaches farther at the crotch.
+  shift(side: i32, r: i32, s: f32) -> f32 {
+    return 0.0 - (1.0 - s) * 14.0 * float(side) * smoothstep(1.0, 4.0, float(r)) * smoothstep(7.0, 4.0, float(r))
+  }
+  at(side: i32, s: f32, t: f32) -> vec2 {
+    f = t * float(rows - 1)
+    r = min(int(f), rows - 2)
+    v = f - float(r)
+    a = {250.0 + 420.0 * float(side) + (s - 0.5) * wide(side, r) + shift(side, r, s), 20.0 + way(r)}
+    b = {250.0 + 420.0 * float(side) + (s - 0.5) * wide(side, r + 1) + shift(side, r + 1, s), 20.0 + way(r + 1)}
+    return lerp(a, b, v)
+  }
+
+  paint() {
+    s = seed.initial()
+    cloud = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.008, 0.008}, 0.0, s.fork("cloud"), 5, 0.8, noise.above, 0.2)
+    fade = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.024, 0.012}, 0.10, s.fork("fade"), 4, 0.4, noise.above, 0.3)
+    layer lines(alpha = surface.source_over) { seam_lines() }
+    seam = mask.from(lines)
+    layer runs(alpha = surface.source_over) { stitch_lines() }
+    stitch = mask.from(runs)
+    layer worn(alpha = surface.source_over) { knees() }
+    knee = mask.from(worn).blur(24.0)
+    rect(0, 0, 1024, 1024, #d0d0d0)
+    surface.paint(cloud, #ecececa0, blend = surface.source_over)
+    surface.paint(fade, #9c9c9c78, blend = surface.source_over)
+    surface.paint(knee, #f0f0f078, blend = surface.source_over)
+    surface.paint(seam.blur(2.5), #7878788c, blend = surface.source_over)
+    surface.paint(seam, #5a5a5a96, blend = surface.source_over)
+    surface.paint(stitch, #a0a0a0b4, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #606060)
+      surface.paint(mask.expand(seam, 5).blur(2.0), #a0a0a0dc)
+      surface.paint(seam.blur(0.8), #202020)
+      surface.paint(stitch.blur(0.6), #38383896)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(4.0, 1.0)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #ffffff)
+      surface.paint(seam.blur(3.0), #6e6e6e)
+    }
+    shade = dark
+    layer rub(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #282828)
+      surface.paint(knee, #dcdcdc)
+      surface.paint(mask.expand(seam, 4).blur(3.0), #8c8c8c)
+    }
+    wear = rub
+    layer soil(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #404040)
+      for i in 0..64 {
+        v = 64 + i * 3
+        rect(0, 380 + i * 10, 1024, 10, rgb(v, v, v))
+      }
+      surface.paint(knee, #dcdcdc96)
+    }
+    dirt = soil
+  }
+  knees() {
+    p = at(0, 0.5, 0.67) * scale
+    oval(p.x, p.y, 58.0, 74.0, #ffffff)
+  }
+  seam_lines() {
+    for k in 0..40 {
+      f = float(k) / 40.0
+      g = float(k + 1) / 40.0
+      for side in 0..2 {
+        for e in 0..2 {
+          line(at(side, float(e), f) * scale, at(side, float(e), g) * scale, 2, #ffffff)
+        }
+      }
+    }
+  }
+  stitch_lines() {
+    for i in 0..170 {
+      f = float(i) / 170.0
+      g = f + 0.6 / 170.0
+      for side in 0..2 {
+        for e in 0..2 {
+          d = {4.0 - 8.0 * float(e), 0.0}
+          line((at(side, float(e), f) + d) * scale, (at(side, float(e), g) + d) * scale, 1, #ffffff)
+        }
+      }
+    }
+  }
+}

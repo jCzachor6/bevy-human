@@ -2,12 +2,15 @@
 //! thickness, texture coordinates, and the body that it covers.
 use super::{
     Settled,
-    cut::Finder,
+    cut::{Finder, fill},
     field::{Field, normals},
     form::{Form, Surface},
-    pattern::{Bind, Hem, Pattern},
+    parts,
+    pattern::{Bind, Hem, Pattern, Sole},
+    pile,
     sew::Piece,
     simplify::simplify,
+    wrap,
 };
 use human_core::{
     Vec2, Vec3,
@@ -17,6 +20,12 @@ use std::collections::BTreeMap;
 
 /// The largest distance between the simple surface and the settled one.
 const FLAT: f32 = 0.0009;
+
+/// The body stays visible this near to an open edge that does not swing.
+const MARGIN: f32 = 0.026;
+
+/// Two layers of one garment lie at least this far apart, in meters.
+const LAYER: f32 = 0.008;
 
 /// How a vertex follows the body.
 #[derive(Clone, Copy)]
@@ -53,6 +62,14 @@ impl Shell {
         self.uvs.len() as u32 - 1
     }
 
+    /// A triangle, turned so that it faces `out`.
+    pub(super) fn triangle(&mut self, t: [[u32; 2]; 3], out: Vec3) {
+        let [a, b, c] = t.map(|c| self.points[c[0] as usize]);
+        let turned = (b - a).cross(c - a).dot(out) < 0.;
+        self.triangles
+            .push(if turned { [t[0], t[2], t[1]] } else { t });
+    }
+
     /// Two triangles between two rows, turned so that they face `out`.
     pub(super) fn quad(&mut self, corners: [[u32; 2]; 4], out: Vec3) {
         let [a, b, c, d] = corners;
@@ -76,6 +93,8 @@ pub(super) fn surface(form: &Form, bind: Bind, p: Vec3) -> &Surface {
         Bind::Skirt => &form.skirt,
         Bind::Fall if p.y < 0.1 => &form.skirt,
         Bind::Fall => &form.tights,
+        Bind::Trunk if p.y < 0.1 => &form.skirt,
+        Bind::Trunk => &form.trunk,
         Bind::Body => &form.body,
     }
 }
@@ -212,8 +231,192 @@ pub fn finish(pattern: &Pattern, settled: &Settled, form: &Form) -> Shell {
             }
         }
     }
-    shell.hidden = hidden(pattern, settled, form);
+    for sole in &pattern.soles {
+        for piece in sewn.pieces.iter().filter(|p| p.panel == sole.panel) {
+            stand(piece, sole, form, &mut name, &mut shell);
+        }
+    }
+    let cloth = parts::Cloth::new(pattern, settled, &normal, &anchors, &swing);
+    let ground = parts::Ground {
+        form,
+        field: settled.ground.as_ref().unwrap_or(&form.field),
+    };
+    parts::add(pattern, &cloth, &ground, &mut shell);
+    for fur in &pattern.piles {
+        pile::grow(fur, &cloth, &mut shell);
+    }
+    for leather in &pattern.wraps {
+        wrap::lay(leather, form, false, &mut shell);
+        if leather.mirrored {
+            wrap::lay(leather, form, true, &mut shell);
+        }
+    }
+    if !settled.triangles.is_empty() {
+        shell.hidden.extend(hidden(pattern, settled, form));
+    }
+    shell.hidden.sort_unstable();
+    shell.hidden.dedup();
     shell
+}
+
+/// Put a sole under a closed edge: its side from the edge to the floor, and its bottom with an
+/// arch in front of the heel.
+fn stand(
+    piece: &Piece,
+    sole: &Sole,
+    form: &Form,
+    name: &mut impl FnMut(&mut Shell, u32) -> u32,
+    shell: &mut Shell,
+) {
+    let mut ids: Vec<u32> = Vec::new();
+    for segment in &piece.blank.sides[sole.side as usize] {
+        for &id in &segment.ids {
+            if ids.last() != Some(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    // The seam joins the last vertex to the first one.
+    ids.pop();
+    let n = ids.len();
+    if n < 3 {
+        return;
+    }
+    let base: Vec<u32> = ids
+        .iter()
+        .map(|id| name(shell, piece.first as u32 + id))
+        .collect();
+    let mut edge: Vec<Vec3> = base.iter().map(|&i| shell.points[i as usize]).collect();
+    // The sole is cut in one line, also where the upper is not even.
+    for _ in 0..6 {
+        let old = edge.clone();
+        for i in 0..n {
+            edge[i] = (old[(i + n - 1) % n] + old[i] * 2. + old[(i + 1) % n]) / 4.;
+        }
+    }
+    let floor = form
+        .body
+        .triangles
+        .iter()
+        .flatten()
+        .map(|i| form.positions[*i as usize].y)
+        .fold(f32::INFINITY, f32::min);
+    let middle = edge.iter().sum::<Vec3>() / n as f32;
+    let heel = form.carry(Vec3::new(middle.x, floor, sole.heel)).z;
+    let front = edge.iter().map(|p| p.z).fold(f32::NEG_INFINITY, f32::max);
+    // The arch rises behind the ball of the foot and ends with a step at the heel.
+    let bottom = |z: f32| {
+        let f = ((z - heel) / ((front - heel) * 0.42)).clamp(0., 1.);
+        let rise = (1. - f) * (1. - f) * (1. + 2. * f);
+        floor + if z > heel { sole.arch * rise } else { 0. }
+    };
+    let flat = |p: Vec3| Vec2::new(p.x, p.z);
+    let area: f32 = (0..n)
+        .map(|i| flat(edge[i]).perp_dot(flat(edge[(i + 1) % n])))
+        .sum();
+    let outs: Vec<Vec3> = (0..n)
+        .map(|i| {
+            let d = flat(edge[(i + 1) % n]) - flat(edge[(i + n - 1) % n]);
+            let out = -d.perp().normalize_or_zero() * area.signum();
+            Vec3::new(out.x, 0., out.y)
+        })
+        .collect();
+    // From the edge over the welt down to the floor.
+    let mut rows: Vec<[[u32; 2]; 5]> = Vec::new();
+    let mut along = 0.;
+    for step in 0..=n {
+        let i = step % n;
+        if step > 0 {
+            along += edge[i].distance(edge[(i + n - 1) % n]);
+        }
+        let (p, out) = (edge[i], outs[i]);
+        let low = bottom(p.z + out.z * sole.welt);
+        let places = [
+            p,
+            p + out * (sole.welt - 0.0006) + Vec3::Y * 0.001,
+            p + out * sole.welt,
+            Vec3::new(p.x, low + 0.0008, p.z) + out * sole.welt,
+            Vec3::new(p.x, low, p.z) + out * (sole.welt - 0.0008),
+        ];
+        let (anchor, swing) = (
+            shell.anchors[base[i] as usize],
+            shell.swing[base[i] as usize],
+        );
+        let mut down = 0.;
+        let row = std::array::from_fn(|k| {
+            if k > 0 {
+                down += places[k].distance(places[k - 1]);
+            }
+            let id = match k {
+                0 => base[i],
+                _ if step == n => rows[0][k][0],
+                _ => shell.point(places[k], anchor, swing),
+            };
+            [
+                id,
+                shell.uv(Tile::Trim(sole.strip).uv(Vec2::new(along, down))),
+            ]
+        });
+        rows.push(row);
+    }
+    for i in 1..rows.len() {
+        for k in 1..5 {
+            let facing = match k {
+                1 => Vec3::Y,
+                4 => outs[i % n] - Vec3::Y,
+                _ => outs[i % n],
+            };
+            let quad = [
+                rows[i - 1][k - 1],
+                rows[i][k - 1],
+                rows[i][k],
+                rows[i - 1][k],
+            ];
+            shell.quad(quad, facing);
+        }
+    }
+    // The bottom, with a step at the heel.
+    let border: Vec<Vec2> = (0..n)
+        .map(|i| flat(shell.points[rows[i][4][0] as usize]) * 1000.)
+        .collect();
+    let line = |z: f32| -> Vec<Vec2> {
+        let mut xs: Vec<f32> = (0..n)
+            .filter_map(|i| {
+                let (a, b) = (border[i], border[(i + 1) % n]);
+                ((a.y > z) != (b.y > z)).then(|| a.x + (b.x - a.x) * (z - a.y) / (b.y - a.y))
+            })
+            .collect();
+        xs.sort_by(f32::total_cmp);
+        let (Some(&a), Some(&b)) = (xs.first(), xs.last()) else {
+            return Vec::new();
+        };
+        (1..8)
+            .map(|k| Vec2::new(a + (b - a) * k as f32 / 8., z))
+            .collect()
+    };
+    let lines = [line(heel * 1000. - 0.4), line(heel * 1000. + 0.8)];
+    let mesh = fill(&border, &lines, 14.);
+    let surface = &form.tights;
+    let names: Vec<[u32; 2]> = mesh
+        .points
+        .iter()
+        .enumerate()
+        .map(|(i, q)| {
+            let uv = Tile::Plain(sole.fabric).uv(*q * 0.001 + Vec2::splat(0.4));
+            let id = if i < n {
+                rows[i][4][0]
+            } else {
+                let p = Vec3::new(q.x * 0.001, bottom(q.y * 0.001), q.y * 0.001);
+                let at = surface.nearest(&form.positions, p).2;
+                let bind = Bind::Tights;
+                shell.point(p, Anchor { bind, at }, 0.)
+            };
+            [id, shell.uv(uv)]
+        })
+        .collect();
+    for t in &mesh.triangles {
+        shell.triangle(t.map(|i| names[i as usize]), -Vec3::Y);
+    }
 }
 
 /// Turn an open edge to the inside: a round fold, and a strip behind the cloth.
@@ -377,10 +580,21 @@ fn hidden(pattern: &Pattern, settled: &Settled, form: &Form) -> Vec<u32> {
             *edges.entry((a.min(b), a.max(b))).or_default() += 1;
         }
     }
-    let open: Vec<Vec3> = edges
+    let mut margins = vec![0f32; settled.points.len()];
+    for piece in &settled.sewn.pieces {
+        for i in 0..piece.blank.places.len() {
+            let id = settled.sewn.points[piece.first + i] as usize;
+            // An edge that swings can show more of what is under it.
+            let margin = pattern.panels[piece.panel].margin;
+            let swing = piece.blank.nodes[i].swing.clamp(0., 1.);
+            let margin = margin.min(MARGIN) + (margin - MARGIN).max(0.) * swing;
+            margins[id] = margins[id].max(margin);
+        }
+    }
+    let open: Vec<(Vec3, f32)> = edges
         .iter()
         .filter(|(_, n)| **n == 1)
-        .map(|((a, _), _)| settled.points[*a as usize])
+        .map(|((a, _), _)| (settled.points[*a as usize], margins[*a as usize].powi(2)))
         .collect();
     // March along the outward direction through a field of the cloth.
     let mut field = Field::empty(&settled.points, 0.008, 0.02);
@@ -392,7 +606,9 @@ fn hidden(pattern: &Pattern, settled: &Settled, form: &Form) -> Vec<u32> {
         0.,
     );
     let mut out = Vec::new();
-    for surface in [&form.body, &form.tights, &form.skirt] {
+    // The skirt helper only stands for the cloth that follows it. It can lie on both sides of
+    // this garment.
+    for (surface, start) in [(&form.body, 0.), (&form.tights, 0.), (&form.skirt, -0.08)] {
         let normals = form.normals(surface);
         let mut ids: Vec<u32> = surface.triangles.iter().flatten().copied().collect();
         ids.sort_unstable();
@@ -400,7 +616,7 @@ fn hidden(pattern: &Pattern, settled: &Settled, form: &Form) -> Vec<u32> {
         for id in ids {
             let p = form.positions[id as usize];
             let n = normals[id as usize];
-            let mut d = 0.;
+            let mut d = start;
             let covered = loop {
                 let near = field.sample(p + n * d).0;
                 if near < 0.0045 {
@@ -411,16 +627,15 @@ fn hidden(pattern: &Pattern, settled: &Settled, form: &Form) -> Vec<u32> {
                     break false;
                 }
             };
-            if covered
-                && open
-                    .iter()
-                    .all(|q| q.distance_squared(p + n * d) > pattern.margin * pattern.margin)
-            {
+            // An edge farther out belongs to a layer over the one that covers the skin.
+            let hit = p + n * d;
+            let shown = |(q, margin): &(Vec3, f32)| {
+                q.distance_squared(hit) <= *margin && (*q - hit).dot(n) < LAYER
+            };
+            if covered && !open.iter().any(shown) {
                 out.push(id);
             }
         }
     }
-    out.sort_unstable();
-    out.dedup();
     out
 }

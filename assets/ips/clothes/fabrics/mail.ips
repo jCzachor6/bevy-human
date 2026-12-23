@@ -1,0 +1,84 @@
+// Mail: rows of iron rings that lean to alternate sides, each through four others. The tile
+// covers 64 mm.
+asset Mail {
+  size 512x512
+  output normal relief
+  output roughness finish
+  output list rect traits
+  output list rect worn
+  output list rect folds
+
+  const i32 across = 9
+  const i32 down = 14
+  const f32 step_x = 56.888889
+  const f32 step_y = 36.571429
+
+  draw {
+    traits = {64.0, 0.0, 1.0, 1.0}
+    folds = {0.0, 0.0, 0.0, 0.0}
+    worn = {212.0, 204.0, 190.0, -0.10}
+    s = seed.initial()
+    rust = noise.mask({0, 0}, {512, 512}, noise.mode_fbm, {0.022, 0.022}, 0.12, s.fork("rust"), 3, 0.35, noise.above, 0.3)
+    layer wires(alpha = surface.source_over) { rings(0) }
+    iron = mask.from(wires)
+    rect(0, 0, 512, 512, #050505)
+    layer tone(alpha = surface.source_over) {
+      rings(1)
+    }
+    surface.paint(tone, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 512, 512, #000000)
+      rings(2)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(9.0, 0.7)) }
+    relief = n
+    layer rough(alpha = surface.source_over) {
+      rect(0, 0, 512, 512, #d8d8d8)
+      surface.paint(iron, #5c5c5c)
+    }
+    finish = rough
+  }
+
+  // First the half of each ring that lies behind, then the half in front.
+  rings(pass: i32) {
+    for front in 0..2 {
+      for r in -1..down + 1 {
+        for c in -1..across + 1 {
+          lean = float(((r + down) % 2) * 2 - 1)
+          x = (float(c) + 0.25 + 0.5 * float((r + down) % 2)) * step_x
+          y = (float(r) + 0.5) * step_y
+          side = lean * float(front * 2 - 1)
+          half_ring(pass, front, x, y, side)
+        }
+      }
+    }
+  }
+  half_ring(pass: i32, front: i32, x: f32, y: f32, side: f32) {
+    // An upright ellipse, drawn as short strokes from the top to the bottom.
+    n = 7
+    for i in 0..n {
+      a = 3.1415927 * float(i) / float(n)
+      b = 3.1415927 * float(i + 1) / float(n)
+      p = {x + side * 24.0 * sin(a), y - 34.0 * cos(a)}
+      q = {x + side * 24.0 * sin(b), y - 34.0 * cos(b)}
+      m = sin((a + b) * 0.5)
+      if (pass == 0) { curve(p, (p + q) * 0.5, q, 10.0, #ffffff) }
+      if (pass == 1) {
+        v = int(lerp(70.0, 120.0, m))
+        w = int(lerp(110.0, 160.0, m))
+        if (front == 1) { v = int(lerp(110.0, 180.0, m)); w = int(lerp(150.0, 250.0, m)) }
+        curve(p, (p + q) * 0.5, q, 10.0, rgb(v, v, v))
+        curve(p - {2.0, 2.0}, (p + q) * 0.5 - {2.0, 2.0}, q - {2.0, 2.0}, 4.0, rgb(w, w, w))
+      }
+      if (pass == 2) {
+        base = lerp(90.0, 40.0, m)
+        if (front == 1) { base = lerp(95.0, 150.0, m) }
+        for k in 0..5 {
+          f = float(k) / 4.0
+          v = int(base + 95.0 * sqrt(1.0 - (1.0 - f) * (1.0 - f)))
+          curve(p, (p + q) * 0.5, q, 11.0 - 9.0 * f, rgb(v, v, v))
+        }
+      }
+    }
+  }
+}

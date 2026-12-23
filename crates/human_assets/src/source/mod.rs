@@ -4,3 +4,4 @@ pub mod ual;
 mod wardrobe;
 
 pub use ual::import_ual;
+pub use wardrobe::dress_form;

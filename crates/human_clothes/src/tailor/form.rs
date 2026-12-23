@@ -22,6 +22,11 @@ pub(super) struct Surface {
     cells: HashMap<Key, Vec<u32>>,
 }
 
+/// A vertex of the arms, by its place on the reference body.
+fn arm(p: Vec3) -> bool {
+    p.x.abs() > 0.185 && p.y > 0.12
+}
+
 impl Surface {
     fn new(model: &BaseModel, group: &str, positions: &[Vec3]) -> Self {
         let mut triangles = Vec::new();
@@ -31,6 +36,10 @@ impl Surface {
                 triangles.push([ids[0], ids[k], ids[k + 1]]);
             }
         }
+        Self::over(triangles, positions)
+    }
+
+    fn over(triangles: Vec<[u32; 3]>, positions: &[Vec3]) -> Self {
         let mut cells: HashMap<Key, Vec<u32>> = HashMap::new();
         for (i, t) in triangles.iter().enumerate() {
             let [a, b, c] = t.map(|v| positions[v as usize]);
@@ -86,6 +95,8 @@ pub struct Form {
     pub(super) tights: Surface,
     pub(super) skirt: Surface,
     pub(super) body: Surface,
+    /// The tights without the arms.
+    pub(super) trunk: Surface,
     pub(super) field: Field,
     /// The vertices that carry a point of the standard body to this one, by cell.
     cells: HashMap<Key, Vec<u32>>,
@@ -128,6 +139,15 @@ impl Form {
             0.09,
         );
         let reference = model.logical_positions.clone();
+        let trunk = Surface::over(
+            tights
+                .triangles
+                .iter()
+                .filter(|t| t.iter().all(|i| !arm(reference[*i as usize])))
+                .copied()
+                .collect(),
+            positions,
+        );
         let mut cells: HashMap<Key, Vec<u32>> = HashMap::new();
         let mut carriers: Vec<u32> = ["helper-tights", "helper-skirt", "body"]
             .iter()
@@ -147,9 +167,15 @@ impl Form {
             tights,
             skirt,
             body,
+            trunk,
             field,
             cells,
         })
+    }
+
+    /// The logical vertices of the body.
+    pub fn positions(&self) -> &[Vec3] {
+        &self.positions
     }
 
     /// Carry a point beside the standard body to the same place beside this body.
@@ -185,6 +211,29 @@ impl Form {
         } else {
             p
         }
+    }
+
+    /// The distance to the trunk and to arms in another pose: rows of balls beside the standard
+    /// body, for the left side. Two balls that follow each other are joined.
+    pub(super) fn posed(&self, arms: &[[f32; 4]]) -> Field {
+        let mut field = Field::new(
+            &[Solid {
+                positions: &self.positions,
+                triangles: &self.trunk.triangles,
+            }],
+            FIELD_CELL,
+            0.35,
+        );
+        for side in [1., -1.] {
+            let balls: Vec<(Vec3, f32)> = arms
+                .iter()
+                .map(|[x, y, z, r]| (self.carry(Vec3::new(x * side, *y, *z)), *r))
+                .collect();
+            for pair in balls.windows(2) {
+                field.add_limb(pair[0], pair[1]);
+            }
+        }
+        field
     }
 
     /// Bind a vertex to the triangle under `anchor`.
