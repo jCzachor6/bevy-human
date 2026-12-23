@@ -62,7 +62,7 @@ and all layers on.
 | `age` | `strength` (`0` to `1`) | Each side | Wrinkles as relief (forehead, between the brows, the corners of the eyes, under the eyes, from the nose to the mouth, from the mouth down, over the upper lip, the neck, the knuckles) and brown age spots on the face and the back of the hands. Without `strength`, the strength follows `body.age`: nothing for a `body.age` of `0.5` (a young adult), the full strength from `0.9`. |
 | `freckles` | `amount` (`0` to `1`), `tint` (color) | Each side | Freckles on the nose and the cheeks, the forehead, the arms, the shoulders, the upper back and chest, the backs of the hands, and the shins. Without `amount`, about half of the seeds have no freckles. |
 | `moles` | `amount` (`0` to `1`) | Each side | Small dark moles on the head and the body, most of them a little raised, and for about one seed in eight a birthmark on one side. |
-| `stubble` | `amount`, `length`, `gray` (`0` to `1`), `tint` (color) | The whole beard | A shaved beard on the chin, the jaw, the upper lip and the throat: the hair in the skin as a soft shade, a dot for each root, and short tips. `amount` sets how dense and how dark it is, `length` goes from a point (`0`, shaved in the morning) to about 1 mm (`1`, three days). Up to an `amount` of `0.7` dark hair under light skin looks blue-gray. From there to `1` the shade takes the color of the hair, closes the skin and fades out over one to two centimeters: the ground of a grown beard. The layer is off unless the recipe names it. |
+| `stubble` | `amount`, `length`, `gray` (`0` to `1`), `tint` (color) | The whole beard | A shaved beard on the chin, the jaw, the upper lip and the throat: the hair in the skin as a soft shade, a dot for each root, and short tips. `amount` sets how dense and how dark it is, `length` goes from a point (`0`, shaved in the morning) to about 1 mm (`1`, three days). Up to an `amount` of `0.7` dark hair under light skin looks blue-gray. From there to `1` the shade takes the color of the hair, closes the skin and fades out over one to two centimeters: the ground of a grown beard. The denser the beard, the duller the skin in it. The layer is off unless the recipe names it. |
 | `scalp` | `strength`, `gray`, `part`, `bald`, `temples` (`0` to `1`), `tint` (color) | The whole scalp | The roots of the hair in its color: a soft shade, a dot for each hair and short stubs at the outline, with the part as a thin line of skin. The [hair](hair.md#roots) sets the seed and the inputs that the recipe does not. Without hair the layer is off, unless the recipe names it: that is a shaved head. |
 
 A layer that is painted for each side has a second run for the left side, with other places
@@ -320,7 +320,8 @@ and where light goes through the skin.
 `tone.ips` gives the roughness and the specular reflection of plain skin. A pixel that no region owns
 gets these values, and the neutral value of each other map. The base paints its maps through its mesh, as it
 paints its colors. A layer changes the maps under it. Where the neutral value of a map is 255 (roughness,
-specular reflection, ambient occlusion, the roughness of the coat, and thickness), the layer multiplies the map.
+specular reflection, ambient occlusion, the roughness of the coat, and thickness), the layer multiplies the map. A layer
+that lies on the skin, as the roots of a beard do, multiplies one minus the roughness instead: it makes the skin duller.
 Where the neutral value is 0 (clear coat, subsurface scattering, pores and fine lines), the larger value stays.
 A layer goes to its neutral values at the border of its island, as its colors go to transparent.
 At each seam the maps of both sides go to their mean, as the colors do.
@@ -425,7 +426,7 @@ The library `tissue.ips` supplies the path and transmission profile for the thre
 | `age_head.ips`, `age_head_maps.ips`, `age_hand.ips` | `age` | Head, hand |
 | `freckles_head.ips`, `freckles_body.ips`, `freckles_hand.ips` | `freckles` | Head, body, hand |
 | `moles_head.ips`, `moles_body.ips` | `moles` | Head, body |
-| `stubble.ips` | `stubble` | The chart of the beards, on the head, the lips and the body |
+| `stubble.ips`, `stubble_maps.ips` | `stubble` | The chart of the beards, on the head, the lips and the body |
 | `pores.ips`, `furrows.ips`, `swell.ips` | (tiles) | 1024 by 1024: 40 mm of fine relief |
 | `scalp.ips` | `scalp` | The scalp chart, on the head |
 

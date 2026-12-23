@@ -1,0 +1,58 @@
+// The finish of the skin of a beard. The hair stands before the light, and there is no oil to see
+// between dense roots: under a grown beard the skin is matt, and a shaved one keeps some shine.
+// stubble.ips paints the colour, on twice as many pixels.
+//
+// The map says what is left of the smoothness of the skin: white leaves it as it is.
+// Inputs: `amount` from 0 to 1. The other inputs change the colour only.
+// Variety: low
+enable mesh_regions
+import skin from "skin.ips"
+import face from "../hair/face.ips"
+
+asset StubbleMaps {
+  size 690x730
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input f32 amount = 0.6
+  input f32 length = 0.45
+  input color tint = #00000000
+  input f32 gray = 0.0
+  input mesh {
+    region chart optional
+    region beard optional
+  }
+  output roughness finish
+
+  // The pixels of the canvas for one width of the head, and for one cell of the coarse mask.
+  const f32 UNIT = 450.0
+  const i32 CELL = 6
+
+  draw(beard, width = 1080, height = 585, blend = surface.source_over) {
+    m = skin.Skin()
+    dense = smoothstep(0.30, 1.0, clamp(amount, 0.0, 1.0))
+    layer whole(alpha = surface.source_over) { cells() }
+    layer dull(alpha = surface.source_over) {
+      surface.paint(mask.from(whole).blur(4.0), color.set_a(m.matt_beard, int(255.0 * dense)))
+    }
+    finish = dull
+  }
+
+  // How dense a beard is, on a coarse grid. The chart ends under the nose and at the rim of the
+  // lip, so the mask fades out just before.
+  cells() {
+    for row in 0..86 {
+      for column in 0..180 {
+        x = (float(column) + 0.5) * float(CELL) / UNIT - 1.2
+        y = (float(row) + 0.5) * float(CELL) / UNIT - 0.2
+        f = face.Face(x = x, y = y, reach = 0.36)
+        if (f.cover > 0.002) {
+          nose = max(smoothstep(0.24, 0.30, f.ax), smoothstep(-0.092, -0.076, y))
+          low = max(smoothstep(0.238, 0.258, f.ax), 1.0 - smoothstep(-0.017, -0.007, y - f.rim))
+          c = max(f.below, f.lip * nose * low)
+          rect(column * CELL, row * CELL, CELL, CELL, color.set_a(#ffffff, int(255.0 * clamp(c, 0.0, 1.0))))
+        }
+      }
+    }
+  }
+}
