@@ -210,7 +210,7 @@ fn bake_and_glb_use_one_build_and_the_selected_clips() {
     let rig = baked.report.rig.as_ref().unwrap();
     assert_eq!(rig.joints, 126);
     assert!(rig.max_influences > 4);
-    assert_eq!(baked.report.packages.len(), 3);
+    assert_eq!(baked.report.packages.len(), 4);
 
     let mut export = ExportRequest {
         build,

@@ -20,7 +20,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
                 .spawn((
                     HumanRequest::from_recipe(recipe.clone()),
                     HumanCharacter::player(),
-                    HumanMotionSet::ual(),
+                    HumanMotionSet::people(),
                     HumanLod::Fixed(HumanLodLevel::L0),
                 ))
                 .id();

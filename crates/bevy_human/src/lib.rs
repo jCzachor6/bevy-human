@@ -56,6 +56,7 @@ pub use game::{
     HumanMotionProblem, HumanMotionProblemKind, HumanMotionSet, HumanMotionSettings,
     HumanMotionState, HumanPlayInstance, HumanRestoreFailed, HumanRestoring, HumanSnapshot,
     JUMP_MIN_SPEED, LAND_MOVING_MIN, LocomotionInput, LocomotionMachine, LocomotionRole, OneShots,
+    RELAXED_STAND,
 };
 pub use human_assets::{PackageLimits, PackageManifest, PackageSource};
 pub use human_core;

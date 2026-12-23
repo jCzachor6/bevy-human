@@ -210,7 +210,7 @@ fn g5_archive_rebuild_and_restore() {
                 velocity: Vec3::Z * 1.4,
                 ..default()
             },
-            HumanMotionSet::ual(),
+            HumanMotionSet::people(),
             HumanActionSet::new().with(
                 HumanAction::ual("attack", "Sword_Attack")
                     .with_marker("start", 0.1)

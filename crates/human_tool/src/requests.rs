@@ -62,6 +62,13 @@ pub enum ImportRequest {
         /// New revisions of packages that the package locks.
         locks: Vec<(PackageId, String)>,
     },
+    /// Write the motions of this tool as a package of clips.
+    BuildMotion {
+        /// The manifest of the package with the rig that the clips move.
+        rig_package: PathBuf,
+        output: PathBuf,
+        revision: String,
+    },
     /// Build a generated wardrobe package from a core package.
     BuildWardrobe {
         package: PathBuf,
@@ -77,6 +84,7 @@ impl ImportRequest {
             Self::Ual { output, .. }
             | Self::Repack { output, .. }
             | Self::FitClothes { output, .. }
+            | Self::BuildMotion { output, .. }
             | Self::BuildWardrobe { output, .. } => output,
         }
     }

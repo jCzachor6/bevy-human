@@ -187,6 +187,7 @@ fn test_app() -> App {
     let registry = HumanPackageRegistry::from_manifests([
         root.join("human.core/hm08-v1/manifest.human.pack.json"),
         root.join("human.wardrobe/generated-hm08-v3/manifest.human.pack.json"),
+        root.join("human.motion/people-v1/manifest.human.pack.json"),
         root.join("ual.core/desktop-ual1-v3/manifest.human.pack.json"),
     ])
     .unwrap();
@@ -365,7 +366,7 @@ impl Scene {
                 request(WALK, shirt),
                 HumanCharacter::player(),
                 HumanClock::manual(),
-                HumanMotionSet::ual(),
+                HumanMotionSet::people(),
                 actions,
                 walking(0.0),
                 HumanDimensionsOverride {
@@ -1081,7 +1082,7 @@ fn a_host_that_owns_the_pose_through_a_rebuild_writes_the_new_joints_and_gives_i
                 request(WALK, Shirt::Worn),
                 HumanCharacter::player(),
                 HumanClock::manual(),
-                HumanMotionSet::ual(),
+                HumanMotionSet::people(),
                 walking(0.0),
             ))
             .id()

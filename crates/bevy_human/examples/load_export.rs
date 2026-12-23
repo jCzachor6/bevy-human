@@ -22,7 +22,7 @@ use human_assets::{
     codec::baked::decode_baked,
     export::{body_material, notices},
     generate::{assemble, capabilities, outfit_assets, pose_data, rig_assets, source_clip},
-    package::{merge_catalogs, packages_for_recipe},
+    package::{load_clip_and_rig, merge_catalogs, packages_for_recipe},
 };
 use human_core::{
     HumanRecipe,
@@ -113,19 +113,20 @@ impl Live {
             Some(source) => ("root_motion", source, RootMotion::Preserve),
             None => ("in_place", name, RootMotion::InPlace),
         };
-        let id = format!("ual.core/animations/{variant}/{source}");
+        // The name of a clip in the file leaves out its package.
+        let path = format!("/animations/{variant}/{source}");
+        let id = self
+            .packages
+            .iter()
+            .flat_map(|package| package.catalog.animations.keys())
+            .find(|id| id.as_str().ends_with(&path))
+            .ok_or_else(|| format!("no package has the clip {path}"))?;
         let policy = forced.unwrap_or_else(|| match &self.recipe_clip {
             Some((asset, policy)) if *asset == id => *policy,
             _ => default,
         });
-        let id = id.parse()?;
-        let package = self
-            .packages
-            .iter()
-            .find(|package| package.catalog.animations.contains_key(&id))
-            .ok_or_else(|| format!("no package has the clip {id}"))?;
-        let rig = package.load_ual_rig(package.clip_variant(&id)?)?;
-        let clip = source_clip(&rig, package.load_clip_with_rig(&id, &rig)?)?;
+        let (rig, clip) = load_clip_and_rig(&self.packages, id)?;
+        let clip = source_clip(&rig, clip)?;
         Ok(bake_clip(
             &adapt_clip(&self.rig_assets.profile, &clip, &self.fitted)?,
             policy,

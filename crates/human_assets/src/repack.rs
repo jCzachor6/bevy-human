@@ -113,9 +113,7 @@ pub fn repack(
                     .into_iter()
                     .find(|variant| entry.path.starts_with(&format!("animations/{variant}/")))
                     .ok_or_else(|| AssetError::data(&entry.path, "missing clip namespace"))?;
-                let rig = rigs
-                    .get(variant)
-                    .ok_or_else(|| AssetError::data(&entry.path, "the clip has no rig"))?;
+                let rig = rigs.get(variant);
                 codec::animation::encode_clip(&codec::animation::decode_clip(&bytes, rig, limits)?)?
             }
             _ => bytes,

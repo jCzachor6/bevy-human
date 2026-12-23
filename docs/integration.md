@@ -91,7 +91,7 @@ It needs no window, render device, C++ painter or Bevy animation graph.
 
 1. Install `HumanPlugin` after the Bevy plugins. Install `HumanGamePlugin` next.
    Insert the registry from [the recipe loader](../crates/bevy_human/examples/common/mod.rs).
-2. Put the request, `HumanCharacter::player()` and `HumanMotionSet::ual()` on the same root.
+2. Put the request, `HumanCharacter::player()` and `HumanMotionSet::people()` on the same root.
    In `Update`, turn the root, set `HumanMotion.velocity` in metres per second and apply
    `velocity * time.delta_secs()` to its translation. Set `grounded` from your controller.
    The starter stays on the ground. It uses in-place clips. For an extracted clip, apply the
@@ -113,7 +113,7 @@ It [saves and restores](#save-late-join-and-rollback) the actor by game ID.
 
 | Symptom | Action |
 | --- | --- |
-| A package or revision is missing | Pass the folder that contains `human.core`, `human.wardrobe` and `ual.core`. Check the three pins in the walking recipe against the manifest paths below. Restore the matching ZIP if a checksum fails. Recreate the registry and submit the request again. |
+| A package or revision is missing | Pass the folder that contains `human.core`, `human.wardrobe`, `human.motion` and `ual.core`. Check the four pins in the walking recipe against the manifest paths below. Restore the matching ZIP if a checksum fails. Recreate the registry and submit the request again. |
 | The actor has no attached item or no walk | Wait for `HumanReady`. Check `HumanSocket::missing()` and `HumanJointRoles::missing()`. Hide an unbound item or choose a supported role. For `HumanMotionClips::problems()`, check the clip IDs, rig and animation package. The supplied motion set needs UAL1. |
 | A solver is absent or asleep | Enable `tinynedo` and add the plugin for that part. Check [simulation support](#simulation-support-and-teleports) and the part status. Use L0, `cpu_full`, a supported outfit and unit scale. Keep the skinned mesh if the device or profile cannot run the solver. |
 | The request reports an incompatible model, rig or garment | Read `HumanFailed.error`. Match the garment and rig to the body topology. [Convert older recipes](exports.md#recipe-conversion-between-releases) with their source release. If `previous_generation_active` is true, keep that actor and correct the request on its root. |
@@ -130,6 +130,7 @@ Copy or link the folder into your game, or extract the ZIP into the `assets` fol
 ```text
 <game>/assets/packs/human.core/hm08-v1/manifest.human.pack.json
 <game>/assets/packs/human.wardrobe/generated-hm08-v3/manifest.human.pack.json
+<game>/assets/packs/human.motion/people-v1/manifest.human.pack.json
 <game>/assets/packs/ual.core/desktop-ual1-v3/manifest.human.pack.json
 ```
 
@@ -710,16 +711,17 @@ app.add_systems(FixedUpdate, step_humans);
 #### Motion sets
 
 `HumanMotionSet` is data on the root that names a clip for each locomotion role: idle, walk, run, sprint, strafe left,
-strafe right, back, jump, fall and land. A role may stay empty. `HumanMotionSet::ual()` fills it with the `in_place`
-UAL clips (Idle_Loop, Walk_Loop, Jog_Fwd_Loop, Sprint_Loop, Jog_Left_Loop, Jog_Right_Loop, Jog_Bwd_Loop, Jump_Start,
-Jump_Loop and Jump_Land). Build your own with `HumanMotionSet::new().with(role, HumanMotionClip::measured(clip, speed_clip))`.
+strafe right, back, jump, fall and land. A role may stay empty. `HumanMotionSet::people()` fills it: the idle is the
+relaxed stand of `human.motion` (`RELAXED_STAND`), and the other roles have the `in_place` clips of `ual.core` (Walk_Loop,
+Jog_Fwd_Loop, Sprint_Loop, Jog_Left_Loop, Jog_Right_Loop, Jog_Bwd_Loop, Jump_Start, Jump_Loop and Jump_Land). The recipe
+of the actor pins both packages. Build your own with `HumanMotionSet::new().with(role, HumanMotionClip::measured(clip, speed_clip))`.
 A moving role can name a `speed_clip`, the `root_motion` clip of the same gait, for the speed that the actor needs.
 
 ```rust,ignore
 commands.spawn((
     HumanRequest::from_asset(assets.load("humans/guard.human.json")),
     HumanCharacter::npc(),
-    HumanMotionSet::ual(),
+    HumanMotionSet::people(),
 ));
 ```
 
@@ -789,7 +791,7 @@ The actor needs a motion set with at least one ready clip: actions layer over it
 commands.spawn((
     HumanRequest::from_asset(assets.load("humans/guard.human.json")),
     HumanCharacter::npc(),
-    HumanMotionSet::ual(),
+    HumanMotionSet::people(),
     HumanActionSet::new().with(
         HumanAction::ual("attack", "Sword_Attack") // in_place/Sword_Attack of the UAL package
             .with_marker("hit", 0.4),               // a name and a time in the clip, in seconds

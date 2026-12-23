@@ -7,6 +7,10 @@
       "revision": "hm08-v1"
     },
     {
+      "id": "human.motion",
+      "revision": "people-v1"
+    },
+    {
       "id": "ual.core",
       "revision": "desktop-ual1-v3"
     }

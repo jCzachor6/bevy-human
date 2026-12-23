@@ -204,6 +204,11 @@ Rotations must be finite unit quaternions within `1e-3` squared-length tolerance
 Scale samples must be nonsingular. Duration is the maximum final key time.
 The native decoder validates every clip. S7 adapts it in the fitted-rig adapter.
 
+A package can hold clips without a rig, such as `human.motion`. Its manifest locks the package that has the rig,
+and its catalog names the rig of each clip. A clip then keeps the source digest of that rig.
+When the package is opened alone, its clips pass every check that needs no rig. The node IDs of the channels
+are checked against the rig when a clip is read.
+
 ## Native pose sets and expressions
 
 Pose-set JSON contains the compatible rig ID, model ID, the rotation basis, and ordered

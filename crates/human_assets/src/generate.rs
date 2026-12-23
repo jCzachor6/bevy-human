@@ -464,14 +464,7 @@ pub fn clip_source(
     let Some(animation) = recipe.recipe().pose.animation.as_ref() else {
         return Ok(None);
     };
-    let package = packages
-        .iter()
-        .find(|package| package.catalog.animations.contains_key(&animation.asset))
-        .ok_or_else(|| {
-            AssetError::data(&animation.asset, "required animation package is absent")
-        })?;
-    let rig = package.load_ual_rig(package.clip_variant(&animation.asset)?)?;
-    let clip: ImportedClip = package.load_clip_with_rig(&animation.asset, &rig)?;
+    let (rig, clip) = crate::package::load_clip_and_rig(packages, &animation.asset)?;
     Ok(Some(source_clip(&rig, clip)?))
 }
 

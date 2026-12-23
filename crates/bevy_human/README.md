@@ -64,7 +64,7 @@ bevy_human = "=0.6.0"
 
 Add `HumanPlugin` and then `HumanGamePlugin` after the Bevy plugins.
 Install a `HumanPackageRegistry` and spawn a `HumanRequest` with `HumanCharacter::player()` and
-`HumanMotionSet::ual()`. The game moves the root and supplies the same velocity to `HumanMotion`.
+`HumanMotionSet::people()`. The game moves the root and supplies the same velocity to `HumanMotion`.
 See [the starter systems](https://github.com/jCzachor6/bevy-human/blob/main/docs/integration.md#move-and-equip-the-player) and
 [the migration guide](https://github.com/jCzachor6/bevy-human/blob/main/docs/exports.md#upgrade-to-06).
 
