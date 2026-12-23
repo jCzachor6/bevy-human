@@ -35,8 +35,6 @@ asset Stubble {
   const i32 CELL = 15
   // How far the beard goes down the neck past the edge of the jaw, in widths of the head.
   const f32 REACH = 0.36
-  // The edge of the chart at the upper lip, at x from 0 to 0.24.
-  palette rim = [-0.036, -0.043, -0.047, -0.040, -0.022, 0.002, 0.045]
 
   draw(beard, width = 2160, height = 1170, blend = surface.source_over) {
     base = #c89d85
@@ -115,7 +113,7 @@ asset Stubble {
         f = face.Face(x = x, y = y)
         if (f.lip > 0.002) {
           nose = max(smoothstep(0.24, 0.30, f.ax), smoothstep(-0.092, -0.076, y))
-          low = max(smoothstep(0.238, 0.258, f.ax), 1.0 - smoothstep(-0.017, -0.007, y - ramp(rim, f.ax / 0.24)))
+          low = max(smoothstep(0.238, 0.258, f.ax), 1.0 - smoothstep(-0.017, -0.007, y - f.rim))
           c = f.lip * nose * low * (0.86 + 0.30 * noise.fbm({x * 6.0 + 9.0, y * 6.0}, 2, thin))
           rect(int((x + 1.2) * UNIT - 3.0), int((y + 0.2) * UNIT - 3.0), 6, 6, color.set_a(#ffffff, int(255.0 * clamp(c, 0.0, 1.0))))
         }

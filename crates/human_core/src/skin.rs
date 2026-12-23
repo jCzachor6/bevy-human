@@ -165,6 +165,10 @@ pub struct Layer {
     pub each_side: bool,
     /// The paint goes on over the seams of the body. Any other layer fades there.
     pub over_seams: bool,
+    /// The layer lies on the skin, as dirt and the roots of a beard do, and takes its shine away:
+    /// its roughness map multiplies what is left of the smoothness. In any other layer the map
+    /// multiplies the roughness.
+    pub dulls: bool,
     /// The layer is on only when a skin names it. Any other layer is on unless a skin
     /// disables it.
     pub on_request: bool,
@@ -247,6 +251,7 @@ pub const LAYERS: &[Layer] = &[
         name: "base",
         each_side: false,
         over_seams: false,
+        dulls: false,
         on_request: false,
         inputs: &[("lips", InputKind::Color)],
         programs: &[
@@ -271,6 +276,7 @@ pub const LAYERS: &[Layer] = &[
         name: "complexion",
         each_side: true,
         over_seams: false,
+        dulls: false,
         on_request: false,
         inputs: &[
             ("pores", PART),
@@ -290,6 +296,7 @@ pub const LAYERS: &[Layer] = &[
         name: "blush",
         each_side: false,
         over_seams: false,
+        dulls: false,
         on_request: false,
         inputs: &[("strength", PART), ("tint", InputKind::Color)],
         programs: &[
@@ -303,6 +310,7 @@ pub const LAYERS: &[Layer] = &[
         name: "age",
         each_side: true,
         over_seams: false,
+        dulls: false,
         on_request: false,
         inputs: &[("strength", PART)],
         programs: &[
@@ -315,6 +323,7 @@ pub const LAYERS: &[Layer] = &[
         name: "freckles",
         each_side: true,
         over_seams: false,
+        dulls: false,
         on_request: false,
         inputs: &[("amount", PART), ("tint", InputKind::Color)],
         programs: &[
@@ -328,6 +337,7 @@ pub const LAYERS: &[Layer] = &[
         name: "moles",
         each_side: true,
         over_seams: false,
+        dulls: false,
         on_request: false,
         inputs: &[("amount", PART)],
         programs: &[
@@ -341,6 +351,7 @@ pub const LAYERS: &[Layer] = &[
         name: STUBBLE,
         each_side: false,
         over_seams: true,
+        dulls: true,
         on_request: true,
         inputs: &[
             ("amount", PART),
@@ -348,7 +359,10 @@ pub const LAYERS: &[Layer] = &[
             ("tint", InputKind::Color),
             ("gray", PART),
         ],
-        programs: &[program!("stubble", Head, 0, Color)],
+        programs: &[
+            program!("stubble", Head, 0, Color),
+            program!("stubble_maps", Head, 0, Maps),
+        ],
     },
     // The roots of the hair, in its colour. `hair::rooted_skin` sets what the recipe does
     // not. Both sides are one run on the chart of the scalp.
@@ -356,6 +370,7 @@ pub const LAYERS: &[Layer] = &[
         name: crate::hair::SCALP,
         each_side: false,
         over_seams: true,
+        dulls: false,
         on_request: true,
         inputs: &[
             ("strength", PART),

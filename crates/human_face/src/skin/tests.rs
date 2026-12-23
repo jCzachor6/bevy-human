@@ -152,6 +152,7 @@ static LAYERS: [Layer; 3] = [
         name: "base",
         each_side: false,
         over_seams: false,
+        dulls: false,
         on_request: false,
         inputs: &[("lips", InputKind::Color)],
         programs: &[
@@ -168,6 +169,7 @@ static LAYERS: [Layer; 3] = [
         name: "glaze",
         each_side: false,
         over_seams: false,
+        dulls: false,
         on_request: false,
         inputs: &[("amount", InputKind::Number { min: 0.0, max: 1.0 })],
         programs: &[program("blush_head", Region::Head, 0)],
@@ -176,6 +178,7 @@ static LAYERS: [Layer; 3] = [
         name: "marks",
         each_side: true,
         over_seams: false,
+        dulls: false,
         on_request: false,
         inputs: &[],
         programs: &[program("freckles_body", Region::Body, 0)],
@@ -816,6 +819,7 @@ fn a_layer_over_the_seams_reaches_the_margin_past_a_border_that_it_misses() {
             paint: &paint,
             paints: Paints::Color,
             over_seams,
+            dulls: false,
             painted: Painted {
                 width: SIZE,
                 height: SIZE,

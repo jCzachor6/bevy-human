@@ -399,7 +399,7 @@ mod tests {
             "mouth" | "socket" => vec![Roughness, Ao, Clearcoat, ClearcoatRoughness, Specular],
             "complexion_head_maps" => vec![Roughness, Ao, Pores, Furrows, Specular],
             "moles_head" | "moles_body" => vec![Roughness],
-            "blush_head" | "blush_body" | "blush_hand" => vec![Roughness],
+            "blush_head" | "blush_body" | "blush_hand" | "stubble_maps" => vec![Roughness],
             _ => Vec::new(),
         }
     }

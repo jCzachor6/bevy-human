@@ -47,6 +47,8 @@ material Skin {
   rough_lip = #5c5c5c
   rough_nail = #4d4d4d
   rough_wet = #404040
+  // What a layer that lies on the skin leaves of its smoothness.
+  matt_beard = #303030
   // Reflections: weaker on the plain skin than on a usual surface, a little stronger on
   // the oily skin, the usual on wet skin and on the nails.
   shine = #d5d5d5

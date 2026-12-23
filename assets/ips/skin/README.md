@@ -1,7 +1,7 @@
 # Skin programs
 
 The [Infinite Props](https://infiniteprops.dev) programs paint the skin of a generated human.
-One program sets the tone. Eleven programs paint the base. Fifteen programs add the complexion,
+One program sets the tone. Eleven programs paint the base. Sixteen programs add the complexion,
 blush, age marks, freckles, moles, a shaved beard and the roots of the hair. Three programs paint the tiles of the pores and the fine lines. A program can
 also supply the normal map `relief` and [material maps](#material-maps). See
 [painted skin](../../../docs/skin.md) for the recipe, regions, seams and light.
@@ -41,6 +41,7 @@ places in it are in pixels of the region.
 | `age_hand.ips` | 403 x 389 | medium | Age spots, fine crossed lines and wrinkles over the joints of the hand. |
 | `freckles_head.ips`, `freckles_body.ips`, `freckles_hand.ips` | head (1380 x 1460), body, hand | high | Freckles of two or three sizes in clusters, part of them faded: most on the nose and the cheeks, the arm, the shoulder, the upper back and chest, and the back of the hand. |
 | `stubble.ips` | 2160 x 1170, the chart of the beards | medium | A shaved beard through the mesh region `beard`: the shade of the hair in the skin, a dot for each root, and short tips along the growth of a beard, the most on the lip and the chin. Near the full `amount` a warm shade closes the skin, as the ground of a grown beard. It imports the borders of a beard from `../hair/face.ips`. |
+| `stubble_maps.ips` | 1080 x 585, the chart of the beards | low | The skin between dense hairs is matt. The same borders, without marks. |
 | `scalp.ips` | 1536 x 1536, the scalp chart | medium | The roots of the hair through the mesh region `scalp`: the shade, a dot for each group of hairs, short stubs at the hairline and the part. It imports the hairline and the part from `../hair/layout.ips`. |
 | `moles_head.ips`, `moles_body.ips` | head, body | high | Small dark moles, most of them a little raised; rarely a light brown or a red birthmark on the body. Relief: the raised moles. |
 | `pores.ips` | 1024 x 1024 | low | The tile of the pores, 40 by 40 mm, without a seam: a round pit in each cell of a wrapped lattice, some large and most small, furrows between them, and grain. |
@@ -74,6 +75,7 @@ and `shade` (ambient occlusion), each with variants for the parts of the body, a
 | `moles_head.ips`, `moles_body.ips` | `finish` | Smoother raised moles. |
 | `blush_*.ips` | `finish` | The warm skin of the blush is a little smoother. |
 | `freckles_*.ips` | `shine` | Each freckle reflects a little less light. |
+| `stubble_maps.ips` | `finish` | What is left of the smoothness: in a layer that lies on the skin, this map multiplies one minus the roughness. |
 
 `blush_*.ips` paint the color and the roughness with the same function `spots`, and `freckles_*.ips` paint the
 color and the reflection with the same mask, so each map is where its marks are.

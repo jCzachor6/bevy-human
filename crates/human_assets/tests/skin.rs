@@ -713,7 +713,7 @@ fn the_paint_of_a_feature_on_a_plane_ends_inside_its_region() {
 
 /// A shaved beard on the real body goes on from the head to the neck and to the skin around the
 /// lips. It is on the chin, the jaw, the throat and over the lip, not on the forehead, the
-/// cheekbone or the red of the lips. With the full amount it closes the skin.
+/// cheekbone or the red of the lips. With the full amount it closes the skin and makes it matt.
 #[cfg(feature = "ips")]
 #[test]
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core"]
@@ -742,7 +742,7 @@ fn a_shaved_beard_keeps_to_its_place_on_the_real_body() {
             fine,
             threads: 4,
         };
-        paint(&request).unwrap().color
+        paint(&request).unwrap()
     };
     let [plain, shaved, ground] = [0.0, 0.7, 1.0].map(|amount| image(amount, false));
     // The mean light at the corners of the polygons that `at` picks.
@@ -783,20 +783,40 @@ fn a_shaved_beard_keeps_to_its_place_on_the_real_body() {
             let place = chart.place(vertex);
             place.is_some_and(|at| at.distance(Vec2::new(x, y)) < 0.05)
         };
-        let [none, some, full] = [&plain, &shaved, &ground].map(|skin| light(skin, &near));
+        let [none, some, full] = [&plain, &shaved, &ground].map(|skin| light(&skin.color, &near));
         assert!(
             some < none - 8.0 && full < 0.75 * none,
             "({x}, {y}): {none} {some} {full}"
         );
     }
+    // The roughness at the corner of the jaw: the denser the beard, the duller the skin.
+    let rough = |skin: &human_face::skin::SkinImage| {
+        let surface = skin.maps.surface.as_ref().unwrap();
+        let mut values: Vec<u8> = Vec::new();
+        for corner in base.polygons.iter().flat_map(|polygon| &polygon.corners) {
+            let place = chart.place(corner.logical_vertex);
+            if place.is_some_and(|at| at.distance(Vec2::new(0.35, 0.32)) < 0.05) {
+                let point = base.uvs[corner.uv as usize] * SIZE as f32;
+                values.push(surface[(point.y as usize * SIZE as usize + point.x as usize) * 4 + 1]);
+            }
+        }
+        values.sort_unstable();
+        values[values.len() / 2]
+    };
+    let [none, some, full] = [&plain, &shaved, &ground].map(rough);
+    assert!(some > none + 20 && full > 225, "{none} {some} {full}");
     // The forehead and the cheekbone on the head, and the red of the upper lip on its island.
     for spot in [[1580.0, 1058.0], [1790.0, 1160.0], [1788.0, 100.0]] {
         let near = |_: u32, point: Vec2| point.distance(spot.into()) < 14.0;
-        assert_eq!(light(&plain, &near), light(&ground, &near), "{spot:?}");
+        assert_eq!(
+            light(&plain.color, &near),
+            light(&ground.color, &near),
+            "{spot:?}"
+        );
     }
     // The beard of the fine image is as dark on the island of the lips as on the head beside it:
     // a difference along their seam would show as a line over the lip.
-    let fine = image(1.0, true);
+    let fine = image(1.0, true).color;
     let value = |point: Vec2| -> f32 {
         let (x, y) = ((point.x * 2.0) as usize, (point.y * 2.0) as usize);
         let pixel = (y * 2 * SIZE as usize + x) * 4;
