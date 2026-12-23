@@ -12,6 +12,8 @@ mod limbs;
 mod rig;
 mod sheet;
 mod solver;
+#[cfg(test)]
+mod tests;
 
 use crate::{
     HumanAnimation, HumanClock, HumanGameDriven, HumanInspection, HumanOwned, HumanPart,
@@ -183,15 +185,13 @@ impl Rigs {
     }
 }
 
-/// Make the rest data of the garments of a dressed body. It runs on a task pool. `tangents` are
-/// the garments whose mesh has tangents.
-fn rig(
-    human: &HumanInspection,
+/// The garments of a dressed body. `tangents` are those whose mesh has tangents.
+fn wears<'a>(
+    human: &'a HumanInspection,
     tangents: &HashSet<HumanAssetId>,
     skinning: Option<Skinning>,
-) -> Result<Option<ClothRig>, String> {
+) -> Result<Vec<Wear<'a>>, String> {
     let generated = &human.generated;
-    let rig = generated.rig.as_ref().ok_or("moving cloth needs a rig")?;
     let mut wears = Vec::new();
     for part in &generated.attachments {
         let Some(definition) = human.outfit.attachments.get(&part.asset) else {
@@ -225,6 +225,18 @@ fn rig(
             moving,
         });
     }
+    Ok(wears)
+}
+
+/// Make the rest data of the garments of a dressed body. It runs on a task pool.
+fn rig(
+    human: &HumanInspection,
+    tangents: &HashSet<HumanAssetId>,
+    skinning: Option<Skinning>,
+) -> Result<Option<ClothRig>, String> {
+    let generated = &human.generated;
+    let rig = generated.rig.as_ref().ok_or("moving cloth needs a rig")?;
+    let wears = wears(human, tangents, skinning)?;
     let whole = generated
         .body
         .indices

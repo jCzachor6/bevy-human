@@ -87,7 +87,7 @@ impl Surface {
     }
 
     /// The neighbors of each vertex.
-    fn neighbors(&self) -> Vec<Vec<u32>> {
+    pub fn neighbors(&self) -> Vec<Vec<u32>> {
         let mut neighbors = vec![Vec::new(); self.places.len()];
         for t in &self.triangles {
             for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
@@ -356,26 +356,91 @@ fn sample(
     (chosen, owner)
 }
 
+/// Which vertices are the lining: the inner side of thick cloth. A side is all vertices that hang
+/// together and face the same way, and it is the lining as a whole. The way out of the body is
+/// clear for most of it, but not where a cloak hangs between an arm and the back.
+fn linings(surface: &Surface, neighbors: &[Vec<u32>], outward: impl Fn(Vec3) -> Vec3) -> Vec<bool> {
+    let count = surface.places.len();
+    let all = Cells::new(THICK, (0u32..).zip(surface.places.iter().copied()));
+    // The vertex on the other side of the cloth.
+    let across = (0..count).map(|v| {
+        let (place, normal) = (surface.places[v], surface.normals[v]);
+        let beside = |w: u32| {
+            let way = surface.places[w as usize] - place;
+            let behind = -way.dot(normal);
+            let beside = (way + normal * behind).length();
+            let faces = surface.normals[w as usize].dot(normal) < -0.5;
+            (faces && (0.0004..THICK).contains(&behind) && beside < THICK).then_some((beside, w))
+        };
+        let nearest = all.near(place).filter_map(beside);
+        nearest
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            .map_or(NONE, |(_, w)| w)
+    });
+    let across = across.collect::<Vec<_>>();
+    let mut side = vec![NONE; count];
+    let mut sides = Vec::<Vec<u32>>::new();
+    for first in 0..count {
+        if side[first] != NONE || across[first] == NONE {
+            continue;
+        }
+        let name = sides.len() as u32;
+        let mut list = vec![first as u32];
+        side[first] = name;
+        let mut next = 0;
+        while next < list.len() {
+            let v = list[next] as usize;
+            for &w in &neighbors[v] {
+                let same = surface.normals[v].dot(surface.normals[w as usize]) > 0.3;
+                if same && side[w as usize] == NONE && across[w as usize] != NONE {
+                    side[w as usize] = name;
+                    list.push(w);
+                }
+            }
+            next += 1;
+        }
+        sides.push(list);
+    }
+    // How far each side faces out of the body, from -1 to 1.
+    let faces = |list: &Vec<u32>| {
+        let out = list.iter().map(|v| {
+            let v = *v as usize;
+            let out = outward(surface.places[v]).normalize_or_zero();
+            surface.normals[v].dot(out)
+        });
+        out.sum::<f32>() / list.len() as f32
+    };
+    let out = sides.iter().map(faces).collect::<Vec<_>>();
+    let inner = sides.iter().enumerate().map(|(name, list)| {
+        // The side behind most of this one.
+        let mut behind = BTreeMap::<u32, usize>::new();
+        for v in list {
+            // The vertex behind can have none behind itself, as at an edge.
+            let other = side[across[*v as usize] as usize];
+            if other != NONE {
+                *behind.entry(other).or_default() += 1;
+            }
+        }
+        let other = behind
+            .into_iter()
+            .max_by_key(|(name, count)| (*count, Reverse(*name)));
+        other.is_some_and(|(other, _)| {
+            let other = other as usize;
+            other != name && (out[name], other) < (out[other], name)
+        })
+    });
+    let inner = inner.collect::<Vec<_>>();
+    side.iter()
+        .map(|side| *side != NONE && inner[*side as usize])
+        .collect()
+}
+
 /// The vertex that carries each vertex: itself on the sheet, a vertex of the outer side for the
 /// lining of thick cloth, and a vertex of the cloth under a small part.
 fn carriers(surface: &Surface, neighbors: &[Vec<u32>], outward: impl Fn(Vec3) -> Vec3) -> Vec<u32> {
     let count = surface.places.len();
     let mut on = (0..count as u32).collect::<Vec<_>>();
-    let all = Cells::new(THICK, (0u32..).zip(surface.places.iter().copied()));
-    // The lining: the other side is close behind it, and it faces the body.
-    let mut lining = vec![false; count];
-    for v in 0..count {
-        let (place, normal) = (surface.places[v], surface.normals[v]);
-        let faces_in = normal.dot(outward(place)) < 0.0;
-        lining[v] = faces_in
-            && all.near(place).any(|w| {
-                let way = surface.places[w as usize] - place;
-                let behind = -way.dot(normal);
-                surface.normals[w as usize].dot(normal) < -0.5
-                    && (0.0004..THICK).contains(&behind)
-                    && way.length_squared() - behind * behind < THICK * THICK
-            });
-    }
+    let lining = linings(surface, neighbors, outward);
     // The connected pieces, without the lining, from the largest to the smallest.
     let mut piece = vec![NONE; count];
     let mut pieces = Vec::<Vec<u32>>::new();
@@ -565,6 +630,13 @@ mod tests {
         }
     }
 
+    /// The other side of a panel: its triangles from this index on face backward.
+    fn turn(geometry: &mut RenderGeometry, from: usize) {
+        for t in geometry.indices[from..].as_chunks_mut::<3>().0 {
+            t.swap(1, 2);
+        }
+    }
+
     fn free_below(geometry: &RenderGeometry, y: f32) -> Vec<f32> {
         let places = geometry.positions.iter();
         places.map(|p| if p.y < y { 1.0 } else { 0.0 }).collect()
@@ -629,9 +701,7 @@ mod tests {
         panel(20, 40, Vec3::new(0.0, 0.0, -0.005), &mut geometry);
         let lined = geometry.positions.len();
         let start = geometry.indices.len() / 2;
-        for t in geometry.indices[start..].as_chunks_mut::<3>().0 {
-            t.swap(1, 2);
-        }
+        turn(&mut geometry, start);
         // A trim on the cloth, and a strap beside it.
         panel(3, 40, Vec3::new(0.05, 0.0, 0.003), &mut geometry);
         let trimmed = geometry.positions.len();
@@ -657,6 +727,38 @@ mod tests {
         let chain = chain.collect::<Vec<_>>();
         assert!(chain.len() > 8, "{}", chain.len());
         assert!(chain.iter().all(|&i| sheet.links[i].len() <= 3));
+    }
+
+    #[test]
+    fn the_lining_is_one_whole_side() {
+        let mut geometry = RenderGeometry::default();
+        panel(40, 40, Vec3::ZERO, &mut geometry);
+        let cloth = geometry.positions.len();
+        panel(40, 40, Vec3::new(0.0, 0.0, -0.005), &mut geometry);
+        let start = geometry.indices.len() / 2;
+        turn(&mut geometry, start);
+        // The lining ends before the cloth does.
+        for place in &mut geometry.positions[cloth..] {
+            place.y = place.y.max(-0.37);
+        }
+        let free = free_below(&geometry, -0.025);
+        let surface = Surface::new(&geometry, &geometry.indices, &free);
+        // Beside an arm the nearest limb is on the wrong side of the cloth.
+        let outward = |p: Vec3| if p.x < 0.12 { -Vec3::Z } else { Vec3::Z };
+        let sheet = Sheet::new(&surface, 0.04, outward);
+        assert!(sheet.vertices.iter().all(|v| (*v as usize) < cloth));
+        // All of it hangs together.
+        let mut seen = vec![0];
+        let mut next = 0;
+        while next < seen.len() {
+            for &b in &sheet.links[seen[next]] {
+                if !seen.contains(&(b as usize)) {
+                    seen.push(b as usize);
+                }
+            }
+            next += 1;
+        }
+        assert_eq!(seen.len(), sheet.vertices.len());
     }
 
     #[test]

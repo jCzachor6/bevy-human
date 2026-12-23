@@ -37,8 +37,15 @@ pub(super) const SKIN: usize = 6;
 /// The narrowest round part of the body that a garment lies on, as its radius in meters. Flat
 /// cloth between two particles cuts into it.
 const ROUND: f32 = 0.08;
-/// How far a vertex stays above the body, in meters.
+/// Cloth that is nearer to the body at rest lies on it, in meters.
+const CARRIES: f32 = 0.028;
+/// How far a vertex stays above the body, in meters, and how much farther for each moving garment
+/// under it.
 const CLEAR: f32 = 0.004;
+/// The least distance between two moving garments, in meters, and how deep a garment lies under a
+/// lower one at rest where it is tucked in.
+const LAYER: f32 = 0.003;
+const TUCKED: f32 = 0.015;
 /// How far a cloth keeps its distance from the garment below, beside a particle of it, as a part
 /// of the spacing.
 pub(super) const COVERS: f32 = 1.6;
@@ -308,11 +315,15 @@ impl ClothRig {
             let mut gap = fabric.thickness + spacing * spacing / (8.0 * ROUND);
             if let Some(below) = below[k] {
                 gap = gap.min(below.height);
-                // The body carries this part: it is no load.
-                let near = 1.0 - ((below.height - 0.012) / 0.02).clamp(0.0, 1.0);
-                load -= below.normal * (load.dot(below.normal).max(0.0) * near);
+                let held = load.dot(below.normal);
+                if held > 0.0 && below.height < CARRIES {
+                    // The body carries this part, as far away as it is now. It needs no load, and
+                    // it falls when the body moves away.
+                    gap = below.height;
+                    load -= below.normal * held;
+                }
             }
-            load = load.clamp_length_max(0.7 * GRAVITY);
+            load = load.clamp_length_max(GRAVITY);
             let ways = sheet.links[k].iter().map(|&j| place(j) - place(i));
             let ways = ways.collect::<Vec<_>>();
             let (across, frame, chain) = frame(&ways, normal);
@@ -391,9 +402,15 @@ impl ClothRig {
                 found.push((far, near));
             }
             found.sort_by(|a, b| a.0.total_cmp(&b.0));
-            for (slot, (_, near)) in found.into_iter().take(2).enumerate() {
-                let thick = draft.moving.fabric.thickness;
-                let gap = self.over(near, place).map_or(thick, |high| thick.min(high));
+            // What lies above another garment at rest stays above it, also where the two touch
+            // there. A flap that is tucked under it stays where it is.
+            let thick = draft.moving.fabric.thickness;
+            let over = found.into_iter().filter_map(|(_, near)| {
+                let high = self.over(near, place).unwrap_or(thick);
+                (high > -TUCKED).then(|| (near, high.clamp(LAYER.min(thick), thick)))
+            });
+            let over = over.take(2).collect::<Vec<_>>();
+            for (slot, (near, gap)) in over.into_iter().enumerate() {
                 self.particles[i].below[slot] = near;
                 self.particles[i].apart[slot] = gap;
             }
@@ -462,6 +479,24 @@ impl ClothRig {
                 .zip(surface.places.iter().copied())
                 .filter(|(v, _)| shares[*v as usize].is_some()),
         );
+        // How near to the body each vertex may come: not as near as it is at rest, where that is
+        // less. Neighbors must agree, or the body lifts one and not the other.
+        let layer = self.particles[*first as usize].garment as f32;
+        let above = CLEAR + LAYER * layer;
+        let rest = surface.places.iter().map(|at| {
+            let below = self.nearest(shape, *at, 0.05);
+            below.map_or(above, |below| below.height.min(above))
+        });
+        let rest = rest.collect::<Vec<_>>();
+        let mut clear = rest.clone();
+        let neighbors = surface.neighbors();
+        for _ in 0..12 {
+            let old = clear.clone();
+            for (v, list) in neighbors.iter().enumerate().filter(|(_, n)| !n.is_empty()) {
+                let sum = list.iter().map(|w| old[*w as usize]).sum::<f32>();
+                clear[v] = rest[v].min(0.5 * old[v] + 0.5 * sum / list.len() as f32);
+            }
+        }
         let mut ties = Vec::with_capacity(count * TIE);
         for (render, weights) in part.skin_weights.iter().enumerate() {
             let vertex = surface.of_render[render] as usize;
@@ -491,11 +526,9 @@ impl ClothRig {
             ties.extend(signed(&parts.map(|w| w * blend)));
             ties.extend(packed_influences(weights)?);
             // The lining stays under its cloth, and a trim above it, where the body lifts them.
-            let at = surface.places[vertex];
-            let high = (at - surface.places[carrier]).dot(surface.normals[carrier]);
-            let clear = CLEAR + high.clamp(-0.003, 0.004);
-            let rest = self.nearest(shape, at, 0.05).map_or(clear, |b| b.height);
-            ties.push(clear.min(rest).to_bits());
+            let high = surface.places[vertex] - surface.places[carrier];
+            let high = high.dot(surface.normals[carrier]).clamp(-0.003, 0.004);
+            ties.push((clear[vertex] + high).to_bits());
         }
         if mesh.contains_attribute(Mesh::ATTRIBUTE_JOINT_INDEX) {
             let joints = VertexAttributeValues::Uint16x4(vec![[0; 4]; count]);
@@ -585,7 +618,7 @@ impl ClothRig {
     }
 
     /// Where the values lie in the vertices of each garment.
-    #[cfg(feature = "hair-motion")]
+    #[cfg(any(test, feature = "hair-motion"))]
     pub(super) fn words(&self) -> impl Iterator<Item = VertexWords> {
         self.garments.iter().map(|garment| garment.words)
     }
@@ -847,8 +880,9 @@ fn shares(
         let way = (place(i) - at) / spacing;
         Vec3::new(1.0, way.dot(x), way.dot(y))
     });
-    // Where the particles do not surround the place, exact shares are large. They give way.
-    for slack in [1e-4, 0.01, 0.1, 1.0] {
+    // At an edge the particles do not surround the place. Exact shares would throw it about there,
+    // so they give way, and the rest of the way to the place turns with the cloth.
+    for slack in [1e-4, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0] {
         let mut m = Mat3::from_diagonal(Vec3::new(0.0, slack, slack));
         for (way, part) in ways.iter().zip(&parts) {
             m += Mat3::from_cols(*way * way.x, *way * way.y, *way * way.z) * *part;
@@ -856,7 +890,7 @@ fn shares(
         let to = m.inverse() * Vec3::X;
         let exact: [f32; 4] = std::array::from_fn(|i| parts[i] * ways[i].dot(to));
         let sum = exact.iter().sum::<f32>();
-        if sum.is_finite() && sum > 0.5 && exact.iter().all(|w| w.abs() < 1.5 * sum) {
+        if sum.is_finite() && sum > 0.5 && exact.iter().all(|w| *w > -0.08 * sum) {
             return (ids, exact.map(|w| w / sum));
         }
     }

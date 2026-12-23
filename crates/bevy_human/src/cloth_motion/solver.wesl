@@ -39,6 +39,14 @@ const RUB: f32 = 14.0;
 const RELAX: f32 = 1.25;
 const SQUEEZE: f32 = 0.3;
 const FRICTION: f32 = 0.35;
+// The pull toward the rest place, for each second squared, and the speed that halves it, in meters
+// per second. A cloak that a fast turn wrapped around an arm finds its way home.
+const HOME: f32 = 8.0;
+const CALM: f32 = 0.45;
+// How deep a vertex may be in the body or in a garment below and still be lifted out of it.
+const DEEP: f32 = 0.01;
+// How far beside a particle of a garment below its plane still counts.
+const NEAR: f32 = 0.055;
 // How far a contact lifts cloth that is already under the surface in one part of a step.
 const PUSH: f32 = 0.0012;
 // How far from a limb the cloth asks for its surface.
@@ -389,6 +397,11 @@ fn fall(@builtin(global_invocation_id) id: vec3<u32>) {
     let usual = rotate(level, rotate(particle.frame, vec3(0.0, 0.0, 1.0)));
     let holds = clamp(dot(normal, usual) * 1.5, 0.0, 1.0);
     force += rotate(level, particle.load) * (clock.unit * holds);
+    // Only slow cloth goes home, so that a swing stays free.
+    let home = carrier.place + rotate(level, particle.place - particles[particle.anchor].place);
+    let ride = (frame(particle.anchor, clock.end).place - carrier.place) / h;
+    let pace = (speed - ride) / (CALM * clock.unit);
+    force += (home - here) * (HOME / (1.0 + dot(pace, pace)));
     var rub = vec3(0.0);
     var count = 0.0;
     for (var k = 0u; k < LINKS; k++) {
@@ -804,6 +817,7 @@ fn dress(@builtin(global_invocation_id) id: vec3<u32>) {
         p += 0.5 * rotate(turn, off);
         n += rotate(turn, normal) * share;
         t += rotate(turn, tangent) * share;
+        p = above(p, ids, shares, share);
         p = lift(p, bitcast<f32>(ties[w + 10u]), share);
     }
     n = unit_or(n, normal);
@@ -812,6 +826,40 @@ fn dress(@builtin(global_invocation_id) id: vec3<u32>) {
     if garment.tangent != NONE {
         write3(base + garment.tangent, unit_or(t - n * dot(n, t), tangent));
     }
+}
+
+// Take a vertex out of the garments below. The particles of its cloth know their nearest particles
+// there, and the planes of these stand for the surface.
+fn above(place: vec3<f32>, ids: vec4<u32>, shares: vec4<f32>, share: f32) -> vec3<f32> {
+    var p = place;
+    for (var slot = 0u; slot < 2u; slot++) {
+        var out = vec3(0.0);
+        var high = 0.0;
+        var gap = 0.0;
+        var sum = 0.0;
+        for (var k = 0u; k < 4u; k++) {
+            let below = near[ids[k]][slot];
+            if shares[k] <= 0.0 || below == NONE {
+                continue;
+            }
+            let normal = rotate(shown[below].turn, rotate(particles[below].frame, vec3(0.0, 0.0, 1.0)));
+            let way = p - shown[below].place.xyz;
+            let far = dot(way, normal);
+            let beside = max(1.0 - (dot(way, way) - far * far) / (NEAR * NEAR), 0.0);
+            let part = shares[k] * beside;
+            out += normal * part;
+            high += far * part;
+            gap += particles[ids[k]].apart[slot] * part;
+            sum += part;
+        }
+        // Where the lower garment ends, the upper one is free.
+        if sum > 0.2 {
+            let miss = max((gap - high) / sum, 0.0);
+            let fade = smoothstep(0.2, 0.5, sum) * (1.0 - smoothstep(DEEP, 2.5 * DEEP, miss));
+            p += unit_or(out, vec3(0.0)) * (miss * fade * share);
+        }
+    }
+    return p;
 }
 
 // Take a vertex out of the body. The particles stay outside, but the cloth between them can cut
@@ -828,7 +876,10 @@ fn lift(place: vec3<f32>, least: f32, share: f32) -> vec3<f32> {
         let wide = most + limb.length * 0.5;
         if dot(p - middle, p - middle) < wide * wide {
             let below = limb_below(limb, garment.maps + LIMBS + k * TURNS * ROWS, most, p);
-            p += below.normal * (max(least - below.height, 0.0) * share);
+            // This is for the last millimeters. Cloth that is deeper in a limb goes through it,
+            // and lifting its vertices to both sides would tear it.
+            let miss = max(least - below.height, 0.0);
+            p += below.normal * (miss * share * (1.0 - smoothstep(DEEP, 2.5 * DEEP, miss)));
         }
     }
     return p;

@@ -36,9 +36,12 @@ const STEP: f64 = 1.0 / 120.0;
 const PARTS: usize = 4;
 /// How often each part gives the links their length. An even number: the places come back to
 /// the first of two buffers.
-const PULLS: usize = 2;
+const PULLS: usize = 4;
 /// The most steps in a frame. The skin carries the cloth through the time beyond them.
 const MOST_STEPS: usize = 8;
+/// The steps of the first frame of a start. They carry the body from its rest pose into the pose
+/// of the frame.
+const START_STEPS: usize = 24;
 /// The cloth starts again after a longer frame, in seconds.
 const LONGEST: f64 = 0.25;
 /// The steps in which the cloth finds its folds in the first pose, before a view shows it.
@@ -87,13 +90,15 @@ struct Steps {
 }
 
 impl Steps {
-    /// All steps that a frame can have, spread over its pose.
-    const SETTLE: Self = Self {
-        count: MOST_STEPS,
-        begin: 0.0,
-        each: 1.0 / MOST_STEPS as f32,
-        blend: 0.0,
-    };
+    /// Steps that follow no clock, spread over the way to the pose of the frame.
+    fn spread(count: usize) -> Self {
+        Self {
+            count,
+            begin: 0.0,
+            each: 1.0 / count as f32,
+            blend: 0.0,
+        }
+    }
 
     fn end(&self) -> f32 {
         self.begin + self.each * self.count as f32
@@ -253,7 +258,7 @@ impl Pass {
             Self::Show => &[STEP, PARTICLES, GOALS, STATE, SHOWN],
             Self::Turn => &[STEP, PARTICLES, LINKS, GOALS, SHOWN],
             Self::Dress => &[
-                PARTICLES, MAPS, JOINTS, SHOWN, GARMENT, TIES, REST, VERTICES, BODY,
+                PARTICLES, MAPS, JOINTS, NEAR, SHOWN, GARMENT, TIES, REST, VERTICES, BODY,
             ],
         }
     }
@@ -523,7 +528,7 @@ impl Solver {
     }
 
     /// The moved vertices of each garment of an actor.
-    #[cfg(feature = "hair-motion")]
+    #[cfg(any(test, feature = "hair-motion"))]
     pub fn vertices(&self, entity: Entity) -> &[Buffer] {
         self.actors
             .get(&entity)
@@ -625,7 +630,7 @@ impl Actor {
         let part = Step::min_size().get().next_multiple_of(align);
         let uniforms = device.create_buffer(&BufferDescriptor {
             label: Some("cloth steps"),
-            size: (MOST_STEPS * PARTS) as u64 * part,
+            size: (START_STEPS.max(MOST_STEPS) * PARTS) as u64 * part,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -775,12 +780,11 @@ impl Actor {
             self.speed = Vec3::ZERO;
             self.reached = 0.0;
         }
-        let steps = steps
-            .filter(|_| !started && self.settled)
-            .unwrap_or_else(|| {
-                self.clock = Clock::default();
-                Steps::SETTLE
-            });
+        let follows = !started && self.settled;
+        let steps = steps.filter(|_| follows).unwrap_or_else(|| {
+            self.clock = Clock::default();
+            Steps::spread(if started { START_STEPS } else { MOST_STEPS })
+        });
         let shift = (self.root.place - root.place) / root.scale;
         for pose in &mut self.before {
             *pose = pose.moved(shift);
@@ -805,7 +809,7 @@ impl Actor {
 
         // The cloth takes over a part of each jolt of the body.
         let mut carry = Vec3::ZERO;
-        if steps.count > 0 && steps != Steps::SETTLE && !now.is_empty() {
+        if steps.count > 0 && follows && !now.is_empty() {
             let time = STEP as f32 / steps.each;
             let speed = (now[0].origin - self.before[0].origin) / time;
             carry = (speed - self.speed) * CARRIED;

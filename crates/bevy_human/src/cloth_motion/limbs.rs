@@ -237,9 +237,10 @@ fn complete(map: &mut [f32]) -> f32 {
             }
         }
     }
+    // Fill the valleys. A fold of the clothes keeps its height: the cloth above must clear it.
     let old = map.to_vec();
     for (i, value) in map.iter_mut().enumerate() {
-        *value = 0.6 * old[i] + 0.4 * around(&old, i);
+        *value = old[i].max(0.6 * old[i] + 0.4 * around(&old, i));
     }
     // All directions meet at the two poles.
     for row in [0, ROWS - 1] {
