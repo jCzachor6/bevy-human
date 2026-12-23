@@ -68,7 +68,7 @@ pub(super) struct Schedule {
 }
 
 struct Triangle {
-    ids: [usize; 3],
+    ids: [u32; 3],
     /// The inverse of the flat shape.
     inverse: [f32; 4],
     stretch: f32,
@@ -77,7 +77,7 @@ struct Triangle {
 }
 
 struct Hinge {
-    ids: [usize; 4],
+    ids: [u32; 4],
     k: [f32; 4],
     compliance: f32,
 }
@@ -119,17 +119,18 @@ impl Cloth {
             }
             let compliance = |stiffness: f32| 1. / (stiffness.max(1e-3) * area * h2);
             out.push(Triangle {
-                ids: ids.map(|i| i as usize),
+                ids: *ids,
                 inverse: [f.y / det, -f.x / det, -e.y / det, e.x / det],
                 stretch: compliance(STRETCH),
                 press: compliance(weave.press),
                 shear: compliance(weave.shear),
             });
         }
-        // From the top to the bottom, so that a pass carries the weight to the pins.
+        // From the top to the bottom, so that a pass carries the weight to the pins. The
+        // vertices are in this order already.
         out.sort_by(|a, b| {
-            let top = |t: &Triangle| t.ids.map(|i| self.positions[i].y).iter().sum::<f32>();
-            top(b).total_cmp(&top(a)).then(a.ids.cmp(&b.ids))
+            let first = |t: &Triangle| t.ids.iter().min().copied();
+            first(a).cmp(&first(b)).then(a.ids.cmp(&b.ids))
         });
         out
     }
@@ -175,17 +176,13 @@ impl Cloth {
                     continue;
                 }
                 out.push(Hinge {
-                    ids: [
-                        key.0 as usize,
-                        key.1 as usize,
-                        self.triangles[o][j] as usize,
-                        ids[k] as usize,
-                    ],
+                    ids: [key.0, key.1, self.triangles[o][j], ids[k]],
                     k: [sums[0], sums[1], tips[0], tips[1]],
                     compliance: areas / (3. * bend * h2),
                 });
             }
         }
+        out.sort_by_key(|h: &Hinge| h.ids);
         out
     }
 
@@ -232,8 +229,63 @@ impl Cloth {
         best
     }
 
+    /// Number the vertices in rows from the top to the bottom. The loops then walk through the
+    /// memory in order. Returns the old number of each vertex.
+    fn sort(&mut self) -> Vec<u32> {
+        let n = self.positions.len();
+        let mut order: Vec<u32> = (0..n as u32).collect();
+        order.sort_by_key(|&i| {
+            let p = self.positions[i as usize] * 1000.;
+            let row = (-p.y / 12.).floor() as i32;
+            // Around the body within a row.
+            let half = p.z < 40.;
+            let x = p.x as i32;
+            (row, half, if half { -x } else { x }, i)
+        });
+        let mut new = vec![0u32; n];
+        for (k, &i) in order.iter().enumerate() {
+            new[i as usize] = k as u32;
+        }
+        self.positions = order.iter().map(|&i| self.positions[i as usize]).collect();
+        self.clearance = order.iter().map(|&i| self.clearance[i as usize]).collect();
+        self.free = order.iter().map(|&i| self.free[i as usize]).collect();
+        for i in self.triangles.iter_mut().flatten() {
+            *i = new[*i as usize];
+        }
+        for tie in &mut self.ties {
+            tie.ends = tie.ends.map(|i| new[i as usize]);
+        }
+        order
+    }
+
+    fn restore(&mut self, order: &[u32]) {
+        let mut positions = vec![Vec3::ZERO; order.len()];
+        let mut clearance = vec![0.; order.len()];
+        let mut free = vec![0.; order.len()];
+        for (k, &i) in order.iter().enumerate() {
+            positions[i as usize] = self.positions[k];
+            clearance[i as usize] = self.clearance[k];
+            free[i as usize] = self.free[k];
+        }
+        self.positions = positions;
+        self.clearance = clearance;
+        self.free = free;
+        for i in self.triangles.iter_mut().flatten() {
+            *i = order[*i as usize];
+        }
+        for tie in &mut self.ties {
+            tie.ends = tie.ends.map(|i| order[i as usize]);
+        }
+    }
+
     /// Run the schedule. `field` is the body with all the cloth below this one.
     pub fn settle(&mut self, field: &Field, schedule: Schedule) {
+        let order = self.sort();
+        self.run(field, schedule);
+        self.restore(&order);
+    }
+
+    fn run(&mut self, field: &Field, schedule: Schedule) {
         let n = self.positions.len();
         let h = schedule.step;
         let h2 = h * h;
@@ -248,6 +300,8 @@ impl Cloth {
         let mut speed = vec![Vec3::ZERO; n];
         let mut last = self.positions.clone();
         let mut layers = Layers::new(self);
+        // The distance to the body at the last sample, and the plane there.
+        let mut planes = vec![(0f32, Vec3::ZERO); n];
         let p = &mut self.positions;
         for step in 0..schedule.steps {
             for i in 0..n {
@@ -265,7 +319,7 @@ impl Cloth {
                 p[i] += d;
             }
             let pass = |t: &Triangle, p: &mut [Vec3]| {
-                let [i, j, k] = t.ids;
+                let [i, j, k] = t.ids.map(|i| i as usize);
                 let (w0, w1, w2) = (w[i], w[j], w[k]);
                 if w0 + w1 + w2 == 0. {
                     return;
@@ -307,7 +361,7 @@ impl Cloth {
                 triangles.iter().rev().for_each(|t| pass(t, p));
             }
             for hinge in &hinges {
-                let [a, b, c, d] = hinge.ids;
+                let [a, b, c, d] = hinge.ids.map(|i| i as usize);
                 let [ka, kb, kc, kd] = hinge.k;
                 let bow = p[a] * ka + p[b] * kb + p[c] * kc + p[d] * kd;
                 let sum = w[a] * ka * ka + w[b] * kb * kb + w[c] * kc * kc + w[d] * kd * kd;
@@ -353,7 +407,12 @@ impl Cloth {
                 if w[i] == 0. {
                     continue;
                 }
-                let (d, normal) = field.sample(p[i]);
+                if (step + i).is_multiple_of(SAMPLE) || step == 0 {
+                    let (d, normal) = field.sample(p[i]);
+                    planes[i] = (d - normal.dot(p[i]), normal);
+                }
+                let (offset, normal) = planes[i];
+                let d = offset + normal.dot(p[i]);
                 let mut push = self.clearance[i] - d;
                 if push < 0. {
                     push = 0.;
@@ -406,6 +465,9 @@ struct Layers {
     /// The edges of the mesh around each vertex, as sorted lists.
     joined: Vec<Vec<u32>>,
 }
+
+/// The steps between two samples of the distance to the body. Between them a plane stands for it.
+const SAMPLE: usize = 5;
 
 /// The steps between two searches for near vertices.
 const SEARCH: usize = 6;

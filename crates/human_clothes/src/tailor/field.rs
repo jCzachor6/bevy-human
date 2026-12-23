@@ -113,6 +113,25 @@ impl Field {
         field
     }
 
+    /// A field without a surface, with this much room around some points.
+    pub fn empty(points: &[Vec3], cell: f32, room: f32) -> Self {
+        let mut min = Vec3::splat(f32::INFINITY);
+        let mut max = Vec3::splat(f32::NEG_INFINITY);
+        for p in points {
+            min = min.min(*p);
+            max = max.max(*p);
+        }
+        min -= Vec3::splat(room);
+        let size = ((max + Vec3::splat(room) - min) / cell).ceil();
+        let size = size.to_array().map(|v| v as usize + 1);
+        Self {
+            min,
+            cell,
+            size,
+            values: vec![FAR; size.iter().product()],
+        }
+    }
+
     /// Add an open sheet of cloth with a thickness: other cloth stays off both its sides.
     pub fn add_cloth(&mut self, cloth: &Solid<'_>, thickness: f32) {
         let distances = self.band(cloth, false);

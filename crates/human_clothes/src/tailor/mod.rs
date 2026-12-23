@@ -7,20 +7,23 @@
 //! body. A package build runs it once; a game only evaluates the bindings.
 mod cut;
 mod field;
+mod finish;
 mod form;
 mod pattern;
 #[cfg(feature = "ips")]
 pub mod program;
 mod settle;
 mod sew;
+mod simplify;
 
+pub use finish::{Shell, finish};
 pub use form::Form;
 pub use pattern::{Lists, Pattern};
 
 use cut::Finder;
 use field::{Field, Solid};
 use human_core::{HumanResult, Vec2, Vec3};
-use pattern::{Bind, error};
+use pattern::error;
 use settle::{Cinch, Cloth, Schedule};
 use sew::Sewn;
 use std::collections::BTreeMap;
@@ -32,6 +35,8 @@ pub struct Settled {
     pub points: Vec<Vec3>,
     /// The triangles of the cloth, with their outside to the front.
     pub triangles: Vec<[u32; 3]>,
+    /// The same triangles by the corners of the pieces.
+    corners: Vec<[u32; 3]>,
     /// The largest and the mean stretch of the cloth.
     pub strain: (f32, f32),
 }
@@ -71,6 +76,7 @@ fn ripple(p: Vec3, seed: f32) -> f32 {
 struct Loft {
     points: Vec<Vec3>,
     triangles: Vec<[u32; 3]>,
+    corners: Vec<[u32; 3]>,
     flat: Vec<[Vec2; 3]>,
 }
 
@@ -100,6 +106,7 @@ fn lay(pattern: &Pattern, sewn: &Sewn, form: &Form, field: &Field, spacing: f32)
     }
     let mut points: Vec<Vec3> = sums.iter().map(|(p, n, _)| *p / n.max(1.)).collect();
     let mut triangles = Vec::new();
+    let mut corners = Vec::new();
     for piece in &sewn.pieces {
         let of = |t: [u32; 3]| t.map(|i| sewn.points[piece.first + i as usize]);
         let vote: f32 = piece
@@ -110,8 +117,10 @@ fn lay(pattern: &Pattern, sewn: &Sewn, form: &Form, field: &Field, spacing: f32)
             .map(|t| outward(of(*t).map(|i| points[i as usize]), field))
             .sum();
         for t in &piece.blank.flat.triangles {
-            let [a, b, c] = of(*t);
-            triangles.push(if vote < 0. { [a, c, b] } else { [a, b, c] });
+            let [a, b, c] = *t;
+            let t = if vote < 0. { [a, c, b] } else { [a, b, c] };
+            triangles.push(of(t));
+            corners.push(t.map(|i| piece.first as u32 + i));
         }
     }
     // Span the hollows: pull each vertex to the middle of its neighbors and keep it off the
@@ -188,6 +197,7 @@ fn lay(pattern: &Pattern, sewn: &Sewn, form: &Form, field: &Field, spacing: f32)
     Loft {
         points,
         triangles,
+        corners,
         flat,
     }
 }
@@ -253,6 +263,7 @@ pub fn settle(pattern: &Pattern, form: &Form, under: &[Under<'_>]) -> HumanResul
     let mut last: Option<(Sewn, Vec<Vec3>)> = None;
     let mut strain = (0., 0.);
     let mut triangles = Vec::new();
+    let mut corners = Vec::new();
     for (level, scale) in [4f32, 2., 1.].into_iter().enumerate() {
         let spacing = pattern.spacing * scale;
         let sewn = Sewn::new(pattern, spacing)?;
@@ -330,6 +341,7 @@ pub fn settle(pattern: &Pattern, form: &Form, under: &[Under<'_>]) -> HumanResul
             },
             friction: 0.35,
         };
+        let start = std::time::Instant::now();
         cloth.settle(
             &field,
             [
@@ -351,10 +363,18 @@ pub fn settle(pattern: &Pattern, form: &Form, under: &[Under<'_>]) -> HumanResul
             ][level],
         );
         strain = cloth.strain();
+        eprintln!(
+            "  level {level}: {} points, {} triangles, {:.2} s, strain {:?}",
+            cloth.positions.len(),
+            cloth.triangles.len(),
+            start.elapsed().as_secs_f32(),
+            strain
+        );
         if cloth.positions.iter().any(|p| !p.is_finite()) {
             return Err(error("the cloth did not settle"));
         }
         triangles = cloth.triangles;
+        corners = loft.corners;
         last = Some((sewn, cloth.positions));
     }
     let (sewn, points) = last.ok_or_else(|| error("the pattern has no level"))?;
@@ -362,24 +382,7 @@ pub fn settle(pattern: &Pattern, form: &Form, under: &[Under<'_>]) -> HumanResul
         sewn,
         points,
         triangles,
+        corners,
         strain,
     })
-}
-
-impl Settled {
-    pub fn corners(&self) -> usize {
-        self.sewn.points.len()
-    }
-}
-
-/// The surface that a panel follows, for a place on the form.
-#[allow(dead_code)]
-fn surface(form: &Form, bind: Bind, p: Vec3) -> &form::Surface {
-    match bind {
-        Bind::Tights => &form.tights,
-        Bind::Skirt => &form.skirt,
-        Bind::Fall if p.y < 0.1 => &form.skirt,
-        Bind::Fall => &form.tights,
-        Bind::Body => &form.body,
-    }
 }

@@ -15,6 +15,7 @@ impl Panel {
             rows: self.rows,
             cols: self.cols,
             nodes: &self.nodes,
+            creases: [&self.creases[0], &self.creases[1]],
         }
     }
 

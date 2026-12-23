@@ -10,6 +10,8 @@ pub(super) struct Cage<'a, T> {
     pub rows: usize,
     pub cols: usize,
     pub nodes: &'a [T],
+    /// The rows and the columns where the curves have a corner.
+    pub creases: [&'a [usize]; 2],
 }
 
 fn weights(f: f32) -> [f32; 4] {
@@ -23,8 +25,8 @@ fn weights(f: f32) -> [f32; 4] {
 }
 
 /// The four nodes around a place on an axis with `n` nodes, and their weights. Beyond an end
-/// the curve continues straight, which moves its weight to the last two nodes.
-fn stencil(n: usize, at: f32) -> ([usize; 4], [f32; 4]) {
+/// or a crease the curve continues straight, which moves its weight to the last two nodes.
+fn stencil(n: usize, at: f32, creases: &[usize]) -> ([usize; 4], [f32; 4]) {
     if n == 1 {
         return ([0; 4], [1., 0., 0., 0.]);
     }
@@ -32,18 +34,18 @@ fn stencil(n: usize, at: f32) -> ([usize; 4], [f32; 4]) {
     let i = (x as usize).min(n - 2);
     let mut w = weights(x - i as f32);
     let mut id = [i.saturating_sub(1), i, i + 1, (i + 2).min(n - 1)];
-    if i == 0 {
+    if i == 0 || creases.contains(&i) {
         // The node before the first one mirrors the second one.
         w[1] += 2. * w[0];
         w[2] -= w[0];
         w[0] = 0.;
-        id[0] = 0;
+        id[0] = i;
     }
-    if i + 2 > n - 1 {
+    if i + 2 > n - 1 || creases.contains(&(i + 1)) {
         w[2] += 2. * w[3];
         w[1] -= w[3];
         w[3] = 0.;
-        id[3] = n - 1;
+        id[3] = i + 1;
     }
     (id, w)
 }
@@ -53,8 +55,8 @@ where
     T: Copy + Default + std::ops::Add<Output = T> + std::ops::Mul<f32, Output = T>,
 {
     pub fn at(&self, s: f32, t: f32) -> T {
-        let (cols, u) = stencil(self.cols, s);
-        let (rows, v) = stencil(self.rows, t);
+        let (cols, u) = stencil(self.cols, s, self.creases[1]);
+        let (rows, v) = stencil(self.rows, t, self.creases[0]);
         let mut sum = T::default();
         for (r, v) in rows.into_iter().zip(v) {
             for (c, u) in cols.into_iter().zip(u) {
@@ -125,6 +127,8 @@ pub(super) struct Flat {
     /// Places on the sheet.
     pub points: Vec<Vec2>,
     pub triangles: Vec<[u32; 3]>,
+    /// The points of the border and of the lines, which come first.
+    pub fixed: usize,
 }
 
 fn cross(a: Vec2, b: Vec2, c: Vec2) -> f64 {
@@ -369,7 +373,11 @@ pub(super) fn fill(border: &[Vec2], lines: &[Vec<Vec2>], spacing: f32) -> Flat {
             }
         }
     }
-    Flat { points, triangles }
+    Flat {
+        points,
+        triangles,
+        fixed: first,
+    }
 }
 
 /// Finds the triangle of a flat mesh under a point.
@@ -514,6 +522,7 @@ mod tests {
             rows: 3,
             cols: 4,
             nodes: &nodes,
+            creases: [&[1], &[]],
         };
         assert!(cage.at(1. / 3., 0.5).distance(Vec2::new(2., 3.)) < 1e-5);
         assert!(cage.at(0.1, 0.9).distance(Vec2::new(0.6, 5.4)) < 1e-4);

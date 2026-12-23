@@ -4,7 +4,7 @@
 use human_assets::{
     PackageLimits, ValidatedPackage, body_assets, export::encode_png, package::merge_catalogs,
 };
-use human_clothes::tailor::{Form, Pattern, Settled, Under, program, settle};
+use human_clothes::tailor::{Form, Pattern, Settled, Under, finish, program, settle};
 use human_core::{AssetId, ContentDigest, HumanRecipe, Vec2, Vec3, deform::deform_recipe};
 use std::path::Path;
 
@@ -25,7 +25,7 @@ struct View {
 const SIZE: (usize, usize) = (560, 860);
 const SS: usize = 3;
 
-fn draw(models: &[Model<'_>], view: View) -> Vec<[f32; 3]> {
+fn draw(models: &[Model<'_>], view: View, wire: bool) -> Vec<[f32; 3]> {
     let (w, h) = (SIZE.0 * SS, SIZE.1 * SS);
     let (sy, cy) = view.yaw.to_radians().sin_cos();
     let (sp, cp) = view.pitch.to_radians().sin_cos();
@@ -79,6 +79,12 @@ fn draw(models: &[Model<'_>], view: View) -> Vec<[f32; 3]> {
                     depth[i] = z;
                     let mut normal = (n[0] * a + n[1] * b + n[2] * c).normalize_or_zero();
                     let mut color = model.color;
+                    if wire {
+                        let edge = a.min(b).min(c) * area.abs().sqrt();
+                        if edge < 0.7 {
+                            color *= 0.45;
+                        }
+                    }
                     if normal.dot(away) < 0. {
                         normal = -normal;
                         color *= 0.55;
@@ -112,6 +118,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut programs = Vec::new();
     let mut views = Vec::new();
     let mut body = None;
+    let mut wire = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--view" => {
@@ -129,6 +136,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 });
             }
             "--body" => body = args.next(),
+            "--wire" => wire = true,
             _ => programs.push(arg),
         }
     }
@@ -172,6 +180,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let form = Form::new(&model.base, &positions)?;
     eprintln!("form {:.2} s", start.elapsed().as_secs_f32());
     let mut made: Vec<Settled> = Vec::new();
+    let mut shells = Vec::new();
     for path in &programs {
         let start = std::time::Instant::now();
         let generated = program::run(&std::fs::read(path)?, 1)?;
@@ -193,6 +202,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             settled.strain.1 * 100.,
             start.elapsed().as_secs_f32()
         );
+        let start = std::time::Instant::now();
+        let shell = finish(&pattern, &settled, &form);
+        eprintln!(
+            "  finished: {} points, {} triangles, {} hidden vertices, {:.2} s",
+            shell.points.len(),
+            shell.triangles.len(),
+            shell.hidden.len(),
+            start.elapsed().as_secs_f32()
+        );
+        let triangles: Vec<[u32; 3]> = shell.triangles.iter().map(|t| t.map(|c| c[0])).collect();
+        shells.push((shell.points, triangles));
         made.push(settled);
     }
     let skin: Vec<[u32; 3]> = model
@@ -218,17 +238,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         triangles: &skin,
         color: Vec3::new(0.86, 0.70, 0.60),
     }];
-    for (i, m) in made.iter().enumerate() {
+    for (i, (points, triangles)) in shells.iter().enumerate() {
         models.push(Model {
-            points: &m.points,
-            triangles: &m.triangles,
+            points,
+            triangles,
             color: colors[i % colors.len()],
         });
     }
     let (w, h) = (SIZE.0 * views.len(), SIZE.1);
     let mut rgba = vec![255u8; w * h * 4];
     for (k, view) in views.iter().enumerate() {
-        for (i, pixel) in draw(&models, *view).into_iter().enumerate() {
+        for (i, pixel) in draw(&models, *view, wire).into_iter().enumerate() {
             let (x, y) = (i % SIZE.0 + k * SIZE.0, i / SIZE.0);
             for c in 0..3 {
                 let v = pixel[c].clamp(0., 1.).powf(1. / 1.6);

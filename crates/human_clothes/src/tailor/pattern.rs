@@ -74,6 +74,8 @@ pub(super) struct Panel {
     /// The surface that the panel follows on other bodies.
     pub bind: Bind,
     pub nodes: Vec<Node>,
+    /// The rows and the columns where the panel has a corner.
+    pub creases: [Vec<usize>; 2],
 }
 
 /// The helper surface that carries a panel to other bodies and poses.
@@ -153,6 +155,14 @@ pub struct Pattern {
     pub(super) spacing: f32,
     /// The distance that two layers of the cloth keep.
     pub(super) layers: f32,
+    /// The size of the whole sheet in millimeters.
+    pub(super) size: Vec2,
+    /// The number of triangles that the cloth keeps.
+    pub(super) triangles: usize,
+    /// The body under the garment is hidden up to this distance from the cloth.
+    pub(super) cover: f32,
+    /// The body stays visible this near to an open edge.
+    pub(super) margin: f32,
 }
 
 struct Reader<'a>(&'a Lists);
@@ -258,7 +268,16 @@ impl Pattern {
                     _ => return Err(error("a panel follows an unknown surface")),
                 },
                 nodes,
+                creases: Default::default(),
             });
+        }
+        for row in read.rows("creases", 3)? {
+            let (panel, axis) = (whole(row[0], "creases")?, whole(row[1], "creases")?);
+            let list = panels
+                .get_mut(panel)
+                .and_then(|p| p.creases.get_mut(axis))
+                .ok_or_else(|| error("a crease of an unknown panel"))?;
+            list.push(whole(row[2], "creases")?);
         }
         let span = |edge: f32, from: f32, to: f32| -> HumanResult<Span> {
             let edge = whole(edge, "edge")?;
@@ -323,6 +342,11 @@ impl Pattern {
                 "`cut` has a spacing of 3 to 60 mm and layers of 0 to 20 mm",
             ));
         }
+        let size = Vec2::from_slice(read.need("size", 2, 1)?[0]);
+        if size.min_element() < 1. {
+            return Err(error("the sheet needs a size"));
+        }
+        let limits = read.need("limits", 3, 1)?[0];
         Ok(Self {
             panels,
             seams,
@@ -331,6 +355,10 @@ impl Pattern {
             belts,
             spacing: cut[0],
             layers: cut[1] * 0.001,
+            size,
+            triangles: whole(limits[0], "limits")?,
+            cover: limits[1] * 0.001,
+            margin: limits[2] * 0.001,
         })
     }
 }
