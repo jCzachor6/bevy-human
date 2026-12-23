@@ -210,6 +210,60 @@ fn real_package_binds_every_control_and_deforms_from_the_base() {
     );
 }
 
+/// The sizes of a default body come from a survey of people, see `docs/bodies.md`.
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported human.core package"]
+fn an_average_adult_has_a_head_of_the_size_of_people() {
+    let package = ValidatedPackage::open(
+        &package_root().join("human.core/hm08-v1/manifest.human.pack.json"),
+        &PackageLimits::default(),
+    )
+    .unwrap();
+    let model_id = "human.core/models/hm08".parse().unwrap();
+    let imported = package.load_model(&model_id).unwrap();
+    let targets = package.load_targets(&model_id).unwrap();
+    let assets = body_assets(&imported, &targets).unwrap();
+    let catalog = Arc::new(merge_catalogs(std::slice::from_ref(&package)).unwrap());
+    let controls = &catalog.models[&model_id].controls;
+    for (control, _) in human_core::profile::hm08::calibration::shares(&Default::default()) {
+        assert!(controls.contains_key(control), "{control} is no control");
+    }
+    let model = Arc::new(imported.base.clone());
+    // Points on the middle line of the head, and on its widest place above the ears.
+    let [top, chin, brow, back] = [881, 5296, 234, 962];
+    let [left, right] = [7568, 863];
+    // Breadth and length are the means of ANSUR II.
+    for (gender, breadth, length, height) in
+        [(1.0, 154.3, 199.5, 241.0), (0.0, 147.8, 189.8, 224.0)]
+    {
+        let mut recipe =
+            HumanRecipe::from_json(include_str!("../../../assets/humans/default.human.json"))
+                .unwrap()
+                .into_recipe();
+        recipe.body.gender = gender;
+        let resolved = ResolvedHuman::with_body(
+            recipe.validate().unwrap(),
+            catalog.clone(),
+            model.clone(),
+            assets.clone(),
+            &Capabilities::body_generation(),
+        )
+        .unwrap();
+        let points = generate(&resolved).unwrap().logical_positions;
+        let across = |a: usize, b: usize| (points[a] - points[b]).abs() * 1000.0;
+        for (what, size, expected) in [
+            ("breadth", across(left, right).x, breadth),
+            ("length", across(brow, back).z, length),
+            ("height", across(top, chin).y, height),
+        ] {
+            assert!(
+                (size - expected).abs() < 5.0,
+                "the {what} of a head with the gender {gender} is {size} mm, expected {expected}"
+            );
+        }
+    }
+}
+
 #[test]
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported human.core package"]
 fn hair_keys_follow_the_shape_and_the_generator() {

@@ -1,4 +1,5 @@
 //! MakeHuman hm08 helper groups, UV layout, and supported simulation assets.
+pub mod calibration;
 pub(crate) mod eyelids;
 pub(crate) mod face;
 pub mod layout;
