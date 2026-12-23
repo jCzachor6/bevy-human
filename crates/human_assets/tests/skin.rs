@@ -8,7 +8,7 @@ use human_core::{
     AssetId, HumanRecipe, Vec2,
     build::{ResolvedHuman, generate},
     skin::{
-        Layout, NO_OWNER, PLACEMENTS, Region, SIZE, guide_triangles, layout,
+        Layout, NO_OWNER, PLACEMENTS, Region, SIZE, guide_triangles, island_boxes, layout,
         paint::{CHART, Side},
     },
 };
@@ -709,6 +709,117 @@ fn the_paint_of_a_feature_on_a_plane_ends_inside_its_region() {
             );
         }
     }
+}
+
+/// A shaved beard on the real body goes on from the head to the neck and to the skin around the
+/// lips. It is on the chin, the jaw, the throat and over the lip, not on the forehead, the
+/// cheekbone or the red of the lips. With the full amount it closes the skin.
+#[cfg(feature = "ips")]
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core"]
+fn a_shaved_beard_keeps_to_its_place_on_the_real_body() {
+    use human_core::{hair::BeardChart, recipe::Skin, skin::paint::BEARD};
+    use human_face::skin::{SkinRequest, paint};
+    let packages = packages();
+    let id: AssetId = "human.core/models/hm08".parse().unwrap();
+    let base = packages[0].load_model(&id).unwrap().base;
+    let found = layout(&base);
+    let layout: &Layout = found.as_ref().as_ref().expect("layout");
+    let mesh = &layout.paint("stubble", Side::Both).expect("a mesh").mesh;
+    let regions: Vec<_> = mesh.regions.iter().map(|region| region.name).collect();
+    assert_eq!(regions, [BEARD]);
+    let image = |amount: f32, fine: bool| {
+        let skin: Skin = serde_json::from_str(&format!(
+            r##"{{ "inputs": {{ "tone": "#c58c6a" }}, "layers": {{ "stubble":
+                {{ "inputs": {{ "amount": {amount}, "tint": "#1c1511" }} }} }} }}"##
+        ))
+        .unwrap();
+        let request = SkinRequest {
+            skin: &skin,
+            face_seed: 3,
+            age: 0.5,
+            layout,
+            fine,
+            threads: 4,
+        };
+        paint(&request).unwrap().color
+    };
+    let [plain, shaved, ground] = [0.0, 0.7, 1.0].map(|amount| image(amount, false));
+    // The mean light at the corners of the polygons that `at` picks.
+    let light = |pixels: &[u8], at: &dyn Fn(u32, Vec2) -> bool| {
+        let values: Vec<f32> = base
+            .polygons
+            .iter()
+            .flat_map(|polygon| &polygon.corners)
+            .map(|corner| {
+                (
+                    corner.logical_vertex,
+                    base.uvs[corner.uv as usize] * SIZE as f32,
+                )
+            })
+            .filter(|(vertex, point)| at(*vertex, *point))
+            .map(|(_, point)| {
+                let pixel = (point.y as usize * SIZE as usize + point.x as usize) * 4;
+                pixels[pixel..pixel + 3]
+                    .iter()
+                    .map(|c| f32::from(*c))
+                    .sum::<f32>()
+                    / 3.0
+            })
+            .collect();
+        assert!(values.len() > 3, "{} places", values.len());
+        values.iter().sum::<f32>() / values.len() as f32
+    };
+    // The chin, both sides of the jaw, the throat and the skin over the lip.
+    let chart = BeardChart::hm08();
+    for (x, y) in [
+        (0.0, 0.2),
+        (0.35, 0.32),
+        (-0.35, 0.32),
+        (0.2, 0.45),
+        (0.12, -0.07),
+    ] {
+        let near = |vertex: u32, _: Vec2| {
+            let place = chart.place(vertex);
+            place.is_some_and(|at| at.distance(Vec2::new(x, y)) < 0.05)
+        };
+        let [none, some, full] = [&plain, &shaved, &ground].map(|skin| light(skin, &near));
+        assert!(
+            some < none - 8.0 && full < 0.75 * none,
+            "({x}, {y}): {none} {some} {full}"
+        );
+    }
+    // The forehead and the cheekbone on the head, and the red of the upper lip on its island.
+    for spot in [[1580.0, 1058.0], [1790.0, 1160.0], [1788.0, 100.0]] {
+        let near = |_: u32, point: Vec2| point.distance(spot.into()) < 14.0;
+        assert_eq!(light(&plain, &near), light(&ground, &near), "{spot:?}");
+    }
+    // The beard of the fine image is as dark on the island of the lips as on the head beside it:
+    // a difference along their seam would show as a line over the lip.
+    let fine = image(1.0, true);
+    let value = |point: Vec2| -> f32 {
+        let (x, y) = ((point.x * 2.0) as usize, (point.y * 2.0) as usize);
+        let pixel = (y * 2 * SIZE as usize + x) * 4;
+        fine[pixel..pixel + 3]
+            .iter()
+            .map(|c| f32::from(*c))
+            .sum::<f32>()
+            / 3.0
+    };
+    let [left, top, right, bottom] = island_boxes()[9];
+    let steps: Vec<f32> = layout
+        .seams()
+        .iter()
+        .filter(|seam| seam.weight == 255)
+        .filter(|seam| (left..right).contains(&seam.own.x) && (top..bottom).contains(&seam.own.y))
+        .map(|seam| value(seam.own) - value(seam.twin))
+        .collect();
+    let mean = steps.iter().sum::<f32>() / steps.len() as f32;
+    assert!(
+        steps.len() > 500 && mean.abs() < 3.0,
+        "{} {mean}",
+        steps.len()
+    );
 }
 
 /// Prints how long the skin of the real body takes, for `docs/performance.md`:

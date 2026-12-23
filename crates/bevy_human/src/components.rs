@@ -169,7 +169,9 @@ pub struct HumanOwned {
 #[derive(Component, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum HumanPart {
     Body,
+    /// The hair of the scalp.
     Hair,
+    Beard,
     Attachment(human_core::AssetId),
 }
 
@@ -183,6 +185,26 @@ pub enum HumanPart {
 ///   Use this component for a choice that must last.
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct HumanHiddenParts(BTreeSet<HumanPart>);
+
+impl HumanPart {
+    /// The kind of hair that the part shows. `None` for each other part.
+    pub fn hair(&self) -> Option<human_core::hair::HairKind> {
+        match self {
+            Self::Hair => Some(human_core::hair::HairKind::Scalp),
+            Self::Beard => Some(human_core::hair::HairKind::Beard),
+            Self::Body | Self::Attachment(_) => None,
+        }
+    }
+}
+
+impl From<human_core::hair::HairKind> for HumanPart {
+    fn from(kind: human_core::hair::HairKind) -> Self {
+        match kind {
+            human_core::hair::HairKind::Scalp => Self::Hair,
+            human_core::hair::HairKind::Beard => Self::Beard,
+        }
+    }
+}
 
 impl HumanHiddenParts {
     /// The given parts are hidden. Parts that are not listed stay visible.
@@ -210,8 +232,8 @@ impl HumanHiddenParts {
 /// Immutable rest data for inspection and later rig fitting. Helpers are not production surfaces.
 #[derive(Component, Clone, Debug)]
 pub struct HumanInspection {
-    /// Fitted rest guides of a live build, in the same generation as the body.
-    pub hair: Option<std::sync::Arc<bevy_human_hair::HairBuild>>,
+    /// The fitted rest guides of the hair and the beard, in the same generation as the body.
+    pub hair: human_assets::generate::HairBuilds,
     pub generated: std::sync::Arc<human_core::build::GeneratedHuman>,
     pub outfit: std::sync::Arc<human_core::attachment::OutfitAssets>,
     /// The package revisions that the recipe of this build pins. A clip that the host asks for

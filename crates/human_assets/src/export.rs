@@ -250,7 +250,7 @@ pub fn hair_material(
     );
     ResolvedMaterial {
         material: NativeMaterial {
-            id: bevy_human_hair::material(),
+            id: spec.style.kind().material(),
             color_srgba: [1.; 4],
             roughness: 0.63,
             metallic: 0.,
@@ -400,12 +400,9 @@ pub fn resolve_material(
     surface: Option<&Surface>,
 ) -> AssetResult<ResolvedMaterial> {
     #[cfg(feature = "ips")]
-    if *id == bevy_human_hair::material() {
-        let spec = materials
-            .human
-            .recipe
-            .hair()
-            .ok_or_else(|| AssetError::data(id, "missing hair spec"))?;
+    if let Some(kind) = bevy_human_hair::HairKind::of_material(id) {
+        let spec = materials.human.recipe.hair_of(kind);
+        let spec = spec.ok_or_else(|| AssetError::data(id, "missing hair spec"))?;
         let atlas = bevy_human_hair::ips::atlas(spec.seed)
             .map_err(|e| AssetError::data(id, e.to_string()))?;
         return Ok(hair_material(&spec, &atlas));

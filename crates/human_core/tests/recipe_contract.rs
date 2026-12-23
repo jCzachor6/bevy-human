@@ -1,4 +1,4 @@
-use human_core::{catalog::*, recipe::*, *};
+use human_core::{catalog::*, hair::Style, recipe::*, *};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -784,8 +784,87 @@ fn old_hair_inputs_are_rejected() {
     );
 }
 
+const LOOSE: Style = Style::Hair(HairStyle::LooseWaves);
+
 fn hair(value: Value) -> HumanResult<ValidatedRecipe> {
     altered(|v| v["hair"] = value)
+}
+
+fn beard(value: Value) -> HumanResult<ValidatedRecipe> {
+    altered(|v| v["beard"] = value)
+}
+
+#[test]
+fn a_beard_has_the_fields_of_the_hair_and_its_own_place() {
+    let shaven = HumanRecipe::from_json(MINIMAL).unwrap();
+    assert_eq!((shaven.beard(), &shaven.recipe().beard), (None, &None));
+    assert!(!shaven.canonical_json().unwrap().contains("beard"));
+    for style in BeardStyle::ALL {
+        let checked = beard(json!({"style": style.name()})).unwrap();
+        let spec = checked.beard().unwrap();
+        assert_eq!(spec.style, Style::Beard(style));
+        assert_eq!(spec.curl, style.default_curl() as f32);
+        assert_eq!(checked.hair(), None);
+        // The shape of the beard is a part of the rest geometry, its colour is not.
+        let digest = |value| beard(value).unwrap().geometry_digest().unwrap();
+        let plain = checked.geometry_digest().unwrap();
+        assert_ne!(plain, shaven.geometry_digest().unwrap());
+        assert_eq!(
+            plain,
+            digest(json!({"style": style.name(), "tint": "#a06030", "gray": 0.5}))
+        );
+        assert_ne!(plain, digest(json!({"style": style.name(), "length": 0.8})));
+        let text = checked.canonical_json().unwrap();
+        let again = HumanRecipe::from_json(&text).unwrap();
+        assert_eq!(again.canonical_json().unwrap(), text);
+        assert!(!checked.recipe().same_build_inputs(shaven.recipe()));
+    }
+    // It takes the colour of the hair, a little warmer, its gray, and the coils of coiled hair.
+    let both = altered(|v| {
+        v["hair"] = json!({"style": "tight_coils", "tint": "#201810", "gray": 0.2});
+        v["beard"] = json!({"style": "goatee"});
+    });
+    let spec = both.unwrap().beard().unwrap();
+    let own = (spec.tint, spec.gray, spec.curl);
+    assert_eq!(own, ([0x41, 0x2c, 0x1a], 0.2, 0.8));
+    for (value, code, pointer) in [
+        (
+            json!({"style": "loose_waves"}),
+            ErrorCode::HumanStructure,
+            "/beard/style",
+        ),
+        (
+            json!({"style": "goatee", "color": 1}),
+            ErrorCode::HumanUnknownField,
+            "/beard/color",
+        ),
+        (
+            json!({"style": "goatee", "gray": 1.1}),
+            ErrorCode::HumanRange,
+            "/beard/gray",
+        ),
+        (
+            json!({"style": "goatee", "tint": "brown"}),
+            ErrorCode::HumanRange,
+            "/beard/tint",
+        ),
+        (
+            json!({"style": "long_beard", "motion": true}),
+            ErrorCode::HumanRigRequired,
+            "/beard/motion",
+        ),
+    ] {
+        let error = beard(value).unwrap_err();
+        assert_eq!((error.code, error.pointer.as_str()), (code, pointer));
+    }
+    let error = beard(json!({"style": "goatee"})).unwrap();
+    let error = error
+        .check_capabilities(&Capabilities::rigged_generation())
+        .unwrap_err();
+    assert_eq!(
+        (error.code, error.pointer.as_str()),
+        (ErrorCode::HumanUnsupportedFeature, "/beard")
+    );
 }
 
 fn hair_error(value: Value) -> (ErrorCode, String) {
@@ -821,7 +900,7 @@ fn valid_hair_takes_its_defaults_from_the_style_and_the_face() {
     let spec = checked.hair().unwrap();
     assert_eq!(
         (spec.style, spec.seed, spec.length, spec.density, spec.curl),
-        (HairStyle::LooseWaves, 77, 1.0, 1.0, 0.35)
+        (LOOSE, 77, 1.0, 1.0, 0.35)
     );
     let brows = human_core::hair::default_tint(&checked.recipe().face);
     assert_eq!((spec.tint, spec.gray, spec.motion), (brows, 0.0, false));
@@ -834,7 +913,7 @@ fn valid_hair_takes_its_defaults_from_the_style_and_the_face() {
             .unwrap()
             .hair()
             .unwrap();
-        assert_eq!((spec.style, spec.curl), (style, curl as f32));
+        assert_eq!((spec.style, spec.curl), (Style::Hair(style), curl as f32));
     }
     // The fragment of the contract works without a rig.
     let example = hair(json!({
@@ -1074,5 +1153,5 @@ fn hair_needs_a_hair_generator_and_the_scalp_of_hm08() {
     let without = resolve(&bare, &Capabilities::contracts_only()).unwrap();
     assert_eq!(with.hair_generator, None);
     assert_eq!(with.build_key, without.build_key);
-    assert_eq!(with.product_keys().unwrap().hair, None);
+    assert!(with.product_keys().unwrap().hair.is_empty());
 }

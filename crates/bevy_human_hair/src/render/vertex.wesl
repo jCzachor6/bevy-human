@@ -10,7 +10,7 @@ import bevy_pbr::render::{
     view_transformations::position_world_to_clip,
 };
 import bevy_human_hair::render::common::{
-    hair, pixels_per_meter, STRAND_WIDTH, STRAND_PIXELS,
+    hair, pixels_per_meter, STRAND_PIXELS,
 };
 
 @vertex
@@ -66,7 +66,7 @@ fn vertex(in: Vertex) -> VertexOutput {
         let right = fract(vertex.uv.x) - 0.05 > 0.45 * vertex.uv.y;
         let side = select(-1.0, 1.0, right == (facing >= 0.0));
         let least = STRAND_PIXELS / pixels_per_meter(P);
-        let more = max(least - STRAND_WIDTH * abs(facing), 0.0);
+        let more = max(least - hair.strand_width * abs(facing), 0.0);
         out.world_position += vec4(screen * (side * 0.5 * more), 0.0);
     }
 }

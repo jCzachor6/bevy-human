@@ -6,7 +6,9 @@ use bevy::{
     image::{ImageSampler, ImageSamplerDescriptor},
     render::render_resource::{TextureViewDescriptor, TextureViewDimension},
 };
-use bevy_human_hair::{FiberImages, HairLook, HairMaterial, HairView, StrandAttributes};
+use bevy_human_hair::{
+    FiberAtlas, FiberImages, HairKind, HairLook, HairMaterial, HairSpec, HairView, StrandAttributes,
+};
 
 /// The fiber images of a hair surface, ready to upload.
 pub(crate) struct HairPaint {
@@ -87,13 +89,14 @@ impl HairPaint {
     }
 }
 
-/// The fiber atlas of the hair of the recipe.
-pub(super) fn atlas(materials: &Materials<'_>) -> HumanResult<Arc<bevy_human_hair::FiberAtlas>> {
-    let spec = materials
-        .human
-        .recipe
-        .hair()
-        .ok_or_else(|| error("hair needs a recipe"))?;
+/// The hair or the beard of the recipe.
+pub(super) fn spec(materials: &Materials<'_>, kind: HairKind) -> HumanResult<HairSpec> {
+    let spec = materials.human.recipe.hair_of(kind);
+    spec.ok_or_else(|| error("hair needs a recipe"))
+}
+
+/// The fiber atlas of a hair.
+pub(super) fn atlas(spec: &HairSpec) -> HumanResult<Arc<FiberAtlas>> {
     #[cfg(feature = "ips")]
     return bevy_human_hair::ips::atlas(spec.seed);
     #[cfg(not(feature = "ips"))]
@@ -103,21 +106,11 @@ pub(super) fn atlas(materials: &Materials<'_>) -> HumanResult<Arc<bevy_human_hai
     }
 }
 
-/// The look of the hair of the recipe.
-pub(super) fn look(materials: &Materials<'_>) -> HumanResult<HairLook> {
-    let spec = materials
-        .human
-        .recipe
-        .hair()
-        .ok_or_else(|| error("hair needs a recipe"))?;
-    Ok(HairLook::new(&spec))
-}
-
 /// The paint of a hair surface. It holds no images of a standard material.
-pub(super) fn paint(atlas: &bevy_human_hair::FiberAtlas, blocks: Blocks) -> Paint {
+pub(super) fn paint(id: &AssetId, atlas: &FiberAtlas, blocks: Blocks) -> Paint {
     let hair = HairPaint::new(FiberImages::shared(atlas), blocks);
     Paint {
-        material: native(),
+        material: native(id.clone()),
         images: std::array::from_fn(|_| None),
         kinds: BTreeSet::new(),
         bytes: hair.bytes(),
@@ -128,9 +121,9 @@ pub(super) fn paint(atlas: &bevy_human_hair::FiberAtlas, blocks: Blocks) -> Pain
 
 /// A description of the hair material for code that reads paints: masked and seen
 /// from both sides.
-fn native() -> NativeMaterial {
+fn native(id: AssetId) -> NativeMaterial {
     NativeMaterial {
-        id: bevy_human_hair::material(),
+        id,
         color_srgba: [1.0; 4],
         roughness: 0.6,
         metallic: 0.0,

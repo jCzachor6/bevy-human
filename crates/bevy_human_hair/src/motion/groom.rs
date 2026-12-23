@@ -1,5 +1,5 @@
 //! How the hair of each style moves.
-use crate::HairStyle;
+use crate::{HairStyle, Style};
 
 /// The motion of the free part of a kind of hair. Frequencies are angular, in radians per
 /// second: a spring of frequency `w` returns a displacement `d` with the acceleration
@@ -45,10 +45,21 @@ const LOOSE: Groom = Groom {
 };
 
 /// The motion of the loose guides of a style.
-pub(super) fn loose(style: HairStyle) -> Groom {
+pub(super) fn loose(style: Style) -> Groom {
     match style {
+        // A long beard is dense where it leaves the jaw, and light at its end.
+        Style::Beard(_) => Groom {
+            dome: 1.0,
+            spacing: 0.024,
+            smooth: 0.012,
+            hold: [60.0, 5.0],
+            fade: 0.05,
+            bend: 22.0,
+            damping: 3.4,
+            ..LOOSE
+        },
         // Only the tips of a crop move, and little.
-        HairStyle::TexturedCrop => Groom {
+        Style::Hair(HairStyle::TexturedCrop) => Groom {
             dome: -1.0,
             still: 0.45,
             spacing: 0.014,
@@ -60,7 +71,7 @@ pub(super) fn loose(style: HairStyle) -> Groom {
             ..LOOSE
         },
         // Coils keep their volume; its outside gives a little.
-        HairStyle::TightCoils => Groom {
+        Style::Hair(HairStyle::TightCoils) => Groom {
             dome: -1.0,
             still: 0.3,
             spacing: 0.02,
@@ -77,8 +88,8 @@ pub(super) fn loose(style: HairStyle) -> Groom {
 
 /// The motion of the hair of a bundle past its tie. In a braid the whole bundle bends as one
 /// piece, which the second value tells; a tail is loose there.
-pub(super) fn bound(style: HairStyle) -> (Groom, bool) {
-    if style == HairStyle::WovenBraid {
+pub(super) fn bound(style: Style) -> (Groom, bool) {
+    if style == Style::Hair(HairStyle::WovenBraid) {
         let braid = Groom {
             dome: 1.0,
             spacing: 0.03,

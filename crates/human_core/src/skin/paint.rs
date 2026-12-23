@@ -7,10 +7,14 @@
 //! its base program.
 
 use super::{
-    BAND_OVERLAP, Islands, LAYERS, PLACEMENTS, Placement, Program, Region, SIZE, decal, details,
-    eyes, lips, mesh::RegionMesh, on_head,
+    BAND_OVERLAP, Islands, LAYERS, PLACEMENTS, Placement, Program, Region, SIZE, STUBBLE, decal,
+    details, eyes, lips, mesh::RegionMesh, on_head,
 };
-use crate::{Vec2, Vec3, geometry::BaseModel, hair::ScalpChart};
+use crate::{
+    Vec2, Vec3,
+    geometry::BaseModel,
+    hair::{BeardChart, ScalpChart},
+};
 use std::collections::BTreeMap;
 
 /// The region of a mesh that has each triangle of the program.
@@ -43,6 +47,40 @@ fn scalp(model: &BaseModel, places: &[Place]) -> RegionMesh {
                 SCALP,
                 triangle.map(|at| place.points[at].to_array()),
                 triangle.map(|at| canvas(rays[at])),
+            );
+        }
+    }
+    mesh
+}
+
+/// The region of a mesh that has the lower face and the neck, on the canvas of the chart of the
+/// beards.
+pub const BEARD: &str = "beard";
+
+/// The skin of the beard on the skin image: on the head, on the larger island of the lips and
+/// on the body. It is empty for a model of another topology.
+fn beard(model: &BaseModel, places: &[Place]) -> RegionMesh {
+    let mut mesh = RegionMesh::default();
+    if ScalpChart::new(&model.logical_positions).is_none() {
+        return mesh;
+    }
+    let chart = BeardChart::hm08();
+    for place in places {
+        let canvas = |vertex: &u32| Some(BeardChart::to_unit(chart.place(*vertex)?).to_array());
+        let Some(canvas) = place
+            .vertices
+            .iter()
+            .map(canvas)
+            .collect::<Option<Vec<_>>>()
+        else {
+            continue;
+        };
+        for corner in 1..canvas.len() - 1 {
+            let triangle = [0, corner, corner + 1];
+            mesh.push(
+                BEARD,
+                triangle.map(|at| place.points[at].to_array()),
+                triangle.map(|at| canvas[at]),
             );
         }
     }
@@ -364,14 +402,21 @@ pub(super) fn paints(
                 None => features,
             };
             let mut mesh = features.unwrap_or_default();
-            if layer.name == crate::hair::SCALP {
-                mesh.extend(scalp(model, places));
-            }
+            // The hair and the beard have charts of their own. For a model without them the
+            // program gets the chart of the region, and paints nothing there.
+            let own_chart = match layer.name {
+                crate::hair::SCALP => scalp(model, places),
+                STUBBLE => beard(model, places),
+                _ => RegionMesh::default(),
+            };
+            let on_region = own_chart.corners.is_empty();
+            mesh.extend(own_chart);
             // Each polygon that shows the program: its corners on the image, and on the
             // canvas of the region.
             let mut shown: Vec<(&[Vec2], Vec<Vec2>, &Placement)> = Vec::new();
             for place in places.iter().filter(|place| {
-                place.placement.region == program.region
+                on_region
+                    && place.placement.region == program.region
                     && (side == Side::Both || (side == Side::Left) == place.placement.left)
             }) {
                 let canvas = |points: &[Vec2]| -> Vec<Vec2> {

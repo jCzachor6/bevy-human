@@ -1,8 +1,9 @@
 //! The SDK is needed only for changes to the sources. The runtime reads the
 //! embedded programs and returns pairs and pixels without an engine or window.
 use crate::{
-    FIBERS, FiberAtlas, FiberMap, GuideLayout, HairShape, HairStyle, PROGRAMS, error,
+    FIBERS, FiberAtlas, FiberMap, GuideLayout, HairShape, HairStyle, PROGRAMS, Style, error,
     layout::{MAX_GUIDES, MAX_KNOTS, PointLists, integer, tile},
+    of_kind,
 };
 use human_core::{ErrorCode, HumanResult};
 use infinite_props::{Generated, ImageKind, InputValue, OutputKind, Program, Request};
@@ -73,28 +74,47 @@ fn combed(style: HairStyle) -> Option<([f32; 4], i32)> {
 
 /// Generate only the layout. Color and gray selection cannot affect the request.
 pub fn guides(shape: HairShape, tiles: u32) -> HumanResult<GuideLayout> {
+    draw(shape, tiles).map_err(of_kind(shape.style.kind()))
+}
+
+fn draw(shape: HairShape, tiles: u32) -> HumanResult<GuideLayout> {
     let style = shape.style.name();
     let mut request = Request::seed(shape.seed);
     for (name, value, range) in [
         ("length", shape.length, 0.7..=1.3),
         ("fullness", shape.density, 0.6..=1.4),
         ("curl", shape.curl, 0.0..=1.0),
-        ("temples", shape.temples, 0.0..=1.0),
     ] {
         if !range.contains(&value) {
             return Err(invalid(format!("invalid {name} input for {style}")));
         }
         request = request.input(name, InputValue::F32(value));
     }
-    let mut own = lists(&run(program(style)?, request.clone())?)?;
-    if let Some((angles, mode)) = combed(shape.style) {
+    let own = match shape.style {
+        Style::Hair(style) => {
+            let temples = InputValue::F32(shape.temples.clamp(0.0, 1.0));
+            hair(style, request.input("temples", temples))?
+        }
+        Style::Beard(style) => {
+            // `beard.ips` counts the styles from 1, in the order of their enum.
+            let request = request.input("style", InputValue::i32(1 + style as i32));
+            lists(&run(program("beard")?, request)?)?
+        }
+    };
+    GuideLayout::from_lists(&own, tiles)
+}
+
+/// The guides of a style, and the fine hair at its outline.
+fn hair(style: HairStyle, mut request: Request) -> HumanResult<PointLists> {
+    let mut own = lists(&run(program(style.name())?, request.clone())?)?;
+    if let Some((angles, mode)) = combed(style) {
         for (name, angle) in ["front", "temple", "side", "nape"].into_iter().zip(angles) {
             request = request.input(name, InputValue::F32(angle));
         }
         let request = request.input("mode", InputValue::i32(mode));
         append(&mut own, lists(&run(program("hairline")?, request)?)?);
     }
-    GuideLayout::from_lists(&own, tiles)
+    Ok(own)
 }
 
 /// Add the guides of one program to those of another one.
@@ -189,12 +209,12 @@ fn paint(variant: u32) -> HumanResult<FiberAtlas> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{STYLES, layout::Tie};
+    use crate::{BeardStyle, layout::Tie};
     const SEED: u32 = 1289981416;
 
     fn shape(style: HairStyle) -> HairShape {
         HairShape {
-            style,
+            style: Style::Hair(style),
             seed: SEED,
             length: 1.0,
             density: 1.0,
@@ -222,7 +242,7 @@ mod tests {
 
     #[test]
     fn every_style_is_repeatable_and_follows_its_seed() {
-        for style in STYLES.iter().copied() {
+        for style in HairStyle::ALL {
             let first = drawn(shape(style));
             assert_eq!(first, drawn(shape(style)), "{style:?}");
             for seed in [0, 7, SEED + 1, u32::MAX] {
@@ -242,7 +262,7 @@ mod tests {
 
     #[test]
     fn every_style_stays_in_its_limits_and_keeps_its_structure() {
-        for style in STYLES.iter().copied() {
+        for style in HairStyle::ALL {
             let normal = drawn(shape(style));
             for seed in [1, 2, 3] {
                 for (length, density) in [(0.7, 0.6), (0.7, 1.4), (1.3, 0.6), (1.3, 1.4)] {
@@ -285,6 +305,71 @@ mod tests {
             };
             assert!(many(1.4) > 1.15 * many(0.6), "{style:?}");
         }
+    }
+
+    /// The edges of the upper and the lower lip on the chart of the beard, at a distance from the
+    /// middle. The mouth is a hole between them.
+    fn lips(x: f32) -> [f32; 2] {
+        const UPPER: [[f32; 2]; 6] = [
+            [0.0, -0.036],
+            [0.13, -0.04],
+            [0.155, -0.026],
+            [0.18, -0.009],
+            [0.21, 0.012],
+            [0.225, 0.03],
+        ];
+        const LOWER: [[f32; 2]; 4] = [[0.0, -0.025], [0.105, 0.0], [0.16, 0.015], [0.2, 0.03]];
+        let at = |edge: &[[f32; 2]]| {
+            let ends = edge.windows(2).find(|ends| x <= ends[1][0]);
+            ends.map_or(edge[edge.len() - 1][1], |ends| {
+                let [[a, from], [b, to]] = [ends[0], ends[1]];
+                from + (to - from) * (x - a) / (b - a)
+            })
+        };
+        [at(&UPPER), at(&LOWER)]
+    }
+
+    #[test]
+    fn every_beard_stays_in_its_limits_and_off_the_lips() {
+        let shape = |style: BeardStyle, seed| HairShape {
+            style: Style::Beard(style),
+            seed,
+            curl: style.default_curl() as f32,
+            temples: 0.0,
+            ..self::shape(HairStyle::LooseWaves)
+        };
+        let mut counts = Vec::new();
+        for style in BeardStyle::ALL {
+            let first = drawn(shape(style, SEED));
+            assert_eq!(first, drawn(shape(style, SEED)), "{style:?}");
+            assert_ne!(first, drawn(shape(style, SEED + 1)), "{style:?}");
+            for (length, density) in [(0.7, 0.6), (0.7, 1.4), (1.3, 0.6), (1.3, 1.4)] {
+                for curl in [0.0, 1.0] {
+                    drawn(HairShape {
+                        length,
+                        density,
+                        curl,
+                        ..shape(style, 3)
+                    });
+                }
+            }
+            for guide in first.guides() {
+                // Only a long beard hangs, and no hair grows on the red of the lips.
+                let free = guide
+                    .free
+                    .expect("a beard tells where its hair leaves the skin");
+                assert!(style == BeardStyle::LongBeard || free.hangs == guide.count);
+                let at = human_core::hair::BeardChart::from_unit(guide.root.into());
+                let [upper, lower] = lips(at.x.abs());
+                let red = (upper + 0.004..lower - 0.004).contains(&at.y);
+                assert!(!red, "{style:?}: guide {} at {at}", guide.id);
+            }
+            counts.push(first.guides().len());
+        }
+        let [_, short, full, long, moustache, goatee] = counts[..] else {
+            panic!("a count for each style")
+        };
+        assert!(moustache < goatee && goatee < short && short <= full && full < long);
     }
 
     #[test]

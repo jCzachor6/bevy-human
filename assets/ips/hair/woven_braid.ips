@@ -73,13 +73,13 @@ asset WovenBraid {
       stream.pop()
       a = a - floor((a + 3.14159265) / 6.2831853) * 6.2831853
       b = atan2({level, sqrt(max(0.0, 1.0 - level * level))})
-      line = chart.Hairline(angle = abs(a), temples = temples)
+      line = chart.Hairline(angle = a, polar = b, temples = temples, bays = bays(a))
       // The locks begin one after another behind the first hairs of the outline.
-      if (float(i) < places && rank < max(0.85, amount) * smoothstep(0.0, 0.13, line.limit - b) && first < 296) {
+      if (float(i) < places && rank < max(0.85, amount) * smoothstep(0.0, 0.13, line.inside) && first < 296) {
         s = chart.Scalp(azimuth = a, polar = b)
         strand = strand_of(s, part)
         place(s, 1000 + i, 1, 5, strand + 1, first, knot, drawn + 3)
-        weave(s, 1000 + i, strand, drawn + 3, part, line.limit - b, low, lean, reach, turns, fullness, curl)
+        weave(s, 1000 + i, strand, drawn + 3, part, line.inside, low, lean, reach, turns, fullness, curl)
         ties = {1.0, float(drawn - 1)}
         first = first + 1
         knot = knot + drawn + 3
@@ -141,6 +141,11 @@ asset WovenBraid {
       first = first + 1
       knot = knot + 11
     }
+  }
+
+  // The small bays of the outline at an azimuth. All programs and the scalp draw the same.
+  bays(a: f32) -> f32 {
+    return noise.fbm({sin(a) * 7.0, cos(a) * 7.0}, 2, seed.initial().fork("bays"))
   }
 
   place(s: chart.Scalp, id: i32, kind: i32, tile: i32, lock: i32, order: i32, start: i32, count: i32) {

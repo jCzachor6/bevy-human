@@ -32,15 +32,13 @@ asset Hairline {
     part = pick(-1.0, 1.0) * (0.06 to 0.24)
     stream.pop()
     first = 0
-    // The strips. Those of the forehead stand closer, because everybody looks there. More lie
-    // where the outline turns around the ears.
+    // The strips. Those of the forehead stand closer, because everybody looks there.
     for i in 0..176 {
       stream.push(seed.initial().fork("soft").fork(i))
-      a = (float(i) + (0.0 to 1.0)) / 128.0 * 2.0 - 1.0
-      a = 3.14159265 * (0.62 * a + 0.38 * a * a * a)
-      if (i >= 128) { a = float(i % 2 * 2 - 1) * (1.06 + (float((i - 128) / 2) + (0.0 to 0.9)) * 0.034) }
-      line = chart.Hairline(angle = abs(a), temples = temples)
-      b = line.limit + 0.030 - 0.150 * (0.0 to 1.0)
+      place = chart.Along(t = (float(i) + (0.0 to 1.0)) / 176.0 * 2.0 - 1.0)
+      a = place.angle
+      line = chart.Hairline(angle = a, temples = temples, bays = bays(a))
+      b = line.limit + line.steep * (0.030 - 0.150 * (0.0 to 1.0))
       size = (0.15 to 0.25) * length
       width = (0.036 to 0.052) * sqrt(fullness)
       stream.pop()
@@ -52,10 +50,10 @@ asset Hairline {
     // Single hairs before the outline. Every fourth is a few hairs together.
     for i in 0..int(96.0 * fullness) {
       stream.push(seed.initial().fork("fine").fork(i))
-      a = -1.0 to 1.0
-      a = 3.14159265 * (0.70 * a + 0.30 * a * a * a)
-      line = chart.Hairline(angle = abs(a), temples = temples)
-      b = line.limit + 0.070 - 0.105 * sqrt(0.0 to 1.0)
+      place = chart.Along(t = -1.0 to 1.0)
+      a = place.angle
+      line = chart.Hairline(angle = a, temples = temples, bays = bays(a))
+      b = line.limit + line.steep * (0.065 - 0.100 * sqrt(0.0 to 1.0))
       size = 0.05 to 0.17
       stream.pop()
       tile = 4
@@ -63,6 +61,11 @@ asset Hairline {
       grow(4195328 + i, 3, tile, first, a, b, size, 0.045, front, temple, side, nape, 0.34, curl * 0.5, part, mode)
       first = first + 1
     }
+  }
+
+  // The small bays of the outline at an azimuth. All programs and the scalp draw the same.
+  bays(a: f32) -> f32 {
+    return noise.fbm({sin(a) * 7.0, cos(a) * 7.0}, 2, seed.initial().fork("bays"))
   }
 
   // A hair of five knots that bends along the head.

@@ -5,7 +5,7 @@ use human_core::{ContentDigest, ErrorCode, HumanResult};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The most guides of one layout.
-pub const MAX_GUIDES: usize = 2048;
+pub const MAX_GUIDES: usize = 4096;
 /// The tiles of the fiber atlas, in the order of `fibers.ips`.
 pub mod tile {
     /// A dense lock.
@@ -26,10 +26,10 @@ pub mod tile {
     pub const COIL: u32 = 7;
     /// Hair that leaves the skin all over the upper half of its tile, for a soft hairline.
     pub const HAIRLINE: u32 = 8;
-    /// The short curved hair of a beard, which leaves the skin in the same way.
+    /// The hairs of a beard side by side, which leave the skin in the same way.
     pub const BEARD: u32 = 9;
-    /// A few separate hairs of a beard.
-    pub const BRISTLES: u32 = 10;
+    /// The same for a coiled beard.
+    pub const COILED_BEARD: u32 = 10;
     /// A few long hairs that go their own ways.
     pub const STRAYS: u32 = 11;
     /// The number of tiles.
@@ -64,6 +64,19 @@ pub struct Guide {
     pub count: u32,
     /// The tie that gathers the guide. `None` for a loose guide.
     pub tie: Option<Tie>,
+    /// Where the hair of a beard leaves the skin. `None` for a hair that lies on it.
+    pub free: Option<Free>,
+}
+
+/// How the hair of a beard goes on. Its first knots are places on the chart of the lower face.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Free {
+    /// The first knot that leaves the skin. From there on the hair goes on in the frame of the
+    /// skin at the knot before.
+    pub leaves: u32,
+    /// The first knot that hangs: its offsets go from the chin to the left and down, and its
+    /// lift forward.
+    pub hangs: u32,
 }
 
 /// Where a guide joins a bundle, such as a tail or a braid. Up to the tie, the guide
@@ -102,7 +115,7 @@ pub struct GuideLayout {
 }
 
 /// Root outputs of a version 1 layout. No image dimensions enter these values. The lists
-/// `ties` and `bands` are optional: loose hair has neither.
+/// `ties`, `bands` and `free` are optional: loose hair has none of them.
 pub type PointLists = BTreeMap<String, Vec<[f32; 2]>>;
 
 pub(crate) fn integer(value: f32, field: &str) -> HumanResult<u32> {
@@ -140,6 +153,7 @@ impl GuideLayout {
         let shape = per_guide("shape")?;
         // A bundle ID counts from 1. A loose guide has 0.
         let ties = lists.get("ties").map(|_| per_guide("ties")).transpose()?;
+        let free = lists.get("free").map(|_| per_guide("free")).transpose()?;
         let path = read("path", MAX_GUIDES * MAX_KNOTS, None)?;
         let profile = read("profile", MAX_GUIDES * MAX_KNOTS, Some(path.len()))?;
         let mut guides = Vec::with_capacity(roots.len());
@@ -163,6 +177,13 @@ impl GuideLayout {
                 layer: integer(shape[i][0], "shape.layer")?,
                 tile: integer(shape[i][1], "shape.tile")?,
                 tie,
+                free: match free {
+                    Some(free) => Some(Free {
+                        leaves: integer(free[i][0], "free.leaves")?,
+                        hangs: integer(free[i][1], "free.hangs")?,
+                    }),
+                    None => None,
+                },
             });
         }
         let knots = path
@@ -250,6 +271,11 @@ impl GuideLayout {
             }
             if path[0].offset != [0.0; 2] || path[0].lift != 0.0 {
                 return Err(fail("does not start at its root"));
+            }
+            if let Some(Free { leaves, hangs }) = guide.free
+                && !(1..=hangs).contains(&leaves)
+            {
+                return Err(fail("leaves the skin before its root or after it hangs"));
             }
             if let Some(Tie { bundle, knot }) = guide.tie {
                 if knot < 2 || knot + 1 >= guide.count {
@@ -411,6 +437,7 @@ mod tests {
             first,
             count,
             tie: None,
+            free: None,
         }
     }
 
@@ -444,7 +471,7 @@ mod tests {
     #[test]
     fn a_broken_layout_names_its_problem() {
         let knots = || [path(3), path(2)].concat();
-        assert!(rejected(vec![], vec![]).contains("1 to 2048 guides"));
+        assert!(rejected(vec![], vec![]).contains("1 to 4096 guides"));
         assert!(rejected(vec![guide(7, 0, 3), guide(7, 3, 2)], knots()).contains("repeats"));
         assert!(rejected(vec![guide(7, 0, 3), guide(9, 2, 3)], knots()).contains("previous"));
         assert!(rejected(vec![guide(7, 0, 3), guide(9, 3, 3)], knots()).contains("past the end"));
@@ -464,7 +491,7 @@ mod tests {
         assert!(rejected(vec![guide(7, 0, 3)], infinite).contains("finite"));
         let count = MAX_GUIDES as u32 + 1;
         let many: Vec<_> = (0..count).map(|i| guide(i, i * 2, 2)).collect();
-        assert!(rejected(many, path(2 * count as usize)).contains("2049"));
+        assert!(rejected(many, path(2 * count as usize)).contains(&count.to_string()));
     }
 
     #[test]

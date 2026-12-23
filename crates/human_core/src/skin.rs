@@ -186,6 +186,9 @@ impl Layer {
 /// age of the body (0 to 1).
 pub const COMMON_INPUTS: [&str; 3] = ["tone", "side", "age"];
 
+/// The layer that shows a shaved beard, on the chart of the beards (`hair::BeardChart`).
+pub const STUBBLE: &str = "stubble";
+
 /// The program that rolls the skin tone from the seed, or takes it from its input
 /// `tone`. Its image is one pixel. Each other program gets that colour as `tone`.
 pub const TONE: &[u8] = include_bytes!("../programs/skin/tone.iprop");
@@ -331,6 +334,21 @@ pub const LAYERS: &[Layer] = &[
             program!("moles_head", Head, 0),
             program!("moles_body", Body, 0),
         ],
+    },
+    // A shaved beard on the chart of the beards, which lies on the head, the lips and the neck.
+    // It is also the ground of a grown beard.
+    Layer {
+        name: STUBBLE,
+        each_side: false,
+        over_seams: true,
+        on_request: true,
+        inputs: &[
+            ("amount", PART),
+            ("length", PART),
+            ("tint", InputKind::Color),
+            ("gray", PART),
+        ],
+        programs: &[program!("stubble", Head, 0, Color)],
     },
     // The roots of the hair, in its colour. `hair::rooted_skin` sets what the recipe does
     // not. Both sides are one run on the chart of the scalp.

@@ -4,7 +4,6 @@ use crate::{
     FiberAtlas, Guide, HairLayer, Knot,
     build::{HairBundle, HairStrip, Sheet},
     chart::Root,
-    contact::Contact,
     error,
     layout::tile,
     paths::{Path, blend},
@@ -27,8 +26,6 @@ const TIGHT: f32 = 0.3;
 /// Half of the thickness of a lock over half of its width.
 const THICK: f32 = 0.5;
 
-/// Half of the width of a single hair, in meters.
-const STRAND: f32 = 0.00012;
 /// The distance between the points that a curve is first drawn with, in head widths.
 const FINE: f32 = 0.055;
 /// How far a curve may leave its rows, and the longest piece without a row, in head widths. A
@@ -46,6 +43,8 @@ const NARROW: [f32; 4] = [1.0, 0.6, 0.3, 0.12];
 #[derive(Clone, Copy)]
 struct Sample {
     p: Vec3,
+    /// The knot before the row, and the share of the way to the next one.
+    at: f32,
     width: f32,
     arc: f32,
     /// The direction that the strip shows, how firmly it keeps to it, and how far it
@@ -105,6 +104,7 @@ fn trace(path: &Path, knots: &[Knot], head: f32) -> Vec<Sample> {
     let points = &path.points;
     let mut samples = vec![Sample {
         p: points[0],
+        at: 0.,
         width: knots[0].half_width * head,
         arc: 0.,
         facing: path.facing[0].0,
@@ -137,6 +137,7 @@ fn trace(path: &Path, knots: &[Knot], head: f32) -> Vec<Sample> {
                 let [(from, hold), (to, held)] = [path.facing[i], path.facing[i + 1]];
                 samples.push(Sample {
                     p,
+                    at: i as f32 + t,
                     width: mix(knots[i].half_width, knots[i + 1].half_width) * head,
                     arc: prior.arc + step,
                     facing: from.lerp(to, t),
@@ -224,17 +225,18 @@ struct Strip {
 }
 
 /// Draw the ribbons of a guide and give the points of its curve. `apart` scales the distance
-/// between the rows.
+/// between the rows. `head` is the width of the head, `single` that of a single hair, and `clear`
+/// pushes a vertex out of the head.
 pub(super) fn emit(
     sheets: &mut [Sheet; 4],
     guide: &Guide,
     (path, knots, apart): (&Path, &[Knot], f32),
     (root, bundle): (&Root, Option<&HairBundle>),
-    skin: &Contact,
+    (head, single, clear): (f32, f32, &dyn Fn(Vec3) -> Vec3),
     atlas: &FiberAtlas,
 ) -> HumanResult<Vec<(Vec3, f32)>> {
     let main = guide.tile;
-    let samples = sample(path, knots, skin.width, apart);
+    let samples = sample(path, knots, head, apart);
     if samples.len() < 2 {
         return Err(error(
             ErrorCode::HumanGeometry,
@@ -261,6 +263,7 @@ pub(super) fn emit(
         for (point, frame) in frames.iter().enumerate() {
             let Sample {
                 p,
+                at,
                 width,
                 arc,
                 tied,
@@ -295,16 +298,18 @@ pub(super) fn emit(
             // The fibers of the tiles end in points of their own.
             let taper = 1. - 0.5 * smooth(0.7, 1., u);
             let half = if s.tile == tile::STRAND {
-                STRAND * taper
+                0.5 * single * taper
             } else {
                 (width * s.scale * taper).max(0.000012)
             };
             // The hair past a tie moves as one piece, whatever its roots do.
             let bundle = bundle.map_or(&root.weights, |b| &b.weights);
-            let weights = blend([(&root.weights[..], 1. - tied), (bundle, tied)].into_iter());
+            let own = path.skin(at);
+            let own = own.as_ref().unwrap_or(&root.weights);
+            let weights = blend([(&own[..], 1. - tied), (bundle, tied)].into_iter());
             let row = |share: f32| {
                 [-1., 1.].map(|edge| {
-                    let pos = skin.over(center + side * (edge * half * share), 0.0025, root.point);
+                    let pos = clear(center + side * (edge * half * share));
                     let n = (normal + side * (0.14 * edge)).normalize_or(normal);
                     (pos, n)
                 })
@@ -349,7 +354,7 @@ pub(super) fn emit(
                         }
                     }
                     surface.indices.extend(faces.map(|i| j as u32 + i));
-                } else if arc - last > PIECE * apart * skin.width {
+                } else if arc - last > PIECE * apart * head {
                     // Bridge over the row, or begin the ribbon anew where the bridge would
                     // be long.
                     ends = row(0.12);
