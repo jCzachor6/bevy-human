@@ -39,7 +39,23 @@ struct Place {
     weights: [f32; 3],
     point: Vec3,
     normal: Vec3,
-    /// The directions along the skin in which the axes of the chart grow.
+    /// The steps along the skin for a step of one along each axis of the chart. They are not at
+    /// right angles where the chart is sheared.
+    across: Vec3,
+    down: Vec3,
+}
+
+impl Place {
+    /// A step along the skin in the direction of a step on the chart, and as long as it.
+    fn step(&self, way: Vec2) -> Vec3 {
+        (self.across * way.x + self.down * way.y).normalize_or_zero() * way.length()
+    }
+}
+
+/// The normal of a vertex, and the steps for the axes of the chart, summed over its triangles.
+#[derive(Clone, Copy, Default)]
+struct Frame {
+    normal: Vec3,
     across: Vec3,
     down: Vec3,
 }
@@ -51,8 +67,7 @@ pub(crate) struct Jaw<'a> {
     faces: Vec<(u32, [Vec2; 3])>,
     /// The faces that touch each cell of the unit square of the chart.
     cells: Vec<Vec<u32>>,
-    /// The normal of each vertex, and the direction in which the chart grows down there.
-    frames: HashMap<u32, (Vec3, Vec3)>,
+    frames: HashMap<u32, Frame>,
     chin: Vec3,
     width: f32,
 }
@@ -64,7 +79,7 @@ impl<'a> Jaw<'a> {
         let chin = *input.positions.get(CHIN).ok_or_else(missing)?;
         let chart = BeardChart::hm08();
         let mut faces = Vec::new();
-        let mut frames = HashMap::<u32, (Vec3, Vec3)>::new();
+        let mut frames = HashMap::<u32, Frame>::new();
         for (i, tri) in input.triangles.iter().enumerate() {
             let [Some(a), Some(b), Some(c)] = tri.map(|id| chart.place(id)) else {
                 continue;
@@ -74,13 +89,15 @@ impl<'a> Jaw<'a> {
             if area.abs() < 1e-9 {
                 continue;
             }
-            // The step on the skin for a step down on the chart, from two edges of both.
+            // The steps on the skin for the axes of the chart, from two edges of both.
             let [p, q, r] = tri.map(|id| input.positions[id as usize]);
+            let across = ((q - p) * f.y - (r - p) * e.y) / area;
             let down = ((r - p) * e.x - (q - p) * f.x) / area;
             for id in *tri {
                 let frame = frames.entry(id).or_default();
-                frame.0 += (q - p).cross(r - p);
-                frame.1 += down.normalize_or_zero() * area.abs();
+                frame.normal += (q - p).cross(r - p);
+                frame.across += across * area.abs();
+                frame.down += down * area.abs();
             }
             faces.push((i as u32, [a, b, c]));
         }
@@ -108,16 +125,21 @@ impl<'a> Jaw<'a> {
         })
     }
 
-    /// The skin at a place of the chart, or the nearest skin for a place beside it.
-    fn at(&self, place: Vec2) -> Place {
+    /// The triangle at a place, and the weights of its corners. `None` beside the chart, as in the
+    /// mouth. There the nearest skin can be that of the other lip, so no hair follows it.
+    fn find(&self, place: Vec2) -> Option<(usize, [f32; 3])> {
         let unit = BeardChart::to_unit(place) * CELLS as f32;
         let inside = unit.cmpge(Vec2::ZERO).all() && unit.cmplt(Vec2::splat(CELLS as f32)).all();
         let cell = inside.then(|| &self.cells[unit.y as usize * CELLS + unit.x as usize]);
-        let found = cell.into_iter().flatten().find_map(|&k| {
+        cell.into_iter().flatten().find_map(|&k| {
             let corners = self.faces[k as usize].1;
             Some((k as usize, barycentric(corners, place)?))
-        });
-        let (face, weights) = found.unwrap_or_else(|| {
+        })
+    }
+
+    /// The skin at a place of the chart, or the nearest skin for a place beside it.
+    fn at(&self, place: Vec2) -> Place {
+        let (face, weights) = self.find(place).unwrap_or_else(|| {
             let all = self
                 .faces
                 .iter()
@@ -126,15 +148,17 @@ impl<'a> Jaw<'a> {
             best.map_or((0, [1.0, 0.0, 0.0]), |(k, (weights, _))| (k, weights))
         });
         let corners = self.corners(face).map(|id| {
-            let (n, d) = self.frames[&id];
-            let point = self.input.positions[id as usize];
-            (point, n.normalize_or_zero(), d.normalize_or_zero())
+            let frame = self.frames[&id];
+            let normal = frame.normal.normalize_or_zero();
+            (self.input.positions[id as usize], normal, frame)
         });
-        let (mut flat, mut normal, mut down) = (Vec3::ZERO, Vec3::ZERO, Vec3::ZERO);
-        for ((p, n, d), w) in corners.into_iter().zip(weights) {
+        let (mut flat, mut normal) = (Vec3::ZERO, Vec3::ZERO);
+        let (mut across, mut down) = (Vec3::ZERO, Vec3::ZERO);
+        for ((p, n, frame), w) in corners.into_iter().zip(weights) {
             flat += p * w;
             normal += n * w;
-            down += d * w;
+            across += frame.across * w;
+            down += frame.down * w;
         }
         // The drawn skin is round between the vertices: move the point toward the planes that
         // touch the skin at its corners.
@@ -144,15 +168,13 @@ impl<'a> Jaw<'a> {
         }
         let point = flat.lerp(round, ROUND);
         let normal = normal.normalize_or(Vec3::Z);
-        let down = down.reject_from_normalized(normal);
-        let down = down.normalize_or(normal.any_orthonormal_vector());
         Place {
             face,
             weights,
             point,
             normal,
-            across: down.cross(normal),
-            down,
+            across: across.reject_from_normalized(normal),
+            down: down.reject_from_normalized(normal),
         }
     }
 
@@ -198,7 +220,7 @@ impl<'a> Jaw<'a> {
         let root = BeardChart::from_unit(guide.root.into());
         let knots = layout.knots(guide);
         let count = knots.len();
-        let [leaves, hangs] = guide
+        let [mut leaves, hangs] = guide
             .free
             .map_or([count; 2], |f| [f.leaves, f.hangs].map(|k| k as usize));
         let mut points = Vec::with_capacity(count);
@@ -209,13 +231,17 @@ impl<'a> Jaw<'a> {
         for (k, knot) in knots.iter().enumerate() {
             let offset = Vec2::from(knot.offset);
             let up = (ROOT_GAP + knot.lift) * self.width;
+            // Past the edge of the chart there is no skin to follow.
+            if k > 0 && k < leaves && self.find(root + offset).is_none() {
+                leaves = k;
+            }
             if k < leaves {
                 last = (self.at(root + offset), offset);
             }
             let (at, from) = &last;
             points.push(if k < hangs {
                 let way = (offset - *from) * self.width;
-                let point = at.point + at.across * way.x + at.down * way.y + at.normal * up;
+                let point = at.point + at.step(way) + at.normal * up;
                 if k < leaves {
                     point
                 } else {
@@ -254,6 +280,9 @@ impl<'a> Jaw<'a> {
     /// Keep straight hair above the skin that curves toward it. A length on the chart is about
     /// the length on the skin, so the place of a knot on the chart is near its foot.
     fn outside(&self, point: Vec3, place: Vec2) -> Vec3 {
+        if self.find(place).is_none() {
+            return point;
+        }
         let skin = self.at(place);
         let way = point - skin.point;
         let short = CLEAR * self.width - way.dot(skin.normal);

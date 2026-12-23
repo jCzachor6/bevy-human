@@ -134,6 +134,8 @@ pub struct HairUniform {
     cutoff: f32,
     mean: f32,
     strand_tile: u32,
+    /// The width of a single hair in meters.
+    strand_width: f32,
 }
 
 impl AsBindGroupShaderType<HairUniform> for HairMaterial {
@@ -150,6 +152,7 @@ impl AsBindGroupShaderType<HairUniform> for HairMaterial {
             mean: self.mean.max(1e-3),
             // The renderer keeps the strips of single strands a pixel wide or more.
             strand_tile: tile::STRAND,
+            strand_width: self.look.strand,
             ..default()
         };
         for (i, place) in self.places.iter().enumerate() {

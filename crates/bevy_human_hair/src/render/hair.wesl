@@ -51,7 +51,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let fiber = sample_fiber(strand);
     let flow = sample_flow(strand);
     // The gray rank of the fiber and its spread, or their means where a pixel holds several.
-    let ranks = vec2(fiber.b, flow.z);
+    // All single hairs show the same tile: the group value of its strip gives each one its rank,
+    // and below its tone.
+    let single = strand.layer == hair.strand_tile;
+    let own_rank = fract(strand.group * 39.55);
+    let ranks = select(vec2(fiber.b, flow.z), vec2(own_rank, 4.0 * own_rank * (1.0 - own_rank)), single);
 @if(VERTEX_COLORS)
     let light = in.color.w;
 @if(!VERTEX_COLORS)
@@ -125,13 +129,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // fibers and of their locks. The rank of a fiber decides whether it is gray, along its
     // whole length.
     let lock = lock_values(strand, flow.w);
-    let lum = max(fiber.r * fiber.r, 1e-4) / max(hair.mean, 1e-4);
+    let tone = select(1.0, mix(0.4, 1.6, fract(group * 48.31 + 0.2)), single);
+    let lum = max(fiber.r * fiber.r, 1e-4) / max(hair.mean, 1e-4) * tone;
     let gradient = mix(0.88, 1.0, smoothstep(0.0, 0.35, local.y))
         * mix(1.0, 1.08, smoothstep(0.6, 1.0, local.y));
     let gray = gray_share(ranks, hair.gray.w);
     // Some groups lie deeper in the hair or grew darker.
     let shade = mix(0.90, 1.08, fract(group * 13.71 + 0.37)) * mix(0.90, 1.10, lock.y);
-    let dyed = hair.pigment.rgb * pow(lum, hair.pigment.w) * gradient * shade;
+    // Some hair is redder than the rest.
+    let warm = mix(vec3(0.93, 1.0, 1.07), vec3(1.10, 1.0, 0.90), fract(group * 36.47));
+    let dyed = hair.pigment.rgb * pow(lum, hair.pigment.w) * gradient * shade * warm;
     let grayed = hair.gray.rgb * lum * mix(0.92, 1.0, local.y);
     // Light hair stays below the white point.
     let albedo = min(mix(dyed, grayed, gray), vec3(0.8));

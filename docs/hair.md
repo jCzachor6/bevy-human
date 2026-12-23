@@ -25,16 +25,21 @@ and curl are. Much long hair has the rows of its strips farther apart to stay in
 ### Beards
 
 `beard` has the fields of `hair` and styles of its own. Without it the face is clean shaven. A beard takes the
-colour and the gray of the hair unless it sets them.
+gray of the hair and its colour, a little lighter and warmer, unless it sets them. Below coiled hair it is coiled.
 
 | `beard.style` | Curl | What grows |
 | --- | --- | --- |
-| `stubble` | 0.20 | Hairs of 2 to 3 mm on the cheeks, the chin, the lip and the neck |
-| `short_beard` | 0.40 | A trimmed beard of about 1 cm |
-| `full_beard` | 0.55 | Up to 2 cm at the chin, shorter on the cheeks, with hairs that lie over the upper lip |
-| `long_beard` | 0.50 | A full beard with locks that hang before the chest. With `beard.motion` the solver moves them |
-| `moustache` | 0.35 | The upper lip only |
-| `goatee` | 0.45 | The lip, the chin and the line between them |
+| `stubble` | 0.00 | Hairs of 2 mm on the cheeks, the chin, the lip and the neck |
+| `short_beard` | 0.10 | A trimmed beard: 9 mm at the chin, 6 mm on the jaw, 2 mm at the borders |
+| `full_beard` | 0.20 | Up to 19 mm at the chin, with a moustache over the edge of the lip |
+| `long_beard` | 0.30 | A full beard with locks that hang before the chest. With `beard.motion` the solver moves them |
+| `moustache` | 0.10 | The upper lip only |
+| `goatee` | 0.10 | The lip, the chin and the line between them |
+
+A beard is an even field of fine hairs that follow one flow: down and slightly back on the cheeks and the chin, and from
+the middle to both sides over the lip. Below lie narrow strips with fifteen hairs each, flat on the skin. Over them grow
+about two thousand single hairs, each with its own tone and gray. The skin below has the layer `stubble`, which
+`human_core::hair::rooted_skin` switches on, so the border fades from a shadow over short hairs to full ones.
 
 A beard is a surface of its own, `HumanPart::Beard`, so a helmet can hide the hair and leave the beard. It has at most
 20,000 triangles and shares the fiber images with the hair of the same seed.

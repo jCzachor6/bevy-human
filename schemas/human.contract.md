@@ -249,14 +249,14 @@ The optional `beard` object selects facial hair. Without it the face is clean sh
 | `beard.seed` | `null`, use `face.seed` | Integer from `0` to `4294967295` |
 | `beard.length` | `1` | `[0.7,1.3]`, scale of the length of the hairs |
 | `beard.density` | `1` | `[0.6,1.4]`, scale of the number of hairs |
-| `beard.curl` | `null`, use the curl of the style | `[0,1]` |
-| `beard.tint` | `null`, the colour of the hair | Colour `#rrggbb` |
+| `beard.curl` | `null`, use the curl of the style | `[0,1]`. Above `0.5` the hairs are coiled |
+| `beard.tint` | `null`, the colour of the hair, a little lighter and warmer | Colour `#rrggbb` |
 | `beard.gray` | `null`, that of the hair | `[0,1]`, the fraction of gray hairs |
 | `beard.motion` | `false` | Boolean. It requires a `rig`. Only `long_beard` moves. |
 
-The curl of a style is `0.20` for `stubble`, `0.40` for `short_beard`, `0.55` for `full_beard`, `0.50` for `long_beard`,
-`0.35` for `moustache`, and `0.45` for `goatee`.
-Without a `hair` object the colour is the one that the generator picks for the hair, and no hair is gray.
+The curl of a style is `0` for `stubble`, `0.10` for `short_beard`, `moustache` and `goatee`, `0.20` for `full_beard`
+and `0.30` for `long_beard`. Below the hair `tight_coils` it is `0.80` for each style.
+Without a `hair` object the colour starts from the one that the generator picks for the hair, and no hair is gray.
 The rules and the errors of `hair` apply, with pointers under `/beard`. The style, the effective seed, the length, the
 density, and the effective curl give the shape. The tint, gray, and motion do not change the rest geometry.
 

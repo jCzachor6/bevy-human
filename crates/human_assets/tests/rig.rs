@@ -448,9 +448,10 @@ fn moved_roots(
 #[cfg(feature = "ips")]
 #[test]
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with hm08 and ual.core"]
-fn every_beard_follows_the_jaw_and_the_head() {
+fn every_beard_follows_the_face_and_leaves_the_mouth_free() {
     use bevy_human_hair::{BeardStyle, HairKind};
     use human_assets::generate::assemble;
+    use human_core::hair::BeardChart;
     use serde_json::json;
     for style in BeardStyle::ALL {
         let mut recipe: serde_json::Value = serde_json::from_str(default_recipe()).unwrap();
@@ -461,6 +462,24 @@ fn every_beard_follows_the_jaw_and_the_head() {
         let beard = &build.hair[&HairKind::Beard];
         let mut parts = build.generated.attachments.iter();
         let part = parts.find(|p| p.asset == HairKind::Beard.part()).unwrap();
+        // The hair over the lip ends at its red edge. A full beard lies over that edge.
+        let chart = BeardChart::hm08();
+        let positions = build.generated.logical_positions.iter();
+        let edge = (0..).zip(positions).filter_map(|(id, p)| {
+            let at = chart.place(id)?;
+            (at.x.abs() < 0.03 && (-0.045..-0.03).contains(&at.y)).then_some(p.y)
+        });
+        let edge = edge.fold(f32::MAX, f32::min);
+        let trimmed = !matches!(style, BeardStyle::FullBeard | BeardStyle::LongBeard);
+        let least = edge - if trimmed { 0.004 } else { 0.007 };
+        for guide in &beard.guides {
+            let at = BeardChart::from_unit(guide.uv.into());
+            if at.x.abs() < 0.10 && at.y < -0.04 {
+                let low = guide.knots.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+                let what = format!("{} guide {} at {at}", style.name(), guide.id);
+                assert!(low > least, "{what}: {low} below {least}");
+            }
+        }
         for (joint, turn) in [
             ("jaw", Quat::from_rotation_x(0.35)),
             ("Head", Quat::from_rotation_y(0.55)),

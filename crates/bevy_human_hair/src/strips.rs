@@ -346,12 +346,18 @@ pub fn strand_attributes(geometry: &RenderGeometry, atlas: &FiberImages) -> Stra
         }
     }
     let along = lengths.into_iter().zip(progress);
-    for ((shell, share), (length, progress)) in shells.iter_mut().zip(agreement).zip(along) {
+    let tiles = strands.iter().map(|strand| strand.tile as u32);
+    let along = along.zip(tiles);
+    for ((shell, share), ((length, progress), tile)) in shells.iter_mut().zip(agreement).zip(along)
+    {
         // A strip that lies across the hair around it keeps little of its shine. The ends of
         // long hair are worn.
         let worn = WORN * smooth(0.55, 1.0, progress) * smooth(0.12, 0.25, length);
+        // Short locks are the cut bed below the others. Single hairs and beards shine at any length.
+        let single = [tile::STRAND, tile::BEARD, tile::COILED_BEARD].contains(&tile);
+        let dull = if single { 0.8 } else { 0.35 };
         let shine = (0.12 + 0.88 * smooth(0.2, 0.65, share))
-            * (0.35 + 0.65 * smooth(DULL, SHINY, length))
+            * (dull + (1.0 - dull) * smooth(DULL, SHINY, length))
             * (1.0 - worn);
         shell[..3].iter_mut().for_each(|v| *v *= shine);
     }

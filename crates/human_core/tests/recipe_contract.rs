@@ -752,6 +752,14 @@ fn a_beard_has_the_fields_of_the_hair_and_its_own_place() {
         assert_eq!(again.canonical_json().unwrap(), text);
         assert!(!checked.recipe().same_build_inputs(shaven.recipe()));
     }
+    // It takes the colour of the hair, a little warmer, its gray, and the coils of coiled hair.
+    let both = altered(|v| {
+        v["hair"] = json!({"style": "tight_coils", "tint": "#201810", "gray": 0.2});
+        v["beard"] = json!({"style": "goatee"});
+    });
+    let spec = both.unwrap().beard().unwrap();
+    let own = (spec.tint, spec.gray, spec.curl);
+    assert_eq!(own, ([0x41, 0x2c, 0x1a], 0.2, 0.8));
     for (value, code, pointer) in [
         (
             json!({"style": "loose_waves"}),

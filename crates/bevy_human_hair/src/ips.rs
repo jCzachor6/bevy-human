@@ -307,6 +307,28 @@ mod tests {
         }
     }
 
+    /// The edges of the upper and the lower lip on the chart of the beard, at a distance from the
+    /// middle. The mouth is a hole between them.
+    fn lips(x: f32) -> [f32; 2] {
+        const UPPER: [[f32; 2]; 6] = [
+            [0.0, -0.036],
+            [0.13, -0.04],
+            [0.155, -0.026],
+            [0.18, -0.009],
+            [0.21, 0.012],
+            [0.225, 0.03],
+        ];
+        const LOWER: [[f32; 2]; 4] = [[0.0, -0.025], [0.105, 0.0], [0.16, 0.015], [0.2, 0.03]];
+        let at = |edge: &[[f32; 2]]| {
+            let ends = edge.windows(2).find(|ends| x <= ends[1][0]);
+            ends.map_or(edge[edge.len() - 1][1], |ends| {
+                let [[a, from], [b, to]] = [ends[0], ends[1]];
+                from + (to - from) * (x - a) / (b - a)
+            })
+        };
+        [at(&UPPER), at(&LOWER)]
+    }
+
     #[test]
     fn every_beard_stays_in_its_limits_and_off_the_lips() {
         let shape = |style: BeardStyle, seed| HairShape {
@@ -338,7 +360,8 @@ mod tests {
                     .expect("a beard tells where its hair leaves the skin");
                 assert!(style == BeardStyle::LongBeard || free.hangs == guide.count);
                 let at = human_core::hair::BeardChart::from_unit(guide.root.into());
-                let red = at.x.abs() < 0.18 && (-0.03..-0.02).contains(&at.y);
+                let [upper, lower] = lips(at.x.abs());
+                let red = (upper + 0.004..lower - 0.004).contains(&at.y);
                 assert!(!red, "{style:?}: guide {} at {at}", guide.id);
             }
             counts.push(first.guides().len());

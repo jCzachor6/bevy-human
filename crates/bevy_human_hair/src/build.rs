@@ -2,7 +2,8 @@
 //! hair product key; each actor keeps its own motion state.
 use crate::{
     FiberAtlas, GuideLayout, HairKind, HairSpec, ScalpInput, beard::Jaw, chart::Chart,
-    contact::Contact, error, layout::FIRST_AXIS, levels, of_kind, paths::paths, ribbons,
+    contact::Contact, error, layout::FIRST_AXIS, levels, look::strand_width, of_kind, paths::paths,
+    ribbons,
 };
 use human_core::{
     ContentDigest, ErrorCode, HumanResult, Vec3,
@@ -190,7 +191,8 @@ fn grow(
                 HairKind::Scalp => contact.over(point, 0.0025, root.point),
                 HairKind::Beard => point,
             };
-            let skin = (contact.width, &clear as &dyn Fn(Vec3) -> Vec3);
+            let single = strand_width(kind);
+            let skin = (contact.width, single, &clear as &dyn Fn(Vec3) -> Vec3);
             let curve = ribbons::emit(&mut sheets, guide, line, from, skin, atlas)?;
             curves.push(curve);
         }

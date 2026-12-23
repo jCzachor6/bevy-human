@@ -26,8 +26,6 @@ const TIGHT: f32 = 0.3;
 /// Half of the thickness of a lock over half of its width.
 const THICK: f32 = 0.5;
 
-/// Half of the width of a single hair, in meters.
-const STRAND: f32 = 0.00012;
 /// The distance between the points that a curve is first drawn with, in head widths.
 const FINE: f32 = 0.055;
 /// How far a curve may leave its rows, and the longest piece without a row, in head widths. A
@@ -227,13 +225,14 @@ struct Strip {
 }
 
 /// Draw the ribbons of a guide and give the points of its curve. `apart` scales the distance
-/// between the rows. `head` is the width of the head, and `clear` pushes a vertex out of it.
+/// between the rows. `head` is the width of the head, `single` that of a single hair, and `clear`
+/// pushes a vertex out of the head.
 pub(super) fn emit(
     sheets: &mut [Sheet; 4],
     guide: &Guide,
     (path, knots, apart): (&Path, &[Knot], f32),
     (root, bundle): (&Root, Option<&HairBundle>),
-    (head, clear): (f32, &dyn Fn(Vec3) -> Vec3),
+    (head, single, clear): (f32, f32, &dyn Fn(Vec3) -> Vec3),
     atlas: &FiberAtlas,
 ) -> HumanResult<Vec<(Vec3, f32)>> {
     let main = guide.tile;
@@ -299,7 +298,7 @@ pub(super) fn emit(
             // The fibers of the tiles end in points of their own.
             let taper = 1. - 0.5 * smooth(0.7, 1., u);
             let half = if s.tile == tile::STRAND {
-                STRAND * taper
+                0.5 * single * taper
             } else {
                 (width * s.scale * taper).max(0.000012)
             };

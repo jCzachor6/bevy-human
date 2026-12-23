@@ -173,9 +173,13 @@ impl HairSpec {
                 seed: beard.seed.unwrap_or(recipe.face.seed),
                 length: beard.length as f32,
                 density: beard.density as f32,
-                curl: beard.curl.unwrap_or(beard.style.default_curl()) as f32,
+                curl: beard.curl.unwrap_or(match own.map(|hair| hair.style) {
+                    // Coiled hair comes with a coiled beard.
+                    Some(HairStyle::TightCoils) => 0.8,
+                    _ => beard.style.default_curl(),
+                }) as f32,
                 temples: 0.0,
-                tint: tint(&beard.tint).unwrap_or_else(color),
+                tint: tint(&beard.tint).unwrap_or_else(|| warmer(color())),
                 gray: beard.gray.or(own.map(|hair| hair.gray)).unwrap_or(0.0) as f32,
                 motion: beard.motion,
             }),
@@ -192,6 +196,16 @@ impl HairSpec {
             temples: self.temples,
         }
     }
+}
+
+/// The colour of a beard whose recipe gives none, from that of the hair: a little lighter and
+/// warmer, as beards are.
+fn warmer(tint: [u8; 3]) -> [u8; 3] {
+    let share = [0.15, 0.085, 0.04];
+    std::array::from_fn(|c| {
+        let value = f32::from(tint[c]);
+        (value + (255.0 - value) * share[c]).round() as u8
+    })
 }
 
 /// How far the outline of the hair goes back at the temples of a body.
@@ -315,12 +329,13 @@ pub fn rooted_skin(recipe: &HumanRecipe) -> Skin {
                 (SCALP, own)
             }
             Style::Beard(style) => {
-                // How dark the roots are, and how long the stubs between the hairs. Around a
-                // moustache and a goatee the face has the shadow of a shaved beard.
+                // How dark the skin is, and how long the stubs are. A grown beard needs the
+                // whole ground, which closes the skin between its hairs. Around a moustache and a
+                // goatee the face has the shadow of a shaved beard.
                 let (amount, length) = match style {
-                    BeardStyle::Stubble => (0.85, 0.7),
-                    BeardStyle::ShortBeard => (0.8, 0.6),
-                    BeardStyle::FullBeard | BeardStyle::LongBeard => (0.75, 0.5),
+                    BeardStyle::Stubble => (0.75, 1.0),
+                    BeardStyle::ShortBeard => (0.92, 0.8),
+                    BeardStyle::FullBeard | BeardStyle::LongBeard => (1.0, 0.8),
                     BeardStyle::Moustache => (0.2, 0.15),
                     BeardStyle::Goatee => (0.3, 0.2),
                 };
@@ -473,7 +488,8 @@ mod tests {
         let of = |text: &str| HairSpec::of(&recipe(text), HairKind::Beard).unwrap();
         let hair = r##","hair":{"style":"loose_waves","seed":7,"tint":"#a06030","gray":0.4}"##;
         let both = of(&format!(r##"{hair},"beard":{{"style":"full_beard"}}"##));
-        assert_eq!((both.tint, both.gray), ([0xa0, 0x60, 0x30], 0.4));
+        // The beard is a little lighter and warmer.
+        assert_eq!((both.tint, both.gray), ([0xae, 0x6e, 0x38], 0.4));
         assert_eq!(both.style, Style::Beard(BeardStyle::FullBeard));
         assert_eq!(both.curl, BeardStyle::FullBeard.default_curl() as f32);
         let own = r##"{"style":"goatee","tint":"#102030","gray":0}"##;
@@ -500,9 +516,9 @@ mod tests {
             beard("full_beard").inputs["tint"],
             FaceInput::Color("#a06030".into())
         );
-        assert!(
-            amount("stubble") > amount("full_beard") && amount("full_beard") > amount("goatee")
-        );
+        // A grown beard needs the whole ground. Around a goatee the face is shaved.
+        assert!(amount("full_beard") > amount("stubble"));
+        assert!(amount("stubble") > 2.0 * amount("goatee"));
         // A recipe can set each value, or switch the layer off.
         let mut own = recipe(r##","beard":{"style":"stubble"}"##);
         let layer = own.skin.layers.entry(STUBBLE.into()).or_default();

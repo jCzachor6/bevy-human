@@ -69,10 +69,10 @@ asset Fibers {
         if (cell == 6) { count = 96 - level * 19; wide = 3.5 - float(level) * 0.4; locks = 9 }
         if (cell == 7) { count = 60 - level * 12; locks = 6 }
         if (cell == 8) { count = 34 + level * 10; wide = 3.1 - float(level) * 0.2; locks = 13 }
-        // A strip of a beard is three millimeters wide and has few hairs, a tenth of a millimeter
-        // thick, side by side.
-        if (cell == 9) { count = 5; wide = 7.4 }
-        if (cell == 10) { count = 5; wide = 6.8 }
+        // A strip of a beard is six millimeters wide and has few hairs, an eighth of a millimeter
+        // thick, with much space between them. Several strips lie over each other.
+        if (cell == 9) { count = 5; wide = 5.4 }
+        if (cell == 10) { count = 5; wide = 5.4 }
         if (cell == 11) { count = 2 + level * 2; wide = 2.9; locks = 4 }
         for i in 0..count { fiber(pass, cell, level, i, count, wide, locks) }
       }
@@ -209,9 +209,9 @@ asset Fibers {
       bend = wave * sway * sin(t * rate + phase) * smoothstep(0.0, 0.25, t)
       if (cell != 4) { bend = bend + 3.6 * weave * sin(f * swell + from_there) * smoothstep(0.0, 0.2, t) }
       if (cell == 9 || cell == 10) {
-        // Side by side, with a slight bow. Coiled hair winds eleven times in a tile.
-        aim = root * reach + turn * 8.0 * t
-        bend = bend + across * 9.0 * t * t
+        // Side by side, but no two quite parallel, with a slight bow. Coiled hair winds eleven times in a tile.
+        aim = root * reach + turn * 34.0 * t
+        bend = bend + across * 16.0 * t * t
         if (cell == 10) { bend = bend + (10.0 + 2.0 * wave) * sin(f * 69.0 + phase * 2.0) * smoothstep(0.0, 0.1, t) }
       }
       next_x = center + clamp(lerp(from_x, aim, join) + bend, -114.0, 114.0)

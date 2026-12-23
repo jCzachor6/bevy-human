@@ -71,6 +71,7 @@ mod tests {
             pigment: [0.1, 0.05, 0.02],
             gray_pigment: [0.6; 3],
             gray: 0.0,
+            strand: 0.00024,
         };
         let material = app
             .world_mut()

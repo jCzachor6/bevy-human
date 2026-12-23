@@ -19,6 +19,8 @@ struct HairUniform {
     // The tile of the single strands. The color pass draws them; they are too thin for
     // the depth pass and for a shadow map.
     strand_tile: u32,
+    // The width of a single strand in meters.
+    strand_width: f32,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> hair: HairUniform;
@@ -36,8 +38,7 @@ const VIEW_TANGENT: u32 = 3u;
 const VIEW_ROUGHNESS: u32 = 4u;
 const VIEW_SHADOW: u32 = 5u;
 
-// The width of a single strand in meters, and the least width of its strip in pixels.
-const STRAND_WIDTH: f32 = 0.00025;
+// The least width of the strip of a single strand in pixels.
 const STRAND_PIXELS: f32 = 1.1;
 
 // The number of pixels that one meter covers at a point.
@@ -56,7 +57,7 @@ fn strand_share(s: Strand, P: vec3<f32>) -> f32 {
     if s.layer != hair.strand_tile {
         return 1.0;
     }
-    return saturate(STRAND_WIDTH * pixels_per_meter(P) / STRAND_PIXELS);
+    return saturate(hair.strand_width * pixels_per_meter(P) / STRAND_PIXELS);
 }
 
 // A point of a strip, and where the maps hold it.

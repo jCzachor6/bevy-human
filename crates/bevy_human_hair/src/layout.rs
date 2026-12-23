@@ -491,7 +491,7 @@ mod tests {
         assert!(rejected(vec![guide(7, 0, 3)], infinite).contains("finite"));
         let count = MAX_GUIDES as u32 + 1;
         let many: Vec<_> = (0..count).map(|i| guide(i, i * 2, 2)).collect();
-        assert!(rejected(many, path(2 * count as usize)).contains("2049"));
+        assert!(rejected(many, path(2 * count as usize)).contains(&count.to_string()));
     }
 
     #[test]

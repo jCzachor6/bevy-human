@@ -374,12 +374,10 @@ impl BeardStyle {
     /// The curl of a recipe that gives none.
     pub fn default_curl(self) -> f64 {
         match self {
-            Self::Stubble => 0.2,
-            Self::ShortBeard => 0.4,
-            Self::FullBeard => 0.55,
-            Self::LongBeard => 0.5,
-            Self::Moustache => 0.35,
-            Self::Goatee => 0.45,
+            Self::Stubble => 0.0,
+            Self::ShortBeard | Self::Moustache | Self::Goatee => 0.1,
+            Self::FullBeard => 0.2,
+            Self::LongBeard => 0.3,
         }
     }
 }
