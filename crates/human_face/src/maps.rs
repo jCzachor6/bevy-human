@@ -31,6 +31,11 @@ pub enum MapKind {
     /// The direction of stretched highlights in red and green, as in a normal image
     /// (x to the right, y up), and their strength in blue.
     Anisotropy,
+    /// How deep the pores of the fine relief are, in red, green and blue: 0 has none, 255
+    /// has the full depth of the tile (see `skin::relief`).
+    Pores,
+    /// How deep the fine lines of the skin are, in the same way.
+    Furrows,
 }
 
 /// Where the value of a kind is in the packed images of `MaterialMaps`.
@@ -42,7 +47,8 @@ pub enum Packed {
     /// The clear coat in red, its roughness in green, 0 in blue, subsurface scattering in
     /// alpha.
     Coat,
-    /// The thickness in green.
+    /// The pores in red, the thickness in green, the fine lines in blue. glTF reads the
+    /// green alone.
     Thickness,
     /// The direction in red and green, the strength in blue.
     Anisotropy,
@@ -50,7 +56,7 @@ pub enum Packed {
 
 impl MapKind {
     /// Each kind, in the order of the packed images.
-    pub const ALL: [MapKind; 8] = [
+    pub const ALL: [MapKind; 10] = [
         Self::Ao,
         Self::Roughness,
         Self::Specular,
@@ -59,14 +65,16 @@ impl MapKind {
         Self::Subsurface,
         Self::Thickness,
         Self::Anisotropy,
+        Self::Pores,
+        Self::Furrows,
     ];
 
     /// The value of a pixel where a program paints nothing: the value that changes
     /// nothing. No occlusion, matt, the usual reflections, no coat, a matt coat, no
-    /// scattering, the full thickness, no stretch.
+    /// scattering, the full thickness, no stretch, no fine relief.
     pub const fn neutral(self) -> [u8; 4] {
         match self {
-            Self::Clearcoat | Self::Subsurface => [0, 0, 0, 255],
+            Self::Clearcoat | Self::Subsurface | Self::Pores | Self::Furrows => [0, 0, 0, 255],
             Self::Anisotropy => [128, 128, 0, 255],
             _ => [255, 255, 255, 255],
         }
@@ -84,6 +92,8 @@ impl MapKind {
             Self::Subsurface => (Packed::Coat, 3),
             Self::Thickness => (Packed::Thickness, 1),
             Self::Anisotropy => (Packed::Anisotropy, 0),
+            Self::Pores => (Packed::Thickness, 0),
+            Self::Furrows => (Packed::Thickness, 2),
         }
     }
 }

@@ -15,7 +15,7 @@ mod strand;
 
 pub use cloth::{ClothMaterial, ClothShading};
 pub use eye::{EyeMaterial, EyeShading};
-pub(crate) use skin::bend;
+pub(crate) use skin::shape;
 pub use skin::{SkinMaterial, SkinShading, SkinValues};
 pub use strand::{StrandMaterial, StrandShading};
 
@@ -127,11 +127,10 @@ impl SurfaceMaterial {
         match shading {
             Shading::Standard => Self::Standard(store(world, base)),
             Shading::Skin | Shading::Mouth => {
-                let values = match shading {
-                    Shading::Mouth => SkinValues::MOUTH,
-                    _ => SkinValues::BODY,
+                let extension = match shading {
+                    Shading::Mouth => SkinShading::mouth(),
+                    _ => SkinShading::body(world),
                 };
-                let extension = SkinShading { values };
                 Self::Skin(store(world, SkinMaterial { base, extension }))
             }
             Shading::Eye => {

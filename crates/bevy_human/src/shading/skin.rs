@@ -1,16 +1,19 @@
 //! The material of the painted skin of the body, and of the teeth and the tongue.
 use bevy::{
-    asset::{AssetPath, embedded_asset, embedded_path},
+    asset::{AssetPath, RenderAssetUsages, embedded_asset, embedded_path},
+    image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
     mesh::MeshVertexBufferLayoutRef,
     pbr::{ExtendedMaterial, MaterialExtension},
     pbr::{MaterialExtensionKey, MaterialExtensionPipeline},
     prelude::*,
     render::render_resource::{
-        AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+        AsBindGroup, Extent3d, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+        TextureDimension, TextureFormat,
     },
     shader::ShaderRef,
 };
-use human_core::geometry::RenderGeometry;
+use human_core::{geometry::RenderGeometry, skin::RELIEF_EDGE};
+use human_face::skin::ReliefTile;
 use std::collections::BTreeMap;
 
 /// A standard material with the painted maps, shaded as skin.
@@ -23,9 +26,80 @@ pub type SkinMaterial = ExtendedMaterial<StandardMaterial, SkinShading>;
 /// bind group. The index table of this extension starts at 50. Its first binding is 100.
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug, Default)]
 #[data(50, SkinValues, binding_array(101))]
-#[bindless(index_table(range(50..51), binding(100)))]
+#[bindless(index_table(range(50..54), binding(100)))]
 pub struct SkinShading {
     pub values: SkinValues,
+    /// The tile of the pores, which repeats over the skin. See `human_face::skin::relief`.
+    #[texture(51)]
+    #[sampler(52)]
+    pub pores: Option<Handle<Image>>,
+    /// The tile of the fine lines.
+    #[texture(53)]
+    pub furrows: Option<Handle<Image>>,
+}
+
+/// The images of the relief tiles: all humans of a world share them.
+#[derive(Resource)]
+struct ReliefImages([Handle<Image>; 2]);
+
+impl SkinShading {
+    /// The skin of a body. It has the fine relief as soon as a build has painted the tiles.
+    pub(super) fn body(world: &mut World) -> Self {
+        let mut shading = Self::default();
+        if !world.contains_resource::<ReliefImages>()
+            && let Some(tiles) = human_face::skin::painted_relief()
+            && let Some(mut images) = world.get_resource_mut::<Assets<Image>>()
+        {
+            let handles = [0, 1].map(|i| images.add(relief_image(&tiles[i])));
+            world.insert_resource(ReliefImages(handles));
+        }
+        match world.get_resource::<ReliefImages>() {
+            Some(ReliefImages([pores, furrows])) => {
+                shading.pores = Some(pores.clone());
+                shading.furrows = Some(furrows.clone());
+            }
+            None => {
+                shading.values.pores = 0.0;
+                shading.values.furrows = 0.0;
+            }
+        }
+        shading
+    }
+
+    /// The teeth and the tongue.
+    pub(super) fn mouth() -> Self {
+        Self {
+            values: SkinValues::MOUTH,
+            ..default()
+        }
+    }
+}
+
+fn relief_image(tile: &ReliefTile) -> Image {
+    let size = Extent3d {
+        width: tile.edge,
+        height: tile.edge,
+        depth_or_array_layers: 1,
+    };
+    let mut image = Image::new_uninit(
+        size,
+        TextureDimension::D2,
+        TextureFormat::Rgba8Unorm,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    image.data = Some(tile.pixels.clone());
+    image.texture_descriptor.mip_level_count = tile.levels;
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        mipmap_filter: ImageFilterMode::Linear,
+        // Skin seen at a flat angle keeps its relief.
+        anisotropy_clamp: 4,
+        ..default()
+    });
+    image
 }
 
 /// How light moves in the tissue and on it. The layout matches `SkinValues` in `skin.wesl`.
@@ -47,6 +121,11 @@ pub struct SkinValues {
     /// How far red, green and blue light goes through a thin part before a third is left, in
     /// meters.
     pub through: Vec3,
+    /// How deep the pores and the fine lines are, as factors of their tiles.
+    pub pores: f32,
+    pub furrows: f32,
+    /// How much darker the skin is at the bottom of a pore or a line, from 0 to 1.
+    pub pits: f32,
 }
 
 impl SkinValues {
@@ -60,6 +139,9 @@ impl SkinValues {
         wide_share: 0.3,
         glow: 1.0 / 0.3,
         through: Vec3::new(0.0037, 0.0014, 0.0007),
+        pores: 1.0,
+        furrows: 0.8,
+        pits: 0.5,
     };
     /// The teeth and the tongue: all colors go about as far, so an edge of a shadow is soft
     /// without a red line.
@@ -71,6 +153,9 @@ impl SkinValues {
         wide_share: 0.35,
         glow: 1.0 / 0.3,
         through: Vec3::new(0.0030, 0.0018, 0.0012),
+        pores: 0.0,
+        furrows: 0.0,
+        pits: 0.0,
     };
 }
 
@@ -112,14 +197,17 @@ impl MaterialExtension for SkinShading {
     }
 }
 
-/// How strongly the surface bends at each vertex, in 1/m, as the second texture coordinate of
-/// the mesh: the light in the skin turns around a nose, not around a cheek. The second value of
-/// the pair is free. A standard material ignores the attribute.
+/// What the shader of the skin needs to know about the mesh at each vertex, as the second
+/// texture coordinate. A standard material ignores this attribute.
 ///
-/// The bend of an edge is the change of the normal along it over its length. A vertex takes the
-/// mean of its edges, and then twice the mean with its neighbours, because the normals of a
-/// coarse mesh turn in steps.
-pub(crate) fn bend(geometry: &RenderGeometry) -> Vec<[f32; 2]> {
+/// The first value is how strongly the surface bends, in 1/m: the light in the skin turns
+/// around a nose, not around a cheek. The bend of an edge is the change of the normal along it
+/// over its length. A vertex takes the mean of its edges, and then twice the mean with its
+/// neighbours, because the normals of a coarse mesh turn in steps.
+///
+/// The second value is how often a tile of fine relief repeats in the texture space there, as
+/// a power of two: the islands of the texture have several scales, the pores have one.
+pub(crate) fn shape(geometry: &RenderGeometry) -> Vec<[f32; 2]> {
     // The copies of a vertex at a seam of the texture are one point of the surface.
     let point = |vertex: u32| geometry.render_to_logical[vertex as usize];
     let mut edges = BTreeMap::new();
@@ -156,10 +244,28 @@ pub(crate) fn bend(geometry: &RenderGeometry) -> Vec<[f32; 2]> {
             *own = (*own + around) * 0.5;
         }
     }
+    // The area of the triangles around a vertex, in the texture and on the body.
+    let mut areas = vec![(0.0f32, 0.0f32); geometry.positions.len()];
+    for triangle in geometry.indices.as_chunks::<3>().0 {
+        let [a, b, c] = triangle.map(|vertex| geometry.positions[vertex as usize]);
+        let [ua, ub, uc] = triangle.map(|vertex| geometry.uvs[vertex as usize]);
+        let own = (
+            (ub - ua).perp_dot(uc - ua).abs(),
+            (b - a).cross(c - a).length(),
+        );
+        for vertex in triangle {
+            let sum = &mut areas[*vertex as usize];
+            *sum = (sum.0 + own.0, sum.1 + own.1);
+        }
+    }
     geometry
         .render_to_logical
         .iter()
-        .map(|point| [bends[*point as usize], 0.0])
+        .zip(areas)
+        .map(|(point, (texture, body))| {
+            let tiles = (body.max(1e-12) / texture.max(1e-12)).sqrt() / RELIEF_EDGE;
+            [bends[*point as usize], tiles.log2()]
+        })
         .collect()
 }
 
@@ -167,10 +273,11 @@ pub(crate) fn bend(geometry: &RenderGeometry) -> Vec<[f32; 2]> {
 mod tests {
     use super::*;
 
-    /// A ball of 20 mm bends by 50 in each direction, and its seam has no step.
+    /// A ball of 20 mm bends by 50 in each direction, and its seam has no step. Its texture
+    /// goes once around it, so near its equator a tile repeats by its length over a tile.
     #[test]
     fn a_ball_bends_by_one_over_its_radius_everywhere() {
-        let radius = 0.02;
+        let radius: f32 = 0.02;
         let ball = Sphere::new(radius).mesh().uv(48, 24);
         let read = |attribute| match ball.attribute(attribute) {
             Some(bevy::mesh::VertexAttributeValues::Float32x3(values)) => values
@@ -180,6 +287,13 @@ mod tests {
             _ => panic!("a ball has positions and normals"),
         };
         let positions = read(Mesh::ATTRIBUTE_POSITION);
+        let uvs = match ball.attribute(Mesh::ATTRIBUTE_UV_0) {
+            Some(bevy::mesh::VertexAttributeValues::Float32x2(values)) => {
+                values.iter().map(|v| Vec2::from_slice(v))
+            }
+            _ => panic!("a ball has texture coordinates"),
+        };
+        let equator = positions.iter().position(|at| at.z.abs() < 1e-6);
         let mut points: Vec<Vec3> = Vec::new();
         let render_to_logical = positions
             .iter()
@@ -193,7 +307,11 @@ mod tests {
             .collect();
         let geometry = RenderGeometry {
             normals: read(Mesh::ATTRIBUTE_NORMAL),
-            uvs: vec![Vec2::ZERO; positions.len()],
+            uvs: positions
+                .iter()
+                .zip(uvs)
+                .map(|(_, uv)| uv * Vec2::new(1.0, 0.5))
+                .collect(),
             indices: ball
                 .indices()
                 .unwrap()
@@ -203,8 +321,12 @@ mod tests {
             positions,
             render_to_logical,
         };
-        for [bend, _] in bend(&geometry) {
+        let shape = shape(&geometry);
+        for [bend, _] in &shape {
             assert!((bend * radius - 1.0).abs() < 0.02, "{bend}");
         }
+        let tiles = std::f32::consts::TAU * radius / RELIEF_EDGE;
+        let [_, own] = shape[equator.unwrap()];
+        assert!((own - tiles.log2()).abs() < 0.05, "{own}");
     }
 }

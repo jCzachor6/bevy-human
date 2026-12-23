@@ -46,15 +46,21 @@ struct SkinValues {
     // The roughness of the tight and of the wide highlight as factors of the map, the share of
     // the wide one, and the strength of the light that comes through.
     gloss: vec4<f32>,
-    // The mean free path of red, green and blue light on its way through a thin part, in meters.
+    // The mean free path of red, green and blue light on its way through a thin part, in
+    // meters. w: the depth of the pores.
     through: vec4<f32>,
+    // The depth of the fine lines, and how dark the bottom of a pore is.
+    fine: vec4<f32>,
 }
 
 // With bindless materials, the slot of the instance selects a row of the index table, and
 // the row gives the place of each resource in its array.
 @if(BINDLESS) {
 struct SkinIndices {
-    values: u32, // 50
+    values: u32,         // 50
+    pores: u32,          // 51
+    relief_sampler: u32, // 52
+    furrows: u32,        // 53
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<storage> skin_indices: array<SkinIndices>;
@@ -62,6 +68,9 @@ struct SkinIndices {
 }
 @else {
 @group(constants::MATERIAL_BIND_GROUP) @binding(50) var<uniform> skin_values: SkinValues;
+@group(constants::MATERIAL_BIND_GROUP) @binding(51) var pores_texture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(52) var relief_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(53) var furrows_texture: texture_2d<f32>;
 }
 
 fn values_of(in: VertexOutput) -> SkinValues {
@@ -95,6 +104,87 @@ fn relief_size(in: VertexOutput) -> vec2<f32> {
 @else {
     return vec2<f32>(textureDimensions(pbr_bindings::normal_map_texture));
 }
+}
+
+// Where the maps put the fine relief: the pores and the lines, from 0 to 1.
+fn places(in: VertexOutput, uv: vec2<f32>, du: vec2<f32>, dv: vec2<f32>) -> vec2<f32> {
+@if(PBR_TRANSMISSION_TEXTURES_SUPPORTED && BINDLESS) {
+    let slot = mesh[in.instance_index].material_and_lightmap_bind_group_slot & 0xffffu;
+    return textureSampleGrad(bindless_textures_2d[material_indices[slot].thickness_texture],
+        bindless_samplers_filtering[material_indices[slot].thickness_sampler], uv, du, dv).rb;
+}
+@if(PBR_TRANSMISSION_TEXTURES_SUPPORTED && !BINDLESS) {
+    return textureSampleGrad(pbr_bindings::thickness_texture, pbr_bindings::thickness_sampler, uv, du, dv).rb;
+}
+@if(!PBR_TRANSMISSION_TEXTURES_SUPPORTED) {
+    return vec2(0.0, 0.6);
+}
+}
+
+fn tile(in: VertexOutput, furrows: bool, uv: vec2<f32>, du: vec2<f32>, dv: vec2<f32>) -> vec4<f32> {
+@if(BINDLESS) {
+    let slot = mesh[in.instance_index].material_and_lightmap_bind_group_slot & 0xffffu;
+    let own = skin_indices[slot];
+    return textureSampleGrad(bindless_textures_2d[select(own.pores, own.furrows, furrows)],
+        bindless_samplers_filtering[own.relief_sampler], uv, du, dv);
+}
+@else {
+    if furrows {
+        return textureSampleGrad(furrows_texture, relief_sampler, uv, du, dv);
+    }
+    return textureSampleGrad(pores_texture, relief_sampler, uv, du, dv);
+}
+}
+
+// The fine relief of the skin at one point.
+struct Fine {
+    // The slopes along the texture, x to the right and y up.
+    slope: vec2<f32>,
+    // The mean square of the slopes that are too small for this pixel.
+    lost: f32,
+    // How deep the point lies in a pore or a line, from 0 to 1.
+    pit: f32,
+}
+
+// Lay the tiles over the skin at one scale in millimeters. `repeats` is the power of two that
+// gives this scale. The tile shows at the two nearest whole powers, so its scale stays the same
+// where the texture stretches, and the two together do not repeat visibly. The second is turned
+// by a right angle.
+fn fine_relief(in: VertexOutput, repeats: f32, depth: vec2<f32>, du: vec2<f32>, dv: vec2<f32>) -> Fine {
+    var fine = Fine(vec2(0.0), 0.0, 0.0);
+    let first = floor(repeats);
+    let share = repeats - first;
+    let parts = vec2(1.0 - share, share) * inverseSqrt((1.0 - share) * (1.0 - share) + share * share);
+    for (var octave = 0; octave < 2; octave++) {
+        let level = first + f32(octave);
+        let size = exp2(level);
+        let turned = (i32(level) & 1) != 0;
+        var uv = in.uv * size + fract(level * 0.37);
+        var dx = du * size;
+        var dy = dv * size;
+        if turned {
+            uv = vec2(-uv.y, uv.x);
+            dx = vec2(-dx.y, dx.x);
+            dy = vec2(-dy.y, dy.x);
+        }
+        for (var kind = 0; kind < 2; kind++) {
+            let k = depth[kind] * parts[octave];
+            if k < 0.004 {
+                continue;
+            }
+            let t = tile(in, kind == 1, uv, dx, dy);
+            let xy = t.rg * 2.0 - 1.0;
+            var slope = xy * inverseSqrt(max(1.0 - dot(xy, xy), 0.05));
+            if turned {
+                slope = vec2(-slope.y, slope.x);
+            }
+            fine.slope += slope * k;
+            fine.lost += 0.25 * t.a * t.a * k * k;
+            fine.pit += saturate((0.62 - t.b) * 2.4) * k;
+        }
+    }
+    fine.pit = saturate(fine.pit);
+    return fine;
 }
 
 // The skin at one point.
@@ -237,6 +327,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     s.width = values.scatter.xyz;
     let step_x = dpdx(s.P);
     let step_y = dpdy(s.P);
+    var lost = 0.0;
+    var pit = 0.0;
     // The size of a pixel on the surface.
     let footprint = max(length(step_x), length(step_y));
 @if(VERTEX_UVS_A && VERTEX_TANGENTS && STANDARD_MATERIAL_NORMAL_MAP) {
@@ -252,6 +344,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
     let frame = pbr_functions::calculate_tbn_mikktspace(pbr.world_normal, in.world_tangent);
     s.soft = normalize(frame * t);
+@if(VERTEX_UVS_B) {
+    let depth = places(in, in.uv, dpdx(in.uv), dpdy(in.uv)) * vec2(values.through.w, values.fine.x);
+    let fine = fine_relief(in, in.uv_b.y, depth, dpdx(in.uv), dpdy(in.uv));
+    let up = select(1.0, -1.0, (pbr.material.flags & pbr_types::STANDARD_MATERIAL_FLAGS_FLIP_NORMAL_MAP_Y) != 0u);
+    s.N = normalize(s.N + frame[0] * fine.slope.x + frame[1] * fine.slope.y * up);
+    lost = fine.lost;
+    // Less light comes out of the bottom of a pore, and the blood shows more.
+    pit = fine.pit * values.fine.y;
+    s.albedo *= mix(vec3(1.0), vec3(0.74, 0.58, 0.52), pit);
+}
 }
 
     // How strongly the surface bends, in 1/m.
@@ -265,7 +367,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // (Tokuyoshi and Kaplanyan 2019).
     let nx = dpdx(s.N);
     let ny = dpdy(s.N);
-    let rough = min(0.5 * (dot(nx, nx) + dot(ny, ny)), 0.18);
+    let rough = min(0.5 * (dot(nx, nx) + dot(ny, ny)) + lost, 0.25);
     let base = clamp(pbr.material.perceptual_roughness, 0.05, 1.0);
     let tight = min(base * values.gloss.x, 1.0);
     let wide = min(base * values.gloss.y, 1.0);
@@ -276,7 +378,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let film = max(pbr.material.clearcoat_perceptual_roughness, 0.089);
     s.coat_tight = sqrt(saturate(film * film * film * film + rough));
     s.n_dot_v = max(dot(s.N, s.V), 1e-4);
-    s.f0 = 0.16 * pbr.material.reflectance.g * pbr.material.reflectance.g;
+    s.f0 = 0.16 * pbr.material.reflectance.g * pbr.material.reflectance.g * (1.0 - 0.75 * pit);
     s.thin = saturate(pbr.material.diffuse_transmission * values.gloss.w);
     s.thickness = pbr.material.thickness;
     s.free_path = values.through.xyz;
