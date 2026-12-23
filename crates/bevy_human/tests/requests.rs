@@ -67,6 +67,7 @@ fn manifest(package: &str) -> PathBuf {
 fn real_registry(with_wardrobe: bool) -> HumanPackageRegistry {
     let mut manifests = vec![
         manifest("human.core/hm08-v1"),
+        manifest("human.motion/people-v1"),
         manifest("ual.core/desktop-ual1-v3"),
     ];
     if with_wardrobe {

@@ -2,6 +2,7 @@
 pub mod adapters;
 pub mod application;
 pub mod error;
+pub mod motion;
 pub mod ports;
 pub mod reports;
 pub mod requests;

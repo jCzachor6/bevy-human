@@ -775,7 +775,7 @@ fn old_hair_inputs_are_rejected() {
             .push(json!({"id": "human.hair", "revision": "hm08-v1"}))
     });
     assert_eq!(error.code, ErrorCode::HumanInvalidId, "{error:?}");
-    assert_eq!(error.pointer, "/packages/3/id");
+    assert_eq!(error.pointer, "/packages/4/id");
     // The new object has no spelling of an old selection.
     let error = rejected(&|v| v["hair"] = json!({"asset": "human.wardrobe/hair/short"}));
     assert_eq!(

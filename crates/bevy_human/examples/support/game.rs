@@ -238,7 +238,7 @@ pub fn spawn_actor(
         .spawn((
             HumanRequest::from_recipe(recipe.clone()),
             character,
-            HumanMotionSet::ual(),
+            HumanMotionSet::people(),
             HumanActionSet::ual(),
             Transform::from_translation(at),
             Controlled::default(),

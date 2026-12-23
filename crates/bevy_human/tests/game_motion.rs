@@ -41,6 +41,7 @@ fn test_app() -> App {
     );
     let registry = HumanPackageRegistry::from_manifests([
         root.join("human.core/hm08-v1/manifest.human.pack.json"),
+        root.join("human.motion/people-v1/manifest.human.pack.json"),
         root.join("ual.core/desktop-ual1-v3/manifest.human.pack.json"),
     ])
     .unwrap();
@@ -197,7 +198,7 @@ fn two_actors_switch_between_ready_clips_independently() {
         .spawn((
             request(1.0),
             HumanCharacter::player(),
-            HumanMotionSet::ual(),
+            HumanMotionSet::people(),
         ))
         .id();
     let b = app
@@ -205,7 +206,7 @@ fn two_actors_switch_between_ready_clips_independently() {
         .spawn((
             request(1.0),
             HumanCharacter::player(),
-            HumanMotionSet::ual(),
+            HumanMotionSet::people(),
         ))
         .id();
     // A plain recipe in the same app: no opt-in, no motion set.
@@ -419,7 +420,7 @@ fn two_actors_switch_between_ready_clips_independently() {
             .parse()
             .unwrap()
     };
-    let broken = HumanMotionSet::ual().with(
+    let broken = HumanMotionSet::people().with(
         LocomotionRole::Run,
         HumanMotionClip::measured(missing_id("in_place"), missing_id("root_motion")),
     );

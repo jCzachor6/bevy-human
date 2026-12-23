@@ -4,9 +4,16 @@
 //! translations define every fitted bone length. A source translation moves a
 //! fitted joint only by its scaled difference from the source rest pose. A static
 //! source channel equal to the rest pose, and every static scale channel, is discarded.
+//! The legs are solved for the feet: each ankle takes the scaled path of the source ankle.
+//! Elbows and knees bend as hinges, and the collar bones follow the arms.
+mod legs;
+mod limbs;
+
+pub(crate) use legs::bend;
 
 use crate::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult, Quat, Vec3,
+    profile::ual1::PELVIS_INDEX,
     recipe::RootMotion,
     rig::{
         FittedRig, LocalTransform, UAL1_JOINT_COUNT, UAL1_JOINT_NAMES, UAL1_JOINT_PARENTS,
@@ -17,7 +24,7 @@ use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Bump whenever adapted output changes for the same source clip and fitted rig.
-pub const ANIMATION_ADAPTER_VERSION: u32 = 4;
+pub const ANIMATION_ADAPTER_VERSION: u32 = 5;
 /// Source samples closer than this are treated as one time.
 const TIME_TOLERANCE: f32 = 1e-6;
 /// A translation or scale channel with a smaller value range is static.
@@ -162,6 +169,14 @@ pub struct AdaptedClip {
 }
 
 impl AdaptedClip {
+    /// Move the arms of every sample out of a dressed body. A player of the plugin does it in
+    /// each frame; a file needs it in the clip.
+    pub fn clear_arms(&mut self, outline: &crate::outline::Outline) {
+        for sample in &mut self.samples {
+            outline.clear(sample);
+        }
+    }
+
     fn interval(&self, time: f32) -> Option<(usize, usize, f32)> {
         let time = time.clamp(0., self.duration);
         if self.times.is_empty() {
@@ -478,7 +493,8 @@ pub fn adapt_clip(
             "clip was imported from a different UAL source digest",
         ));
     }
-    let motion_scale = motion_scale(profile, rig);
+    let legs = legs::Legs::new(profile, rig)?;
+    let source_root = Quat::from_mat4(&profile.source_rest_global[0]).normalize();
     let mut channels: Vec<[Option<&SourceTrack>; 3]> = vec![[None, None, None]; UAL1_JOINT_COUNT];
     let mut times = Vec::new();
     for track in &clip.tracks {
@@ -511,7 +527,13 @@ pub fn adapt_clip(
         .iter()
         .map(|track| track[2].is_some_and(is_dynamic))
         .collect::<Vec<_>>();
-    let mut samples = Vec::with_capacity(times.len());
+    let source_place = |index: usize, time: f32| match channels[index][0] {
+        Some(track) if dynamic_translation[index] => sample_vector(track, time).into(),
+        _ => profile.source_rest_local[index].translation,
+    };
+    let mut source_locals = Vec::with_capacity(times.len());
+    let mut source_globals = Vec::with_capacity(times.len());
+    let mut source_steps = Vec::with_capacity(times.len());
     for time in &times {
         let source_local = (0..UAL1_JOINT_COUNT)
             .map(|index| {
@@ -521,14 +543,34 @@ pub fn adapt_clip(
             })
             .collect::<Vec<_>>();
         let mut source_global = vec![Quat::IDENTITY; UAL1_JOINT_COUNT];
+        let mut source_position = vec![Vec3::ZERO; UAL1_JOINT_COUNT];
         for index in 0..UAL1_JOINT_COUNT {
-            let parent = UAL1_JOINT_PARENTS[index]
-                .map(|parent| source_global[parent as usize])
-                .unwrap_or(profile.source_armature_rotation);
+            let (parent, origin) = UAL1_JOINT_PARENTS[index]
+                .map(|parent| {
+                    (
+                        source_global[parent as usize],
+                        source_position[parent as usize],
+                    )
+                })
+                .unwrap_or((profile.source_armature_rotation, Vec3::ZERO));
             source_global[index] = (parent * source_local[index]).normalize();
+            source_position[index] = origin + parent * source_place(index, *time);
         }
+        source_steps.push(legs::Steps::new(
+            source_root,
+            &source_global,
+            &source_position,
+        ));
+        source_locals.push(source_local);
+        source_globals.push(source_global);
+    }
+    limbs::hinge(&times, &mut source_globals);
+    let shoulders = limbs::Shoulders::new(rig);
+    let mut samples = Vec::with_capacity(times.len());
+    for (key, time) in times.iter().enumerate() {
+        let (source_local, source_global) = (&source_locals[key], &source_globals[key]);
         let mut target_global = vec![Quat::IDENTITY; UAL1_JOINT_COUNT];
-        let mut target_local = Vec::with_capacity(UAL1_JOINT_COUNT);
+        let mut target_local: Vec<LocalTransform> = Vec::with_capacity(UAL1_JOINT_COUNT);
         for index in 0..UAL1_JOINT_COUNT {
             // The fitted canonical frames retain the UAL anatomical axes.
             // Their bind rotations follow the mesh's A-pose, whereas UAL uses
@@ -538,24 +580,29 @@ pub fn adapt_clip(
                 .map(|parent| target_global[parent as usize])
                 .unwrap_or(Quat::IDENTITY);
             let mut local = rig.bones[index].rest_local;
-            local.rotation = if matches!(index, 7 | 31) {
+            let collar = limbs::Shoulders::JOINTS
+                .iter()
+                .position(|name| *name == UAL1_JOINT_NAMES[index]);
+            local.rotation = if let Some(side) = collar {
                 // Preserve the fitted shoulder anchor relative to the chest.
                 // The source clavicles point backwards in their T-pose; that
                 // neutral angle must not replace the target collarbone fit.
                 let delta =
                     profile.source_rest_local[index].rotation.inverse() * source_local[index];
-                (local.rotation * delta).normalize()
+                let bone = parent * local.rotation * delta;
+                let arm = source_global[index + 1] * Vec3::Y;
+                (parent.inverse() * shoulders.follow(side, parent, arm) * bone).normalize()
             } else {
                 // Recover the source global limb orientation after clavicle
                 // calibration, so an arm does not inherit the collar offset.
                 (parent.inverse() * source_global[index]).normalize()
             };
             target_global[index] = (parent * local.rotation).normalize();
-            if dynamic_translation[index] {
-                let source = sample_vector(channels[index][0].unwrap(), *time);
-                local.translation += (Vec3::from(source)
+            // The pelvis follows from the hips, with the legs.
+            if dynamic_translation[index] && index != PELVIS_INDEX {
+                local.translation += (source_place(index, *time)
                     - profile.source_rest_local[index].translation)
-                    * motion_scale;
+                    * legs.scale;
             }
             if dynamic_scale[index] {
                 let source = Vec3::from(sample_vector(channels[index][2].unwrap(), *time));
@@ -572,6 +619,7 @@ pub fn adapt_clip(
             }
             target_local.push(local);
         }
+        legs.plant(&source_steps[key], &mut target_local);
         samples.push(target_local);
     }
     Ok(AdaptedClip {
@@ -610,20 +658,6 @@ fn is_dynamic(track: &SourceTrack) -> bool {
         }
         maximum - minimum > STATIC_CHANNEL_TOLERANCE
     })
-}
-
-fn motion_scale(profile: &Ual1Profile, rig: &FittedRig) -> f32 {
-    let source = profile.source_rest_global[56].transform_point3(Vec3::ZERO)
-        - profile.source_rest_global[57].transform_point3(Vec3::ZERO);
-    let target = rig.rest_globals[56].transform_point3(Vec3::ZERO)
-        - rig.rest_globals[57].transform_point3(Vec3::ZERO);
-    let source = source.length();
-    let target = target.length();
-    if source.is_finite() && target.is_finite() && source > 1e-6 {
-        (target / source).clamp(0.25, 4.0)
-    } else {
-        1.0
-    }
 }
 
 fn sample_vector(track: &SourceTrack, time: f32) -> [f32; 3] {
@@ -943,6 +977,7 @@ pub(crate) fn evaluate_model_pose(
     let indices = bone_indices(rig);
     let body_units = bone_local_units(rig, &indices, &library.body)?;
     apply_units(&mut base_local, &indices, &body_units, body_values, None)?;
+    rig.follow(&mut base_local);
     let mut face = FaceLayer::new(rig, library.face.clone(), face_values.clone())?;
     if let Some((model, positions)) = body {
         face.fit_eyelids(rig, model, positions);

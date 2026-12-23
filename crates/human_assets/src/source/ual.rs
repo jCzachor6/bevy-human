@@ -230,7 +230,7 @@ pub fn parse_ual(
             duration,
             tracks,
         };
-        codec::animation::validate_clip(&clip, &rig, limits)?;
+        codec::animation::validate_clip(&clip, Some(&rig), limits)?;
         clips.push(clip);
     }
     if clips.len() != 120 {

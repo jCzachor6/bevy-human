@@ -50,6 +50,7 @@ fn test_app() -> App {
     );
     let registry = HumanPackageRegistry::from_manifests([
         root.join("human.core/hm08-v1/manifest.human.pack.json"),
+        root.join("human.motion/people-v1/manifest.human.pack.json"),
         root.join("ual.core/desktop-ual1-v3/manifest.human.pack.json"),
     ])
     .unwrap();
@@ -223,7 +224,7 @@ fn a_hand_target_its_item_and_its_light_follow_one_pose_in_one_frame() {
         .spawn((
             request(true),
             HumanCharacter::player(),
-            HumanMotionSet::ual(),
+            HumanMotionSet::people(),
             walking(walk_speed),
         ))
         .id();
@@ -385,7 +386,7 @@ fn a_host_takes_a_walking_pose_over_and_gives_it_back_within_the_bound() {
                 request(true),
                 HumanCharacter::player(),
                 HumanClock::manual(),
-                HumanMotionSet::ual(),
+                HumanMotionSet::people(),
                 actions.clone(),
                 walking(0.0),
             ))

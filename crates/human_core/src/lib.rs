@@ -14,6 +14,7 @@ pub mod ids;
 pub mod locomotion;
 pub mod lod;
 pub mod markers;
+pub mod outline;
 pub mod profile;
 pub mod recipe;
 pub mod refine;

@@ -56,6 +56,7 @@ pub use game::{
     HumanMotionProblem, HumanMotionProblemKind, HumanMotionSet, HumanMotionSettings,
     HumanMotionState, HumanPlayInstance, HumanRestoreFailed, HumanRestoring, HumanSnapshot,
     JUMP_MIN_SPEED, LAND_MOVING_MIN, LocomotionInput, LocomotionMachine, LocomotionRole, OneShots,
+    RELAXED_STAND,
 };
 pub use human_assets::{PackageLimits, PackageManifest, PackageSource};
 pub use human_core;
@@ -68,8 +69,8 @@ pub use registry::HumanPackageRegistry;
 
 /// The order in which the pose of a human is made in each frame, in `PostUpdate`.
 ///
-/// The sets run in the order of the variants. `Animation`, `Face`, `Corrections`, `Ik` and
-/// `Sockets` run one after the other before the transforms propagate
+/// The sets run in the order of the variants. `Animation`, `Face`, `Corrections`, `Ik`, `Helpers`
+/// and `Sockets` run one after the other before the transforms propagate
 /// (`TransformSystems::Propagate`), and `Skinning` runs after it. The game layer, when you add it,
 /// runs its [`HumanGameSet`] before `Animation`. So in one frame:
 ///
@@ -79,10 +80,11 @@ pub use registry::HumanPackageRegistry;
 /// 3. `Face`: the joints of the face.
 /// 4. `Corrections`: your changes to the pose that the clips made.
 /// 5. `Ik`: your inverse kinematics.
-/// 6. `Sockets`: the items with a [`HumanSocket`] follow their joints.
-/// 7. The transforms propagate: every joint, item and child of an item gets its
+/// 6. `Helpers`: the joints that only shape the skin follow the joints of the pose.
+/// 7. `Sockets`: the items with a [`HumanSocket`] follow their joints.
+/// 8. The transforms propagate: every joint, item and child of an item gets its
 ///    `GlobalTransform`.
-/// 8. `Skinning`: the CPU-skinned meshes take the pose.
+/// 9. `Skinning`: the CPU-skinned meshes take the pose.
 ///
 /// The plugin puts no system in `Corrections` and `Ik`: they are places for the systems of your
 /// game. A system there reads the joints that the clips wrote in this frame and writes the local
@@ -93,7 +95,9 @@ pub use registry::HumanPackageRegistry;
 /// canonical joints over, for an animation graph or a ragdoll, use [`HumanHostPose`].
 #[derive(SystemSet, Debug, Hash, PartialEq, Eq, Clone)]
 pub enum HumanPlaybackSet {
-    /// Plays the clip of each [`HumanAnimation`] and writes [`HumanRootMotion`].
+    /// Plays the clip of each [`HumanAnimation`] and writes [`HumanRootMotion`]. Then the arms move
+    /// out of the body and its clothes ([`human_core::outline::Outline`]), also those of the game
+    /// layer.
     Animation,
     /// Applies the facial layer of each [`HumanFacialPose`] to the joints of the face.
     Face,
@@ -104,7 +108,11 @@ pub enum HumanPlaybackSet {
     /// target or a foot on the ground. The plugin puts nothing here and has no solver of its own.
     /// A system here can read the world transforms of the pose with `TransformHelper`.
     Ik,
-    /// Places the items with a [`HumanSocket`]. It runs after `Ik` and before the transforms
+    /// Turns the joints that only shape the skin, such as the twist of a forearm, by a part of
+    /// the joints that they follow ([`human_core::rig::Helper`]). It runs after every set that
+    /// can write a joint of the pose. The plugin owns the transforms of these joints.
+    Helpers,
+    /// Places the items with a [`HumanSocket`]. It runs after `Helpers` and before the transforms
     /// propagate, so an item follows a joint that any earlier set wrote in the same frame.
     Sockets,
     /// Writes the vertices of the CPU-skinned meshes ([`HumanCpuSkin`]) from the propagated
@@ -147,6 +155,7 @@ impl Plugin for HumanPlugin {
                     HumanPlaybackSet::Face,
                     HumanPlaybackSet::Corrections,
                     HumanPlaybackSet::Ik,
+                    HumanPlaybackSet::Helpers,
                     HumanPlaybackSet::Sockets,
                 )
                     .chain()
@@ -160,7 +169,9 @@ impl Plugin for HumanPlugin {
             .add_systems(
                 PostUpdate,
                 (
-                    playback::update_animations.in_set(HumanPlaybackSet::Animation),
+                    (playback::update_animations, playback::clear_arms)
+                        .chain()
+                        .in_set(HumanPlaybackSet::Animation),
                     (
                         face_motion::bind,
                         face_motion::sample,
@@ -168,6 +179,7 @@ impl Plugin for HumanPlugin {
                     )
                         .chain()
                         .in_set(HumanPlaybackSet::Face),
+                    playback::follow_joints.in_set(HumanPlaybackSet::Helpers),
                     sockets::place_sockets.in_set(HumanPlaybackSet::Sockets),
                 )
                     .chain()

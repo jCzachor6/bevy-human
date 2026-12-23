@@ -41,7 +41,7 @@ pub use locomotion::{
 pub use motion::{COURSE_MIN_SPEED, HumanFacing, HumanMotion, HumanMotionState};
 pub use playback::{CROSSFADE_SECONDS, HumanGameDriven, HumanMotionPlayback};
 pub use prepare::{HumanMotionClips, HumanMotionProblem, HumanMotionProblemKind};
-pub use set::{HumanMotionClip, HumanMotionSet, LocomotionRole};
+pub use set::{HumanMotionClip, HumanMotionSet, LocomotionRole, RELAXED_STAND};
 
 use crate::{HumanPlaybackSet, HumanPlugin};
 use bevy::prelude::*;

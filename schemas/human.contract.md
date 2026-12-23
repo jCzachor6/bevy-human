@@ -83,7 +83,9 @@ The initial `hm08` adapter converts source units by `0.1` once, during asset imp
 Helpers, attachments, footwear, animation, and host world transforms do not define that origin.
 
 Use additive sparse detail deformation and continuous piecewise-linear macro interpolation.
-The age knots are `0`, `0.1875`, `0.5`, and `1`.
+The age knots are `0`, `0.1875`, `0.5`, and `1`: about 1, 10, 25, and 90 years. Between two knots the body is a blend of both, so an
+adult has an age of `0.5` or more. A value of `0.4` is no adult of 20 years: a third of its shape is a child's. The body
+is 11 to 12 cm shorter and has a larger head for its size.
 Keep positive contributions without MakeHuman pruning thresholds.
 Logical vertex identity is separate from UV and render vertex identity.
 Use area-weighted smooth normals and the declared convex-quad fan rule.

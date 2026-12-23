@@ -3,7 +3,7 @@ use crate::{
     ContentDigest, ErrorCode, HumanError, HumanResult, Vec2, Vec3,
     catalog::{ControlKind, ModelEntry},
     geometry::{BaseModel, Bounds, RenderGeometry, SparseDelta, TargetSet},
-    profile::hm08::face::RestFace,
+    profile::hm08::{self, face::RestFace},
     recipe::{Body, HumanRecipe, Origin, Phenotype},
     refine::Subdivision,
 };
@@ -587,13 +587,19 @@ fn resolve_weights(
         component_weights.insert(name.clone(), weights_for(component, &recipe.body)?);
     }
     let mut weights = BTreeMap::new();
+    let calibrated: BTreeMap<_, _> = if recipe.model.as_str() == hm08::MODEL {
+        hm08::calibration::shares(&recipe.body).collect()
+    } else {
+        BTreeMap::new()
+    };
     for (id, spec) in &model.controls {
         let binding = &assets.program.details[id];
         let value = recipe
             .modifiers
             .get(id)
             .copied()
-            .unwrap_or(spec.range.default);
+            .unwrap_or(spec.range.default)
+            + calibrated.get(id.as_str()).copied().unwrap_or(0.0);
         match spec.kind {
             ControlKind::Paired => {
                 let negative = binding.negative.as_deref().expect("pair checked");
