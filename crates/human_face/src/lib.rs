@@ -62,6 +62,19 @@ pub trait Painter: Send + Sync {
     fn run(&self, job: &PaintJob<'_>) -> Result<Painted, String>;
 }
 
+/// The runtime that the feature `ips` embeds, as a painter. A host can wrap it, to time the
+/// programs or to keep their images.
+#[cfg(feature = "ips")]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct EmbeddedPainter;
+
+#[cfg(feature = "ips")]
+impl Painter for EmbeddedPainter {
+    fn run(&self, job: &PaintJob<'_>) -> Result<Painted, String> {
+        ips::run(job)
+    }
+}
+
 static PAINTER: OnceLock<Box<dyn Painter>> = OnceLock::new();
 
 /// Use this painter in place of the embedded runtime. It can be set one time, before
@@ -103,7 +116,7 @@ fn run(job: &PaintJob<'_>) -> Result<Painted, Failure> {
     } else {
         #[cfg(feature = "ips")]
         {
-            ips::run(job).map_err(Failure::Run)?
+            EmbeddedPainter.run(job).map_err(Failure::Run)?
         }
         #[cfg(not(feature = "ips"))]
         {

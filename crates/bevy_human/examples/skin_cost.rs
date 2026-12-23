@@ -1,6 +1,14 @@
-//! Measure the GPU time of the skin in a close-up at 1920 x 1080, without a window.
+//! Measure what the skin costs: the time to build it, and its GPU time in a close-up at
+//! 1920 x 1080. It opens no window.
 //!
 //! `skin_cost <recipe.json> <package-root> [--height <meters>] [--picture <file.png>]`
+//!
+//! First it builds the human three times with a colour image of 2048 pixels and three times with
+//! one of 4096, each time in a new app, so nothing comes from a cache. It splits the time from
+//! the request to the finished human: while a program of the skin runs, and the rest. The rest is
+//! Rust: the composition of the images, their smaller levels, the block compression, and the
+//! geometry. The tiles of the fine relief are painted once for each process, so the first build
+//! has them.
 //!
 //! The camera shows a part of the head that is `height` meters tall (0.3 without the option).
 //! Three lamps with shadows and an even light from all sides light it. The body is drawn by
@@ -26,12 +34,16 @@ use bevy::{
 };
 use bevy_human::{
     HumanBuildState, HumanPackageRegistry, HumanPart, HumanPlugin, HumanRecipe, HumanRequest,
-    shading::SkinMaterial,
+    human_face::{EmbeddedPainter, PaintJob, Painted, Painter, set_painter},
+    shading::{HumanSkinDetail, SkinMaterial},
 };
 use std::{
     path::PathBuf,
     process::ExitCode,
-    sync::mpsc::{Receiver, Sender, channel},
+    sync::{
+        Mutex,
+        mpsc::{Receiver, Sender, channel},
+    },
     time::{Duration, Instant},
 };
 
@@ -50,6 +62,37 @@ enum Draw {
 }
 
 const DRAWS: [Draw; 3] = [Draw::Skin, Draw::Standard, Draw::Nothing];
+
+/// The embedded runtime with a clock: when each program of the skin ran.
+struct Timed;
+static RUNS: Mutex<Vec<(Instant, Instant)>> = Mutex::new(Vec::new());
+
+impl Painter for Timed {
+    fn run(&self, job: &PaintJob<'_>) -> Result<Painted, String> {
+        let begin = Instant::now();
+        let painted = EmbeddedPainter.run(job);
+        if job.name.starts_with("skin/") {
+            let run = (begin, Instant::now());
+            RUNS.lock().unwrap_or_else(|e| e.into_inner()).push(run);
+        }
+        painted
+    }
+}
+
+/// The time while at least one program ran, and the sum over all programs.
+fn time_in_programs() -> (Duration, Duration) {
+    let mut runs = std::mem::take(&mut *RUNS.lock().unwrap_or_else(|e| e.into_inner()));
+    runs.sort();
+    let (mut covered, mut sum) = (Duration::ZERO, Duration::ZERO);
+    let mut last: Option<Instant> = None;
+    for (begin, end) in runs {
+        sum += end - begin;
+        let from = last.map_or(begin, |last| last.max(begin));
+        covered += end.saturating_duration_since(from);
+        last = Some(last.map_or(end, |last| last.max(end)));
+    }
+    (covered, sum)
+}
 
 /// The two timestamps of a frame and the buffers that bring them back.
 #[derive(Resource)]
@@ -159,44 +202,37 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let recipe = HumanRecipe::from_json(&std::fs::read_to_string(recipe)?)?.into_recipe();
-    let registry = HumanPackageRegistry::from_manifests(manifests(&PathBuf::from(root))?)?;
-    let mut app = App::new();
-    app.add_plugins(
-        DefaultPlugins
-            .set(WindowPlugin {
-                primary_window: None,
-                exit_condition: ExitCondition::DontExit,
-                ..default()
-            })
-            .disable::<WinitPlugin>(),
-    )
-    .add_plugins(ScheduleRunnerPlugin::default())
-    .insert_resource(registry)
-    .insert_resource(ClearColor(Color::linear_rgb(0.1, 0.1, 0.12)))
-    .insert_resource(GlobalAmbientLight {
-        brightness: 700.0,
-        ..default()
-    })
-    .add_plugins(HumanPlugin);
-    app.finish();
-    app.cleanup();
+    let manifests = manifests(&PathBuf::from(root))?;
+    set_painter(Box::new(Timed));
+    println!("a build from the request to the finished human:");
+    for (name, detail) in [
+        ("2048", HumanSkinDetail::None),
+        ("4096", HumanSkinDetail::Heroes),
+    ] {
+        for _ in 0..3 {
+            let mut app = app(&manifests)?;
+            app.insert_resource(detail);
+            let begin = Instant::now();
+            build(&mut app, &recipe)?;
+            let whole = begin.elapsed();
+            let (covered, sum) = time_in_programs();
+            println!(
+                "  colour {name}: {:.2} s, {:.2} s of it in the programs ({:.2} s of work), {:.2} s in Rust",
+                whole.as_secs_f32(),
+                covered.as_secs_f32(),
+                sum.as_secs_f32(),
+                (whole - covered).as_secs_f32()
+            );
+        }
+    }
+    let mut app = app(&manifests)?;
     let times = time_the_opaque_pass(&mut app)?;
     let world = app.world_mut();
     let mut image =
         Image::new_target_texture(SIZE[0], SIZE[1], TextureFormat::Rgba8UnormSrgb, None);
     image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
     let target = world.resource_mut::<Assets<Image>>().add(image);
-    let human = world.spawn(HumanRequest::from_recipe(recipe)).id();
-    let started = Instant::now();
-    loop {
-        app.update();
-        match app.world().get::<HumanBuildState>(human) {
-            Some(HumanBuildState::Ready) => break,
-            Some(HumanBuildState::Failed(error)) => return Err(error.to_string().into()),
-            _ if started.elapsed() > Duration::from_secs(180) => return Err("timed out".into()),
-            _ => std::thread::sleep(Duration::from_millis(5)),
-        }
-    }
+    let human = build(&mut app, &recipe)?;
     let world = app.world_mut();
     let mut body = None;
     for (entity, part, mut visible) in world
@@ -309,6 +345,50 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     println!("  a standard material    {:.3} ms more", standard - nothing);
     println!("  the skin               {:.3} ms more", skin - nothing);
     Ok(())
+}
+
+/// An app with a renderer and without a window.
+fn app(manifests: &[PathBuf]) -> Result<App, Box<dyn std::error::Error>> {
+    let mut app = App::new();
+    app.add_plugins(
+        DefaultPlugins
+            .set(WindowPlugin {
+                primary_window: None,
+                exit_condition: ExitCondition::DontExit,
+                ..default()
+            })
+            .set(bevy::log::LogPlugin {
+                level: bevy::log::Level::ERROR,
+                ..default()
+            })
+            .disable::<WinitPlugin>(),
+    )
+    .add_plugins(ScheduleRunnerPlugin::default())
+    .insert_resource(HumanPackageRegistry::from_manifests(manifests)?)
+    .insert_resource(ClearColor(Color::linear_rgb(0.1, 0.1, 0.12)))
+    .insert_resource(GlobalAmbientLight {
+        brightness: 700.0,
+        ..default()
+    })
+    .add_plugins(HumanPlugin);
+    app.finish();
+    app.cleanup();
+    Ok(app)
+}
+
+fn build(app: &mut App, recipe: &HumanRecipe) -> Result<Entity, Box<dyn std::error::Error>> {
+    let request = HumanRequest::from_recipe(recipe.clone());
+    let human = app.world_mut().spawn(request).id();
+    let started = Instant::now();
+    loop {
+        app.update();
+        match app.world().get::<HumanBuildState>(human) {
+            Some(HumanBuildState::Ready) => return Ok(human),
+            Some(HumanBuildState::Failed(error)) => return Err(error.to_string().into()),
+            _ if started.elapsed() > Duration::from_secs(180) => return Err("timed out".into()),
+            _ => std::thread::sleep(Duration::from_millis(1)),
+        }
+    }
 }
 
 fn time_the_opaque_pass(app: &mut App) -> Result<Receiver<u64>, Box<dyn std::error::Error>> {
