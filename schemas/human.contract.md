@@ -195,6 +195,7 @@ with `HUMAN_UNKNOWN_CONTROL`. Inputs follow the rules of the face parts.
 | `scalp` | `tint`, `gray` | Color of the hair, and the fraction of gray hair |
 | `scalp` | `part` | `[0,1]`: `0` for no part, `1` for a clear one |
 | `scalp` | `bald` | `[0,1]`: `0` for a full head, `1` for hair only at the sides and the back |
+| `scalp` | `temples` | `[0,1]`: how far the outline of the hair goes back at the temples |
 
 The layer `scalp` shows the roots of the hair. With a `hair` object, its seed and each input that the recipe
 does not set follow the hair. Without a `hair` object the layer is off, unless `skin.layers` names it: that is
@@ -232,6 +233,7 @@ with `HUMAN_RANGE`, and `motion` without a rig with `HUMAN_RIG_REQUIRED`. Each p
 The object has no field of the hair of earlier releases: no asset, no material, and no solver settings.
 
 The style, the effective seed, the length, the density, and the effective curl give the shape of the hair.
+The gender and the age of the body tell how far the outline of the hair goes back at the temples.
 The tint, gray, and motion do not change the rest geometry.
 The hair grows on a scalp chart of the body topology of `hm08`. Reject a model with another body topology
 with `HUMAN_INCOMPATIBLE_ASSET` at `/hair`. A build of hair needs the identity of its generator, which the

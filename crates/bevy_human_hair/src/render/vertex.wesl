@@ -62,8 +62,9 @@ fn vertex(in: Vertex) -> VertexOutput {
         );
         let screen = normalize(cross(along, to_view) + vec3(1e-9));
         let facing = dot(across, screen);
-        let tile = hair.tiles[hair.strand_tile];
-        let side = select(-1.0, 1.0, (vertex.uv.x - tile.x > 0.5 * tile.z) == (facing >= 0.0));
+        // The place across the strip times its width: see `strips::Strand`.
+        let right = fract(vertex.uv.x) - 0.05 > 0.45 * vertex.uv.y;
+        let side = select(-1.0, 1.0, right == (facing >= 0.0));
         let least = STRAND_PIXELS / pixels_per_meter(P);
         let more = max(least - STRAND_WIDTH * abs(facing), 0.0);
         out.world_position += vec4(screen * (side * 0.5 * more), 0.0);

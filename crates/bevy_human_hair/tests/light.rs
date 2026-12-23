@@ -59,8 +59,7 @@ fn atlas() -> FiberAtlas {
     let maps = BTreeMap::from([
         (FiberMap::Color, fill([180, 180, 180, 255])),
         (FiberMap::Normal, fill([128, 128, 255, 255])),
-        (FiberMap::Roughness, fill([150, 150, 150, 255])),
-        (FiberMap::Occlusion, fill([255, 128, 255, 255])),
+        (FiberMap::Occlusion, fill([255, 128, 128, 128])),
         (FiberMap::Anisotropy, fill([128, 0, 158, 255])),
     ]);
     FiberAtlas::new(64, 64, vec![[0, 0, 64, 64]], maps).unwrap()
@@ -169,13 +168,13 @@ fn setup(
     )
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, geometry.positions)
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, attributes.normals)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, geometry.uvs)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, attributes.places)
     .with_inserted_attribute(Mesh::ATTRIBUTE_TANGENT, attributes.tangents)
     .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, attributes.strands)
     .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, attributes.shells)
     .with_inserted_indices(Indices::U32(geometry.indices));
     let (width, height) = fibers.layer_size();
-    let mut layers = |data: &[u8], format| {
+    let mut layers = |data: &[u8]| {
         let mut image = Image::new_uninit(
             Extent3d {
                 width,
@@ -183,7 +182,7 @@ fn setup(
                 depth_or_array_layers: 1,
             },
             TextureDimension::D2,
-            format,
+            TextureFormat::Rgba8Unorm,
             RenderAssetUsages::RENDER_WORLD,
         );
         image.data = Some(data.to_vec());
@@ -200,13 +199,7 @@ fn setup(
         gray_pigment: [0.6; 3],
         gray: 0.0,
     };
-    let material = HairMaterial::new(
-        look,
-        &fibers,
-        layers(&fibers.color, TextureFormat::Rgba8UnormSrgb),
-        layers(&fibers.surface, TextureFormat::Rgba8Unorm),
-        layers(&fibers.flow, TextureFormat::Rgba8Unorm),
-    );
+    let material = HairMaterial::new(look, &fibers, layers(&fibers.fibers), layers(&fibers.flow));
     commands.spawn((
         Mesh3d(meshes.add(mesh)),
         MeshMaterial3d(hair.add(material)),

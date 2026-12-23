@@ -1,6 +1,7 @@
 //! CPU source for a live game actor. Store independent lossless mip streams.
 //! A crowd draw needs no large textures or handles in Bevy's asset stores.
 use super::*;
+use crate::surfaces::hair::HairPaint;
 use miniz_oxide::{deflate::compress_to_vec, inflate::decompress_to_vec_with_limit};
 
 /// The levels of one image, the largest first. RGBA8 is packed without loss. Block formats are
@@ -81,8 +82,9 @@ pub(in crate::surfaces) struct Archive {
     pub(super) material: NativeMaterial,
     pub(super) kinds: BTreeSet<MapKind>,
     images: [Option<ArchivedImage>; 7],
-    /// The fiber images of a hair surface, shared with every other actor of its atlas.
-    hair: Option<Arc<bevy_human_hair::FiberImages>>,
+    /// The pixels of a hair surface, shared with every other actor of its atlas, and the
+    /// blocks of the device. Each level compresses its own images.
+    hair: Option<(Arc<bevy_human_hair::FiberImages>, Blocks)>,
     pub(in crate::surfaces) decode_cost: usize,
 }
 
@@ -98,13 +100,13 @@ impl Archive {
             material: paint.material,
             kinds: paint.kinds,
             images,
-            hair: paint.hair.map(|hair| hair.atlas().clone()),
+            hair: paint.hair.map(|hair| (hair.atlas().clone(), hair.blocks)),
             decode_cost: paint.decode_cost,
         })
     }
 
     pub(super) fn fibers(&self) -> Option<&Arc<bevy_human_hair::FiberImages>> {
-        self.hair.as_ref()
+        self.hair.as_ref().map(|(atlas, _)| atlas)
     }
 
     /// The colour at a small size, as RGBA8 pixels.
@@ -119,19 +121,20 @@ impl Archive {
     }
 
     pub(super) fn restore(&self, level: Level, kind: SurfaceKind) -> HumanResult<Paint> {
-        if let Some(atlas) = &self.hair {
+        if let Some((atlas, blocks)) = &self.hair {
             // Each level leaves out the largest images of the level before it.
             let atlas = match level {
                 Level::L0 => atlas.clone(),
                 _ => Arc::new(atlas.smaller(level as u32)),
             };
+            let hair = HairPaint::new(atlas, *blocks);
             return Ok(Paint {
                 material: self.material.clone(),
                 kinds: self.kinds.clone(),
                 images: std::array::from_fn(|_| None),
-                bytes: atlas.bytes(),
+                bytes: hair.bytes(),
                 decode_cost: self.decode_cost,
-                hair: Some(crate::surfaces::hair::HairPaint::new(atlas)),
+                hair: Some(hair),
             });
         }
         let mut images = std::array::from_fn(|_| None);

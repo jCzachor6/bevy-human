@@ -245,9 +245,9 @@ impl Script {
             height: 0.46,
             drop: 0.045,
         };
-        let mut shot = Shot::new(view, 12.0);
-        shot.f_stop = Some(9.0);
-        Self::still(look, size, vec![actor], shot)
+        // All in focus: the lens would spread each pixel of a bright backdrop that shows between
+        // two hairs into a disk over them.
+        Self::still(look, size, vec![actor], Shot::new(view, 12.0))
     }
 
     /// One human from the front, from its right side and from the back.

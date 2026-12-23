@@ -13,7 +13,7 @@ use crate::{
     FiberImages, HairBuild, HairLayer, HairStrip, HairSurface,
     layout::{FIRST_AXIS, tile},
     ribbons::forward,
-    strips::smooth,
+    strips::{START, smooth},
 };
 use human_core::{
     Vec2, Vec3,
@@ -449,7 +449,7 @@ fn draw(
                 let v = if band {
                     0.1 + 0.5 * row.along
                 } else {
-                    0.012 + 0.988 * reach * row.along
+                    START + (1.0 - START) * reach * row.along
                 };
                 let py = y as f32 + 0.5 + v * (h - 1) as f32;
                 g.uvs

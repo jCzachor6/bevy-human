@@ -117,14 +117,17 @@ material Sweep {
   z = az * a + bz * b
 }
 
-// The part: a line from the crown to the forehead, `at` beside the middle, not quite
-// straight. `x` is its place in the direction of +X at an angle from the crown.
+// The part: a line from the crown to the forehead, `at` beside the middle, that wavers. `x` is
+// its place in the direction of +X at an angle from the crown. `open` tells from 0 to 1 how far
+// the hair leaves the skin free there: hair crosses the line in places, and most at the crown.
 material Part {
   base = #ffffff
   at = 0.0
   polar = 0.0
   beside = 0.0
-  x = at * smoothstep(0.0, 0.95, polar) + 0.011 * sin(polar * 7.3) * smoothstep(0.05, 0.4, polar) + beside
+  waver = 0.018 * sin(polar * 4.7 + at * 40.0) + 0.007 * sin(polar * 15.0 + at * 90.0)
+  open = smoothstep(0.15, 0.75, polar) * (0.6 + 0.4 * sin(polar * 9.0 + at * 57.0))
+  x = at * smoothstep(0.0, 0.95, polar) + waver * smoothstep(0.05, 0.4, polar) + beside
   down = sin(polar)
   // The azimuth of the point `beside` the line.
   azimuth = atan2({sqrt(max(0.0, down * down - x * x)), x})
@@ -140,14 +143,19 @@ material Side {
   sz = 1.0
   down = sin(polar)
   front = smoothstep(-0.02, 0.06, sz * down)
-  line = (at * smoothstep(0.0, 0.95, polar) + 0.011 * sin(polar * 7.3) * smoothstep(0.05, 0.4, polar)) * front
+  waver = 0.018 * sin(polar * 4.7 + at * 40.0) + 0.007 * sin(polar * 15.0 + at * 90.0)
+  line = (at * smoothstep(0.0, 0.95, polar) + waver * smoothstep(0.05, 0.4, polar)) * front
   sign = clamp((sx * down - line) * 1000000.0, -1.0, 1.0)
 }
 
 // The outline of the hair: a soft peak on the forehead, the temple, the sideburn, a short
-// turn over the ear and the nape.
+// turn over the ear and the nape. `temples` tells from 0 to 1 how far the outline goes back
+// between the peak and the temple: a little on a woman, up to two centimeters on an old man.
 material Hairline {
   base = #ffffff
   angle = 0.0
-  limit = 1.18 - 0.04 * smoothstep(0.0, 0.42, angle) + 0.20 * smoothstep(0.46, 1.0, angle) + 0.27 * smoothstep(0.96, 1.30, angle) + 0.08 * smoothstep(1.35, 1.46, angle) + 0.56 * smoothstep(1.76, 2.32, angle) + 0.13 * smoothstep(2.3, 3.14, angle)
+  temples = 0.3
+  peak = 0.035 * temples * (1.0 - smoothstep(0.0, 0.26, angle))
+  back = 0.25 * temples * smoothstep(0.12, 0.50, angle) * (1.0 - smoothstep(0.60, 1.02, angle))
+  limit = 1.18 + peak - back - 0.04 * smoothstep(0.0, 0.42, angle) + 0.20 * smoothstep(0.46, 1.0, angle) + 0.27 * smoothstep(0.96, 1.30, angle) + 0.08 * smoothstep(1.35, 1.46, angle) + 0.56 * smoothstep(1.76, 2.32, angle) + 0.13 * smoothstep(2.3, 3.14, angle)
 }

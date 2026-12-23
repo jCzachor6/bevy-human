@@ -319,7 +319,7 @@ pub(crate) fn prepare(
             blocks: cache.blocks,
         };
         let build_paint = |times: &mut HumanBuildTimes| match &hair_atlas {
-            Some(atlas) => Ok(timed(&mut times.paint, || hair::paint(atlas))),
+            Some(atlas) => Ok(timed(&mut times.paint, || hair::paint(atlas, cache.blocks))),
             None => paint(materials, id, body, cache.blocks, budget, times),
         };
         let part = if body {
