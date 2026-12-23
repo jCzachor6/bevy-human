@@ -152,10 +152,20 @@ pub struct Layer {
     pub each_side: bool,
     /// The paint goes on over the seams of the body. Any other layer fades there.
     pub over_seams: bool,
+    /// The layer is on only when a skin names it. Any other layer is on unless a skin
+    /// disables it.
+    pub on_request: bool,
     /// The inputs that a recipe can set, by name. The layer rolls each input that the
     /// recipe does not set from its seed.
     pub inputs: &'static [(&'static str, InputKind)],
     pub programs: &'static [Program],
+}
+
+impl Layer {
+    /// Whether the layer paints, for what a skin says about it.
+    pub fn paints(&self, chosen: Option<&crate::recipe::SkinLayer>) -> bool {
+        chosen.map_or(!self.on_request, |chosen| chosen.enabled)
+    }
 }
 
 /// The inputs that each program of a layer has, before the inputs of its layer: the
@@ -215,6 +225,7 @@ pub const LAYERS: &[Layer] = &[
         name: "base",
         each_side: false,
         over_seams: false,
+        on_request: false,
         inputs: &[("lips", InputKind::Color)],
         programs: &[
             program!("head", Head, 0),
@@ -236,6 +247,7 @@ pub const LAYERS: &[Layer] = &[
         name: "complexion",
         each_side: true,
         over_seams: false,
+        on_request: false,
         inputs: &[
             ("pores", PART),
             ("oiliness", PART),
@@ -251,6 +263,7 @@ pub const LAYERS: &[Layer] = &[
         name: "blush",
         each_side: false,
         over_seams: false,
+        on_request: false,
         inputs: &[("strength", PART), ("tint", InputKind::Color)],
         programs: &[
             program!("blush_head", Head, 0),
@@ -263,6 +276,7 @@ pub const LAYERS: &[Layer] = &[
         name: "age",
         each_side: true,
         over_seams: false,
+        on_request: false,
         inputs: &[("strength", PART)],
         programs: &[program!("age_head", Head, 0), program!("age_hand", Hand, 0)],
     },
@@ -270,6 +284,7 @@ pub const LAYERS: &[Layer] = &[
         name: "freckles",
         each_side: true,
         over_seams: false,
+        on_request: false,
         inputs: &[("amount", PART), ("tint", InputKind::Color)],
         programs: &[
             program!("freckles_head", Head, 0),
@@ -282,6 +297,7 @@ pub const LAYERS: &[Layer] = &[
         name: "moles",
         each_side: true,
         over_seams: false,
+        on_request: false,
         inputs: &[("amount", PART)],
         programs: &[
             program!("moles_head", Head, 0),
@@ -294,6 +310,7 @@ pub const LAYERS: &[Layer] = &[
         name: crate::hair::SCALP,
         each_side: false,
         over_seams: true,
+        on_request: true,
         inputs: &[
             ("strength", PART),
             ("tint", InputKind::Color),
@@ -347,7 +364,7 @@ pub fn image_key(
         .skip(1)
         .filter_map(|layer| {
             let chosen = skin.layers.get(layer.name);
-            if chosen.is_some_and(|s| !s.enabled) {
+            if !layer.paints(chosen) {
                 return None;
             }
             Some((

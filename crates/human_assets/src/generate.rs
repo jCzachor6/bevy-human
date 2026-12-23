@@ -17,6 +17,7 @@ use human_core::{
         BodyAssets, DeformationProgram, DetailBinding, MacroComponentSpec, MacroGroupSpec,
         MacroLink, RenderSurface, VertexRange,
     },
+    refine::Subdivision,
     rig::{
         Influence, RigAssets, SourceBoneDefinition, UAL1_JOINT_COUNT, UAL1_JOINT_NAMES,
         UAL1_JOINT_PARENTS, Ual1Profile,
@@ -118,7 +119,10 @@ pub fn assemble_with(
             key,
             &request.model.logical_positions,
             input,
-            core.unmasked_body(request.recipe.recipe().geometry.proxy.as_ref()),
+            // The clearance needs no fine triangles.
+            &core
+                .unmasked_body(request.recipe.recipe().geometry.proxy.as_ref())
+                .unrefined(),
             &layout,
             &atlas,
         )?;
@@ -279,6 +283,7 @@ pub fn attachment_definition(
         z_depth: asset.z_depth,
         material: asset.material.clone(),
         cloth: asset.cloth.clone(),
+        subdivision: asset.subdivision,
     })
 }
 
@@ -300,6 +305,7 @@ fn render_surface(model: &ImportedModel) -> AssetResult<RenderSurface> {
         render_to_logical: model.render.render_to_logical.clone(),
         uvs,
         indices: model.render.indices.clone(),
+        subdivision: Subdivision::new(&model.base, &model.metadata.visible_groups),
     })
 }
 

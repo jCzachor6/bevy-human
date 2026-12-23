@@ -40,6 +40,7 @@ fn surface() -> RenderSurface {
         render_to_logical: vec![0, 1, 2],
         uvs: vec![Vec2::ZERO, Vec2::X, Vec2::Y],
         indices: vec![0, 1, 2],
+        ..Default::default()
     }
 }
 
@@ -643,6 +644,7 @@ fn seam_copies_match_and_feet_origin_ignores_helper_ground_shoe_and_hair() {
         render_to_logical: vec![0, 1, 2, 0],
         uvs: vec![Vec2::ZERO, Vec2::X, Vec2::Y, Vec2::splat(0.5)],
         indices: vec![0, 1, 2, 3, 1, 2],
+        ..Default::default()
     };
     let body = BodyAssets {
         visible_indices: None,

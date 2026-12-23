@@ -295,6 +295,7 @@ impl Surface {
                 normals: self.normals,
                 uvs: self.uvs,
                 indices: self.indices,
+                coarse: Vec::new(),
                 render_to_logical: (0..count).collect(),
             },
             skin_weights,

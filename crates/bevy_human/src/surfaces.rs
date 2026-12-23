@@ -1,4 +1,5 @@
 //! Worker-side preparation. No world assets change until every surface is ready.
+mod blocks;
 mod detail;
 mod hair;
 mod uploads;
@@ -7,11 +8,12 @@ use crate::{HumanLodLevel as Level, HumanPart};
 use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
 use bevy::{
     asset::RenderAssetUsages,
-    image::{CompressedImageFormats, ImageSampler, ImageType},
+    image::{CompressedImageFormatSupport, CompressedImageFormats, ImageSampler, ImageType},
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
+use blocks::{Blocks, Content};
 pub(crate) use detail::{Spec, prepare_level};
 use human_assets::{
     data::NativeMaterial,
@@ -33,102 +35,6 @@ use uploads::Upload;
 pub use uploads::edit_human_image;
 pub(crate) use uploads::{Binding, Residency, Uploads, retire, trim};
 
-/// Add each smaller level of an RGBA8 image after its pixels: a level has half the
-/// width and half the height of the level before it, and each of its pixels is the mean
-/// of four pixels. A renderer that draws the image small reads a small level, so fine
-/// detail does not flicker.
-///
-/// Use linear light for sRGB. Weight each color by coverage to keep the
-/// transparent background out of the edges of a strand. A normal map uses
-/// the mean of the bytes. The renderer normalizes the sampled direction.
-fn add_mip_levels(image: &mut Image, srgb: bool) {
-    let (mut width, mut height) = (image.width() as usize, image.height() as usize);
-    let Some(mut data) = image.data.take() else {
-        return;
-    };
-    // sRGB to linear for each byte, and linear to sRGB for 4096 steps of the linear value.
-    let (to_linear, to_srgb) = srgb_tables();
-    let mut levels = 1;
-    let mut start = 0;
-    while width > 1 || height > 1 {
-        let (next_width, next_height) = ((width / 2).max(1), (height / 2).max(1));
-        let level = data.len();
-        data.resize(level + next_width * next_height * 4, 0);
-        let (source, target) = data.split_at_mut(level);
-        let source = &source[start..];
-        for y in 0..next_height {
-            // A level with one row or one column takes the mean of two pixels.
-            let rows = [y * 2, (y * 2 + 1).min(height - 1)];
-            for x in 0..next_width {
-                let columns = [x * 2, (x * 2 + 1).min(width - 1)];
-                let at = |row: usize, column: usize, channel: usize| {
-                    source[(rows[row] * width + columns[column]) * 4 + channel]
-                };
-                let alpha = [at(0, 0, 3), at(0, 1, 3), at(1, 0, 3), at(1, 1, 3)];
-                let coverage = alpha.map(f32::from).iter().sum::<f32>();
-                let out = &mut target[(y * next_width + x) * 4..][..4];
-                for (channel, out) in out.iter_mut().enumerate() {
-                    let values = [
-                        at(0, 0, channel),
-                        at(0, 1, channel),
-                        at(1, 0, channel),
-                        at(1, 1, channel),
-                    ];
-                    *out = if srgb && channel < 3 {
-                        let linear = values.map(|value| to_linear[value as usize]);
-                        let mean = if coverage > 0. && coverage < 1020. {
-                            linear
-                                .into_iter()
-                                .zip(alpha)
-                                .map(|(value, a)| value * f32::from(a))
-                                .sum::<f32>()
-                                / coverage
-                        } else {
-                            linear.iter().sum::<f32>() * 0.25
-                        };
-                        to_srgb[(mean * 4095.0 + 0.5) as usize]
-                    } else {
-                        ((values.iter().map(|value| u32::from(*value)).sum::<u32>() + 2) / 4) as u8
-                    };
-                }
-            }
-        }
-        start = level;
-        (width, height) = (next_width, next_height);
-        levels += 1;
-    }
-    image.data = Some(data);
-    image.texture_descriptor.mip_level_count = levels;
-}
-
-/// The tables for the mean of sRGB values: each byte as a linear value, and 4096 steps
-/// of a linear value as bytes.
-fn srgb_tables() -> &'static ([f32; 256], Vec<u8>) {
-    static TABLES: std::sync::OnceLock<([f32; 256], Vec<u8>)> = std::sync::OnceLock::new();
-    TABLES.get_or_init(|| {
-        let to_linear = std::array::from_fn(|byte| {
-            let value = byte as f32 / 255.0;
-            if value <= 0.04045 {
-                value / 12.92
-            } else {
-                ((value + 0.055) / 1.055).powf(2.4)
-            }
-        });
-        let to_srgb = (0..4096)
-            .map(|step| {
-                let value = step as f32 / 4095.0;
-                let encoded = if value <= 0.003_130_8 {
-                    value * 12.92
-                } else {
-                    1.055 * value.powf(1.0 / 2.4) - 0.055
-                };
-                (encoded * 255.0 + 0.5) as u8
-            })
-            .collect();
-        (to_linear, to_srgb)
-    })
-}
-
 /// A cache belongs to a world. A registry can be cloned into another world,
 /// but a Handle allocated by one Assets collection must never go to another.
 #[derive(Resource, Clone)]
@@ -137,6 +43,8 @@ pub(crate) struct RenderCache {
     archives: Option<Arc<Cache<PaintKey, detail::Archive>>>,
     meshes: Arc<Cache<MeshKey, RestMesh>>,
     binds: Arc<Cache<ContentDigest, Upload<SkinnedMeshInverseBindposes>>>,
+    /// The block formats of the device.
+    blocks: Blocks,
 }
 
 impl Default for RenderCache {
@@ -146,13 +54,24 @@ impl Default for RenderCache {
             archives: None,
             meshes: Arc::new(Cache::new(0)),
             binds: Arc::new(Cache::new(0)),
+            blocks: Blocks::None,
         }
     }
 }
 
-/// A program and its effective arguments (or the package content digest) fix
-/// the set of maps and the source format. The policy fixes each target format,
-/// sampler and the map slots that are present in this build of the renderer.
+impl RenderCache {
+    /// The cache of a world, for a worker, with the formats of the device that draws it.
+    pub fn of(world: &World) -> Self {
+        let formats = world.get_resource::<CompressedImageFormatSupport>();
+        Self {
+            blocks: formats.map_or(Blocks::None, |formats| Blocks::of(formats.0)),
+            ..world.resource::<Self>().clone()
+        }
+    }
+}
+
+/// A program and its effective arguments (or the package content digest) fix the images. The
+/// device fixes their formats.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct PaintKey {
     version: u32,
@@ -160,27 +79,20 @@ struct PaintKey {
     id: AssetId,
     source: ContentDigest,
     body: bool,
-    maps: [Option<ImagePolicy>; 7],
+    blocks: Blocks,
 }
 
-/// Slots are colour, normal, occlusion, surface, coat, thickness and anisotropy.
-/// PNG source bit depth is fixed by the package digest.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct ImagePolicy {
-    srgb: bool,
-    mipmaps: bool,
-}
-
-impl ImagePolicy {
-    fn maps(mipmaps: bool) -> [Option<Self>; 7] {
-        std::array::from_fn(|slot| {
-            (slot < 4 || cfg!(feature = "material-maps")).then_some(Self {
-                srgb: slot == 0,
-                mipmaps,
-            })
-        })
-    }
-}
+/// What the images of a paint hold: colour, normal, occlusion, surface, coat, thickness and
+/// anisotropy. The occlusion of a package has its value in red.
+const CONTENTS: [Content; 7] = [
+    Content::Color,
+    Content::Normal,
+    Content::Single,
+    Content::Data,
+    Content::Data,
+    Content::Data,
+    Content::Flow,
+];
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct MeshKey {
@@ -362,10 +274,6 @@ pub(crate) fn prepare(
         };
         let body = index == 0;
         let hair = *id == bevy_human_hair::material();
-        let mipmaps = body
-            || hair
-            || *id == FaceKind::Eyebrows.material()
-            || *id == FaceKind::Lashes.material();
         // The images of the hair depend only on its atlas. A recolour shares them.
         let hair_atlas = hair.then(|| hair::atlas(materials)).transpose()?;
         let look = hair.then(|| hair::look(materials)).transpose()?;
@@ -387,18 +295,17 @@ pub(crate) fn prepare(
                 .manifest
                 .content_digest
         };
-        let maps = ImagePolicy::maps(mipmaps);
         let key = PaintKey {
             version: human_core::build::PAINT_CACHE_VERSION,
             level: Level::L0,
             id: id.clone(),
             source,
             body,
-            maps,
+            blocks: cache.blocks,
         };
         let build_paint = || match &hair_atlas {
             Some(atlas) => Ok(hair::paint(atlas)),
-            None => paint(materials, id, body, maps, budget),
+            None => paint(materials, id, body, cache.blocks, budget),
         };
         let part = if body {
             HumanPart::Body
@@ -482,11 +389,10 @@ fn paint(
     materials: &Materials<'_>,
     id: &AssetId,
     body: bool,
-    maps: [Option<ImagePolicy>; 7],
+    blocks: Blocks,
     initial_budget: usize,
 ) -> HumanResult<Paint> {
     let mut remaining = initial_budget;
-    let budget = &mut remaining;
     if *id == human_core::skin::material() {
         // The first skin of the process paints the tiles that its shader needs, on this thread.
         // A host that brings painted skins and no painter has none: its skin is smooth.
@@ -497,127 +403,120 @@ fn paint(
             .map_err(|e| error(e.to_string()).with_asset(id))?;
     let material = resolved.material;
     let kinds = resolved.maps.kinds;
-    let mut images = [None, None, None, None, None, None, None];
-    for (index, texture) in [
+    let mut images = [const { None }; 7];
+    let textures = [
         resolved.color,
         resolved.normal,
         resolved.occlusion,
         resolved.maps.surface,
-        // Skip mip generation and image uploads for maps the shader cannot use.
+        // Skip the work for maps that the shader cannot use.
         #[cfg(feature = "material-maps")]
         resolved.maps.coat,
         #[cfg(feature = "material-maps")]
         resolved.maps.thickness,
         #[cfg(feature = "material-maps")]
         resolved.maps.anisotropy,
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    ];
+    let threads = blocks::threads();
+    let mut bytes = 0;
+    for ((texture, content), slot) in textures.into_iter().zip(CONTENTS).zip(&mut images) {
         let Some(texture) = texture else {
             continue;
         };
-        let usages = RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD;
-        // The first image is the colour: its values are sRGB.
-        let Some(ImagePolicy {
-            srgb,
-            mipmaps: mips,
-        }) = maps[index]
-        else {
-            continue;
-        };
-        images[index] = Some(match texture.image {
-            TextureImage::Png(bytes) => {
-                // Package validation has checked PNG header and chunk bounds. Bound decoded pixels before allocation.
-                let dimensions = bytes
-                    .get(16..24)
-                    .ok_or_else(|| error("missing PNG dimensions"))?;
-                let width =
-                    u32::from_be_bytes(dimensions[..4].try_into().expect("four bytes")) as usize;
-                let height =
-                    u32::from_be_bytes(dimensions[4..].try_into().expect("four bytes")) as usize;
-                // PNG expands to at most RGBA8 or RGBA16. Reserve twice its decoded size
-                // for decoder storage and the retained image, before the decoder runs.
-                let pixel_bytes = if bytes.get(24) == Some(&16) { 16 } else { 8 };
-                let estimate = width
-                    .checked_mul(height)
-                    .and_then(|n| n.checked_mul(pixel_bytes))
-                    .ok_or_else(|| error("texture allocation overflow"))?;
-                *budget = budget.checked_sub(estimate).ok_or_else(over_budget)?;
-                Image::from_buffer(
-                    &bytes,
-                    ImageType::Extension("png"),
-                    CompressedImageFormats::NONE,
-                    srgb,
-                    ImageSampler::linear(),
-                    usages,
-                )
-                .map_err(|e| error(format!("cannot decode {}: {e}", texture.path)))?
-            }
-            // A painted image has its pixels. It needs no decoder.
-            TextureImage::Rgba8 {
-                width,
-                height,
-                pixels,
-            } => {
-                if pixels.len() as u64 != u64::from(width) * u64::from(height) * 4 {
-                    return Err(error(format!(
-                        "{} has a wrong number of pixels",
-                        texture.path
-                    )));
-                }
-                // The mip levels together are a third of the image.
-                let size = if mips {
-                    pixels.len() + pixels.len() / 3
-                } else {
-                    pixels.len()
-                };
-                *budget = budget.checked_sub(size).ok_or_else(over_budget)?;
-                let format = if srgb {
-                    TextureFormat::Rgba8UnormSrgb
-                } else {
-                    TextureFormat::Rgba8Unorm
-                };
-                let mut image = Image::new(
-                    Extent3d {
-                        width,
-                        height,
-                        depth_or_array_layers: 1,
-                    },
-                    TextureDimension::D2,
-                    Arc::unwrap_or_clone(pixels),
-                    format,
-                    usages,
-                );
-                image.sampler = ImageSampler::linear();
-                if mips {
-                    add_mip_levels(&mut image, srgb);
-                }
-                image
-            }
-        });
+        let mut image = pixels(texture, content, &mut remaining)?;
+        blocks::add_levels(&mut image, content, threads);
+        blocks::compress(&mut image, content, blocks, threads);
+        if let Some(data) = &mut image.data {
+            data.shrink_to_fit();
+            bytes += data.len();
+        }
+        *slot = Some(Upload::new(image));
     }
-    for data in images
-        .iter_mut()
-        .flatten()
-        .filter_map(|image| image.data.as_mut())
-    {
-        data.shrink_to_fit();
-    }
-    let bytes = images
-        .iter()
-        .flatten()
-        .filter_map(|image| image.data.as_ref())
-        .map(Vec::len)
-        .sum();
     Ok(Paint {
         material,
         kinds,
-        images: images.map(|img| img.map(Upload::new)),
+        images,
         bytes,
         decode_cost: initial_budget - remaining,
         hair: None,
     })
+}
+
+/// The first level of a texture as RGBA8. Its memory comes out of the budget of the build.
+fn pixels(
+    texture: human_assets::export::MaterialTexture,
+    content: Content,
+    budget: &mut usize,
+) -> HumanResult<Image> {
+    let usages = RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD;
+    let format = Blocks::None.format(content);
+    match texture.image {
+        TextureImage::Png(bytes) => {
+            // Package validation has checked PNG header and chunk bounds. Bound decoded pixels before allocation.
+            let dimensions = bytes
+                .get(16..24)
+                .ok_or_else(|| error("missing PNG dimensions"))?;
+            let side = |at: usize| {
+                let side = dimensions[at..at + 4].try_into().expect("four bytes");
+                u32::from_be_bytes(side) as usize
+            };
+            // PNG expands to at most RGBA8 or RGBA16. Reserve twice its decoded size
+            // for decoder storage and the retained image, before the decoder runs.
+            let pixel_bytes = if bytes.get(24) == Some(&16) { 16 } else { 8 };
+            let estimate = side(0)
+                .checked_mul(side(4))
+                .and_then(|n| n.checked_mul(pixel_bytes))
+                .ok_or_else(|| error("texture allocation overflow"))?;
+            *budget = budget.checked_sub(estimate).ok_or_else(over_budget)?;
+            let image = Image::from_buffer(
+                &bytes,
+                ImageType::Extension("png"),
+                CompressedImageFormats::NONE,
+                format.is_srgb(),
+                ImageSampler::linear(),
+                usages,
+            )
+            .map_err(|e| error(format!("cannot decode {}: {e}", texture.path)))?;
+            if image.texture_descriptor.format == format {
+                return Ok(image);
+            }
+            let mut converted = image
+                .convert(TextureFormat::Rgba8UnormSrgb)
+                .ok_or_else(|| error(format!("{} has an unknown format", texture.path)))?;
+            converted.texture_descriptor.format = format;
+            converted.sampler = ImageSampler::linear();
+            Ok(converted)
+        }
+        // A painted image has its pixels. It needs no decoder.
+        TextureImage::Rgba8 {
+            width,
+            height,
+            pixels,
+        } => {
+            if pixels.len() as u64 != u64::from(width) * u64::from(height) * 4 {
+                return Err(error(format!(
+                    "{} has a wrong number of pixels",
+                    texture.path
+                )));
+            }
+            // The smaller levels together are a third of the image.
+            let size = pixels.len() + pixels.len() / 3;
+            *budget = budget.checked_sub(size).ok_or_else(over_budget)?;
+            let mut image = Image::new(
+                Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                TextureDimension::D2,
+                Arc::unwrap_or_clone(pixels),
+                format,
+                usages,
+            );
+            image.sampler = ImageSampler::linear();
+            Ok(image)
+        }
+    }
 }
 
 fn prepare_mesh(
@@ -685,14 +584,11 @@ fn prepare_mesh(
         hair::add_strand_attributes(&mut mesh, strands);
     } else if tangents && !geometry.indices.is_empty() {
         // A normal map and an anisotropy map need the directions of the UV axes.
-        generate_tangents(&mut mesh, normals)
-            .map_err(|e| error(format!("cannot generate UV tangents for {id}: {e}")))?;
-        if let Some(bevy::mesh::VertexAttributeValues::Float32x4(values)) =
-            mesh.attribute(Mesh::ATTRIBUTE_TANGENT)
-            && values.iter().flatten().any(|v| !v.is_finite())
-        {
+        let tangents = geometry.tangents();
+        if tangents.iter().flatten().any(|v| !v.is_finite()) {
             return Err(error("material has invalid UV tangents").with_asset(id));
         }
+        mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, tangents);
     }
     let bytes = mesh.get_vertex_buffer_size()
         + mesh.get_index_buffer_bytes().map_or(0, |bytes| bytes.len());
@@ -739,30 +635,6 @@ pub(crate) fn hair_mesh(
         MeshBuffer::Cpu { template, .. } => template,
         MeshBuffer::Shared(mesh) => mesh.into_buffer(),
     })
-}
-
-/// A degenerate UV triangle can get a fallback tangent from MikkTSpace.
-/// Project it onto the actual surface before using the normal or anisotropy maps.
-pub(crate) fn generate_tangents(
-    mesh: &mut Mesh,
-    normals: &[Vec3],
-) -> Result<(), bevy::mesh::GenerateTangentsError> {
-    mesh.generate_tangents()?;
-    if let Some(VertexAttributeValues::Float32x4(values)) =
-        mesh.attribute_mut(Mesh::ATTRIBUTE_TANGENT)
-    {
-        for (tangent, &normal) in values.iter_mut().zip(normals) {
-            let t = Vec3::from_slice(tangent);
-            let dot = normal.dot(t);
-            if dot.abs() > 1e-5 {
-                let projected = (t - normal * dot)
-                    .try_normalize()
-                    .unwrap_or_else(|| normal.any_orthonormal_vector());
-                *tangent = projected.extend(tangent[3]).to_array();
-            }
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -849,6 +721,60 @@ mod tests {
         )
     }
 
+    /// The normal maps are painted for the axes that Bevy gives a mesh.
+    #[test]
+    fn the_tangents_agree_with_those_of_bevy() {
+        // A bent sheet, with the second half of its texture mirrored.
+        let side = 12u32;
+        let mut geometry = RenderGeometry::default();
+        for y in 0..=side {
+            for x in 0..=side {
+                let (u, v) = (x as f32 / side as f32, y as f32 / side as f32);
+                let angle = u * 2.0;
+                geometry
+                    .positions
+                    .push(Vec3::new(angle.sin(), v + 0.2 * u, angle.cos()));
+                geometry
+                    .normals
+                    .push(Vec3::new(angle.sin(), 0.0, angle.cos()));
+                geometry.uvs.push(Vec2::new(u * (1.0 + 0.3 * v), 1.0 - v));
+            }
+        }
+        let first = geometry.positions.len() as u32;
+        for (position, uv) in geometry
+            .positions
+            .clone()
+            .into_iter()
+            .zip(geometry.uvs.clone())
+        {
+            geometry.positions.push(position - Vec3::Y * 3.0);
+            geometry.uvs.push(Vec2::new(-uv.x, uv.y));
+        }
+        geometry.normals.extend_from_within(..);
+        for start in [0, first] {
+            for i in (0..side * side).map(|i| start + i / side * (side + 1) + i % side) {
+                let (a, b, c, d) = (i, i + 1, i + side + 2, i + side + 1);
+                geometry.indices.extend([a, b, c, a, c, d]);
+            }
+        }
+        let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::all());
+        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, geometry.positions.clone());
+        mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, geometry.normals.clone());
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, geometry.uvs.clone());
+        mesh.insert_indices(Indices::U32(geometry.indices.clone()));
+        mesh.generate_tangents().unwrap();
+        let Some(VertexAttributeValues::Float32x4(expected)) =
+            mesh.attribute(Mesh::ATTRIBUTE_TANGENT)
+        else {
+            panic!("no tangents");
+        };
+        for (own, expected) in geometry.tangents().iter().zip(expected) {
+            assert_eq!(own[3], expected[3]);
+            let (own, expected) = (Vec3::from_slice(own), Vec3::from_slice(expected));
+            assert!(own.dot(expected) > 0.999, "{own} {expected}");
+        }
+    }
+
     #[test]
     fn fine_hair_keeps_its_color_at_partial_coverage() {
         let mut hair = image(
@@ -857,7 +783,7 @@ mod tests {
             vec![255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             true,
         );
-        add_mip_levels(&mut hair, true);
+        blocks::add_levels(&mut hair, Content::Color, 1);
         assert_eq!(&hair.data.as_ref().unwrap()[16..], [255, 0, 0, 64]);
     }
 
@@ -877,7 +803,7 @@ mod tests {
         }
         // Data: the mean of the bytes.
         let mut data = image(4, 2, pixels.clone(), false);
-        add_mip_levels(&mut data, false);
+        blocks::add_levels(&mut data, Content::Data, 1);
         assert_eq!(data.texture_descriptor.mip_level_count, 3);
         let bytes = data.data.as_ref().unwrap();
         assert_eq!(bytes.len(), (8 + 2 + 1) * 4);
@@ -886,12 +812,12 @@ mod tests {
         assert_eq!(bytes[40..44], [114, 114, 114, 255]);
         // Colour: the mean of the linear values. Half of white is the sRGB value 188.
         let mut color = image(4, 2, pixels, true);
-        add_mip_levels(&mut color, true);
+        blocks::add_levels(&mut color, Content::Color, 1);
         let bytes = color.data.as_ref().unwrap();
         assert_eq!(bytes[32..40], [188, 188, 188, 255, 100, 100, 100, 255]);
         // An image of one colour keeps its colour at each level.
         let mut plain = image(8, 8, [197, 140, 106, 255].repeat(64), true);
-        add_mip_levels(&mut plain, true);
+        blocks::add_levels(&mut plain, Content::Color, 1);
         assert_eq!(plain.texture_descriptor.mip_level_count, 4);
         let bytes = plain.data.as_ref().unwrap();
         assert_eq!(bytes.len(), (64 + 16 + 4 + 1) * 4);

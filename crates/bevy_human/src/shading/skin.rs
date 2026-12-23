@@ -318,6 +318,7 @@ mod tests {
                 .iter()
                 .map(|index| index as u32)
                 .collect(),
+            coarse: Vec::new(),
             positions,
             render_to_logical,
         };
