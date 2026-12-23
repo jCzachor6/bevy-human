@@ -39,7 +39,8 @@ asset MolesHead {
     if (amount < 0.0) {
       count = max(count, 1)
     }
-    dark = color.mix(m.base, #2e1810, 0.6)
+    // Melanin is a filter of the skin. A dark colour mixed into it would be grey.
+    dark = color.mul(m.base, #84502f)
     side_seed = int(side)
     layer spots(alpha = surface.source_over) {
       moles(count, side_seed, dark, m.base, 0)
@@ -87,7 +88,8 @@ asset MolesHead {
         }
       } else {
         tint = color.mix(dark, skin_base, shade * 0.45)
-        oval(x, y, radius + 0.6, radius + 0.6, color.set_a(tint, 90))
+        oval(x, y, radius + 1.0, radius + 1.0, color.set_a(tint, 52))
+        oval(x, y, radius + 0.5, radius + 0.5, color.set_a(tint, 96))
         oval(x, y, radius, radius, tint)
       }
     }

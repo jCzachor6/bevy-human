@@ -569,6 +569,7 @@ impl ValidatedRecipe {
             object.remove(key);
         }
         // Keep the enabled flags and the same resolved shapes as the fitter.
+        let resolved = crate::face::resolved(&self.0);
         let face = object["face"].as_object_mut().expect("face object");
         face.remove("seed");
         for kind in crate::face::FaceKind::ALL {
@@ -578,10 +579,10 @@ impl ValidatedRecipe {
                 .expect("face part object");
             part.remove("seed");
             part.remove("inputs");
-            if kind.part(&self.0.face).enabled
-                && let Some(shape) = kind.shape_inputs(&self.0.face)
+            if kind.part(&resolved).enabled
+                && let Some((seed, shape)) = kind.shape(&resolved)
             {
-                part.insert("seed".into(), kind.seed(&self.0.face).into());
+                part.insert("seed".into(), seed.into());
                 for (key, value) in shape {
                     part.insert(key.into(), value.into());
                 }

@@ -1057,7 +1057,7 @@ pub(crate) fn fit_with_model(
         && let Some(model) = model
         && let Some(face) = crate::skin::rest_face(model)
     {
-        face.lid_weights(model, positions, &bones, &rest_globals, &mut weights)?;
+        face.lid_weights(positions, &bones, &rest_globals, &mut weights)?;
     }
     if profile.supplementary {
         helpers::add(
@@ -1108,9 +1108,6 @@ pub fn transfer_weights(
     bone_count: usize,
     asset: &AssetId,
 ) -> HumanResult<(Vec<Vec<Influence>>, Vec<HumanError>)> {
-    if bindings.len() > body.len() {
-        return Err(rig_error("attachment has more bindings than body vertices"));
-    }
     let mut result = Vec::with_capacity(bindings.len());
     let mut diagnostics = Vec::new();
     for (vertex, binding) in bindings.iter().enumerate() {

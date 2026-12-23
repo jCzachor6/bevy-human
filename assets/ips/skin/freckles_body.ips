@@ -3,8 +3,7 @@
 // the shins. The same family rolls as freckles_head.ips; only the places of the
 // freckles depend on the side.
 //
-// Inputs: `amount` from 0 to 1 (-1 rolls it), `tint` (transparent: a brown of the tone).
-// Maps: each freckle reflects a little less light.
+// Inputs: `amount` from 0 to 1 (-1 rolls it), `tint` (transparent: more melanin in the tone).
 // Variety: high
 enable mesh_regions
 import skin from "skin.ips"
@@ -19,10 +18,9 @@ asset FrecklesBody {
   input mesh {
     region chart
   }
-  output specular shine
 
   draw(chart, width = 766, height = 1720, blend = surface.source_over) {
-    base = #c58c6a
+    base = #c89d85
     if (tone.a != 0) {
       base = color.set_a(tone, 255)
     }
@@ -45,12 +43,7 @@ asset FrecklesBody {
         }
       }
       marks = mask.intersect(spots, mask.from(area))
-      surface.paint(marks, color.set_a(dot, int(80.0 + 120.0 * share)), blend = surface.source_over)
-      // A freckle reflects a little less light.
-      layer pigment(alpha = surface.source_over) {
-        surface.paint(marks, color.set_a(m.shine_freckle, int(80.0 + 120.0 * share)), blend = surface.source_over)
-      }
-      shine = pigment
+      surface.paint(marks, color.set_a(dot, int(40.0 + 66.0 * share)), blend = surface.source_over)
     }
   }
 
@@ -86,6 +79,6 @@ asset FrecklesBody {
     if (chosen.a != 0) {
       return color.set_a(chosen, 255)
     }
-    return color.mix(tone_base, #6a3418, 0.3 + 0.25 * shade)
+    return color.mul(tone_base, color.mix(#c88f68, #a06a48, shade))
   }
 }

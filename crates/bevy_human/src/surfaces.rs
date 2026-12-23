@@ -1,14 +1,17 @@
 //! Worker-side preparation. No world assets change until every surface is ready.
-mod blocks;
+pub(crate) mod blocks;
 mod detail;
 mod hair;
 mod uploads;
 use crate::cache::Cache;
-use crate::{HumanLodLevel as Level, HumanPart};
+use crate::{
+    HumanLodLevel as Level, HumanPart,
+    registry::{HumanBuildTimes, timed},
+};
 use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
 use bevy::{
     asset::RenderAssetUsages,
-    image::{CompressedImageFormatSupport, CompressedImageFormats, ImageSampler, ImageType},
+    image::{CompressedImageFormats, ImageSampler, ImageType},
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
@@ -22,14 +25,14 @@ use human_assets::{
 use human_core::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult,
     build::GenerationProducts,
-    face::FaceKind,
+    face::{FaceKind, strands::Strands},
     geometry::RenderGeometry,
     recipe::{Skinning, Surface},
     rig::{Influence, gpu4_weights},
 };
 use human_face::MapKind;
 use std::{collections::BTreeSet, sync::Arc};
-#[cfg(feature = "hair-motion")]
+#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
 pub(crate) use uploads::Lease;
 use uploads::Upload;
 pub use uploads::edit_human_image;
@@ -43,6 +46,8 @@ pub(crate) struct RenderCache {
     archives: Option<Arc<Cache<PaintKey, detail::Archive>>>,
     meshes: Arc<Cache<MeshKey, RestMesh>>,
     binds: Arc<Cache<ContentDigest, Upload<SkinnedMeshInverseBindposes>>>,
+    /// The skin of this build has a colour image of 4096 pixels. See `HumanSkinDetail`.
+    pub fine_skin: bool,
     /// The block formats of the device.
     blocks: Blocks,
 }
@@ -54,6 +59,7 @@ impl Default for RenderCache {
             archives: None,
             meshes: Arc::new(Cache::new(0)),
             binds: Arc::new(Cache::new(0)),
+            fine_skin: false,
             blocks: Blocks::None,
         }
     }
@@ -62,9 +68,8 @@ impl Default for RenderCache {
 impl RenderCache {
     /// The cache of a world, for a worker, with the formats of the device that draws it.
     pub fn of(world: &World) -> Self {
-        let formats = world.get_resource::<CompressedImageFormatSupport>();
         Self {
-            blocks: formats.map_or(Blocks::None, |formats| Blocks::of(formats.0)),
+            blocks: Blocks::of_device(world),
             ..world.resource::<Self>().clone()
         }
     }
@@ -83,7 +88,8 @@ struct PaintKey {
 }
 
 /// What the images of a paint hold: colour, normal, occlusion, surface, coat, thickness and
-/// anisotropy. The occlusion of a package has its value in red.
+/// anisotropy. The occlusion of a package has its value in red. For the shader of the skin the
+/// coat has the thickness too.
 const CONTENTS: [Content; 7] = [
     Content::Color,
     Content::Normal,
@@ -133,6 +139,20 @@ struct Paint {
     hair: Option<hair::HairPaint>,
 }
 
+impl Paint {
+    /// The maps with directions and the shaders of the hair, the eyes, the brows and the lashes
+    /// need the frame of the surface.
+    fn needs_tangents(&self) -> bool {
+        self.hair.is_some()
+            || matches!(
+                FaceKind::from_material(&self.material.id),
+                Some(FaceKind::Eyes | FaceKind::Eyebrows | FaceKind::Lashes)
+            )
+            || self.material.normal_texture.is_some()
+            || self.kinds.contains(&MapKind::Anisotropy)
+    }
+}
+
 #[derive(Clone)]
 struct PreparedSurface {
     paint_key: Option<PaintKey>,
@@ -148,9 +168,18 @@ struct PreparedSurface {
 #[derive(Clone)]
 pub(crate) struct Prepared {
     source: Option<Arc<detail::Source>>,
+    /// The time of the images and the meshes of this set.
+    pub times: HumanBuildTimes,
     pub spec: Spec,
     surfaces: Vec<PreparedSurface>,
     binds: Option<Arc<Upload<SkinnedMeshInverseBindposes>>>,
+}
+
+/// The brows and the lashes. Their hairs are finer than a shadow map, and the strips below them
+/// are shade already, so they cast no shadow.
+pub(crate) fn is_face_hair(part: &HumanPart) -> bool {
+    matches!(part, HumanPart::Attachment(id)
+        if [FaceKind::Eyebrows, FaceKind::Lashes].iter().any(|kind| kind.asset() == *id))
 }
 
 /// The images of the packed maps of a material.
@@ -224,6 +253,7 @@ pub(crate) fn prepare(
     cache: &RenderCache,
     cancelled: &std::sync::atomic::AtomicBool,
 ) -> HumanResult<Prepared> {
+    let mut times = HumanBuildTimes::default();
     let generated = &products.generated;
     let keys = &products.keys;
     let mut budget = 576usize * 1024 * 1024;
@@ -244,6 +274,7 @@ pub(crate) fn prepare(
     };
     let recipe = materials.human.recipe.recipe();
     let mut inputs = Vec::new();
+    let resolved = human_core::face::resolved(recipe);
     let body_id = body_material(materials.human);
     for index in 0..=generated.attachments.len() {
         crate::registry::check_cancelled(cancelled)?;
@@ -280,12 +311,18 @@ pub(crate) fn prepare(
         let source = if let Some(atlas) = &hair_atlas {
             atlas.key()
         } else if let Some(kind) = FaceKind::from_material(id) {
-            human_core::face::image_key(kind, &recipe.face)?
+            human_core::face::image_key(kind, &resolved)?
         } else if *id == human_core::skin::material() {
             let layout = human_core::skin::layout(&materials.human.model);
             let layout = layout.as_ref().as_ref().map_err(|why| error(why.clone()))?;
             let skin = human_core::hair::rooted_skin(recipe);
-            human_core::skin::image_key(&skin, recipe.face.seed, recipe.body.age, layout)?
+            human_core::skin::image_key(
+                &skin,
+                recipe.face.seed,
+                recipe.body.age,
+                layout,
+                materials.fine_skin,
+            )?
         } else {
             materials
                 .packages
@@ -303,9 +340,9 @@ pub(crate) fn prepare(
             body,
             blocks: cache.blocks,
         };
-        let build_paint = || match &hair_atlas {
-            Some(atlas) => Ok(hair::paint(atlas)),
-            None => paint(materials, id, body, cache.blocks, budget),
+        let build_paint = |times: &mut HumanBuildTimes| match &hair_atlas {
+            Some(atlas) => Ok(timed(&mut times.paint, || hair::paint(atlas, cache.blocks))),
+            None => paint(materials, id, body, cache.blocks, budget, times),
         };
         let part = if body {
             HumanPart::Body
@@ -318,8 +355,10 @@ pub(crate) fn prepare(
         if let Some(archives) = &cache.archives {
             // An actor can change level after this job has released its recipe
             // and package inputs. Keep a lossless, handle-free source for it.
-            let archive =
-                archives.get_or_build(key.clone(), || detail::Archive::new(build_paint()?))?;
+            let archive = archives.get_or_build(key.clone(), || {
+                let paint = build_paint(&mut times)?;
+                timed(&mut times.blocks, || detail::Archive::new(paint))
+            })?;
             budget = budget
                 .checked_sub(archive.decode_cost)
                 .ok_or_else(over_budget)?;
@@ -328,14 +367,12 @@ pub(crate) fn prepare(
             ));
             continue;
         }
-        let paint = cache.paints.get_or_build(key, build_paint)?;
+        let paint = cache.paints.get_or_build(key, || build_paint(&mut times))?;
         budget = budget
             .checked_sub(paint.decode_cost)
             .ok_or_else(over_budget)?;
         crate::registry::check_cancelled(cancelled)?;
-        let tangents = paint.hair.is_some()
-            || paint.material.normal_texture.is_some()
-            || paint.kinds.contains(&MapKind::Anisotropy);
+        let tangents = paint.needs_tangents();
         // Coverage can change a subset of the surfaces. Only their index streams differ.
         let indices = ContentDigest::of(
             &geometry
@@ -356,7 +393,9 @@ pub(crate) fn prepare(
         };
         let mesh = cache.meshes.get_or_build(key, || {
             let atlas = paint.hair.as_ref().map(|hair| &**hair.atlas());
-            prepare_mesh(id, geometry, weights, skinning, tangents, atlas)
+            timed(&mut times.meshes, || {
+                prepare_mesh(id, geometry, weights, skinning, tangents, atlas)
+            })
         })?;
         surfaces.push(PreparedSurface {
             paint_key: None,
@@ -371,10 +410,20 @@ pub(crate) fn prepare(
     let source = (!inputs.is_empty()).then(|| Arc::new(detail::Source(inputs)));
     Ok(Prepared {
         surfaces,
+        times,
         binds,
         source,
         spec: Spec::default(),
     })
+}
+
+/// Whether the shader of the skin draws this material.
+fn is_tissue(id: &AssetId) -> bool {
+    *id == human_core::skin::material()
+        || matches!(
+            FaceKind::from_material(id),
+            Some(FaceKind::Teeth | FaceKind::Tongue)
+        )
 }
 
 fn over_budget() -> HumanError {
@@ -391,16 +440,23 @@ fn paint(
     body: bool,
     blocks: Blocks,
     initial_budget: usize,
+    times: &mut HumanBuildTimes,
 ) -> HumanResult<Paint> {
     let mut remaining = initial_budget;
     if *id == human_core::skin::material() {
         // The first skin of the process paints the tiles that its shader needs, on this thread.
-        // A host that brings painted skins and no painter has none: its skin is smooth.
-        let _ = human_face::skin::relief();
+        timed(&mut times.paint, || crate::shading::prepare_relief(blocks));
     }
-    let resolved =
+    let mut resolved = timed(&mut times.paint, || {
         human_assets::export::resolve_material(materials, id, body.then_some(&Surface::default()))
-            .map_err(|e| error(e.to_string()).with_asset(id))?;
+    })
+    .map_err(|e| error(e.to_string()).with_asset(id))?;
+    if is_tissue(id) {
+        timed(&mut times.paint, || crate::shading::pack(&mut resolved.maps));
+    } else if !cfg!(feature = "material-maps") {
+        // Skip the work for a map that the shader cannot use.
+        resolved.maps.coat = None;
+    }
     let material = resolved.material;
     let kinds = resolved.maps.kinds;
     let mut images = [const { None }; 7];
@@ -409,8 +465,6 @@ fn paint(
         resolved.normal,
         resolved.occlusion,
         resolved.maps.surface,
-        // Skip the work for maps that the shader cannot use.
-        #[cfg(feature = "material-maps")]
         resolved.maps.coat,
         #[cfg(feature = "material-maps")]
         resolved.maps.thickness,
@@ -423,9 +477,13 @@ fn paint(
         let Some(texture) = texture else {
             continue;
         };
-        let mut image = pixels(texture, content, &mut remaining)?;
-        blocks::add_levels(&mut image, content, threads);
-        blocks::compress(&mut image, content, blocks, threads);
+        let mut image = timed(&mut times.paint, || {
+            pixels(texture, content, &mut remaining)
+        })?;
+        timed(&mut times.blocks, || {
+            blocks::add_levels(&mut image, content, threads);
+            blocks::compress(&mut image, content, blocks, threads);
+        });
         if let Some(data) = &mut image.data {
             data.shrink_to_fit();
             bytes += data.len();
@@ -529,10 +587,24 @@ fn prepare_mesh(
 ) -> HumanResult<RestMesh> {
     // The hair shades with the frame of the hair around each strip, normals included.
     let strands = hair.map(|atlas| bevy_human_hair::strand_attributes(geometry, atlas));
-    let turned = strands.as_ref().map(|strands| RenderGeometry {
-        normals: strands.normals.clone(),
-        ..geometry.clone()
-    });
+    // The brows and the lashes draw each hair around its middle line.
+    let hairs = matches!(
+        FaceKind::from_material(id),
+        Some(FaceKind::Eyebrows | FaceKind::Lashes)
+    )
+    .then(|| Strands::of(geometry));
+    let turned = match (&strands, &hairs) {
+        (Some(strands), _) => Some(RenderGeometry {
+            normals: strands.normals.clone(),
+            ..geometry.clone()
+        }),
+        (_, Some(hairs)) => Some(RenderGeometry {
+            positions: hairs.positions.clone(),
+            normals: hairs.normals.clone(),
+            ..geometry.clone()
+        }),
+        _ => None,
+    };
     let geometry = turned.as_ref().unwrap_or(geometry);
     let mut mesh = Mesh::new(
         PrimitiveTopology::TriangleList,
@@ -582,6 +654,14 @@ fn prepare_mesh(
     // The hair material reads the fitted frame and the strand values of each strip.
     if let Some(strands) = strands {
         hair::add_strand_attributes(&mut mesh, strands);
+    } else if let Some(hairs) = hairs {
+        mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, hairs.tangents);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, hairs.widths);
+    } else if tangents && *id == FaceKind::Eyes.material() {
+        mesh.insert_attribute(
+            Mesh::ATTRIBUTE_TANGENT,
+            human_core::face::eye_tangents(geometry),
+        );
     } else if tangents && !geometry.indices.is_empty() {
         // A normal map and an anisotropy map need the directions of the UV axes.
         let tangents = geometry.tangents();
@@ -623,14 +703,28 @@ pub(crate) fn hair_mesh(
     atlas: &bevy_human_hair::FiberImages,
     skinning: Option<Skinning>,
 ) -> HumanResult<Mesh> {
-    let mesh = prepare_mesh(
-        &part.material,
-        &part.geometry,
-        &part.skin_weights,
-        skinning,
-        true,
-        Some(atlas),
-    )?;
+    part_mesh(part, skinning, true, Some(atlas))
+}
+
+/// The rest mesh of a garment, with the vertices that the views draw.
+#[cfg(feature = "cloth-motion")]
+pub(crate) fn garment_mesh(
+    part: &human_core::build::GeneratedPart,
+    tangents: bool,
+    skinning: Option<Skinning>,
+) -> HumanResult<Mesh> {
+    part_mesh(part, skinning, tangents, None)
+}
+
+#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
+fn part_mesh(
+    part: &human_core::build::GeneratedPart,
+    skinning: Option<Skinning>,
+    tangents: bool,
+    hair: Option<&bevy_human_hair::FiberImages>,
+) -> HumanResult<Mesh> {
+    let (geometry, weights) = (&part.geometry, &part.skin_weights);
+    let mesh = prepare_mesh(&part.material, geometry, weights, skinning, tangents, hair)?;
     Ok(match mesh.buffer {
         MeshBuffer::Cpu { template, .. } => template,
         MeshBuffer::Shared(mesh) => mesh.into_buffer(),

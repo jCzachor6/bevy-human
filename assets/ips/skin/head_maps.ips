@@ -1,0 +1,187 @@
+// The relief and the material maps of the head, for the right side of the human, on the canvas
+// of the region: about 2.3 pixels for each millimetre on the face. head.ips paints the colour,
+// and says where things are. This program fills its canvas with one colour, which tells
+// bevy-human that it paints these pixels.
+//
+// The only relief is the soft rim of the nostril: the pores and the fine lines come from tiles,
+// and the map `grain` says where they go. The maps set the finish and the paths for the light
+// that goes through the skin. The complexion adds the oil film and the fine marks on each side.
+// Variety: low
+enable mesh_regions
+import skin from "skin.ips"
+import tissue from "tissue.ips"
+
+asset SkinHeadMaps {
+  size 690x730
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input color lips = #00000000
+  input f32 subsurface = 0.55
+  input f32 thickness = 0.5
+  output normal relief
+  output roughness finish
+  output specular shine
+  output ao occluded
+  output subsurface flesh
+  output thickness depth
+  output emission grain
+  input mesh {
+    region chart
+    region nostril
+  }
+
+  draw(chart, width = 690, height = 730) {
+    m = skin.Skin(base = skin_tone(tone))
+
+    rect(0, 0, 690, 730, m.base)
+    layer fine(alpha = surface.source_over) {
+      rect(0, 0, 690, 730, m.grain)
+      // The cheeks and the jaw have finer lines than the neck.
+      field(590.0, 500.0, 200.0, 170.0, #286a00, 0.96)
+      // The edge of the lids and the red of the lips are smooth. bevy-human carries this over to
+      // the islands of the lids and the lips.
+      field(618.0, 407.0, 31.0, 10.0, m.grain_none, 0.98)
+      field(690.0, 553.0, 46.0, 17.0, m.grain_none, 0.98)
+    }
+    grain = fine
+
+    // The cheeks, the jaw and the temples are drier than the forehead and the nose. A smooth
+    // highlight down the side of a face looks like wax.
+    layer rough(alpha = surface.source_over) {
+      rect(0, 0, 690, 730, m.rough)
+      glow(531.0, 368.0, 74.0, 86.0, #a4a4a4, 223)
+      glow(567.0, 566.0, 107.0, 84.0, #a6a6a6, 235)
+      glow(588.0, 478.0, 112.0, 82.0, #a2a2a2, 235)
+      oily(color.mix(m.rough_oily, m.rough, 0.52))
+    }
+    finish = rough
+    layer gloss(alpha = surface.source_over) {
+      rect(0, 0, 690, 730, m.shine)
+      oily(color.mix(m.shine_oily, m.shine, 0.4))
+    }
+    shine = gloss
+    layer occlusion(alpha = surface.source_over) {
+      spot(406.0, 432.0, 9.0, 14.0, m.shade_ear)
+      spot(622.0, 390.0, 28.0, 7.0, m.shade_fold)
+    }
+    occluded = occlusion
+    pad = tissue.Tissue(base = #919191, thickness = thickness, subsurface = subsurface)
+    orbit = tissue.Tissue(base = #626262, thickness = thickness, subsurface = subsurface)
+    nose = tissue.Tissue(base = m.thin_nose, limit = m.scatter_nose, thickness = thickness, subsurface = subsurface)
+    ear = tissue.Tissue(base = m.thin_ear, limit = m.scatter_ear, thickness = thickness, subsurface = subsurface)
+    layer scatter(alpha = surface.source_over) {
+      anatomy(pad.flesh, orbit.flesh, nose.flesh, ear.flesh)
+    }
+    flesh = scatter
+    layer volume(alpha = surface.source_over) {
+      anatomy(pad.depth, orbit.depth, nose.depth, ear.depth)
+    }
+    depth = volume
+  }
+
+  // The nostril: the dark inside, a soft rim around it, and the shade where the wing of
+  // the nose meets the cheek.
+  draw(nostril, width = 200, height = 200) {
+    m = skin.Skin(base = skin_tone(tone))
+    // Relief: the skin rises a little to the rim and turns into the nostril, without
+    // pores. Ovals from outside the rim to the inside, each a little smaller.
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 200, 200, #808080)
+      for i in 0..28 {
+        r = 1.14 - float(i) * 0.03
+        rim = color.mix(#929292, #808080, smoothstep(0.92, 1.14, r))
+        oval(100.0, 100.0, 84.0 * r, 68.0 * r, color.mix(#1c1c1c, rim, smoothstep(0.4, 0.92, r)))
+      }
+    }
+    layer cover(alpha = surface.source_over) {
+      oval(100.0, 100.0, 100.0, 81.0, #ffffff80)
+      oval(100.0, 100.0, 96.0, 78.0, #ffffff)
+    }
+    layer directions(encoding = surface.normal) {
+      clip(mask.from(cover)) {
+        surface.paint(height.normal(8.0, 3.0))
+      }
+    }
+    relief = directions
+    layer smooth(alpha = surface.source_over) {
+      glow(100.0, 100.0, 92.0, 76.0, m.grain_none, 255)
+    }
+    grain = smooth
+    layer rough(alpha = surface.source_over) {
+      glow(100.0, 100.0, 50.0, 40.0, m.rough_wet, 220)
+    }
+    finish = rough
+    layer occlusion(alpha = surface.source_over) {
+      glow(100.0, 100.0, 76.0, 62.0, m.shade_hole, 255)
+      // Where the wing of the nose meets the cheek, away from the centre line.
+      glow(24.0, 100.0, 34.0, 70.0, m.shade_fold, 220)
+    }
+    occluded = occlusion
+  }
+
+  skin_tone(tone: color) -> color {
+    if (tone.a != 0) {
+      return color.set_a(tone, 255)
+    }
+    return #c58c6a
+  }
+
+  // Both maps follow the same paths. Keep the centre of the ear thicker
+  // than the rim, and the nose bridge thicker than the tip and wings.
+  anatomy(pad: color, orbit: color, nose: color, ear: color) {
+    field(686.0, 338.0, 167.0, 154.0, pad, 0.62)
+    field(628.0, 484.0, 155.0, 145.0, pad, 0.84)
+    field(688.0, 585.0, 107.0, 88.0, pad, 0.74)
+    field(615.0, 416.0, 87.0, 62.0, orbit, 0.8)
+    field(689.0, 554.0, 80.0, 65.0, orbit, 0.82)
+    field(689.0, 437.0, 26.0, 64.0, orbit, 0.85)
+    field(689.0, 470.0, 24.0, 27.0, nose, 0.92)
+    field(665.0, 484.0, 17.0, 17.0, nose, 0.96)
+    field(396.0, 422.0, 37.0, 63.0, ear, 0.9)
+    field(395.0, 400.0, 28.0, 31.0, ear, 0.98)
+    field(389.0, 453.0, 19.0, 26.0, ear, 0.82)
+    field(406.0, 426.0, 17.0, 22.0, nose, 0.85)
+  }
+
+  // Blend the path profiles continuously. Increase the sample count on
+  // broad areas so that back light does not show concentric bands.
+  field(x: f32, y: f32, rx: f32, ry: f32, tint: color, strength: f32) {
+    steps = int(clamp(max(rx, ry) * 0.58, 14.0, 72.0))
+    previous = 0.0
+    for step in 0..steps {
+      t = (float(step) + 1.0) / float(steps)
+      coverage = strength * smoothstep(0.0, 1.0, t)
+      alpha = (coverage - previous) / (1.0 - previous)
+      radius = lerp(1.0, 0.15, t)
+      oval(x, y, rx * radius, ry * radius, color.set_a(tint, int(255.0 * alpha + 0.5)))
+      previous = coverage
+    }
+  }
+
+  // The oily middle of the face: the forehead and the nose.
+  oily(grey: color) {
+    field(689.0, 317.0, 99.0, 78.0, grey, 0.56)
+    field(689.0, 424.0, 27.0, 78.0, grey, 0.53)
+    field(689.0, 470.0, 27.0, 31.0, grey, 0.67)
+    field(688.0, 614.0, 48.0, 24.0, grey, 0.40)
+  }
+
+  // A soft spot of a map: about nine tenths of the grey in the middle, nothing at the
+  // edge. Eight ovals, each with a quarter of the alpha.
+  spot(x: f32, y: f32, rx: f32, ry: f32, grey: color) {
+    for i in 0..8 {
+      k = 1.0 - float(i) / 8.0
+      oval(x, y, rx * k, ry * k, color.set_a(grey, 64))
+    }
+  }
+
+  // A soft spot: the full alpha in the middle, nothing at the edge. Eight ovals, each
+  // with an eighth of the alpha.
+  glow(x: f32, y: f32, rx: f32, ry: f32, tint: color, alpha: i32) {
+    for i in 0..8 {
+      k = 1.0 - float(i) / 8.0
+      oval(x, y, rx * k, ry * k, color.set_a(tint, alpha / 8))
+    }
+  }
+}

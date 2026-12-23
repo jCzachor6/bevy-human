@@ -5,10 +5,7 @@ use crate::{
 };
 use bevy::{prelude::*, transform::helper::TransformHelper};
 use human_core::{
-    HumanResult,
-    animation::FaceLayer,
-    face::{FittedEye, fitted_eyes},
-    profile::ual1::EYE_UNITS as UNITS,
+    HumanResult, animation::FaceLayer, face::fitted_eyes, profile::ual1::EYE_UNITS as UNITS,
     rig::LocalTransform,
 };
 
@@ -47,7 +44,7 @@ impl Default for HumanFaceMotion {
 struct Fit {
     head: Entity,
     inverse_bind: Mat4,
-    eyes: [FittedEye; 2],
+    eyes: [Vec3; 2],
 }
 
 impl Fit {
@@ -81,7 +78,7 @@ impl Fit {
             .ok()?
             .to_matrix();
         let target = (head * self.inverse_bind).inverse().transform_point3(world);
-        aim(self.eyes.map(|e| e.center), target)
+        aim(self.eyes, target)
     }
 }
 
@@ -161,7 +158,7 @@ pub(crate) struct Motion {
 
 impl Motion {
     pub(crate) fn evaluate(&self, layer: &FaceLayer) -> HumanResult<Vec<LocalTransform>> {
-        let Some((_, Some(fit))) = self.binding else {
+        let Some((_, Some(_))) = self.binding else {
             return layer.evaluate();
         };
         let s = self.current;
@@ -177,14 +174,12 @@ impl Motion {
                 }
             }
             if s.blink > 0. {
-                // The fitted weights set the travel of each upper lid. The
-                // lower lid assists more on a wide opening. An explicit
-                // wink or expression still takes priority on that eye.
-                let opening = fit.eyes[side].opening.unwrap_or(0.54);
-                let wide = ease((opening - 0.53) / 0.11);
+                // The fitted weights set the travel of each upper lid, and the lower
+                // lid assists a little. An explicit wink or expression still takes
+                // priority on that eye.
                 if !values.contains_key(upper) && !values.contains_key(lower) {
                     values.insert(upper.into(), 0.94 * s.blink);
-                    values.insert(lower.into(), (0.10 + 0.065 * wide) * s.blink);
+                    values.insert(lower.into(), 0.14 * s.blink);
                 }
             }
         }

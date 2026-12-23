@@ -23,7 +23,7 @@ It needs Rust 1.97.1 or later and builds on stable and nightly toolchains. The c
 | `animation` | no | Enables `bevy/bevy_animation`. Clip playback of the plugin does not need it. |
 | `tinynedo` | no | Enables GPU simulation of hm08 Jelly and the tunic. Includes `render`. |
 | `hair-motion` | no | Moves the scalp hair on the GPU. Includes `render`. It is independent of `tinynedo`. |
-| `material-maps` | no | Shows the specular reflection, the clear coat, the light through thin parts, and the direction of the brow and lash highlights from the painted material maps. It enables the Bevy features `pbr_specular_textures`, `pbr_multi_layer_material_textures`, `pbr_transmission_textures`, and `pbr_anisotropy_texture`. These add textures to each `StandardMaterial` of the app, and an older GPU can go over its limit of textures. Without this feature the plugin shows only the roughness and the ambient occlusion of the maps. Includes `render`. |
+| `material-maps` | no | Shows the clear coat of the eyes and the direction of the brow and lash highlights from the painted material maps. The skin, the teeth and the tongue have a [material of their own](skin.md#light) that shows all their maps without it. It enables the Bevy features `pbr_specular_textures`, `pbr_multi_layer_material_textures`, `pbr_transmission_textures`, and `pbr_anisotropy_texture`. These add textures to each `StandardMaterial` of the app, and an older GPU can go over its limit of textures. Without this feature the plugin shows only the roughness and the ambient occlusion of the maps. Includes `render`. |
 | `example-window` | no | Adds `render`, logging, a window and keyboard input to the client examples. |
 | `example-gltf` | no | Adds `render`, glTF and scene support for the export loader. |
 | `debug` | no | Enables `bevy/bevy_gizmos`. |
@@ -180,7 +180,7 @@ app.insert_resource(registry);
 ```
 
 Submit the usual `HumanRequest`. On a cache miss the worker checks the bake against the pinned
-packages, render variant, materials, brow atlas and clip. Keep the packages available for validation,
+packages, render variant, materials and clip. Keep the packages available for validation,
 textures, clip adaptation and live builds. A valid bake skips target loading and rig fitting.
 Read `HumanBuildSource` on the ready root. `Prebuilt` means the worker loaded the bake.
 `Generated` means it built the actor from the recipe. `Rebuilt` means it rejected the bake and

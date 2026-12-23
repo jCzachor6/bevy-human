@@ -2,9 +2,8 @@
 //!
 //! Each tile of the atlas becomes one layer of an array, so no level can read across two
 //! tiles. An empty texel takes the values of the nearest fiber of its tile, so filtering
-//! at the edge of a strand does not read black. Each smaller level weights colour and data
-//! by coverage, keeps the share of its tile that filtering shows at or above [`CUTOFF`],
-//! and renormalizes the directions.
+//! at the edge of a strand does not read black. Each smaller level weights the values by
+//! coverage and keeps the share of its tile that filtering shows at or above [`CUTOFF`].
 //!
 //! A filtered texel holds many fibers. The mean of their gray ranks is the rank of none of
 //! them, so the maps also keep the spread of the ranks. [`gray_share`] turns both into the
@@ -36,21 +35,20 @@ pub struct FiberImages {
     tiles: Vec<[u32; 4]>,
     coverage: Vec<f32>,
     mean: f32,
-    /// The neutral pigment as sRGB, and the coverage in alpha. The material applies the
-    /// tint and the gray fibers.
-    pub color: Vec<u8>,
-    /// Linear data: roughness, ambient occlusion, and two values for each whole fiber that
-    /// [`gray_share`] reads: its gray rank `r` from 0 to 1, and `4 r (1 - r)`.
-    pub surface: Vec<u8>,
-    /// Linear data: the direction of the fibers in the tile (x to the right, y down the
-    /// tile, from the root to the tip), then the x and y of the relief normal in the same
-    /// axes. Each value is stored as `0.5 + 0.5 v`.
+    /// Linear data: the square root of the neutral brightness of the fiber, how deep it lies
+    /// in its lock (1 on top), its gray rank `r` from 0 to 1, and the coverage. The material
+    /// applies the tint and the gray fibers.
+    pub fibers: Vec<u8>,
+    /// Linear data: the direction of the fiber across its tile, stored as `0.5 + 0.5 v`, a
+    /// random value of the fiber that does not depend on its rank, then `4 r (1 - r)` of the
+    /// rank, which [`gray_share`] reads, and a random value that the fibers of one small lock
+    /// share. A fiber always runs down its tile, so its direction follows from the first value.
     pub flow: Vec<u8>,
 }
 
 /// The share of gray fibers among the fibers that a sample of the maps covers, when `gray`
-/// is their share of the whole hair. `rank` and `spread` are the last two values of
-/// [`FiberImages::surface`]. A single fiber is gray or it is not. The shader of the hair
+/// is their share of the whole hair. `rank` and `spread` are the third values of the two
+/// images of [`FiberImages`]. A single fiber is gray or it is not. The shader of the hair
 /// material computes the same share.
 pub fn gray_share(rank: f32, spread: f32, gray: f32) -> f32 {
     if gray <= 0.0 || gray >= 1.0 {
@@ -64,29 +62,31 @@ pub fn gray_share(rank: f32, spread: f32, gray: f32) -> f32 {
     ((gray - middle) / range + 0.5).clamp(0.0, 1.0)
 }
 
-/// The values of one texel. Colour is linear; directions are in image axes, y down.
+/// The values of one texel, without its coverage.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Texel {
-    rgb: [f32; 3],
-    rough: f32,
-    occlusion: f32,
+    /// The neutral brightness, linear.
+    tone: f32,
+    depth: f32,
     /// The gray rank of the fiber, and `4 r (1 - r)` of it.
     rank: f32,
     spread: f32,
-    direction: [f32; 2],
-    relief: [f32; 3],
+    /// The part of the direction across the tile.
+    across: f32,
+    grain: f32,
+    lock: f32,
 }
 
 impl Default for Texel {
     fn default() -> Self {
         Self {
-            rgb: [0.25; 3],
-            rough: 0.6,
-            occlusion: 1.0,
+            tone: 0.25,
+            depth: 1.0,
             rank: 1.0,
             spread: 0.0,
-            direction: [0.0, 1.0],
-            relief: [0.0, 0.0, 1.0],
+            across: 0.0,
+            grain: 0.5,
+            lock: 0.5,
         }
     }
 }
@@ -109,8 +109,7 @@ impl FiberImages {
             let mut layer = Layer::read(atlas, tile, place, images.layer);
             for (t, &a) in layer.texels.iter().zip(&layer.alpha) {
                 if a >= CUTOFF {
-                    let [r, g, b] = t.rgb;
-                    sum += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                    sum += t.tone;
                     count += 1;
                 }
             }
@@ -147,8 +146,7 @@ impl FiberImages {
             coverage: vec![1.0; tiles.len()],
             tiles,
             mean: 0.25,
-            color: Vec::new(),
-            surface: Vec::new(),
+            fibers: Vec::new(),
             flow: Vec::new(),
         }
     }
@@ -168,9 +166,9 @@ impl FiberImages {
         images
     }
 
-    /// The number of bytes of the three images.
+    /// The number of bytes of the two images.
     pub fn bytes(&self) -> usize {
-        self.color.len() + self.surface.len() + self.flow.len()
+        self.fibers.len() + self.flow.len()
     }
 
     /// Width and height of the atlas that the images come from.
@@ -204,8 +202,7 @@ impl FiberImages {
             skipped: self.skipped + skip,
             tiles: self.tiles.clone(),
             coverage: self.coverage.clone(),
-            color: cut(&self.color),
-            surface: cut(&self.surface),
+            fibers: cut(&self.fibers),
             flow: cut(&self.flow),
             ..*self
         }
@@ -249,7 +246,7 @@ impl FiberImages {
         self.coverage[tile]
     }
 
-    /// The mean linear luminance of the covered texels of the first level.
+    /// The mean brightness of the covered texels of the first level.
     pub fn mean(&self) -> f32 {
         self.mean
     }
@@ -284,22 +281,12 @@ impl FiberImages {
     }
 
     fn encode(&mut self, texels: &[Texel], alpha: &[f32]) {
-        let (_, to_srgb) = srgb_tables();
         let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-        let signed = |v: f32| byte(0.5 + 0.5 * v);
         for (t, &a) in texels.iter().zip(alpha) {
-            let srgb = t
-                .rgb
-                .map(|c| to_srgb[(c.clamp(0.0, 1.0) * 4095.0 + 0.5) as usize]);
-            self.color.extend([srgb[0], srgb[1], srgb[2], byte(a)]);
-            self.surface
-                .extend([t.rough, t.occlusion, t.rank, t.spread].map(byte));
-            self.flow.extend([
-                signed(t.direction[0]),
-                signed(t.direction[1]),
-                signed(t.relief[0]),
-                signed(t.relief[1]),
-            ]);
+            self.fibers
+                .extend([t.tone.max(0.0).sqrt(), t.depth, t.rank, a].map(byte));
+            self.flow
+                .extend([0.5 + 0.5 * t.across, t.grain, t.spread, t.lock].map(byte));
         }
     }
 }
@@ -313,19 +300,11 @@ impl Layer {
         (width, height): (u32, u32),
     ) -> Self {
         let (width, height) = (width as usize, height as usize);
-        let (to_linear, _) = srgb_tables();
         let color = atlas.map(FiberMap::Color);
-        let rough = atlas.map(FiberMap::Roughness);
-        let occlusion = atlas.map(FiberMap::Occlusion);
+        let data = atlas.map(FiberMap::Occlusion);
         let flow = atlas.map(FiberMap::Anisotropy);
-        let relief = atlas.map(FiberMap::Normal);
-        // Infinite Props stores directions with y up the image. The tiles grow down.
-        let axis = |bytes: &[u8], i: usize| {
-            [
-                f32::from(bytes[i]) / 127.5 - 1.0,
-                1.0 - f32::from(bytes[i + 1]) / 127.5,
-            ]
-        };
+        let part = |byte: u8| f32::from(byte) / 255.0;
+        let signed = |byte: u8| f32::from(byte) / 127.5 - 1.0;
         let mut layer = Self {
             width,
             height,
@@ -333,28 +312,24 @@ impl Layer {
             alpha: vec![0.0; width * height],
         };
         for y in 0..th {
-            // One value for each fiber along its whole length: the material makes its own
-            // gradient and darkens the roots by the hair around them.
-            let lift = 1.0 / root_shade(y as f32 / th as f32);
             for x in 0..tw {
                 let i = ((ty + y) * atlas.size().0 + tx + x) as usize * 4;
                 let at = (py + y) as usize * width + (px + x) as usize;
-                let [dx, dy] = axis(flow, i);
-                let [nx, ny] = axis(relief, i);
-                let pigment = |c: usize| {
-                    let byte = (f32::from(color[i + c]) * lift).round().min(255.0);
-                    to_linear[byte as usize]
-                };
-                let rank = f32::from(occlusion[i + 1]) / 255.0;
-                layer.alpha[at] = f32::from(color[i + 3]) / 255.0;
+                // A direction and its opposite are the same fiber. Infinite Props stores
+                // directions with y up the image, and the fibers grow down.
+                let (dx, up) = (signed(flow[i]), signed(flow[i + 1]));
+                let across = if up > 0.0 { -dx } else { dx };
+                let [r, g, b] = [0, 1, 2].map(|c| srgb_to_linear(part(color[i + c])));
+                let rank = part(data[i + 1]);
+                layer.alpha[at] = part(color[i + 3]);
                 layer.texels[at] = Texel {
-                    rgb: [0, 1, 2].map(pigment),
-                    rough: f32::from(rough[i]) / 255.0,
-                    occlusion: f32::from(occlusion[i]) / 255.0,
+                    tone: 0.2126 * r + 0.7152 * g + 0.0722 * b,
+                    depth: part(data[i]),
                     rank,
                     spread: 4.0 * rank * (1.0 - rank),
-                    direction: normalize2([dx, dy]).unwrap_or([0.0, 1.0]),
-                    relief: normalize3([nx, ny, (1.0 - nx * nx - ny * ny).max(0.0).sqrt()]),
+                    across: across / dx.hypot(up).max(1e-3),
+                    grain: part(data[i + 3]),
+                    lock: part(data[i + 2]),
                 };
             }
         }
@@ -459,15 +434,6 @@ impl Layer {
     }
 }
 
-/// The share of its own value that the atlas gives a fiber at a row of its tile, from 0
-/// at the top to 1 at the bottom: `fibers.ips` darkens each fiber toward its root,
-/// starting near the top of its tile and ending at its tip, on average at 0.91.
-fn root_shade(row: f32) -> f32 {
-    let t = ((row - 0.004) / 0.906).clamp(0.0, 1.0);
-    let s = (t / 0.62).clamp(0.0, 1.0);
-    0.60 + 0.40 * s * s * (3.0 - 2.0 * s)
-}
-
 /// The mean of four texels, each weighted by its coverage. Four empty texels give the
 /// plain mean of their dilated values.
 fn reduce(texels: [Texel; 4], alpha: [f32; 4]) -> Texel {
@@ -477,66 +443,19 @@ fn reduce(texels: [Texel; 4], alpha: [f32; 4]) -> Texel {
     } else {
         [0.25; 4]
     };
-    let mut out = Texel {
-        rgb: [0.0; 3],
-        rough: 0.0,
-        occlusion: 0.0,
-        rank: 0.0,
-        spread: 0.0,
-        direction: [0.0; 2],
-        relief: [0.0; 3],
+    let mean = |value: fn(&Texel) -> f32| {
+        let pairs = texels.iter().zip(weights);
+        pairs.map(|(t, k)| value(t) * k).sum::<f32>()
     };
-    for (t, k) in texels.iter().zip(weights) {
-        for c in 0..3 {
-            out.rgb[c] += t.rgb[c] * k;
-            out.relief[c] += t.relief[c] * k;
-        }
-        out.rough += t.rough * k;
-        out.occlusion += t.occlusion * k;
-        out.rank += t.rank * k;
-        out.spread += t.spread * k;
-        // A fiber has an axis, not a sense. Turn each direction to the first one.
-        let sense = if dot2(t.direction, texels[0].direction) < 0.0 {
-            -1.0
-        } else {
-            1.0
-        };
-        out.direction[0] += t.direction[0] * k * sense;
-        out.direction[1] += t.direction[1] * k * sense;
+    Texel {
+        tone: mean(|t| t.tone),
+        depth: mean(|t| t.depth),
+        rank: mean(|t| t.rank),
+        spread: mean(|t| t.spread),
+        across: mean(|t| t.across),
+        grain: mean(|t| t.grain),
+        lock: mean(|t| t.lock),
     }
-    out.direction = normalize2(out.direction).unwrap_or(texels[0].direction);
-    out.relief = normalize3(out.relief);
-    out
-}
-
-fn dot2(a: [f32; 2], b: [f32; 2]) -> f32 {
-    a[0] * b[0] + a[1] * b[1]
-}
-
-fn normalize2(v: [f32; 2]) -> Option<[f32; 2]> {
-    let length = dot2(v, v).sqrt();
-    (length > 1e-4).then(|| [v[0] / length, v[1] / length])
-}
-
-fn normalize3(v: [f32; 3]) -> [f32; 3] {
-    let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    if length > 1e-4 {
-        v.map(|c| c / length)
-    } else {
-        [0.0, 0.0, 1.0]
-    }
-}
-
-/// Each sRGB byte as a linear value, and 4096 steps of a linear value as sRGB bytes.
-fn srgb_tables() -> &'static ([f32; 256], Vec<u8>) {
-    static TABLES: std::sync::OnceLock<([f32; 256], Vec<u8>)> = std::sync::OnceLock::new();
-    TABLES.get_or_init(|| {
-        let to_linear = std::array::from_fn(|byte| srgb_to_linear(byte as f32 / 255.0));
-        let to_srgb = (0..4096)
-            .map(|step| (linear_to_srgb(step as f32 / 4095.0) * 255.0 + 0.5) as u8)
-            .collect();
-        (to_linear, to_srgb)
-    })
 }
 
 pub(crate) fn srgb_to_linear(v: f32) -> f32 {
@@ -559,44 +478,37 @@ pub(crate) fn linear_to_srgb(v: f32) -> f32 {
 pub(crate) mod tests {
     use super::*;
 
-    /// An atlas with neutral maps that `paint` changes: colour, flow, roughness and
-    /// occlusion, each RGBA8.
+    /// An atlas with neutral maps that `paint` changes: colour, flow and the values of the
+    /// fibers, each RGBA8.
     fn atlas_with(
         (w, h): (usize, usize),
         tiles: Vec<[u32; 4]>,
-        paint: impl FnOnce(&mut [Vec<u8>; 4]),
+        paint: impl FnOnce(&mut [Vec<u8>; 3]),
     ) -> FiberAtlas {
         let fill = |texel: [u8; 4]| texel.repeat(w * h);
-        let mut maps = [
-            fill([0; 4]),
-            fill([128, 0, 158, 255]),
-            fill([153, 153, 153, 255]),
-            fill([255; 4]),
-        ];
+        let mut maps = [fill([0; 4]), fill([128, 0, 158, 255]), fill([255; 4])];
         paint(&mut maps);
-        let [color, flow, rough, occlusion] = maps;
+        let [color, flow, data] = maps;
         let maps = BTreeMap::from([
             (FiberMap::Color, color),
             (FiberMap::Anisotropy, flow),
             (FiberMap::Normal, fill([128, 128, 255, 255])),
-            (FiberMap::Roughness, rough),
-            (FiberMap::Occlusion, occlusion),
+            (FiberMap::Occlusion, data),
         ]);
         FiberAtlas::new(w as u32, h as u32, tiles, maps).unwrap()
     }
 
-    /// Two 8 by 16 tiles in a 32 by 32 atlas, side by side. The left tile has one red fiber
-    /// in its first column, the right tile one green fiber in its last.
+    /// Two 8 by 16 tiles in a 32 by 32 atlas, side by side. The left tile has one bright fiber
+    /// in its first column, the right tile one dark fiber in its last.
     fn two_fibers() -> FiberAtlas {
         atlas_with((32, 32), vec![[8, 8, 8, 16], [16, 8, 8, 16]], |maps| {
-            let [color, flow, rough, occlusion] = maps;
+            let [color, flow, data] = maps;
             for y in 8..24 {
                 let left = (y * 32 + 8) * 4;
-                color[left..][..4].copy_from_slice(&[255, 0, 0, 255]);
-                rough[left..][..3].copy_from_slice(&[40, 40, 40]);
-                occlusion[left + 1] = 17;
+                color[left..][..4].copy_from_slice(&[255, 255, 255, 255]);
+                data[left..][..3].copy_from_slice(&[40, 17, 99]);
                 let right = (y * 32 + 23) * 4;
-                color[right..][..4].copy_from_slice(&[0, 255, 0, 255]);
+                color[right..][..4].copy_from_slice(&[128, 128, 128, 255]);
                 // This fiber leans to the right as it grows down the tile.
                 flow[right..][..2].copy_from_slice(&[218, 38]);
             }
@@ -607,7 +519,7 @@ pub(crate) mod tests {
     /// one texel, each with its own rank and value.
     pub(crate) fn lock() -> FiberAtlas {
         atlas_with((256, 128), vec![[0, 0, 256, 128]], |maps| {
-            let [color, _, _, occlusion] = maps;
+            let [color, _, data] = maps;
             for y in 0..128 {
                 for x in 0..256 {
                     let (fiber, i) = (x / 3, (y * 256 + x) * 4);
@@ -617,7 +529,7 @@ pub(crate) mod tests {
                     if x % 3 < 2 {
                         color[i..][..4].copy_from_slice(&[value, value, value, 255]);
                     }
-                    occlusion[i + 1] = (rank * 255.0) as u8;
+                    data[i + 1] = (rank * 255.0) as u8;
                 }
             }
         })
@@ -636,31 +548,32 @@ pub(crate) mod tests {
         let images = FiberImages::new(&two_fibers());
         assert_eq!(images.layer_size(), (8, 16));
         assert_eq!(images.place(1), [0, 0, 8, 16]);
-        let red = level(&images, &images.color, 0, 0);
-        assert_eq!(red[12 * 8], [255, 0, 0, 255]);
-        assert!(red[12 * 8 + 1..13 * 8].iter().all(|p| *p == [255, 0, 0, 0]));
-        let surface = level(&images, &images.surface, 0, 0);
+        let bright = level(&images, &images.fibers, 0, 0);
+        assert_eq!(bright[12 * 8], [255, 40, 17, 255]);
         assert!(
-            surface[12 * 8..13 * 8]
+            bright[12 * 8 + 1..13 * 8]
                 .iter()
-                .all(|p| *p == [40, 255, 17, 63])
+                .all(|p| *p == [255, 40, 17, 0])
         );
-        // The other tile has its own layer, which never holds red.
-        let green = level(&images, &images.color, 1, 0);
-        assert!(green.iter().all(|p| p[..3] == [0, 255, 0]));
+        let flow = level(&images, &images.flow, 0, 0);
+        assert!(flow[12 * 8..13 * 8].iter().all(|p| p[2..] == [63, 99]));
+        // The other tile has its own layer, which never holds the bright fiber.
+        let dark = level(&images, &images.fibers, 1, 0);
+        assert!(dark.iter().all(|p| p[0] < 130));
         // The default direction runs down the tile.
-        assert_eq!(level(&images, &images.flow, 0, 0)[12 * 8][..2], [128, 255]);
+        assert_eq!(flow[12 * 8][0], 128);
     }
 
     #[test]
     fn every_level_keeps_the_coverage_and_the_colour_of_its_own_tile() {
         let images = FiberImages::new(&two_fibers());
         assert_eq!(images.levels(), 2, "8 and 4 texels across");
-        for (layer, color) in [[255, 0, 0], [0, 255, 0]].iter().enumerate() {
+        for layer in 0..2 {
+            let own = level(&images, &images.fibers, layer, 0)[0][0];
             for k in 0..images.levels() {
-                let texels = level(&images, &images.color, layer, k);
+                let texels = level(&images, &images.fibers, layer, k);
                 assert!(
-                    texels.iter().all(|p| p[..3] == *color),
+                    texels.iter().all(|p| p[0] == own),
                     "layer {layer} level {k}"
                 );
             }
@@ -670,7 +583,7 @@ pub(crate) mod tests {
         let images = FiberImages::new(&lock());
         assert_eq!(images.levels(), 6);
         for k in 0..images.levels() {
-            let alpha = level(&images, &images.color, 0, k);
+            let alpha = level(&images, &images.fibers, 0, k);
             let layer = Layer {
                 width: 256 >> k,
                 height: 128 >> k,
@@ -688,13 +601,13 @@ pub(crate) mod tests {
     fn the_share_of_gray_fibers_holds_at_every_level() {
         let images = FiberImages::new(&lock());
         for k in 0..images.levels() {
-            let color = level(&images, &images.color, 0, k);
-            let surface = level(&images, &images.surface, 0, k);
+            let fibers = level(&images, &images.fibers, 0, k);
+            let flow = level(&images, &images.flow, 0, k);
             for gray in [0.0, 0.05, 0.3, 0.5, 0.72, 1.0] {
-                let (sum, count) = surface.iter().zip(color).filter(|(_, c)| c[3] >= 128).fold(
+                let (sum, count) = fibers.iter().zip(flow).filter(|(f, _)| f[3] >= 128).fold(
                     (0.0, 0),
-                    |(sum, count), (s, _)| {
-                        let [rank, spread] = [s[2], s[3]].map(|v| f32::from(v) / 255.0);
+                    |(sum, count), (f, w)| {
+                        let [rank, spread] = [f[2], w[2]].map(|v| f32::from(v) / 255.0);
                         (sum + gray_share(rank, spread, gray), count + 1)
                     },
                 );
@@ -725,27 +638,24 @@ pub(crate) mod tests {
     fn the_first_level_unpacks_to_the_layout_of_the_atlas() {
         let images = FiberImages::new(&two_fibers());
         assert_eq!(images.atlas_size(), (32, 32));
-        let pixels = images.unpack(&images.color);
+        let pixels = images.unpack(&images.fibers);
         let pixel = |x: usize, y: usize| &pixels[(y * 32 + x) * 4..][..4];
-        assert_eq!(pixel(8, 12), [255, 0, 0, 255]);
-        assert_eq!(pixel(23, 12), [0, 255, 0, 255]);
+        assert_eq!(pixel(8, 12), [255, 40, 17, 255]);
+        assert_eq!((pixel(23, 12)[1], pixel(23, 12)[3]), (255, 255));
         // Each gutter takes the texels beside its tile.
-        assert_eq!(pixel(15, 0)[..3], [255, 0, 0]);
-        assert_eq!(pixel(16, 31)[..3], [0, 255, 0]);
+        assert_eq!(pixel(15, 0)[..3], [255, 40, 17]);
+        assert_eq!(pixel(16, 31)[1], 255);
         assert_eq!(images.tile_at(Vec2::new(0.49, 0.5)), 0);
         assert_eq!(images.tile_at(Vec2::new(0.51, 0.5)), 1);
     }
 
     #[test]
-    fn directions_are_unit_vectors_at_every_level() {
+    fn a_leaning_fiber_keeps_its_direction_at_every_level() {
         let images = FiberImages::new(&two_fibers());
-        for texel in images.flow.as_chunks::<4>().0 {
-            let d = [texel[0], texel[1]].map(|v| f32::from(v) / 127.5 - 1.0);
-            let length = dot2(d, d).sqrt();
-            assert!((length - 1.0).abs() < 0.02, "{texel:?}");
+        for k in 0..images.levels() {
+            let texels = level(&images, &images.flow, 1, k);
+            // It runs to the right by 0.7 of its length, whatever its sense in the source.
+            assert!(texels.iter().all(|p| (210..=226).contains(&p[0])), "{k}");
         }
-        // The leaning fiber points right and down.
-        let p = level(&images, &images.flow, 1, 0)[4 * 8 + 7];
-        assert!(p[0] > 200 && p[1] > 200, "{p:?}");
     }
 }

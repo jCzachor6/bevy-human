@@ -6,17 +6,15 @@ use bevy_human_hair::{HairBuild, PackedHair};
 use human_core::{
     animation::ANIMATION_ADAPTER_VERSION,
     build::{GeneratedHuman, GeneratedPart, GenerationProducts, ProductKeys, ResolvedHuman},
-    face::{
-        self, FaceKind,
-        eyebrows::{ATLAS, BrowShape},
-    },
+    face::{self, FaceKind},
     geometry::RenderGeometry,
     rig::{BoneDefinition, FittedRig},
     skin,
 };
 
-/// Version 4 has refined surfaces with the triangles of their logical mesh.
-pub const PREBUILT_VERSION: u32 = 4;
+/// Version 4 has refined surfaces with the triangles of their logical mesh. Version 5 has no
+/// version of the brow image any more: the hairs of brows and lashes are in the build key.
+pub const PREBUILT_VERSION: u32 = 5;
 
 /// The hair that a file was baked with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,8 +34,6 @@ pub struct PrebuiltDependencies {
     pub variant: ContentDigest,
     /// Material ID and the selected package digest or procedural image key.
     pub materials: Vec<(AssetId, ContentDigest)>,
-    /// Width, height and layout version of the brow atlas.
-    pub brow_atlas: Option<(u32, u32, u32)>,
     /// Clip asset, source revision digest and animation adapter version.
     pub clip: Option<(AssetId, ContentDigest, u32)>,
 }
@@ -103,19 +99,13 @@ fn dependencies(
         return Err(invalid("surface count changed"));
     }
     let mut materials = Vec::new();
-    let mut brow_atlas = None;
+    let resolved = face::resolved(r);
     for ((asset, id), mesh) in expected.into_iter().zip(meshes) {
         if asset != mesh.asset || mesh.material != id {
             return Err(invalid("prebuilt surface or material changed"));
         }
         let digest = if let Some(kind) = FaceKind::from_material(&id) {
-            if kind == FaceKind::Eyebrows {
-                if !BrowShape::from_face(&r.face).matches_atlas(&mesh.uvs, &mesh.indices) {
-                    return Err(invalid("brow mesh does not match the current atlas"));
-                }
-                brow_atlas = Some((ATLAS.0, ATLAS.1, face::eyebrows::ATLAS_VERSION));
-            }
-            face::image_key(kind, &r.face)?
+            face::image_key(kind, &resolved)?
         } else if id == bevy_human_hair::material() {
             bevy_human_hair::image_key(
                 &request
@@ -127,7 +117,7 @@ fn dependencies(
             let layout = skin::layout(&request.model);
             let layout = layout.as_ref().as_ref().map_err(|why| invalid(why))?;
             let skin = human_core::hair::rooted_skin(r);
-            skin::image_key(&skin, r.face.seed, r.body.age, layout)?
+            skin::image_key(&skin, r.face.seed, r.body.age, layout, false)?
         } else {
             package(&id)?
         };
@@ -144,7 +134,6 @@ fn dependencies(
     Ok(PrebuiltDependencies {
         variant: keys.variant,
         materials,
-        brow_atlas,
         clip,
     })
 }

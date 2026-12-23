@@ -29,6 +29,10 @@ const HELD: f32 = 0.75;
 
 /// How fast a bundle moves away from the back along its length, in meters per meter.
 const LEAD: f32 = 1.1;
+/// The length of loose hair that stays on the neck, in meters, and how far longer hair can move
+/// away from the body for each meter past it.
+const SHORT: f32 = 0.02;
+const COLLAR: f32 = 0.45;
 
 /// The path of a guide.
 pub(super) struct Path {
@@ -55,18 +59,23 @@ pub(super) fn paths(
         let tied = match guide.tie {
             None => {
                 let side = skin.side(points[points.len() - 1]);
-                let drape = |p| side.map_or(p, |side| skin.drape(p, side));
-                settle(&mut points, skin, drape);
+                // Only hair that is long enough lies over a collar.
+                let drape = |p: Vec3| {
+                    let free = COLLAR * (p.distance(root.point) - SHORT).max(0.0);
+                    let push = side.map_or(Vec3::ZERO, |side| skin.drape(p, side) - p);
+                    p + push.clamp_length_max(free)
+                };
+                settle(&mut points, skin, root.point, drape);
                 // A coil turns as tightly as it is drawn.
                 if guide.tile != tile::COIL {
-                    round(&mut points, |p| skin.scalp(drape(p), GAP));
+                    round(&mut points, |p| skin.over(drape(p), GAP, root.point));
                 }
                 vec![0.0; points.len()]
             }
             Some(Tie { bundle, knot }) => {
                 members.entry(bundle).or_default().push(index);
                 let knot = knot as usize;
-                settle(&mut points[..knot], skin, |p| p);
+                settle(&mut points[..knot], skin, root.point, |p| p);
                 let mut way = vec![0.0f32];
                 for pair in points[..=knot].windows(2) {
                     way.push(way[way.len() - 1] + pair[0].distance(pair[1]));
@@ -101,7 +110,7 @@ fn carried(guide: &Guide, knots: &[Knot], root: &Root, carry: &Carry, skin: &Con
     let (outward, across) = frame(guide.root);
     let start = outward * HEAD;
     // The field is smooth, so it misses the exact place of a root by a little.
-    let miss = skin.scalp(root.point, ROOT_GAP) - carry.place(start);
+    let miss = skin.over(root.point, ROOT_GAP, root.point) - carry.place(start);
     knots
         .iter()
         .map(|knot| {
@@ -115,10 +124,10 @@ fn carried(guide: &Guide, knots: &[Knot], root: &Root, carry: &Carry, skin: &Con
 
 /// Push a path out of the body. The knots beside a correction take a part of it: hair bends
 /// over an obstacle and has no kink there.
-fn settle(points: &mut [Vec3], skin: &Contact, drape: impl Fn(Vec3) -> Vec3) {
+fn settle(points: &mut [Vec3], skin: &Contact, root: Vec3, drape: impl Fn(Vec3) -> Vec3) {
     let mut moves = points
         .iter()
-        .map(|&p| skin.scalp(drape(p), GAP) - p)
+        .map(|&p| skin.over(drape(p), GAP, root) - p)
         .collect::<Vec<_>>();
     moves[0] = Vec3::ZERO;
     for _ in 0..2 {
@@ -129,7 +138,7 @@ fn settle(points: &mut [Vec3], skin: &Contact, drape: impl Fn(Vec3) -> Vec3) {
         }
     }
     for (p, way) in points.iter_mut().zip(&moves).skip(1) {
-        *p = skin.scalp(*p + *way, GAP);
+        *p = skin.over(*p + *way, GAP, root);
     }
 }
 

@@ -72,16 +72,10 @@ mod tests {
             gray_pigment: [0.6; 3],
             gray: 0.0,
         };
-        let material =
-            app.world_mut()
-                .resource_mut::<Assets<HairMaterial>>()
-                .add(HairMaterial::new(
-                    look,
-                    &atlas,
-                    image.clone(),
-                    image.clone(),
-                    image,
-                ));
+        let material = app
+            .world_mut()
+            .resource_mut::<Assets<HairMaterial>>()
+            .add(HairMaterial::new(look, &atlas, image.clone(), image));
         app.update();
         *app.world_mut().resource_mut::<HairView>() = HairView::Tangent;
         app.update();
