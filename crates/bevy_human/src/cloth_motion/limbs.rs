@@ -162,61 +162,110 @@ impl Limbs {
             .unwrap_or(Vec3::ZERO)
     }
 
-    /// Measure the parts on some surfaces.
-    pub fn shape(&self, skins: &[Skin]) -> Shape {
+    /// Measure the parts under a garment. `under` are the surfaces of the lower layers, and `over`
+    /// those of the upper ones. Boots go over trousers and still stand under the hem of a skirt,
+    /// so what an upper layer has inside of the garment at rest counts too.
+    pub fn shape(&self, garment: Skin, under: &[Skin], over: &[Skin]) -> Shape {
         let texels = TURNS * ROWS;
+        let nearest = |limb: usize, at: &At| {
+            let turn = (at.turn + 0.5) as usize % TURNS;
+            (limb * ROWS + (at.row + 0.5) as usize) * TURNS + turn
+        };
+        let mut inside = vec![f32::INFINITY; self.list.len() * texels];
+        if !over.is_empty() {
+            self.walk(garment, |limb, at| {
+                let least = &mut inside[nearest(limb, &at)];
+                *least = least.min(at.radius);
+            });
+        }
         let mut maps = vec![0.0f32; self.list.len() * texels];
+        let mut points = Vec::new();
+        for (skins, all) in [(under, true), (over, false)] {
+            for skin in skins {
+                self.walk(*skin, |limb, at| {
+                    let i = nearest(limb, &at);
+                    if all || at.radius < inside[i] {
+                        maps[i] = maps[i].max(at.radius);
+                        points.push((limb, at.turn, at.row, at.radius));
+                    }
+                });
+            }
+        }
+        maps.chunks_mut(texels).for_each(complete);
+        // A bow of laces is narrower than a texel. Raise the four texels around it.
+        for (limb, turn, row, radius) in points {
+            let map = &mut maps[limb * texels..][..texels];
+            let (ids, parts) = corners(turn, row);
+            let surface = ids.iter().zip(&parts).map(|(i, w)| map[*i] * w);
+            let miss = radius - surface.sum::<f32>();
+            if miss > NARROW {
+                // All directions meet at the two poles.
+                let sides = TURNS..(ROWS - 1) * TURNS;
+                for i in ids.into_iter().filter(|i| sides.contains(i)) {
+                    map[i] += miss;
+                }
+            }
+        }
+        let most = maps.chunks(texels);
+        let most = most.map(|map| map.iter().copied().fold(0.0, f32::max));
+        let most = most.collect();
+        Shape { maps, most }
+    }
+
+    /// Visit points of a surface, a centimeter apart, once for each part of the body that they
+    /// belong to. They leave no gap in a map.
+    fn walk(&self, skin: Skin, mut found: impl FnMut(usize, At)) {
         // The share of each part in the weights of a vertex.
-        let share = |weights: &[Influence]| {
-            let mut share = [0.0f32; MOST_LIMBS];
+        let shares = skin.weights.iter().map(|weights| {
+            let mut shares = [0.0f32; MOST_LIMBS];
             for w in weights {
-                if let Some(share) = self
-                    .of_joint
-                    .get(w.bone as usize)
-                    .and_then(|limb| share.get_mut(*limb as usize))
-                {
+                let limb = self.of_joint.get(w.bone as usize);
+                if let Some(share) = limb.and_then(|limb| shares.get_mut(*limb as usize)) {
                     *share += w.weight;
                 }
             }
-            share
-        };
-        for skin in skins {
-            let shares = skin.weights.iter().map(|w| share(w)).collect::<Vec<_>>();
-            for t in skin.indices.as_chunks::<3>().0 {
-                let ids = t.map(|i| i as usize);
-                let [a, b, c] = ids.map(|i| skin.places[i]);
-                let long = a.distance(b).max(b.distance(c)).max(c.distance(a));
-                // Points a centimeter apart leave no gap in a map.
-                let steps = ((long / 0.01).ceil() as usize).clamp(1, 12);
-                for i in 0..=steps {
-                    for j in 0..=steps - i {
-                        let (u, v) = (i as f32 / steps as f32, j as f32 / steps as f32);
-                        let w = [1.0 - u - v, u, v];
-                        let place = a * w[0] + b * w[1] + c * w[2];
-                        for (k, limb) in self.list.iter().enumerate() {
-                            let share = (0..3).map(|n| shares[ids[n]][k] * w[n]).sum::<f32>();
-                            // Two parts share the skin at a joint.
-                            if share < 0.35 {
-                                continue;
-                            }
-                            let at = limb.at(place);
-                            let turn = (at.turn + 0.5) as usize % TURNS;
-                            let row = (at.row + 0.5) as usize;
-                            let texel = &mut maps[(k * ROWS + row) * TURNS + turn];
-                            *texel = texel.max(at.radius);
+            shares
+        });
+        let shares = shares.collect::<Vec<_>>();
+        for t in skin.indices.as_chunks::<3>().0 {
+            let ids = t.map(|i| i as usize);
+            let [a, b, c] = ids.map(|i| skin.places[i]);
+            let long = a.distance(b).max(b.distance(c)).max(c.distance(a));
+            let steps = ((long / 0.01).ceil() as usize).clamp(1, 12);
+            for i in 0..=steps {
+                for j in 0..=steps - i {
+                    let (u, v) = (i as f32 / steps as f32, j as f32 / steps as f32);
+                    let w = [1.0 - u - v, u, v];
+                    let place = a * w[0] + b * w[1] + c * w[2];
+                    for (k, limb) in self.list.iter().enumerate() {
+                        let share = (0..3).map(|n| shares[ids[n]][k] * w[n]).sum::<f32>();
+                        // Two parts share the skin at a joint.
+                        if share >= 0.35 {
+                            found(k, limb.at(place));
                         }
                     }
                 }
             }
         }
-        let most = maps.chunks_mut(texels).map(complete).collect();
-        Shape { maps, most }
     }
 }
 
-/// Fill the texels without a surface from their neighbors, soften the steps between texels, and
-/// give the greatest distance.
-fn complete(map: &mut [f32]) -> f32 {
+/// How far something stands out between the texels before a map takes it in, in meters.
+const NARROW: f32 = 0.004;
+
+/// The four texels around a place in a map, and their shares.
+fn corners(turn: f32, row: f32) -> ([usize; 4], [f32; 4]) {
+    let (t, r) = (turn as usize % TURNS, (row as usize).min(ROWS - 2));
+    let (x, y) = (turn - turn.floor(), row - r as f32);
+    let next = (t + 1) % TURNS;
+    (
+        [t, next, t + TURNS, next + TURNS].map(|i| r * TURNS + i),
+        [(1.0 - x) * (1.0 - y), x * (1.0 - y), (1.0 - x) * y, x * y],
+    )
+}
+
+/// Fill the texels without a surface from their neighbors, and soften the steps between texels.
+fn complete(map: &mut [f32]) {
     let around = |map: &[f32], i: usize| {
         let (row, turn) = (i / TURNS, i % TURNS);
         let beside = [turn + 1, turn + TURNS - 1].map(|t| map[row * TURNS + t % TURNS]);
@@ -227,7 +276,7 @@ fn complete(map: &mut [f32]) -> f32 {
         if count > 0.0 { sum / count } else { 0.0 }
     };
     if map.iter().all(|v| *v == 0.0) {
-        return 0.0;
+        return;
     }
     while map.contains(&0.0) {
         let old = map.to_vec();
@@ -248,7 +297,6 @@ fn complete(map: &mut [f32]) -> f32 {
         let mean = ring.iter().sum::<f32>() / TURNS as f32;
         ring.fill(mean);
     }
-    map.iter().copied().fold(0.0, f32::max)
 }
 
 /// A place in the coordinates of a map.
@@ -361,47 +409,75 @@ impl LimbPose {
 mod tests {
     use super::*;
 
-    /// A bone from the origin up, with a round column of varying width around it.
-    fn column(width: impl Fn(f32, f32) -> f32) -> (Limb, Vec<f32>, f32) {
-        let limb = Limb {
-            joint: 0,
-            origin: Vec3::new(0.2, 1.0, -0.1),
-            turn: Quat::from_rotation_z(0.4) * Quat::from_rotation_x(0.3),
-            length: 0.4,
-        };
+    const BONE: Limb = Limb {
+        joint: 0,
+        origin: Vec3::new(0.2, 1.0, -0.1),
+        turn: Quat::from_xyzw(0.0, 0.0, 0.6, 0.8),
+        length: 0.4,
+    };
+
+    /// A round column around the bone, from one height to another.
+    struct Column {
+        places: Vec<Vec3>,
+        weights: Vec<Vec<Influence>>,
+        indices: Vec<u32>,
+    }
+
+    impl Column {
+        fn new(heights: [f32; 2], width: impl Fn(f32, f32) -> f32) -> Self {
+            let (around, along) = (48u32, 40u32);
+            let mut places = Vec::new();
+            for y in 0..=along {
+                let y = heights[0] + (heights[1] - heights[0]) * y as f32 / along as f32;
+                for x in 0..around {
+                    let angle = x as f32 / around as f32 * TAU;
+                    let r = width(angle, y);
+                    let place = Vec3::new(angle.sin() * r, y, angle.cos() * r);
+                    places.push(BONE.origin + BONE.turn * place);
+                }
+            }
+            let mut indices = Vec::new();
+            for y in 0..along {
+                for x in 0..around {
+                    let (a, b) = (y * around + x, y * around + (x + 1) % around);
+                    indices.extend([a, b, b + around, a, b + around, a + around]);
+                }
+            }
+            let influence = Influence {
+                bone: 0,
+                weight: 1.0,
+            };
+            Self {
+                weights: vec![vec![influence]; places.len()],
+                places,
+                indices,
+            }
+        }
+
+        fn skin(&self) -> Skin<'_> {
+            Skin {
+                places: &self.places,
+                weights: &self.weights,
+                indices: &self.indices,
+            }
+        }
+    }
+
+    fn shape(garment: &Column, under: &[&Column], over: &[&Column]) -> (Vec<f32>, f32) {
         let limbs = Limbs {
-            list: vec![limb],
+            list: vec![BONE],
             of_joint: vec![0],
         };
-        let (around, along) = (48u32, 40u32);
-        let mut places = Vec::new();
-        for y in 0..=along {
-            let y = y as f32 / along as f32 * 0.4;
-            for x in 0..around {
-                let angle = x as f32 / around as f32 * TAU;
-                let r = width(angle, y);
-                let place = Vec3::new(angle.sin() * r, y, angle.cos() * r);
-                places.push(limb.origin + limb.turn * place);
-            }
-        }
-        let mut indices = Vec::new();
-        for y in 0..along {
-            for x in 0..around {
-                let (a, b) = (y * around + x, y * around + (x + 1) % around);
-                indices.extend([a, b, b + around, a, b + around, a + around]);
-            }
-        }
-        let influence = Influence {
-            bone: 0,
-            weight: 1.0,
-        };
-        let weights = vec![vec![influence]; places.len()];
-        let shape = limbs.shape(&[Skin {
-            places: &places,
-            weights: &weights,
-            indices: &indices,
-        }]);
-        (limb, shape.maps, shape.most[0])
+        let under = under.iter().map(|c| c.skin()).collect::<Vec<_>>();
+        let over = over.iter().map(|c| c.skin()).collect::<Vec<_>>();
+        let shape = limbs.shape(garment.skin(), &under, &over);
+        (shape.maps, shape.most[0])
+    }
+
+    fn column(width: impl Fn(f32, f32) -> f32) -> (Limb, Vec<f32>, f32) {
+        let column = Column::new([0.0, 0.4], width);
+        let (maps, most) = shape(&column, &[&column], &[]);
+        (BONE, maps, most)
     }
 
     #[test]
@@ -436,5 +512,40 @@ mod tests {
         let over = limb.origin + limb.turn * Vec3::new(0.0, 0.4 + 0.2, 0.0);
         let below = limb.below(&map, most, over, 0.2).unwrap();
         assert!(below.height > 0.05 && below.normal.dot(limb.turn * Vec3::Y) > 0.9);
+    }
+
+    #[test]
+    fn boots_of_an_upper_layer_count_under_a_skirt_and_a_belt_on_it_does_not() {
+        let leg = Column::new([0.0, 0.4], |_, _| 0.08);
+        let skirt = Column::new([0.05, 0.4], |_, _| 0.15);
+        let boot = Column::new([0.0, 0.2], |_, _| 0.1);
+        let belt = Column::new([0.3, 0.36], |_, _| 0.16);
+        let (map, most) = shape(&skirt, &[&leg], &[&boot, &belt]);
+        for (y, radius) in [(0.02, 0.1), (0.12, 0.1), (0.33, 0.08)] {
+            let place = BONE.origin + BONE.turn * Vec3::new(0.12, y, 0.0);
+            let below = BONE.below(&map, most, place, 0.1).unwrap();
+            assert!(
+                (below.height - (0.12 - radius)).abs() < 0.004,
+                "{y}: {below:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_map_takes_in_a_narrow_ridge() {
+        // A seam of 6 mm along the bone, between two texels.
+        let at = 0.5 * TAU / TURNS as f32;
+        let width = move |angle: f32, _: f32| {
+            if (angle - at).abs() < 0.07 {
+                0.092
+            } else {
+                0.08
+            }
+        };
+        let (limb, map, most) = column(width);
+        let out = Vec3::new(at.sin(), 0.0, at.cos());
+        let place = limb.origin + limb.turn * (out * 0.1 + Vec3::Y * 0.2);
+        let below = limb.below(&map, most, place, 0.1).unwrap();
+        assert!((below.height - 0.008).abs() < 0.004, "{below:?}");
     }
 }

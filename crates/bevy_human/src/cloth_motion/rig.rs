@@ -212,31 +212,31 @@ impl ClothRig {
             .sum::<f32>();
         // A particle holds a hexagon.
         let spacing = (area / (0.87 * PARTICLES)).sqrt().clamp(NEAREST, FARTHEST);
+        let still = wears.iter().map(still_triangles).collect::<Vec<_>>();
         let mut drafts = Vec::new();
         let mut first = 0;
-        for (wear, moving, surface) in surfaces {
-            let sheet = Sheet::new(&surface, spacing, |place| place - limbs.axis(place));
+        for (wear, moving, mut surface) in surfaces {
+            let sheet = Sheet::new(&mut surface, spacing, |place| place - limbs.axis(place));
             if sheet.vertices.is_empty() {
                 continue;
             }
-            let mut skins = vec![Skin {
+            // The body, and the other clothes where they follow the skin.
+            let mut under = vec![Skin {
                 places: body.places,
                 weights: body.weights,
                 indices: body.indices,
             }];
-            // The clothes under the garment, where they follow the skin.
-            let still = wears
-                .iter()
-                .filter(|other| other.depth < wear.depth)
-                .map(still_triangles)
-                .collect::<Vec<_>>();
-            let under = wears.iter().filter(|other| other.depth < wear.depth);
-            for (other, indices) in under.zip(&still) {
-                skins.push(Skin {
-                    places: &other.part.geometry.positions,
-                    weights: &other.part.skin_weights,
-                    indices,
-                });
+            let mut over = Vec::new();
+            for (other, indices) in wears.iter().zip(&still) {
+                if std::ptr::eq(other, wear) {
+                    continue;
+                }
+                let layer = if other.depth < wear.depth {
+                    &mut under
+                } else {
+                    &mut over
+                };
+                layer.push(skin_of(other, indices));
             }
             let count = sheet.vertices.len() as u32;
             drafts.push(Draft {
@@ -245,7 +245,7 @@ impl ClothRig {
                 surface,
                 sheet,
                 first,
-                shape: limbs.shape(&skins),
+                shape: limbs.shape(skin_of(wear, &wear.indices), &under, &over),
             });
             first += count;
         }
@@ -660,6 +660,14 @@ pub(crate) struct BodySkin<'a> {
     pub places: &'a [Vec3],
     pub weights: &'a [Vec<Influence>],
     pub indices: &'a [u32],
+}
+
+fn skin_of<'a>(wear: &'a Wear, indices: &'a [u32]) -> Skin<'a> {
+    Skin {
+        places: &wear.part.geometry.positions,
+        weights: &wear.part.skin_weights,
+        indices,
+    }
 }
 
 /// The triangles of a garment that follow the skin.

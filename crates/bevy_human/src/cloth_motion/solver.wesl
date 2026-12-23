@@ -15,7 +15,7 @@
 //   touch   takes the cloth out of the body and gives the new speed
 // and at the end
 //   show    gives the places between two steps
-//   turn    gives the turns of the cloth at these places
+//   turn    gives the turns of the cloth at these places, and smooths the places for the picture
 //   dress   writes the vertices of a garment
 
 const LINKS: u32 = 8u;
@@ -39,10 +39,22 @@ const RUB: f32 = 14.0;
 const RELAX: f32 = 1.25;
 const SQUEEZE: f32 = 0.3;
 const FRICTION: f32 = 0.35;
-// The pull toward the rest place, for each second squared, and the speed that halves it, in meters
-// per second. A cloak that a fast turn wrapped around an arm finds its way home.
-const HOME: f32 = 8.0;
+// The pull around the body toward the side where the cloth hangs at rest, for each second squared:
+// HOME near that side, and FETCH where the cloth is ASTRAY from it, in meters. Both are for slow
+// cloth, and CALM is the speed that halves them, in meters per second. So a swing stays free, and a
+// cloak that a fast turn wrapped around an arm finds its way home, without friction on the way.
+const HOME: f32 = 3.0;
+const FETCH: f32 = 18.0;
+const ASTRAY: f32 = 0.22;
 const CALM: f32 = 0.45;
+// How far around the body cloth of any speed goes freely, in radians, and the pull beyond that.
+const AROUND: f32 = 1.0;
+const BOUND: f32 = 40.0;
+// The part of its swing around the body that the cloth loses in a second. It settles softly.
+const DULL: f32 = 1.5;
+// How far a particle goes in the picture toward the place that its neighbors tell. Cloth that is
+// pushed together folds as narrow as its particles stand, and this takes the teeth out of it.
+const SOFT: f32 = 0.5;
 // How deep a vertex may be in the body or in a garment below and still be lifted out of it.
 const DEEP: f32 = 0.01;
 // How far beside a particle of a garment below its plane still counts.
@@ -177,7 +189,8 @@ struct Body {
 @group(0) @binding(6) var<storage, read> joints: array<vec4<f32>>;
 @group(0) @binding(7) var<storage, read_write> goals: array<Goal>;
 @group(0) @binding(8) var<storage, read_write> state: array<State>;
-// The places of this part of a step. The last value is 0 for a particle that the skin holds.
+// The places of this part of a step. The last value is 0 for a particle that the skin holds. For
+// a free one it is from 1 at home to 2 astray.
 @group(0) @binding(9) var<storage, read> guess: array<vec4<f32>>;
 @group(0) @binding(10) var<storage, read_write> next: array<vec4<f32>>;
 @group(0) @binding(11) var<storage, read_write> near: array<vec2<u32>>;
@@ -372,6 +385,11 @@ fn gust(p: vec3<f32>) -> f32 {
         + 0.12 * sin(9.7 * clock.time + 3.0 * p.x);
 }
 
+// The angle between two level directions, the shorter way round.
+fn angle(a: vec2<f32>, b: vec2<f32>) -> f32 {
+    return atan2(a.x * b.y - a.y * b.x, dot(a, b));
+}
+
 @compute @workgroup_size(64)
 fn fall(@builtin(global_invocation_id) id: vec3<u32>) {
     let i = id.x;
@@ -397,11 +415,30 @@ fn fall(@builtin(global_invocation_id) id: vec3<u32>) {
     let usual = rotate(level, rotate(particle.frame, vec3(0.0, 0.0, 1.0)));
     let holds = clamp(dot(normal, usual) * 1.5, 0.0, 1.0);
     force += rotate(level, particle.load) * (clock.unit * holds);
-    // Only slow cloth goes home, so that a swing stays free.
+    let later = frame(particle.anchor, clock.end);
+    let slip = speed - (later.place - carrier.place) / h;
+    let pace = slip / (CALM * clock.unit);
+    let calm = 1.0 / (1.0 + dot(pace, pace));
+    // The angle around the body to the side where the cloth hangs at rest. The shorter way round
+    // is the one that the cloth came. Cloth over the axis of the body has no such side.
     let home = carrier.place + rotate(level, particle.place - particles[particle.anchor].place);
-    let ride = (frame(particle.anchor, clock.end).place - carrier.place) / h;
-    let pace = (speed - ride) / (CALM * clock.unit);
-    force += (home - here) * (HOME / (1.0 + dot(pace, pace)));
+    let axis = mix(clock.before[0].origin.xz, clock.after[0].origin.xz, 0.5);
+    let beside = here.xz - axis;
+    let side = home.xz - axis;
+    let near = min(length(beside), length(side)) / clock.unit;
+    var lost = 0.0;
+    if near > 0.04 {
+        let turn = angle(beside, side) * smoothstep(0.04, 0.12, near);
+        lost = smoothstep(0.3 * ASTRAY, ASTRAY, abs(turn) * length(beside) / clock.unit);
+        let over = sign(turn) * max(abs(turn) - AROUND, 0.0);
+        // The swing is the turning of the cloth against that of the body.
+        let ahead = rotate(level, vec3(1.0, 0.0, 0.0)).xz;
+        let spin = angle(ahead, rotate(heading(later.turn), vec3(1.0, 0.0, 0.0)).xz) / h;
+        let around = vec3(-beside.y, 0.0, beside.x);
+        let swing = dot(slip, around) / dot(beside, beside) - spin;
+        let pull = turn * (mix(HOME, FETCH, lost) * calm) + over * BOUND;
+        force += around * (pull - swing * DULL);
+    }
     var rub = vec3(0.0);
     var count = 0.0;
     for (var k = 0u; k < LINKS; k++) {
@@ -430,7 +467,7 @@ fn fall(@builtin(global_invocation_id) id: vec3<u32>) {
     speed += normal * (against * push / (1.0 + push));
     speed += (blow - normal * against) * (slide / (1.0 + slide));
     let hold = particle.hold * h * h;
-    next[i] = vec4((here + speed * h + goal * hold) / (1.0 + hold), 1.0);
+    next[i] = vec4((here + speed * h + goal * hold) / (1.0 + hold), 1.0 + lost * calm);
 }
 
 // The free side of a contact: `out` points away from the body, and cloth is free where
@@ -443,7 +480,7 @@ struct Plane {
 
 // Move a particle to the free side of a plane. The contact holds it back along the plane. A
 // particle never goes deeper; one that is under the surface comes out over several steps.
-fn clear(p: vec3<f32>, was: vec3<f32>, plane: Plane) -> vec3<f32> {
+fn clear(p: vec3<f32>, was: vec3<f32>, plane: Plane, rough: f32) -> vec3<f32> {
     let slide = p - was - plane.drift;
     let inward = max(-dot(slide, plane.out), 0.0);
     let miss = min(plane.least - dot(plane.out, p), PUSH + inward);
@@ -452,7 +489,7 @@ fn clear(p: vec3<f32>, was: vec3<f32>, plane: Plane) -> vec3<f32> {
     }
     let along = slide - plane.out * dot(slide, plane.out);
     let far = length(along);
-    return p + plane.out * miss - along * (min(FRICTION * miss, far) / max(far, 1e-9));
+    return p + plane.out * miss - along * (min(rough * miss, far) / max(far, 1e-9));
 }
 
 // The way of a particle without what a contact gave it. A contact stops the cloth, but it
@@ -528,7 +565,7 @@ fn pull(@builtin(global_invocation_id) id: vec3<u32>) {
         let far = length(way);
         let over = far - link.length;
         let stiff = select(SQUEEZE, fabric.stretch, over > 0.0);
-        fix += way * (over / max(far, 1e-6) * stiff / (1.0 + other.w));
+        fix += way * (over / max(far, 1e-6) * stiff / (1.0 + min(other.w, 1.0)));
         count += 1.0;
     }
     p += fix * (RELAX * 3.0 / max(count, 3.0));
@@ -540,13 +577,14 @@ fn pull(@builtin(global_invocation_id) id: vec3<u32>) {
         p -= way * ((far - particle.reach) / far * 0.8);
     }
     let was = state[i].place.xyz;
+    let rough = FRICTION * (2.0 - old.w);
     for (var slot = 0u; slot < 2u; slot++) {
         let below = near[i][slot];
         if below != NONE {
-            p = clear(p, was, cover(p, below, particle.apart[slot]));
+            p = clear(p, was, cover(p, below, particle.apart[slot]), rough);
         }
     }
-    next[i] = vec4(p, 1.0);
+    next[i] = vec4(p, old.w);
 }
 
 struct Below {
@@ -649,6 +687,7 @@ fn touch(@builtin(global_invocation_id) id: vec3<u32>) {
         let fabric = fabrics[particle.garment];
         let first = fabric.maps + LIMBS;
         let free = p - was;
+        let rough = FRICTION * (2.0 - guess[i].w);
         var planes: array<Plane, 3>;
         var count = 0u;
         for (var k = 0u; k < clock.limbs; k++) {
@@ -668,14 +707,14 @@ fn touch(@builtin(global_invocation_id) id: vec3<u32>) {
             let drift = p - (start.origin + rotate(start.turn, below.beside));
             let least = dot(below.normal, p) + particle.gap - below.height;
             let plane = Plane(below.normal, least, drift);
-            p = clear(p, was, plane);
+            p = clear(p, was, plane, rough);
             planes[min(count, 2u)] = plane;
             count += 1u;
         }
         // The floor under the root.
         let floor = Plane(vec3(0.0, 1.0, 0.0), min(max(particle.gap, 0.002), 0.01), vec3(0.0));
         if p.y < floor.least {
-            p = clear(p, was, floor);
+            p = clear(p, was, floor, rough);
             planes[min(count, 2u)] = floor;
             count += 1u;
         }
@@ -719,14 +758,13 @@ fn show(@builtin(global_invocation_id) id: vec3<u32>) {
     if i >= clock.particles {
         return;
     }
-    let toward = back(clock.root);
     var place = goals[i].now.xyz;
     if particles[i].hold >= 0.0 {
         let anchor = goals[particles[i].anchor];
         let beside = mix(state[i].earlier.xyz, state[i].beside.xyz, clock.blend);
         place = anchor.now.xyz + rotate(anchor.now_turn, beside);
     }
-    shown[i].place = vec4(rotate(toward, place), 1.0);
+    next[i] = vec4(rotate(back(clock.root), place), 1.0);
 }
 
 @compute @workgroup_size(64)
@@ -735,16 +773,28 @@ fn turn(@builtin(global_invocation_id) id: vec3<u32>) {
     if i >= clock.particles {
         return;
     }
+    let toward = back(clock.root);
+    let here = guess[i].xyz;
+    let mine = twice(toward, state[i].turn);
     var ways: array<vec3<f32>, 8>;
+    var told = vec3(0.0);
+    var count = 0.0;
     for (var k = 0u; k < LINKS; k++) {
-        let other = links[i * LINKS + k].other;
-        if other == NONE {
+        let link = links[i * LINKS + k];
+        if link.other == NONE {
             break;
         }
-        ways[k] = shown[other].place.xyz - shown[i].place.xyz;
+        let there = guess[link.other].xyz;
+        ways[k] = there - here;
+        // Along an even curve the way between two particles has the mean of their turns.
+        let turned = twice(toward, state[link.other].turn);
+        told += there - 0.5 * (rotate(mine, link.way) + rotate(turned, link.way));
+        count += 1.0;
     }
-    let carrier = twice(back(clock.root), goals[particles[i].anchor].now_turn);
-    shown[i].turn = turn_at(i, &ways, carrier);
+    let carrier = twice(toward, goals[particles[i].anchor].now_turn);
+    let free = particles[i].hold >= 0.0 && count > 0.0;
+    let place = select(here, mix(here, told / max(count, 1.0), SOFT), free);
+    shown[i] = Shown(vec4(place, 1.0), turn_at(i, &ways, carrier));
 }
 
 fn read3(at: u32) -> vec3<f32> {
