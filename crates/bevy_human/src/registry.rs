@@ -563,6 +563,7 @@ impl HumanPackageRegistry {
                 packages: &owned,
                 human: &resolved,
                 skins: Some(&self.inner.skins),
+                fine_skin: render.fine_skin,
                 threads: human_assets::export::paint_threads(),
             },
             &variant.products,

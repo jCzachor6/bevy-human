@@ -372,6 +372,7 @@ fn the_painted_skin_of_the_real_body_is_whole_and_the_same_with_each_number_of_t
         face_seed: 0,
         age: 0.5,
         layout,
+        fine: false,
         threads,
     };
     let image = paint(&request(4)).unwrap();
@@ -706,5 +707,44 @@ fn the_paint_of_a_feature_on_a_plane_ends_inside_its_region() {
                 inside + outside
             );
         }
+    }
+}
+
+/// Prints how long the skin of the real body takes, for `docs/performance.md`:
+/// `cargo test --release ... -- --ignored --nocapture paint_time`.
+#[cfg(feature = "ips")]
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core, and a quiet machine"]
+fn paint_time_of_the_real_body() {
+    use human_core::recipe::Skin;
+    use human_face::skin::{SkinRequest, paint, relief};
+    use std::time::Instant;
+    let packages = packages();
+    let id: AssetId = "human.core/models/hm08".parse().unwrap();
+    let base = packages[0].load_model(&id).unwrap().base;
+    let found = layout(&base);
+    let layout: &Layout = found.as_ref().as_ref().expect("layout");
+    let begin = Instant::now();
+    relief().unwrap();
+    println!("the relief tiles: {:.0?}", begin.elapsed());
+    let skin: Skin =
+        serde_json::from_str(r#"{ "layers": { "freckles": { "inputs": { "amount": 0.8 } } } }"#)
+            .unwrap();
+    for fine in [false, true, false, true] {
+        let request = SkinRequest {
+            skin: &skin,
+            face_seed: 3,
+            age: 0.8,
+            layout,
+            fine,
+            threads: 4,
+        };
+        let begin = Instant::now();
+        let image = paint(&request).unwrap();
+        println!(
+            "fine {fine}: {:.0?}, {} MiB",
+            begin.elapsed(),
+            image.bytes() >> 20
+        );
     }
 }

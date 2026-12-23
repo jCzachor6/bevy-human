@@ -59,6 +59,7 @@ fn the_skin_without_a_painter_reports_the_missing_feature() {
         face_seed: 0,
         age: 0.5,
         layout: &layout,
+        fine: false,
         threads: 2,
     })
     .unwrap_err();

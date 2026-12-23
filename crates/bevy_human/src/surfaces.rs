@@ -137,6 +137,8 @@ pub(crate) struct RenderCache {
     archives: Option<Arc<Cache<PaintKey, detail::Archive>>>,
     meshes: Arc<Cache<MeshKey, RestMesh>>,
     binds: Arc<Cache<ContentDigest, Upload<SkinnedMeshInverseBindposes>>>,
+    /// The skin of this build has a colour image of 4096 pixels. See `HumanSkinDetail`.
+    pub fine_skin: bool,
 }
 
 impl Default for RenderCache {
@@ -146,6 +148,7 @@ impl Default for RenderCache {
             archives: None,
             meshes: Arc::new(Cache::new(0)),
             binds: Arc::new(Cache::new(0)),
+            fine_skin: false,
         }
     }
 }
@@ -376,7 +379,13 @@ pub(crate) fn prepare(
         } else if *id == human_core::skin::material() {
             let layout = human_core::skin::layout(&materials.human.model);
             let layout = layout.as_ref().as_ref().map_err(|why| error(why.clone()))?;
-            human_core::skin::image_key(&recipe.skin, recipe.face.seed, recipe.body.age, layout)?
+            human_core::skin::image_key(
+                &recipe.skin,
+                recipe.face.seed,
+                recipe.body.age,
+                layout,
+                materials.fine_skin,
+            )?
         } else {
             materials
                 .packages

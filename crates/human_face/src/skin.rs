@@ -6,7 +6,9 @@
 //! that is painted for each side has a run for the right side and a run for the left
 //! side. The base is put into the skin image as it is painted; each other layer goes over
 //! it and fades at the borders of its island. The result has the colour, the normal
-//! directions and the material maps.
+//! directions and the material maps. The colour can have twice the pixels of the others along
+//! each edge: freckles and small vessels need them near the camera, while the shader brings
+//! the fine relief.
 
 mod relief;
 
@@ -19,9 +21,9 @@ use human_core::{
     ContentDigest, ErrorCode, HumanError, HumanResult,
     recipe::{FaceInput, Skin},
     skin::{
-        FADE, INPUTS, LAYERS, Layer, Layout, NO_OWNER, PLACEMENTS, Program, Region, SIZE, STITCH,
-        SeamPixel, TONE, image_key,
-        paint::{Paint, Side},
+        FADE, INPUTS, LAYERS, Layer, Layout, NO_OWNER, PLACEMENTS, Paints, Program, Region, SIZE,
+        STITCH, SeamPixel, TONE, image_key,
+        paint::{Paint, Reduced, Side},
         seed,
     },
 };
@@ -36,10 +38,12 @@ use std::{
 /// A flat direction of a normal image.
 const FLAT: [u8; 3] = [128, 128, 255];
 
-/// The images of a painted skin. Each has `human_core::skin::SIZE` pixels at each side,
-/// as tight RGBA8 rows from the top.
+/// The images of a painted skin. Each but the colour has `human_core::skin::SIZE` pixels at
+/// each side. All are tight RGBA8 rows from the top.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SkinImage {
+    /// The pixels of the colour at each side: `SIZE`, or twice as many for a fine skin.
+    pub color_size: u32,
     /// The colour: sRGB, opaque.
     pub color: Arc<Vec<u8>>,
     /// The normal directions: red is x to the right, green is y up, blue is z to the
@@ -65,6 +69,8 @@ pub struct SkinRequest<'a> {
     /// The age of the body, from 0 to 1.
     pub age: f64,
     pub layout: &'a Layout,
+    /// Paint the colour with twice the pixels along each edge, for a human near the camera.
+    pub fine: bool,
     /// The largest number of programs that run at the same time. The images do not
     /// depend on it.
     pub threads: usize,
@@ -74,7 +80,7 @@ impl SkinRequest<'_> {
     /// The identity of the images of this request: the programs, the layout, and each
     /// value that a program gets. The number of threads is not a part of it.
     pub fn key(&self) -> HumanResult<ContentDigest> {
-        image_key(self.skin, self.face_seed, self.age, self.layout)
+        image_key(self.skin, self.face_seed, self.age, self.layout, self.fine)
     }
 }
 
@@ -96,6 +102,28 @@ struct Task<'a> {
     side: Side,
     seed: u32,
     inputs: Vec<(&'a str, PaintInput)>,
+    /// The pixels of the colour for each pixel of the layout, along an edge.
+    scale: u32,
+}
+
+impl Task<'_> {
+    /// Width and height of the image that the program paints on a rectangle. A program that
+    /// paints more than the colour has the pixels of the layout: only its colour is enlarged.
+    fn size(&self, paint: &Paint) -> (u32, u32) {
+        let scale = match self.program.paints {
+            Paints::Color => self.scale,
+            Paints::Maps | Paints::All => 1,
+        };
+        (paint.size.0 * scale, paint.size.1 * scale)
+    }
+}
+
+/// The images of one run, on its rectangle of the skin image: the colour with the scale of the
+/// colour image, the others with the scale of the layout.
+struct Run<'a> {
+    paint: &'a Paint,
+    paints: Paints,
+    painted: Painted,
 }
 
 /// The plain skin: the colour and the material maps of the tone program. A pixel that no
@@ -232,20 +260,21 @@ fn paint_with(
                     side: *side,
                     seed: layer_seed,
                     inputs,
+                    scale: 1 + u32::from(request.fine),
                 });
             }
         }
     }
     let painted = run_all(&tasks, request.layout, request.threads, runner);
     // The images of each layer, each on its rectangle of the skin image.
-    let mut runs: Vec<Vec<(&Paint, Painted)>> = layers.iter().map(|_| Vec::new()).collect();
+    let mut runs: Vec<Vec<Run<'_>>> = layers.iter().map(|_| Vec::new()).collect();
     for (task, painted) in tasks.iter().zip(painted) {
         let place = pointer(layers, task.layer);
         let painted = painted.map_err(|failure| failure.at(&place, task.program.name))?;
         let paint = request
             .layout
             .paint(task.program.name, task.side)
-            .filter(|paint| paint.size == (painted.width, painted.height))
+            .filter(|paint| task.size(paint) == (painted.width, painted.height))
             .ok_or_else(|| {
                 failed(
                     &place,
@@ -255,9 +284,29 @@ fn paint_with(
                     ),
                 )
             })?;
-        runs[task.layer].push((paint, painted));
+        runs[task.layer].push(Run {
+            paint,
+            paints: task.program.paints,
+            painted,
+        });
     }
-    Ok(compose(request.layout, layers.len(), &plain, &runs))
+    // The two compositions share nothing, and each reads every pixel of its images.
+    let scale = 1 + usize::from(request.fine);
+    let runs = &runs;
+    let (color, (normal, maps)) = std::thread::scope(|scope| {
+        let maps = scope.spawn(|| compose_maps(request.layout, &plain, runs));
+        let color = compose_color(request.layout, scale, plain.color, runs);
+        let maps = maps
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        (color, maps)
+    });
+    Ok(SkinImage {
+        color_size: SIZE * scale as u32,
+        color: Arc::new(color),
+        normal: Arc::new(normal),
+        maps,
+    })
 }
 
 /// Run each task. At most `threads` programs run at the same time; the results have
@@ -286,7 +335,13 @@ fn run_all(
                 seed: task.seed,
                 inputs: &task.inputs,
                 mesh: paint.map(|paint| &paint.mesh),
-                size: paint.map(|paint| paint.size),
+                size: paint.map(|paint| task.size(paint)),
+            })
+            .map(|mut painted| {
+                if task.scale == 2 && task.program.paints == Paints::All {
+                    painted.rgba = doubled(&painted.rgba, painted.width as usize);
+                }
+                painted
             });
             results
                 .lock()
@@ -308,40 +363,340 @@ fn run_all(
         .collect()
 }
 
-/// Put the images into the skin image. A pixel without an owner has the plain skin and a
-/// flat direction.
+/// A skin image with `scale` pixels for each pixel of the layout along an edge.
+#[derive(Clone, Copy)]
+struct Grid<'a> {
+    layout: &'a Layout,
+    scale: usize,
+}
+
+impl Grid<'_> {
+    fn size(self) -> usize {
+        SIZE as usize * self.scale
+    }
+
+    /// The pixel of the layout under a pixel of the image.
+    fn under(self, pixel: usize) -> usize {
+        let (x, y) = (pixel % self.size(), pixel / self.size());
+        y / self.scale * SIZE as usize + x / self.scale
+    }
+
+    /// The pixel of the image at a pixel of the rectangle of a run.
+    fn pixel_of(self, paint: &Paint, index: usize) -> usize {
+        let width = paint.size.0 as usize * self.scale;
+        let (left, top) = (
+            paint.origin.0 as usize * self.scale,
+            paint.origin.1 as usize * self.scale,
+        );
+        (top + index / width) * self.size() + left + index % width
+    }
+
+    /// The pixel of the rectangle of a run at a pixel of the image.
+    fn index_of(self, paint: &Paint, pixel: usize) -> Option<usize> {
+        let (width, height) = (
+            paint.size.0 as usize * self.scale,
+            paint.size.1 as usize * self.scale,
+        );
+        let column = (pixel % self.size()).checked_sub(paint.origin.0 as usize * self.scale)?;
+        let row = (pixel / self.size()).checked_sub(paint.origin.1 as usize * self.scale)?;
+        (column < width && row < height).then_some(row * width + column)
+    }
+
+    /// The pixels of the islands that no triangle has at their centre, and the margin around
+    /// each island, each with the painted pixel that lends it its paint: step by step from the
+    /// painted pixels. Afterwards all of them count as painted.
+    fn margins(self, painted: &mut [bool]) -> Vec<(u32, u32)> {
+        let size = self.size();
+        let owners = self.layout.owners();
+        let free = |painted: &[bool], pixel: usize| {
+            !painted[pixel] && owners[self.under(pixel)] != NO_OWNER
+        };
+        let around = |pixel: usize| {
+            let (x, y) = ((pixel % size) as i32, (pixel / size) as i32);
+            [
+                (-1, 0),
+                (1, 0),
+                (0, -1),
+                (0, 1),
+                (-1, -1),
+                (1, -1),
+                (-1, 1),
+                (1, 1),
+            ]
+            .into_iter()
+            .map(move |(dx, dy)| (x + dx, y + dy))
+            .filter(move |(x, y)| *x >= 0 && *y >= 0 && *x < size as i32 && *y < size as i32)
+            .map(move |(x, y)| y as usize * size + x as usize)
+        };
+        let mut border: Vec<(u32, u32)> = (0..painted.len())
+            .filter(|pixel| painted[*pixel] && around(*pixel).any(|next| free(painted, next)))
+            .map(|pixel| (pixel as u32, pixel as u32))
+            .collect();
+        let mut margin = Vec::new();
+        while !border.is_empty() {
+            let mut next = Vec::new();
+            for (pixel, source) in border {
+                for neighbour in around(pixel as usize) {
+                    if free(painted, neighbour) {
+                        painted[neighbour] = true;
+                        next.push((neighbour as u32, source));
+                    }
+                }
+            }
+            margin.extend_from_slice(&next);
+            border = next;
+        }
+        margin
+    }
+
+    /// Call `change` for each pixel that a run of a layer over the base reaches: the pixel of
+    /// the image, the pixel of the run, and how much of the layer shows there, from 1 to `FADE`.
+    /// A pixel of the margin has the layer of the pixel that lent it its paint.
+    fn over(self, paint: &Paint, margin: &[(u32, u32)], mut change: impl FnMut(usize, usize, u32)) {
+        let fade = self.layout.fade();
+        let count = paint.size.0 as usize * paint.size.1 as usize * self.scale * self.scale;
+        let own = (0..count).map(|index| (self.pixel_of(paint, index), index));
+        let lent = margin.iter().filter_map(|(pixel, source)| {
+            Some((*pixel as usize, self.index_of(paint, *source as usize)?))
+        });
+        for (pixel, index) in own.chain(lent) {
+            let near = u32::from(fade[self.under(pixel)]);
+            if near > 0 {
+                change(pixel, index, near);
+            }
+        }
+    }
+
+    /// Move the first `channels` channels of each pixel near a seam to the mean of both sides
+    /// of the seam: the colour, or each packed map. Both sides read the image before the
+    /// change, so they get the same mean at the seam. The operations are the basic operations
+    /// of binary32.
+    fn stitch(self, image: &mut [u8], channels: usize) {
+        let size = self.size() as i64;
+        let scale = self.scale;
+        // The pixel at a point of the layout, between the four nearest pixel centres.
+        let sample = |image: &[u8], point: human_core::Vec2| -> [f32; 4] {
+            let point = point * scale as f32;
+            let (x, y) = (point.x - 0.5, point.y - 0.5);
+            let (left, top) = (x.floor(), y.floor());
+            let (fx, fy) = (x - left, y - top);
+            let pixel = |dx: i64, dy: i64| {
+                let column = (left as i64 + dx).clamp(0, size - 1);
+                let row = (top as i64 + dy).clamp(0, size - 1);
+                ((row * size + column) * 4) as usize
+            };
+            let corners = [pixel(0, 0), pixel(1, 0), pixel(0, 1), pixel(1, 1)];
+            let weights = [
+                (1.0 - fx) * (1.0 - fy),
+                fx * (1.0 - fy),
+                (1.0 - fx) * fy,
+                fx * fy,
+            ];
+            std::array::from_fn(|channel| {
+                corners
+                    .iter()
+                    .zip(weights)
+                    .map(|(at, weight)| f32::from(image[at + channel]) * weight)
+                    .sum()
+            })
+        };
+        let seams = self.layout.seams();
+        let steps: Vec<[f32; 4]> = seams
+            .iter()
+            .map(|seam: &SeamPixel| {
+                let (own, twin) = (sample(image, seam.own), sample(image, seam.twin));
+                let weight = f32::from(seam.weight) / 255.0;
+                std::array::from_fn(|c| ((own[c] + twin[c]) * 0.5 - own[c]) * weight)
+            })
+            .collect();
+        for (seam, step) in seams.iter().zip(steps) {
+            let (x, y) = (
+                seam.pixel as usize % SIZE as usize,
+                seam.pixel as usize / SIZE as usize,
+            );
+            for part in 0..scale * scale {
+                let column = x * scale + part % scale;
+                let row = y * scale + part / scale;
+                let at = (row * size as usize + column) * 4;
+                for channel in 0..channels {
+                    let value = f32::from(image[at + channel]) + step[channel];
+                    image[at + channel] = value.round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+    }
+
+    /// The painted pixels of a larger island at the place of a pixel of the head island. The
+    /// pixel shows their mean, so a proxy body has the same paint there.
+    fn larger(self, reduced: &Reduced, painted: &[bool]) -> Vec<usize> {
+        let size = self.size();
+        let zoom = reduced.zoom as usize * self.scale;
+        let first = |centre: f32| {
+            (centre * self.scale as f32 - zoom as f32 * 0.5)
+                .round()
+                .max(0.0) as usize
+        };
+        let (left, top) = (first(reduced.from.x), first(reduced.from.y));
+        (top..(top + zoom).min(size))
+            .flat_map(|y| (left..(left + zoom).min(size)).map(move |x| y * size + x))
+            .filter(|pixel| painted[*pixel])
+            .collect()
+    }
+}
+
+fn mean(image: &[u8], pixels: &[usize], channel: usize) -> u8 {
+    let count = pixels.len() as u32;
+    let sum: u32 = pixels
+        .iter()
+        .map(|pixel| u32::from(image[pixel * 4 + channel]))
+        .sum();
+    ((sum + count / 2) / count) as u8
+}
+
+/// Put the colours into the skin image. A pixel without an owner has the plain skin.
 ///
-/// First the base: each program gives the pixels that it painted on its rectangle. A
-/// pixel of an island or of the margin around it that no program painted gets the paint
-/// of the nearest painted pixel. At a seam of the body the colours and the maps of both
-/// sides go to their mean, and the relief goes to flat.
-/// Then each other layer over it, which fades to nothing at the border of its island. A
-/// layer moves a map toward its own value: it multiplies a map whose neutral value is
-/// 255, and keeps the larger value of a map whose neutral value is 0. Where it paints
-/// nothing, it changes nothing.
-fn compose(
-    layout: &Layout,
-    layers: usize,
-    plain: &Plain,
-    runs: &[Vec<(&Paint, Painted)>],
-) -> SkinImage {
-    let tone = plain.color;
-    let pixels = (SIZE * SIZE) as usize;
-    let size = SIZE as usize;
+/// First the base: each program gives the pixels that it painted on its rectangle. A pixel of
+/// an island or of the margin around it that no program painted gets the paint of the nearest
+/// painted pixel. At a seam of the body the colours of both sides go to their mean. Then each
+/// other layer over it, which fades to nothing at the border of its island.
+fn compose_color(layout: &Layout, scale: usize, tone: [u8; 3], runs: &[Vec<Run<'_>>]) -> Vec<u8> {
+    let grid = Grid { layout, scale };
+    let pixels = grid.size() * grid.size();
     let mut color = [tone[0], tone[1], tone[2], 255].repeat(pixels);
+    let mut painted = vec![false; pixels];
+    let colored = |run: &&Run<'_>| run.paints != Paints::Maps;
+    for run in runs[0].iter().filter(colored) {
+        for (index, source) in run.painted.rgba.as_chunks::<4>().0.iter().enumerate() {
+            if source[3] == 0 {
+                continue;
+            }
+            let pixel = grid.pixel_of(run.paint, index);
+            painted[pixel] = true;
+            color[pixel * 4..pixel * 4 + 3].copy_from_slice(&source[..3]);
+        }
+    }
+    let mut filled = Vec::new();
+    for reduced in layout.reduced() {
+        let sources = grid.larger(reduced, &painted);
+        if sources.is_empty() {
+            continue;
+        }
+        let [red, green, blue] = [0, 1, 2].map(|channel| mean(&color, &sources, channel));
+        let (x, y) = (
+            reduced.pixel as usize % SIZE as usize,
+            reduced.pixel as usize / SIZE as usize,
+        );
+        for part in 0..scale * scale {
+            let pixel = (y * scale + part / scale) * grid.size() + x * scale + part % scale;
+            color[pixel * 4..pixel * 4 + 3].copy_from_slice(&[red, green, blue]);
+            filled.push(pixel);
+        }
+    }
+    for pixel in filled {
+        painted[pixel] = true;
+    }
+    let mut margin = grid.margins(&mut painted);
+    for (pixel, source) in &margin {
+        let from = *source as usize * 4;
+        color.copy_within(from..from + 3, *pixel as usize * 4);
+    }
+    grid.stitch(&mut color, 3);
+    margin.retain(|(pixel, _)| layout.fade()[grid.under(*pixel as usize)] > 0);
+    let fade = u32::from(FADE);
+    for run in runs[1..].iter().flatten().filter(colored) {
+        let source = run.painted.rgba.as_chunks::<4>().0;
+        grid.over(run.paint, &margin, |pixel, index, near| {
+            let source = source[index];
+            let alpha = (u32::from(source[3]) * near + fade / 2) / fade;
+            if alpha == 0 {
+                return;
+            }
+            for (channel, under) in color[pixel * 4..pixel * 4 + 3].iter_mut().enumerate() {
+                let mixed = u32::from(source[channel]) * alpha + u32::from(*under) * (255 - alpha);
+                *under = ((mixed + 127) / 255) as u8;
+            }
+        });
+    }
+    color
+}
+
+/// Twice the size of a colour image along each edge, between its pixels. A colour counts by its
+/// alpha, so the transparent pixels beside a mark do not darken its edge.
+fn doubled(image: &[u8], width: usize) -> Vec<u8> {
+    let height = image.len() / 4 / width;
+    let pixels = image.as_chunks::<4>().0;
+    let mut large = vec![0; image.len() * 4];
+    for (y, row) in large.chunks_exact_mut(width * 8).enumerate() {
+        // The row of the image under this one, and the nearest other row.
+        let own = y / 2;
+        let other = if y % 2 == 0 {
+            own.saturating_sub(1)
+        } else {
+            (own + 1).min(height - 1)
+        };
+        let (own, other) = (
+            &pixels[own * width..][..width],
+            &pixels[other * width..][..width],
+        );
+        for (x, out) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let column = x / 2;
+            let beside = if x % 2 == 0 {
+                column.saturating_sub(1)
+            } else {
+                (column + 1).min(width - 1)
+            };
+            let near = [
+                (&own[column], 9u32),
+                (&own[beside], 3),
+                (&other[column], 3),
+                (&other[beside], 1),
+            ];
+            let first = *near[0].0;
+            if near[1..].iter().all(|(pixel, _)| **pixel == first) {
+                *out = first;
+                continue;
+            }
+            let alpha: u32 = near
+                .iter()
+                .map(|(pixel, part)| u32::from(pixel[3]) * part)
+                .sum();
+            if alpha == 0 {
+                continue;
+            }
+            for channel in 0..3 {
+                let sum: u32 = near
+                    .iter()
+                    .map(|(pixel, part)| u32::from(pixel[channel]) * u32::from(pixel[3]) * part)
+                    .sum();
+                out[channel] = ((sum + alpha / 2) / alpha) as u8;
+            }
+            out[3] = ((alpha + 8) / 16) as u8;
+        }
+    }
+    large
+}
+
+/// Put the directions and the material maps into images of the size of the layout, as
+/// `compose_color` does with the colours. The relief of the base goes to flat at a seam.
+///
+/// A layer moves a map toward its own value: it multiplies a map whose neutral value is 255,
+/// and keeps the larger value of a map whose neutral value is 0. Where it paints nothing, it
+/// changes nothing.
+fn compose_maps(layout: &Layout, plain: &Plain, runs: &[Vec<Run<'_>>]) -> (Vec<u8>, MaterialMaps) {
+    let grid = Grid { layout, scale: 1 };
+    let pixels = grid.size() * grid.size();
+    let mapped = |run: &&Run<'_>| run.paints != Paints::Color;
     let mut direction = [FLAT[0], FLAT[1], FLAT[2], 255].repeat(pixels);
     // The kinds of the maps: each kind of the tone or of a program. The skin takes no
     // anisotropy.
     let mut kinds: BTreeSet<MapKind> = plain.maps.iter().map(|(kind, _)| *kind).collect();
-    for (_, painted) in runs.iter().flatten() {
-        kinds.extend(painted.maps.iter().map(|(kind, _)| *kind));
+    for run in runs.iter().flatten().filter(mapped) {
+        kinds.extend(run.painted.maps.iter().map(|(kind, _)| *kind));
     }
     kinds.remove(&MapKind::Anisotropy);
-    // The packed images, and for each kind its image, its channel and its value on the
-    // plain skin.
+    // The packed images, and for each kind its image and its channel.
     let mut packed: Vec<(Packed, Vec<u8>)> = Vec::new();
-    let mut places: Vec<(MapKind, usize, usize)> = Vec::new();
-    let mut plain_values: Vec<u8> = Vec::new();
+    let mut places: BTreeMap<MapKind, (usize, usize)> = BTreeMap::new();
     for kind in &kinds {
         let (image, channel) = kind.packed();
         let index = match packed.iter().position(|(place, _)| *place == image) {
@@ -351,86 +706,48 @@ fn compose(
                 packed.len() - 1
             }
         };
-        places.push((*kind, index, channel));
-        plain_values.push(plain.value(*kind));
-    }
-    for ((_, image, channel), plain) in places.iter().zip(&plain_values) {
-        for pixel in packed[*image].1.as_chunks_mut::<4>().0 {
-            pixel[*channel] = *plain;
+        places.insert(*kind, (index, channel));
+        let value = plain.value(*kind);
+        for pixel in packed[index].1.as_chunks_mut::<4>().0 {
+            pixel[channel] = value;
         }
     }
-    // The maps of an image with their place in `places`.
-    fn maps_of<'a>(
-        maps: &'a [(MapKind, Vec<u8>)],
-        places: &[(MapKind, usize, usize)],
-    ) -> Vec<(usize, &'a [u8])> {
-        places
-            .iter()
-            .enumerate()
-            .filter_map(|(place, (kind, _, _))| {
-                let (_, map) = maps.iter().find(|(known, _)| known == kind)?;
-                Some((place, map.as_slice()))
-            })
-            .collect()
-    }
-    // The pixel of the skin image at a pixel of the rectangle of a program.
-    let pixel_of = |paint: &Paint, index: usize| {
-        let width = paint.size.0 as usize;
-        (paint.origin.1 as usize + index / width) * size + paint.origin.0 as usize + index % width
-    };
-    // The base. A program paints each pixel of its triangles with full alpha. For each
-    // pixel that has paint: the pixel that it has its paint from.
-    const NONE: u32 = u32::MAX;
-    let mut from = vec![NONE; pixels];
-    for (paint, painted) in &runs[0] {
-        let maps = maps_of(&painted.maps, &places);
-        for (index, source) in painted.rgba.as_chunks::<4>().0.iter().enumerate() {
-            if source[3] == 0 {
+    let mut painted = vec![false; pixels];
+    for run in runs[0].iter().filter(mapped) {
+        // The colour marks the pixels that the program paints, at the scale of the colour.
+        let covered = run.painted.rgba.as_chunks::<4>().0;
+        let (width, color_scale) = (
+            run.paint.size.0 as usize,
+            (covered.len() / (run.paint.size.0 * run.paint.size.1) as usize).isqrt(),
+        );
+        for index in 0..run.paint.size.0 as usize * run.paint.size.1 as usize {
+            let color = (index / width * color_scale * width + index % width) * color_scale;
+            if covered[color][3] == 0 {
                 continue;
             }
-            let pixel = pixel_of(paint, index);
+            let pixel = grid.pixel_of(run.paint, index);
             let (at, target) = (index * 4, pixel * 4);
-            from[pixel] = pixel as u32;
-            color[target..target + 3].copy_from_slice(&source[..3]);
-            if let Some(normal) = &painted.normal {
+            painted[pixel] = true;
+            if let Some(normal) = &run.painted.normal {
                 direction[target..target + 3].copy_from_slice(&normal[at..at + 3]);
             }
-            for (place, map) in &maps {
-                let (_, image, channel) = places[*place];
-                packed[image].1[target + channel] = map[at];
+            for (kind, map) in &run.painted.maps {
+                if let Some((image, channel)) = places.get(kind) {
+                    packed[*image].1[target + channel] = map[at];
+                }
             }
         }
     }
-    // The places on the head of the parts that have a larger island: the mean of the
-    // pixels of that island at the same place of the body.
     let mut filled = Vec::new();
     for reduced in layout.reduced() {
-        let zoom = reduced.zoom as usize;
-        let first = |centre: f32| (centre - zoom as f32 * 0.5).round().max(0.0) as usize;
-        let (left, top) = (first(reduced.from.x), first(reduced.from.y));
-        let sources: Vec<usize> = (top..(top + zoom).min(size))
-            .flat_map(|y| (left..(left + zoom).min(size)).map(move |x| (y * size + x) * 4))
-            .filter(|at| from[at / 4] != NONE)
-            .collect();
+        let sources = grid.larger(reduced, &painted);
         if sources.is_empty() {
             continue;
         }
-        filled.push(reduced.pixel as usize);
-        let count = sources.len() as u32;
-        let mean = |image: &[u8], channel: usize| {
-            let sum: u32 = sources
-                .iter()
-                .map(|at| u32::from(image[at + channel]))
-                .sum();
-            ((sum + count / 2) / count) as u8
-        };
         let target = reduced.pixel as usize * 4;
-        for channel in 0..3 {
-            color[target + channel] = mean(&color, channel);
-        }
         // A direction that leans turns from the frame of the larger island to the frame
         // of the head.
-        let [red, green, blue] = [0, 1, 2].map(|channel| mean(&direction, channel));
+        let [red, green, blue] = [0, 1, 2].map(|channel| mean(&direction, &sources, channel));
         let flat = |byte: u8| byte == 127 || byte == 128;
         let turned = if flat(red) && flat(green) {
             [FLAT[0], FLAT[1]]
@@ -441,54 +758,24 @@ fn compose(
         direction[target..target + 3].copy_from_slice(&[turned[0], turned[1], blue]);
         for (_, image) in &mut packed {
             for channel in 0..4 {
-                image[target + channel] = mean(image, channel);
+                image[target + channel] = mean(image, &sources, channel);
             }
         }
+        filled.push(reduced.pixel as usize);
     }
     for pixel in filled {
-        from[pixel] = pixel as u32;
+        painted[pixel] = true;
     }
-    // The pixels of an island that no triangle has at their centre, and the margin around
-    // each island: step by step from the painted pixels.
-    let owners = layout.owners();
-    let mut margin = Vec::new();
-    let mut border: Vec<usize> = (0..pixels).filter(|pixel| from[*pixel] != NONE).collect();
-    while !border.is_empty() {
-        let mut next = Vec::new();
-        for pixel in border {
-            let (x, y) = ((pixel % size) as i32, (pixel / size) as i32);
-            for (dx, dy) in [
-                (-1, 0),
-                (1, 0),
-                (0, -1),
-                (0, 1),
-                (-1, -1),
-                (1, -1),
-                (-1, 1),
-                (1, 1),
-            ] {
-                let (nx, ny) = (x + dx, y + dy);
-                if nx < 0 || ny < 0 || nx >= size as i32 || ny >= size as i32 {
-                    continue;
-                }
-                let neighbour = ny as usize * size + nx as usize;
-                if from[neighbour] != NONE || owners[neighbour] == NO_OWNER {
-                    continue;
-                }
-                from[neighbour] = from[pixel];
-                let (source, target) = (pixel * 4, neighbour * 4);
-                color.copy_within(source..source + 3, target);
-                direction.copy_within(source..source + 3, target);
-                for (_, image) in &mut packed {
-                    image.copy_within(source..source + 4, target);
-                }
-                margin.push(neighbour);
-                next.push(neighbour);
-            }
+    let mut margin = grid.margins(&mut painted);
+    for (pixel, source) in &margin {
+        let (from, target) = (*source as usize * 4, *pixel as usize * 4);
+        direction.copy_within(from..from + 3, target);
+        for (_, image) in &mut packed {
+            image.copy_within(from..from + 4, target);
         }
-        border = next;
     }
     // The relief of the base goes to flat at the border of its island.
+    let owners = layout.owners();
     let stitch = u32::from(STITCH);
     for (pixel, edge) in layout.edge().iter().enumerate() {
         let near = u32::from(*edge).min(stitch);
@@ -501,43 +788,17 @@ fn compose(
             *value = ((mixed + stitch / 2) / stitch) as u8;
         }
     }
-    stitch_seams(&mut color, layout.seams(), 3);
     for (_, image) in &mut packed {
-        stitch_seams(image, layout.seams(), 4);
+        grid.stitch(image, 4);
     }
-    // Each layer over the base, in paint order. A layer fades to nothing at the border
-    // of its island, where the other side of a seam has another image. A pixel that has
-    // its paint from another pixel has the layer of that pixel.
+    margin.retain(|(pixel, _)| layout.fade()[*pixel as usize] > 0);
     let fade = u32::from(FADE);
-    margin.retain(|pixel| layout.fade()[*pixel] > 0);
-    for (paint, painted) in runs[1..layers].iter().flatten() {
-        let maps = maps_of(&painted.maps, &places);
-        let (width, height) = (paint.size.0 as usize, paint.size.1 as usize);
-        let own = (0..width * height).map(|index| (pixel_of(paint, index), index));
-        let lent = margin.iter().filter_map(|pixel| {
-            let source = from[*pixel] as usize;
-            let column = (source % size).checked_sub(paint.origin.0 as usize)?;
-            let row = (source / size).checked_sub(paint.origin.1 as usize)?;
-            (column < width && row < height).then_some((*pixel, row * width + column))
-        });
-        for (pixel, index) in own.chain(lent) {
-            let near = u32::from(layout.fade()[pixel]);
-            if near == 0 {
-                continue;
-            }
+    for run in runs[1..].iter().flatten().filter(mapped) {
+        grid.over(run.paint, &margin, |pixel, index, near| {
             let (at, target) = (index * 4, pixel * 4);
-            let source = &painted.rgba[at..at + 4];
-            let alpha = (u32::from(source[3]) * near + fade / 2) / fade;
-            if alpha > 0 {
-                for channel in 0..3 {
-                    let mixed = u32::from(source[channel]) * alpha
-                        + u32::from(color[target + channel]) * (255 - alpha);
-                    color[target + channel] = ((mixed + 127) / 255) as u8;
-                }
-            }
-            if let Some(normal) = painted.normal.as_ref().filter(|normal| normal[at + 3] != 0) {
+            if let Some(normal) = &run.painted.normal {
                 let own: [u8; 3] = normal[at..at + 3].try_into().expect("three bytes");
-                if own != FLAT {
+                if normal[at + 3] != 0 && own != FLAT {
                     let faded: [u8; 3] = std::array::from_fn(|channel| {
                         let mixed = u32::from(own[channel]) * near
                             + u32::from(FLAT[channel]) * (fade - near);
@@ -549,18 +810,20 @@ fn compose(
                     direction[target..target + 3].copy_from_slice(&add_relief(under, faded));
                 }
             }
-            for (place, map) in maps.iter().filter(|(_, map)| map[at + 3] != 0) {
-                let (kind, image, channel) = places[*place];
+            for (kind, map) in run.painted.maps.iter().filter(|(_, map)| map[at + 3] != 0) {
+                let Some((image, channel)) = places.get(kind) else {
+                    continue;
+                };
                 let neutral = u32::from(kind.neutral()[0]);
                 let value = (u32::from(map[at]) * near + neutral * (fade - near) + fade / 2) / fade;
-                let out = &mut packed[image].1[target + channel];
+                let out = &mut packed[*image].1[target + channel];
                 *out = if neutral == 255 {
                     ((u32::from(*out) * value + 127) / 255) as u8
                 } else {
                     (*out).max(value as u8)
                 };
             }
-        }
+        });
     }
     let mut maps = MaterialMaps {
         kinds,
@@ -569,58 +832,7 @@ fn compose(
     for (image, pixels) in packed {
         maps.set(image, pixels);
     }
-    SkinImage {
-        color: Arc::new(color),
-        normal: Arc::new(direction),
-        maps,
-    }
-}
-
-/// Move the first `channels` channels of each pixel near a seam to the mean of both
-/// sides of the seam: the colour, or each packed map. Both sides read the image before
-/// the change, so they get the same mean at the seam. The operations are the basic
-/// operations of binary32.
-fn stitch_seams(color: &mut [u8], seams: &[SeamPixel], channels: usize) {
-    if seams.is_empty() {
-        return;
-    }
-    let before = color.to_vec();
-    let size = SIZE as i64;
-    // The pixel at a point of the image, between the four nearest pixel centres.
-    let sample = |point: human_core::Vec2| -> [f32; 4] {
-        let (x, y) = (point.x - 0.5, point.y - 0.5);
-        let (left, top) = (x.floor(), y.floor());
-        let (fx, fy) = (x - left, y - top);
-        let pixel = |dx: i64, dy: i64| {
-            let column = (left as i64 + dx).clamp(0, size - 1);
-            let row = (top as i64 + dy).clamp(0, size - 1);
-            ((row * size + column) * 4) as usize
-        };
-        let corners = [pixel(0, 0), pixel(1, 0), pixel(0, 1), pixel(1, 1)];
-        let weights = [
-            (1.0 - fx) * (1.0 - fy),
-            fx * (1.0 - fy),
-            (1.0 - fx) * fy,
-            fx * fy,
-        ];
-        std::array::from_fn(|channel| {
-            corners
-                .iter()
-                .zip(weights)
-                .map(|(at, weight)| f32::from(before[at + channel]) * weight)
-                .sum()
-        })
-    };
-    for seam in seams {
-        let (own, twin) = (sample(seam.own), sample(seam.twin));
-        let weight = f32::from(seam.weight) / 255.0;
-        let at = seam.pixel as usize * 4;
-        for channel in 0..channels {
-            let mean = (own[channel] + twin[channel]) * 0.5;
-            let value = f32::from(before[at + channel]) + (mean - own[channel]) * weight;
-            color[at + channel] = value.round().clamp(0.0, 255.0) as u8;
-        }
-    }
+    (direction, maps)
 }
 
 /// Add the relief of a layer to a direction: the slopes add. A flat layer changes

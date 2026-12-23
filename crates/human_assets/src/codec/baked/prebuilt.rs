@@ -124,7 +124,7 @@ fn dependencies(
         } else if id == skin::material() {
             let layout = skin::layout(&request.model);
             let layout = layout.as_ref().as_ref().map_err(|why| invalid(why))?;
-            skin::image_key(&r.skin, r.face.seed, r.body.age, layout)?
+            skin::image_key(&r.skin, r.face.seed, r.body.age, layout, false)?
         } else {
             package(&id)?
         };

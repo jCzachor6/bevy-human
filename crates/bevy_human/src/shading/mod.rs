@@ -15,8 +15,8 @@ mod strand;
 
 pub use cloth::{ClothMaterial, ClothShading};
 pub use eye::{EyeMaterial, EyeShading};
-pub(crate) use skin::shape;
-pub use skin::{SkinMaterial, SkinShading, SkinValues};
+pub use skin::{HumanSkinDetail, SkinMaterial, SkinShading, SkinValues};
+pub(crate) use skin::{has_fine_skin, shape};
 pub use strand::{StrandMaterial, StrandShading};
 
 use crate::{HumanLodLevel as Level, HumanPart};

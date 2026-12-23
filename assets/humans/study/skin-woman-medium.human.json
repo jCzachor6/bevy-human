@@ -1,0 +1,132 @@
+{
+  "format": "bevy-human",
+  "id": "skin-woman-medium",
+  "packages": [
+    {
+      "id": "human.core",
+      "revision": "hm08-v1"
+    },
+    {
+      "id": "human.wardrobe",
+      "revision": "generated-hm08-v3"
+    },
+    {
+      "id": "ual.core",
+      "revision": "desktop-ual1-v3"
+    }
+  ],
+  "model": "human.core/models/hm08",
+  "face": {
+    "seed": 295046640,
+    "eyes": {
+      "inputs": {
+        "iris": "#855331",
+        "pupil": 0.45
+      }
+    },
+    "eyebrows": {
+      "inputs": {
+        "tint": "#37201e",
+        "arch": 1.06,
+        "thickness": 1.02
+      }
+    },
+    "lashes": {
+      "inputs": {
+        "tint": "#27181a",
+        "fullness": 1.38,
+        "length": 1.16
+      }
+    }
+  },
+  "attachments": [
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/tunic"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/trousers"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/shoes"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/belt"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/buckle"
+    }
+  ],
+  "body": {
+    "gender": 0.025,
+    "age": 0.5,
+    "weight": 0.43,
+    "muscle": 0.44,
+    "phenotype": {
+      "african": 0.2,
+      "asian": 0.45,
+      "caucasian": 0.35
+    }
+  },
+  "modifiers": {
+    "head/head-oval": 0.44,
+    "head/head-scale-horiz-decr|incr": -0.05,
+    "chin/chin-width-decr|incr": -0.2,
+    "chin/chin-height-decr|incr": -0.11,
+    "chin/chin-prominent-decr|incr": 0.095,
+    "nose/nose-scale-horiz-decr|incr": -0.19,
+    "nose/nose-scale-vert-decr|incr": -0.09,
+    "nose/nose-point-down|up": 0.12,
+    "mouth/mouth-scale-horiz-decr|incr": 0.31,
+    "mouth/mouth-scale-vert-decr|incr": 0.03,
+    "eyebrows/eyebrows-angle-down|up": 0.14,
+    "eyebrows/eyebrows-trans-down|up": -0.19,
+    "cheek/l-cheek-bones-decr|incr": 0.35,
+    "eyes/l-eye-scale-decr|incr": 0.088,
+    "cheek/r-cheek-bones-decr|incr": 0.35,
+    "eyes/r-eye-scale-decr|incr": 0.088,
+    "head/head-diamond": 0.185,
+    "head/head-scale-vert-decr|incr": 0.045,
+    "head/head-fat-decr|incr": -0.09,
+    "eyes/l-eye-height2-decr|incr": -0.08,
+    "eyes/l-eye-corner2-down|up": 0.15,
+    "cheek/l-cheek-inner-decr|incr": -0.07,
+    "eyes/r-eye-height2-decr|incr": -0.08,
+    "eyes/r-eye-corner2-down|up": 0.15,
+    "cheek/r-cheek-inner-decr|incr": -0.07
+  },
+  "rig": {
+    "asset": "ual.core/rigs/ual1",
+    "skinning": "cpu_full"
+  },
+  "skin": {
+    "inputs": {
+      "tone": "#a87a5d",
+      "lip_gloss": 0.3
+    },
+    "layers": {
+      "blush": {
+        "inputs": {
+          "strength": 0.3
+        }
+      },
+      "freckles": {
+        "inputs": {
+          "amount": 0.12
+        }
+      },
+      "moles": {
+        "inputs": {
+          "amount": 0.12
+        }
+      }
+    }
+  },
+  "hair": {
+    "style": "woven_braid"
+  }
+}

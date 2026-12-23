@@ -63,11 +63,12 @@ impl Paint {
 /// The rows of the canvas of a region that a program of the base owns, and the number of
 /// rows of its own canvas, which starts at the row `Program::top`. A band owns the rows
 /// from the middle of the rows that it shares with the band before it to the middle of
-/// the rows that it shares with the band after it.
+/// the rows that it shares with the band after it. Programs of colour and programs of maps
+/// have bands of their own.
 pub fn band(programs: &[Program], program: &Program) -> (u32, u32, u32) {
     let bands: Vec<&Program> = programs
         .iter()
-        .filter(|other| other.region == program.region)
+        .filter(|other| other.region == program.region && other.paints == program.paints)
         .collect();
     let own = bands
         .iter()

@@ -127,6 +127,18 @@ impl Region {
     }
 }
 
+/// What a program paints.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Paints {
+    /// The colour alone. Such a program has a canvas with twice the pixels of its region along
+    /// each edge, for the colour image of a human near the camera.
+    Color,
+    /// The relief and the material maps. A program of the base also fills its canvas with one
+    /// colour, which marks the pixels that it paints.
+    Maps,
+    All,
+}
+
 /// One compiled program of a layer. The sources are in `assets/ips/skin` of the
 /// repository; `scripts/build-ips.sh` compiles them. This crate does not run a
 /// program: the crate `human_face` does. A program paints through mesh regions: each
@@ -140,6 +152,7 @@ pub struct Program {
     /// canvas. Two programs of a layer can share a region: each paints a band of rows,
     /// and two bands that follow have some rows in common.
     pub top: u32,
+    pub paints: Paints,
     pub bytes: &'static [u8],
 }
 
@@ -193,10 +206,14 @@ pub const INPUTS: &[(&str, InputKind)] = &[
 
 macro_rules! program {
     ($name:literal, $region:ident, $top:literal) => {
+        program!($name, $region, $top, All)
+    };
+    ($name:literal, $region:ident, $top:literal, $paints:ident) => {
         Program {
             name: $name,
             region: Region::$region,
             top: $top,
+            paints: Paints::$paints,
             bytes: include_bytes!(concat!("../programs/skin/", $name, ".iprop")),
         }
     };
@@ -310,13 +327,14 @@ pub fn programs_digest() -> ContentDigest {
     })
 }
 
-/// The identity of the images of one painted skin: the programs, the layout, and each
-/// value that a program gets.
+/// The identity of the images of one painted skin: the programs, the layout, each value that
+/// a program gets, and whether the colour is fine.
 pub fn image_key(
     skin: &Skin,
     face_seed: u32,
     age: f64,
     layout: &Layout,
+    fine: bool,
 ) -> crate::HumanResult<ContentDigest> {
     let base = seed(skin, face_seed);
     let layers: Vec<_> = LAYERS
@@ -344,6 +362,7 @@ pub fn image_key(
         age as f32,
         crate::recipe::paint_inputs(&skin.inputs),
         layers,
+        fine,
     ))?;
     Ok(ContentDigest::of(text.as_bytes()))
 }

@@ -260,16 +260,22 @@ fn highlight(N: vec3<f32>, V: vec3<f32>, n_dot_v: f32, alpha: f32, reach: vec3<f
     return Highlight(value, pow(1.0 - saturate(dot(L, H)), 5.0));
 }
 
+// How much the skin faces the light, for each channel. Red light crosses more skin than blue
+// light does, so it sees less of the relief. A pore is not much wider than the way of green and
+// blue light either: with the full relief its lit side would look green.
+fn facing(s: Skin, L: vec3<f32>) -> vec3<f32> {
+    return vec3(
+        dot(normalize(mix(s.soft, s.N, 0.14)), L),
+        dot(normalize(mix(s.soft, s.N, 0.36)), L),
+        dot(normalize(mix(s.soft, s.N, 0.46)), L),
+    );
+}
+
 // The light that the skin sends to the viewer from one lamp of one unit. `reach` goes to the lamp.
 fn respond(s: Skin, reach: vec3<f32>, radius: f32, seen: vec3<f32>) -> Lit {
     let distance = length(reach);
     let L = reach / distance;
-    // Red light crosses more skin than blue light does, so it sees less of the relief.
-    let cosine = vec3(
-        dot(s.soft, L),
-        dot(normalize(mix(s.soft, s.N, 0.62)), L),
-        dot(normalize(mix(s.soft, s.N, 0.86)), L),
-    );
+    let cosine = facing(s, L);
     let lamp = 0.5 * radius / distance;
     let light = around(cosine, sqrt(s.angle * s.angle + lamp * lamp));
     var lit: Lit;
@@ -632,11 +638,7 @@ fn panel(s: Skin, light: mesh_view_types::RectLight) -> Lit {
     let L = flow / max(strength, 1e-6);
     let to_lamp = light.position - s.P;
     let E = light.color.rgb * lighting::getRangeFalloff(dot(to_lamp, to_lamp), 1.0 / max(light.range * light.range, 1e-4));
-    let cosine = vec3(
-        dot(s.soft, L),
-        dot(normalize(mix(s.soft, s.N, 0.62)), L),
-        dot(normalize(mix(s.soft, s.N, 0.86)), L),
-    );
+    let cosine = facing(s, L);
     // The panel covers a cone of about this angle.
     let cone = 0.5 * sqrt(strength);
     lit.diffuse = E * s.albedo * around(cosine, sqrt(s.angle * s.angle + cone * cone)) * strength;

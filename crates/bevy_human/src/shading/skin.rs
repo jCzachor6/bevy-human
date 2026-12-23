@@ -1,4 +1,5 @@
 //! The material of the painted skin of the body, and of the teeth and the tongue.
+use crate::{HumanCharacter, HumanCharacterKind};
 use bevy::{
     asset::{AssetPath, RenderAssetUsages, embedded_asset, embedded_path},
     image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
@@ -36,6 +37,31 @@ pub struct SkinShading {
     /// The tile of the fine lines.
     #[texture(53)]
     pub furrows: Option<Handle<Image>>,
+}
+
+/// Which humans get a skin whose colour image has 4096 pixels along each edge in place of 2048.
+/// Freckles, vessels and scars stay sharp in a close view with it. It takes four times the
+/// memory of the colour image and about twice the paint time. A change applies to the humans
+/// that are built after it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HumanSkinDetail {
+    /// Every human but an NPC, that is a root whose [`HumanCharacter`] is of the kind
+    /// [`HumanCharacterKind::Npc`].
+    #[default]
+    Heroes,
+    All,
+    None,
+}
+
+pub(crate) fn has_fine_skin(world: &World, root: Entity) -> bool {
+    let detail = world.get_resource::<HumanSkinDetail>();
+    match detail.copied().unwrap_or_default() {
+        HumanSkinDetail::Heroes => world
+            .get::<HumanCharacter>(root)
+            .is_none_or(|character| character.kind != HumanCharacterKind::Npc),
+        HumanSkinDetail::All => true,
+        HumanSkinDetail::None => false,
+    }
 }
 
 /// The images of the relief tiles: all humans of a world share them.
