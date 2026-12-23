@@ -16,6 +16,7 @@ mod environment;
 mod film;
 mod look;
 pub mod script;
+mod set;
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (script, output, options) = cli::parse()?;

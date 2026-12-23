@@ -1,0 +1,119 @@
+// The front of the inn, 9 m wide and 5 m high, at 227 pixels to a metre: a stone foot, a floor
+// of plaster between oak beams, windows with small panes, and a door. The rectangles `beams`,
+// `panes`, `sills` and `door` are in pixels. The stage builds them as solid timber and glass.
+asset InnFacade {
+  size 2048x1136
+  output normal relief
+  output roughness finish
+  output emission glow
+  output list rect beams
+  output list rect panes
+  output list rect sills
+  output rect door
+
+  palette plaster = [#a8987c, #b3a386, #9c8d73]
+  palette stone = [#6a645b, #787064, #5c5750, #847a6c]
+  palette candle = [#ff9a3a, #ff8426, #ffac4e]
+
+  draw {
+    s = seed.initial()
+    rect(0, 0, 2048, 1136, plaster[0])
+    blotch = noise.mask({0, 0}, {2048, 1136}, noise.mode_fbm, {0.004, 0.004}, 0.0, s.fork("blotch"), octaves = 5, softness = 0.5, comparison = noise.above, warp_amount = 0.7)
+    surface.paint(blotch, #8a7a60a0, blend = surface.source_over)
+    streak = noise.mask({0, 0}, {2048, 1136}, noise.mode_fbm, {0.030, 0.0035}, 0.12, s.fork("streak"), octaves = 4, softness = 0.4, comparison = noise.above, warp_amount = 0.2)
+    surface.paint(streak, #5d503d58, blend = surface.source_over)
+    chips = noise.mask({0, 0}, {2048, 1136}, noise.mode_fbm, {0.009, 0.009}, 0.34, s.fork("chips"), octaves = 5, softness = 0.02, comparison = noise.above, warp_amount = 0.6)
+    surface.paint(chips, #6e5a42)
+
+    // The foot of the wall.
+    d = voronoi({0, 880}, {2048, 256}, 84, s.fork("foot"), voronoi.random, 0.7, 2, 1.9, {1, 0}, 0.7, 0.35, 0.5)
+    rs = regions.gap(regions(d), 9.0, 0.35, s.fork("footgap"))
+    rect(0, 880, 2048, 256, #39322a)
+    for i in 0..regions.count(rs) {
+      stream.push(s.fork("block").fork(regions.id(rs, i)))
+      surface.paint(regions.mask(rs, i), color.shade(stone[index(4)], -10 to 10))
+      stream.pop()
+    }
+    blocks = regions.mask(rs)
+    speck = noise.mask({0, 880}, {2048, 256}, noise.mode_fbm, {0.05, 0.05}, 0.06, s.fork("speck"), octaves = 4, softness = 0.4, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(mask.intersect(speck, blocks), #2c272150, blend = surface.source_over)
+
+    glass(60.0, 520.0)
+    glass(1204.0, 520.0)
+    glass(1776.0, 520.0)
+    glass(346.0, 110.0)
+    glass(918.0, 110.0)
+    glass(1490.0, 110.0)
+
+    // The timber, as the stage builds it: sill beam, posts, a rail, and braces are straight.
+    beams = {0, 858, 2048, 44}
+    beams = {0, 420, 2048, 40}
+    beams = {0, 0, 2048, 48}
+    for i in 0..8 { beams = {float(i) * 286.0 + 4.0, 40, 38, 830} }
+    for i in 0..8 {
+      if (i != 3) { beams = {float(i) * 286.0 + 146.0, 460, 26, 400} }
+    }
+
+    layer lights(alpha = surface.source_over) {
+      window(60.0, 520.0, 0)
+      window(1204.0, 520.0, 1)
+      window(1776.0, 520.0, 2)
+      window(346.0, 110.0, 3)
+      window(918.0, 110.0, 4)
+      window(1490.0, 110.0, 5)
+    }
+    glow = lights
+    panes = {60, 520, 190, 250}
+    panes = {1204, 520, 190, 250}
+    panes = {1776, 520, 190, 250}
+    panes = {346, 110, 190, 240}
+    panes = {918, 110, 190, 240}
+    panes = {1490, 110, 190, 240}
+    sills = {44, 772, 222, 22}
+    sills = {1188, 772, 222, 22}
+    sills = {1760, 772, 222, 22}
+    sills = {330, 352, 222, 20}
+    sills = {902, 352, 222, 20}
+    sills = {1474, 352, 222, 20}
+    door = {640, 500, 250, 600}
+
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 2048, 1136, #909090)
+      surface.paint(blotch, #a8a8a870, blend = surface.source_over)
+      surface.paint(chips, #585858)
+      rect(0, 880, 2048, 256, #303030)
+      surface.paint(blocks, #e0e0e0)
+      surface.paint(mask.intersect(speck, blocks), #b0b0b060, blend = surface.source_over)
+    }
+    layer slopes(encoding = surface.normal) { surface.paint(height.normal(12.0, 2.4)) }
+    relief = slopes
+    layer rough(alpha = surface.source_over) { rect(0, 0, 2048, 1136, #dcdcdc) }
+    finish = rough
+  }
+
+  // Dark glass between bars of lead.
+  glass(x: f32, y: f32) {
+    rect(x, y, 193.0, 249.0, #0d0b09)
+    for row in 0..6 {
+      for col in 0..4 { rect(x + float(col) * 47.5 + 3.0, y + float(row) * 41.0 + 3.0, 41.5, 35.0, #1d1b1a) }
+    }
+  }
+
+  // Panes in lead with candle light behind them, brighter near the flame.
+  window(x: f32, y: f32, n: i32) {
+    stream.push(seed.initial().fork("window").fork(n))
+    warm = candle[index(3)]
+    lit = 0.5 to 1.0
+    fx = 0.3 to 0.7
+    for row in 0..6 {
+      for col in 0..4 {
+        dx = (float(col) + 0.5) / 4.0 - fx
+        dy = (float(row) + 0.5) / 6.0 - 0.66
+        near = clamp(1.15 - sqrt(dx * dx + dy * dy * 1.4) * 1.5, 0.16, 1.0)
+        pane = color.scale(warm, near * lit * (0.78 to 1.0))
+        rect(x + float(col) * 47.5 + 3.0, y + float(row) * 41.0 + 3.0, 41.5, 35.0, pane)
+      }
+    }
+    stream.pop()
+  }
+}

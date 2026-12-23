@@ -1,0 +1,75 @@
+// The outlines of the turned and forged things in the courtyard. Each list holds points of a
+// profile: the radius and the height in centimetres, from the bottom up. The stage turns
+// them about their axis. `flags` holds the pennants on one line: place and length.
+asset CourtyardProps {
+  size 64x64
+  output list point barrel
+  output list point hoops
+  output list point lantern
+  output list point lantern_cap
+  output list point bowl
+  output list point mug
+  output list point post
+  output list point flags
+
+  draw {
+    // The staves bulge in the middle.
+    for i in 0..13 {
+      t = float(i) / 12.0
+      bulge = 1.0 - (t * 2.0 - 1.0) * (t * 2.0 - 1.0)
+      barrel = {23.0 + 6.5 * bulge, t * 82.0}
+    }
+    barrel = {21.5, 82.0}
+    barrel = {21.0, 79.5}
+    barrel = {0.0, 79.5}
+    // Height of the middle and radius of each iron hoop.
+    hoops = {24.2, 6.0}
+    hoops = {27.8, 23.0}
+    hoops = {27.8, 59.0}
+    hoops = {24.2, 76.0}
+
+    for i in 0..11 {
+      t = float(i) / 10.0
+      lantern = {3.4 + 5.4 * sin(t * 3.14159), t * 17.0}
+    }
+    lantern_cap = {4.6, 16.4}
+    lantern_cap = {4.9, 17.2}
+    lantern_cap = {2.4, 19.0}
+    lantern_cap = {0.6, 20.0}
+    lantern_cap = {0.0, 20.2}
+
+    bowl = {0.0, 0.0}
+    bowl = {9.0, 0.6}
+    bowl = {20.0, 4.0}
+    bowl = {28.0, 11.0}
+    bowl = {31.0, 19.0}
+    bowl = {32.4, 19.6}
+    bowl = {31.6, 21.0}
+    bowl = {29.0, 20.4}
+    bowl = {24.0, 11.0}
+    bowl = {0.0, 6.0}
+
+    mug = {0.0, 0.0}
+    mug = {4.4, 0.0}
+    mug = {4.6, 0.8}
+    mug = {4.1, 6.5}
+    mug = {4.0, 12.5}
+    mug = {4.3, 13.4}
+    mug = {3.8, 13.4}
+    mug = {3.6, 1.4}
+    mug = {0.0, 1.2}
+
+    post = {7.0, 0.0}
+    post = {6.6, 40.0}
+    post = {6.0, 180.0}
+    post = {5.4, 330.0}
+    post = {7.2, 334.0}
+    post = {7.2, 342.0}
+    post = {0.0, 346.0}
+
+    stream.push(seed.initial().fork("flags"))
+    for i in 0..15 { flags = {(float(i) + 0.5) / 15.0, 19.0 to 25.0} }
+    stream.pop()
+    rect(0, 0, 64, 64, #808080)
+  }
+}

@@ -1,0 +1,74 @@
+// Old oak: 1 m of grain runs down the picture, and 0.5 m lies across it. With `planks`
+// above 0 the picture shows that many boards beside each other.
+asset OldWood {
+  size 512x1024
+  input i32 planks = 0
+  input color tint = #00000000
+  output normal relief
+  output roughness finish
+
+  draw {
+    s = seed.initial()
+    base = #5a3f28
+    if (tint.a != 0) { base = color.set_a(tint, 255) }
+    rect(0, 0, 512, 1024, base)
+    layer height(alpha = surface.source_over) { rect(0, 0, 512, 1024, #808080) }
+
+    // Long fibres: many thin wavy lines of the late wood between bands of light wood.
+    layer fibres(alpha = surface.source_over) {
+      stream.push(s.fork("fibres"))
+      for i in 0..210 {
+        x = 0.0 to 512.0
+        sway = -9.0 to 9.0
+        drift = -14.0 to 14.0
+        dark = 40 to 120
+        curve({x, -4.0}, {x + sway, 340.0}, {x - sway + drift, 700.0}, {x + drift, 1028.0}, 0.8 to 2.6, rgba(20, 12, 6, dark))
+      }
+      for i in 0..70 {
+        x = 0.0 to 512.0
+        y = 0.0 to 1000.0
+        long = 60.0 to 320.0
+        line(x, y, x + (-3.0 to 3.0), y + long, 1, rgba(200, 165, 120, 20 to 60))
+      }
+      stream.pop()
+    }
+    surface.paint(fibres, blend = surface.source_over)
+    broad = noise.mask({0, 0}, {512, 1024}, noise.mode_fbm, {0.018, 0.0022}, 0.0, s.fork("broad"), octaves = 4, softness = 0.6, comparison = noise.above, warp_amount = 0.3)
+    surface.paint(broad, #2e1d1070, blend = surface.source_over)
+
+    layer cracks(alpha = surface.source_over) {
+      stream.push(s.fork("cracks"))
+      for i in 0..9 {
+        x = 20.0 to 492.0
+        y = 0.0 to 900.0
+        long = 80.0 to 420.0
+        curve({x, y}, {x + (-6.0 to 6.0), y + long * 0.5}, {x + (-5.0 to 5.0), y + long}, 1.4 to 3.2, #120a05)
+      }
+      if (planks > 0) {
+        for i in 0..planks + 1 {
+          x = 512.0 * float(i) / float(planks)
+          rect(x - 3.0, 0, 6, 1024, #0c0704)
+        }
+      }
+      stream.pop()
+    }
+    surface.paint(cracks, blend = surface.source_over)
+    dust = noise.mask({0, 0}, {512, 1024}, noise.mode_fbm, {0.02, 0.012}, 0.10, s.fork("dust"), octaves = 5, softness = 0.4, comparison = noise.above, warp_amount = 0.4)
+    surface.paint(dust, #a08c7030, blend = surface.source_over)
+
+    layer bumps(alpha = surface.source_over) {
+      surface.paint(height)
+      surface.paint(mask.from(fibres), #40404070, blend = surface.source_over)
+      surface.paint(mask.from(cracks), #000000)
+      surface.paint(broad, #98989850, blend = surface.source_over)
+    }
+    layer slopes(encoding = surface.normal) { surface.paint(bumps.normal(5.0, 0.9)) }
+    relief = slopes
+    layer rough(alpha = surface.source_over) {
+      rect(0, 0, 512, 1024, #c4c4c4)
+      surface.paint(broad, #9a9a9a90, blend = surface.source_over)
+      surface.paint(mask.from(cracks), #ffffff)
+    }
+    finish = rough
+  }
+}

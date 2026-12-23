@@ -44,6 +44,9 @@ pub enum LookName {
     Day,
     /// A tavern at night, lit by a fire and candles.
     Tavern,
+    /// The courtyard of an inn at dusk, with a fire and strings of lanterns. It is a place and
+    /// not a backdrop.
+    Courtyard,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

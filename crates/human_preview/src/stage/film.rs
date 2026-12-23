@@ -5,6 +5,7 @@ use super::{
     encode::{Frame, Writer},
     look,
     script::{Framing, Gaze, Script, Shot},
+    set,
 };
 use crate::cli::discover_manifests;
 use bevy::{
@@ -59,6 +60,10 @@ enum State {
     /// Every picture is requested. Wait for the last ones.
     Finishing,
 }
+
+/// The script time of the current frame, for everything on the stage that moves by itself.
+#[derive(Resource, Default)]
+pub(super) struct StageTime(pub f32);
 
 #[derive(Resource)]
 struct Film {
@@ -181,8 +186,12 @@ pub(super) fn shoot(
         });
     };
     app.insert_resource(film)
+        .init_resource::<StageTime>()
         .add_systems(Startup, setup)
-        .add_systems(Update, direct.after(HumanSet::Commit))
+        .add_systems(
+            Update,
+            (direct.after(HumanSet::Commit), set::animate).chain(),
+        )
         // The camera and the eyes follow the pose of this frame.
         .add_systems(
             PostUpdate,
@@ -242,6 +251,7 @@ fn direct(world: &mut World) {
             film.error = Some(error);
             world.write_message(AppExit::error());
         }
+        world.resource_mut::<StageTime>().0 = film.time;
     });
 }
 

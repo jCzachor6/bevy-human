@@ -3,6 +3,7 @@ use super::{
     backdrop::{BackdropMaterial, BackdropValues, mesh},
     environment,
     script::LookName,
+    set,
 };
 use bevy::{
     camera::Exposure,
@@ -113,6 +114,23 @@ fn look(name: LookName) -> Look {
             saturation: 1.06,
             bloom: 0.03,
         },
+        LookName::Courtyard => Look {
+            scene: 5,
+            surroundings: 330.0,
+            turn: 0.0,
+            lamps: vec![
+                // The lanterns over the camera, the last daylight behind, the fire at the side.
+                lamp([-1.9, 3.1, 3.4], 1050.0, [1.0, 0.70, 0.42], 0.55, true),
+                lamp([3.0, 3.9, -3.0], 1500.0, [0.50, 0.66, 1.0], 0.45, true),
+                lamp([-3.2, 1.9, -2.2], 1500.0, [1.0, 0.52, 0.20], 0.40, true),
+            ],
+            backdrop: Vec3::ZERO,
+            shade: Vec4::ZERO,
+            exposure: 9.2,
+            contrast: 1.03,
+            saturation: 1.05,
+            bloom: 0.09,
+        },
     }
 }
 
@@ -176,6 +194,9 @@ pub(super) fn dress(
             },
             Transform::from_translation(lamp.from).looking_at(lamp.aim, Vec3::Y),
         ));
+    }
+    if name == LookName::Courtyard {
+        return set::build(world, camera);
     }
     let color = match backdrop {
         Some(text) => display_light(text)?,

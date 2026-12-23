@@ -103,18 +103,28 @@ pub(super) fn linear(byte: u8) -> f32 {
 mod tests {
     use super::*;
 
-    /// The hash of the sources that `scripts/build-ips.sh` compiled last.
+    /// `scripts/build-ips.sh` writes one hash of all sources beside the programs.
     #[test]
-    fn the_program_belongs_to_its_source() {
-        let source = include_bytes!("../../../../assets/ips/stage/light.ips");
-        let built = include_str!("../../programs/light.sha256").trim();
-        let now = bevy_human::human_core::ContentDigest::of(source).to_string();
+    fn the_programs_belong_to_their_sources() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/ips/stage");
+        let mut files: Vec<_> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|e| e == "ips"))
+            .collect();
+        files.sort();
+        let sources: Vec<u8> = files
+            .iter()
+            .flat_map(|path| std::fs::read(path).unwrap())
+            .collect();
+        let built = include_str!("../../programs/sources.sha256").trim();
+        let now = bevy_human::human_core::ContentDigest::of(&sources).to_string();
         assert!(now.ends_with(built), "run scripts/build-ips.sh: {now}");
     }
 
     #[test]
     fn every_scene_has_lamps_brighter_than_its_surroundings() {
-        for scene in 1..=4 {
+        for scene in 1..=5 {
             let image = cube(scene).unwrap();
             let data = image.data.as_ref().unwrap();
             let values = data

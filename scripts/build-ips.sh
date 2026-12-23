@@ -63,11 +63,12 @@ for name in trousers shoes tunic belt; do
     echo "compiled clothes/$name.ips"
 done
 
-# The light of `human_stage`.
+# The light and the courtyard of `human_stage`.
 STAGE_DEST="$ROOT/crates/human_preview/programs"
 mkdir -p "$STAGE_DEST"
-for name in light; do
-    "$IPC" "$SOURCES/stage/$name.ips" -o "$STAGE_DEST/$name.iprop" >/dev/null
-    shasum -a 256 "$SOURCES/stage/$name.ips" | cut -d ' ' -f 1 >"$STAGE_DEST/$name.sha256"
+for source in "$SOURCES"/stage/*.ips; do
+    name="$(basename "$source" .ips)"
+    "$IPC" "$source" -o "$STAGE_DEST/$name.iprop" >/dev/null
     echo "compiled stage/$name.ips"
 done
+cat "$SOURCES"/stage/*.ips | shasum -a 256 | cut -d ' ' -f 1 >"$STAGE_DEST/sources.sha256"

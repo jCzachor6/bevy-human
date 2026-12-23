@@ -1,0 +1,104 @@
+// The ground of the courtyard: worn cobbles in rows, 2.4 m to a side. A stone that crosses the
+// left or the right border goes on at the other side, and the rows meet at the top and at
+// the bottom, so copies of the picture join without a seam.
+asset Cobbles {
+  size 1024x1024
+  output normal relief
+  output roughness finish
+  output ao shade
+
+  palette stones = [#6f6a63, #7c756b, #645f5a, #857c70, #58554f, #736a5e]
+
+  draw {
+    s = seed.initial()
+    // Earth and sand between the stones.
+    rect(0, 0, 1024, 1024, #2b2620)
+    grit = noise.mask({0, 0}, {1024, 1024}, noise.mode_value, {0.35, 0.35}, 0.55, s.fork("grit"), octaves = 1, softness = 0.4, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(grit, #4a40348c, blend = surface.source_over)
+
+    layer colors(alpha = surface.source_over) { rows(0, 0.0) }
+    layer flat(alpha = surface.source_over) { rows(1, 0.0) }
+    layer inner(alpha = surface.source_over) { rows(1, 9.0) }
+    layer polish(alpha = surface.source_over) { rows(2, 0.0) }
+    tops = mask.from(flat)
+    surface.paint(colors, blend = surface.source_over)
+    clip(tops) {
+      grain = noise.mask({0, 0}, {1024, 1024}, noise.mode_value, {0.42, 0.42}, 0.52, s.fork("grain"), octaves = 1, softness = 0.45, comparison = noise.above, warp_amount = 0.0)
+      surface.paint(grain, #cabfae1c, blend = surface.source_over)
+      pits = noise.mask({0, 0}, {1024, 1024}, noise.mode_cell, {0.16, 0.16}, 0.14, s.fork("pits"), octaves = 1, softness = 0.08, comparison = noise.below, warp_amount = 0.3)
+      surface.paint(pits, #1e1b1766, blend = surface.source_over)
+    }
+
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #000000)
+      surface.paint(tops, #b0b0b0)
+      surface.paint(mask.from(inner), #ffffff)
+    }
+    layer slopes(encoding = surface.normal) { surface.paint(height.normal(24.0, 6.0)) }
+    relief = slopes
+
+    layer rough(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #f0f0f0)
+      surface.paint(polish, blend = surface.source_over)
+      clip(tops) {
+        surface.paint(grain, #d0d0d038, blend = surface.source_over)
+        surface.paint(pits, #e0e0e080, blend = surface.source_over)
+      }
+    }
+    finish = rough
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #606060)
+      surface.paint(tops.blur(5.0), #ffffff, blend = surface.source_over)
+    }
+    shade = dark
+  }
+
+  // All stones in a colour of their own (0), in white (1) or in the gray of their polish (2).
+  // `inset` makes each stone smaller by that many pixels.
+  rows(what: i32, inset: f32) {
+    for row in 0..16 {
+      stream.push(seed.initial().fork("row").fork(row))
+      x = -70.0 to 0.0
+      start = x
+      // The widths of one row add up to the width of the picture.
+      total = 0.0
+      stream.push(seed.initial().fork("width").fork(row))
+      for k in 0..15 { total = total + (0.72 to 1.30) }
+      stream.pop()
+      stream.push(seed.initial().fork("width").fork(row))
+      for k in 0..15 {
+        w = (0.72 to 1.30) * 1024.0 / total
+        stream.push(seed.initial().fork("stone").fork(row * 16 + k))
+        tone = color.shade(stones[index(6)], -16 to 14)
+        rough = 74 to 178
+        cx = x + w * 0.5 + (-1.5 to 1.5)
+        cy = float(row) * 64.0 + 32.0 + (-1.8 to 1.8)
+        hw = w * 0.5 - (3.4 to 5.6) - inset
+        hh = 32.0 - (3.0 to 5.8) - inset
+        corner = 0.60 to 0.82
+        a = 0.90 to 1.04
+        b = 0.90 to 1.04
+        c = 0.90 to 1.04
+        d = 0.90 to 1.04
+        if (what == 1) { tone = #ffffff }
+        if (what == 2) { tone = rgb(rough, rough, rough) }
+        for copy in 0..2 {
+          stone(cx + float(copy) * 1024.0, cy, hw, hh, corner, a, b, c, d, tone)
+        }
+        stream.pop()
+        x = x + w
+      }
+      stream.pop()
+      stream.pop()
+    }
+  }
+
+  // A square with cut and uneven corners.
+  stone(cx: f32, cy: f32, w: f32, h: f32, k: f32, a: f32, b: f32, c: f32, d: f32, tone: color) {
+    m = 0.5 + k * 0.5
+    poly(cx - w * k * a, cy - h, cx + w * k * b, cy - h * b, cx + w * m * b, cy - h * m,
+         cx + w, cy - h * k * b, cx + w * c, cy + h * k * c, cx + w * m * c, cy + h * m,
+         cx + w * k * c, cy + h, cx - w * k * d, cy + h * d, cx - w * m * d, cy + h * m,
+         cx - w, cy + h * k * d, cx - w * a, cy - h * k * a, cx - w * m * a, cy - h * m, tone)
+  }
+}

@@ -7,7 +7,8 @@
 // up to straight down.
 //
 // Scenes: 1 a photo studio with soft boxes, 2 a dark studio with one key light and two
-// edge lights, 3 a bright overcast day, 4 a tavern at night with a fire and candles.
+// edge lights, 3 a bright overcast day, 4 a tavern at night with a fire and candles, 5 a village
+// square at dusk under strings of lanterns.
 asset StageLight {
   size 1024x512
   input i32 scene = 1
@@ -17,6 +18,7 @@ asset StageLight {
   palette dark = [#1b1d22, #17191d, #14161a, #131417, #17181a, #1c1c1d]
   palette day = [#7f9fc9, #a9c0dc, #d3dde8, #b9b6a8, #7d7762, #6a6450]
   palette tavern = [#1a120c, #241810, #2b1d13, #2a1b11, #1f150e, #170f0a]
+  palette dusk = [#1c2a48, #2a3a5c, #4c4a5e, #4a3a34, #33291f, #2a231c]
 
   draw {
     for row in 0..128 {
@@ -25,6 +27,7 @@ asset StageLight {
       if (scene == 2) { tone = ramp(dark, t) }
       if (scene == 3) { tone = ramp(day, t) }
       if (scene == 4) { tone = ramp(tavern, t) }
+      if (scene == 5) { tone = ramp(dusk, t) }
       rect(0, float(row) * 4.0, 1024, 4, tone)
     }
 
@@ -62,6 +65,19 @@ asset StageLight {
         box(520.0, 150.0, 44.0, 62.0, #22324c)
         rect(518, 118, 4, 64, #000000)
         rect(498, 148, 44, 4, #000000)
+      }
+      if (scene == 5) {
+        // The last light in the west, behind the human, and lanterns all around.
+        for i in 0..7 {
+          s = 1.0 - float(i) / 7.0
+          oval(120.0, 262.0, 40.0 + 190.0 * s, 10.0 + 46.0 * s, color.set_a(#ff7a3a, 14 + i * 7))
+        }
+        for i in 0..18 {
+          x = float(i) * 57.0 + 20.0
+          candle(x, 150.0 + 26.0 * sin(float(i) * 1.9))
+        }
+        fire(236.0, 292.0)
+        box(400.0, 170.0, 70.0, 60.0, #ffb870)
       }
     }
     lamps = sources.blur(5.0)

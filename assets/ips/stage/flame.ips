@@ -1,0 +1,43 @@
+// Eight pictures of a fire, side by side in two rows. A flame is a column of tongues that get
+// thinner and redder on their way up. The stage shows the pictures one after another.
+asset Flames {
+  size 1024x512
+  output emission heat
+
+  draw {
+    rect(0, 0, 1024, 512, #000000)
+    layer fire(alpha = surface.source_over) {
+      rect(0, 0, 1024, 512, #000000)
+      for n in 0..8 {
+        burn(float(n % 4) * 256.0 + 128.0, float(n / 4) * 256.0 + 246.0, float(n) / 8.0)
+      }
+    }
+    heat = fire.blur(2.2)
+  }
+
+  burn(cx: f32, foot: f32, phase: f32) {
+    turn = phase * 6.28318
+    for k in 0..3 {
+      tone = #b0280830
+      wide = 62.0
+      if (k == 1) { tone = #ff6a1448 wide = 44.0 }
+      if (k == 2) { tone = #ffd07060 wide = 24.0 }
+      stream.push(seed.initial().fork("tongue").fork(k))
+      for i in 0..9 {
+        lean = -1.0 to 1.0
+        tall = 0.55 to 1.0
+        beat = 1.0 to 3.0
+        shift = 0.0 to 6.28318
+        wave = sin(turn * float(int(beat + 0.5)) + shift)
+        x0 = cx + lean * wide * 0.72
+        top = foot - (205.0 - float(k) * 48.0) * tall * (0.86 + 0.14 * wave)
+        x1 = x0 + wave * 13.0 - lean * 8.0
+        x2 = cx + lean * wide * 0.30 + wave * 22.0
+        middle = (foot + top) * 0.5
+        w = wide * (0.42 + 0.2 * tall)
+        poly(x0 - w * 0.5, foot, x1 - w * 0.55, middle + 26.0, x2 - w * 0.12, top + 30.0, x2, top, x2 + w * 0.12, top + 34.0, x1 + w * 0.5, middle + 18.0, x0 + w * 0.5, foot, tone)
+      }
+      stream.pop()
+    }
+  }
+}
