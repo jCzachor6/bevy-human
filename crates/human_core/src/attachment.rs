@@ -2,11 +2,11 @@ use crate::deform::{RenderSurface, assemble_render};
 use crate::geometry::RenderGeometry;
 use crate::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult, geometry::BaseModel,
-    recipe::AttachmentSlot,
+    recipe::AttachmentSlot, refine::Refinement,
 };
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 /// Treat a smaller affine contribution as zero in both fitting and layer tests.
 pub const FIT_WEIGHT_EPSILON: f32 = 1e-7;
@@ -183,6 +183,9 @@ pub struct AttachmentDefinition {
     pub z_depth: i32,
     pub material: AssetId,
     pub cloth: Option<Cloth>,
+    /// How often the drawn surface is refined at full detail, from 0 to 2. Fits, masks and
+    /// cloth use the vertices of `mesh`.
+    pub subdivision: u8,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -192,6 +195,15 @@ pub struct OutfitAssets {
 }
 
 impl AttachmentDefinition {
+    /// The stencils of the drawn surface. `None` draws the polygons of `mesh`.
+    pub fn refinement(&self) -> HumanResult<Option<Arc<Refinement>>> {
+        self.render
+            .subdivision
+            .level(self.subdivision)
+            .map_err(|error| error.with_asset(&self.id))
+    }
+
+    /// The drawn surface on a fitted body.
     pub fn fit(&self, body: &[Vec3], digest: ContentDigest) -> HumanResult<RenderGeometry> {
         if self.base_digest != digest || self.bindings.len() != self.mesh.logical_positions.len() {
             return Err(HumanError::new(
@@ -240,12 +252,24 @@ impl AttachmentDefinition {
             .iter()
             .map(|binding| binding.evaluate(body, scale))
             .collect::<HumanResult<Vec<_>>>()?;
-        assemble_render(&positions, &self.render)
+        match self.refinement()? {
+            Some(finer) => finer.surface(&positions),
+            None => assemble_render(&positions, &self.render),
+        }
     }
 }
 
 /// Retain complete buffers. Change only triangle visibility; normals use the full surface.
-pub fn mask_body(geometry: &mut RenderGeometry, masked: &[bool]) -> HumanResult<Vec<u32>> {
+/// `masked` has a value for each logical vertex. The result has the hidden triangles. A refined
+/// surface hides whole polygons, so give the stencils that made it.
+pub fn mask_body(
+    geometry: &mut RenderGeometry,
+    masked: &[bool],
+    finer: Option<&Refinement>,
+) -> HumanResult<Vec<u32>> {
+    if let Some(finer) = finer {
+        return finer.mask(geometry, masked);
+    }
     if !geometry.indices.len().is_multiple_of(3) {
         return Err(HumanError::new(
             ErrorCode::HumanGeometry,
@@ -278,10 +302,12 @@ pub fn mask_body(geometry: &mut RenderGeometry, masked: &[bool]) -> HumanResult<
     Ok(hidden)
 }
 
+/// Hide the parts of a fitted surface that lie on masked vertices of the body.
 pub fn mask_fitted(
     geometry: &mut RenderGeometry,
     bindings: &[AffineBinding],
     masked: &[bool],
+    finer: Option<&Refinement>,
 ) -> HumanResult<()> {
     let mut fitted_mask = Vec::with_capacity(bindings.len());
     for binding in bindings {
@@ -300,6 +326,6 @@ pub fn mask_fitted(
         }
         fitted_mask.push(hidden);
     }
-    mask_body(geometry, &fitted_mask)?;
+    mask_body(geometry, &fitted_mask, finer)?;
     Ok(())
 }

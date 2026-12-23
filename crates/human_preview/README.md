@@ -19,6 +19,17 @@ Animation keys: `Space` play/pause, `Left`/`Right` seek, `Home` reset, `O` root-
 The preview needs the native asset packages. See the
 [quick start](https://github.com/jCzachor6/bevy-human#quick-start).
 
+## Pictures and films
+
+The crate has a second program. `human_stage` renders portraits, sheets with three views, groups and films
+in good light and without a window:
+
+```sh
+human_stage portrait guard.human.json --look hero -o guard.png
+```
+
+See [the stage](https://github.com/jCzachor6/bevy-human/blob/main/docs/stage.md).
+
 ## Inspect a face
 
 The `face`, `mouth`, `eyes`, `eye` and `lips` views use `--lighting portrait` by default.

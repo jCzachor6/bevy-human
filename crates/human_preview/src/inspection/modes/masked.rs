@@ -1,4 +1,4 @@
-//! Base-surface triangles that attachment masking hides.
+//! Triangles of the body that attachment masking hides.
 use crate::inspection::{InspectionStrategy, ModeDrawCtx, gizmo_utils};
 use bevy::prelude::*;
 
@@ -15,9 +15,14 @@ impl InspectionStrategy for Masked {
 
     fn draw(&self, ctx: ModeDrawCtx<'_>, gizmos: &mut Gizmos) {
         let generated = &ctx.inspection.generated;
+        // A proxy takes the place of the body that has the hidden triangles.
+        let surface = match ctx.inspection.outfit.proxy {
+            Some(_) => &generated.base_surface,
+            None => &generated.body,
+        };
         gizmo_utils::edges(
             gizmos,
-            &generated.base_surface,
+            surface,
             &generated.masked_body_indices,
             ctx.world,
             Color::srgb(1.0, 0.12, 0.1),

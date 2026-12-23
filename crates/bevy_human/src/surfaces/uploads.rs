@@ -458,8 +458,6 @@ impl Uploads {
         generation: u64,
         body: &BuiltBody,
     ) -> Vec<String> {
-        #[cfg(feature = "tinynedo")]
-        let generated = &body.variant.products.generated;
         #[cfg(feature = "hair-motion")]
         crate::hair_motion::show_skinned(world, root);
         #[cfg(feature = "cloth-motion")]
@@ -475,14 +473,6 @@ impl Uploads {
             world.entity_mut(root).remove::<SavedEdits>();
         }
         let mut warnings = Vec::new();
-        #[cfg(feature = "tinynedo")]
-        let pose_tangents = (body.profile.eligible
-            || (body.simulation.cloth
-                && generated
-                    .attachments
-                    .iter()
-                    .any(|a| a.asset.as_str() == crate::cloth::TUNIC)))
-            && crate::cloth::live_renderer(world);
         for staged in self.parts {
             let PartUpload {
                 part,
@@ -611,12 +601,8 @@ impl Uploads {
                         rest_geometry: geometry.clone(),
                     });
                 }
-                // The hair keeps its fitted frame; the pose turns it with the skin.
-                let tangents = paint.hair.is_some() || paint.kinds.contains(&MapKind::Anisotropy);
-                #[cfg(feature = "tinynedo")]
-                let tangents = tangents || (part == HumanPart::Body && pose_tangents);
-                if tangents
-                    && world.get::<crate::skin::FittedTangents>(entity).is_none()
+                // Each surface keeps its fitted frame; the pose turns it with the skin.
+                if world.get::<crate::skin::FittedTangents>(entity).is_none()
                     && let Some(VertexAttributeValues::Float32x4(rest)) =
                         rest.attribute(Mesh::ATTRIBUTE_TANGENT)
                 {

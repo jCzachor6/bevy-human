@@ -1,12 +1,8 @@
 //! Rest clearance against the unmasked body or fitted proxy. Three small depth buffers
 //! give the clearance around the skull, and in front of and behind the neck, the shoulders
 //! and the chest. All use the fitted head width as the unit.
-use crate::{
-    ScalpLandmarks,
-    chart::{barycentric, disk},
-    error,
-};
-use human_core::{ErrorCode, HumanResult, Vec2, Vec3, geometry::RenderGeometry};
+use crate::{ScalpLandmarks, chart::barycentric, error};
+use human_core::{ErrorCode, HumanResult, Vec2, Vec3, geometry::RenderGeometry, hair::ScalpChart};
 
 /// The height below which the map of the head says nothing, in head widths from its center.
 pub(crate) const SKULL_LOW: f32 = -0.75;
@@ -114,7 +110,7 @@ impl Contact {
             front.rasterize(xy, p.map(|v| Side::Front.out(v.z)));
             back.rasterize(xy, p.map(|v| Side::Back.out(v.z)));
             if p.iter().all(|v| v.y > -0.78 && v.length() < 1.12) {
-                let uv = p.map(disk);
+                let uv = p.map(ScalpChart::disk);
                 // No triangle across the south pole of the projected disk.
                 if uv.iter().all(|v| v.distance(uv[0]) < 0.92) {
                     skull.rasterize(uv, p.map(Vec3::length));
@@ -134,7 +130,7 @@ impl Contact {
     #[cfg(feature = "motion")]
     pub fn height(&self, point: Vec3) -> Option<f32> {
         let v = (point - self.center) / self.width;
-        let radius = self.skull.sample(disk(v));
+        let radius = self.skull.sample(ScalpChart::disk(v));
         (v.y >= SKULL_LOW && radius > 0.0).then(|| (v.length() - radius) * self.width)
     }
 
@@ -151,7 +147,7 @@ impl Contact {
         if v.y < SKULL_LOW {
             return point;
         }
-        let radius = self.skull.sample(disk(v));
+        let radius = self.skull.sample(ScalpChart::disk(v));
         self.center + v.normalize_or_zero() * (v.length().max(radius + gap) * self.width)
     }
 

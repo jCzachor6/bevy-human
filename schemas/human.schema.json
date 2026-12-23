@@ -67,7 +67,8 @@
       "$ref": "#/$defs/Geometry",
       "default": {
         "origin": "feet",
-        "proxy": null
+        "proxy": null,
+        "subdivision": 1
       }
     },
     "hair": {
@@ -492,6 +493,14 @@
             }
           ],
           "default": null
+        },
+        "subdivision": {
+          "description": "How often the surface of the body is refined at full detail: each step makes four\npolygons of one. A proxy replaces the body as it is.",
+          "type": "integer",
+          "format": "uint8",
+          "default": 1,
+          "maximum": 2,
+          "minimum": 0
         }
       },
       "additionalProperties": false

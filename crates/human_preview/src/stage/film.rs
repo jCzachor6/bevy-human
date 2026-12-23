@@ -276,10 +276,11 @@ impl Film {
                     radius: 0.32,
                     constant_object_thickness: 0.12,
                 },
+                // For seams and folds only. A longer march lets the nose shade the cheek.
                 ContactShadows {
-                    linear_steps: 24,
-                    thickness: 0.018,
-                    length: 0.05,
+                    linear_steps: 16,
+                    thickness: 0.006,
+                    length: 0.012,
                 },
                 Transform::default(),
             ))

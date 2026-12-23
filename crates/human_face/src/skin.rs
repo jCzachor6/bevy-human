@@ -8,6 +8,10 @@
 //! it and fades at the borders of its island. The result has the colour, the normal
 //! directions and the material maps.
 
+mod relief;
+
+pub use relief::{ReliefTile, painted_relief, relief};
+
 use crate::{
     Failure, MapKind, MaterialMaps, Packed, PaintInput, PaintJob, Painted, run, typed_inputs,
 };
@@ -191,7 +195,7 @@ fn paint_with(
             (skin_seed, inputs)
         } else {
             let chosen = request.skin.layers.get(layer.name);
-            if chosen.is_some_and(|chosen| !chosen.enabled) {
+            if !layer.paints(chosen) {
                 continue;
             }
             let inputs = typed_inputs(
@@ -253,7 +257,7 @@ fn paint_with(
             })?;
         runs[task.layer].push((paint, painted));
     }
-    Ok(compose(request.layout, layers.len(), &plain, &runs))
+    Ok(compose(request.layout, layers, &plain, &runs))
 }
 
 /// Run each task. At most `threads` programs run at the same time; the results have
@@ -311,13 +315,14 @@ fn run_all(
 /// pixel of an island or of the margin around it that no program painted gets the paint
 /// of the nearest painted pixel. At a seam of the body the colours and the maps of both
 /// sides go to their mean, and the relief goes to flat.
-/// Then each other layer over it, which fades to nothing at the border of its island. A
-/// layer moves a map toward its own value: it multiplies a map whose neutral value is
-/// 255, and keeps the larger value of a map whose neutral value is 0. Where it paints
-/// nothing, it changes nothing.
+/// Then each other layer over it, which fades to nothing at the border of its island. After
+/// a layer that goes on over the seams, both sides go to their mean once more. A layer
+/// moves a map toward its own value: it multiplies a map whose neutral value is 255, and
+/// keeps the larger value of a map whose neutral value is 0. Where it paints nothing, it
+/// changes nothing.
 fn compose(
     layout: &Layout,
-    layers: usize,
+    layers: &[Layer],
     plain: &Plain,
     runs: &[Vec<(&Paint, Painted)>],
 ) -> SkinImage {
@@ -505,8 +510,13 @@ fn compose(
     // of its island, where the other side of a seam has another image. A pixel that has
     // its paint from another pixel has the layer of that pixel.
     let fade = u32::from(FADE);
-    margin.retain(|pixel| layout.fade()[*pixel] > 0);
-    for (paint, painted) in runs[1..layers].iter().flatten() {
+    let over = layers.iter().zip(runs).skip(1);
+    for (layer, (paint, painted)) in over.flat_map(|(l, runs)| runs.iter().map(move |r| (l, r))) {
+        // How much of the layer shows at a pixel.
+        let near = |pixel: usize| match layer.over_seams {
+            true => fade,
+            false => u32::from(layout.fade()[pixel]),
+        };
         let maps = maps_of(&painted.maps, &places);
         let (width, height) = (paint.size.0 as usize, paint.size.1 as usize);
         let own = (0..width * height).map(|index| (pixel_of(paint, index), index));
@@ -517,7 +527,7 @@ fn compose(
             (column < width && row < height).then_some((*pixel, row * width + column))
         });
         for (pixel, index) in own.chain(lent) {
-            let near = u32::from(layout.fade()[pixel]);
+            let near = near(pixel);
             if near == 0 {
                 continue;
             }
@@ -556,6 +566,15 @@ fn compose(
                     (*out).max(value as u8)
                 };
             }
+        }
+    }
+    // Both sides of a seam get the same paint of a layer that goes on over it, but each side
+    // rounds the fine marks to its own pixels.
+    let mut painted = layers.iter().zip(runs).filter(|(_, runs)| !runs.is_empty());
+    if painted.any(|(layer, _)| layer.over_seams) {
+        stitch_seams(&mut color, layout.seams(), 3);
+        for (_, image) in &mut packed {
+            stitch_seams(image, layout.seams(), 4);
         }
     }
     let mut maps = MaterialMaps {

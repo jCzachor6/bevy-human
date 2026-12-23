@@ -63,6 +63,7 @@ fn main() -> human_core::HumanResult<()> {
         }],
         groups: BTreeMap::from([("torso".to_string(), vec![0, 1, 2, 3])]),
         cloth: None,
+        subdivision: 0,
     };
     validate_clothing_mesh(&body, &clothing)?;
     let scales = dimension_scales("Torso")?;

@@ -119,6 +119,14 @@ beside knot `k` of the others. The fitter pushes that part as one piece, so a ta
 keeps its section on every body. `HairBundle` holds the axis from the tie on, its radius
 at each knot and one set of bone influences for the bundle. A band belongs to its bundle.
 
+## Roots
+
+The skin under the hair has the layer [`scalp`](skin.md#recipe) in the colour of the hair. It
+closes the small gaps between the locks and makes the hairline soft: the skin gets darker over
+the last centimeter before the hair. Its program shares the hairline and the part with the hair
+programs and gets their seed. `human_core::hair::rooted_skin` fills in what the recipe does not
+set, so a new colour of the hair paints the skin again.
+
 ## Fiber maps
 
 [fibers.ips](../assets/ips/hair/fibers.ips) draws one 2048 × 512 atlas. The eight tiles
@@ -134,11 +142,17 @@ select gray fibers before it applies the tint. A pigment edit keeps the geometry
 
 ## Material
 
-`HairMaterial` replaces the standard material on the hair surface. It uses the
-directional, point and spot lights, the ambient light, the shadow maps, exposure, fog and
-tone mapping of the Bevy view. It does not read environment maps, irradiance volumes or
-rectangular lights. It does not need the face `material-maps` feature.
+`HairMaterial` replaces the standard material on the hair surface. It uses every light of the
+Bevy view: directional, point, spot and rectangular lights with their shadows and contact
+shadows, the environment map of the view, reflection probes, irradiance volumes, the ambient
+light and the ambient occlusion, and also the exposure, the fog and the tone mapping. It does
+not need the face `material-maps` feature.
 
+- Hair and skin match under any light: a ball of gray hair is as bright as a matt ball of the
+  same gray, within a tenth under most lights. The [light test](../crates/bevy_human_hair/tests/light.rs)
+  compares them under each kind of light. The lobes of `fiber.wesl` serve lamps and
+  surroundings alike: `light.wesl` samples the environment map on the cone of the reflections
+  and weighs each sample like a lamp in that direction.
 - Each fiber has a narrow white reflection, a broader reflection in the color of the
   hair, and a little transmitted light at thin edges against the light. Roughness,
   cuticle tilt and shine vary between groups of strips, small locks and fibers. Where a
@@ -160,12 +174,12 @@ rectangular lights. It does not need the face `material-maps` feature.
   within 12 mm, so a highlight crosses the strips. A strip that lies across the hair around
   it keeps its direction and loses most of its shine. Long hair also loses shine toward its
   worn ends. The length of the shell normal holds both values.
-- A directional light with shadows gives a soft shadow near the outer hair and a strong
-  one deep in the hair, at the roots and under overlapping locks. The default bias of a
-  Bevy shadow map is 2 cm, more than the hair is deep, so every light also fades with the
-  depth below the outer hair: faster at an angle, and faster in dark hair than in light
-  hair. Light from inside the shell fades. The same bias lets light through thin hair to
-  the skin below it.
+- A light with shadows gives a soft shadow near the outer hair and a strong one deep in the
+  hair, at the roots and under overlapping locks: the shadow map tells how much hair the light
+  crosses. The default bias of a Bevy shadow map is 2 cm, more than the hair is deep, so every
+  light also fades with the depth below the outer hair: faster at an angle, and faster in dark
+  hair than in light hair. Light from inside the shell fades. The same bias lets light through
+  thin hair to the skin below it. Contact shadows draw the locks that a shadow map misses.
 
 Color: the tint of the recipe; without one, the tint of the brows; without that, a
 color of the brow palette rolled from the brow seed. The hair never changes the brows or

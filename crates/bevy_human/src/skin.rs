@@ -5,29 +5,23 @@ use bevy::{mesh::VertexAttributeValues, prelude::*};
 use human_core::rig::{joint_matrices, skin_vertices};
 use std::{collections::HashMap, sync::Arc};
 
-/// Preserve the UV direction and handedness on anisotropic face strands and
-/// normal-mapped bodies. Garments use their own tangent reconstruction.
+/// The rest tangents of a surface with a normal map or an anisotropy map. The pose turns
+/// them with the skin and keeps their UV direction and handedness.
 #[derive(Component)]
 pub(crate) struct FittedTangents(pub Vec<[f32; 4]>);
 
 impl FittedTangents {
-    fn pose(
-        &self,
-        skin: &HumanCpuSkin,
-        matrices: &[Mat4],
-        normals: &[Vec3],
-        mesh: &mut Mesh,
-    ) -> bool {
+    fn pose(&self, skin: &HumanCpuSkin, matrices: &[Mat4], normals: &[Vec3], mesh: &mut Mesh) {
         let Some(VertexAttributeValues::Float32x4(output)) =
             mesh.attribute_mut(Mesh::ATTRIBUTE_TANGENT)
         else {
-            return false;
+            return;
         };
         if self.0.len() != output.len()
             || normals.len() != output.len()
             || skin.weights.len() != output.len()
         {
-            return false;
+            return;
         }
         // skin_vertices already checked the joint indices.
         for (i, (dst, src)) in output.iter_mut().zip(&self.0).enumerate() {
@@ -44,7 +38,6 @@ impl FittedTangents {
                 .unwrap_or_else(|| n.any_orthonormal_vector());
             *dst = tangent.extend(src[3]).to_array();
         }
-        true
     }
 }
 
@@ -237,7 +230,7 @@ pub(crate) fn update_cpu_skins(
     )>,
     required: Query<(), With<crate::HumanMeshRequired>>,
     parents: Query<(Option<&Visibility>, Option<&ChildOf>)>,
-    fitted: Query<(&FittedTangents, &crate::HumanPart)>,
+    fitted: Query<&FittedTangents>,
     #[cfg(feature = "tinynedo")] solvers: crate::cloth::SolverNeeds,
     joints: Query<Ref<GlobalTransform>>,
 ) {
@@ -296,14 +289,8 @@ pub(crate) fn update_cpu_skins(
             Mesh::ATTRIBUTE_NORMAL,
             VertexAttributeValues::Float32x3(normals.iter().map(|p| p.to_array()).collect()),
         );
-        let tangents = fitted.get(entity).ok();
-        #[cfg(feature = "tinynedo")]
-        let tangents = tangents
-            .filter(|(_, part)| **part != crate::HumanPart::Body || solvers.physics(skin.skeleton));
-        if !tangents.is_some_and(|(rest, _)| rest.pose(&skin, matrices, &normals, mesh))
-            && mesh.attribute(Mesh::ATTRIBUTE_TANGENT).is_some()
-        {
-            let _ = crate::surfaces::generate_tangents(mesh, &normals);
+        if let Ok(rest) = fitted.get(entity) {
+            rest.pose(&skin, matrices, &normals, mesh);
         }
         changed.write(AssetEvent::Modified {
             id: mesh_handle.id(),

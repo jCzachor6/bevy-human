@@ -1158,6 +1158,7 @@ pub fn skin_render_geometry_with_matrices(
         normals,
         uvs: geometry.uvs.clone(),
         indices: geometry.indices.clone(),
+        coarse: geometry.coarse.clone(),
         render_to_logical: geometry.render_to_logical.clone(),
     })
 }

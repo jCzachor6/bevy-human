@@ -437,6 +437,7 @@ impl MeshBuilder {
             polygons: self.polygons,
             groups,
             cloth: None,
+            subdivision: 0,
         }
     }
 }

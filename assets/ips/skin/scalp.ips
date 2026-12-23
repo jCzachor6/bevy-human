@@ -1,0 +1,139 @@
+// The roots of the hair on the scalp, in the colour of the hair: a soft shade that closes
+// the gaps between the locks, a dot for each hair that leaves the skin, and short stubs along
+// the hairline and the part. The part stays a thin line of skin.
+//
+// The region `scalp` is the scalp chart, unrolled around the crown: the forehead is up, the
+// left side of the human is right, and one radian from the crown has 295.38 pixels. The
+// outline and the part are those of the hair programs, from the same library and streams, so
+// this layer has the seed of the hair.
+//
+// Inputs: `strength` from 0 to 1 (how dark the skin under the hair is), `tint` (the colour of
+// the hair), `gray` (the share of gray hair), `part` (0: none, 1: a clear part), `bald` (0: a
+// full head, 1: hair only at the sides and the back).
+// Variety: medium
+enable mesh_regions
+import chart from "../hair/layout.ips"
+
+asset Scalp {
+  size 690x730
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input f32 strength = 0.6
+  input color tint = #00000000
+  input f32 gray = 0.0
+  input f32 part = 0.0
+  input f32 bald = 0.0
+  input mesh {
+    region chart optional
+    region scalp optional
+  }
+
+  const f32 unit = 295.38
+  const f32 middle = 768.0
+
+  draw(scalp, width = 1536, height = 1536, blend = surface.source_over) {
+    base = #2a1c14
+    if (tint.a != 0) { base = color.set_a(tint, 255) }
+    // A root shows through the skin: darker than the hair, and less gray.
+    ink = color.scale(color.mix(base, #8c8984, gray * 0.6), 0.62)
+    stream.push(seed.initial().fork("part"))
+    at = pick(-1.0, 1.0) * (0.06 to 0.24)
+    stream.pop()
+
+    // The area of the hair, a little inside its outline, with a soft edge.
+    layer area { outline(-0.085, bald) }
+    layer wide { outline(0.012, bald) }
+    shade = mask.from(area).blur(17.0)
+    near = mask.from(wide).blur(4.0)
+    // The line of the part: thin, uneven, and gone at the crown.
+    layer line { parting(at, 5.6, part) }
+    layer beside { parting(at, 13.0, part) }
+    gap = mask.from(line).blur(1.1)
+    if (part > 0.0) {
+      shade = mask.subtract(shade, gap)
+      near = mask.subtract(near, gap)
+    }
+    dark = int(255.0 * clamp(strength, 0.0, 1.0))
+    surface.paint(shade, color.set_a(ink, dark * 3 / 4), blend = surface.source_over)
+    // The hair is thicker along the part, where it stands up.
+    if (part > 0.0) {
+      bank = mask.intersect(mask.subtract(mask.from(beside).blur(4.0), gap), near)
+      surface.paint(bank, color.set_a(ink, dark / 5), blend = surface.source_over)
+    }
+    // The hairs leave the skin in groups of one to three, 1.2 millimeters apart.
+    dots = noise.mask({0, 0}, {1536, 1536}, noise.mode_cell, {0.27, 0.27}, 0.31, seed.initial().fork("roots"), octaves = 1, softness = 0.10, comparison = noise.below, warp_amount = 0.25)
+    surface.paint(mask.intersect(dots, near), color.set_a(ink, dark * 4 / 5), blend = surface.source_over)
+    stubs(ink, dark, at, part, bald)
+  }
+
+  // The outline of the hair, `more` radians past the hairline.
+  outline(more: f32, bald: f32) {
+    x = middle
+    y = middle - unit
+    for i in 0..181 {
+      a = float(i) / 180.0 * 6.2831853
+      b = edge(a) + more
+      nx = middle + sin(a) * b * unit
+      ny = middle - cos(a) * b * unit
+      if (i > 0) { poly(middle, middle, x, y, nx, ny, #ffffff) }
+      x = nx; y = ny
+    }
+  }
+
+  // The hairline with small irregular bays, in radians from the crown.
+  edge(a: f32) -> f32 {
+    turn = a
+    if (turn > 3.14159265) { turn = 6.2831853 - turn }
+    line = chart.Hairline(angle = turn)
+    bays = noise.fbm({sin(a) * 7.0, cos(a) * 7.0}, 2, seed.initial().fork("bays"))
+    return line.limit + 0.035 * bays
+  }
+
+  // The line of the part from the crown to the forehead.
+  parting(at: f32, thick: f32, amount: f32) {
+    if (amount > 0.0) {
+      last = {middle, middle - 0.10 * unit}
+      for i in 0..46 {
+        b = 0.10 + float(i) / 45.0 * 1.12
+        row = chart.Part(at = at, polar = b, beside = 0.0)
+        next = {middle + sin(row.azimuth) * b * unit, middle - cos(row.azimuth) * b * unit}
+        w = thick * amount * (0.55 to 1.15) * smoothstep(0.08, 0.42, b)
+        if (w > 0.2) { line(last, next, max(1, int(w + 0.5)), #ffffff) }
+        last = next
+      }
+    }
+  }
+
+  // Short hairs that point back from the forehead, down at the sides, and away from the part.
+  stubs(ink: color, dark: i32, at: f32, part: f32, bald: f32) {
+    layer hairs(alpha = surface.source_over) {
+      stream.push(seed.initial().fork("stubs"))
+      for i in 0..2600 {
+        a = -3.1415 to 3.1415
+        b = edge(a + 6.2831853 * float(a < 0.0)) - (0.0 to 1.0) * (0.0 to 1.0) * 0.16 + 0.012
+        long = 4.0 to 9.0
+        // Back at the forehead, down behind the ears.
+        way = a + 3.14159265 * smoothstep(1.7, 1.0, abs(a)) + (-0.5 to 0.5)
+        shade = (0.35 to 1.0) * float(dark)
+        x = middle + sin(a) * b * unit
+        y = middle - cos(a) * b * unit
+        curve({x, y}, {x + sin(way) * long * 0.5, y - cos(way) * long * 0.5}, {x + sin(way + 0.12) * long, y - cos(way + 0.12) * long}, 0.9 to 1.5, color.set_a(ink, int(shade)))
+      }
+      if (part > 0.0) {
+        for i in 0..620 {
+          b = 0.08 to 1.16
+          beside = pick(-1.0, 1.0)
+          row = chart.Part(at = at, polar = b, beside = beside * (0.007 to 0.04))
+          long = 5.0 to 11.0
+          x = middle + sin(row.azimuth) * b * unit
+          y = middle - cos(row.azimuth) * b * unit
+          way = beside * (1.2 to 1.9)
+          curve({x, y}, {x + sin(way) * long * 0.5, y - cos(way) * long * 0.5}, {x + sin(way + 0.12 * beside) * long, y - cos(way + 0.12 * beside) * long}, 0.9 to 1.5, color.set_a(ink, int((0.25 to 0.75) * float(dark))))
+        }
+      }
+      stream.pop()
+    }
+    surface.paint(hairs, blend = surface.source_over)
+  }
+}

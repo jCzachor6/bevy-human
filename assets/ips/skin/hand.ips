@@ -32,6 +32,7 @@ asset SkinHand {
   output clearcoat_roughness wet_finish
   output subsurface flesh
   output thickness depth
+  output emission grain
   input mesh {
     region chart
     region little_nail
@@ -94,6 +95,11 @@ asset SkinHand {
     relief = directions
 
     // Material maps, with the greys of skin.ips.
+    layer fine(alpha = surface.source_over) {
+      rect(0, 0, 403, 389, m.grain_hand)
+      surface.paint(mask.from(palm_shape).blur(3.0), m.grain_palm, blend = surface.source_over)
+    }
+    grain = fine
     layer rough(alpha = surface.source_over) {
       rect(0, 0, 403, 389, m.rough)
       surface.paint(mask.from(palm_shape).blur(3.0), m.rough_palm, blend = surface.source_over)
@@ -120,6 +126,7 @@ asset SkinHand {
     surface.paint(nail_colour(m, 2.0, 1.6, -0.3), blend = surface.source_over)
     relief = nail_smooth(2.0, 1.6, -0.3)
     finish = nail_grey(m.rough_nail, 2.0, 1.6, -0.3)
+    grain = nail_grey(m.grain_none, 2.0, 1.6, -0.3)
     shine = nail_grey(m.shine_wet, 2.0, 1.6, -0.3)
     wet = nail_grey(m.coat_lip, 2.0, 1.6, -0.3)
     wet_finish = nail_grey(m.coat_rough_wet, 2.0, 1.6, -0.3)
@@ -131,6 +138,7 @@ asset SkinHand {
     surface.paint(nail_colour(m, 1.0, 1.0, 0.0), blend = surface.source_over)
     relief = nail_relief(1.0, 1.0, 0.0)
     finish = nail_grey(m.rough_nail, 1.0, 1.0, 0.0)
+    grain = nail_grey(m.grain_none, 1.0, 1.0, 0.0)
     shine = nail_grey(m.shine_wet, 1.0, 1.0, 0.0)
     wet = nail_grey(m.coat_lip, 1.0, 1.0, 0.0)
     wet_finish = nail_grey(m.coat_rough_wet, 1.0, 1.0, 0.0)
@@ -142,6 +150,7 @@ asset SkinHand {
     surface.paint(nail_colour(m, 1.0, 1.0, 0.0), blend = surface.source_over)
     relief = nail_relief(1.0, 1.0, 0.0)
     finish = nail_grey(m.rough_nail, 1.0, 1.0, 0.0)
+    grain = nail_grey(m.grain_none, 1.0, 1.0, 0.0)
     shine = nail_grey(m.shine_wet, 1.0, 1.0, 0.0)
     wet = nail_grey(m.coat_lip, 1.0, 1.0, 0.0)
     wet_finish = nail_grey(m.coat_rough_wet, 1.0, 1.0, 0.0)
@@ -153,6 +162,7 @@ asset SkinHand {
     surface.paint(nail_colour(m, 1.0, 1.0, 0.0), blend = surface.source_over)
     relief = nail_relief(1.0, 1.0, 0.0)
     finish = nail_grey(m.rough_nail, 1.0, 1.0, 0.0)
+    grain = nail_grey(m.grain_none, 1.0, 1.0, 0.0)
     shine = nail_grey(m.shine_wet, 1.0, 1.0, 0.0)
     wet = nail_grey(m.coat_lip, 1.0, 1.0, 0.0)
     wet_finish = nail_grey(m.coat_rough_wet, 1.0, 1.0, 0.0)
@@ -164,6 +174,7 @@ asset SkinHand {
     surface.paint(nail_colour(m, 1.0, 1.0, 0.0), blend = surface.source_over)
     relief = nail_relief(1.0, 1.0, 0.0)
     finish = nail_grey(m.rough_nail, 1.0, 1.0, 0.0)
+    grain = nail_grey(m.grain_none, 1.0, 1.0, 0.0)
     shine = nail_grey(m.shine_wet, 1.0, 1.0, 0.0)
     wet = nail_grey(m.coat_lip, 1.0, 1.0, 0.0)
     wet_finish = nail_grey(m.coat_rough_wet, 1.0, 1.0, 0.0)
