@@ -141,6 +141,7 @@ impl Prepared {
     pub fn source_only(&self) -> Self {
         Self {
             source: self.source.clone(),
+            times: HumanBuildTimes::default(),
             binds: self.binds.clone(),
             spec: Spec::default(),
             surfaces: Vec::new(),
@@ -427,6 +428,7 @@ pub(crate) fn prepare_level(
         skinning: body.skinning,
         spec: &spec,
     };
+    let begin = std::time::Instant::now();
     let mut surfaces = Vec::new();
     for group in builder.groups() {
         if spec.level != Level::L0
@@ -458,8 +460,14 @@ pub(crate) fn prepare_level(
     if surfaces.is_empty() {
         return Err(error("no visible triangles for this detail level"));
     }
+    // The images come out of the archive. Nearly all of the time is for the meshes.
+    let times = HumanBuildTimes {
+        meshes: begin.elapsed(),
+        ..Default::default()
+    };
     Ok(Prepared {
         source: Some(source.clone()),
+        times,
         surfaces,
         binds: body.surfaces.binds.clone(),
         spec,

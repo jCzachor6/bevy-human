@@ -70,6 +70,8 @@ render = [
 tinynedo = ["render", "bevy/bevy_log", "dep:wgpu", "dep:bytemuck"]
 # Move the scalp hair on the GPU. Independent of tinynedo.
 hair-motion = ["render", "bevy/bevy_log", "bevy_human_hair/motion"]
+# Move the garments on the GPU: skirts, coats, cloaks and straps.
+cloth-motion = ["render", "bevy/bevy_log"]
 # Show the clear coat, specular, subsurface, thickness and anisotropy maps of the
 # painted skin and face parts. The roughness and occlusion maps need no feature. These
 # Bevy features add texture bindings to each StandardMaterial of the app.
@@ -101,4 +103,4 @@ futures-lite.workspace = true
 workspace = true
 
 [package.metadata.docs.rs]
-features = ["render", "animation", "tinynedo", "hair-motion", "material-maps"]
+features = ["render", "animation", "tinynedo", "hair-motion", "cloth-motion", "material-maps"]

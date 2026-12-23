@@ -755,6 +755,26 @@ impl Refinement {
         self.rows.iter().map(|row| rows[*row as usize]).collect()
     }
 
+    /// The triangles of the whole surface. A mask takes some of them out of a drawn surface.
+    pub fn triangles(&self) -> &[u32] {
+        &self.indices
+    }
+
+    /// A value of each logical vertex at the render vertices, straight along each edge.
+    pub fn values(&self, logical: &[f32]) -> HumanResult<Vec<f32>> {
+        self.check(logical.len())?;
+        let own = |vertex: u32| logical[self.sources[vertex as usize] as usize];
+        let rows: Vec<f32> = self
+            .flat
+            .iter()
+            .map(|(vertices, weights)| {
+                let parts = vertices.iter().zip(weights);
+                parts.map(|(vertex, [weight])| own(*vertex) * weight).sum()
+            })
+            .collect();
+        Ok(self.rows.iter().map(|row| rows[*row as usize]).collect())
+    }
+
     /// The bone influences of each render vertex. They are as smooth as the surface, so a bent
     /// limb shows no edges of its polygons. Around a vertex of `exact` they are straight means:
     /// the influences of the eyelids meet at the contact line, and a smooth mean would open it.

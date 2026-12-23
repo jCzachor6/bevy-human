@@ -4,7 +4,10 @@ mod detail;
 mod hair;
 mod uploads;
 use crate::cache::Cache;
-use crate::{HumanLodLevel as Level, HumanPart};
+use crate::{
+    HumanLodLevel as Level, HumanPart,
+    registry::{HumanBuildTimes, timed},
+};
 use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
 use bevy::{
     asset::RenderAssetUsages,
@@ -29,7 +32,7 @@ use human_core::{
 };
 use human_face::MapKind;
 use std::{collections::BTreeSet, sync::Arc};
-#[cfg(feature = "hair-motion")]
+#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
 pub(crate) use uploads::Lease;
 use uploads::Upload;
 pub use uploads::edit_human_image;
@@ -162,6 +165,8 @@ struct PreparedSurface {
 #[derive(Clone)]
 pub(crate) struct Prepared {
     source: Option<Arc<detail::Source>>,
+    /// The time of the images and the meshes of this set.
+    pub times: HumanBuildTimes,
     pub spec: Spec,
     surfaces: Vec<PreparedSurface>,
     binds: Option<Arc<Upload<SkinnedMeshInverseBindposes>>>,
@@ -245,6 +250,7 @@ pub(crate) fn prepare(
     cache: &RenderCache,
     cancelled: &std::sync::atomic::AtomicBool,
 ) -> HumanResult<Prepared> {
+    let mut times = HumanBuildTimes::default();
     let generated = &products.generated;
     let keys = &products.keys;
     let mut budget = 576usize * 1024 * 1024;
@@ -325,9 +331,9 @@ pub(crate) fn prepare(
             body,
             blocks: cache.blocks,
         };
-        let build_paint = || match &hair_atlas {
-            Some(atlas) => Ok(hair::paint(atlas)),
-            None => paint(materials, id, body, cache.blocks, budget),
+        let build_paint = |times: &mut HumanBuildTimes| match &hair_atlas {
+            Some(atlas) => Ok(timed(&mut times.paint, || hair::paint(atlas))),
+            None => paint(materials, id, body, cache.blocks, budget, times),
         };
         let part = if body {
             HumanPart::Body
@@ -340,8 +346,10 @@ pub(crate) fn prepare(
         if let Some(archives) = &cache.archives {
             // An actor can change level after this job has released its recipe
             // and package inputs. Keep a lossless, handle-free source for it.
-            let archive =
-                archives.get_or_build(key.clone(), || detail::Archive::new(build_paint()?))?;
+            let archive = archives.get_or_build(key.clone(), || {
+                let paint = build_paint(&mut times)?;
+                timed(&mut times.blocks, || detail::Archive::new(paint))
+            })?;
             budget = budget
                 .checked_sub(archive.decode_cost)
                 .ok_or_else(over_budget)?;
@@ -350,7 +358,7 @@ pub(crate) fn prepare(
             ));
             continue;
         }
-        let paint = cache.paints.get_or_build(key, build_paint)?;
+        let paint = cache.paints.get_or_build(key, || build_paint(&mut times))?;
         budget = budget
             .checked_sub(paint.decode_cost)
             .ok_or_else(over_budget)?;
@@ -376,7 +384,9 @@ pub(crate) fn prepare(
         };
         let mesh = cache.meshes.get_or_build(key, || {
             let atlas = paint.hair.as_ref().map(|hair| &**hair.atlas());
-            prepare_mesh(id, geometry, weights, skinning, tangents, atlas)
+            timed(&mut times.meshes, || {
+                prepare_mesh(id, geometry, weights, skinning, tangents, atlas)
+            })
         })?;
         surfaces.push(PreparedSurface {
             paint_key: None,
@@ -391,6 +401,7 @@ pub(crate) fn prepare(
     let source = (!inputs.is_empty()).then(|| Arc::new(detail::Source(inputs)));
     Ok(Prepared {
         surfaces,
+        times,
         binds,
         source,
         spec: Spec::default(),
@@ -411,16 +422,20 @@ fn paint(
     body: bool,
     blocks: Blocks,
     initial_budget: usize,
+    times: &mut HumanBuildTimes,
 ) -> HumanResult<Paint> {
     let mut remaining = initial_budget;
     if *id == human_core::skin::material() {
         // The first skin of the process paints the tiles that its shader needs, on this thread.
         // A host that brings painted skins and no painter has none: its skin is smooth.
-        let _ = human_face::skin::relief();
+        timed(&mut times.paint, || {
+            let _ = human_face::skin::relief();
+        });
     }
-    let resolved =
+    let resolved = timed(&mut times.paint, || {
         human_assets::export::resolve_material(materials, id, body.then_some(&Surface::default()))
-            .map_err(|e| error(e.to_string()).with_asset(id))?;
+    })
+    .map_err(|e| error(e.to_string()).with_asset(id))?;
     let material = resolved.material;
     let kinds = resolved.maps.kinds;
     let mut images = [const { None }; 7];
@@ -443,9 +458,13 @@ fn paint(
         let Some(texture) = texture else {
             continue;
         };
-        let mut image = pixels(texture, content, &mut remaining)?;
-        blocks::add_levels(&mut image, content, threads);
-        blocks::compress(&mut image, content, blocks, threads);
+        let mut image = timed(&mut times.paint, || {
+            pixels(texture, content, &mut remaining)
+        })?;
+        timed(&mut times.blocks, || {
+            blocks::add_levels(&mut image, content, threads);
+            blocks::compress(&mut image, content, blocks, threads);
+        });
         if let Some(data) = &mut image.data {
             data.shrink_to_fit();
             bytes += data.len();
@@ -665,14 +684,28 @@ pub(crate) fn hair_mesh(
     atlas: &bevy_human_hair::FiberImages,
     skinning: Option<Skinning>,
 ) -> HumanResult<Mesh> {
-    let mesh = prepare_mesh(
-        &part.material,
-        &part.geometry,
-        &part.skin_weights,
-        skinning,
-        true,
-        Some(atlas),
-    )?;
+    part_mesh(part, skinning, true, Some(atlas))
+}
+
+/// The rest mesh of a garment, with the vertices that the views draw.
+#[cfg(feature = "cloth-motion")]
+pub(crate) fn garment_mesh(
+    part: &human_core::build::GeneratedPart,
+    tangents: bool,
+    skinning: Option<Skinning>,
+) -> HumanResult<Mesh> {
+    part_mesh(part, skinning, tangents, None)
+}
+
+#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
+fn part_mesh(
+    part: &human_core::build::GeneratedPart,
+    skinning: Option<Skinning>,
+    tangents: bool,
+    hair: Option<&bevy_human_hair::FiberImages>,
+) -> HumanResult<Mesh> {
+    let (geometry, weights) = (&part.geometry, &part.skin_weights);
+    let mesh = prepare_mesh(&part.material, geometry, weights, skinning, tangents, hair)?;
     Ok(match mesh.buffer {
         MeshBuffer::Cpu { template, .. } => template,
         MeshBuffer::Shared(mesh) => mesh.into_buffer(),

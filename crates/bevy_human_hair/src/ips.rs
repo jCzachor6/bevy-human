@@ -16,9 +16,9 @@ fn invalid(message: impl Into<String>) -> human_core::HumanError {
 }
 
 fn run(bytes: &[u8], request: Request) -> HumanResult<Generated> {
-    Program::load(bytes)
-        .map_err(|e| invalid(format!("the hair program could not load: {e}")))?
-        .generate(&request)
+    let program = Program::load(bytes)
+        .map_err(|e| invalid(format!("the hair program could not load: {e}")))?;
+    human_core::program_time::timed(|| program.generate(&request))
         .map_err(|e| invalid(format!("the hair program could not run: {e}")))
 }
 

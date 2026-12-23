@@ -103,6 +103,7 @@ impl Initial {
         if let Some(ready) = self.ready.get(&spec) {
             let mut initial = body.clone();
             initial.surfaces = ready.clone()?;
+            initial.times.add(&initial.surfaces.times);
             return Ok(Some(initial));
         }
         if self.task.is_none() {
