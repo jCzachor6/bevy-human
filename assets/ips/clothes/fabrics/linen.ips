@@ -1,0 +1,68 @@
+// A plain weave of uneven flax threads. The tile has 128 threads each way on 96 mm.
+asset Linen {
+  size 512x512
+  output normal relief
+  output roughness finish
+  // The size of the tile in millimeters, the sheen, the metal and the strength of the relief.
+  output list rect traits
+  // The color that the cloth wears to, and how much smoother it gets.
+  output list rect worn
+
+  draw {
+    traits = {96.0, 0.12, 0.0, 0.85}
+    worn = {226.0, 218.0, 200.0, 0.0}
+    layer tone(alpha = surface.source_over) { weave(0) }
+    surface.paint(tone)
+    layer height(alpha = surface.source_over) { weave(1) }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(1.5, 0.7)) }
+    relief = n
+    layer rough(alpha = surface.source_over) { rect(0, 0, 512, 512, #d8d8d8) }
+    finish = rough
+  }
+
+  // Pass 0 paints the brightness and pass 1 the height.
+  weave(pass: i32) {
+    ground = #8c8c8c
+    if (pass == 1) { ground = #303030 }
+    rect(0, 0, 512, 512, ground)
+    warp = seed.initial().fork("warp")
+    weft = seed.initial().fork("weft")
+    for i in 0..128 {
+      for j in 0..128 {
+        over = (i + j) % 2
+        // Each thread has its own shade and thickness, which change along it.
+        thread = weft.fork(j)
+        place = i / 7
+        if (over == 1) { thread = warp.fork(i); place = j / 9 }
+        own = roll(thread, -1.0, 1.0)
+        slub = roll(thread.fork(place), -1.0, 1.0)
+        thick = 0.0
+        if (roll(thread.fork("slub"), 0.0, 1.0) < 0.16 && slub > 0.35) { thick = 1.0 }
+        v = 205.0 + own * 17.0 + slub * 13.0 + thick * 16.0
+        x = float(i) * 4.0
+        y = float(j) * 4.0
+        if (pass == 1) {
+          h = int(172.0 + own * 26.0 + thick * 50.0)
+          low = int(float(h) * 0.72)
+          if (over == 1) {
+            rect(x, y - 1.0, 4, 6, rgb(low, low, low))
+            rect(x + 1.0 - thick, y - 1.0, 2.0 + thick * 2.0, 6, rgb(h, h, h))
+          } else {
+            rect(x - 1.0, y, 6, 4, rgb(low, low, low))
+            rect(x - 1.0, y + 1.0 - thick, 6, 2.0 + thick * 2.0, rgb(h, h, h))
+          }
+        } else {
+          c = int(v)
+          d = int(v * 0.86)
+          if (over == 1) {
+            rect(x, y - 1.0, 4, 6, rgb(d, d, d))
+            rect(x + 1.0 - thick, y, 2.0 + thick * 2.0, 4, rgb(c, c, c))
+          } else {
+            rect(x - 1.0, y, 6, 4, rgb(d, d, d))
+            rect(x, y + 1.0 - thick, 4, 2.0 + thick * 2.0, rgb(c, c, c))
+          }
+        }
+      }
+    }
+  }
+}

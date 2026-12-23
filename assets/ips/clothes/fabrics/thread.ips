@@ -1,0 +1,38 @@
+// Embroidery thread: twisted strands side by side. The tile covers 32 mm.
+asset Thread {
+  size 256x256
+  output normal relief
+  output roughness finish
+  output list rect traits
+  output list rect worn
+
+  draw {
+    traits = {32.0, 0.18, 0.0, 0.8}
+    worn = {214.0, 200.0, 170.0, 0.0}
+    layer tone(alpha = surface.source_over) { strands(0) }
+    surface.paint(tone)
+    layer height(alpha = surface.source_over) { strands(1) }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(2.4, 0.6)) }
+    relief = n
+    layer rough(alpha = surface.source_over) { rect(0, 0, 256, 256, #8c8c8c) }
+    finish = rough
+  }
+
+  strands(pass: i32) {
+    rect(0, 0, 256, 256, #606060)
+    for i in 0..32 {
+      own = roll(seed.initial().fork(i), -1.0, 1.0)
+      x = float(i) * 8.0
+      v = int(206.0 + own * 24.0)
+      d = int(float(v) * 0.72)
+      if (pass == 1) { v = 210; d = 120 }
+      rect(x + 0.5, 0, 7, 256, rgb(d, d, d))
+      rect(x + 1.5, 0, 5, 256, rgb(v, v, v))
+      // The twist of the strand.
+      for j in 0..33 {
+        y = float(j) * 8.0 + own * 4.0 - 4.0
+        line(x + 1.0, y + 5.0, x + 7.0, y, 1, rgba(40, 40, 40, 90))
+      }
+    }
+  }
+}
