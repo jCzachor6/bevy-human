@@ -197,15 +197,17 @@ eyelids.
 ## The eyelids
 
 Every body shape of `hm08` has a narrow opening with both corners at the height of the pupil. The fit gives the
-opening the outline of a real eye and keeps what the body and its modifiers change around it: both corners lie below
-the pupil, the upper lid is a high arch over the top of the iris, and the lower lid is nearly flat and touches its
+opening the outline of a real eye and keeps what the body and its modifiers change around it. From the front it is
+28 to 30 mm long and at most 10 mm high, [on every head](face.md#the-size-of-the-eyes). Both corners lie below the pupil and
+beside the ball, the upper lid is an arch that covers the top of the iris, and the lower lid is nearly flat and touches its
 lower edge. The skin around the eye slides with the margin and keeps the shape of the brow bone. Above the
 lashes, the upper lid is a thin plate that ends in a crease. Fuller lids have a lower, softer crease.
 With `body.phenotype.asian` the crease gets low and faint, and a fold of skin covers a part of the inner corner.
 [`sculpt/lid-crease`](face.md#the-structure-of-the-face) raises the crease or removes it.
 
 The free edge of each lid turns toward the eye. The waterline uses the skin tone and a small
-amount of pink. The wider fold at the inner corner of the lower lid forms the lacrimal caruncle.
+amount of pink. The lids leave the ball before they meet at the inner corner, and the lacrimal caruncle fills the
+space between them: a small mound of the lid that comes out of the ball.
 The shade of the lids on the eye, and the tears that glint along the lower lid, are strips of the
 [lashes](face.md#brows-and-lashes). They move with the lids.
 

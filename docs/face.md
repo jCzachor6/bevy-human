@@ -5,9 +5,9 @@ No package supplies these parts. `human_core` builds their meshes on the fitted 
 Five [Infinite Props](https://infiniteprops.dev) programs paint their images when the human is built.
 The skin of the body has programs of its own: see [painted skin](skin.md).
 
-The generator fits the lips and eyelids of the MakeHuman II `hm08` body before it builds the face parts.
-The source model and the recipe stay unchanged. [Modifiers of the generator](#the-structure-of-the-face)
-shape the bones, the muscles, and the lips of the face.
+The generator fits the lips, the eyelids and [the proportions of the eyes](#the-size-of-the-eyes) of the MakeHuman II
+`hm08` body before it builds the face parts. The source model and the recipe stay unchanged.
+[Modifiers of the generator](#the-structure-of-the-face) shape the bones, the muscles, and the lips of the face.
 
 ## One image for the two sides
 
@@ -96,7 +96,7 @@ see [build outputs and conversion](exports.md#recipe-conversion-between-releases
 
 | Part | Anchors on the base model | Mesh |
 | --- | --- | --- |
-| Eyes | The groups `helper-r-eye` and `helper-l-eye` | A sphere with the center and the mean radius of its helper group, and a cornea that stands out by 7% of the radius. It has 19 circles of 48 vertices and two poles. The gaze axis is `+Z`. The image center is on that axis. |
+| Eyes | The groups `helper-r-eye` and `helper-l-eye` | A sphere on its fitted helper group, with a diameter of 26.6 mm, and a cornea that stands out by 7% of the radius. It has 19 circles of 48 vertices and two poles. The gaze axis is `+Z`. The image center is on that axis. |
 | Lashes | The fitted eyelids of `hm08` | About 120 upper and 40 to 70 lower lashes for each eye, and four strips: the shade of each lid on the eye, the line of the roots, and the tears. |
 | Eyebrows | The skin triangles above each eye | About 600 hairs on each side over a strip on the skin that holds the shade between them. |
 | Teeth | The groups `helper-upper-teeth` and `helper-lower-teeth` | Each arch is a grid of 7 rows by 17 columns: the outer wall from the gum to the biting edge, the biting face, and the inner face, each with its own normals. The edge of the lower front teeth is higher than the helper strip by 17% of the height of the wall, and further in by 7% of it, so that the lower teeth show in an open mouth. `u` is 1 at the center and 0 at the last molar; the upper arch uses the top half of the image. |
@@ -111,9 +111,26 @@ The [eyelid margins](skin.md#the-eyelids) follow each fitted sphere. They use th
 of the skin mesh. The generator skips the correction when the model lacks these rings.
 A prebuilt model already has the fitted positions.
 
+### The size of the eyes
+
+In life the iris has 11.7 mm and the ball of the eye about 25 mm, on small and on large heads of every ancestry.
+The body shapes of `hm08` have balls of 28 to 32 mm that stand close together, in a face that is wide for a woman.
+A face with such eyes looks like a cartoon. The generator therefore sets four measures before it fits the lids:
+
+| Measure | Value |
+| --- | --- |
+| Ball | 26.6 mm on every head. The front of the ball stays 0.5 mm behind its old place. |
+| Iris | 11.7 mm. The seed of the eyes changes it by up to 0.2 mm. |
+| Distance between the pupils | 62.5 mm for a woman and 64.5 mm for a man. A third of what the ancestry and the modifiers change stays. |
+| Width of the face at the cheekbones | 0.86 of the breadth of the head above the ears for a woman and 0.87 for a man. Two thirds of what the ancestry, the weight, and the modifiers change stay. |
+
+The generator measures the distance and both widths on the shaped body, so a larger head has the same eyes. The skin
+around each eye goes with it and gets the size that fits to the ball. The sides of the face go in together with the ears,
+from the temple to the jaw. The nose, the mouth, and the skull stay.
+
 ### The eyes
 
-The iris takes the inner quarter of the image: a radius of 256 pixels on 1024. It covers an angle of 0.42 radians
+The iris takes the inner quarter of the image: a radius of 256 pixels on 1024. It covers an angle of 0.455 radians
 from the gaze axis, and the image ends at 1.7 radians. The cornea over it is a bulge of the mesh. The eye material
 bends the view at the cornea, so the iris lies behind it: it stays round from the side, and its fibers move against
 the reflections. A light that shines into the cornea brightens the opposite side of the iris. A wet film with its own

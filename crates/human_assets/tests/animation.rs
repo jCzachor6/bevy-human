@@ -14,6 +14,9 @@ use human_core::{
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
+mod cast;
+use cast::CAST;
+
 fn package_root() -> PathBuf {
     PathBuf::from(std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").expect("set HUMAN_TEST_PACKAGE_ROOT"))
 }
@@ -514,17 +517,13 @@ fn fitted_lids_meet_over_a_turning_eye_and_carry_the_lashes() {
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and ual.core"]
 fn a_shut_lid_covers_a_turned_eye_on_every_head() {
     use human_core::face::{FaceKind, IRIS_UV_RADIUS, fitted_eyes};
-    for (gender, age, [african, asian, caucasian]) in [
-        (0., 0.52, [0., 0., 1.]),
-        (0., 0.52, [1., 0., 0.]),
-        (1., 0.55, [0., 1., 0.]),
-        (1., 0.68, [0., 0., 1.]),
-        (1., 0.95, [0., 0., 1.]),
-    ] {
+    for (name, text) in CAST {
         let mut recipe: Value =
             serde_json::from_str(include_str!("../../../assets/humans/rigged.human.json")).unwrap();
-        recipe["body"] = json!({"gender": gender, "age": age,
-            "phenotype": {"african": african, "asian": asian, "caucasian": caucasian}});
+        let person: Value = serde_json::from_str(text).unwrap();
+        for part in ["body", "modifiers", "face"] {
+            recipe[part] = person.get(part).cloned().unwrap_or_else(|| json!({}));
+        }
         recipe["pose"] = json!({"face_units": {"RightUpperLidClosed": 0.94}});
         let human = build_text(&recipe.to_string()).generated;
         let rig = human.rig.as_ref().unwrap();
@@ -588,7 +587,7 @@ fn a_shut_lid_covers_a_turned_eye_on_every_head() {
                     .fold(0., f32::max);
                 assert!(
                     cover > eye.length() + 1e-4,
-                    "age {age}, gaze {turn} {tilt}: the skin is {} mm under the eye at {out}",
+                    "{name}, gaze {turn} {tilt}: the skin is {} mm under the eye at {out}",
                     (eye.length() - cover) * 1000.
                 );
             }

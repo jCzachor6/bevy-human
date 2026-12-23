@@ -1,0 +1,126 @@
+{
+  "format": "bevy-human",
+  "id": "study-face-mei",
+  "packages": [
+    {
+      "id": "human.core",
+      "revision": "hm08-v1"
+    },
+    {
+      "id": "human.wardrobe",
+      "revision": "generated-hm08-v3"
+    },
+    {
+      "id": "ual.core",
+      "revision": "desktop-ual1-v3"
+    }
+  ],
+  "model": "human.core/models/hm08",
+  "face": {
+    "seed": 303,
+    "eyes": {
+      "inputs": {
+        "iris": "#3b2618",
+        "pupil": 0.42
+      }
+    },
+    "eyebrows": {
+      "inputs": {
+        "tint": "#1c1413",
+        "arch": 1.0,
+        "thickness": 1.2
+      }
+    },
+    "lashes": {
+      "inputs": {
+        "tint": "#1c1214",
+        "fullness": 1.25,
+        "length": 1.15
+      }
+    }
+  },
+  "attachments": [
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/tunic"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/trousers"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/shoes"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/belt"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/buckle"
+    }
+  ],
+  "body": {
+    "gender": 0.04,
+    "age": 0.54,
+    "weight": 0.42,
+    "muscle": 0.47,
+    "phenotype": {
+      "african": 0.02,
+      "asian": 0.94,
+      "caucasian": 0.04
+    }
+  },
+  "modifiers": {
+    "head/head-oval": 0.5,
+    "cheek/l-cheek-bones-decr|incr": 0.25,
+    "cheek/r-cheek-bones-decr|incr": 0.25,
+    "chin/chin-width-decr|incr": -0.25,
+    "nose/nose-scale-horiz-decr|incr": -0.1,
+    "sculpt/lower-lip": 0.2,
+    "sculpt/jaw-line": 0.2
+  },
+  "rig": {
+    "asset": "ual.core/rigs/ual1",
+    "skinning": "cpu_full"
+  },
+  "pose": {
+    "expression": {
+      "asset": "human.core/expressions/smile",
+      "weight": 0.5
+    }
+  },
+  "skin": {
+    "inputs": {
+      "tone": "#d8ae8c",
+      "lips": "#b0605c",
+      "lip_fullness": 0.55,
+      "lip_gloss": 0.35,
+      "under_eye": 0.2,
+      "lid_shade": 0.4
+    },
+    "layers": {
+      "blush": {
+        "inputs": {
+          "strength": 0.25
+        }
+      },
+      "freckles": {
+        "inputs": {
+          "amount": 0.0
+        }
+      },
+      "moles": {
+        "inputs": {
+          "amount": 0.12
+        }
+      }
+    }
+  },
+  "hair": {
+    "style": "tied_tail",
+    "tint": "#17110f",
+    "seed": 6
+  }
+}

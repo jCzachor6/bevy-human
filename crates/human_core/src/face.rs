@@ -27,8 +27,9 @@ pub const PACKAGE: &str = "human.face";
 /// Iris radius in the eye image, as a part of the image width. `pupil.ips` draws an
 /// iris of 256 pixels on a canvas of 1024.
 pub const IRIS_UV_RADIUS: f32 = 256.0 / 1024.0;
-/// Angle from the gaze axis that the iris covers on the eyeball, in radians.
-pub const IRIS_ANGLE: f32 = 0.42;
+/// Angle from the gaze axis that the iris covers on the eyeball, in radians: an iris of 11.7 mm
+/// on a ball of 26.6 mm.
+pub const IRIS_ANGLE: f32 = 0.455;
 /// Angle from the gaze axis at the border of the eye image. The back of the eyeball shows it.
 pub const EYE_IMAGE_ANGLE: f32 = 1.7;
 /// How far the middle of the cornea stands out of the eyeball, in radii. The lids are thicker,
