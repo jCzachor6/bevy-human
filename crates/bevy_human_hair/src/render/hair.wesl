@@ -1,7 +1,7 @@
 // The color pass of the hair. Each fiber has a narrow white reflection from its
 // cuticle, a weaker and broader reflection tinted by its pigment, and a little light
 // that passes through it at thin edges against the light. Light that enters a dense
-// lock from inside the hair fades. The lights, shadow maps, ambient light, exposure,
+// lock from inside the hair fades. The lights, shadow maps, environment maps, exposure,
 // fog and tone mapping are those of the Bevy view.
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
@@ -10,7 +10,6 @@ import bevy_pbr::render::{
     mesh_view_bindings as view_bindings,
     mesh_view_types,
     clustered_forward as clustering,
-    shadows,
     pbr_functions,
     pbr_types,
     pbr_ambient,
@@ -21,162 +20,21 @@ import bevy_human_hair::render::common::{
     strand_share, sharpen, gray_share, rank_variance, NO_STRAND,
     VIEW_SHADED, VIEW_COLOR, VIEW_OPACITY, VIEW_TANGENT, VIEW_ROUGHNESS, VIEW_SHADOW,
 };
+import bevy_human_hair::render::fiber::{Fiber, scatter, volume, through_hair, LUMA};
+import bevy_human_hair::render::light::{
+    directional_shadow, spot_shadow, point_shadow, spot_direction, contact_shadow, surroundings,
+};
+
+@if(AREA_LIGHT_LUTS)
+import bevy_human_hair::render::light::rect_light;
 
 @if(HAIR_MULTISAMPLED)
 import bevy_human_hair::render::common::covered_samples;
 
 @if(SCREEN_SPACE_AMBIENT_OCCLUSION)
 import bevy_pbr::render::mesh_view_bindings::screen_space_ambient_occlusion_texture;
-
-const TAU: f32 = 6.28318530718;
-const LUMA: vec3<f32> = vec3(0.2126, 0.7152, 0.0722);
-
-struct Fiber {
-    // Linear colour of the fiber.
-    albedo: vec3<f32>,
-    // The width of the primary reflection, in the sum of the sines of the angles to the
-    // fiber.
-    width: f32,
-    // The tilt of the cuticle scales, in radians.
-    tilt: f32,
-    // The strength of the reflections of the small lock around the fiber.
-    gloss: f32,
-    // The direction of the fiber, from the root to the tip.
-    T: vec3<f32>,
-    // The normal of the strip on the side of the viewer, with the relief of the fibers.
-    N: vec3<f32>,
-    // The normal of the shell of the whole hair, which does not change from one strip
-    // to the next.
-    shell: vec3<f32>,
-    // 0 inside a dense lock, 1 for a single strand or a thin edge.
-    thin: f32,
-    // 1 where the strip lies on the outline of the hair as the viewer sees it.
-    silhouette: f32,
-    // The share of light that reaches the strip straight through the hair above it.
-    buried: f32,
-}
-
-fn gaussian(width: f32, x: f32) -> f32 {
-    return exp(-0.5 * x * x / (width * width)) / (sqrt(TAU) * width);
-}
-
-// Reflectance of the cuticle, with the index of refraction of keratin.
-fn cuticle(cos_theta: f32) -> f32 {
-    let f0 = 0.046;
-    return f0 + (1.0 - f0) * pow(1.0 - saturate(cos_theta), 5.0);
-}
-
-// The light that one fiber sends toward V for a unit of light from L.
-fn scatter(f: Fiber, L: vec3<f32>, V: vec3<f32>) -> vec3<f32> {
-    let sin_i = clamp(dot(L, f.T), -1.0, 1.0);
-    let sin_o = clamp(dot(V, f.T), -1.0, 1.0);
-    let cos_i = sqrt(1.0 - sin_i * sin_i);
-    let cos_o = sqrt(1.0 - sin_o * sin_o);
-    // The cosine of half the difference of the angles to the fiber.
-    let cos_d = sqrt(saturate(0.5 + 0.5 * (cos_i * cos_o + sin_i * sin_o)));
-    let lp = L - f.T * sin_i;
-    let vp = V - f.T * sin_o;
-    let cos_phi = dot(lp, vp) * inverseSqrt(max(dot(lp, lp) * dot(vp, vp), 1e-8));
-    let cos_half_phi = sqrt(saturate(0.5 + 0.5 * cos_phi));
-    let sum = sin_i + sin_o;
-
-    // The primary reflection: white and narrow, toward the root.
-    let fresnel = cuticle(sqrt(saturate(0.5 + 0.5 * dot(L, V))));
-    let primary = gaussian(f.width, sum + 2.0 * f.tilt) * 0.2 * cos_half_phi * fresnel;
-
-    // The secondary reflection: light that crosses the fiber twice, so it takes its
-    // colour. Broader and toward the tip.
-    let twice = pow(f.albedo, vec3(0.75 / max(cos_d, 0.25)));
-    let glint = cos_half_phi * cos_half_phi;
-    let secondary = gaussian(f.width * 2.4, sum - 3.0 * f.tilt)
-        * (0.05 + 0.25 * glint * glint) * 0.3 * twice;
-
-    // Transmission: light that crosses the fiber once, strongest with the light behind
-    // it, only where the hair is thin.
-    let once = pow(f.albedo, vec3(0.42 / max(cos_d, 0.25)));
-    let behind = exp(-3.4 * (1.0 + cos_phi));
-    let through = gaussian(f.width * 0.6, sum - f.tilt) * behind * 0.22 * once * f.thin;
-
-    // Light scattered many times inside the hair, without a direction along the fiber.
-    let toward_view = normalize(V - f.T * sin_o + f.N * 0.35);
-    let wrap = saturate((dot(toward_view, L) + 0.55) / 1.55);
-    let diffuse = f.albedo * (mix(wrap, cos_i, 0.4) * 0.75 / 3.14159265);
-
-    return ((primary + secondary) * f.gloss + through) * cos_i + diffuse;
-}
-
-// How much light from L reaches a fiber through the hair around it, without shadow
-// maps: light from outside the hair arrives, light from inside the hair crosses the
-// hair and the head and fades. Only thin fibers on the outline of the hair, where the
-// light passes the head, let some of it through.
-fn volume(f: Fiber, L: vec3<f32>) -> f32 {
-    let inside = 1.0 - smoothstep(-0.45, 0.3, dot(f.shell, L));
-    return exp(-mix(3.2, 0.9, f.thin * f.silhouette) * inside);
-}
-
-// How much light from L crosses the hair above a fiber. Light that comes in at an angle
-// crosses more of it. Light hair passes some light on from fiber to fiber; dark hair
-// takes it. A shadow map cannot show this hair: its bias is wider than the hair is deep.
-fn through_hair(f: Fiber, L: vec3<f32>) -> f32 {
-    let path = 1.0 / max(dot(f.shell, L), 0.25);
-    let passed = 0.06 + 0.5 * dot(f.albedo, LUMA);
-    return mix(passed, 1.0, pow(max(f.buried, 1e-4), path));
-}
-
-// The shadow of a directional light. Where the shadow map holds hair just in front of
-// the fiber, light passes through a few fibers; deep in the hair or behind the head it
-// does not.
-fn directional_shadow(
-    id: u32,
-    P: vec3<f32>,
-    N: vec3<f32>,
-    view_z: f32,
-    frag: vec2<f32>,
-    thin: f32,
-) -> f32 {
-    let light = &view_bindings::lights.directional_lights[id];
-    let hard = shadows::fetch_directional_shadow(id, vec4(P, 1.0), N, view_z, frag);
-    if hard >= 0.999 {
-        return 1.0;
-    }
-    let cascade_index = shadows::get_cascade_index(id, view_z);
-    if cascade_index >= (*light).num_cascades {
-        return hard;
-    }
-    let cascade = &(*light).cascades[cascade_index];
-    let offset = (*light).shadow_normal_bias * (*cascade).texel_size * N;
-    let local = shadows::world_to_directional_light_local(id, cascade_index, vec4(P + offset, 1.0));
-    if local.w == 0.0 {
-        return hard;
-    }
-    // Units of shadow depth per meter toward the light.
-    let m = (*cascade).clip_from_world;
-    let rate = max(abs(dot(vec3(m[0].z, m[1].z, m[2].z), (*light).direction_to_light)), 1e-6);
-    let size = vec2<i32>(textureDimensions(view_bindings::directional_shadow_textures));
-    let texel = vec2<i32>(local.xy * vec2<f32>(size));
-    let layer = i32((*light).depth_texture_base_index + cascade_index);
-    var ahead = 0.0;
-    var count = 0.0;
-    for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
-            let at = clamp(texel + vec2(x, y), vec2(0), size - vec2(1));
-            @if(NO_ARRAY_TEXTURES_SUPPORT)
-            let blocker = textureLoad(view_bindings::directional_shadow_textures, at, 0);
-            @if(!NO_ARRAY_TEXTURES_SUPPORT)
-            let blocker = textureLoad(view_bindings::directional_shadow_textures, at, layer, 0);
-            let meters = (blocker - local.z) / rate;
-            if meters > 0.0 {
-                ahead += meters;
-                count += 1.0;
-            }
-        }
-    }
-    if count == 0.0 {
-        return hard;
-    }
-    let free_path = mix(0.005, 0.018, thin);
-    return mix(exp(-(ahead / count) / free_path), 1.0, hard);
-}
+@if(SCREEN_SPACE_AMBIENT_OCCLUSION)
+import bevy_pbr::ssao::utils::ssao_multibounce;
 
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
@@ -327,38 +185,39 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var reached = 0.0;
     var offered = 0.0;
     let cluster = clustering::view_fragment_cluster_index(in.position.xy, view_z, is_orthographic);
-    let ranges = clustering::unpack_clusterable_object_index_ranges(cluster);
+    var ranges = clustering::unpack_clusterable_object_index_ranges(cluster);
     for (var i = ranges.first_point_light_index_offset; i < ranges.first_rect_light_index_offset; i++) {
         let id = clustering::get_clusterable_object_id(i);
         let light = &view_bindings::clustered_lights.data[id];
         let to_light = (*light).position_radius.xyz - P;
-        let distance_squared = dot(to_light, to_light);
-        let L = to_light * inverseSqrt(max(distance_squared, 1e-8));
+        let distance_squared = max(dot(to_light, to_light), 1e-8);
+        let L = to_light * inverseSqrt(distance_squared);
         var energy = getDistanceAttenuation(distance_squared, (*light).color_inverse_square_range.w);
         let spot = i >= ranges.first_spot_light_index_offset;
         if spot {
-            var spot_dir = vec3((*light).light_custom_data.x, 0.0, (*light).light_custom_data.y);
-            spot_dir.y = sqrt(max(0.0, 1.0 - spot_dir.x * spot_dir.x - spot_dir.z * spot_dir.z));
-            if ((*light).flags & mesh_view_types::POINT_LIGHT_FLAGS_SPOT_LIGHT_Y_NEGATIVE) != 0u {
-                spot_dir.y = -spot_dir.y;
-            }
-            let cone = saturate(dot(-spot_dir, L) * (*light).light_custom_data.z + (*light).light_custom_data.w);
+            let cone = saturate(dot(-spot_direction(id), L) * (*light).light_custom_data.z + (*light).light_custom_data.w);
             energy *= cone * cone;
         }
-        var shadow = 1.0;
+        if energy <= 0.0 {
+            continue;
+        }
+        var shadow = through_hair(f, L);
         if receives && ((*light).flags & mesh_view_types::POINT_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
             if spot {
-                shadow = shadows::fetch_spot_shadow(id, in.world_position, outward, (*light).shadow_map_near_z, in.position.xy);
+                shadow = min(shadow, spot_shadow(id, P, outward, in.position.xy, thin));
             } else {
-                shadow = shadows::fetch_point_shadow(id, in.world_position, outward, in.position.xy);
+                shadow = min(shadow, point_shadow(id, P, outward, in.position.xy, thin));
             }
-            // Fine strands take a softer shadow.
-            shadow = mix(shadow, 1.0, 0.4 * thin);
         }
-        shadow = min(shadow, through_hair(f, L));
+        if receives && shadow > 0.01
+            && ((*light).flags & mesh_view_types::POINT_LIGHT_FLAGS_CONTACT_SHADOWS_ENABLED_BIT) != 0u {
+            shadow *= contact_shadow(P, in.position.xy, L, thin);
+        }
         let E = (*light).color_inverse_square_range.rgb * energy;
         let visible = shadow * volume(f, L);
-        direct += E * scatter(f, L, V) * visible;
+        // The deviation of a disk is half of its radius.
+        let spread = 0.5 * (*light).position_radius.w * inverseSqrt(distance_squared);
+        direct += E * scatter(f, L, V, min(spread, 0.6)) * visible;
         reached += dot(E, LUMA) * visible;
         offered += dot(E, LUMA);
     }
@@ -366,30 +225,43 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     for (var i = 0u; i < directional_count; i++) {
         let light = &view_bindings::lights.directional_lights[i];
         let L = (*light).direction_to_light;
-        var shadow = 1.0;
+        var shadow = through_hair(f, L);
         if receives && ((*light).flags & mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
-            shadow = directional_shadow(i, P, outward, view_z, in.position.xy, thin);
+            shadow = min(shadow, directional_shadow(i, P, outward, view_z, in.position.xy, thin));
         }
-        shadow = min(shadow, through_hair(f, L));
+        if receives && shadow > 0.01
+            && ((*light).flags & mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_CONTACT_SHADOWS_ENABLED_BIT) != 0u {
+            shadow *= contact_shadow(P, in.position.xy, L, thin);
+        }
         let E = (*light).color.rgb;
         let visible = shadow * volume(f, L);
-        direct += E * scatter(f, L, V) * visible;
+        direct += E * scatter(f, L, V, 0.0) * visible;
         reached += dot(E, LUMA) * visible;
         offered += dot(E, LUMA);
     }
+@if(AREA_LIGHT_LUTS && AVAILABLE_STORAGE_BUFFER_BINDINGS__GE_3) {
+    for (var i = ranges.first_rect_light_index_offset; i < ranges.first_reflection_probe_index_offset; i++) {
+        direct += rect_light(clustering::get_clusterable_object_id(i), f, V, P);
+    }
+}
 
-    // Ambient light, darker inside the hair.
-    var ambient_occlusion = occlusion * mix(0.45, 1.0, buried);
+    // The light of the surroundings and the ambient light, darker inside the hair.
+    var open = vec3(occlusion);
+    var open_shine = occlusion;
 @if(SCREEN_SPACE_AMBIENT_OCCLUSION) {
     let ssao = textureLoad(screen_space_ambient_occlusion_texture, vec2<i32>(in.position.xy - view_bindings::view.viewport.xy), 0i).r;
-    ambient_occlusion = min(ambient_occlusion, ssao);
+    open = min(open, ssao_multibounce(ssao, albedo));
+    open_shine = min(open_shine, ssao);
 }
+    let around = surroundings(f, V, P, &ranges);
     let n_dot_v = max(dot(N, V), 1e-4);
+    let deep = mix(0.45, 1.0, buried);
     let ambient = pbr_ambient::ambient_light(
-        in.world_position, N, V, n_dot_v, albedo, vec3(0.0), 1.0, vec3(ambient_occlusion)
-    ) + view_bindings::lights.ambient_color.rgb * 0.018 * ambient_occlusion;
+        in.world_position, N, V, n_dot_v, albedo, vec3(0.0), 1.0, open * deep
+    ) + view_bindings::lights.ambient_color.rgb * 0.018 * open_shine * deep;
+    let indirect = around.diffuse * open + around.specular * open_shine + ambient;
 
-    let lit = (direct * mix(1.0, occlusion, 0.55) + ambient) * view_bindings::view.exposure;
+    let lit = (direct * mix(1.0, occlusion, 0.55) + indirect) * view_bindings::view.exposure;
 
     if view_mode == VIEW_SHADED {
         var pbr_input = pbr_types::pbr_input_new();
