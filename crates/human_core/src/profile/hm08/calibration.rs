@@ -1,20 +1,19 @@
 //! The body controls of hm08, brought to the sizes of people.
 //!
-//! The macro targets of the model draw a mannequin. Its head has 1/7.9 of the stature and is 10 percent
-//! too narrow, and its upper arm is 14 percent short. A woman has a pelvis that is 5 cm too tall on short
-//! legs, and the wrists and the feet of a doll. Every body therefore gets a share of some detail targets
-//! besides what the recipe asks for. The shares were fitted such that an average man and an average
-//! woman of 25 years have the sizes in `docs/bodies.md`.
+//! The macro targets of the model draw a mannequin. Its upper arm is 14 percent short. A woman has a
+//! pelvis that is 5 cm too tall on short legs, and the wrists and the feet of a doll. Every body
+//! therefore gets a share of some detail targets besides what the recipe asks for. The shares were
+//! fitted such that an average man and an average woman of 25 years have the sizes in
+//! `docs/bodies.md`.
+//!
+//! The head stays as the model draws it. It is narrower than in life, but the features of a face grow with
+//! the targets for its breadth and its height, and a corrected face looks broad and flat.
 use crate::recipe::{AGE_KNOTS, Body};
 
 /// The controls of one correction, with their share for a woman and for a man.
 type Share = (&'static [&'static str], [f64; 2]);
 
-const SHARES: [Share; 19] = [
-    // The breadth, the height and the length of the head.
-    (&["head/head-scale-horiz-decr|incr"], [0.445, 0.5]),
-    (&["head/head-scale-vert-decr|incr"], [0.46, 0.42]),
-    (&["head/head-scale-depth-decr|incr"], [0.33, 0.04]),
+const SHARES: [Share; 16] = [
     // Shoulders, trunk and legs.
     (&["measure/measure-shoulder-dist-decr|incr"], [-0.3, -0.53]),
     (
@@ -91,8 +90,8 @@ mod tests {
             };
             shares(&body).next().unwrap().1
         };
-        assert_eq!((share(0.0, 0.5), share(1.0, 0.5)), (0.445, 0.50));
-        assert!((share(0.5, 0.8) - 0.4725).abs() < 1e-12);
+        assert_eq!((share(0.0, 0.5), share(1.0, 0.5)), (-0.3, -0.53));
+        assert!((share(0.5, 0.8) + 0.415).abs() < 1e-12);
         assert_eq!(share(0.0, 0.1875), 0.0);
     }
 }

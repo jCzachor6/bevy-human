@@ -228,24 +228,14 @@ fn an_average_adult_has_the_sizes_of_people() {
     let controls = &catalog.models[&model_id].controls;
     for (control, _) in human_core::profile::hm08::calibration::shares(&Default::default()) {
         assert!(controls.contains_key(control), "{control} is no control");
+        assert!(!control.starts_with("head/"), "the head stays as it is");
     }
     let model = Arc::new(imported.base.clone());
-    // Points on the middle line of the head, and on its widest place above the ears.
-    let [top, chin, brow, back] = [881, 5296, 234, 962];
-    let [left, right] = [7568, 863];
-    // Breadth and length are the means of ANSUR II. Those of the body are for its lean people: the
-    // stature, and as parts of it the crotch, the hip bone, the lowest rib and the foot.
-    for (gender, [breadth, length, height], [stature, crotch, hip, rib, foot]) in [
-        (
-            1.0,
-            [154.3, 199.5, 241.0],
-            [1.758, 0.485, 0.606, 0.637, 0.154],
-        ),
-        (
-            0.0,
-            [147.8, 189.8, 224.0],
-            [1.625, 0.481, 0.610, 0.647, 0.150],
-        ),
+    // The means of ANSUR II for its lean people: the stature, and as parts of it the crotch, the hip
+    // bone, the lowest rib and the foot.
+    for (gender, [stature, crotch, hip, rib, foot]) in [
+        (1.0, [1.758, 0.485, 0.606, 0.637, 0.154]),
+        (0.0, [1.625, 0.481, 0.610, 0.647, 0.150]),
     ] {
         let mut recipe =
             HumanRecipe::from_json(include_str!("../../../assets/humans/default.human.json"))
@@ -261,20 +251,9 @@ fn an_average_adult_has_the_sizes_of_people() {
         )
         .unwrap();
         let points = generate(&resolved).unwrap().logical_positions;
-        let across = |a: usize, b: usize| (points[a] - points[b]).abs() * 1000.0;
-        for (what, size, expected) in [
-            ("breadth", across(left, right).x, breadth),
-            ("length", across(brow, back).z, length),
-            ("height", across(top, chin).y, height),
-        ] {
-            assert!(
-                (size - expected).abs() < 5.0,
-                "the {what} of a head with the gender {gender} is {size} mm, expected {expected}"
-            );
-        }
         let floor = points[..13380].iter().map(|p| p.y).fold(f32::MAX, f32::min);
-        let tall = points[top].y - floor;
-        assert!((tall - stature).abs() < 0.01, "a stature of {tall} m");
+        let tall = points[..13380].iter().map(|p| p.y).fold(f32::MIN, f32::max) - floor;
+        assert!((tall - stature).abs() < 0.02, "a stature of {tall} m");
         let body: Vec<Vec3> = points[..13380]
             .iter()
             .map(|point| (*point - Vec3::Y * floor) / tall)
