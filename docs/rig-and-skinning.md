@@ -26,8 +26,8 @@ The first 65 skin slots are the UAL1 joints in source order.
 The names preserve case, including `Head`. Leaf finger and toe joints remain in the 65 slots.
 
 Additional fitted joints follow the canonical slots.
-The selected hm08 body has 61 such joints, for 126 fitted joints in total.
-They keep MakeHuman facial and deformation names such as `jaw`, `eye.L`, and `tongue01`.
+The selected hm08 body has 61 such joints and 20 [helpers](#helpers), for 146 fitted joints in total.
+The 61 keep MakeHuman facial and deformation names such as `jaw`, `eye.L`, and `tongue01`.
 Their source parent is retained, or it resolves through a mapped canonical parent.
 Every source influence resolves to a target bone. An unresolved influence is a build error.
 
@@ -87,6 +87,33 @@ their rest global transform.
 The fit rejects missing landmarks, zero-length required directions, degenerate orientations,
 non-finite transforms, non-unit fitted scale, and non-invertible bind matrices.
 It does not substitute an identity matrix for a failed inversion.
+
+## Helpers
+
+When the skin follows the joints of a clip alone, it is a mean of the places that its joints would give it.
+Between two joints that turn against each other this mean lies inside the body: a turned wrist wrings like a cloth,
+a bent knee folds flat, and a seated hip loses a quarter of its flesh. A helper is a joint at such a place that takes a
+part of the turn, so the skin between both bones has a frame of its own.
+
+| Helper, for each side | Follows | Bend | Twist | Skin |
+| --- | --- | --- | --- | --- |
+| `shoulder` | `upperarm` | 0.5 | 0 | Between the torso and the arm |
+| `elbow` | `lowerarm` | 0.5 | 0.5 | Between both bones of the arm |
+| `hip` | `thigh` | 0.5 | 0.1 | Between the torso and the leg |
+| `knee` | `calf` | 0.5 | 0.5 | Between both bones of the leg |
+| `upperarm_twist_01`, `_02` | `upperarm` | 1 | 0, 0.5 | The upper arm from the shoulder to its middle |
+| `lowerarm_twist_01`, `_02` | `hand` | 0 | 0.5, 1 | The forearm from its middle to the wrist |
+| `thigh_twist` | `thigh` | 1 | 0.3 | The top of the thigh |
+| `calf_twist` | `foot` | 0 | 0.6 | The lower half of the calf |
+
+A half joint takes the weight that both of its sides share, and leaves to each side what that side has more. The
+weight of a bone goes to its twist joints by the place of the vertex along the bone. A clothing attachment gets the
+helpers with the transferred weights.
+
+A helper has the parent and the place of the joint that it follows. `Helper::follow` gives its transform for a transform
+of that joint. Nothing else moves a helper: clips have no channels for it, `FittedRig::follow` completes a pose,
+the plugin does it in `HumanPlaybackSet::Helpers`, and a GLB has a track for each helper. So the skin has the same shape in
+`cpu_full`, in `gpu4`, and in any viewer of the file.
 
 ## Rest transforms and inverse binds
 
@@ -205,7 +232,7 @@ attachment transfer, and negative-weight reporting.
 cargo test --locked -p human_core --test rig
 ```
 
-Real-package checks cover the canonical slots, 126 fitted joints, normalized complete weights,
+Real-package checks cover the canonical slots, 146 fitted joints, normalized complete weights,
 body and attachment bind identity, shoulder/elbow/wrist/hip/knee/finger/toe deformation,
 short/tall/heavy bodies, GPU4 mesh attributes, and CPU-full mesh updates.
 

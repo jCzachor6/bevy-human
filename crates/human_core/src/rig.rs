@@ -1,3 +1,7 @@
+mod helpers;
+
+pub use helpers::{Helper, helpers};
+
 pub use crate::profile::ual1::{
     UAL1_JOINT_COUNT, UAL1_JOINT_NAMES, UAL1_JOINT_PARENTS, UAL1_ROLES, canonical_pose_source,
     source_bone_target,
@@ -315,6 +319,34 @@ impl FittedRig {
             .collect::<Vec<_>>();
         let parents = bones.iter().map(|bone| bone.parent).collect::<Vec<_>>();
         self.roles().upper_body_mask(&names, &parents)
+    }
+    /// The joints of this rig that only shape the skin.
+    pub fn helpers(&self) -> Vec<Helper> {
+        let bones = self.bones.iter();
+        helpers(bones.map(|bone| (bone.name.as_str(), bone.rest_local)))
+    }
+    /// Let the helpers follow the joints of a pose. `locals` has a transform for each bone.
+    pub fn follow(&self, locals: &mut [LocalTransform]) {
+        for helper in self.helpers() {
+            locals[helper.joint] = helper.follow(&locals[helper.driver]);
+        }
+    }
+    /// The transforms of all joints in model space. `locals` has the first joints of a pose, such
+    /// as those of a clip. The other joints rest, and the helpers follow.
+    pub fn globals(&self, locals: &[LocalTransform]) -> Vec<Mat4> {
+        let mut all: Vec<_> = self.bones.iter().map(|bone| bone.rest_local).collect();
+        for (own, local) in all.iter_mut().zip(locals) {
+            *own = *local;
+        }
+        self.follow(&mut all);
+        let mut globals: Vec<Mat4> = Vec::with_capacity(all.len());
+        for (bone, local) in self.bones.iter().zip(&all) {
+            globals.push(match bone.parent {
+                Some(parent) => globals[parent as usize] * local.matrix(),
+                None => local.matrix(),
+            });
+        }
+        globals
     }
     /// The fitted rest position of the joint with this name, in human-local mesh space.
     pub fn rest_point(&self, name: &str) -> Option<Vec3> {
@@ -1026,6 +1058,15 @@ pub(crate) fn fit_with_model(
         && let Some(face) = crate::skin::rest_face(model)
     {
         face.lid_weights(model, positions, &bones, &rest_globals, &mut weights)?;
+    }
+    if profile.supplementary {
+        helpers::add(
+            &mut bones,
+            &mut rest_globals,
+            &mut inverse_binds,
+            positions,
+            &mut weights,
+        )?;
     }
     let signature = fit_signature(assets, body_digest, &bones, &inverse_binds, &weights);
     let rig = FittedRig {

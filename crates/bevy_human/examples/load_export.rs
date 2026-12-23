@@ -29,6 +29,7 @@ use human_core::{
     animation::adapt_clip,
     build::ResolvedHuman,
     export::{BakedClip, ExportHuman, bake_clip, export_human},
+    outline::Outline,
     recipe::RootMotion,
     rig::{FittedRig, RigAssets, gpu4_weights},
 };
@@ -45,6 +46,7 @@ const POSITION_LIMIT: f32 = 1e-4;
 struct Live {
     human: ExportHuman,
     fitted: FittedRig,
+    outline: Option<Outline>,
     rig_assets: Arc<RigAssets>,
     packages: Vec<ValidatedPackage>,
     recipe_clip: Option<(String, RootMotion)>,
@@ -95,6 +97,7 @@ fn live_build(recipe: &str, root: &Path) -> Result<Live, Box<dyn std::error::Err
         .map(|animation| (animation.asset.as_str().to_owned(), animation.root_motion));
     Ok(Live {
         human,
+        outline: Outline::of(&generated),
         fitted: generated.rig.ok_or("no fitted rig")?,
         rig_assets,
         packages,
@@ -122,15 +125,16 @@ impl Live {
             .find(|id| id.as_str().ends_with(&path))
             .ok_or_else(|| format!("no package has the clip {path}"))?;
         let policy = forced.unwrap_or_else(|| match &self.recipe_clip {
-            Some((asset, policy)) if *asset == id => *policy,
+            Some((asset, policy)) if asset == id.as_str() => *policy,
             _ => default,
         });
         let (rig, clip) = load_clip_and_rig(&self.packages, id)?;
         let clip = source_clip(&rig, clip)?;
-        Ok(bake_clip(
-            &adapt_clip(&self.rig_assets.profile, &clip, &self.fitted)?,
-            policy,
-        ))
+        let mut adapted = adapt_clip(&self.rig_assets.profile, &clip, &self.fitted)?;
+        if let Some(outline) = &self.outline {
+            adapted.clear_arms(outline);
+        }
+        Ok(bake_clip(&adapted, policy))
     }
 }
 
@@ -474,10 +478,7 @@ fn main() -> ExitCode {
             }
             app.update();
             app.update();
-            let mut locals = rig.pose_local.clone();
-            for (joint, local) in baked.sample(time).into_iter().enumerate() {
-                locals[joint] = local;
-            }
+            let locals = rig.posed(&baked, time);
             all &= compare(&mut app, &format!("{name} t={time:.3}"), &locals);
         }
         failed |= !all;

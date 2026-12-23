@@ -9,6 +9,8 @@
 mod legs;
 mod limbs;
 
+pub(crate) use legs::bend;
+
 use crate::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult, Quat, Vec3,
     profile::ual1::PELVIS_INDEX,
@@ -167,6 +169,14 @@ pub struct AdaptedClip {
 }
 
 impl AdaptedClip {
+    /// Move the arms of every sample out of a dressed body. A player of the plugin does it in
+    /// each frame; a file needs it in the clip.
+    pub fn clear_arms(&mut self, outline: &crate::outline::Outline) {
+        for sample in &mut self.samples {
+            outline.clear(sample);
+        }
+    }
+
     fn interval(&self, time: f32) -> Option<(usize, usize, f32)> {
         let time = time.clamp(0., self.duration);
         if self.times.is_empty() {
@@ -967,6 +977,7 @@ pub(crate) fn evaluate_model_pose(
     let indices = bone_indices(rig);
     let body_units = bone_local_units(rig, &indices, &library.body)?;
     apply_units(&mut base_local, &indices, &body_units, body_values, None)?;
+    rig.follow(&mut base_local);
     let mut face = FaceLayer::new(rig, library.face.clone(), face_values.clone())?;
     if let Some((model, positions)) = body {
         face.fit_eyelids(rig, model, positions);

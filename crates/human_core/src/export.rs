@@ -5,7 +5,7 @@ use crate::{
     build::{GeneratedHuman, ResolvedHuman},
     geometry::{Bounds, RenderGeometry},
     recipe::RootMotion,
-    rig::{FittedRig, Influence, LocalTransform, skin_render_geometry_with_matrices},
+    rig::{FittedRig, Helper, Influence, LocalTransform, skin_render_geometry_with_matrices},
 };
 use glam::{Mat4, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
@@ -104,6 +104,25 @@ impl ExportRig {
             globals.push(matrix);
         }
         Ok(globals)
+    }
+
+    /// The joints that only shape the skin. A clip has no samples of them.
+    pub fn helpers(&self) -> Vec<Helper> {
+        let names = self.names.iter().map(String::as_str);
+        crate::rig::helpers(names.zip(self.rest_local.iter().copied()))
+    }
+
+    /// The transform of each joint at a time of a clip: the initial pose, the joints of the
+    /// clip, and the helpers that follow them.
+    pub fn posed(&self, clip: &BakedClip, time: f32) -> Vec<LocalTransform> {
+        let mut locals = self.pose_local.clone();
+        for (local, sample) in locals.iter_mut().zip(clip.sample(time)) {
+            *local = sample;
+        }
+        for helper in self.helpers() {
+            locals[helper.joint] = helper.follow(&locals[helper.driver]);
+        }
+        locals
     }
 
     /// Skinning matrices for a set of local transforms.
@@ -336,7 +355,8 @@ pub struct BakedClip {
     pub adapter_version: u32,
     pub duration: f32,
     pub times: Vec<f32>,
-    /// One local transform for each canonical joint at each time.
+    /// One local transform for each canonical joint at each time. The helpers of the rig follow
+    /// from them, see [`ExportRig::helpers`].
     pub samples: Vec<Vec<LocalTransform>>,
     pub root_motion: RootMotion,
     /// Root displacement of one complete clip. The root track contains it only for `preserve`.

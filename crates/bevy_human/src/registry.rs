@@ -804,6 +804,8 @@ pub(crate) struct Variant {
     pub position_digest: ContentDigest,
     pub skin_stats: crate::HumanSkinning,
     pub outfit: Arc<human_core::attachment::OutfitAssets>,
+    /// What the arms keep out of: the body with the clothes of this variant.
+    pub outline: Option<Arc<human_core::outline::Outline>>,
 }
 
 fn prebuilt_key(recipe: &ValidatedRecipe) -> HumanResult<ContentDigest> {
@@ -925,10 +927,15 @@ fn build_variant(
         Some(old) => old.skin_stats.clone(),
         None => crate::lifecycle::skin_statistics(generated, skinning)?,
     };
+    let outline = match same_coverage {
+        Some(old) => old.outline.clone(),
+        None => human_core::outline::Outline::of(generated).map(Arc::new),
+    };
     Ok(Variant {
         source,
         rebuild_reason,
         products,
+        outline,
         rig: resolved.rig.clone(),
         inverse_binds,
         visible_min_y,

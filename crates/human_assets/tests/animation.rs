@@ -144,7 +144,7 @@ fn assert_limb_directions(
         rotations[index] = (parent * rotations[index]).normalize();
         places[index] = origin + parent * places[index];
     }
-    let globals = sample_globals(fitted, local);
+    let globals = fitted.globals(local);
     for (clavicle, shoulder) in [(7, 8), (31, 32)] {
         let parent = fitted.bones[clavicle].parent.unwrap() as usize;
         let rest_anchor = (fitted.rest_globals[parent].inverse() * fitted.rest_globals[shoulder])
@@ -340,7 +340,7 @@ fn all_240_supplied_clip_variants_adapt_and_sample_with_fitted_lengths() {
                         );
                     }
                 }
-                let height = sample_globals(fitted, &sample.local)[1]
+                let height = fitted.globals(&sample.local)[1]
                     .transform_point3(Vec3::ZERO)
                     .y;
                 if let Some((_, drop)) =
@@ -473,31 +473,11 @@ fn native_body_face_and_expression_layers_work_across_supported_shapes() {
     );
 }
 
-fn sample_globals(
-    fitted: &human_core::rig::FittedRig,
-    local: &[human_core::rig::LocalTransform],
-) -> Vec<Mat4> {
-    let mut globals = Vec::with_capacity(fitted.bones.len());
-    for (index, bone) in fitted.bones.iter().enumerate() {
-        // A body clip omits the supplementary face joints. A sampled
-        // face layer supplies their actual local transforms.
-        let transform = local.get(index).copied().unwrap_or(bone.rest_local);
-        let matrix = match bone.parent {
-            Some(parent) => globals[parent as usize] * transform.matrix(),
-            None => transform.matrix(),
-        };
-        globals.push(matrix);
-    }
-    globals
-}
-
 fn sample_matrices(
     fitted: &human_core::rig::FittedRig,
     local: &[human_core::rig::LocalTransform],
 ) -> Vec<Mat4> {
-    fitted
-        .joint_matrices(&sample_globals(fitted, local))
-        .unwrap()
+    fitted.joint_matrices(&fitted.globals(local)).unwrap()
 }
 
 #[test]
@@ -749,7 +729,7 @@ fn posed_joints(units: Value) -> (Vec<Vec3>, Vec<Quat>, Vec<Vec3>, Vec<Quat>) {
                 .collect::<Vec<_>>(),
         )
     };
-    let posed = sample_globals(fitted, &built.generated.pose.as_ref().unwrap().local);
+    let posed = fitted.globals(&built.generated.pose.as_ref().unwrap().local);
     let (positions, rotations) = split(&posed);
     let (rest_positions, rest_rotations) = split(&fitted.rest_globals);
     (positions, rotations, rest_positions, rest_rotations)
