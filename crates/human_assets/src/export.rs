@@ -17,6 +17,8 @@ use human_face::{
 use std::{borrow::Cow, collections::BTreeSet, fs, io::Write, path::Path, sync::Arc};
 
 #[cfg(feature = "export")]
+pub mod garment;
+#[cfg(feature = "export")]
 pub mod glb;
 
 /// The image of one material texture.

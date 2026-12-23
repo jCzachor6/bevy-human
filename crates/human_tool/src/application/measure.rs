@@ -94,15 +94,16 @@ pub fn measure(
     // The material of the body. A painted skin is painted here: this stage has the
     // time of all its programs. It is the longest stage, so it has few runs.
     let body = repeat("body_material", runs.min(3), &mut stages, |_| {
+        let mut mesh = human.meshes[0].clone();
         prepared
             .clips
-            .material(resolved, &human.meshes[0].material, Some(&recipe.surface))
+            .material(resolved, &mut mesh, Some(&recipe.surface))
     })?;
     // The material of each other surface. The images of the face parts are painted here.
     let mut materials = repeat("materials", runs.min(10), &mut stages, |_| {
         human.meshes[1..]
             .iter()
-            .map(|mesh| prepared.clips.material(resolved, &mesh.material, None))
+            .map(|mesh| prepared.clips.material(resolved, &mut mesh.clone(), None))
             .collect::<ToolResult<Vec<_>>>()
     })?;
     materials.insert(0, body);

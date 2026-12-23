@@ -8,7 +8,7 @@ use crate::{
 };
 use human_assets::{
     PackageLimits, ValidatedPackage, body_assets,
-    export::{Materials, ResolvedMaterial, notices, resolve_material},
+    export::{Materials, ResolvedMaterial, garment, notices, resolve_material},
     generate::{outfit_assets, pose_data, rig_assets, source_clip},
     package::{merge_catalogs, packages_for_recipe},
 };
@@ -17,7 +17,7 @@ use human_core::{
     animation::{ClipVariant, SourceClip},
     build::ResolvedHuman,
     catalog::HumanCatalog,
-    export::ExportNotice,
+    export::{ExportMesh, ExportNotice},
     recipe::Surface,
 };
 use std::{io::Read, path::Path, sync::Arc};
@@ -181,14 +181,12 @@ impl MaterialSource for LocalClips {
     fn material(
         &self,
         human: &human_core::build::ResolvedHuman,
-        id: &AssetId,
+        mesh: &mut ExportMesh,
         surface: Option<&Surface>,
     ) -> ToolResult<ResolvedMaterial> {
-        Ok(resolve_material(
-            &Materials::new(&self.packages, human),
-            id,
-            surface,
-        )?)
+        let materials = Materials::new(&self.packages, human);
+        let material = resolve_material(&materials, &mesh.material, surface)?;
+        Ok(garment::plain(&materials, mesh, material)?)
     }
 
     fn notices(&self) -> ToolResult<Vec<ExportNotice>> {

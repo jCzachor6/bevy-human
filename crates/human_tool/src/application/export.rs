@@ -130,12 +130,12 @@ pub fn export_glb(
     }
     let materials = human
         .meshes
-        .iter()
+        .iter_mut()
         .enumerate()
         .map(|(index, mesh)| {
             prepared.clips.material(
                 &prepared.human,
-                &mesh.material,
+                mesh,
                 (index == 0).then_some(&recipe.surface),
             )
         })
