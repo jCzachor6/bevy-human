@@ -880,7 +880,6 @@ pub(crate) fn body_from_positions(
     if let Some((face, model)) = fitted
         && let Some(anchors) = crate::face::eye_anchors(model, &positions)
     {
-        crate::profile::hm08::face::skin_normals(&mut body, anchors);
         face.margin_normals(&mut body, &positions, anchors, refinement.as_deref());
     }
     let rest_bounds = Bounds::from_positions(&positions)?;

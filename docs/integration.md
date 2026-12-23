@@ -293,7 +293,8 @@ app.insert_resource(registry);
 Actors can share immutable images, static meshes, GPU rest meshes and inverse binds. Each actor has its own joints,
 material handles, CPU mesh writes and solver buffers. Change the factors on the material of the selected part.
 For a pixel edit, give `edit_human_image` the entity with `HumanPart` and an image handle from its material.
-The first edit copies the RGBA8 image for that part. The callback receives only the base level.
+The first edit makes an RGBA8 copy of the image for that part, also where the shared image is compressed.
+The callback receives only the base level.
 The plugin updates the mip levels and all material slots that use the same image.
 
 ```rust,ignore

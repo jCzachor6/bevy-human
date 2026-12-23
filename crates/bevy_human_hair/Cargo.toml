@@ -32,6 +32,16 @@ human_core.workspace = true
 infinite_props = { workspace = true, optional = true }
 bevy = { workspace = true, optional = true }
 
+[dev-dependencies]
+# The light test draws with every kind of light that a Bevy view can have.
+bevy = { workspace = true, features = [
+    "bevy_winit", "x11", "dfg_lut", "area_light_luts", "experimental_pbr_pcss", "zstd_rust",
+] }
+
+[[test]]
+name = "light"
+required-features = ["render"]
+
 [lints]
 workspace = true
 

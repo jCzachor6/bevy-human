@@ -15,61 +15,202 @@ use crate::{
     rig::{BoneDefinition, FittedRig, Influence, merge_weights},
 };
 
+/// The hm08 loop runs over the upper lid first. The lateral turn of the
+/// *visible* edge is two columns past the start of the socket's UV seam.
+const OUTER: usize = 2;
+const INNER: usize = 16;
+const N: usize = eyes::AROUND;
+/// Rows of the grid: the free margin has the first four, the lash roots are the last of them.
+const ROWS: usize = eyes::RINGS + 1;
+const ROOTS: usize = 3;
+
+type Grid = [[Vec3; N]; ROWS];
+
+/// The frame of one eyeball: `x` runs to the nose, `y` up and `z` forward, in units of its radius.
+#[derive(Clone, Copy)]
+struct Globe {
+    center: Vec3,
+    radius: f32,
+    side: f32,
+}
+
+impl Globe {
+    fn local(&self, p: Vec3) -> Vec3 {
+        let v = (p - self.center) / self.radius;
+        Vec3::new(-self.side * v.x, v.y, v.z)
+    }
+
+    fn world(&self, v: Vec3) -> Vec3 {
+        self.center + self.radius * Vec3::new(-self.side * v.x, v.y, v.z)
+    }
+}
+
+/// The outline of the open eye as the front view shows it.
+///
+/// Every macro shape of hm08 has a narrow lens with both corners at the height of the pupil. That
+/// reads as the eye of a doll. In a real eye both corners lie below the pupil, the upper lid is a
+/// high arch over the top of the iris, and the lower lid is nearly flat and touches its lower edge.
+/// Keep what a body and its modifiers change around the mean of the raw shapes, and give it the
+/// proportions of a real eye.
+#[derive(Clone, Copy, Debug)]
+struct Opening {
+    outer: Vec2,
+    inner: Vec2,
+    /// The height of the arch of each lid over the line between the corners.
+    upper: f32,
+    lower: f32,
+}
+
+/// The arch of a lid from the outer corner (0) to the inner corner (1). The upper lid has its top
+/// a little to the temple.
+fn arch(upper: bool, t: f32) -> f32 {
+    if upper {
+        1. - (2. * t.powf(0.92) - 1.).abs().powf(2.15)
+    } else {
+        1. - (2. * t.powf(0.96) - 1.).abs().powf(2.5)
+    }
+}
+
+impl Opening {
+    /// `half_distance` is half the distance between both eyes in radii of the globe.
+    fn measure(rim: &[Vec3; N], half_distance: f32) -> Self {
+        let at = |curve: &mut dyn Iterator<Item = usize>| {
+            let mut last: Option<Vec3> = None;
+            for i in curve {
+                let p = rim[i % N];
+                if let Some(q) = last
+                    && (q.x <= 0.) != (p.x <= 0.)
+                {
+                    return q.lerp(p, q.x / (q.x - p.x)).y;
+                }
+                last = Some(p);
+            }
+            0.
+        };
+        let top = at(&mut (OUTER..=INNER));
+        let bottom = at(&mut (INNER..=N + OUTER));
+        let (outer, inner) = (rim[OUTER], rim[INNER]);
+        // The distance between the inner corners is close to the width of one eye.
+        let reach = (0.66 * half_distance - 0.30).clamp(0.78, 0.96);
+        let x = [
+            -(0.94 + 0.35 * (-outer.x - 0.82)).clamp(0.80, 0.98),
+            (reach + 0.5 * (inner.x - 0.72)).clamp(0.70, 0.98),
+        ];
+        let middle = -0.225 + 0.3 * (0.5 * (outer.y + inner.y) + 0.15);
+        let tilt = 0.075 + 0.65 * (outer.y - inner.y);
+        let y = [middle + 0.5 * tilt, middle - 0.5 * tilt];
+        let top = (0.29 + 0.6 * (top - bottom - 0.55)).clamp(0.06, 0.46);
+        let bottom = -0.385 + 0.3 * (bottom + 0.36);
+        let pupil = -x[0] / (x[1] - x[0]);
+        let line = y[0] + (y[1] - y[0]) * pupil;
+        Self {
+            outer: Vec2::new(x[0], y[0]),
+            inner: Vec2::new(x[1], y[1]),
+            upper: (top - line).max(0.05) / arch(true, pupil),
+            lower: (line - bottom).max(0.03) / arch(false, pupil),
+        }
+    }
+
+    fn point(&self, upper: bool, t: f32) -> Vec2 {
+        let line = self.outer.lerp(self.inner, t);
+        let rise = if upper { self.upper } else { -self.lower };
+        line + Vec2::Y * (rise * arch(upper, t))
+    }
+
+    /// The point at a share of the length of one lid, from the outer corner.
+    fn along(&self, upper: bool, share: f32) -> Vec2 {
+        const STEPS: usize = 48;
+        let points: [Vec2; STEPS + 1] = std::array::from_fn(|i| {
+            // The lids are steep at both corners: sample them more closely there.
+            let t = i as f32 / STEPS as f32;
+            self.point(upper, 0.5 - 0.5 * (std::f32::consts::PI * t).cos())
+        });
+        let length: f32 = points.windows(2).map(|p| p[0].distance(p[1])).sum();
+        let mut left = share * length;
+        for pair in points.windows(2) {
+            let step = pair[0].distance(pair[1]);
+            if left <= step {
+                return pair[0].lerp(pair[1], left / step.max(1e-9));
+            }
+            left -= step;
+        }
+        points[STEPS]
+    }
+}
+
+/// The share of the length of its lid at which each column stands in the base model. The paint of
+/// the lids uses the same measure, so it does not stretch when the opening changes.
+fn shares(rest: &[Vec3; N]) -> [f32; N] {
+    let mut shares = [0.; N];
+    for lid in [OUTER..=INNER, INNER..=N + OUTER] {
+        let columns: Vec<usize> = lid.map(|i| i % N).collect();
+        let mut length = vec![0.];
+        for pair in columns.windows(2) {
+            length.push(length[length.len() - 1] + rest[pair[0]].distance(rest[pair[1]]));
+        }
+        let all = length[length.len() - 1];
+        let upper = columns[0] == OUTER;
+        for (&i, l) in columns.iter().zip(length) {
+            shares[i] = if upper { l / all } else { 1. - l / all };
+        }
+    }
+    shares
+}
+
+/// The depth of the raw skin at a place of the front view, for a vertex that slides over it.
+fn depth(raw: &Grid, at: Vec2) -> Option<f32> {
+    for row in ROOTS..ROWS - 1 {
+        for i in 0..N {
+            let j = (i + 1) % N;
+            let quad = [raw[row][i], raw[row][j], raw[row + 1][j], raw[row + 1][i]];
+            for [a, b, c] in [[quad[0], quad[1], quad[2]], [quad[0], quad[2], quad[3]]] {
+                let (u, v, p) = ((b - a).truncate(), (c - a).truncate(), at - a.truncate());
+                let area = u.perp_dot(v);
+                if area.abs() < 1e-7 {
+                    continue;
+                }
+                let (s, t) = (p.perp_dot(v) / area, u.perp_dot(p) / area);
+                if s >= -1e-4 && t >= -1e-4 && s + t <= 1.0002 {
+                    return Some(a.z + s * (b.z - a.z) + t * (c.z - a.z));
+                }
+            }
+        }
+    }
+    None
+}
+
 pub(super) fn fit_lids(
     points: &mut [Vec3],
     rings: &[Vec<usize>],
     model: &BaseModel,
     helper: &[u32],
+    spacing: f32,
     lashes: [&str; 2],
 ) {
     let (center, radius) = globe(points, helper);
     if radius < 1e-5 {
         return;
     }
-    let rim = &rings[2];
-    let inner = (1..eyes::AROUND)
-        .min_by(|a, b| points[rim[*a]].x.abs().total_cmp(&points[rim[*b]].x.abs()))
-        .unwrap();
-    // Use a point on each lid above/below the centre of the fitted sphere.
-    let middle = |arc: &[usize]| {
-        let delta = |i: usize| (points[i].x - center.x).abs();
-        points[*arc
-            .iter()
-            .min_by(|a, b| delta(**a).total_cmp(&delta(**b)))
-            .unwrap()]
-        .y
+    let globe_frame = Globe {
+        center,
+        radius,
+        side: center.x.signum(),
     };
-    let top = middle(&rim[..=inner]);
-    let bottom = middle(&rim[inner..]);
-    // Shift both lids together. Keep the individual opening and the crease.
-    let shift = ((center.y - (top + bottom) * 0.5 - radius * 0.041) * 0.82)
-        .clamp(-radius * 0.13, radius * 0.17);
-    // Let the upper lid cover the top of the iris in a relaxed gaze. The
-    // narrow openings already have this overlap.
-    let relax = ((top - bottom) / radius - 0.48).clamp(0., 0.23) * 0.62 * radius;
-    let offset = |p: Vec3| {
-        let across = (p.x - center.x).abs() / radius;
-        let outer = (p.x.abs() - center.x.abs()) / radius;
-        let upper = smooth((p.y - bottom) / (top - bottom).max(radius * 0.1));
-        let y = shift * (1. - 0.55 * smooth((across - 0.25) / 0.65))
-            - relax * upper * (1. - smooth((across - 0.1) / 0.8))
-            + radius * 0.093 * smooth((outer + 0.1) / 0.85);
-        let z = ((p.z - center.z).powi(2) - 2. * y * (p.y - center.y) - y * y)
-            .max(0.)
-            .sqrt();
-        Vec3::new(
-            0.,
-            y,
-            (z - (p.z - center.z)).clamp(-0.06 * radius, 0.06 * radius),
-        )
-    };
-    for (ring, row) in rings.iter().enumerate() {
-        let weight = 1. - smooth((ring as f32 - 2.) / (eyes::RINGS - 2) as f32);
-        for &i in row {
-            points[i] += offset(points[i]) * weight;
+    let raw: Grid = std::array::from_fn(|row| {
+        std::array::from_fn(|i| globe_frame.local(points[rings[row][i]]))
+    });
+    let rest = std::array::from_fn(|i| model.logical_positions[rings[2][i]]);
+    let opening = Opening::measure(&raw[2], 0.5 * spacing / radius);
+    let mut fitted = raw;
+    let shares = shares(&rest);
+    margin(&mut fitted, &opening, &shares);
+    skin(&mut fitted, &raw);
+    fold(&mut fitted, &raw, &shares);
+    for (row, ring) in rings.iter().enumerate().take(ROWS) {
+        for (i, &vertex) in ring.iter().enumerate() {
+            points[vertex] = globe_frame.world(fitted[row][i]);
         }
     }
-    margin(points, rings, center, radius);
     // The first row casts a soft contact shade on the sphere. The next
     // row is the start of the hairs. Keep both bound to the same section.
     for (strip, name) in lashes.into_iter().enumerate() {
@@ -114,98 +255,118 @@ pub(super) fn fit_lids(
     }
 }
 
-// The hm08 loop runs over the upper lid first. The lateral turn of the
-// *visible* edge is two columns past the start of the socket's UV seam.
-const OUTER: usize = 2;
-const INNER: usize = 16;
-const N: usize = eyes::AROUND;
-
-/// In units of the individual eye radius. The root of the tear film enters
-/// the globe, so even the chords between sphere vertices meet the socket.
-/// The shallow ledge above it rolls towards the lash roots. Its projection
-/// follows the local outline rather than a horizontal band across the face.
-fn margin(points: &mut [Vec3], rings: &[Vec<usize>], center: Vec3, radius: f32) {
-    let rim: [Vec3; N] = std::array::from_fn(|i| (points[rings[2][i]] - center) / radius);
-    let side = center.x.signum();
-    let line: [Vec3; N] = std::array::from_fn(|i| {
-        let duct = 1. - smooth((i as f32 - 15.).abs() / 3.8);
-        let edge = (points[rings[1][i]] - center) / radius;
-        rim[i].lerp(edge, 0.12 + 0.78 * duct)
-    });
+/// The free edge of both lids. The root of the tear film enters the globe, so even the chords
+/// between sphere vertices meet the socket. The shelf above it is the waterline: it rolls towards
+/// the lash roots and gives the lid its thickness. At the inner corner the film ends before the
+/// skin does. The raised tissue between both is the caruncle.
+fn margin(fitted: &mut Grid, opening: &Opening, shares: &[f32; N]) {
+    const CARUNCLE: f32 = 0.13;
+    let film = Opening {
+        inner: opening.inner + Vec2::new(-CARUNCLE, 0.012),
+        ..*opening
+    };
+    let along = |shape: &Opening, i: usize| shape.along((OUTER..=INNER).contains(&i), shares[i]);
+    let line: [Vec2; N] = std::array::from_fn(|i| along(opening, i));
     for i in 0..N {
-        let before = line[(i + N - 1) % N];
-        let after = line[(i + 1) % N];
-        let tangent = (after - before).truncate().normalize_or_zero();
-        let outward = -side * tangent.perp();
-        let local = |row: usize| (points[rings[row][i]] - center) / radius;
-        let medial = 1. - smooth((i as f32 - 15.).abs() / 3.8);
-        let distance = i.abs_diff(OUTER);
-        let lateral = 1. - smooth(distance.min(N - distance) as f32 / 4.);
-        let width = 1. - 0.51 * lateral;
         let upper = (OUTER..=INNER).contains(&i);
-        let turn = if upper { 0.70 } else { 1. };
-        let contact = line[i]
-            .lerp(0.5 * (before + after), 0.23 + 0.44 * medial)
-            .truncate();
-        // Keep the medial corner broad. The raised middle of this fold is
-        // the caruncle. It returns into the skin at both ends of the loop.
-        let shelf = contact + 0.012 * turn * width * outward;
-        // The two dry edges meet outside the wet seam. Keep the upper
-        // roots forward of the lower roots even when the eyelids touch.
-        let roll = contact + 0.059 * turn * width * outward;
-        let skin = local(3);
-        let upper_bias = if upper { 1. } else { -1. };
-        let thickness = ((skin.length() - 1.) * 0.16 + 0.084).clamp(0.091, 0.112)
-            + 0.016 * upper_bias * (1. - medial) * (1. - lateral);
+        let tangent = (line[(i + 1) % N] - line[(i + N - 1) % N]).normalize_or_zero();
+        // The loop runs over the top from the temple to the nose, and back below the eye.
+        let outward = tangent.perp();
+        let lake = smooth((shares[i] - 0.72) / 0.24);
+        let lateral = 1. - smooth(shares[i] / 0.16);
+        let width = 1. - 0.45 * lateral - 0.25 * lake;
+        let turn = if upper { 0.75 } else { 1. };
+        let contact = line[i].lerp(along(&film, i), lake);
+        let shelf = line[i] + outward * (0.014 * turn * width);
+        let roll = line[i] + outward * (0.056 * turn * width);
+        // Keep the upper roots forward of the lower roots even when the eyelids touch.
+        let forward = if upper { 0.012 } else { -0.008 } * (1. - lake) * (1. - lateral);
         let section = [
-            (contact - 0.044 * turn * width * outward, -0.073),
-            (contact, 0.016),
-            (
-                shelf.lerp(rim[i].truncate(), 0.70 * medial),
-                0.051 * width + 0.061 * medial + 0.015 * medial * medial,
-            ),
-            (
-                roll.lerp(skin.truncate(), 0.27 + 0.73 * medial),
-                thickness * width + 0.050 * medial,
-            ),
+            (contact - outward * (0.044 * turn * width), -0.073),
+            (contact, 0.014),
+            (shelf, 0.052 * width + 0.075 * lake),
+            (roll, 0.103 * width + 0.080 * lake + forward),
         ];
-        let project = |(xy, height): (Vec2, f32)| {
+        for (row, (at, height)) in section.into_iter().enumerate() {
             let r = 1. + height;
-            let xy = xy.clamp_length_max(0.965 * r);
-            xy.extend((r * r - xy.length_squared()).max(0.).sqrt())
-        };
-        let rolled = section.map(project);
-        let delta = rolled[3] - skin;
-        for (row, p) in rolled.into_iter().enumerate() {
-            points[rings[row][i]] = center + p * radius;
+            let at = at.clamp_length_max(0.972 * r);
+            fitted[row][i] = at.extend((r * r - at.length_squared()).max(0.).sqrt());
         }
-        // A deep epicanthic fold can double back over the tear duct.
-        // Measure the reversal before fitting the clearance. Spread the
-        // turn over the dry rows and keep the rim and cheek fixed.
-        let start = points[rings[3][i]];
-        let end = points[rings[eyes::RINGS][i]];
-        let across = (end - start).truncate().normalize_or_zero();
-        let reversal = (points[rings[6][i]] - points[rings[7][i]])
-            .truncate()
-            .dot(across);
-        let soften = smooth(reversal / (0.105 * radius))
-            * (1. - smooth(((i as f32 - 15.).abs() - 2.) / 3.5));
-        // Carry the change of depth into the fold without a step at the
-        // first dry row. Fade to the original shape before the crease.
-        for (row, ring) in rings.iter().enumerate().skip(4) {
-            let fold = &mut points[ring[i]];
-            *fold += delta * (radius * smooth((7. - row as f32) / 4.));
-            if soften > 0. {
-                let t = (row - 3) as f32 / (eyes::RINGS - 3) as f32;
-                let guide = start.lerp(end, t * (0.65 + 0.35 * t));
-                *fold += (guide - *fold) * Vec3::new(0.96, 0.96, 0.67) * soften;
-            }
-            // A low crease or epicanthic fold can cover the lash roots.
-            // Keep space for the hairs where the skin projects forward.
-            let relative = (*fold - center) / radius - rolled[3];
-            let clearance = 0.012 * (row - 3) as f32 + 0.12 * relative.z.max(0.);
-            let overlap = (clearance - relative.truncate().dot(outward)).max(0.);
-            *fold += outward.extend(0.) * (radius * overlap * smooth((relative.z + 0.02) / 0.05));
+    }
+}
+
+/// Slide the skin around the eye after its margin. The shift fades out toward the brow and the
+/// cheek. A vertex that slides takes the depth of the raw skin at its new place, so the brow
+/// bone and the side of the nose keep their shape.
+fn skin(fitted: &mut Grid, raw: &Grid) {
+    for i in 0..N {
+        let shift = fitted[ROOTS][i] - raw[ROOTS][i];
+        let edge = fitted[ROOTS][i];
+        let lift = edge.z - depth(raw, edge.truncate()).unwrap_or(raw[ROOTS][i].z + shift.z);
+        for row in ROOTS + 1..ROWS {
+            let share = 1. - smooth((row - ROOTS) as f32 / (ROWS - ROOTS) as f32);
+            let from = raw[row][i];
+            let at = from.truncate() + shift.truncate() * share;
+            let z = depth(raw, at).unwrap_or(from.z + shift.z * share);
+            // The lid follows the globe near its edge.
+            fitted[row][i] = at.extend(z + lift * share * share);
+        }
+        // A deep epicanthic fold doubles back over the tear duct. Lay its rows out in order.
+        let (start, end) = (fitted[ROOTS][i], fitted[ROWS - 1][i]);
+        let across = (end - start).truncate();
+        let span = across.length_squared().max(1e-9);
+        let mut last = 0.;
+        for (row, ring) in fitted.iter_mut().enumerate().take(ROWS - 1).skip(ROOTS + 1) {
+            let v = &mut ring[i];
+            let place = (*v - start).truncate().dot(across) / span;
+            let least = last + 0.3 * (1. - last) / (ROWS - row) as f32;
+            last = place.max(least).min(1. - 0.03 * (ROWS - 1 - row) as f32);
+            let moved = last - place;
+            let guide = start.z + (end.z - start.z) * last;
+            *v += (across * moved).extend((guide - v.z) * smooth(moved.abs() / 0.12));
+        }
+    }
+}
+
+/// The crease of the upper lid: a thin plate over the globe from the lash roots to the crease,
+/// and above it the skin of the brow, which hangs a little over the crease. hm08 has a plain slope
+/// there. A low or full brow leaves less room and hides more of the plate.
+fn fold(fitted: &mut Grid, raw: &Grid, shares: &[f32; N]) {
+    for i in OUTER + 1..INNER {
+        let strength = smooth((shares[i] - 0.02) / 0.30) * smooth((0.98 - shares[i]) / 0.30);
+        let root = fitted[ROOTS][i];
+        let outward = {
+            let along = (fitted[ROOTS][i + 1] - fitted[ROOTS][i - 1]).truncate();
+            along.normalize_or_zero().perp()
+        };
+        let place = |v: Vec3| (v - root).truncate().dot(outward);
+        let room = place(fitted[ROWS - 1][i]);
+        // Fuller lids, as in many East Asian faces, have a lower and softer crease.
+        let full = smooth((raw[6][i].length() - 1.15) / 0.17);
+        let crease = (0.19 - 0.09 * full).min(0.46 * room).max(0.03);
+        let hang = 0.07 - 0.02 * full;
+        let depth_of = |row: usize| fitted[row][i].length();
+        let above = depth_of(8);
+        let target = [
+            (4, 0.34 * crease, 1.112),
+            (5, 0.70 * crease, 1.114),
+            (6, crease, 1.094 + 0.05 * full),
+            (7, crease + 0.012, (1.094 + hang).min(above)),
+        ];
+        for (row, along, r) in target {
+            let v = fitted[row][i];
+            let r = r + 0.6 * full * (v.length() - r).max(0.);
+            let at = v.truncate() + outward * (along - place(v));
+            let goal = at.extend((r * r - at.length_squared()).max(0.05).sqrt());
+            fitted[row][i] = v.lerp(goal, strength);
+        }
+        // Fill the step between the crease and the brow evenly.
+        let (low, high) = (fitted[7][i], fitted[10][i]);
+        for (row, t) in [(8, 0.36), (9, 0.70)] {
+            let v = fitted[row][i];
+            let goal = low.lerp(high, t);
+            let goal = goal.truncate().extend(goal.z.max(v.z - 0.02));
+            fitted[row][i] = v.lerp(goal, 0.6 * strength);
         }
     }
 }

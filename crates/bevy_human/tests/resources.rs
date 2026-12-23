@@ -254,6 +254,79 @@ fn shared_job_private_edits_and_atomic_replacement() {
     );
 }
 
+/// A device with block formats gets images of a quarter of the size. An edit unpacks the image
+/// for its actor alone, and a far actor draws from the same blocks.
+#[test]
+#[cfg(feature = "ips")]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT"]
+fn compressed_images_can_be_edited_and_reduced() {
+    use bevy::{
+        image::{CompressedImageFormatSupport, CompressedImageFormats},
+        render::render_resource::TextureFormat,
+    };
+    let mut app = app();
+    app.add_plugins(HumanGamePlugin)
+        .insert_resource(CompressedImageFormatSupport(CompressedImageFormats::BC));
+    let mut recipe = recipe(Skinning::Gpu4);
+    recipe.surface.material = None;
+    let mut spawn = |level| {
+        let character = (HumanCharacter::npc(), HumanLod::Fixed(level));
+        app.world_mut()
+            .spawn((HumanRequest::from_recipe(recipe.clone()), character))
+            .id()
+    };
+    let near = spawn(HumanLodLevel::L0);
+    let far = spawn(HumanLodLevel::L3);
+    ready(&mut app, &[near, far], 1);
+    let body = part(app.world(), near, HumanPart::Body);
+    let image = |world: &World, handle: &Option<Handle<Image>>| {
+        let images = world.resource::<Assets<Image>>();
+        images.get(handle.as_ref().unwrap()).unwrap().clone()
+    };
+    let skin = material(app.world(), body).clone();
+    let color = image(app.world(), &skin.base_color_texture);
+    let format = |image: &Image| image.texture_descriptor.format;
+    assert_eq!(format(&color), TextureFormat::Bc7RgbaUnormSrgb);
+    assert_eq!(color.data.as_ref().unwrap().len(), 5_592_432);
+    let normal = image(app.world(), &skin.normal_map_texture);
+    assert_eq!(format(&normal), TextureFormat::Bc5RgUnorm);
+    let crowd = part(app.world(), far, HumanPart::Body);
+    let atlas = image(
+        app.world(),
+        &material(app.world(), crowd).base_color_texture,
+    );
+    assert_eq!(format(&atlas), TextureFormat::Bc7RgbaUnormSrgb);
+    assert_eq!(atlas.width(), 256);
+
+    // A normal map gives its z to the callback.
+    let source = skin.normal_map_texture.unwrap();
+    let mut seen = Vec::new();
+    let own = edit_human_image(app.world_mut(), body, &source, |pixels| {
+        seen.extend_from_slice(pixels);
+        pixels[..4].copy_from_slice(&[255, 128, 128, 255]);
+    })
+    .unwrap();
+    assert_eq!(seen.len(), 2048 * 2048 * 4);
+    for pixel in seen.as_chunks::<4>().0.iter().step_by(997) {
+        let direction = Vec3::from_array([0, 1, 2].map(|c| f32::from(pixel[c]) / 127.5 - 1.0));
+        assert!((direction.length() - 1.0).abs() < 0.02, "{pixel:?}");
+    }
+    let edited = image(app.world(), &Some(own.clone()));
+    assert_eq!(format(&edited), TextureFormat::Rgba8Unorm);
+    assert_eq!(edited.data.unwrap()[..4], [255, 128, 128, 255]);
+    let bound = material(app.world(), body).normal_map_texture.as_ref();
+    assert_eq!(bound, Some(&own));
+    // The next edit goes on with the same image.
+    let again = edit_human_image(app.world_mut(), body, &own, |pixels| {
+        assert_eq!(pixels[..4], [255, 128, 128, 255]);
+    });
+    assert_eq!(again.unwrap(), own);
+    assert_eq!(
+        format(&image(app.world(), &Some(source))),
+        TextureFormat::Bc5RgUnorm
+    );
+}
+
 fn positions(world: &World, part: Entity) -> &[[f32; 3]] {
     let mesh = world
         .resource::<Assets<Mesh>>()

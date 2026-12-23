@@ -1,0 +1,151 @@
+// The fine relief of the skin of a face: one tile of 40 by 40 mm that repeats without a
+// seam. The shader of the skin lays it over the painted relief, where the maps of a human
+// say that pores are (see docs/skin.md).
+//
+// Each cell of a wrapped lattice has one pore: a round pit with a soft rim, some large and
+// open, most of them small. Shallow furrows run from pore to pore and divide the skin into
+// small fields, as on a cheek. A grain finer than that covers the fields.
+//
+// The map `ao` holds the height: white on the fields, dark in the pits.
+// Variety: low. bevy-human paints seed 0 for all humans.
+asset SkinPores {
+  size 1024x1024
+  output normal relief
+  output ao depth
+
+  // The pores along an edge of the tile, and the pixels for each of them.
+  const i32 CELLS = 32
+  const f32 STEP = 32.0
+  // The width of the band where the grain of one edge fades into the grain of the other.
+  const i32 BAND = 96
+
+  draw {
+    places = seed.initial().fork("places")
+    sizes = seed.initial().fork("sizes")
+    turns = seed.initial().fork("turns")
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #b4b4b4)
+      surface.paint(grain(seed.initial().fork("grain")))
+      // The furrows, also those that come in over an edge.
+      for y in -1..CELLS + 1 {
+        for x in -1..CELLS + 1 {
+          a = site(x, y, places)
+          b = site(x + 1, y, places)
+          c = site(x, y + 1, places)
+          furrow(a, b, random(x, y, turns.fork(1)))
+          furrow(a, c, random(x, y, turns.fork(2)))
+          // The third side of the fields, along one diagonal of the cell or the other.
+          across = random(x, y, turns.fork(3))
+          if (across.x < 0.5) {
+            furrow(a, site(x + 1, y + 1, places), across)
+          } else {
+            furrow(b, c, across)
+          }
+        }
+      }
+      for y in -1..CELLS + 1 {
+        for x in -1..CELLS + 1 {
+          pore(site(x, y, places), random(x, y, sizes), random(x, y, turns))
+        }
+      }
+    }
+    layer directions(encoding = surface.normal) {
+      surface.paint(height.normal(9.0, 0.9))
+    }
+    relief = directions
+    depth = height
+  }
+
+  // An index of the lattice inside the tile: the cells repeat over its edges.
+  wrap(index: i32) -> i32 {
+    return (index + CELLS) % CELLS
+  }
+
+  // Two random numbers from 0 to 1 of a cell.
+  random(x: i32, y: i32, key: seed) -> vec2 {
+    cell = {wrap(x), wrap(y)}
+    return cell.jitter(cell, key) - cell
+  }
+
+  // The pore of a cell. It stays away from the pores of the cells around it.
+  site(x: i32, y: i32, key: seed) -> vec2 {
+    return ({x, y} + {0.14, 0.14} + 0.72 * random(x, y, key)) * STEP
+  }
+
+  // One pit: a wide soft funnel and a dark middle, a little longer than wide.
+  pore(at: vec2, size: vec2, turn: vec2) {
+    // Most pores are small. Few are wide open.
+    r = 2.7 + 5.6 * pow(size.x, 2.6)
+    deep = 0.42 + 0.58 * size.y
+    long = {1.0 - 0.16 * turn.x, 1.0 + 0.36 * turn.x}
+    for i in 0..9 {
+      t = float(i) / 8.0
+      k = lerp(2.5, 0.42, pow(t, 0.8))
+      oval(at, long * r * k, color.set_a(#101010, int(255.0 * deep * lerp(0.035, 0.30, t * t))))
+    }
+  }
+
+  // One furrow between two pores: a wide shallow part under a narrow one. Many fade out.
+  furrow(a: vec2, b: vec2, roll: vec2) {
+    side = {b.y - a.y, a.x - b.x}
+    middle = (a + b) * 0.5 + side * ((roll.x - 0.5) * 0.34)
+    strength = smoothstep(0.25, 1.0, roll.y)
+    curve(a, middle, b, 9.0, color.set_a(#5c5c5c, int(20.0 * strength)))
+    curve(a, middle, b, 4.6, color.set_a(#505050, int(26.0 * strength)))
+    curve(a, middle, b, 2.2, color.set_a(#484848, int(38.0 * strength)))
+  }
+
+  // Noise that goes on over the edges of the tile: in a band at the left and at the top it
+  // fades from the noise behind the opposite edge.
+  grain(key: seed) -> layer {
+    layer whole(alpha = surface.source_over) {
+      surface.paint(rows(key, 0))
+      over = rows(key, 1024)
+      clip(band(0, 1)) {
+        surface.paint(over)
+      }
+    }
+    return whole
+  }
+
+  rows(key: seed, top: i32) -> layer {
+    layer row(alpha = surface.source_over) {
+      speckle(key, 0, top)
+      layer over(alpha = surface.source_over) {
+        speckle(key, 1024, top)
+      }
+      clip(band(1, 0)) {
+        surface.paint(over)
+      }
+    }
+    return row
+  }
+
+  // The grain of the tile that begins at `left` and `top`.
+  speckle(key: seed, left: i32, top: i32) {
+    rect(0, 0, 1024, 1024, #b4b4b4)
+    // Fields of a third of a millimeter with soft borders, and speckles on them.
+    fields = noise.mask({left, top}, {1024, 1024}, noise.mode_cell_edge, {0.088, 0.098}, 0.10, key.fork(2), octaves = 1, softness = 0.34, comparison = noise.below, warp_amount = 0.35)
+    surface.paint(mask.offset(fields, 0 - left, 0 - top), #6c6c6c5c)
+    fine = noise.mask({left, top}, {1024, 1024}, noise.mode_value, {0.19, 0.22}, 0.5, key, octaves = 1, softness = 0.9, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(mask.offset(fine, 0 - left, 0 - top), #d2d2d270)
+    broad = noise.mask({left, top}, {1024, 1024}, noise.mode_fbm, {0.045, 0.052}, 0.0, key.fork(1), octaves = 2, softness = 0.9, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(mask.offset(broad, 0 - left, 0 - top), #8e8e8e70)
+  }
+
+  // Full at an edge of the tile, nothing after the band.
+  band(across: i32, down: i32) -> mask {
+    layer fade(alpha = surface.source_over) {
+      for i in 0..BAND {
+        alpha = int(255.0 * (1.0 - smoothstep(0.0, 1.0, (float(i) + 0.5) / float(BAND))))
+        if (across == 1) {
+          rect(i, 0, 1, 1024, color.set_a(#ffffff, alpha))
+        }
+        if (down == 1) {
+          rect(0, i, 1024, 1, color.set_a(#ffffff, alpha))
+        }
+      }
+    }
+    return mask.from(fade)
+  }
+}

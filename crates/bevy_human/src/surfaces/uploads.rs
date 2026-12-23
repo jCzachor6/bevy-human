@@ -694,10 +694,13 @@ fn material(binding: &Binding) -> StandardMaterial {
     material
 }
 
-/// Edit the base level of an RGBA8 texture on one generated surface. Pass the entity
-/// with HumanPart and a handle from its [`human_material`](crate::human_material). The first edit copies the
-/// shared image. All slots of that material that use the packed image switch together.
-/// The callback receives row-major RGBA bytes. Mip levels are regenerated afterwards.
+/// Edit the first level of a texture on one generated surface. Pass the entity
+/// with HumanPart and a handle from its [`human_material`](crate::human_material). The callback
+/// receives row-major RGBA bytes; a normal map has its x, y and z in them.
+///
+/// The first edit makes an RGBA8 copy for this actor, also where the shared image is compressed.
+/// All slots of that material that use the packed image switch together. The smaller levels
+/// are made again after each edit.
 pub fn edit_human_image(
     world: &mut World,
     part: Entity,
@@ -707,10 +710,43 @@ pub fn edit_human_image(
     let binding = world
         .get::<Binding>(part)
         .ok_or_else(|| error("expected a generated surface"))?;
-    let private = binding.edits.iter().any(|edit| edit.handle == *source);
     if binding.surface.paint.hair.is_some() {
         return Err(error("the hair material has no editable images"));
     }
+    let known = binding.edits.iter().find(|edit| edit.handle == *source);
+    let known = known.map(|edit| edit.slot);
+    let shared = binding.surface.paint.images.iter().position(|image| {
+        let image = image.as_ref();
+        image.is_some_and(|image| image.handle.get() == Some(source))
+    });
+    let slot = known
+        .or(shared)
+        .ok_or_else(|| error("the image does not belong to this surface material"))?;
+    let content = CONTENTS[slot];
+    let handle = match known {
+        Some(_) => source.clone(),
+        None => own_image(world, part, slot, source)?,
+    };
+    let mut images = world.resource_mut::<Assets<Image>>();
+    let mut image = images
+        .get_mut(&handle)
+        .ok_or_else(|| error("missing image"))?;
+    let first = image.width() as usize * image.height() as usize * 4;
+    let data = image.data.as_mut();
+    let data = data.ok_or_else(|| error("missing image pixels"))?;
+    data.truncate(first);
+    edit(data);
+    blocks::add_levels(&mut image, content, blocks::threads());
+    Ok(handle)
+}
+
+/// Give a surface its own copy of a shared image, as RGBA8.
+fn own_image(
+    world: &mut World,
+    part: Entity,
+    slot: usize,
+    source: &Handle<Image>,
+) -> HumanResult<Handle<Image>> {
     let surface =
         SurfaceMaterial::of(world, part).ok_or_else(|| error("missing surface material"))?;
     let mut material = surface
@@ -742,68 +778,28 @@ pub fn edit_human_image(
         .resource::<Assets<Image>>()
         .get(source)
         .ok_or_else(|| error("missing image"))?;
-    let srgb = match image.texture_descriptor.format {
-        TextureFormat::Rgba8UnormSrgb => true,
-        TextureFormat::Rgba8Unorm => false,
-        _ => return Err(error("the edit requires an RGBA8 image")),
-    };
-    let bytes = image
-        .data
-        .as_ref()
-        .ok_or_else(|| error("missing image pixels"))?
-        .len();
-    let base = image.width() as usize * image.height() as usize * 4;
-    if bytes < base {
-        return Err(error("incomplete image data"));
-    }
-    let handle = if private {
-        source.clone()
-    } else {
-        let slot = binding
-            .surface
-            .paint
-            .images
-            .iter()
-            .position(|image| {
-                image
-                    .as_ref()
-                    .is_some_and(|image| image.handle() == *source)
-            })
-            .unwrap_or(usize::MAX);
-        let allocation = Allocation::private(bytes);
-        let limit = world.resource::<HumanResourceLimits>().image_bytes;
-        world.resource_mut::<Residency>().images.reserve(
-            vec![allocation.clone()],
-            limit,
-            "image",
-        )?;
-        let mut images = world.resource_mut::<Assets<Image>>();
-        let copy = images.get(source).unwrap().clone();
-        let handle = images.add(copy);
-        for slot in slots {
-            if slot.as_ref() == Some(source) {
-                *slot = Some(handle.clone());
-            }
+    let pixels = blocks::first_level(image)?;
+    let mut copy = image.clone();
+    copy.texture_descriptor.format = Blocks::None.format(CONTENTS[slot]);
+    let allocation = Allocation::private(pixels.len() + pixels.len() / 3);
+    copy.data = Some(pixels);
+    let limit = world.resource::<HumanResourceLimits>().image_bytes;
+    world
+        .resource_mut::<Residency>()
+        .images
+        .reserve(vec![allocation.clone()], limit, "image")?;
+    let handle = world.resource_mut::<Assets<Image>>().add(copy);
+    for slot in slots {
+        if slot.as_ref() == Some(source) {
+            *slot = Some(handle.clone());
         }
-        surface.edit(world, |base| *base = material);
-        world
-            .get_mut::<Binding>(part)
-            .unwrap()
-            .edits
-            .push(PrivateImage {
-                slot,
-                handle: handle.clone(),
-                _allocation: allocation,
-            });
-        handle
-    };
-    let mut images = world.resource_mut::<Assets<Image>>();
-    let mut image = images.get_mut(&handle).unwrap();
-    let data = image.data.as_mut().unwrap();
-    data.truncate(base);
-    edit(data);
-    if image.texture_descriptor.mip_level_count > 1 {
-        add_mip_levels(&mut image, srgb);
     }
+    surface.edit(world, |base| *base = material);
+    let mut binding = world.get_mut::<Binding>(part).expect("found above");
+    binding.edits.push(PrivateImage {
+        slot,
+        handle: handle.clone(),
+        _allocation: allocation,
+    });
     Ok(handle)
 }

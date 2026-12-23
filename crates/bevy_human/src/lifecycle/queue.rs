@@ -308,7 +308,7 @@ pub(super) fn dispatch(world: &mut World) {
         let recipe = job.recipe.clone();
         let registry = job.registry.clone();
         #[cfg(feature = "render")]
-        let render = world.resource::<crate::surfaces::RenderCache>().clone();
+        let render = crate::surfaces::RenderCache::of(world);
         job.stage = Stage::Running(pool.spawn(async move {
             registry
                 .build(

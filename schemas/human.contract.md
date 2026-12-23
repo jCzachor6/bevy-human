@@ -171,7 +171,7 @@ with a color image, a normal image, and material maps of 2048 by 2048 pixels in 
 A model with another texture layout gets its default material, and the result has a diagnostic at `/skin`.
 The package ID `human.skin` is reserved. Reject it in `packages`.
 
-The skin is a base and the layers `blush`, `age`, `freckles`, and `moles`, painted in this order.
+The skin is a base and the layers `blush`, `age`, `freckles`, `moles`, and `scalp`, painted in this order.
 The base uses `skin.seed`, or `face.seed` when `skin.seed` is `null`. A layer uses its own `seed`;
 if that seed is `null`, the layer uses the seed of the skin. A layer that `skin.layers` does not name is on.
 A disabled layer is not painted. Its inputs are still checked. Reject an unknown layer name, `base` included,
@@ -191,6 +191,14 @@ with `HUMAN_UNKNOWN_CONTROL`. Inputs follow the rules of the face parts.
 | `freckles` | `amount` | `[0,1]` |
 | `freckles` | `tint` | Color of the freckles |
 | `moles` | `amount` | `[0,1]` |
+| `scalp` | `strength` | `[0,1]`: how dark the roots of the hair make the skin; `0` hides them |
+| `scalp` | `tint`, `gray` | Color of the hair, and the fraction of gray hair |
+| `scalp` | `part` | `[0,1]`: `0` for no part, `1` for a clear one |
+| `scalp` | `bald` | `[0,1]`: `0` for a full head, `1` for hair only at the sides and the back |
+
+The layer `scalp` shows the roots of the hair. With a `hair` object, its seed and each input that the recipe
+does not set follow the hair. Without a `hair` object the layer is off, unless `skin.layers` names it: that is
+a shaved head.
 
 The base and `blush` show on the left side the mirror image of the right side. `age`, `freckles`, and `moles`
 are painted for each side: the number and the color of their marks are the same on both sides, their places are not.
