@@ -452,7 +452,9 @@ fn paint(
     })
     .map_err(|e| error(e.to_string()).with_asset(id))?;
     if is_tissue(id) {
-        timed(&mut times.paint, || crate::shading::pack(&mut resolved.maps));
+        timed(&mut times.paint, || {
+            crate::shading::pack(&mut resolved.maps)
+        });
     } else if !cfg!(feature = "material-maps") {
         // Skip the work for a map that the shader cannot use.
         resolved.maps.coat = None;

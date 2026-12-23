@@ -105,7 +105,8 @@ impl<'de> Visitor<'de> for Node<'_, '_> {
     }
 }
 
-pub(super) fn parse(text: &str, limits: &RecipeLimits) -> HumanResult<HumanRecipe> {
+/// The JSON of a recipe or of a part of one, within the limits.
+pub(super) fn value(text: &str, limits: &RecipeLimits) -> HumanResult<Value> {
     if text.len() > limits.bytes {
         return Err(HumanError::new(
             ErrorCode::HumanResourceLimit,
@@ -119,7 +120,7 @@ pub(super) fn parse(text: &str, limits: &RecipeLimits) -> HumanResult<HumanRecip
         error: RefCell::new(None),
     };
     let mut deserializer = serde_json::Deserializer::from_str(text);
-    let value = Node {
+    Node {
         state: &state,
         pointer: String::new(),
         depth: 0,
@@ -131,8 +132,14 @@ pub(super) fn parse(text: &str, limits: &RecipeLimits) -> HumanResult<HumanRecip
             .error
             .into_inner()
             .unwrap_or_else(|| HumanError::new(ErrorCode::HumanSyntax, "", error.to_string()))
-    })?;
+    })
+}
 
+pub(super) fn parse(text: &str, limits: &RecipeLimits) -> HumanResult<HumanRecipe> {
+    read(value(text, limits)?)
+}
+
+pub(super) fn read(value: Value) -> HumanResult<HumanRecipe> {
     serde_path_to_error::deserialize(value.into_deserializer()).map_err(|error| {
         let mut pointer = String::new();
         for segment in error.path() {

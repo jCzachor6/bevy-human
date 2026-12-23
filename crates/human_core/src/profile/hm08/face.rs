@@ -5,7 +5,6 @@ use super::{
     SIDES,
     eyelids::{LidShape, fit_lids},
     layout::lips,
-    proportions::Proportions,
 };
 use crate::{
     HumanRecipe, Vec3,
@@ -19,7 +18,6 @@ pub(crate) struct RestFace {
     /// The skin beside the right and the left corner of the mouth.
     corners: [MouthCorner; 2],
     pub(super) lids: [Vec<Vec<usize>>; 2],
-    proportions: Proportions,
 }
 
 /// The skin around one corner of the mouth.
@@ -57,7 +55,6 @@ impl RestFace {
             corners: [-1., 1.].map(|side| MouthCorner::new(model, &mouth, side)),
             mouth,
             lids: lids.map(logical),
-            proportions: Proportions::new(model),
         }
     }
 
@@ -68,7 +65,6 @@ impl RestFace {
 
     pub(crate) fn fit(&self, model: &BaseModel, points: &mut [Vec3], recipe: &HumanRecipe) {
         let control = |name: &str| recipe.modifiers.get(name).copied().unwrap_or_default() as f32;
-        self.proportions.place(model, points, recipe);
         // A dropped jaw and independently positioned lips can have a
         // deliberate opening. Do not close it or move the teeth to meet it.
         let open = control("chin/chin-jaw-drop-decr|incr") > 0.
@@ -95,7 +91,7 @@ impl RestFace {
         );
         for (i, (name, _)) in SIDES.iter().enumerate() {
             let helper = &model.groups[*name];
-            let raw = self.proportions.resize(points, helper, i);
+            let raw = crate::face::globe(points, helper);
             fit_lids(
                 points,
                 &self.lids[i],
