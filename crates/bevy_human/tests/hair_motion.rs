@@ -22,7 +22,7 @@ use bevy_human::{
     HumanRequest, HumanResourceLimits, HumanSimulationReset, HumanWind,
     bevy_human_hair::{
         HairBody, HairFrame, HairKind, HairMotion, HairMotionStatus, HairObstacle, HairRig,
-        HairStyle, HairSurface, ScalpLandmarks, Style,
+        HairSurface, ScalpLandmarks, Style,
     },
     human_core::{self, build::GeneratedPart, recipe::Skinning},
 };

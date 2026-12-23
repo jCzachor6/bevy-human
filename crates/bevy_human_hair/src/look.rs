@@ -41,6 +41,11 @@ impl HairLook {
         let (silver, white) = (linear(SILVER), linear(WHITE));
         let turned = ((spec.gray - 0.6) / 0.4).clamp(0.0, 1.0);
         let turned = turned * turned * (3.0 - 2.0 * turned);
+        // The gray hairs of a beard are white from the start.
+        let turned = match spec.style.kind() {
+            HairKind::Scalp => turned,
+            HairKind::Beard => turned.max(0.75),
+        };
         Self {
             pigment: linear(spec.tint),
             gray_pigment: std::array::from_fn(|c| silver[c] + (white[c] - silver[c]) * turned),

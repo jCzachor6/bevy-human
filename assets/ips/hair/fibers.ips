@@ -175,7 +175,7 @@ asset Fibers {
       begin = 0.25 * early; last = 0.95 - 2.1 * (1.0 - last); drift = drift * 1.9; point = 0.36 / float(locks); body = 1.5 / float(locks); strays = 0.26; sway = 6.0
     }
     if (cell == 9) { begin = 0.48 * early; last = min(1.0, begin + (0.42 to 0.54)); sway = 3.0; strays = 1.0 }
-    if (cell == 10) { begin = 0.48 * early; last = min(1.0, begin + (0.40 to 0.52)); sway = 2.0; strays = 1.0; steps = 34 }
+    if (cell == 10) { begin = 0.48 * early; last = min(1.0, begin + (0.40 to 0.52)); sway = 2.0; strays = 1.0; steps = 46 }
     if (cell == 4) { root = 0.0; middle = 0.0; drift = 0.0; bow = 0.0; sway = 0.0; body = 0.0; point = 0.0; first = 0.0; last = 1.0; tone = 0.78; thick = 12.0 }
 
     // The sides of a strip are no lines: most fibers there cover only a part of the length.
@@ -209,10 +209,10 @@ asset Fibers {
       bend = wave * sway * sin(t * rate + phase) * smoothstep(0.0, 0.25, t)
       if (cell != 4) { bend = bend + 3.6 * weave * sin(f * swell + from_there) * smoothstep(0.0, 0.2, t) }
       if (cell == 9 || cell == 10) {
-        // Side by side, but no two quite parallel, with a slight bow. Coiled hair winds eleven times in a tile.
+        // Side by side, but no two quite parallel, with a slight bow. Coiled hair winds sixteen times in a tile.
         aim = root * reach + turn * 34.0 * t
         bend = bend + across * 16.0 * t * t
-        if (cell == 10) { bend = bend + (10.0 + 2.0 * wave) * sin(f * 69.0 + phase * 2.0) * smoothstep(0.0, 0.1, t) }
+        if (cell == 10) { bend = bend + (7.5 + 1.5 * wave) * sin(f * 98.0 + phase * 2.0) * smoothstep(0.0, 0.1, t) }
       }
       next_x = center + clamp(lerp(from_x, aim, join) + bend, -114.0, 114.0)
       next_y = lerp(root_y, 8.0 + tip * 494.0, t)

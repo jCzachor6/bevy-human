@@ -32,16 +32,16 @@ material Face {
   over = smoothstep(0.208 - 0.050 * under, 0.240, ax)
   // The moustache: from below the nose down to the red of the lip. Its border runs from the
   // wing of the nose around the corner of the mouth. In the middle it is a little thinner.
-  top = -0.104 + 0.155 * smoothstep(0.16, 0.36, ax) + 0.012 * bays
-  lip = smoothstep(top - 0.010, top + 0.022, y) * (1.0 - smoothstep(-0.018, -0.003, y - rim)) * lerp(0.74, 1.0, smoothstep(0.0, 0.035, ax)) * (1.0 - smoothstep(0.255, 0.285, ax))
+  top = -0.104 + 0.155 * smoothstep(0.08, 0.36, ax) + 0.012 * bays
+  lip = smoothstep(top - 0.010, top + 0.022, y) * (1.0 - smoothstep(-0.018, -0.003, y - rim)) * lerp(0.85, 1.0, smoothstep(0.0, 0.035, ax)) * (1.0 - smoothstep(0.255, 0.285, ax))
   // Past the corner of the mouth and over the cheek.
   soft = lerp(0.030, 0.085, smoothstep(0.27, 0.48, ax))
   side = smoothstep(upper - 0.4 * soft, upper + soft, y)
   // Under the mouth: a tuft in the middle that gets narrower down, two bare places beside it, and
   // the chin.
   tuft = smoothstep(-0.014, 0.010, y) * (1.0 - smoothstep(0.026, 0.110 - 0.5 * clamp(y, 0.0, 0.08), ax))
-  bare = 0.040 * smoothstep(0.03, 0.10, ax) * (1.0 - smoothstep(0.15, 0.22, ax))
-  chin = max(tuft, smoothstep(0.030, 0.108, y + 0.03 * bays - bare))
+  bare = 0.046 * smoothstep(0.03, 0.09, ax) * (1.0 - smoothstep(0.12, 0.21, ax))
+  chin = max(tuft, smoothstep(0.000, 0.090, y + 0.03 * bays - bare))
   // It ends on the neck, before the ear, and on a line from the lobe down behind the jaw.
   neck = 1.0 - smoothstep(edge + reach - 0.14, edge + reach + 0.05, y + 0.05 * bays)
   behind = ax - 1.064 + 1.13 * clamp(y - 0.211, 0.0, 0.209) + 0.8 * max(0.0, y - 0.42) + 0.03 * bays
