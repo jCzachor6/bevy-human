@@ -20,6 +20,8 @@ use std::{
 };
 
 type Failure = Box<dyn std::error::Error + Send + Sync>;
+/// The triangles of a garment that stay visible, its points and its color.
+type Layer<'a> = (Vec<[u32; 3]>, &'a [Vec3], Vec3);
 
 struct Model<'a> {
     points: &'a [Vec3],
@@ -401,7 +403,7 @@ fn main() -> Result<(), Failure> {
         Vec3::new(0.46, 0.38, 0.36),
         Vec3::new(0.72, 0.55, 0.42),
     ];
-    let mut visible: Vec<(Vec<[u32; 3]>, &[Vec3], Vec3)> = Vec::new();
+    let mut visible: Vec<Layer<'_>> = Vec::new();
     for k in (0..room.programs.len()).rev() {
         let made = room.made(k)?;
         let covered: Vec<bool> = made

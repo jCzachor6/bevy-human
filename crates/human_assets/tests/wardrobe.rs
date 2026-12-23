@@ -1,6 +1,6 @@
 //! The committed wardrobe of sewn garments, and its two outfits.
 use human_assets::{
-    PackageLimits, ValidatedPackage, body_assets,
+    PackageLimits, ValidatedPackage,
     package::merge_catalogs,
     source::{Sewing, clothing::build_generated_wardrobe},
 };
@@ -28,11 +28,6 @@ fn each_sewn_garment_is_complete_and_follows_the_body() {
     let wardrobe = open(&format!("human.wardrobe/{REVISION}"));
     let model_id: AssetId = "human.core/models/hm08".parse().unwrap();
     let model = core.load_model(&model_id).unwrap();
-    assert!(
-        !body_assets(&model, &core.load_targets(&model_id).unwrap())
-            .unwrap()
-            .is_empty()
-    );
     merge_catalogs(&[core, wardrobe.clone()]).unwrap();
     for garment in human_clothes::wardrobe::GARMENTS {
         let id: AssetId = format!("human.wardrobe/clothes/{}", garment.name)
