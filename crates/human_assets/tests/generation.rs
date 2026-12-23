@@ -129,7 +129,7 @@ fn real_package_binds_every_control_and_deforms_from_the_base() {
         .unwrap();
         generate(&resolved).unwrap()
     };
-    let young = varied(0.0, None);
+    let young = varied(0.5, None);
     let old = varied(1.0, None);
     assert_eq!(
         young.logical_positions.len(),
