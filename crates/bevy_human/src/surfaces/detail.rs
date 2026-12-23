@@ -301,9 +301,7 @@ impl Builder<'_> {
         };
         let hair = paint.hair.as_ref().filter(|_| !proxy);
         let hair = hair.map(|hair| &**hair.atlas());
-        let tangents = hair.is_some()
-            || paint.material.normal_texture.is_some()
-            || paint.kinds.contains(&MapKind::Anisotropy);
+        let tangents = hair.is_some() || paint.needs_tangents();
         let key = MeshKey {
             fit: if proxy {
                 ContentDigest::of(b"joint-shadow-boxes")

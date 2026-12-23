@@ -129,6 +129,7 @@ impl SurfaceMaterial {
             }
             Shading::Eye => {
                 let extension = EyeShading::default();
+                let base = eye::wet(base);
                 Self::Eye(store(world, EyeMaterial { base, extension }))
             }
             Shading::Strand => {

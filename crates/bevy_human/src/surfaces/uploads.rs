@@ -609,8 +609,10 @@ impl Uploads {
                         rest_geometry: geometry.clone(),
                     });
                 }
-                // The hair keeps its fitted frame; the pose turns it with the skin.
-                let tangents = paint.hair.is_some() || paint.kinds.contains(&MapKind::Anisotropy);
+                // The hair and the eyes keep their fitted frame; the pose turns it with the skin.
+                let tangents = paint.hair.is_some()
+                    || paint.material.id == FaceKind::Eyes.material()
+                    || paint.kinds.contains(&MapKind::Anisotropy);
                 #[cfg(feature = "tinynedo")]
                 let tangents = tangents || (part == HumanPart::Body && pose_tangents);
                 if tangents

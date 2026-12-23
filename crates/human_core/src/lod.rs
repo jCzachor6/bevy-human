@@ -10,7 +10,7 @@ use crate::{
 };
 
 /// Change this version when the topology, UV layout or the reduction rules change.
-pub const REDUCTION_VERSION: u32 = 3;
+pub const REDUCTION_VERSION: u32 = 4;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DetailLevel {
@@ -168,9 +168,9 @@ pub fn reduce(
 fn eyes(level: DetailLevel) -> Vec<u32> {
     use crate::face::{EYE_SEGMENTS, EYE_VERTICES};
     let (rings, step): (&[usize], usize) = match level {
-        DetailLevel::L1 => (&[2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15], 2),
-        DetailLevel::L2 => (&[3, 5, 7, 9, 11, 14], 4),
-        _ => (&[5, 8, 12], 8),
+        DetailLevel::L1 => (&[2, 4, 6, 7, 8, 9, 10, 11, 12, 14, 17], 2),
+        DetailLevel::L2 => (&[3, 6, 8, 10, 12, 16], 4),
+        _ => (&[6, 9, 14], 8),
     };
     let mut indices = Vec::new();
     for first in [0, EYE_VERTICES] {

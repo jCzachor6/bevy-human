@@ -10,6 +10,7 @@ use bevy::{
     },
     shader::ShaderRef,
 };
+use human_core::face::{CORNEA_HEIGHT, EYE_IMAGE_ANGLE, IRIS_ANGLE, IRIS_UV_RADIUS};
 
 /// A standard material with the painted maps, shaded as an eye.
 pub type EyeMaterial = ExtendedMaterial<StandardMaterial, EyeShading>;
@@ -27,15 +28,37 @@ pub struct EyeShading {
 }
 
 /// The layout matches `EyeValues` in `eye.wesl`.
-#[derive(ShaderType, Clone, Copy, Debug, Default)]
+#[derive(ShaderType, Clone, Copy, Debug)]
 pub struct EyeValues {
-    pub reserved: Vec4,
+    /// The shape of the eyeball and of its image: the angle of the edge of the iris from the gaze
+    /// axis, the radius of the iris in the image, the angle at the border of the image, and the
+    /// height of the cornea in radii of the eyeball. The mesh has the same shape.
+    pub shape: Vec4,
+    /// The perceptual roughness of the cornea and of the tears on the white, the strength of the
+    /// reflection, and the depth of the fibres of the iris.
+    pub surface: Vec4,
+}
+
+impl Default for EyeValues {
+    fn default() -> Self {
+        Self {
+            shape: Vec4::new(IRIS_ANGLE, IRIS_UV_RADIUS, EYE_IMAGE_ANGLE, CORNEA_HEIGHT),
+            surface: Vec4::new(0.045, 0.17, 0.85, 1.6),
+        }
+    }
 }
 
 impl From<&EyeShading> for EyeValues {
     fn from(shading: &EyeShading) -> Self {
         shading.values
     }
+}
+
+/// The wet surface is the clear coat of the standard lighting, which is a part of the shader only
+/// when the material has one.
+pub(super) fn wet(mut base: StandardMaterial) -> StandardMaterial {
+    base.clearcoat = 1.0;
+    base
 }
 
 pub(super) fn install(app: &mut App, draws: bool) {

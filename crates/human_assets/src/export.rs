@@ -278,7 +278,7 @@ fn face_material(kind: FaceKind, face: &Face) -> AssetResult<ResolvedMaterial> {
     // Brows and lashes are blended. The teeth strips show both of their sides, and the transparent
     // pixels between two crowns are cut out.
     let (roughness, double_sided, alpha_blend, alpha_cutoff) = match kind {
-        FaceKind::Eyes => (0.22, false, false, None),
+        FaceKind::Eyes => (0.12, false, false, None),
         FaceKind::Lashes | FaceKind::Eyebrows => (0.7, true, true, None),
         FaceKind::Teeth => (0.3, true, false, Some(0.5)),
         FaceKind::Tongue => (0.5, false, false, None),
@@ -294,13 +294,7 @@ fn face_material(kind: FaceKind, face: &Face) -> AssetResult<ResolvedMaterial> {
     Ok(ResolvedMaterial {
         material: NativeMaterial {
             id: kind.material(),
-            // The sclera sits in a recessed socket. Keep the dielectric
-            // reflection bright over the softer diffuse color.
-            color_srgba: if kind == FaceKind::Eyes {
-                [0.86, 0.86, 0.87, 1.]
-            } else {
-                [1.0; 4]
-            },
+            color_srgba: [1.0; 4],
             roughness,
             metallic: 0.0,
             double_sided,

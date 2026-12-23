@@ -221,6 +221,17 @@ struct Paint {
     hair: Option<hair::HairPaint>,
 }
 
+impl Paint {
+    /// The maps with directions and the shaders of the hair and the eyes need the frame of the
+    /// surface.
+    fn needs_tangents(&self) -> bool {
+        self.hair.is_some()
+            || self.material.id == FaceKind::Eyes.material()
+            || self.material.normal_texture.is_some()
+            || self.kinds.contains(&MapKind::Anisotropy)
+    }
+}
+
 #[derive(Clone)]
 struct PreparedSurface {
     paint_key: Option<PaintKey>,
@@ -364,6 +375,7 @@ pub(crate) fn prepare(
         let hair = *id == bevy_human_hair::material();
         let mipmaps = body
             || hair
+            || *id == FaceKind::Eyes.material()
             || *id == FaceKind::Eyebrows.material()
             || *id == FaceKind::Lashes.material();
         // The images of the hair depend only on its atlas. A recolour shares them.
@@ -425,9 +437,7 @@ pub(crate) fn prepare(
             .checked_sub(paint.decode_cost)
             .ok_or_else(over_budget)?;
         crate::registry::check_cancelled(cancelled)?;
-        let tangents = paint.hair.is_some()
-            || paint.material.normal_texture.is_some()
-            || paint.kinds.contains(&MapKind::Anisotropy);
+        let tangents = paint.needs_tangents();
         // Coverage can change a subset of the surfaces. Only their index streams differ.
         let indices = ContentDigest::of(
             &geometry
@@ -674,6 +684,11 @@ fn prepare_mesh(
     // The hair material reads the fitted frame and the strand values of each strip.
     if let Some(strands) = strands {
         hair::add_strand_attributes(&mut mesh, strands);
+    } else if tangents && *id == FaceKind::Eyes.material() {
+        mesh.insert_attribute(
+            Mesh::ATTRIBUTE_TANGENT,
+            human_core::face::eye_tangents(geometry),
+        );
     } else if tangents && !geometry.indices.is_empty() {
         // A normal map and an anisotropy map need the directions of the UV axes.
         generate_tangents(&mut mesh, normals)
