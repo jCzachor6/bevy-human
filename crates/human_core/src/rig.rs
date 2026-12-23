@@ -977,7 +977,7 @@ pub(crate) fn fit_with_model(
         && let Some(model) = model
         && let Some(face) = crate::skin::rest_face(model)
     {
-        face.lid_weights(model, positions, &bones, &rest_globals, &mut weights)?;
+        face.lid_weights(positions, &bones, &rest_globals, &mut weights)?;
     }
     let signature = fit_signature(assets, body_digest, &bones, &inverse_binds, &weights);
     let rig = FittedRig {

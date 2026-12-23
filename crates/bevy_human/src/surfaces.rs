@@ -20,7 +20,7 @@ use human_assets::{
 use human_core::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult,
     build::GenerationProducts,
-    face::FaceKind,
+    face::{FaceKind, strands::Strands},
     geometry::RenderGeometry,
     recipe::{Skinning, Surface},
     rig::{Influence, gpu4_weights},
@@ -222,12 +222,19 @@ struct Paint {
 }
 
 impl Paint {
-    /// The maps with directions and the shaders of the hair and the eyes need the frame of the
-    /// surface.
+    /// The maps with directions and the shaders of the hair, the eyes, the brows and the lashes
+    /// need the frame of the surface.
     fn needs_tangents(&self) -> bool {
+        self.fitted_frame() || self.material.normal_texture.is_some()
+    }
+
+    /// The frame comes from the fit, not from the image. The pose turns it with the skin.
+    fn fitted_frame(&self) -> bool {
         self.hair.is_some()
-            || self.material.id == FaceKind::Eyes.material()
-            || self.material.normal_texture.is_some()
+            || matches!(
+                FaceKind::from_material(&self.material.id),
+                Some(FaceKind::Eyes | FaceKind::Eyebrows | FaceKind::Lashes)
+            )
             || self.kinds.contains(&MapKind::Anisotropy)
     }
 }
@@ -250,6 +257,13 @@ pub(crate) struct Prepared {
     pub spec: Spec,
     surfaces: Vec<PreparedSurface>,
     binds: Option<Arc<Upload<SkinnedMeshInverseBindposes>>>,
+}
+
+/// The brows and the lashes. Their hairs are finer than a shadow map, and the strips below them
+/// are shade already, so they cast no shadow.
+pub(crate) fn is_face_hair(part: &HumanPart) -> bool {
+    matches!(part, HumanPart::Attachment(id)
+        if [FaceKind::Eyebrows, FaceKind::Lashes].iter().any(|kind| kind.asset() == *id))
 }
 
 /// The images of the packed maps of a material.
@@ -343,6 +357,7 @@ pub(crate) fn prepare(
     };
     let recipe = materials.human.recipe.recipe();
     let mut inputs = Vec::new();
+    let resolved = human_core::face::resolved(recipe);
     let body_id = body_material(materials.human);
     for index in 0..=generated.attachments.len() {
         crate::registry::check_cancelled(cancelled)?;
@@ -384,7 +399,7 @@ pub(crate) fn prepare(
         let source = if let Some(atlas) = &hair_atlas {
             atlas.key()
         } else if let Some(kind) = FaceKind::from_material(id) {
-            human_core::face::image_key(kind, &recipe.face)?
+            human_core::face::image_key(kind, &resolved)?
         } else if *id == human_core::skin::material() {
             let layout = human_core::skin::layout(&materials.human.model);
             let layout = layout.as_ref().as_ref().map_err(|why| error(why.clone()))?;
@@ -640,10 +655,24 @@ fn prepare_mesh(
 ) -> HumanResult<RestMesh> {
     // The hair shades with the frame of the hair around each strip, normals included.
     let strands = hair.map(|atlas| bevy_human_hair::strand_attributes(geometry, atlas));
-    let turned = strands.as_ref().map(|strands| RenderGeometry {
-        normals: strands.normals.clone(),
-        ..geometry.clone()
-    });
+    // The brows and the lashes draw each hair around its middle line.
+    let hairs = matches!(
+        FaceKind::from_material(id),
+        Some(FaceKind::Eyebrows | FaceKind::Lashes)
+    )
+    .then(|| Strands::of(geometry));
+    let turned = match (&strands, &hairs) {
+        (Some(strands), _) => Some(RenderGeometry {
+            normals: strands.normals.clone(),
+            ..geometry.clone()
+        }),
+        (_, Some(hairs)) => Some(RenderGeometry {
+            positions: hairs.positions.clone(),
+            normals: hairs.normals.clone(),
+            ..geometry.clone()
+        }),
+        _ => None,
+    };
     let geometry = turned.as_ref().unwrap_or(geometry);
     let mut mesh = Mesh::new(
         PrimitiveTopology::TriangleList,
@@ -693,6 +722,9 @@ fn prepare_mesh(
     // The hair material reads the fitted frame and the strand values of each strip.
     if let Some(strands) = strands {
         hair::add_strand_attributes(&mut mesh, strands);
+    } else if let Some(hairs) = hairs {
+        mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, hairs.tangents);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, hairs.widths);
     } else if tangents && *id == FaceKind::Eyes.material() {
         mesh.insert_attribute(
             Mesh::ATTRIBUTE_TANGENT,

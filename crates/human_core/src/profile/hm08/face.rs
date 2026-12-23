@@ -1,7 +1,7 @@
 //! Rest corrections for the polygon rings of the hm08 lip and eyelid islands.
 //! The first row turns inward to the mouth or socket.
 //! No fitting depends on the paint seed, the camera or the actor's current pose.
-use super::{LASHES, SIDES, eyelids::fit_lids, layout::lips};
+use super::{SIDES, eyelids::fit_lids, layout::lips};
 use crate::{
     HumanRecipe, Vec3,
     geometry::{BaseModel, Corner},
@@ -82,14 +82,7 @@ impl RestFace {
         };
         for (i, (name, _)) in SIDES.iter().enumerate() {
             let helper = &model.groups[*name];
-            fit_lids(
-                points,
-                &self.lids[i],
-                model,
-                helper,
-                left.distance(right),
-                LASHES[i],
-            );
+            fit_lids(points, &self.lids[i], model, helper, left.distance(right));
         }
     }
 }

@@ -164,7 +164,7 @@ mod tests {
                 })
                 .collect();
             let table: Vec<(&str, bool)> = kind
-                .inputs()
+                .painted_inputs()
                 .iter()
                 .map(|(name, expected)| (*name, *expected == InputKind::Color))
                 .collect();

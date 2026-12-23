@@ -17,7 +17,7 @@ pub use cloth::{ClothMaterial, ClothShading};
 pub use eye::{EyeMaterial, EyeShading};
 pub(crate) use skin::shape;
 pub use skin::{SkinMaterial, SkinShading, SkinValues};
-pub use strand::{StrandMaterial, StrandShading};
+pub use strand::{StrandMaterial, StrandShading, StrandValues};
 
 use crate::{HumanLodLevel as Level, HumanPart};
 use bevy::{
@@ -74,7 +74,8 @@ pub(crate) enum Shading {
     /// The teeth and the tongue: the material of the skin with values of their own.
     Mouth,
     Eye,
-    Strand,
+    Brow,
+    Lash,
     Cloth,
 }
 
@@ -90,7 +91,8 @@ impl Shading {
             HumanPart::Body | HumanPart::Hair => Self::Standard,
             HumanPart::Attachment(_) => match FaceKind::from_material(material) {
                 Some(FaceKind::Eyes) => Self::Eye,
-                Some(FaceKind::Eyebrows | FaceKind::Lashes) => Self::Strand,
+                Some(FaceKind::Eyebrows) => Self::Brow,
+                Some(FaceKind::Lashes) => Self::Lash,
                 Some(FaceKind::Teeth | FaceKind::Tongue) => Self::Mouth,
                 None => Self::Cloth,
             },
@@ -138,8 +140,12 @@ impl SurfaceMaterial {
                 let base = eye::wet(base);
                 Self::Eye(store(world, EyeMaterial { base, extension }))
             }
-            Shading::Strand => {
-                let extension = StrandShading::default();
+            Shading::Brow | Shading::Lash => {
+                let extension = StrandShading::new(match shading {
+                    Shading::Brow => StrandValues::BROWS,
+                    _ => StrandValues::LASHES,
+                });
+                let base = strand::fibres(base);
                 Self::Strand(store(world, StrandMaterial { base, extension }))
             }
             Shading::Cloth => {
@@ -250,7 +256,7 @@ mod tests {
             (&body, cloth.clone(), Shading::Standard),
             (&eyes, FaceKind::Eyes.material(), Shading::Eye),
             (&teeth, FaceKind::Teeth.material(), Shading::Mouth),
-            (&brows, FaceKind::Eyebrows.material(), Shading::Strand),
+            (&brows, FaceKind::Eyebrows.material(), Shading::Brow),
             (&HumanPart::Attachment(shirt), cloth, Shading::Cloth),
         ];
         for (part, material, near) in cases {
@@ -279,7 +285,8 @@ mod tests {
             Shading::Skin,
             Shading::Mouth,
             Shading::Eye,
-            Shading::Strand,
+            Shading::Brow,
+            Shading::Lash,
             Shading::Cloth,
         ] {
             let base = StandardMaterial {

@@ -408,7 +408,8 @@ pub fn resolve_material(
         return Ok(hair_material(&spec, &atlas));
     }
     if let Some(kind) = FaceKind::from_material(id) {
-        return face_material(kind, &materials.human.recipe.recipe().face);
+        let face = human_core::face::resolved(materials.human.recipe.recipe());
+        return face_material(kind, &face);
     }
     if *id == skin::material() {
         return skin_material(materials, surface);

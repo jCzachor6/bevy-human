@@ -2,7 +2,7 @@
 
 use human_core::{
     ContentDigest, ErrorCode, HumanError, HumanResult,
-    face::{FaceKind, InputKind, eyebrows::BrowShape, parse_color, program_digest},
+    face::{FaceKind, InputKind, parse_color, program_digest},
     recipe::{Face, FaceInput},
 };
 use std::{collections::BTreeMap, sync::OnceLock};
@@ -248,20 +248,15 @@ pub fn paint(kind: FaceKind, face: &Face) -> HumanResult<FaceImage> {
         kind.inputs(),
         &kind.part(face).inputs,
     )?;
-    if let Some(shape) = kind.shape_inputs(face) {
-        for (key, value) in shape {
-            inputs.retain(|(name, _)| *name != key);
-            inputs.push((key, PaintInput::Number(value)));
-        }
-    }
-    let mesh = (kind == FaceKind::Eyebrows).then(|| BrowShape::from_face(face).region_mesh());
+    let painted = kind.painted_inputs();
+    inputs.retain(|(name, _)| painted.iter().any(|(known, _)| known == name));
     let job = PaintJob {
         name: kind.name(),
         program: program(kind),
         digest: program_digest(kind),
-        seed: kind.seed(face),
+        seed: kind.image_seed(face),
         inputs: &inputs,
-        mesh: mesh.as_ref(),
+        mesh: None,
         size: None,
     };
     let painted = run(&job).map_err(|failure| failure.at(&pointer, kind.name()))?;

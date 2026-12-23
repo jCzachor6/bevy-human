@@ -1,22 +1,20 @@
 //! Eyes, eyelashes, eyebrows, teeth and tongue built in code on the fitted body.
 //!
-//! Brows and lashes share the atlas layout for curved hair strips. The other
-//! images show the right half of the character from the front, with the nose
-//! at the right edge. Each side has separate anchors to preserve asymmetry.
-//! The eye helpers give the center and radius of each eye. The lash strips
-//! follow the lids. The brows follow the skin above the eyes. Two helper
-//! strips supply the dental arches and a separate helper supplies the tongue.
+//! The eye helpers of the model give the center and the radius of each eye. The lashes grow on
+//! the edges of the fitted lids and the brows on the skin above the eyes, each side on its own
+//! anchors. Two helper strips supply the dental arches, and a separate helper the tongue. The
+//! images of the eyes, the teeth and the tongue show the right half of the character from the
+//! front, with the nose at the right edge.
 
 pub mod eyebrows;
 pub mod lashes;
-pub(crate) mod strands;
-use lashes::{LASH_BOTTOM, LASH_TOP};
+pub mod strands;
 
 use crate::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult, Vec2, Vec3,
     build::GeneratedPart,
     geometry::{BaseModel, Polygon, RenderGeometry},
-    recipe::{Face, FacePart},
+    recipe::{Face, FaceInput, FacePart, HumanRecipe},
     rig::Influence,
 };
 use std::{
@@ -87,15 +85,20 @@ const EYE_INPUTS: &[(&str, InputKind)] = &[
     ("limbus", number(0.0, 1.0)),
     ("redness", number(0.0, 1.0)),
 ];
+// The first input of the brows and of the lashes is the only one of their programs.
 const LASH_INPUTS: &[(&str, InputKind)] = &[
     ("tint", InputKind::Color),
-    ("length", number(0.5, 1.2)),
-    ("fullness", number(0.5, 1.5)),
+    ("length", number(0.5, 1.4)),
+    ("fullness", number(0.5, 1.35)),
+    ("lower", number(0.0, 1.5)),
 ];
 const BROW_INPUTS: &[(&str, InputKind)] = &[
     ("tint", InputKind::Color),
+    ("gray", number(0.0, 1.0)),
     ("thickness", number(0.5, 1.5)),
-    ("arch", number(0.3, 1.5)),
+    ("arch", number(0.0, 1.5)),
+    ("height", number(-1.0, 1.0)),
+    ("fullness", number(0.4, 1.45)),
 ];
 const TEETH_INPUTS: &[(&str, InputKind)] = &[("tint", InputKind::Color)];
 const TONGUE_INPUTS: &[(&str, InputKind)] = &[("tint", InputKind::Color)];
@@ -121,25 +124,76 @@ pub fn program_digest(kind: FaceKind) -> ContentDigest {
         [kind as usize]
 }
 
-/// Identity of a painted atlas. Resolve the same hair shape as the geometry builder.
+/// Identity of a painted image.
 pub fn image_key(kind: FaceKind, face: &Face) -> HumanResult<ContentDigest> {
     let mut inputs = crate::recipe::paint_inputs(&kind.part(face).inputs);
-    if let Some(shape) = kind.shape_inputs(face) {
-        for (name, value) in shape {
-            inputs.insert(
-                name.into(),
-                crate::recipe::FaceInput::Number(f64::from(value)),
-            );
-        }
-    }
+    inputs.retain(|name, _| kind.painted_inputs().iter().any(|(known, _)| known == name));
     let text = crate::recipe::canonical(&(
         crate::build::PAINT_CACHE_VERSION,
         kind.name(),
         program_digest(kind),
-        kind.seed(face),
+        kind.image_seed(face),
         inputs,
     ))?;
     Ok(ContentDigest::of(text.as_bytes()))
+}
+
+/// The face of a recipe with the values that follow from its hair and its body: brows and
+/// lashes in the colour of the hair, gray brows with gray hair, and the usual brows and lashes
+/// of a man or a woman. What the recipe sets stays.
+pub fn resolved(recipe: &HumanRecipe) -> Face {
+    let mut face = recipe.face.clone();
+    let hair = recipe.hair.as_ref();
+    let tint = hair
+        .and_then(|hair| hair.tint.as_deref())
+        .and_then(parse_color)
+        .unwrap_or_else(|| crate::hair::default_tint(&recipe.face));
+    // Brows and lashes are darker than light hair. Beside dark hair the eye sees no difference.
+    let [r, g, b] = tint.map(|c| f64::from(c) / 255.0);
+    let light = ((0.3 * r + 0.59 * g + 0.11 * b - 0.2) / 0.45).clamp(0.0, 1.0);
+    let darker = |share: f64| {
+        let [r, g, b] = [r, g, b].map(|c| (c * share * 255.0).round() as u8);
+        FaceInput::Color(format!("#{r:02x}{g:02x}{b:02x}"))
+    };
+    let male = recipe.body.gender;
+    let between = |woman: f64, man: f64| woman + (man - woman) * male;
+    // One face has fuller brows than the next one.
+    let roll = strands::samples(FaceKind::Eyebrows.seed(&recipe.face), 0xb0);
+    let vary = |i: usize, spread: f64| spread * (f64::from(roll[i] + roll[i + 1]) - 1.0);
+    for (name, value) in [
+        ("tint", darker(1.0 - 0.36 * light)),
+        (
+            "gray",
+            FaceInput::Number(hair.map_or(0.0, |hair| 0.85 * hair.gray)),
+        ),
+        (
+            "thickness",
+            FaceInput::Number(between(0.86, 1.14) + vary(0, 0.12)),
+        ),
+        (
+            "arch",
+            FaceInput::Number(between(0.95, 0.5) + vary(2, 0.22)),
+        ),
+        (
+            "height",
+            FaceInput::Number(between(0.1, -0.4) + vary(4, 0.2)),
+        ),
+        (
+            "fullness",
+            FaceInput::Number(between(0.95, 1.15) + vary(6, 0.12)),
+        ),
+    ] {
+        face.eyebrows.inputs.entry(name.into()).or_insert(value);
+    }
+    for (name, value) in [
+        ("tint", darker(0.72 - 0.3 * light)),
+        ("length", FaceInput::Number(between(1.0, 0.78))),
+        ("fullness", FaceInput::Number(between(1.0, 0.85))),
+        ("lower", FaceInput::Number(between(0.75, 0.35))),
+    ] {
+        face.lashes.inputs.entry(name.into()).or_insert(value);
+    }
+    face
 }
 
 /// Read a colour as `#rrggbb`.
@@ -198,19 +252,14 @@ impl FaceKind {
         }
     }
 
-    /// Share the resolved shape between the fitted mesh, atlas and cache.
-    pub fn shape_inputs(self, face: &Face) -> Option<[(&'static str, f32); 2]> {
-        match self {
-            Self::Eyebrows => {
-                let shape = eyebrows::BrowShape::from_face(face);
-                Some([("thickness", shape.thickness), ("arch", shape.arch)])
-            }
-            Self::Lashes => {
-                let shape = lashes::LashShape::from_face(face);
-                Some([("length", shape.length), ("fullness", shape.fullness)])
-            }
-            _ => None,
-        }
+    /// The numbers and the seed that change the mesh of this part.
+    pub fn shape(self, face: &Face) -> Option<(u32, Vec<(&'static str, f32)>)> {
+        let values = match self {
+            Self::Eyebrows => eyebrows::BrowShape::from_face(face).values(),
+            Self::Lashes => lashes::LashShape::from_face(face).values(),
+            _ => return None,
+        };
+        Some((self.seed(face), values))
     }
 
     /// Use the part seed or inherit the seed of the face.
@@ -218,8 +267,25 @@ impl FaceKind {
         self.part(face).seed.unwrap_or(face.seed)
     }
 
-    /// The inputs that a recipe can set for this part, by name. The part rolls each
-    /// input that the recipe does not set from its seed.
+    /// The seed of the image. The brows and the lashes have one image for every seed: their
+    /// variety is in the mesh.
+    pub fn image_seed(self, face: &Face) -> u32 {
+        match self {
+            Self::Lashes | Self::Eyebrows => 0,
+            _ => self.seed(face),
+        }
+    }
+
+    /// The inputs of the program of this part. The mesh takes the others.
+    pub fn painted_inputs(self) -> &'static [(&'static str, InputKind)] {
+        match self {
+            Self::Lashes | Self::Eyebrows => &self.inputs()[..1],
+            _ => self.inputs(),
+        }
+    }
+
+    /// The inputs that a recipe can set for this part, by name. The others follow from the seed,
+    /// or from the hair and the body: see [`resolved`].
     pub fn inputs(self) -> &'static [(&'static str, InputKind)] {
         match self {
             Self::Eyes => EYE_INPUTS,
@@ -235,7 +301,7 @@ fn error(message: impl Into<String>) -> HumanError {
     HumanError::new(ErrorCode::HumanIncompatibleAsset, "/face", message)
 }
 
-use crate::profile::hm08::{LASHES, LOWER_TEETH, SIDES, TONGUE, UPPER_TEETH};
+use crate::profile::hm08::{LOWER_TEETH, SIDES, TONGUE, UPPER_TEETH};
 
 #[derive(Default)]
 struct Surface {
@@ -316,9 +382,8 @@ impl Surface {
 pub fn supported(model: &BaseModel, kind: FaceKind) -> bool {
     let has = |name: &str| model.groups.contains_key(name);
     match kind {
-        FaceKind::Eyes | FaceKind::Lashes | FaceKind::Eyebrows => {
-            SIDES.iter().all(|(side, _)| has(side))
-        }
+        FaceKind::Eyes | FaceKind::Eyebrows => SIDES.iter().all(|(side, _)| has(side)),
+        FaceKind::Lashes => crate::skin::rest_face(model).is_some(),
         FaceKind::Teeth => has(UPPER_TEETH) && has(LOWER_TEETH),
         FaceKind::Tongue => has(TONGUE),
     }
@@ -482,7 +547,7 @@ pub fn eye_tangents(eyes: &RenderGeometry) -> Vec<[f32; 4]> {
 #[derive(Clone, Copy, Debug)]
 pub struct FittedEye {
     pub center: Vec3,
-    /// Distance between lash roots over the sphere center, in radii.
+    /// The height of the opening between the lids over the center of the eye, in radii.
     pub opening: Option<f32>,
 }
 
@@ -512,9 +577,8 @@ pub fn fitted_eyes(parts: &[GeneratedPart]) -> Option<[FittedEye; 2]> {
                 .min_by(|(p, _), (q, _)| (p.x - center.x).abs().total_cmp(&(q.x - center.x).abs()))
                 .map(|(p, _)| p.y)
         };
-        let opening = root(LASH_TOP)
-            .zip(root(LASH_BOTTOM))
-            .map(|(t, b)| (t - b) / radius);
+        let [top, bottom] = lashes::EDGES_V.map(root);
+        let opening = top.zip(bottom).map(|(t, b)| (t - b) / radius);
         (radius > 1e-5).then_some(FittedEye { center, opening })
     };
     let (right, left) = eyes.split_at(EYE_VERTICES);
@@ -676,32 +740,6 @@ fn grid(model: &BaseModel, name: &str) -> HumanResult<Vec<Vec<u32>>> {
         rows.push(next);
         if rows.len() > quads.len() + 1 {
             return Err(bad());
-        }
-    }
-    Ok(rows)
-}
-
-/// Rows from the lash root to the tip, with the medial column first.
-/// Use the same order when fitting the margin and when building the draw.
-pub(crate) fn lash_grid(model: &BaseModel, strip: &str, eye: Vec3) -> HumanResult<Vec<Vec<u32>>> {
-    let rest = &model.logical_positions;
-    let mut rows = grid(model, strip)?;
-    // Columns run along the lid: there are more of them than rows.
-    if rows.len() > rows[0].len() {
-        rows = (0..rows[0].len())
-            .map(|column| rows.iter().map(|row| row[column]).collect())
-            .collect();
-    }
-    // The root row is the row nearer to the eye.
-    let near = |row: &Vec<u32>| mean(rest, row).distance(eye);
-    if near(rows.last().expect("rows")) < near(&rows[0]) {
-        rows.reverse();
-    }
-    // The first column is at the inner corner, nearer to the face centre.
-    let last = rows[0].len() - 1;
-    if rest[rows[0][0] as usize].x.abs() > rest[rows[0][last] as usize].x.abs() {
-        for row in &mut rows {
-            row.reverse();
         }
     }
     Ok(rows)

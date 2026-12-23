@@ -8,7 +8,7 @@ use super::{
 use crate::{
     HumanResult, Mat4, Quat, Vec2, Vec3,
     animation::PoseUnit,
-    face::{globe, lash_grid, strands::interpolate_weights},
+    face::globe,
     geometry::{BaseModel, RenderGeometry},
     profile::ual1::{LID_JOINTS, LID_UNITS},
     rig::{BoneDefinition, FittedRig, Influence, merge_weights},
@@ -184,7 +184,6 @@ pub(super) fn fit_lids(
     model: &BaseModel,
     helper: &[u32],
     spacing: f32,
-    lashes: [&str; 2],
 ) {
     let (center, radius) = globe(points, helper);
     if radius < 1e-5 {
@@ -208,48 +207,6 @@ pub(super) fn fit_lids(
     for (row, ring) in rings.iter().enumerate().take(ROWS) {
         for (i, &vertex) in ring.iter().enumerate() {
             points[vertex] = globe_frame.world(fitted[row][i]);
-        }
-    }
-    // The first row casts a soft contact shade on the sphere. The next
-    // row is the start of the hairs. Keep both bound to the same section.
-    for (strip, name) in lashes.into_iter().enumerate() {
-        let upper = strip == 1;
-        let Ok(rows) = lash_grid(model, name, globe(&model.logical_positions, helper).0) else {
-            continue;
-        };
-        let root = usize::from(rows.len() > 2);
-        for col in 0..rows[0].len() {
-            let at = lash_anchor(model, rings, rows[0][col], upper);
-            let edge = |row: usize| points[rings[row][at.a]].lerp(points[rings[row][at.b]], at.t);
-            let seat = edge(3);
-            let contact = edge(1);
-            let across = ((seat.x - center.x) / radius).abs();
-            let taper = 1. - smooth((across - 0.39) / 0.54);
-            let direction = (seat - center).normalize_or(Vec3::Z);
-            let shade = if upper { -0.137 } else { 0.084 };
-            let shadow =
-                (contact - center + Vec3::Y * (shade * radius * taper)).normalize_or(direction);
-            let curl = if upper { 0.254 } else { -0.212 };
-            let reach = if upper { 0.42 } else { 0.237 };
-            let fan = (direction + Vec3::Z * 0.70).normalize_or(Vec3::Z);
-            for (row, ids) in rows.iter().enumerate() {
-                let p = &mut points[ids[col] as usize];
-                if row < root {
-                    *p = center + shadow * (1.031 * radius);
-                    continue;
-                }
-                let t = (row - root) as f32 / (rows.len() - 1 - root) as f32;
-                // The first part projects forward. Most curl is in the
-                // distal half. Sweep the lateral hairs round the globe.
-                let out = reach * (1. - (1. - t).powi(2));
-                let lift = if upper {
-                    curl * (1.14 * t * t - 0.14 * t)
-                } else {
-                    curl * (0.24 * t + 0.76 * t * t)
-                };
-                let travel = fan * out + Vec3::Y * (lift - 0.81 * fan.y * out);
-                *p = seat + radius * (travel * (0.60 + 0.40 * taper) + 0.0007 * direction);
-            }
         }
     }
 }
@@ -370,35 +327,15 @@ fn fold(fitted: &mut Grid, raw: &Grid, shares: &[f32; N]) {
     }
 }
 
-struct Anchor {
-    a: usize,
-    b: usize,
-    t: f32,
-}
-
-/// Match each column once in the base model. The same interpolation anchors
-/// both its fitted positions and its joint influences to the rim.
-fn lash_anchor(model: &BaseModel, rings: &[Vec<usize>], vertex: u32, upper: bool) -> Anchor {
-    let rest = &model.logical_positions;
-    let root = rest[vertex as usize].truncate();
-    let arc = if upper {
-        OUTER..INNER
-    } else {
-        INNER..N + OUTER
-    };
-    arc.map(|i| {
-        let (a, b) = (i % N, (i + 1) % N);
-        let p = rest[rings[2][a]].truncate();
-        let v = rest[rings[2][b]].truncate() - p;
-        let t = ((root - p).dot(v) / v.length_squared().max(1e-12)).clamp(0., 1.);
-        (root.distance_squared(p + t * v), Anchor { a, b, t })
-    })
-    .min_by(|a, b| a.0.total_cmp(&b.0))
-    .unwrap()
-    .1
-}
-
 impl RestFace {
+    /// The rings of vertices around an eye, from the opening to the skin, and the places in a
+    /// ring that belong to the upper and to the lower lid, from the nose to the temple.
+    pub(crate) fn lid_columns(&self, side: usize) -> (&[Vec<usize>], [Vec<usize>; 2]) {
+        let upper = (OUTER..=INNER).rev().collect();
+        let lower = (INNER..=N + OUTER).map(|i| i % N).collect();
+        (&self.lids[side], [upper, lower])
+    }
+
     /// The tear film is concave in cross section. Follow the normal of the
     /// globe at contact, then turn into the shelf. The wider dry skin uses
     /// the ordinary area normals. Keep both UV copies of the return equal.
@@ -434,7 +371,6 @@ impl RestFace {
     /// Rotate each radial section together, with less travel at the corners.
     pub(crate) fn lid_weights(
         &self,
-        model: &BaseModel,
         points: &[Vec3],
         bones: &[BoneDefinition],
         globals: &[Mat4],
@@ -446,13 +382,6 @@ impl RestFace {
         };
         for (side, rings) in self.lids.iter().enumerate() {
             let [Some(top), Some(bottom)] = LID_JOINTS[side].map(find) else {
-                continue;
-            };
-            let Some(helper) = model
-                .groups
-                .get(super::SIDES[side].0)
-                .filter(|v| !v.is_empty())
-            else {
                 continue;
             };
             let pivot = globals[top].w_axis.truncate();
@@ -483,27 +412,6 @@ impl RestFace {
                         ..w
                     }));
                     weights[vertex] = merge_weights(blended, vertex)?;
-                }
-            }
-
-            // Reuse the two adjacent skin weights for the entire length
-            // of each lash. Both CPU and four-weight GPU skinning keep them.
-            for (strip, name) in super::LASHES[side].iter().enumerate() {
-                let Ok(rows) = lash_grid(model, name, globe(&model.logical_positions, helper).0)
-                else {
-                    continue;
-                };
-                for (col, &root) in rows[0].iter().enumerate() {
-                    let anchor = lash_anchor(model, rings, root, strip == 1);
-                    let fixed = interpolate_weights(
-                        weights,
-                        [rings[3][anchor.a], rings[3][anchor.b]],
-                        [1. - anchor.t, anchor.t],
-                        root as usize,
-                    )?;
-                    for row in &rows {
-                        weights[row[col] as usize].clone_from(&fixed);
-                    }
                 }
             }
         }

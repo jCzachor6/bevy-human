@@ -554,6 +554,11 @@ impl Uploads {
                 ));
             } else if keep.is_none() {
                 world.entity_mut(entity).insert(part.clone());
+                if is_face_hair(&part) {
+                    world
+                        .entity_mut(entity)
+                        .insert(bevy::light::NotShadowCaster);
+                }
                 if required {
                     world.entity_mut(entity).insert(crate::HumanMeshRequired);
                 }
@@ -609,10 +614,7 @@ impl Uploads {
                         rest_geometry: geometry.clone(),
                     });
                 }
-                // The hair and the eyes keep their fitted frame; the pose turns it with the skin.
-                let tangents = paint.hair.is_some()
-                    || paint.material.id == FaceKind::Eyes.material()
-                    || paint.kinds.contains(&MapKind::Anisotropy);
+                let tangents = paint.fitted_frame();
                 #[cfg(feature = "tinynedo")]
                 let tangents = tangents || (part == HumanPart::Body && pose_tangents);
                 if tangents

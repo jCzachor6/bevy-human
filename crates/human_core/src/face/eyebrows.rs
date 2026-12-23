@@ -1,229 +1,150 @@
-//! A soft bed of roots, short clumps of hair and individual hairs at the edges.
-//! The two brows share one atlas. Each one follows its own side of the fitted face.
-
-use super::strands::{Patch, interpolate_weights, samples, smooth};
-use super::{FaceKind, SIDES, Surface, error, flip, group, mean};
+//! The brows. The program `eyebrows.ips` lists the hairs of a brow; this module plants them on
+//! the fitted skin above each eye. Below the hairs lies a bed: a strip on the skin with the shade
+//! between the hairs. From afar the bed alone is the brow.
+use super::strands::{
+    Knot, Layout, Lists, VARIANTS, interpolate_weights, lists, samples, smooth, tone_row,
+};
+use super::{FaceKind, SIDES, Surface, error, group, mean};
 use crate::{
     HumanResult, Vec2, Vec3,
     build::GeneratedPart,
     geometry::BaseModel,
-    lod::DetailLevel,
     recipe::{Face, FaceInput},
     rig::Influence,
-    skin::mesh::RegionMesh,
 };
 use glam::Mat2;
+use std::sync::OnceLock;
 
-/// Width and height of the texture that the mesh addresses, in pixels.
-pub use super::strands::ATLAS;
-/// Increment when patch placement or the mapping of an atlas tile changes.
-pub const ATLAS_VERSION: u32 = 1;
-const MAX_CLUSTERS: usize = 64;
-const FINE_HAIRS: usize = 16;
+/// The knots of a hair, and the columns and rows of the bed.
+const KNOTS: usize = 5;
+const BED: (u32, u32) = (28, 6);
+pub(crate) const LAYOUT: Layout = Layout {
+    strips: &[(BED, (4, 3))],
+    knots: KNOTS as u32,
+};
+/// The part of the brow that the image of the bed shows: from the nose to the tail, and from the
+/// middle to each side. The brow itself reaches from 0 to 1 and from -1 to 1.
+const BED_ALONG: [f32; 2] = [-0.05, 1.07];
+const BED_ACROSS: f32 = 128.0 / 88.0;
+/// The share of the listed hairs that a brow of the fullness 1 has.
+const USUAL: f32 = 0.68;
 
-/// Resolve the shape independently of the painter. The image and the fitted mesh
-/// must agree even when the host supplies a painter of its own.
+fn table(name: &str) -> Lists {
+    lists(include_str!("../../programs/eyebrows.hairs"), name)
+}
+
+/// The shape of both brows after defaults.
 #[derive(Clone, Copy, Debug)]
 pub struct BrowShape {
     pub thickness: f32,
     pub arch: f32,
+    /// How high the brow sits, from -1 to 1.
+    pub height: f32,
+    pub fullness: f32,
+    /// The share of gray hairs.
+    pub gray: f32,
     seed: u32,
-    peak: f32,
 }
 
 impl BrowShape {
     pub fn from_face(face: &Face) -> Self {
-        let seed = FaceKind::Eyebrows.seed(face);
-        let roll = samples(seed, 0, 0);
-        let typical = |i: usize| (roll[i] + roll[i + 1] + roll[i + 2]) / 3.0;
         let input = |name: &str, default| match face.eyebrows.inputs.get(name) {
             Some(FaceInput::Number(value)) => *value as f32,
             _ => default,
         };
         Self {
-            seed,
-            thickness: input("thickness", 0.7 + 0.6 * typical(0)),
-            arch: input("arch", 0.5 + 0.7 * typical(3)),
-            peak: 0.59 + 0.12 * typical(6),
+            thickness: input("thickness", 1.0),
+            arch: input("arch", 1.0),
+            height: input("height", 0.0),
+            fullness: input("fullness", 1.0),
+            gray: input("gray", 0.0),
+            seed: FaceKind::Eyebrows.seed(face),
         }
     }
 
-    fn clusters(self) -> usize {
-        48 + ((self.thickness - 0.5).clamp(0.0, 1.0) * 16.0).round() as usize
+    /// The numbers that change the mesh.
+    pub(crate) fn values(self) -> Vec<(&'static str, f32)> {
+        vec![
+            ("thickness", self.thickness),
+            ("arch", self.arch),
+            ("height", self.height),
+            ("fullness", self.fullness),
+            ("gray", self.gray),
+        ]
     }
+}
 
-    fn patches(self) -> impl Iterator<Item = Patch> {
-        std::iter::once(Patch::BrowRoots)
-            .chain((0..self.clusters()).map(Patch::Cluster))
-            .chain((0..FINE_HAIRS).map(Patch::Fine))
-    }
+/// The line of a brow in the front view of the reference head, in millimeters from the middle of
+/// the face and from the middle of the eye.
+struct Line {
+    /// The middle of the brow and half of its height, at even steps.
+    stations: Vec<Vec3>,
+}
 
-    /// The same triangles and UVs as the render mesh, once for both sides.
-    pub fn region_mesh(self) -> RegionMesh {
-        self.region_mesh_at(DetailLevel::L0)
-    }
-
-    /// The reduced draws sample the same tiles as the original Infinite Props
-    /// program. Indices stay in the original patch grid until compaction.
-    pub fn region_mesh_at(self, level: DetailLevel) -> RegionMesh {
-        let mut mesh = RegionMesh::default();
-        for patch in self.patches() {
-            let vertices: Vec<_> = patch.vertices().collect();
-            for triangle in patch.triangles_at(level) {
-                let corners = triangle.map(|index| vertices[index as usize]);
-                mesh.push(
-                    patch.region(),
-                    corners.map(|v| v.atlas.to_array()),
-                    corners.map(|v| v.canvas.to_array()),
-                );
-            }
+impl Line {
+    fn new(shape: BrowShape, side: usize) -> Self {
+        static LINES: OnceLock<Lists> = OnceLock::new();
+        let lines = LINES.get_or_init(|| table("line"));
+        // No face is the same on both sides.
+        let r = samples(shape.seed, side as u8);
+        let rise = 3.0 * shape.height + 0.9 * (r[0] - 0.5);
+        let arch = shape.arch * (1.0 + 0.16 * (r[1] - 0.5));
+        let stations = lines[shape.seed as usize % VARIANTS].iter().map(|row| {
+            let [x, y, half, lift] = [0, 1, 2, 3].map(|i| row[i] * 0.001);
+            Vec3::new(x, y + rise + arch * lift, half * shape.thickness)
+        });
+        Self {
+            stations: stations.collect(),
         }
-        mesh.close();
-        mesh
     }
 
-    /// Exact vertex order and winding of both L0 brows. A prebuilt mesh with
-    /// an older atlas must be rebuilt even when its material ID did not change.
-    pub fn matches_atlas(self, uvs: &[Vec2], indices: &[u32]) -> bool {
-        self.detail_indices(DetailLevel::L0, uvs.len())
-            .is_ok_and(|expected| expected == indices)
-            && (0..2)
-                .flat_map(|_| {
-                    self.patches()
-                        .flat_map(|patch| patch.vertices().map(|vertex| vertex.atlas))
-                })
-                .eq(uvs.iter().copied())
-    }
-
-    pub(crate) fn detail_indices(
-        self,
-        level: DetailLevel,
-        vertices: usize,
-    ) -> HumanResult<Vec<u32>> {
-        let mut indices = Vec::new();
-        let mut first = 0;
-        for side in 0..2 {
-            let start = indices.len();
-            for patch in self.patches() {
-                let (columns, rows) = patch.grid();
-                indices.extend(patch.triangles_at(level).flatten().map(|i| first + i));
-                first += (columns + 1) * (rows + 1);
-            }
-            if side == 1 {
-                flip(&mut indices, start);
-            }
-        }
-        if first as usize != vertices {
-            return Err(error(
-                "the fitted brow and the atlas have different patch counts",
-            ));
-        }
-        Ok(indices)
-    }
-
-    // Work in millimetres on the front projection of the rest head. The temple
-    // turns away from the viewer, so shorten the projected steps near the tail.
-    fn ridge(self, t: f32) -> (Vec2, f32) {
-        let rise = smooth(0.02, self.peak, t) - 0.84 * smooth(self.peak, 1.05, t);
-        let head = 1.0 - smooth(0.0, 0.26, t);
-        let centre = Vec2::new(
-            7.5 + 53.0 * t - 4.4 * t.powi(4),
-            15.6 + 0.35 * head + 5.5 * self.arch * rise,
-        );
-        let width = 5.6
-            * self.thickness
-            * (0.49 + 0.51 * smooth(0.0, 0.18, t))
-            * (1.0 - 0.9 * smooth(0.36, 1.04, t));
-        (centre, width)
-    }
-
-    fn ribbon(self, index: usize, fine: bool, side: u8) -> Ribbon {
-        // Index zero selects the arch. Reserve the next 64 keys for clusters
-        // so the fine hairs have the same seed at each thickness.
-        let key = (1 + index + if fine { MAX_CLUSTERS } else { 0 }) as u8;
-        let r = samples(self.seed, key, 0);
-        let jitter = samples(self.seed, key, side);
-        let count = if fine { FINE_HAIRS } else { self.clusters() };
-        let t = 0.012 + 0.93 * (index as f32 + 0.1 + 0.5 * r[0] + 0.3 * jitter[0]) / count as f32;
-        let (centre, half) = self.ridge(t);
-        let upright = 1.0 - smooth(0.01, 0.29, t);
-        let edge = if index.is_multiple_of(2) { 1.0 } else { -1.0 };
-        let offset = if fine {
-            edge * (0.24 + 0.22 * r[1])
-        } else {
-            // Stagger the rows so a handful of adjacent tufts cannot leave
-            // a bald spot below the arch.
-            0.32 * ((index % 3) as f32 - 1.0) + (r[1] - 0.5) * 0.34
-        } * (1.0 - 0.48 * upright)
-            - 0.32 * upright
-            + 0.18 * (jitter[1] - 0.5);
-        let start = centre + Vec2::Y * half * offset;
-        let reach = (0.071 + 0.053 * r[2]) * (1.0 - 0.65 * upright) * (1.0 - 0.28 * t);
-        let (end, end_half) = self.ridge((t + reach).min(1.0));
-        let tip = if fine {
-            edge * (0.55 + 0.23 * r[3])
-        } else {
-            0.52 * offset + 0.31 * (r[3] - 0.5)
+    /// The middle of the brow, the direction to its tail and half of its height at a place along
+    /// it. Past both ends the line goes straight on.
+    fn at(&self, x: f32) -> (Vec2, Vec2, f32) {
+        let last = self.stations.len() - 1;
+        let place = x * last as f32;
+        let i = (place.max(0.0) as usize).min(last - 1);
+        let t = place - i as f32;
+        let station = |k: usize| self.stations[k.min(last)];
+        let slope = |k: usize| {
+            let (a, b) = (station(k.saturating_sub(1)), station(k + 1));
+            (b - a).truncate().normalize_or(Vec2::X)
         };
-        let end = end
-            + Vec2::Y
-                * end_half
-                * (tip * (1.0 - upright)
-                    + (0.49 + 0.34 * r[7]) * upright
-                    + 0.20 * (jitter[2] - 0.5));
-        let curve = if fine {
-            edge * (0.19 + 0.5 * jitter[3])
-        } else {
-            0.0
-        };
-        let bend = Vec2::new(
-            -0.52 * upright,
-            0.13 + 0.42 * upright + 0.42 * (r[4] - 0.5) + curve * (1.0 - upright),
-        );
-        let width = if fine { 0.20 } else { 0.55 + 0.25 * r[5] };
-        Ribbon {
-            start,
-            control: (start + end) * 0.5 + bend,
-            end,
-            half_width: width * (0.47 + 0.53 * (half / 4.9).min(1.0)),
-            height: 0.44 + 0.49 * r[6],
-        }
+        let p = station(i).lerp(station(i + 1), t);
+        let along = slope(i).lerp(slope(i + 1), t.clamp(0.0, 1.0)).normalize();
+        (p.truncate(), along, p.z.max(0.0))
+    }
+
+    fn place(&self, x: f32, y: f32) -> Vec2 {
+        let (middle, along, half) = self.at(x);
+        middle + along.perp() * (y * half)
     }
 }
 
-struct Ribbon {
-    start: Vec2,
-    control: Vec2,
-    end: Vec2,
-    half_width: f32,
-    height: f32,
+/// Points of the front view on the fitted skin. Each point keeps its place between the vertices
+/// of the reference head, so positions and joint influences take the same three weights.
+struct Skin {
+    triangles: Vec<Triangle>,
+    /// The triangles that touch each cell of a grid over the view.
+    cells: Vec<Vec<u16>>,
+    normals: Vec<Vec3>,
 }
 
-impl Ribbon {
-    fn point(&self, t: f32, across: f32) -> (Vec2, f32) {
-        let a = self.start.lerp(self.control, t);
-        let b = self.control.lerp(self.end, t);
-        let width = self.half_width * (0.78 + 0.22 * smooth(0.0, 0.34, t) - 0.53 * t * t);
-        let point = a.lerp(b, t) + (b - a).normalize().perp() * (across * width);
-        let lift = 0.07 + self.height * t * (3.0 - 2.25 * t);
-        (point, lift)
-    }
-}
-
-// Project a point onto the rest head once. Interpolate positions, normals and
-// joint influences with the same weights on the fitted head.
 struct Triangle {
     indices: [usize; 3],
     origin: Vec2,
     inverse: Mat2,
 }
 
-struct Skin {
-    triangles: Vec<Triangle>,
-    normals: Vec<Vec3>,
-}
+type Anchor = ([usize; 3], [f32; 3]);
 
 impl Skin {
+    /// The view beside the middle of the face and above the eye, in millimeters.
+    const VIEW: Vec2 = Vec2::new(75.0, 45.0);
+    const CELL: f32 = 2.5;
+    const COLUMNS: usize = 30;
+    const ROWS: usize = 18;
+
     fn above_eye(
         model: &BaseModel,
         positions: &[Vec3],
@@ -233,8 +154,11 @@ impl Skin {
         let rest = &model.logical_positions;
         let eye = mean(rest, group(model, side)?);
         let local = |i: usize| Vec2::new(sign * rest[i].x, rest[i].y - eye.y) * 1000.0;
-        let mut normals = vec![Vec3::ZERO; positions.len()];
-        let mut triangles = Vec::new();
+        let mut skin = Self {
+            triangles: Vec::new(),
+            cells: vec![Vec::new(); Self::COLUMNS * Self::ROWS],
+            normals: vec![Vec3::ZERO; positions.len()],
+        };
         for polygon in model
             .polygons
             .iter()
@@ -242,11 +166,10 @@ impl Skin {
         {
             let corner = |k: usize| polygon.corners[k].logical_vertex as usize;
             if !(0..polygon.corners.len()).any(|k| {
-                let i = corner(k);
-                let p = local(i);
-                (0.0..70.0).contains(&p.x)
-                    && (0.0..42.0).contains(&p.y)
-                    && rest[i].z > eye.z - 0.035
+                let p = local(corner(k));
+                p.cmpge(Vec2::ZERO).all()
+                    && p.cmplt(Self::VIEW).all()
+                    && rest[corner(k)].z > eye.z - 0.035
             }) {
                 continue;
             }
@@ -255,31 +178,56 @@ impl Skin {
                 let [a, b, c] = indices.map(|i| positions[i]);
                 let normal = (b - a).cross(c - a);
                 for i in indices {
-                    normals[i] += normal;
+                    skin.normals[i] += normal;
                 }
-                let [origin, b, c] = indices.map(local);
-                let basis = Mat2::from_cols(b - origin, c - origin);
-                // Exclude edge-on triangles and the back of the eyelid.
+                let view = indices.map(local);
+                let basis = Mat2::from_cols(view[1] - view[0], view[2] - view[0]);
+                // Leave out what the front view does not show, as the back of the eyelid.
                 if sign * basis.determinant() > 1e-6 {
-                    triangles.push(Triangle {
-                        indices,
-                        origin,
-                        inverse: basis.inverse(),
-                    });
+                    skin.insert(
+                        Triangle {
+                            indices,
+                            origin: view[0],
+                            inverse: basis.inverse(),
+                        },
+                        view,
+                    );
                 }
             }
         }
-        for normal in &mut normals {
+        for normal in &mut skin.normals {
             *normal = normal.normalize_or(Vec3::Z);
         }
-        Ok(Self { triangles, normals })
+        Ok(skin)
     }
 
-    fn anchor(&self, point: Vec2) -> HumanResult<([usize; 3], [f32; 3])> {
-        for triangle in &self.triangles {
+    fn insert(&mut self, triangle: Triangle, view: [Vec2; 3]) {
+        let last = Vec2::new(Self::COLUMNS as f32, Self::ROWS as f32) - 1.0;
+        let cell = |p: Vec2| {
+            (p / Self::CELL)
+                .floor()
+                .clamp(Vec2::ZERO, last)
+                .as_usizevec2()
+        };
+        let low = cell(view[0].min(view[1]).min(view[2]));
+        let high = cell(view[0].max(view[1]).max(view[2]));
+        let id = self.triangles.len() as u16;
+        for row in low.y..=high.y {
+            for column in low.x..=high.x {
+                self.cells[row * Self::COLUMNS + column].push(id);
+            }
+        }
+        self.triangles.push(triangle);
+    }
+
+    fn anchor(&self, point: Vec2) -> HumanResult<Anchor> {
+        let point = point.clamp(Vec2::splat(0.01), Self::VIEW - 0.01);
+        let cell = (point / Self::CELL).as_usizevec2();
+        for &id in &self.cells[cell.y * Self::COLUMNS + cell.x] {
+            let triangle = &self.triangles[id as usize];
             let q = triangle.inverse * (point - triangle.origin);
             let w = Vec3::new(1.0 - q.x - q.y, q.x, q.y);
-            if w.min_element() >= -1e-5 {
+            if w.min_element() >= -1e-4 {
                 let w = w.max(Vec3::ZERO);
                 return Ok((triangle.indices, (w / w.element_sum()).to_array()));
             }
@@ -290,73 +238,93 @@ impl Skin {
     }
 }
 
+fn blend(values: &[Vec3], (ids, factors): &Anchor) -> Vec3 {
+    ids.iter().zip(factors).map(|(&i, &w)| values[i] * w).sum()
+}
+
 pub(super) fn build(
     model: &BaseModel,
     positions: &[Vec3],
     face: &Face,
     weights: Option<&[Vec<Influence>]>,
 ) -> HumanResult<GeneratedPart> {
+    static HAIRS: OnceLock<Lists> = OnceLock::new();
+    let hairs = HAIRS.get_or_init(|| table("hairs"));
     let shape = BrowShape::from_face(face);
+    // Both sides have the same number of hairs, so that a detail level knows the layout.
+    let listed = hairs.iter().map(Vec::len).min().unwrap_or(0);
+    let count = ((listed as f32 * USUAL * shape.fullness) as usize).min(listed);
     let mut surface = Surface::default();
     let mut skin_weights = Vec::new();
     for (index, (side, sign)) in SIDES.into_iter().enumerate() {
         let skin = Skin::above_eye(model, positions, side, sign)?;
-        let start = surface.indices.len();
-        for patch in shape.patches() {
-            let first = surface.positions.len() as u32;
-            let side_key = index as u8 + 1;
-            let ribbon = match patch {
-                Patch::BrowRoots => None,
-                Patch::Cluster(i) => Some(shape.ribbon(i, false, side_key)),
-                Patch::Fine(i) => Some(shape.ribbon(i, true, side_key)),
-            };
-            for vertex in patch.vertices() {
-                let (point, height) = match &ribbon {
-                    Some(ribbon) => ribbon.point(vertex.t, vertex.across),
-                    None => {
-                        let (centre, half) = shape.ridge(vertex.t);
-                        (centre + Vec2::Y * half * vertex.across, 0.0)
-                    }
-                };
-                let (ids, factors) = skin.anchor(point)?;
-                let interpolate = |values: &[Vec3]| {
-                    ids.into_iter()
-                        .zip(factors)
-                        .map(|(i, w)| values[i] * w)
-                        .sum::<Vec3>()
-                };
-                let normal = interpolate(&skin.normals).normalize_or(Vec3::Z);
-                // Leave room for the crease at the bridge when the brow rises.
-                let inner = 1.0 - smooth(13.0, 28.0, point.x);
-                let low = 1.0 - smooth(16.0, 21.0, point.y);
-                let bed = 0.36 + 0.64 * inner * low;
-                let lift = bed + height * (1.5 - bed);
+        let line = Line::new(shape, index);
+        let mut influence = |anchor: &Anchor, copies: usize| -> HumanResult<()> {
+            if let Some(weights) = weights {
+                let blended = interpolate_weights(weights, anchor.0, anchor.1, skin_weights.len())?;
+                skin_weights.extend(std::iter::repeat_n(blended, copies));
+            }
+            Ok(())
+        };
+
+        // The bed. Its columns run to the left in the front view of both sides, so all its
+        // triangles have the same order.
+        let first = surface.positions.len() as u32;
+        for row in 0..=BED.1 {
+            let v = row as f32 / BED.1 as f32;
+            for column in 0..=BED.0 {
+                let u = column as f32 / BED.0 as f32;
+                let u = if sign < 0.0 { u } else { 1.0 - u };
+                let x = BED_ALONG[0] + (BED_ALONG[1] - BED_ALONG[0]) * u;
+                let anchor = skin.anchor(line.place(x, BED_ACROSS * (1.0 - 2.0 * v)))?;
+                let normal = blend(&skin.normals, &anchor).normalize_or(Vec3::Z);
                 surface
                     .positions
-                    .push(interpolate(positions) + normal * (lift * 0.001));
-                if ribbon.is_none() {
-                    surface.normals.push(normal);
-                }
-                surface.uvs.push(vertex.atlas);
-                if let Some(weights) = weights {
-                    skin_weights.push(interpolate_weights(
-                        weights,
-                        ids,
-                        factors,
-                        skin_weights.len(),
-                    )?);
-                }
+                    .push(blend(positions, &anchor) + normal * 0.0002);
+                surface.normals.push(normal);
+                surface.uvs.push(Vec2::new(u, 0.5 * v));
+                influence(&anchor, 1)?;
             }
-            surface
-                .indices
-                .extend(patch.triangles().flatten().map(|i| first + i));
         }
-        if sign > 0.0 {
-            flip(&mut surface.indices, start);
+        surface.grid(first, BED);
+
+        let variant = (shape.seed as usize + index) % VARIANTS;
+        for hair in hairs[variant].iter().take(count) {
+            let hair: [f32; 8] = std::array::from_fn(|i| hair[i]);
+            let [x, y, angle, length, turn, lift, width, tone] = hair;
+            let (_, along, _) = line.at(x * 0.001);
+            let mut at = line.place(x * 0.001, y * 0.001);
+            let first = along.to_angle() + (angle * 0.1).to_radians();
+            let turn = (turn * 0.1).to_radians();
+            // Thick brows also have longer hairs.
+            let step = length * 0.001 * (0.8 + 0.2 * shape.thickness) / (KNOTS - 1) as f32;
+            let mut places = [(Vec3::ZERO, Vec3::Z); KNOTS];
+            for (k, place) in places.iter_mut().enumerate() {
+                let t = k as f32 / (KNOTS - 1) as f32;
+                let anchor = skin.anchor(at)?;
+                let normal = blend(&skin.normals, &anchor).normalize_or(Vec3::Z);
+                // The hair leaves the skin steeply and lies down to its tip.
+                let height = 0.15 + lift * 0.001 * t * (1.75 - 0.75 * t);
+                *place = (
+                    blend(positions, &anchor) + normal * (height * 0.001),
+                    normal,
+                );
+                influence(&anchor, 2)?;
+                at += Vec2::from_angle(first + turn * (t + 0.5 / (KNOTS - 1) as f32)) * step;
+            }
+            let knots: [Knot; KNOTS] = std::array::from_fn(|k| {
+                let t = k as f32 / (KNOTS - 1) as f32;
+                let (place, normal) = places[k];
+                let along = places[(k + 1).min(KNOTS - 1)].0 - places[k.saturating_sub(1)].0;
+                let half = 0.5e-6 * width * (1.0 - 0.8 * smooth(0.25, 1.05, t));
+                Knot {
+                    place,
+                    side: normal.cross(along).normalize_or(Vec3::X) * half,
+                    normal,
+                }
+            });
+            surface.ribbon(&knots, tone_row(tone * 0.001, shape.gray));
         }
-        // Keep the smooth skin normals on the bed. The raised hairs catch
-        // the light as their own surfaces turn away from the face.
-        surface.smooth(surface.normals.len());
     }
     Ok(surface.finish(FaceKind::Eyebrows, skin_weights))
 }
