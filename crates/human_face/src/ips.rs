@@ -401,6 +401,7 @@ mod tests {
             "complexion_head_maps" => vec![Roughness, Ao, Pores, Furrows, Specular],
             "moles_head" | "moles_body" => vec![Roughness],
             "blush_head" | "blush_body" | "blush_hand" | "stubble_maps" => vec![Roughness],
+            "dirt_head_maps" | "dirt_body" | "dirt_hand_maps" => vec![Roughness, Specular],
             _ => Vec::new(),
         }
     }

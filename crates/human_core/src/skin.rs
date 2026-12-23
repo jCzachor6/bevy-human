@@ -193,6 +193,9 @@ pub const COMMON_INPUTS: [&str; 3] = ["tone", "side", "age"];
 /// The layer that shows a shaved beard, on the chart of the beards (`hair::BeardChart`).
 pub const STUBBLE: &str = "stubble";
 
+/// The layer of the grime on the head, the neck, the arms and the hands. It also lies on the nails.
+pub const DIRT: &str = "dirt";
+
 /// The program that rolls the skin tone from the seed, or takes it from its input
 /// `tone`. Its image is one pixel. Each other program gets that colour as `tone`.
 pub const TONE: &[u8] = include_bytes!("../programs/skin/tone.iprop");
@@ -381,6 +384,22 @@ pub const LAYERS: &[Layer] = &[
             ("temples", PART),
         ],
         programs: &[program!("scalp", Head, 0, Color)],
+    },
+    // Dirt lies on everything. It goes on over the seams of the neck and of the wrist.
+    Layer {
+        name: DIRT,
+        each_side: true,
+        over_seams: true,
+        dulls: true,
+        on_request: true,
+        inputs: &[("amount", PART), ("tint", InputKind::Color)],
+        programs: &[
+            program!("dirt_head", Head, 0, Color),
+            program!("dirt_head_maps", Head, 0, Maps),
+            program!("dirt_body", Body, 0),
+            program!("dirt_hand", Hand, 0, Color),
+            program!("dirt_hand_maps", Hand, 0, Maps),
+        ],
     },
 ];
 

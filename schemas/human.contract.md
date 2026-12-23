@@ -170,10 +170,10 @@ with a color image, a normal image, and material maps of 2048 by 2048 pixels in 
 A model with another texture layout gets its default material, and the result has a diagnostic at `/skin`.
 The package ID `human.skin` is reserved. Reject it in `packages`.
 
-The skin is a base and the layers `complexion`, `blush`, `age`, `freckles`, `moles`, `stubble`, and `scalp`, painted in this order.
+The skin is a base and the layers `complexion`, `blush`, `age`, `freckles`, `moles`, `stubble`, `scalp`, and `dirt`, painted in this order.
 The base uses `skin.seed`, or `face.seed` when `skin.seed` is `null`. A layer uses its own `seed`;
 if that seed is `null`, the layer uses the seed of the skin. A layer that `skin.layers` does not name is on,
-except `scalp` and `stubble`, which follow the hair and the beard.
+except `dirt`, which is off, and `scalp` and `stubble`, which follow the hair and the beard.
 A disabled layer is not painted. Its inputs are still checked. Reject an unknown layer name, `base` included,
 with `HUMAN_UNKNOWN_CONTROL`. Inputs follow the rules of the face parts.
 
@@ -199,13 +199,15 @@ with `HUMAN_UNKNOWN_CONTROL`. Inputs follow the rules of the face parts.
 | `scalp` | `tint`, `gray` | Color of the hair, and the fraction of gray hair |
 | `scalp` | `part` | `[0,1]`: `0` for no part, `1` for a clear one |
 | `scalp` | `bald` | `[0,1]`: `0` for a full head, `1` for hair only at the sides and the back |
+| `dirt` | `amount` | `[0,1]`: from clean skin to thick grime |
+| `dirt` | `tint` | Color of the dirt |
 | `scalp` | `temples` | `[0,1]`: how far the outline of the hair goes back at the temples |
 
 The layer `scalp` shows the roots of the hair. With a `hair` object, its seed and each input that the recipe
 does not set follow the hair. Without a `hair` object the layer is off, unless `skin.layers` names it: that is
 a shaved head.
 
-The base and `blush` show on the left side the mirror image of the right side. `age`, `freckles`, and `moles`
+The base and `blush` show on the left side the mirror image of the right side. `age`, `freckles`, `moles`, and `dirt`
 are painted for each side: the number and the color of their marks are the same on both sides, their places are not.
 At each seam of the body the colors of the base go to the mean of both sides.
 The same skin values give the same images on each supported platform, with any number of threads.

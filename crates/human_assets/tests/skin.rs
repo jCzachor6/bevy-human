@@ -842,6 +842,97 @@ fn a_shaved_beard_keeps_to_its_place_on_the_real_body() {
     );
 }
 
+/// Dirt on the real body: the neck on both islands and both hands are darker and duller, the free
+/// edge of a nail is the darkest place, and the two halves of the face differ.
+#[cfg(feature = "ips")]
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core"]
+fn dirt_lies_on_the_neck_and_the_hands_of_the_real_body_and_under_its_nails() {
+    use human_core::recipe::Skin;
+    use human_face::skin::{SkinImage, SkinRequest, paint};
+    let packages = packages();
+    let id: AssetId = "human.core/models/hm08".parse().unwrap();
+    let base = packages[0].load_model(&id).unwrap().base;
+    let found = layout(&base);
+    let layout: &Layout = found.as_ref().as_ref().expect("layout");
+    // The run of each side has the hand and the five nails of its own side.
+    let [right, left] = [Side::Right, Side::Left].map(|side| {
+        let paint = layout.paint("dirt_hand", side).expect("a mesh");
+        assert_eq!(paint.mesh.regions.len(), 6);
+        paint.origin.0
+    });
+    assert_ne!(right, left);
+    let [plain, dirty] = [0.0, 1.0].map(|amount| {
+        let skin: Skin = serde_json::from_str(&format!(
+            r##"{{ "inputs": {{ "tone": "#c58c6a" }}, "layers": {{ "dirt":
+                {{ "inputs": {{ "amount": {amount} }} }} }} }}"##
+        ))
+        .unwrap();
+        paint(&SkinRequest {
+            skin: &skin,
+            face_seed: 3,
+            age: 0.5,
+            layout,
+            fine: false,
+            threads: 4,
+        })
+        .unwrap()
+    });
+    // The mean light and the mean roughness of the islands in a box of the image.
+    let look = |skin: &SkinImage, [left, top, right, bottom]: [u32; 4]| {
+        let surface = skin.maps.surface.as_ref().unwrap();
+        let (mut light, mut rough, mut count) = (0.0, 0.0, 0.0);
+        for pixel in (top..bottom).flat_map(|y| (left..right).map(move |x| y * SIZE + x)) {
+            if layout.owners()[pixel as usize] != NO_OWNER {
+                let at = pixel as usize * 4;
+                light += skin.color[at..at + 3]
+                    .iter()
+                    .map(|c| f32::from(*c))
+                    .sum::<f32>()
+                    / 3.0;
+                rough += f32::from(surface[at + 1]);
+                count += 1.0;
+            }
+        }
+        [light / count, rough / count]
+    };
+    for area in [
+        [740, 1645, 1135, 2024],
+        [1168, 1646, 1562, 2025],
+        [1985, 940, 2030, 1180],
+        [330, 70, 440, 130],
+    ] {
+        let ([light, rough], [darker, duller]) = (look(&plain, area), look(&dirty, area));
+        assert!(
+            darker < 0.85 * light && duller > rough + 20.0,
+            "{area:?}: {light} {darker} {rough} {duller}"
+        );
+    }
+    // The dirt under the nail of each index finger, and the lighter plate behind it.
+    let lost = |x: u32, y: u32| {
+        let at = ((y * SIZE + x) * 4) as usize;
+        let sum = |skin: &SkinImage| {
+            skin.color[at..at + 3]
+                .iter()
+                .map(|c| i32::from(*c))
+                .sum::<i32>()
+        };
+        sum(&plain) - sum(&dirty)
+    };
+    for x in [1023, 1279] {
+        let edge = (2004..2020).map(|y| lost(x, y)).max().unwrap();
+        assert!(
+            edge > 200 && edge > lost(x, 2003) + 60,
+            "{edge} {}",
+            lost(x, 2003)
+        );
+    }
+    // A point of the face and its mirror image: 1058 is the row of the centre line.
+    let differ =
+        (20..120).filter(|off| (lost(1780, 1058 + off) - lost(1780, 1058 - off)).abs() > 20);
+    assert!(differ.count() > 10);
+}
+
 /// Prints how long the skin of the real body takes, for `docs/performance.md`:
 /// `cargo test --release ... -- --ignored --nocapture paint_time`.
 #[cfg(feature = "ips")]

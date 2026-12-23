@@ -1,0 +1,203 @@
+// Grime on the head, for one side, as colour: a dull film over the face and the neck, the
+// streaks of dirty fingers, dirt in the folds that every face has and in the lines of the neck,
+// and single grains. dirt_head_maps.ips takes the shine away in the same places. The canvas has
+// two pixels for each pixel of the region along an edge; the places below are in pixels of the
+// region.
+//
+// Thin dirt is a filter: it takes light away from the skin below it. On dark skin it is dust,
+// which is lighter and greyer than the skin.
+//
+// Inputs: `amount` from 0 to 1, `tint` (the colour of the dirt; transparent: dust and soot).
+// Variety: high
+enable mesh_regions
+import skin from "skin.ips"
+
+asset DirtHead {
+  size 1380x1460
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input f32 amount = 0.5
+  input color tint = #00000000
+  input mesh {
+    region chart
+  }
+
+  // The pixels of the canvas for each pixel of the region, along an edge.
+  const f32 K = 2.0
+  // Where dirty fingers touch a face, and the way that they wipe there. None crosses the centre
+  // line, because the other side has streaks of its own.
+  const list<vec2> swipe_at = [{660.0, 300.0}, {604.0, 322.0}, {552.0, 372.0}, {596.0, 462.0}, {572.0, 508.0}, {672.0, 446.0}, {622.0, 556.0}, {658.0, 616.0}, {540.0, 574.0}, {640.0, 474.0}]
+  const list<vec2> swipe_way = [{-1.0, 0.10}, {-0.92, 0.38}, {-0.50, 0.86}, {-0.94, 0.34}, {-0.62, 0.78}, {-0.30, 0.95}, {-0.80, 0.60}, {-1.0, 0.16}, {-0.86, 0.50}, {-0.96, 0.26}]
+
+  draw(chart, width = 1380, height = 1460, blend = surface.source_over) {
+    base = #c89d85
+    if (tone.a != 0) { base = color.set_a(tone, 255) }
+    m = skin.Skin(base = base)
+    soil = #4b3d30
+    if (tint.a != 0) { soil = color.set_a(tint, 255) }
+    // Dirt gathers fast on clean skin and slowly on dirty skin.
+    level = 1.0 - (1.0 - clamp(amount, 0.0, 1.0)) * (1.0 - clamp(amount, 0.0, 1.0))
+    film = color.mix(color.mul(m.base, color.mix(#ffffff, color.scale(soil, 1.9), 0.86)), color.scale(soil, 1.5), 0.42 * (1.0 - m.light))
+    smear = color.mix(film, soil, 0.30)
+    dirt = color.mix(film, soil, 0.66)
+    if (level > 0.01) {
+      key = seed.initial().fork("dirt")
+      own = key.fork(int(side))
+      // The film has the same patches on both sides, because it goes on over the centre line.
+      grime = noise.mask({0, 0}, {1380, 1460}, noise.mode_fbm, {0.034, 0.038} / K, 0.0, key.fork("grime"), octaves = 2, softness = 1.20, comparison = noise.above, warp_amount = 0.0)
+      grain = noise.mask({700, 440}, {680, 900}, noise.mode_fbm, {0.26, 0.28} / K, -0.06, own.fork("grain"), octaves = 3, softness = 0.8, comparison = noise.above, warp_amount = 0.3)
+      cover = mask.from(film_zones()).blur(6.0 * K)
+      // A half of the film lies evenly, the other half in patches.
+      surface.paint(cover, color.set_a(film, int(140.0 * level)), blend = surface.source_over)
+      clip(cover) {
+        surface.paint(grime, color.set_a(film, int(200.0 * level)), blend = surface.source_over)
+      }
+
+      layer streaks(alpha = surface.source_over) {
+        swipes(level, own)
+      }
+      wiped = mask.from(streaks)
+      surface.paint(wiped.blur(8.0), color.set_a(smear, int(120.0 * level)), blend = surface.source_over)
+      clip(wiped.blur(8.0)) {
+        surface.paint(grime, color.set_a(smear, int(190.0 * level)), blend = surface.source_over)
+      }
+      surface.paint(mask.intersect(wiped.blur(2.6), grain), color.set_a(smear, int(150.0 * level)), blend = surface.source_over)
+
+      layer lines(alpha = surface.source_over) {
+        folds()
+        neck_lines(2.6)
+      }
+      creases = mask.from(lines)
+      surface.paint(creases.blur(5.0), color.set_a(smear, int(210.0 * level)), blend = surface.source_over)
+      surface.paint(creases.blur(1.4), color.set_a(dirt, int(200.0 * level)), blend = surface.source_over)
+
+      // Single grains.
+      grit = noise.mask({700, 440}, {680, 1020}, noise.mode_cell, {0.17, 0.19} / K, 0.075, own.fork("grit"), octaves = 1, softness = 0.05, comparison = noise.below, warp_amount = 0.6)
+      clip(mask.union(wiped.blur(7.0), cover)) {
+        surface.paint(mask.intersect(grit, grime), color.set_a(dirt, int(150.0 * level)), blend = surface.source_over)
+      }
+    }
+  }
+
+  // Where the film lies, and how dense: thin on the face, which gets washed, and dense on the
+  // neck. dirt_body.ips goes on with the same film.
+  film_zones() -> layer {
+    layer zones(alpha = surface.source_over) {
+      spot({620.0, 300.0}, {230.0, 120.0}, 0.66)
+      spot({590.0, 520.0}, {210.0, 170.0}, 0.70)
+      spot({690.0, 440.0}, {60.0, 90.0}, 0.36)
+      spot({396.0, 420.0}, {60.0, 70.0}, 0.60)
+      spot({660.0, 742.0}, {260.0, 104.0}, 0.86)
+      spot({130.0, 650.0}, {330.0, 150.0}, 0.80)
+    }
+    return zones
+  }
+
+  // The streaks of dirty fingers. The more dirt, the more of the places have some.
+  swipes(level: f32, rolls: seed) {
+    stream.push(rolls.fork("swipes"))
+    for i in 0..10 {
+      strong = 0.0 to 1.0
+      at = swipe_at[i] + {-14.0 to 8.0, -14.0 to 14.0}
+      way = vec2.normalize(swipe_way[i] + {-0.22 to 0.22, -0.22 to 0.22})
+      reach = 40.0 to 92.0
+      fingers = 1 to 3
+      for f in 0..3 {
+        wide = 8.0 to 14.0
+        off = -5.0 to 5.0
+        press = 0.45 to 1.0
+        if (f < fingers && strong > 0.66 - 0.56 * level) {
+          swipe(at + {0.0 - way.y, way.x} * (float(f - 1) * 18.0) + way * off, way, reach, wide, press * (0.35 + 0.65 * strong))
+        }
+      }
+    }
+    stream.pop()
+  }
+
+  // One finger: hairlines beside each other, full where it touches down and thin where it leaves.
+  swipe(at: vec2, way: vec2, reach: f32, wide: f32, strength: f32) {
+    across = {0.0 - way.y, way.x}
+    lines = int(wide * 1.3)
+    for n in 0..lines {
+      off = clamp((float(n) + (0.0 to 1.0)) / float(lines) * 2.0 - 1.0, -1.0, 1.0)
+      first = -0.12 to 0.18
+      last = (0.45 to 1.0) * (1.0 - 0.3 * off * off)
+      deep = strength * (0.10 to 1.0) * (1.0 - 0.75 * off * off)
+      a = at + across * (off * wide) + way * (reach * first)
+      c = at + across * (off * wide * 0.86) + way * (reach * last)
+      b = (a + c) * 0.5 + across * (reach * 0.10)
+      curve(a * K, lerp(a, b, 0.6) * K, b * K, K * (1.4 to 3.2), color.set_a(#ffffff, int(255.0 * deep)))
+      curve(b * K, lerp(b, c, 0.5) * K, c * K, K * (0.9 to 1.6), color.set_a(#ffffff, int(150.0 * deep)))
+    }
+  }
+
+  // Beside the nose, under the nostril, at the corner of the mouth, under the lip, at both ends
+  // of the lids, in the ear and behind it.
+  folds() {
+    fold({661.0, 476.0}, {653.0, 488.0}, {657.0, 502.0}, 5.0, 0.90)
+    fold({657.0, 500.0}, {644.0, 520.0}, {639.0, 540.0}, 4.0, 0.40)
+    fold({648.0, 556.0}, {643.0, 562.0}, {644.0, 572.0}, 4.0, 0.60)
+    fold({690.0, 583.0}, {674.0, 582.0}, {660.0, 588.0}, 5.0, 0.42)
+    fold({600.0, 404.0}, {592.0, 406.0}, {584.0, 402.0}, 3.0, 0.42)
+    fold({646.0, 418.0}, {622.0, 432.0}, {598.0, 422.0}, 3.4, 0.30)
+    spot({396.0, 420.0}, {17.0, 27.0}, 0.80)
+    fold({412.0, 388.0}, {402.0, 372.0}, {388.0, 380.0}, 5.0, 0.60)
+    fold({436.0, 392.0}, {441.0, 430.0}, {428.0, 468.0}, 6.0, 0.46)
+  }
+
+  // A dirty line that runs out at both ends.
+  fold(a: vec2, b: vec2, c: vec2, width: f32, strength: f32) {
+    p0 = a
+    for i in 0..6 {
+      p1 = along(a, b, c, (float(i) + 1.0) / 6.0)
+      half = (float(i) + 0.5) / 6.0
+      full = 0.35 + 0.65 * sin(half * 3.14159265)
+      curve(p0 * K, along(a, b, c, half) * K, p1 * K, width * K * full, color.set_a(#ffffff, int(255.0 * strength * full)))
+      p0 = p1
+    }
+  }
+
+  // The lines across the neck: the same ones that age_head_maps.ips makes deeper with age.
+  neck_lines(width: f32) {
+    stream.push(seed.initial().fork("wrinkles").fork("neck"))
+    for k in 0..3 {
+      y = 676.0 + float(k) * 14.0 + (-3.0 to 3.0)
+      crease({690.0, y}, {620.0, y - 3.0}, {545.0 to 575.0, y - (10.0 to 22.0)}, width * 1.25, 0.55 to 0.85)
+    }
+    stream.pop()
+  }
+
+  // As in age_head_maps.ips.
+  crease(a: vec2, b: vec2, c: vec2, width: f32, intensity: f32) {
+    list<f32> part_width = [0.60, 0.78, 0.92, 1.0, 1.0, 0.95, 0.84, 0.68, 0.46]
+    list<f32> part_depth = [0.34, 0.56, 0.78, 0.94, 1.0, 0.90, 0.72, 0.48, 0.22]
+    span = c - a
+    across = vec2.normalize({0.0 - span.y, span.x}) * min(1.2, vec2.len(span) * 0.026)
+    start = a
+    knot = along(a, b, c, 0.5 / 9.0)
+    for i in 0..9 {
+      ahead = along(a, b, c, min((float(i) + 1.5) / 9.0, 1.0)) + across * (-1.0 to 1.0)
+      stop = (knot + ahead) * 0.5
+      curve(start * K, knot * K, stop * K, max(width * part_width[i], 0.9) * K, color.set_a(#ffffff, int(255.0 * intensity * part_depth[i])))
+      start = stop
+      knot = ahead
+    }
+  }
+
+  along(a: vec2, b: vec2, c: vec2, t: f32) -> vec2 {
+    return lerp(lerp(a, b, t), lerp(b, c, t), t)
+  }
+
+  // A soft spot: `strength` in the middle, nothing at the edge.
+  spot(at: vec2, radii: vec2, strength: f32) {
+    previous = 0.0
+    for step in 0..18 {
+      t = (float(step) + 1.0) / 18.0
+      coverage = clamp(strength, 0.0, 0.99) * smoothstep(0.0, 1.0, t)
+      alpha = (coverage - previous) / (1.0 - previous)
+      oval(at * K, radii * K * lerp(1.0, 0.12, t), color.set_a(#ffffff, int(255.0 * alpha + 0.5)))
+      previous = coverage
+    }
+  }
+}
