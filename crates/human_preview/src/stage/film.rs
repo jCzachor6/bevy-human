@@ -30,9 +30,10 @@ use bevy::{
 };
 use bevy_human::{
     HumanAnimation, HumanBuildState, HumanCharacter, HumanDiagnostics, HumanDimensions,
-    HumanFaceMotion, HumanGamePlugin, HumanInspection, HumanLocomotion, HumanLod, HumanLodLevel,
-    HumanLodState, HumanMotion, HumanMotionSet, HumanPackageRegistry, HumanPlaybackSet,
-    HumanPlugin, HumanRecipe, HumanRequest, HumanResourceLimits, HumanSet, HumanSkeleton,
+    HumanFaceMotion, HumanFacialPose, HumanGamePlugin, HumanInspection, HumanLocomotion, HumanLod,
+    HumanLodLevel, HumanLodState, HumanMotion, HumanMotionSet, HumanPackageRegistry,
+    HumanPlaybackSet, HumanPlugin, HumanRecipe, HumanRequest, HumanResourceLimits, HumanSet,
+    HumanSkeleton,
     human_core::{
         face::FaceKind,
         recipe::{Animation, RootMotion},
@@ -235,6 +236,10 @@ fn recipe(path: &Path, actor: &super::script::Actor) -> Result<HumanRecipe, Stri
             root_motion: RootMotion::InPlace,
         });
     }
+    if !actor.faces.is_empty() {
+        recipe.pose.expression = None;
+        recipe.pose.face_units.clear();
+    }
     Ok(recipe)
 }
 
@@ -350,6 +355,11 @@ impl Film {
             }
         }
         for (entity, actor) in self.actors.iter().zip(&self.script.actors) {
+            if !actor.faces.is_empty()
+                && let Some(mut face) = world.get_mut::<HumanFacialPose>(*entity)
+            {
+                face.layer.set_values(actor.face(self.time));
+            }
             if !actor.moves.is_empty()
                 && let Some(mut transform) = world.get_mut::<Transform>(*entity)
             {

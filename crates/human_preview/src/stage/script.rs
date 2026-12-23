@@ -2,7 +2,10 @@
 //! the command line.
 use bevy::math::Vec3;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -83,6 +86,20 @@ pub struct Actor {
     /// Stand, walk and run by the speed of the moves, blended as in a game, in place of one clip.
     #[serde(default)]
     pub walks: bool,
+    /// The face at some times, in place of the expression of the recipe. Between two of them it
+    /// changes smoothly.
+    #[serde(default)]
+    pub faces: Vec<Expression>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Expression {
+    /// When the face shows it, in seconds.
+    pub t: f32,
+    /// The facial units and their values. An empty list is a face at rest.
+    #[serde(default)]
+    pub units: BTreeMap<String, f32>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -187,7 +204,27 @@ impl Actor {
             lod: None,
             moves: Vec::new(),
             walks: false,
+            faces: Vec::new(),
         }
+    }
+
+    /// The facial units at a time.
+    pub fn face(&self, time: f32) -> BTreeMap<String, f32> {
+        let next = self.faces.iter().position(|face| face.t > time);
+        let last = next.unwrap_or(self.faces.len()).saturating_sub(1);
+        let Some(from) = self.faces.get(last) else {
+            return BTreeMap::new();
+        };
+        let to = next.map_or(from, |i| &self.faces[i]);
+        let share = ((time - from.t) / (to.t - from.t).max(1e-4)).clamp(0.0, 1.0);
+        let share = share * share * (3.0 - 2.0 * share);
+        let mut units = BTreeMap::new();
+        for (face, weight) in [(from, 1.0 - share), (to, share)] {
+            for (unit, value) in &face.units {
+                *units.entry(unit.clone()).or_default() += value * weight;
+            }
+        }
+        units
     }
 
     /// The place and the turn at a time, for the moves of the script.
@@ -329,6 +366,27 @@ impl Script {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_face_changes_smoothly_between_its_expressions() {
+        let mut actor = Actor::new(Path::new("a.human.json"));
+        assert!(actor.face(1.0).is_empty());
+        let face = |t, units: &[(&str, f32)]| Expression {
+            t,
+            units: units.iter().map(|(u, v)| (u.to_string(), *v)).collect(),
+        };
+        actor.faces = vec![
+            face(1.0, &[]),
+            face(2.0, &[("JawDrop", 0.4)]),
+            face(4.0, &[("LeftCheekUp", 1.0)]),
+        ];
+        assert!(actor.face(0.0).values().all(|v| *v == 0.0));
+        assert_eq!(actor.face(1.5)["JawDrop"], 0.2);
+        assert_eq!(actor.face(2.0)["JawDrop"], 0.4);
+        assert_eq!(actor.face(3.0)["LeftCheekUp"], 0.5);
+        assert_eq!(actor.face(9.0)["LeftCheekUp"], 1.0);
+        assert!(!actor.face(9.0).contains_key("JawDrop"));
+    }
 
     #[test]
     fn an_actor_moves_evenly_between_its_places_and_stays_at_the_last() {
