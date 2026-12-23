@@ -95,10 +95,11 @@ pub fn dress_form(
 ) -> AssetResult<Form> {
     let id = &model.base.id;
     let [gender, muscle, weight] = kind.body();
+    let age = FormKind::AGE;
     let text = format!(
         r#"{{"format":"bevy-human","packages":[{{"id":"{}","revision":"{}"}}],"model":"{id}",
             "geometry":{{"origin":"source"}},
-            "body":{{"gender":{gender},"muscle":{muscle},"weight":{weight}}}}}"#,
+            "body":{{"gender":{gender},"age":{age},"muscle":{muscle},"weight":{weight}}}}}"#,
         core.manifest.id, core.manifest.revision
     );
     let recipe = HumanRecipe::from_json(&text).map_err(from_human)?;
@@ -116,9 +117,14 @@ pub fn dress_form(
     Form::new(&model.base, &body.logical_positions).map_err(from_human)
 }
 
+/// Makes the values of a fabric for a dye.
+type Dyer = Box<dyn Fn([f32; 3]) -> AssetResult<GarmentFabric> + Send + Sync>;
+/// A garment with the two images of its sheet.
+type Dressed = (Prepared, Vec<(String, Vec<u8>)>);
+
 /// The images that all garments share: the fabrics, both images of the trims and the grime.
 struct Shared {
-    fabrics: Vec<Box<dyn Fn([f32; 3]) -> AssetResult<GarmentFabric> + Send + Sync>>,
+    fabrics: Vec<Dyer>,
     trims: [String; 2],
     grime: String,
     crumple: String,
@@ -134,8 +140,7 @@ fn shared(sewing: &Sewing<'_>, textures: &mut Textures) -> AssetResult<Shared> {
         textures.insert(path.clone(), bytes);
         Ok(path)
     };
-    let mut fabrics: Vec<Box<dyn Fn([f32; 3]) -> AssetResult<GarmentFabric> + Send + Sync>> =
-        Vec::new();
+    let mut fabrics: Vec<Dyer> = Vec::new();
     for fabric in wardrobe::FABRICS {
         let generated = run("fabrics", fabric)?;
         let lists = program::lists(&generated).map_err(from_human)?;
@@ -252,7 +257,7 @@ pub(super) fn sew(
             .map_err(Clone::clone)
     }
     let next = Mutex::new(0usize);
-    let results: Vec<OnceLock<AssetResult<(Prepared, Vec<(String, Vec<u8>)>)>>> =
+    let results: Vec<OnceLock<AssetResult<Dressed>>> =
         list.iter().map(|_| OnceLock::new()).collect();
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
     std::thread::scope(|scope| {
@@ -308,7 +313,7 @@ fn prepare(
     base: &BaseModel,
     package: &str,
     shared: &Shared,
-) -> AssetResult<(Prepared, Vec<(String, Vec<u8>)>)> {
+) -> AssetResult<Dressed> {
     let generated = program::run(program, SEED).map_err(from_human)?;
     let [color, relief] = images::sheet(&generated).map_err(from_human)?;
     let (color_path, color) = png(&color)?;

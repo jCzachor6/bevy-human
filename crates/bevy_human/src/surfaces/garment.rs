@@ -199,6 +199,11 @@ fn sampler(v: ImageAddressMode) -> ImageSampler {
     })
 }
 
+/// The sheet of a garment repeats to the right: the other half of a mirrored panel lies there.
+pub(super) fn sheet_sampler() -> ImageSampler {
+    sampler(ImageAddressMode::ClampToEdge)
+}
+
 fn repeating(mut image: Image) -> Image {
     blocks::add_levels(&mut image, Content::Data, blocks::threads());
     image.sampler = sampler(ImageAddressMode::Repeat);

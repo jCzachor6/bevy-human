@@ -61,7 +61,7 @@ A `rect` has four numbers, a `circle` three and a `point` two.
 | List | Row | Meaning |
 | --- | --- | --- |
 | `panels` | rect | The rows and the columns of nodes, 1 if the panel is cut for both sides, and its weave |
-| `traits` | rect | Cling: 1 lays the panel on the body, 0 leaves it in its place. The length over which it spans hollows. The surface that carries it: 0 the tights, 1 the skirt, 2 the tights above the hips and the skirt below, 3 the skin, 4 the trunk without the arms. How much of the cloth under it stays visible near an edge that swings |
+| `traits` | rect | Cling: 1 lays the panel on the body, 0 leaves it in its place. The length over which it spans hollows. The surface that carries it: 0 the tights, 1 the skirt, 2 the tights above the hips and the skirt below, 3 the skin, 4 the trunk without the arms. How much of what is under it stays visible near an open edge |
 | `sheet` | point | For each node its place on the sheet |
 | `place` | circle | For each node its place on the standard body |
 | `fit` | circle | For each node the distance from the body, and the size of the cloth beside the body across and along. 0 cuts the cloth as it is on the sheet |
@@ -79,6 +79,7 @@ The sides of panel *n* have the numbers 4*n* for the top, then the right side, t
 | `spans` | rect | For each seam the first and the last node on both sides |
 | `hems` | rect | The side of an open edge, and its first and last node |
 | `finishes` | rect | For each hem its thickness, the cloth that is turned to the inside, the width of a trim or 0, and the trim |
+| `openings` | rect | A sewn side where one looks under the garment, such as the top of a boot with a cuff: the side, its first and last node, and how much of what is under it stays visible |
 | `belts` | circle | The height, half the width and the largest distance of a belt that holds the cloth to the body |
 
 ### Straps and small parts
@@ -108,6 +109,7 @@ or it hangs from strap *k* (200 + *k*).
 | --- | --- | --- |
 | `soles`, `sole_fits` | rect, point | The closed edge above the sole, the trim of its side, the fabric of its bottom and the welt; then the height of the arch and the front of the heel |
 | `piles`, `pile_looks` | rect | Fur on a panel: the spacing, length and width of a tuft; then its lift and stray in degrees, its points, and the trim |
+| `partings` | circle | A place on the sheet and a radius where a strap presses the fur down |
 | `wraps`, `wrap_looks` | rect, circle | Leather on the skin around a point: the point and the reach; then the skin, the lift, and 1 for both sides |
 | `bares` | rect | Points and distances where wraps leave the skin bare, such as the tips of the fingers |
 

@@ -416,7 +416,7 @@ impl Shape {
                     .iter()
                     .map(|p| (Vec3::new(p[0], p[1], p[2]), p[3]))
                     .collect();
-                let steps = if points.len() > 12 { 1 } else { 4 };
+                let steps = if points.len() >= 12 { 1 } else { 4 };
                 let path: Vec<Station> = smooth(&points, steps, closed)
                     .into_iter()
                     .map(|(p, r, _)| Station {
@@ -443,7 +443,7 @@ impl Shape {
                         .all(|(p, _)| (p[k] - points[0].0[k]).abs() < 1e-3)
                 };
                 let across = if flat(0) { Vec3::X } else { Vec3::Y };
-                let steps = if points.len() > 12 { 1 } else { 4 };
+                let steps = if points.len() >= 12 { 1 } else { 4 };
                 let line = smooth(&points, steps, false);
                 let places: Vec<Vec3> = line.iter().map(|(p, ..)| *p).collect();
                 let path: Vec<Station> = line
@@ -910,7 +910,7 @@ pub(super) fn add(pattern: &Pattern, cloth: &Cloth<'_>, ground: &Ground<'_>, she
             .iter()
             .map(|(s, lift, radius)| (s.at + s.out * *lift, *radius))
             .collect();
-        let stations: Vec<Station> = smooth(&path, cord.steps, cord.closed)
+        let mut stations: Vec<Station> = smooth(&path, cord.steps, cord.closed)
             .into_iter()
             .map(|(at, half, place)| {
                 let (k, f) = (place as usize, place.fract());
@@ -932,6 +932,20 @@ pub(super) fn add(pattern: &Pattern, cloth: &Cloth<'_>, ground: &Ground<'_>, she
                 }
             })
             .collect();
+        // Between two far points a cord goes around the body, not through it.
+        for _ in 0..6 {
+            let old = stations.clone();
+            for i in 1..stations.len() - 1 {
+                let clear = old[i].half + 0.0015;
+                if ground.field.sample(old[i].at).0 < clear {
+                    stations[i].at = ground.field.settle(old[i].at, clear);
+                } else {
+                    let middle = (old[i - 1].at + old[i + 1].at) * 0.5;
+                    let near = ground.field.sample(middle).0 < clear * 2.;
+                    stations[i].at = old[i].at.lerp(middle, if near { 0.3 } else { 0. });
+                }
+            }
+        }
         tube(shell, &stations, cord.closed, cord.sides, None, cord.skin);
     }
     let mut straps = Vec::new();
@@ -975,6 +989,103 @@ pub(super) fn add(pattern: &Pattern, cloth: &Cloth<'_>, ground: &Ground<'_>, she
             let spot = ground.spot(fixture, mirrored, &straps);
             let [turn, lift, scale, tilt] = fixture.fit;
             build(spot, fixture.group, turn, lift, scale, tilt);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ANCHOR: Anchor = Anchor {
+        bind: Bind::Body,
+        at: Vec3::ZERO,
+    };
+
+    /// A part at the origin, one meter for a unit.
+    fn build(kind: ShapeKind, sides: usize, press: f32, points: Vec<[f32; 4]>) -> Shell {
+        let shape = Shape {
+            group: 1,
+            kind,
+            skin: Skin::Plain(1),
+            sides,
+            press,
+            points,
+        };
+        let stand = Stand {
+            center: Vec3::ZERO,
+            right: Vec3::X,
+            up: Vec3::Y,
+            out: Vec3::Z,
+            scale: 1.,
+            anchor: ANCHOR,
+            swing: 0.,
+        };
+        let mut shell = Shell::default();
+        shape.build(&mut shell, &stand, Vec2::ONE);
+        shell
+    }
+
+    /// Six times the volume that the triangles enclose. It is positive when they face outward.
+    fn volume(shell: &Shell) -> f32 {
+        let at = |corner: [u32; 2]| shell.points[corner[0] as usize];
+        let part = |t: &[[u32; 2]; 3]| at(t[0]).dot(at(t[1]).cross(at(t[2])));
+        shell.triangles.iter().map(part).sum()
+    }
+
+    #[test]
+    fn each_solid_part_faces_outward() {
+        let square = |high: f32, round: f32| {
+            vec![
+                [-10., -10., high, round],
+                [10., -10., 0., 0.],
+                [10., 10., 0., 0.],
+                [-10., 10., 0., 0.],
+            ]
+        };
+        let plate = build(ShapeKind::Plate, 0, 5., square(2., 0.));
+        let bevel = 6. * 20. * 20. * 2.;
+        assert!(
+            (volume(&plate) / bevel - 1.).abs() < 0.1,
+            "{}",
+            volume(&plate)
+        );
+        // Points around the border in the other direction give the same plate.
+        let mut turned = square(2., 0.);
+        turned[1..].reverse();
+        let other = build(ShapeKind::Plate, 0, 5., turned);
+        assert!((volume(&other) - volume(&plate)).abs() < 1.);
+        assert!(volume(&build(ShapeKind::Cushion, 30, 4., square(6., 5.))) > 0.);
+        let wire = vec![[0., 0., 0., 2.], [0., 30., 0., 2.]];
+        let cylinder = 6. * std::f32::consts::PI * 4. * 30.;
+        let volume_of_wire = volume(&build(ShapeKind::Wire, 12, 1., wire));
+        assert!(
+            (volume_of_wire / cylinder - 1.).abs() < 0.15,
+            "{volume_of_wire}"
+        );
+        let dome = vec![
+            [0., 4., 0., 0.],
+            [4., 2., 0., 0.],
+            [5., 0., 0., 0.],
+            [0., 0., 0., 0.],
+        ];
+        assert!(volume(&build(ShapeKind::Lathe, 12, 1., dome)) > 0.);
+    }
+
+    #[test]
+    fn a_smooth_curve_goes_through_its_points() {
+        let points: Vec<(Vec3, f32)> = [(0., 0.), (1., 2.), (3., 1.), (4., 4.)]
+            .iter()
+            .map(|(x, y)| (Vec3::new(*x, *y, 0.), *x))
+            .collect();
+        for closed in [false, true] {
+            let curve = smooth(&points, 5, closed);
+            for (k, (p, radius)) in points.iter().enumerate() {
+                let (q, r, place) = curve[k * 5];
+                assert!(q.distance(*p) < 1e-5 && (r - radius).abs() < 1e-5);
+                assert_eq!(place, k as f32);
+            }
+            assert_eq!(curve.len(), if closed { 20 } else { 16 });
         }
     }
 }

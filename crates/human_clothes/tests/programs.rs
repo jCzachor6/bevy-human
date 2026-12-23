@@ -95,3 +95,8 @@ fn each_garment_program_writes_a_valid_pattern() {
         images::sheet(&generated).expect(garment.name);
     }
 }
+
+#[test]
+fn garments_are_sewn_on_adults() {
+    const { assert!(human_clothes::wardrobe::FormKind::AGE >= 0.5) }
+}

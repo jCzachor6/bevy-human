@@ -95,8 +95,10 @@ pub struct Form {
     pub(super) tights: Surface,
     pub(super) skirt: Surface,
     pub(super) body: Surface,
-    /// The tights without the arms.
+    /// The middle of the tights above the hips. No arm moves it.
     pub(super) trunk: Surface,
+    /// The tights without the arms, to lay a cloak on.
+    torso: Vec<[u32; 3]>,
     pub(super) field: Field,
     /// The vertices that carry a point of the standard body to this one, by cell.
     cells: HashMap<Key, Vec<u32>>,
@@ -139,15 +141,12 @@ impl Form {
             0.09,
         );
         let reference = model.logical_positions.clone();
-        let trunk = Surface::over(
-            tights
-                .triangles
-                .iter()
-                .filter(|t| t.iter().all(|i| !arm(reference[*i as usize])))
-                .copied()
-                .collect(),
-            positions,
-        );
+        let part = |keep: &dyn Fn(Vec3) -> bool| -> Vec<[u32; 3]> {
+            let all = |t: &&[u32; 3]| t.iter().all(|i| keep(reference[*i as usize]));
+            tights.triangles.iter().filter(all).copied().collect()
+        };
+        let torso = part(&|p| !arm(p));
+        let trunk = Surface::over(part(&|p| p.y < 0.12 || p.x.abs() < 0.14), positions);
         let mut cells: HashMap<Key, Vec<u32>> = HashMap::new();
         let mut carriers: Vec<u32> = ["helper-tights", "helper-skirt", "body"]
             .iter()
@@ -168,6 +167,7 @@ impl Form {
             skirt,
             body,
             trunk,
+            torso,
             field,
             cells,
         })
@@ -219,7 +219,7 @@ impl Form {
         let mut field = Field::new(
             &[Solid {
                 positions: &self.positions,
-                triangles: &self.trunk.triangles,
+                triangles: &self.torso,
             }],
             FIELD_CELL,
             0.35,

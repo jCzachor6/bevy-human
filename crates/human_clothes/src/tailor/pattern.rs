@@ -89,7 +89,7 @@ pub(super) enum Bind {
     /// The skirt below the hips, and the tights above.
     Fall,
     Body,
-    /// The tights without the arms, and the skirt below the hips: for a cloak.
+    /// The middle of the tights, and the skirt below the hips: for a cloak, which no arm moves.
     Trunk,
 }
 
@@ -131,6 +131,14 @@ pub(super) struct Hem {
     pub band: f32,
     /// The strip of the trim images.
     pub strip: usize,
+}
+
+/// A side that is sewn, but where one looks under the garment: the top of a boot with a cuff.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Opening {
+    pub span: Span,
+    /// What is under the garment stays visible this near to it, in meters.
+    pub margin: f32,
 }
 
 /// What covers a small part.
@@ -255,6 +263,13 @@ pub(super) struct Pile {
     pub strip: u32,
 }
 
+/// A place on the sheet where something presses the fur down.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Parting {
+    pub at: Vec2,
+    pub radius: f32,
+}
+
 /// Leather that lies on the skin: the surface of the body around a point.
 #[derive(Clone, Debug)]
 pub(super) struct Wrap {
@@ -333,6 +348,7 @@ pub struct Pattern {
     pub(super) panels: Vec<Panel>,
     pub(super) seams: Vec<Seam>,
     pub(super) hems: Vec<Hem>,
+    pub(super) openings: Vec<Opening>,
     pub(super) weaves: Vec<Weave>,
     pub(super) belts: Vec<Belt>,
     pub(super) cords: Vec<Cord>,
@@ -343,6 +359,7 @@ pub struct Pattern {
     pub(super) fixtures: Vec<Fixture>,
     pub(super) soles: Vec<Sole>,
     pub(super) piles: Vec<Pile>,
+    pub(super) partings: Vec<Parting>,
     pub(super) wraps: Vec<Wrap>,
     /// The garment lies over the whole cloth of the garments under it, not only over the parts
     /// that swing.
@@ -537,6 +554,16 @@ impl Pattern {
                 strip: whole(f[3], "finishes")?,
             });
         }
+        let openings = read
+            .rows("openings", 4)?
+            .iter()
+            .map(|row| {
+                Ok(Opening {
+                    span: span(row[0], row[1], row[2])?,
+                    margin: row[3] * 0.001,
+                })
+            })
+            .collect::<HumanResult<Vec<_>>>()?;
         let belts = read
             .rows("belts", 3)?
             .iter()
@@ -809,6 +836,7 @@ impl Pattern {
             panels,
             seams,
             hems,
+            openings,
             weaves,
             belts,
             cords,
@@ -819,6 +847,14 @@ impl Pattern {
             fixtures,
             soles,
             piles,
+            partings: read
+                .rows("partings", 3)?
+                .iter()
+                .map(|row| Parting {
+                    at: Vec2::new(row[0], row[1]),
+                    radius: row[2],
+                })
+                .collect(),
             wraps,
             stays: read
                 .rows("stays", 4)?

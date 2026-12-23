@@ -48,6 +48,10 @@ required-features = ["export", "source-import", "ips"]
 name = "clothing"
 required-features = ["source-import"]
 
+[[test]]
+name = "wardrobe"
+required-features = ["source-import"]
+
 [[example]]
 name = "clay"
 required-features = ["source-import", "ips"]

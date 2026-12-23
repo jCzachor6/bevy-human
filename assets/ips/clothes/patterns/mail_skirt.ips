@@ -39,13 +39,13 @@ asset MailSkirt {
     weaves = {2.4, 4.0, 40.0, 30.0}
     cut = {11.0, 5.0}
     size = {whole_size, whole_size}
-    limits = {13000, 40.0}
+    limits = {8000, 40.0}
     whole = {1.0, 0.0}
     fabric = {6.0, 5.0, 0.6, 0.05}
-    dyes = {150.0, 146.0, 138.0, 5.0}
+    dyes = {112.0, 108.0, 102.0, 5.0}
     dyes = {84.0, 48.0, 34.0, 3.0}
     dyes = {120.0, 96.0, 70.0, 2.0}
-    used = {0.35, 0.55}
+    used = {0.30, 0.50}
     for side in 0..2 {
       panels = {7, 6, 1, 0}
       traits = {0.0, 0.0, 1.0, 60.0}
@@ -74,7 +74,7 @@ asset MailSkirt {
         p = sleeve(a, along)
         sheet = {520.0 + (a - 0.5) * 420.0, 660.0 + along}
         place = {p.x, p.y, sleeve_z(a, along)}
-        fit = {18.0, lerp(1.02, 1.10, float(r) / 5.0), 1.0}
+        fit = {18.0 + 5.0 * smoothstep(2.0, 5.0, float(r)), lerp(1.02, 1.14, float(r) / 5.0), 1.0}
         held = 0.0
         if (r == 0) { held = 1.0 }
         motion = {held, 0.2 * smoothstep(2.0, 5.0, float(r))}

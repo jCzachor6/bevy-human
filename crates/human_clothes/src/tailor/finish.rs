@@ -21,11 +21,31 @@ use std::collections::BTreeMap;
 /// The largest distance between the simple surface and the settled one.
 const FLAT: f32 = 0.0009;
 
-/// The body stays visible this near to an open edge that does not swing.
+/// The body stays visible this near to an open edge of a panel that swings elsewhere.
 const MARGIN: f32 = 0.026;
 
-/// Two layers of one garment lie at least this far apart, in meters.
-const LAYER: f32 = 0.008;
+/// A layer of a garment that lies this far outside of another one covers its edges, in meters.
+const LAYER: f32 = 0.0015;
+
+/// Cloth farther than this from the skin does not lie on it, in meters.
+const FAR: f32 = 0.035;
+
+/// The largest distance to the cloth of a wide skirt, in meters.
+const WIDE: f32 = 0.6;
+/// Eight level directions.
+const SIDES: [(f32, f32); 8] = {
+    const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    [
+        (1., 0.),
+        (D, D),
+        (0., 1.),
+        (-D, D),
+        (-1., 0.),
+        (-D, -D),
+        (0., -1.),
+        (D, -D),
+    ]
+};
 
 /// How a vertex follows the body.
 #[derive(Clone, Copy)]
@@ -281,7 +301,7 @@ pub fn finish(pattern: &Pattern, settled: &Settled, form: &Form) -> Shell {
     };
     parts::add(pattern, &cloth, &ground, &mut shell);
     for fur in &pattern.piles {
-        pile::grow(fur, &cloth, &mut shell);
+        pile::grow(fur, &pattern.partings, &cloth, &mut shell);
     }
     for leather in &pattern.wraps {
         wrap::lay(leather, form, false, &mut shell);
@@ -623,10 +643,15 @@ fn hidden(pattern: &Pattern, settled: &Settled, form: &Form) -> Vec<u32> {
     for piece in &settled.sewn.pieces {
         for i in 0..piece.blank.places.len() {
             let id = settled.sewn.points[piece.first + i] as usize;
-            // An edge that swings can show more of what is under it.
-            let margin = pattern.panels[piece.panel].margin;
-            let swing = piece.blank.nodes[i].swing.clamp(0., 1.);
-            let margin = margin.min(MARGIN) + (margin - MARGIN).max(0.) * swing;
+            // Where a panel swings, its edge can show more of what is under it. A stiff panel
+            // has the same margin everywhere.
+            let panel = &pattern.panels[piece.panel];
+            let margin = if panel.nodes.iter().any(|node| node.swing > 0.) {
+                let swing = piece.blank.nodes[i].swing.clamp(0., 1.);
+                panel.margin.min(MARGIN) + (panel.margin - MARGIN).max(0.) * swing
+            } else {
+                panel.margin
+            };
             margins[id] = margins[id].max(margin);
         }
     }
@@ -635,6 +660,22 @@ fn hidden(pattern: &Pattern, settled: &Settled, form: &Form) -> Vec<u32> {
         .filter(|(_, n)| **n == 1)
         .map(|((a, _), _)| (settled.points[*a as usize], margins[*a as usize].powi(2)))
         .collect();
+    let mut openings: Vec<(Vec3, f32)> = Vec::new();
+    for opening in &pattern.openings {
+        let span = &opening.span;
+        let (from, to) = (span.from.min(span.to) - 1e-3, span.from.max(span.to) + 1e-3);
+        for piece in settled.sewn.pieces.iter().filter(|p| p.panel == span.panel) {
+            for segment in &piece.blank.sides[span.side as usize] {
+                if segment.from < from || segment.to > to {
+                    continue;
+                }
+                openings.extend(segment.ids.iter().map(|id| {
+                    let point = settled.sewn.points[piece.first + *id as usize];
+                    (settled.points[point as usize], opening.margin.powi(2))
+                }));
+            }
+        }
+    }
     // March along the outward direction through a field of the cloth.
     let mut field = Field::empty(&settled.points, 0.008, 0.02);
     field.add_cloth(
@@ -644,6 +685,33 @@ fn hidden(pattern: &Pattern, settled: &Settled, form: &Form) -> Vec<u32> {
         },
         0.,
     );
+    let march = |p: Vec3, direction: Vec3, start: f32, end: f32| -> Option<f32> {
+        let mut d = start;
+        loop {
+            let near = field.sample(p + direction * d).0;
+            if near < 0.0045 {
+                return Some(d);
+            }
+            d += near.clamp(0.002, 0.02);
+            if d > end {
+                return None;
+            }
+        }
+    };
+    // An edge is near this place of the cloth, so that one can look under it. An edge farther out
+    // belongs to a layer over the one that covers the skin.
+    let shown = |hit: Vec3, out: Vec3| {
+        let near = |q: &Vec3, margin: &f32| q.distance_squared(hit) <= *margin;
+        let edge = |(q, margin): &(Vec3, f32)| near(q, margin) && (*q - hit).dot(out) < LAYER;
+        open.iter().any(edge) || openings.iter().any(|(q, margin)| near(q, margin))
+    };
+    // Skin inside of a closed skirt stays hidden however a leg turns.
+    let around = |p: Vec3| {
+        SIDES.iter().all(|&(x, z)| {
+            let side = Vec3::new(x, 0., z);
+            march(p, side, 0., WIDE).is_some_and(|d| !shown(p + side * d, side))
+        })
+    };
     let mut out = Vec::new();
     // The skirt helper only stands for the cloth that follows it. It can lie on both sides of
     // this garment.
@@ -655,26 +723,53 @@ fn hidden(pattern: &Pattern, settled: &Settled, form: &Form) -> Vec<u32> {
         for id in ids {
             let p = form.positions[id as usize];
             let n = normals[id as usize];
-            let mut d = start;
-            let covered = loop {
-                let near = field.sample(p + n * d).0;
-                if near < 0.0045 {
-                    break true;
-                }
-                d += near.clamp(0.002, 0.02);
-                if d > pattern.cover {
-                    break false;
-                }
+            if around(p) {
+                out.push(id);
+                continue;
+            }
+            let Some(d) = march(p, n, start, pattern.cover) else {
+                continue;
             };
-            // An edge farther out belongs to a layer over the one that covers the skin.
-            let hit = p + n * d;
-            let shown = |(q, margin): &(Vec3, f32)| {
-                q.distance_squared(hit) <= *margin && (*q - hit).dot(n) < LAYER
-            };
-            if covered && !open.iter().any(shown) {
+            // A skirt hangs above the feet without covering them: cloth far from the skin must
+            // also be beside it.
+            let beside = Vec3::new(n.x, 0., n.z).normalize_or_zero();
+            let far =
+                d > FAR && (beside == Vec3::ZERO || march(p, beside, 0., pattern.cover).is_none());
+            if !far && !shown(p + n * d, n) {
                 out.push(id);
             }
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_finished_garment_has_no_empty_triangle_and_no_unused_point() {
+        let mut shell = Shell::default();
+        let anchor = Anchor {
+            bind: Bind::Body,
+            at: Vec3::ZERO,
+        };
+        let places = [
+            Vec3::ZERO,
+            Vec3::X,
+            Vec3::splat(9.),
+            Vec3::Y,
+            Vec3::X * 2.,
+            Vec3::X * 3.,
+        ];
+        let corners = places.map(|p| [shell.point(p, anchor, p.x), shell.uv(p.truncate())]);
+        shell.triangle([corners[0], corners[1], corners[3]], Vec3::Z);
+        // These three points lie on one line.
+        shell.triangle([corners[1], corners[4], corners[5]], Vec3::Z);
+        shell.compact();
+        assert_eq!(shell.triangles, [[[0, 0], [1, 1], [2, 2]]]);
+        assert_eq!(shell.points, [Vec3::ZERO, Vec3::X, Vec3::Y]);
+        assert_eq!(shell.swing, [0., 1., 0.]);
+        assert_eq!((shell.anchors.len(), shell.uvs.len()), (3, 3));
+    }
 }

@@ -105,10 +105,10 @@ asset SilverCirclet {
   }
   // Shape 2: a thin ring.
   small_ring() {
-    shapes = {2, 2, 8, 100}
-    shape_looks = {6, 1.0, 0.0, 0.0}
-    for i in 0..8 {
-      a = float(i) * 0.7853982
+    shapes = {2, 2, 12, 100}
+    shape_looks = {5, 1.0, 0.0, 0.0}
+    for i in 0..12 {
+      a = float(i) * 0.5235988
       shape_points = {4.0 * cos(a), 4.0 * sin(a), 0.0, 0.8}
     }
   }

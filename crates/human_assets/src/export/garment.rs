@@ -175,6 +175,27 @@ struct Surface {
     metal: f32,
 }
 
+impl Surface {
+    /// The pixels of the three plain images: the color, the normal, and the occlusion with the
+    /// roughness and the metal.
+    fn pixels(&self) -> [[u8; 4]; 3] {
+        let byte = |v: f32| (v.clamp(0., 1.) * 255. + 0.5) as u8;
+        let c = self.color.to_array().map(|v| byte(linear_to_srgb(v)));
+        // The height falls toward the normal, and Y goes up in a normal map of glTF.
+        let n = Vec3::new(-self.slope.x, self.slope.y, 1.).normalize() * 0.5 + Vec3::splat(0.5);
+        [
+            [c[0], c[1], c[2], byte(self.alpha)],
+            [byte(n.x), byte(n.y), byte(n.z), 255],
+            [
+                byte(self.occlusion),
+                byte(self.roughness),
+                byte(self.metal),
+                255,
+            ],
+        ]
+    }
+}
+
 /// The same steps as in `shading/cloth.wesl`, but for the glow against the light, which needs
 /// the direction of the view.
 fn surface(
@@ -214,6 +235,7 @@ fn surface(
     };
     let slopes = |v: [f32; 4]| (Vec2::new(v[0], v[1]) - Vec2::splat(FLAT)) * 4.;
     let linear = |c: [f32; 3]| Vec3::from_array(c.map(srgb_to_linear));
+    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
     let mut parts = [(1. - color[1] - color[2]).max(0.), color[1], color[2]];
     let sum = parts.iter().sum::<f32>().max(1e-3);
     parts = parts.map(|p| p / sum);
@@ -227,8 +249,12 @@ fn surface(
         let tile = images.tiles.get(k).unwrap_or(&images.tiles[0]);
         let t = tile.sample(cloth / fabric.size, pixel / fabric.size);
         slope += slopes(t) * part * fabric.relief;
-        dye += linear(look.dyes[k]) * (t[2] * 2. * part);
-        worn += linear(fabric.worn) * (t[2] * 2. * part);
+        let dyed = linear(look.dyes[k]);
+        dye += dyed * (t[2] * 2. * part);
+        // Worn metal is bare. Worn cloth and leather keep a lighter shade of their dye.
+        let bare = mix(0.16, 1., fabric.metallic);
+        let faded = (dyed * 1.75 + Vec3::splat(0.012)).lerp(linear(fabric.worn), bare);
+        worn += faded * (t[2] * 2. * part);
         polish += part * fabric.polish;
         roughness += part * t[3];
         metal += part * fabric.metallic;
@@ -238,7 +264,6 @@ fn surface(
     let crumple = images
         .crumple
         .sample(cloth / CRUMPLE_SIZE, pixel / CRUMPLE_SIZE);
-    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
     let step = |a: f32, b: f32, x: f32| {
         let t = ((x - a) / (b - a)).clamp(0., 1.);
         t * t * (3. - 2. * t)
@@ -326,31 +351,43 @@ pub fn plain(
     let layout = Layout::of(&mesh.uvs);
     let height = (WIDTH as f32 * garment.sheet[1] / garment.sheet[0] / SHEET).round() as u32;
     let height = height.clamp(64, 2 * WIDTH);
-    let count = (WIDTH * height * 4) as usize;
-    let (mut color, mut normal, mut packed) = (
-        Vec::with_capacity(count),
-        Vec::with_capacity(count),
-        Vec::with_capacity(count),
-    );
-    let byte = |v: f32| (v.clamp(0., 1.) * 255. + 0.5) as u8;
-    let mut cut = false;
-    for y in 0..height {
-        for x in 0..WIDTH {
-            let uv = Vec2::new(
-                (x as f32 + 0.5) / WIDTH as f32,
-                (y as f32 + 0.5) / height as f32,
-            );
-            let (tile, at) = layout.tile(uv);
-            let s = surface(&images, &garment, &look, tile, at);
-            let c = s.color.to_array().map(|v| byte(linear_to_srgb(v)));
-            color.extend([c[0], c[1], c[2], byte(s.alpha)]);
-            cut |= s.alpha < 0.5;
-            // The height falls toward the normal, and Y goes up in a normal map of glTF.
-            let n = Vec3::new(-s.slope.x, s.slope.y, 1.).normalize() * 0.5 + Vec3::splat(0.5);
-            normal.extend([byte(n.x), byte(n.y), byte(n.z), 255]);
-            packed.extend([byte(s.occlusion), byte(s.roughness), byte(s.metal), 255]);
+    // The rows do not depend on each other, so the number of threads does not change a pixel.
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8)) as u32;
+    let paint = |rows: std::ops::Range<u32>| {
+        let mut out: [Vec<u8>; 3] = Default::default();
+        for y in rows {
+            for x in 0..WIDTH {
+                let uv = Vec2::new(
+                    (x as f32 + 0.5) / WIDTH as f32,
+                    (y as f32 + 0.5) / height as f32,
+                );
+                let (tile, at) = layout.tile(uv);
+                let pixels = surface(&images, &garment, &look, tile, at).pixels();
+                for (image, pixel) in out.iter_mut().zip(pixels) {
+                    image.extend(pixel);
+                }
+            }
         }
-    }
+        out
+    };
+    let parts: Vec<[Vec<u8>; 3]> = std::thread::scope(|scope| {
+        let paint = &paint;
+        let step = height.div_ceil(threads);
+        let jobs: Vec<_> = (0..threads)
+            .map(|k| (k * step).min(height)..((k + 1) * step).min(height))
+            .map(|rows| scope.spawn(move || paint(rows)))
+            .collect();
+        jobs.into_iter()
+            .map(|job| job.join().expect("a painter does not panic"))
+            .collect()
+    });
+    let [color, normal, packed]: [Vec<u8>; 3] = std::array::from_fn(|k| {
+        parts
+            .iter()
+            .flat_map(|part| part[k].iter().copied())
+            .collect()
+    });
+    let cut = color.as_chunks::<4>().0.iter().any(|pixel| pixel[3] < 128);
     for uv in &mut mesh.uvs {
         *uv = layout.place(*uv);
     }

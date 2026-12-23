@@ -52,16 +52,17 @@ asset HoodedCloak {
     weaves = {0.5, 7.0, 45.0, 50.0}
     cut = {13.0, 7.0}
     size = {1462.857, 1462.857}
-    limits = {26000, 70.0}
+    limits = {15000, 70.0}
     whole = {1.0, 0.0}
     // The arms hang down while the cloak settles.
     stays = {150.0, 508.0, 0.0, 70.0}
-    stays = {205.0, 430.0, -4.0, 62.0}
-    stays = {246.0, 220.0, -10.0, 58.0}
-    stays = {266.0, 0.0, 40.0, 48.0}
+    // The elbow gets room behind it.
+    stays = {205.0, 430.0, -10.0, 66.0}
+    stays = {248.0, 220.0, -24.0, 72.0}
+    stays = {268.0, 0.0, 30.0, 56.0}
     stays = {268.0, -110.0, 66.0, 40.0}
     fabric = {7.0, 0.6, 0.85, 0.3}
-    dyes = {86.0, 62.0, 50.0, 1.0}
+    dyes = {68.0, 49.0, 40.0, 1.0}
     dyes = {196.0, 192.0, 184.0, 4.0}
     dyes = {158.0, 134.0, 98.0, 2.0}
     used = {0.30, 0.40}
@@ -152,7 +153,7 @@ asset HoodedCloak {
     return {x, y}
   }
   // The cloak leaves the front at once: its edge goes over the shoulder and falls behind the arm.
-  heading(s: f32) -> f32 { return lerp(2.05, 3.1415927, smoothstep(0.0, 1.0, s)) }
+  heading(s: f32) -> f32 { return lerp(1.88, 3.1415927, smoothstep(0.0, 1.0, s)) }
   over_shoulder(s: f32, d: f32, lift: f32) -> vec2 {
     n = neck(s)
     w = way_out(s, d)
@@ -238,11 +239,12 @@ asset HoodedCloak {
     }
     for k in 0..2 {
       cords = {4, 5, 8, 8}
-      drop = 4.0 + 5.0 * float(k)
-      cord_points = {p.x - 2.0, p.y + drop - 6.0, 9.0, 2.2}
-      cord_points = {p.x - 17.0, p.y + drop, 13.0, 2.2}
-      cord_points = {p.x - 17.0 + 1462.857, p.y + drop, 13.0, 2.2}
-      cord_points = {p.x - 2.0 + 1462.857, p.y + drop - 6.0, 9.0, 2.2}
+      drop = 12.0 + 7.0 * float(k)
+      // The ends of the cord are under the brooches.
+      cord_points = {p.x + 6.0, p.y + 0.3 * drop, 4.0, 2.2}
+      cord_points = {p.x - 17.0, p.y + drop, 19.0, 2.2}
+      cord_points = {p.x - 17.0 + 1462.857, p.y + drop, 19.0, 2.2}
+      cord_points = {p.x + 6.0 + 1462.857, p.y + 0.3 * drop, 4.0, 2.2}
     }
   }
 
@@ -325,7 +327,7 @@ asset HoodedCloak {
         b = float(i + 1) * 0.24
         p = mid + {wide * (1.0 - a / 9.8) * sin(a + float(k)), wide * (1.0 - a / 9.8) * cos(a + float(k))}
         q = mid + {wide * (1.0 - b / 9.8) * sin(b + float(k)), wide * (1.0 - b / 9.8) * cos(b + float(k))}
-        line(p * scale, q * scale, 3, #ffffff)
+        curve(p * scale, (p + q) * 0.5 * scale, q * scale, 2.6, #ffffff)
       }
     }
   }

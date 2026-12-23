@@ -566,11 +566,15 @@ fn frame(
     }
     film.followed = followed;
     let (eye, target) = view;
+    let [width, height] = film.script.size;
     let mut camera = lens.entity(film.camera);
     camera.insert((
         Transform::from_translation(eye).looking_at(target, Vec3::Y),
         Projection::Perspective(PerspectiveProjection {
             fov: fov.to_radians(),
+            // The culling of this frame reads it: with the default of 1, a wide picture
+            // loses the small parts at its left and its right.
+            aspect_ratio: width as f32 / height as f32,
             near: 0.05,
             far: 200.0,
             ..default()

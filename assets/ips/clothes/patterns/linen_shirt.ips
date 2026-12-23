@@ -39,7 +39,7 @@ asset LinenShirt {
   // The rows of the bodice: the turn over the shoulder, or the height below the armpit.
   // Front: the edge at the neck (beside, turn) and at the arm (beside, turn).
   palette neck_x = [66.0, 64.0, 54.0, 30.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-  palette neck_t = [88.0, 74.0, 60.0, 50.0, 46.0, 12.0, 0.0, 0.0, 0.0]
+  palette neck_t = [88.0, 74.0, 58.0, 44.0, 37.0, 12.0, 0.0, 0.0, 0.0]
   palette arm_edge_x = [170.0, 163.0, 154.0, 150.0, 151.0, 0.0, 0.0, 0.0, 0.0]
   palette arm_edge_t = [88.0, 66.0, 46.0, 28.0, 12.0, 0.0, 0.0, 0.0, 0.0]
   palette nape_x = [66.0, 60.0, 34.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
@@ -62,7 +62,7 @@ asset LinenShirt {
     cut = {9.0, 5.0}
     size = {1462.857, 1462.857}
     // The triangles of the cloth, and the reach over the body that it covers.
-    limits = {14000, 90.0}
+    limits = {8000, 90.0}
     for side in 0..2 {
       panels = {9, 6, 1, 0}
       traits = {1.0, 40.0, 0.0, 32.0}
@@ -93,12 +93,12 @@ asset LinenShirt {
         p = sleeve(r, a)
         q = sleeve_z(r, a)
         along = sleeve_along(r)
-        wide = lerp(1.06, 1.22, smoothstep(-60.0, 90.0, along)) - 0.06 * smoothstep(180.0, 330.0, along)
+        wide = lerp(1.05, 1.13, smoothstep(-60.0, 90.0, along)) - 0.05 * smoothstep(180.0, 330.0, along)
         half = lerp(210.0, 118.0, smoothstep(-40.0, 335.0, along))
         cap = 56.0 * (1.0 + cos(a * 6.2831853)) * smoothstep(120.0, -118.0, along)
         sheet = {730.0 + (a - 0.5) * 2.0 * half, 930.0 + 118.0 + along * 1.05 + cap}
         place = {p.x, p.y, q.x}
-        fit = {4.0, wide, 1.0 + 0.07 * smoothstep(-40.0, 40.0, along)}
+        fit = {4.0, wide, 1.0 + 0.05 * smoothstep(-40.0, 40.0, along)}
         held = 0.0
         if (r == 9) { held = 1.0 }
         motion = {held, 0.0}

@@ -278,11 +278,13 @@ impl Sewn {
                     if left.ids.len() != right.ids.len() {
                         return Err(error("the sides of a seam have different vertices"));
                     }
-                    let n = left.ids.len();
-                    for k in 0..n {
-                        let j = if turned { n - 1 - k } else { k };
-                        let x = root(&mut parent, a.first as u32 + left.ids[k]);
-                        let y = root(&mut parent, b.first as u32 + right.ids[j]);
+                    let mut other = right.ids.clone();
+                    if turned {
+                        other.reverse();
+                    }
+                    for (l, r) in left.ids.iter().zip(other) {
+                        let x = root(&mut parent, a.first as u32 + l);
+                        let y = root(&mut parent, b.first as u32 + r);
                         parent[x.max(y) as usize] = x.min(y);
                     }
                 }

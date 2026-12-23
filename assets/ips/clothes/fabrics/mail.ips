@@ -59,15 +59,15 @@ asset Mail {
     for i in 0..n {
       a = 3.1415927 * float(i) / float(n)
       b = 3.1415927 * float(i + 1) / float(n)
-      p = {x + side * 24.0 * sin(a), y - 34.0 * cos(a)}
-      q = {x + side * 24.0 * sin(b), y - 34.0 * cos(b)}
+      p = {x + side * 28.0 * sin(a), y - 35.0 * cos(a)}
+      q = {x + side * 28.0 * sin(b), y - 35.0 * cos(b)}
       m = sin((a + b) * 0.5)
-      if (pass == 0) { curve(p, (p + q) * 0.5, q, 10.0, #ffffff) }
+      if (pass == 0) { curve(p, (p + q) * 0.5, q, 12.0, #ffffff) }
       if (pass == 1) {
         v = int(lerp(70.0, 120.0, m))
         w = int(lerp(110.0, 160.0, m))
         if (front == 1) { v = int(lerp(110.0, 180.0, m)); w = int(lerp(150.0, 250.0, m)) }
-        curve(p, (p + q) * 0.5, q, 10.0, rgb(v, v, v))
+        curve(p, (p + q) * 0.5, q, 12.0, rgb(v, v, v))
         curve(p - {2.0, 2.0}, (p + q) * 0.5 - {2.0, 2.0}, q - {2.0, 2.0}, 4.0, rgb(w, w, w))
       }
       if (pass == 2) {
@@ -76,7 +76,7 @@ asset Mail {
         for k in 0..5 {
           f = float(k) / 4.0
           v = int(base + 95.0 * sqrt(1.0 - (1.0 - f) * (1.0 - f)))
-          curve(p, (p + q) * 0.5, q, 11.0 - 9.0 * f, rgb(v, v, v))
+          curve(p, (p + q) * 0.5, q, 13.0 - 11.0 * f, rgb(v, v, v))
         }
       }
     }

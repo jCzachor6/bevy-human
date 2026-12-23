@@ -53,6 +53,10 @@ pub enum FormKind {
 impl FormKind {
     pub const ALL: [Self; 2] = [Self::Woman, Self::Man];
 
+    /// The value of `body.age` of each form. A form is an adult of about 25 years: a value below
+    /// 0.5 mixes in the shape of a child.
+    pub const AGE: f64 = 0.5;
+
     /// The values of `body.gender`, `body.muscle` and `body.weight` of the form.
     pub fn body(self) -> [f64; 3] {
         match self {

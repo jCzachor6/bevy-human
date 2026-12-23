@@ -3,7 +3,7 @@
 use super::{
     finish::Shell,
     parts::{Cloth, Spot},
-    pattern::Pile,
+    pattern::{Parting, Pile},
 };
 use human_core::{
     Vec2, Vec3,
@@ -23,8 +23,11 @@ fn chance(seed: u32, key: u32) -> f32 {
     (x >> 8) as f32 / 16_777_216.
 }
 
+/// Where a tuft splits into its points, as a part of its length.
+const WAIST: f32 = 0.38;
+
 /// Cover a panel with fur.
-pub(super) fn grow(pile: &Pile, cloth: &Cloth<'_>, shell: &mut Shell) {
+pub(super) fn grow(pile: &Pile, partings: &[Parting], cloth: &Cloth<'_>, shell: &mut Shell) {
     let mut seed = 0u32;
     for (low, high, further) in cloth.areas(pile.panel) {
         let size = (high - low) / pile.spacing;
@@ -36,28 +39,38 @@ pub(super) fn grow(pile: &Pile, cloth: &Cloth<'_>, shell: &mut Shell) {
                 let q = Vec2::new(col as f32 + shift, row as f32 * 0.866) + jitter * 0.9;
                 let q = low + q * pile.spacing;
                 if let Some(spot) = cloth.inside(pile.panel, q, further) {
-                    tuft(pile, &spot, seed, shell);
+                    let at = q + Vec2::X * further;
+                    let pressed = partings.iter().any(|p| p.at.distance(at) < p.radius);
+                    tuft(pile, &spot, seed, pressed, shell);
                 }
             }
         }
     }
 }
 
-fn tuft(pile: &Pile, spot: &Spot, seed: u32, shell: &mut Shell) {
+fn tuft(pile: &Pile, spot: &Spot, seed: u32, pressed: bool, shell: &mut Shell) {
     let dice = |key: u32| chance(seed, key);
     // Hair grows down the sheet, away from the cloth, and turns a little to each side.
     let (sin, cos) = ((dice(3) - 0.5) * 2. * pile.stray).to_radians().sin_cos();
     let down = spot.down * cos + spot.right * sin;
     let side = spot.right * cos - spot.down * sin;
-    let (rise, run) = (pile.lift + (dice(4) - 0.5) * 16.).to_radians().sin_cos();
+    let lift = pile.lift + (dice(4) - 0.5) * 16.;
+    let (lift, short) = if pressed {
+        (lift * 0.15, 0.6)
+    } else {
+        (lift, 1.)
+    };
+    let (rise, run) = lift.to_radians().sin_cos();
     let first = down * run + spot.out * rise;
-    let long = pile.length * (0.72 + 0.56 * dice(5));
+    let long = pile.length * (0.72 + 0.56 * dice(5)) * short;
     let half = pile.width * 0.5 * (0.8 + 0.4 * dice(6));
     // The tips bend down to the cloth and with their weight.
     let last = (first * 0.62 + down * 0.45 - Vec3::Y * 0.28).normalize_or(first);
     let root = spot.at - spot.out * 0.0015;
-    let middle = root + first * (long * 0.46);
+    let middle = root + first * (long * WAIST);
     let tips = pile.tips.max(1);
+    // Some locks come together at their end, and some fall apart.
+    let spread = 0.3 + 0.9 * dice(8);
     let start = dice(7) * TRIM_LENGTH;
     let mut corner = |p: Vec3, x: f32, along: f32| {
         let uv = Vec2::new(start + x, along * TRIM_WIDTH);
@@ -72,16 +85,17 @@ fn tuft(pile: &Pile, spot: &Spot, seed: u32, shell: &mut Shell) {
             let x = (k as f32 / tips as f32 * 2. - 1.) * half;
             // The tuft is a little round across its width.
             let bow = spot.out * (half * 0.35 * (1. - (x / half).powi(2)));
-            corner(middle + side * x + bow, x, 0.46)
+            corner(middle + side * x + bow, x, WAIST)
         })
         .collect();
     let ends: Vec<_> = (0..tips)
         .map(|k| {
             let x = ((k as f32 + 0.5) / tips as f32 * 2. - 1.) * half;
-            let part = 0.72 + 0.28 * dice(10 + k);
-            let away = side * (x * 1.25 + (dice(20 + k) - 0.5) * half * 0.5);
-            let p = middle + away + last * (long * 0.54 * part);
-            corner(p, x, 0.46 + 0.52 * part)
+            let part = 0.6 + 0.4 * dice(10 + k);
+            let away = side * (x * spread + (dice(20 + k) - 0.5) * half * 0.9);
+            let lean = spot.out * ((dice(30 + k) - 0.4) * half * 0.8);
+            let p = middle + away + lean + last * (long * (1. - WAIST) * part);
+            corner(p, x, WAIST + (0.98 - WAIST) * part)
         })
         .collect();
     let out = spot.out;

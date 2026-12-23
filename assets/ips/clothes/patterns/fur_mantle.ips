@@ -21,6 +21,7 @@ asset FurMantle {
   output list point used
   output list rect piles
   output list rect pile_looks
+  output list circle partings
   output normal relief
 
   const i32 rows = 7
@@ -33,9 +34,9 @@ asset FurMantle {
     limits = {4000, 60.0}
     whole = {1.0, 0.0}
     fabric = {14.0, 2.0, 0.9, 0.6}
-    dyes = {62.0, 52.0, 43.0, 6.0}
-    dyes = {146.0, 128.0, 106.0, 6.0}
-    used = {0.0, 0.25}
+    dyes = {60.0, 45.0, 34.0, 6.0}
+    dyes = {150.0, 128.0, 104.0, 6.0}
+    used = {0.0, 0.10}
     rect(0, 0, 256, 256, #a0a0a0)
     layer n(encoding = surface.normal) { rect(0, 0, 256, 256, #8080ff) }
     relief = n
@@ -66,8 +67,16 @@ asset FurMantle {
     hems = {0, 0, cols - 1, 0}
     finishes = {8.0, 16.0, 0.0, 0}
     // Tufts: the spacing, the length and the width; the lift, the stray, the points, the trim.
-    piles = {0, 10.0, 42.0, 16.0}
-    pile_looks = {27.0, 26.0, 4, 7}
+    piles = {0, 8.8, 50.0, 12.0}
+    pile_looks = {25.0, 30.0, 4, 7}
+    // Where straps cross the shoulders, they press the fur down.
+    for i in 0..10 {
+      s = 0.04 + 0.10 * float(i)
+      d = lerp(44.0, 88.0, smoothstep(0.3, 0.9, s))
+      for half in 0..2 {
+        partings = {250.0 + (250.0 + d) * sin(1.25 * (s - 0.5)) + 640.0 * float(half), 40.0 + (250.0 + d) * cos(1.25 * (s - 0.5)) - 200.0, 23.0}
+      }
+    }
   }
 
   // It is short in front, and long over the shoulders and on the back.

@@ -35,10 +35,10 @@ asset CrossedStraps {
     limits = {100, 0.0}
     whole = {1.0, 0.0}
     fabric = {4.0, 1.6, 0.96, 0.6}
-    dyes = {92.0, 58.0, 40.0, 3.0}
+    dyes = {78.0, 50.0, 36.0, 3.0}
     dyes = {168.0, 160.0, 148.0, 4.0}
     dyes = {150.0, 118.0, 80.0, 2.0}
-    used = {0.55, 0.40}
+    used = {0.45, 0.32}
     rect(0, 0, 64, 64, #d0d0d0)
     layer n(encoding = surface.normal) { rect(0, 0, 64, 64, #8080ff) }
     relief = n
@@ -48,7 +48,7 @@ asset CrossedStraps {
       straps = {13, 4, 36.0, 3.6}
       for i in 0..13 { strap_points = {way_x[i] * side, way_y[i], way_z[i], 1.0} }
       // The second strap lies over the first one.
-      strap_fits = {2.0 + 4.4 * float(k), 160, 1.0, 1.0}
+      strap_fits = {3.0 + 4.4 * float(k), 160, 1.0, 1.0}
       strap_ties = {0.0, 0.0, 0.0, 0.0}
     }
     buckle()

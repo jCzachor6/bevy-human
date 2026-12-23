@@ -90,13 +90,14 @@ pub(super) fn lay(wrap: &Wrap, form: &Form, mirrored: bool, shell: &mut Shell) {
         };
         let mut corner = |id: u32| {
             let uv = *uvs.entry((id, axis)).or_insert_with(|| {
-                let p = shell.points[id as usize];
+                let p = shell.points[id as usize] - middle;
                 let q = match axis {
                     0 => Vec2::new(p.z, p.y),
                     1 => Vec2::new(p.x, p.z),
                     _ => Vec2::new(p.x, p.y),
                 };
-                let q = q + Vec2::splat(2.);
+                // The fraction of V must stay in one tile.
+                let q = q + Vec2::splat(0.5);
                 shell.uv(match wrap.skin {
                     Skin::Trim(k) => Tile::Trim(k).uv(q),
                     Skin::Plain(k) => Tile::Plain(k).uv(q),

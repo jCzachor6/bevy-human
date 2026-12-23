@@ -45,19 +45,19 @@ asset LeatherBracers {
     size = {wide_size, 320.0}
     limits = {6000, 30.0}
     fabric = {5.0, 3.0, 0.98, 0.95}
-    dyes = {78.0, 49.0, 34.0, 3.0}
+    dyes = {68.0, 44.0, 33.0, 3.0}
     dyes = {146.0, 138.0, 126.0, 4.0}
-    dyes = {52.0, 38.0, 30.0, 3.0}
-    used = {0.60, 0.45}
+    dyes = {46.0, 34.0, 28.0, 3.0}
+    used = {0.50, 0.38}
     panels = {rows, 15, 1, 0}
-    traits = {1.0, 20.0, 0.0, 20.0}
+    traits = {1.0, 20.0, 0.0, 6.0}
     for r in 0..rows {
       for c in 0..15 {
         s = float(c) / 14.0
         t = float(r) / float(rows - 1)
         sheet = cuff_at(s, t)
         // The upper edge stands out, and it is higher at the outside of the elbow.
-        flare = 13.0 + 7.0 * smoothstep(0.25, 0.0, t) + 3.0 * smoothstep(0.8, 1.0, t)
+        flare = 15.0 + 12.0 * smoothstep(0.30, 0.0, t) + 3.0 * smoothstep(0.8, 1.0, t)
         a = 0.52 + 0.96 * s
         arm = body.Arm(along = lerp(186.0 - 22.0 * sin(s * 3.1415927), 338.0, t), turn = a, out = flare)
         place = {arm.x, arm.y, arm.z}
@@ -103,7 +103,7 @@ asset LeatherBracers {
     }
     // Shape 1: a frame with its tongue and a loop.
     shapes = {1, 2, 16, 101}
-    shape_looks = {8, 0.8, 0.0, 0.0}
+    shape_looks = {6, 0.8, 0.0, 0.0}
     for i in 0..16 {
       side = i / 4
       t = (float(side) + float(i % 4) / 3.0) * 1.5707963

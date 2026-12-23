@@ -63,12 +63,12 @@ asset QuiltedCoat {
     weaves = {1.0, 110.0, 200.0, 200.0}
     cut = {12.0, 8.0}
     size = {whole_size, whole_size}
-    limits = {18000, 70.0}
+    limits = {12000, 70.0}
     fabric = {10.0, 1.1, 0.9, 0.55}
-    dyes = {60.0, 54.0, 48.0, 0.0}
+    dyes = {62.0, 56.0, 50.0, 0.0}
     dyes = {84.0, 54.0, 37.0, 3.0}
     dyes = {150.0, 142.0, 130.0, 4.0}
-    used = {0.55, 0.55}
+    used = {0.40, 0.42}
 
     for side in 0..2 {
       panels = {9, 6, 1, 0}
@@ -196,7 +196,7 @@ asset QuiltedCoat {
     }
     // Shape 1: a frame with its tongue and a loop.
     shapes = {1, 2, 16, 102}
-    shape_looks = {8, 0.8, 0.0, 0.0}
+    shape_looks = {6, 0.8, 0.0, 0.0}
     for i in 0..16 {
       side = i / 4
       t = (float(side) + float(i % 4) / 3.0) * 1.5707963
@@ -259,8 +259,8 @@ asset QuiltedCoat {
     rect(0, 0, 1024, 1024, #d0d0d0)
     surface.paint(cloud, #ececec96, blend = surface.source_over)
     surface.paint(stain, #8c8c8c96, blend = surface.source_over)
-    surface.paint(line_mask.blur(5.0), #808080a0, blend = surface.source_over)
-    surface.paint(line_mask.blur(1.5), #585858b4, blend = surface.source_over)
+    surface.paint(line_mask.blur(5.0), #707070c8, blend = surface.source_over)
+    surface.paint(line_mask.blur(1.2), #484848dc, blend = surface.source_over)
     surface.paint(seam, #505050b4, blend = surface.source_over)
     surface.paint(stitch, #aaaaaac8, blend = surface.source_over)
     layer height(alpha = surface.source_over) {
@@ -272,7 +272,7 @@ asset QuiltedCoat {
       surface.paint(seam.blur(1.0), #101010)
       surface.paint(stitch, #5a5a5a)
     }
-    layer n(encoding = surface.normal) { surface.paint(height.normal(7.0, 1.2)) }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(15.0, 1.0)) }
     relief = n
     layer dark(alpha = surface.source_over) {
       rect(0, 0, 1024, 1024, #ffffff)

@@ -37,10 +37,10 @@ asset HunterBelt {
     limits = {1000, 0.0}
     whole = {1.0, 0.0}
     fabric = {3.0, 1.4, 0.96, 0.6}
-    dyes = {92.0, 55.0, 37.0, 3.0}
+    dyes = {78.0, 47.0, 33.0, 3.0}
     dyes = {166.0, 158.0, 146.0, 4.0}
-    dyes = {104.0, 78.0, 22.0, 7.0}
-    used = {0.55, 0.40}
+    dyes = {70.0, 50.0, 18.0, 7.0}
+    used = {0.45, 0.35}
 
     // The wide belt, and the narrow one that leans down to the left side of the human.
     loop_strap(204.0, 0.0, 48.0, 3.8, 2.4)

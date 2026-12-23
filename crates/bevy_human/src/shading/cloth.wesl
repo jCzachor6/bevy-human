@@ -219,9 +219,13 @@ fn dress(in: VertexOutput, is_front: bool, values: ClothValues, input: PbrInput)
         }
         let t = fabric_tile(in, k, scaled(cloth, vec2(values.dyes[k].w)));
         slope += part * values.traits[k].z * (t.rg - FLAT) * 4.0;
-        dye += part * values.dyes[k].rgb * (t.b * 2.0);
+        let dyed = values.dyes[k].rgb;
+        dye += part * dyed * (t.b * 2.0);
         roughness += part * t.a;
-        worn += part * values.worn[k] * vec4(vec3(t.b * 2.0), 1.0);
+        // Worn metal is bare. Worn cloth and leather keep a lighter shade of their dye.
+        let bare = mix(0.16, 1.0, values.traits[k].y);
+        let faded = mix(dyed * 1.75 + 0.012, values.worn[k].rgb, bare);
+        worn += part * vec4(faded * (t.b * 2.0), values.worn[k].w);
         traits += part * values.traits[k];
     }
 

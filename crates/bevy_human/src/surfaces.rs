@@ -473,6 +473,9 @@ fn paint(
         };
         let content = content(k, garment.is_some());
         let mut image = pixels(texture, content, &mut remaining)?;
+        if garment.is_some() {
+            image.sampler = garment::sheet_sampler();
+        }
         blocks::add_levels(&mut image, content, threads);
         blocks::compress(&mut image, content, cache.blocks, threads);
         if let Some(data) = &mut image.data {

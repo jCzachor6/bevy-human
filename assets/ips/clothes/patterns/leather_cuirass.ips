@@ -19,7 +19,6 @@ asset LeatherCuirass {
   output list point cut
   output list point size
   output list point limits
-  output list point whole
   output list rect fabric
   output list rect dyes
   output list point used
@@ -36,8 +35,8 @@ asset LeatherCuirass {
   // Pixels for a millimeter of the sheet.
   const f32 scale = 1.28
   const f32 whole_size = 800.0
-  // The distance from which the plates are laid on the coat.
-  const f32 out = 46.0
+  // Stiff plates keep an even distance from the body, whatever folds the coat under them has.
+  const f32 out = 24.0
   const i32 rows = 8
   const i32 lames = 4
 
@@ -60,12 +59,11 @@ asset LeatherCuirass {
     cut = {11.0, 0.0}
     size = {whole_size, whole_size}
     limits = {9000, 34.0}
-    whole = {1.0, 0.0}
     fabric = {5.0, 3.0, 0.98, 0.95}
-    dyes = {76.0, 50.0, 36.0, 3.0}
+    dyes = {64.0, 44.0, 34.0, 3.0}
     dyes = {138.0, 130.0, 118.0, 4.0}
     dyes = {110.0, 82.0, 56.0, 2.0}
-    used = {0.60, 0.50}
+    used = {0.50, 0.40}
 
     for side in 0..2 {
       panels = {rows, 7, 1, 0}
@@ -77,8 +75,7 @@ asset LeatherCuirass {
           q = plate_z(side, r, s)
           sheet = plate_sheet(side, r, c)
           place = {p.x, p.y, q.x}
-          // It lies on the coat, whose surface is the ground here.
-          fit = {5.0, 1.0, 1.0}
+          fit = {out, 1.0, 1.0}
           motion = {1.0, 0.0}
         }
       }
@@ -116,9 +113,9 @@ asset LeatherCuirass {
         t = float(r) / 3.0
         sheet = lame_at(k, s, t)
         // Upper lames lie over the lower ones, and each stands out at its lower edge.
-        lift = 27.0 - 2.5 * float(k) + 5.0 * t
-        p = shoulder(k, s, t, lift + 22.0)
-        place = {p.x, p.y, shoulder_z(k, s, t, lift + 22.0)}
+        lift = 34.0 - 3.0 * float(k) + 5.0 * t
+        p = shoulder(k, s, t, lift)
+        place = {p.x, p.y, shoulder_z(k, s, t, lift)}
         fit = {lift, 1.0, 1.0}
         motion = {1.0, 0.0}
       }
@@ -131,7 +128,7 @@ asset LeatherCuirass {
       finishes = {5.0, 12.0, 0.0, 0}
     }
   }
-  lame_turn(k: i32, s: f32) -> f32 { return (s - 0.5) * lerp(0.62, 0.70, float(k) / 3.0) }
+  lame_turn(k: i32, s: f32) -> f32 { return (s - 0.5) * lerp(0.58, 0.60, float(k) / 3.0) }
   lame_along(k: i32, s: f32, t: f32) -> f32 {
     // The ends of a lame are narrower than its middle.
     e = (s - 0.5) * 2.0
@@ -157,13 +154,12 @@ asset LeatherCuirass {
 
   // Rivets: a low head on a ring.
   rivets() {
-    shapes = {1, 0, 5, 101}
-    shape_looks = {9, 0.0, 0.0, 0.0}
+    shapes = {1, 0, 4, 101}
+    shape_looks = {7, 0.0, 0.0, 0.0}
     shape_points = {0.0, 2.4, 0.0, 0.0}
-    shape_points = {2.2, 2.0, 0.0, 0.0}
-    shape_points = {3.6, 0.8, 0.0, 0.0}
-    shape_points = {4.2, 0.0, 0.0, 0.0}
-    shape_points = {4.2, -1.0, 0.0, 0.0}
+    shape_points = {2.5, 1.9, 0.0, 0.0}
+    shape_points = {4.1, 0.2, 0.0, 0.0}
+    shape_points = {4.1, -1.0, 0.0, 0.0}
     for half in 0..2 {
       right = float(half) * whole_size
       for side in 0..2 {

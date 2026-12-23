@@ -62,7 +62,7 @@ asset LinenUnderdress {
     cut = {9.0, 5.0}
     size = {1462.857, 1462.857}
     // The triangles of the cloth, and the reach over the body that it covers.
-    limits = {26000, 260.0}
+    limits = {20000, 260.0}
     // The skirt hangs outside of the boots.
     whole = {1.0, 0.0}
     for side in 0..2 {
@@ -95,7 +95,7 @@ asset LinenUnderdress {
         p = sleeve(r, a)
         q = sleeve_z(r, a)
         along = sleeve_along(r)
-        wide = lerp(1.06, 1.34, smoothstep(-60.0, 90.0, along)) - 0.10 * smoothstep(180.0, 330.0, along)
+        wide = lerp(1.05, 1.34, smoothstep(50.0, 170.0, along)) - 0.10 * smoothstep(180.0, 330.0, along)
         half = lerp(210.0, 118.0, smoothstep(-40.0, 335.0, along))
         cap = 56.0 * (1.0 + cos(a * 6.2831853)) * smoothstep(120.0, -118.0, along)
         sheet = {730.0 + (a - 0.5) * 2.0 * half, 930.0 + 118.0 + along * 1.05 + cap}
