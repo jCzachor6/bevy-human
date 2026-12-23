@@ -588,11 +588,15 @@ fn frame(
     }
     film.followed = followed;
     let (eye, target) = view;
+    let [width, height] = film.script.size.map(|n| n as f32);
     let mut camera = lens.entity(film.camera);
     camera.insert((
         Transform::from_translation(eye).looking_at(target, Vec3::Y),
         Projection::Perspective(PerspectiveProjection {
             fov: fov.to_radians(),
+            // Bevy can set the shape of the picture before this system runs. A lens without it is
+            // square, and the culling takes away what stands at the sides.
+            aspect_ratio: width / height,
             near: 0.05,
             far: 200.0,
             ..default()
@@ -637,4 +641,59 @@ fn direction(yaw: f32, pitch: f32) -> Vec3 {
 /// How far away a lens shows `height` meters from the top to the bottom of the picture.
 fn distance(height: f32, fov: f32) -> f32 {
     height * 0.5 / (fov.to_radians() * 0.5).tan()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::{camera::primitives::Sphere, ecs::system::RunSystemOnce};
+
+    #[test]
+    fn the_camera_sees_as_wide_as_the_picture() {
+        let script = serde_json::json!({
+            "size": [1600, 900],
+            "actors": [],
+            "camera": [
+                {"view": {"fixed": {"eye": [0, 1.3, 7], "target": [0, 1.3, 0]}}, "fov": 14}
+            ]
+        });
+        let script: Script = serde_json::from_value(script).unwrap();
+        let path = std::env::temp_dir().join("human-stage-view.png");
+        let mut world = World::new();
+        let camera = world.spawn_empty().id();
+        world.insert_resource(Film {
+            writer: Writer::new(path, script.size, 1, script.fps).unwrap(),
+            script,
+            probes: false,
+            start: 0.0,
+            pictures: 1,
+            step: 1.0 / 60.0,
+            scale: 1,
+            actors: Vec::new(),
+            camera,
+            target: Handle::default(),
+            state: State::Rolling,
+            time: 0.0,
+            requested: 0,
+            received: 0,
+            followed: None,
+            began: Instant::now(),
+            error: None,
+        });
+        world.run_system_once(frame).unwrap();
+        let place = GlobalTransform::from(*world.get::<Transform>(camera).unwrap());
+        let view = world.get::<Projection>(camera).unwrap();
+        let view = view.compute_frustum(&place);
+        // The picture shows 3.06 m from side to side at the place of the actors.
+        let seen = |x: f32| {
+            let center = Vec3::new(x, 1.3, 0.0).into();
+            let ball = Sphere {
+                center,
+                radius: 0.02,
+            };
+            view.intersects_sphere(&ball, true)
+        };
+        assert!(seen(-1.5) && seen(1.5));
+        assert!(!seen(-1.6) && !seen(1.6));
+    }
 }
