@@ -100,7 +100,20 @@ pub(crate) fn run(job: &PaintJob<'_>) -> Result<Painted, String> {
             ImageKind::Subsurface => MapKind::Subsurface,
             ImageKind::Thickness => MapKind::Thickness,
             ImageKind::Anisotropy => MapKind::Anisotropy,
-            // bevy-human paints no metal, glow or clear glass.
+            // Skin does not glow. This map alone has a value for each channel, so the skin
+            // has the places of its fine relief in it: the pores in red, the lines in green.
+            ImageKind::Emission => {
+                for (kind, channel) in [(MapKind::Pores, 0), (MapKind::Furrows, 1)] {
+                    let gray = |pixel: &[u8; 4]| {
+                        let value = pixel[channel];
+                        [value, value, value, pixel[3]]
+                    };
+                    let pixels = image.rgba.as_chunks::<4>().0;
+                    maps.push((kind, pixels.iter().flat_map(gray).collect()));
+                }
+                continue;
+            }
+            // bevy-human paints no metal and no clear glass.
             _ => continue,
         };
         maps.push((kind, image.rgba));
@@ -337,10 +350,23 @@ mod tests {
     fn skin_maps(name: &str) -> Vec<MapKind> {
         use MapKind::*;
         match name {
-            "head" => vec![Roughness, Ao, Subsurface, Thickness, Specular],
-            "torso" => vec![Roughness, Ao, Specular],
-            "legs" => vec![Roughness, Specular],
-            "hand" | "lips" | "lids" => vec![
+            "head" => vec![
+                Roughness, Ao, Pores, Furrows, Subsurface, Thickness, Specular,
+            ],
+            "torso" => vec![Roughness, Ao, Pores, Furrows, Specular],
+            "legs" => vec![Roughness, Pores, Furrows, Specular],
+            "hand" => vec![
+                Roughness,
+                Ao,
+                Pores,
+                Furrows,
+                Subsurface,
+                Thickness,
+                Clearcoat,
+                ClearcoatRoughness,
+                Specular,
+            ],
+            "lips" | "lids" => vec![
                 Roughness,
                 Ao,
                 Subsurface,
@@ -349,10 +375,17 @@ mod tests {
                 ClearcoatRoughness,
                 Specular,
             ],
-            "foot" | "mouth" | "socket" => {
-                vec![Roughness, Ao, Clearcoat, ClearcoatRoughness, Specular]
-            }
-            "complexion_head" => vec![Roughness, Ao, Specular],
+            "foot" => vec![
+                Roughness,
+                Ao,
+                Pores,
+                Furrows,
+                Clearcoat,
+                ClearcoatRoughness,
+                Specular,
+            ],
+            "mouth" | "socket" => vec![Roughness, Ao, Clearcoat, ClearcoatRoughness, Specular],
+            "complexion_head" => vec![Roughness, Ao, Pores, Furrows, Specular],
             "moles_head" | "moles_body" => vec![Roughness],
             "blush_head" | "blush_body" | "blush_hand" => vec![Roughness],
             _ => Vec::new(),
@@ -360,7 +393,7 @@ mod tests {
     }
 
     #[test]
-    fn complexion_keeps_wet_margins_clear_and_matches_cavities_to_surface_detail() {
+    fn complexion_keeps_wet_margins_clear_and_puts_pores_on_the_nose() {
         use human_core::skin::{layer, mesh::RegionMesh, paint::CHART};
         let program = &layer("complexion").unwrap().programs[0];
         let mut mesh = RegionMesh::default();
@@ -400,18 +433,25 @@ mod tests {
         let ao = map(MapKind::Ao);
         let shine = map(MapKind::Specular);
         let rough = map(MapKind::Roughness);
+        let (pores, furrows) = (map(MapKind::Pores), map(MapKind::Furrows));
         let normal = right.normal.as_ref().unwrap();
         for (x, y) in [(617, 411), (678, 551), (673, 489), (300, 450)] {
             let i = (y * right.width as usize + x) * 4;
             assert_eq!(right.rgba[i + 3], 0);
             assert_eq!(&normal[i..i + 3], &[128, 128, 255]);
             assert_eq!([ao[i], shine[i], rough[i]], [255; 3]);
+            assert_eq!([pores[i], furrows[i]], [0; 2]);
         }
+        // The nose has open pores and few lines, the skin beside the eye the opposite.
+        let at = |x: usize, y: usize| (y * right.width as usize + x) * 4;
+        let (nose, eye) = (at(684, 462), at(584, 410));
+        assert!(pores[nose] > 200 && furrows[nose] < 60);
+        assert!(pores[eye] < 60 && furrows[eye] > 120);
         assert!(
             no_cavity
                 .maps
                 .iter()
-                .filter(|(k, _)| *k != MapKind::Roughness)
+                .filter(|(k, _)| matches!(k, MapKind::Ao | MapKind::Specular))
                 .all(|(_, map)| map.iter().all(|v| *v == 255))
         );
         assert!(

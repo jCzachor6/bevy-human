@@ -447,7 +447,7 @@ fn mesh_json(
             normals: mesh.normals.clone(),
             uvs: mesh.uvs.clone(),
             indices: mesh.indices.clone(),
-            render_to_logical: Vec::new(),
+            ..Default::default()
         };
         attributes["TANGENT"] = json!(
             builder.floats(

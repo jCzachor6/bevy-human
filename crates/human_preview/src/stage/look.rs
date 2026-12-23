@@ -67,7 +67,7 @@ fn look(name: LookName) -> Look {
             shade: Vec4::new(0.42, 0.75, 0.0, 0.0),
             exposure: 9.7,
             contrast: 1.04,
-            saturation: 1.10,
+            saturation: 1.0,
             bloom: 0.0,
         },
         LookName::Hero => Look {
@@ -83,7 +83,7 @@ fn look(name: LookName) -> Look {
             shade: Vec4::new(0.35, 0.7, 0.55, 8.0),
             exposure: 9.7,
             contrast: 1.0,
-            saturation: 1.10,
+            saturation: 1.0,
             bloom: 0.02,
         },
         LookName::Day => Look {
@@ -95,7 +95,7 @@ fn look(name: LookName) -> Look {
             shade: Vec4::new(0.55, 0.7, 0.25, 0.0),
             exposure: 9.7,
             contrast: 1.0,
-            saturation: 1.10,
+            saturation: 1.0,
             bloom: 0.0,
         },
         LookName::Tavern => Look {
@@ -111,7 +111,7 @@ fn look(name: LookName) -> Look {
             shade: Vec4::new(0.3, 0.7, 0.5, 7.0),
             exposure: 9.7,
             contrast: 1.0,
-            saturation: 1.06,
+            saturation: 1.0,
             bloom: 0.03,
         },
         LookName::Courtyard => Look {
@@ -128,7 +128,7 @@ fn look(name: LookName) -> Look {
             shade: Vec4::ZERO,
             exposure: 9.2,
             contrast: 1.03,
-            saturation: 1.05,
+            saturation: 1.0,
             bloom: 0.09,
         },
     }

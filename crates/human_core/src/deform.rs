@@ -5,6 +5,7 @@ use crate::{
     geometry::{BaseModel, Bounds, RenderGeometry, SparseDelta, TargetSet},
     profile::hm08::face::RestFace,
     recipe::{Body, HumanRecipe, Origin, Phenotype},
+    refine::Subdivision,
 };
 use std::collections::BTreeMap;
 
@@ -45,11 +46,13 @@ pub struct DeformationProgram {
 }
 
 /// Render topology copied from the imported mesh. Generation does not rebuild it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct RenderSurface {
     pub render_to_logical: Vec<u32>,
     pub uvs: Vec<Vec2>,
     pub indices: Vec<u32>,
+    /// The drawn polygons, for a finer surface over them.
+    pub subdivision: Subdivision,
 }
 
 /// Inclusive logical-vertex span from imported geometry metadata.
@@ -750,6 +753,7 @@ pub fn assemble_render(positions: &[Vec3], render: &RenderSurface) -> HumanResul
         normals,
         uvs: render.uvs.clone(),
         indices: render.indices.clone(),
+        coarse: Vec::new(),
         render_to_logical: render.render_to_logical.clone(),
     })
 }
@@ -777,6 +781,7 @@ pub fn deform_recipe(
         positions,
         &assets.render,
         assets.visible_indices.as_deref(),
+        recipe.geometry.body_level(),
         build_key,
         None,
     )
@@ -806,6 +811,7 @@ pub(crate) fn deform_model(
         positions,
         &assets.render,
         assets.visible_indices.as_deref(),
+        recipe.geometry.body_level(),
         build_key,
         face.as_deref().map(|f| (f, model)),
     )
@@ -846,28 +852,35 @@ pub(crate) fn body_from_positions(
     positions: Vec<Vec3>,
     render: &RenderSurface,
     visible_indices: Option<&[u32]>,
+    level: u8,
     build_key: ContentDigest,
     fitted: Option<(&RestFace, &BaseModel)>,
 ) -> HumanResult<crate::build::GeneratedHuman> {
-    let mut body = assemble_render(&positions, render)?;
+    let base_surface = std::sync::Arc::new(assemble_render(&positions, render)?);
+    let refinement = render.subdivision.level(level)?;
+    let mut body = match &refinement {
+        Some(finer) => finer.surface(&positions)?,
+        None => {
+            let mut body = (*base_surface).clone();
+            if let Some(indices) = visible_indices {
+                if !indices.len().is_multiple_of(3)
+                    || indices.iter().any(|i| *i as usize >= body.positions.len())
+                {
+                    return Err(failure(
+                        ErrorCode::HumanGeometry,
+                        "/model",
+                        "invalid visible body triangles",
+                    ));
+                }
+                body.indices = indices.to_vec();
+            }
+            body
+        }
+    };
     if let Some((face, model)) = fitted
         && let Some(anchors) = crate::face::eye_anchors(model, &positions)
     {
-        crate::profile::hm08::face::skin_normals(&mut body, anchors);
-        face.margin_normals(&mut body, &positions, anchors);
-    }
-    let base_surface = std::sync::Arc::new(body.clone());
-    if let Some(indices) = visible_indices {
-        if !indices.len().is_multiple_of(3)
-            || indices.iter().any(|i| *i as usize >= body.positions.len())
-        {
-            return Err(failure(
-                ErrorCode::HumanGeometry,
-                "/model",
-                "invalid visible body triangles",
-            ));
-        }
-        body.indices = indices.to_vec();
+        face.margin_normals(&mut body, &positions, anchors, refinement.as_deref());
     }
     let rest_bounds = Bounds::from_positions(&positions)?;
     Ok(crate::build::GeneratedHuman {

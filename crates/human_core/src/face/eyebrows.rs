@@ -326,14 +326,13 @@ pub(super) fn build(
                         .sum::<Vec3>()
                 };
                 let normal = interpolate(&skin.normals).normalize_or(Vec3::Z);
+                let place = crate::refine::between(ids, factors, positions, &skin.normals);
                 // Leave room for the crease at the bridge when the brow rises.
                 let inner = 1.0 - smooth(13.0, 28.0, point.x);
                 let low = 1.0 - smooth(16.0, 21.0, point.y);
                 let bed = 0.36 + 0.64 * inner * low;
                 let lift = bed + height * (1.5 - bed);
-                surface
-                    .positions
-                    .push(interpolate(positions) + normal * (lift * 0.001));
+                surface.positions.push(place + normal * (lift * 0.001));
                 if ribbon.is_none() {
                     surface.normals.push(normal);
                 }

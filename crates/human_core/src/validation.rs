@@ -282,6 +282,16 @@ impl HumanRecipe {
                 ));
             }
         }
+        if self.geometry.subdivision > crate::refine::MAX_SUBDIVISION {
+            return Err(error(
+                Code::HumanRange,
+                "/geometry/subdivision",
+                format!(
+                    "expected 0, 1 or 2 steps; received {}",
+                    self.geometry.subdivision
+                ),
+            ));
+        }
         if self.attachments.len() > 128 {
             return Err(error(
                 Code::HumanResourceLimit,

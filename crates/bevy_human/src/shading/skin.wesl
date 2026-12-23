@@ -1,23 +1,66 @@
-// The color pass of the painted skin of the body.
+// The color pass of the skin, the teeth and the tongue.
+//
+// Light that enters the skin travels through it before it comes out: red light about a
+// millimeter, green and blue light much less. So red light turns around a curved surface, into
+// the edge of a shadow and through an ear. The oil on the skin reflects twice: a tight
+// highlight over a wide soft one. The lights, their shadows, the ambient light, exposure, fog
+// and tone mapping are those of the Bevy view.
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
+    mesh_bindings::mesh,
+    mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT,
+    mesh_view_bindings as view_bindings,
+    mesh_view_types,
+    clustered_forward as clustering,
+    pbr_ambient,
+    pbr_bindings,
     pbr_fragment::pbr_input_from_standard_material,
-    pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
+    pbr_functions,
+    pbr_lighting as lighting,
+    pbr_types,
+    shadows,
+    utils,
+    view_transformations as transforms,
+};
+import bevy_human::shading::skin_shadow::{
+    Seen, spot_place, directional_place, visible, way_through, point_visible,
 };
 
 @if(BINDLESS)
-import bevy_pbr::render::mesh_bindings::mesh;
+import bevy_pbr::render::pbr_bindings::material_indices;
+@if(BINDLESS)
+import bevy_render::bindless::{bindless_samplers_filtering, bindless_textures_2d};
+@if(ENVIRONMENT_MAP)
+import bevy_pbr::light_probe::environment_map;
+@if(IRRADIANCE_VOLUME)
+import bevy_pbr::light_probe::irradiance_volume;
+
+const PI: f32 = 3.14159265359;
+const LUMA: vec3<f32> = vec3(0.2126, 0.7152, 0.0722);
 
 // The layout matches `SkinValues` in `skin.rs`.
 struct SkinValues {
-    reserved: vec4<f32>,
+    // The way of red, green and blue light in the tissue, in meters. w: the least curvature
+    // that the light turns around, in 1/m.
+    scatter: vec4<f32>,
+    // The roughness of the tight and of the wide highlight as factors of the map, the share of
+    // the wide one, and the strength of the light that comes through.
+    gloss: vec4<f32>,
+    // The mean free path of red, green and blue light on its way through a thin part, in
+    // meters. w: the depth of the pores.
+    through: vec4<f32>,
+    // The depth of the fine lines, and how dark the bottom of a pore is.
+    fine: vec4<f32>,
 }
 
 // With bindless materials, the slot of the instance selects a row of the index table, and
 // the row gives the place of each resource in its array.
 @if(BINDLESS) {
 struct SkinIndices {
-    values: u32, // 50
+    values: u32,         // 50
+    pores: u32,          // 51
+    relief_sampler: u32, // 52
+    furrows: u32,        // 53
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<storage> skin_indices: array<SkinIndices>;
@@ -25,6 +68,9 @@ struct SkinIndices {
 }
 @else {
 @group(constants::MATERIAL_BIND_GROUP) @binding(50) var<uniform> skin_values: SkinValues;
+@group(constants::MATERIAL_BIND_GROUP) @binding(51) var pores_texture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(52) var relief_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(53) var furrows_texture: texture_2d<f32>;
 }
 
 fn values_of(in: VertexOutput) -> SkinValues {
@@ -37,13 +83,584 @@ fn values_of(in: VertexOutput) -> SkinValues {
 }
 }
 
+// The slopes of the painted relief, blurred to a level of the image. The map holds x and y.
+fn relief(in: VertexOutput, uv: vec2<f32>, level: f32) -> vec3<f32> {
+@if(BINDLESS) {
+    let slot = mesh[in.instance_index].material_and_lightmap_bind_group_slot & 0xffffu;
+    let xy = textureSampleLevel(bindless_textures_2d[material_indices[slot].normal_map_texture],
+        bindless_samplers_filtering[material_indices[slot].normal_map_sampler], uv, level).rg * 2.0 - 1.0;
+}
+@else {
+    let xy = textureSampleLevel(pbr_bindings::normal_map_texture, pbr_bindings::normal_map_sampler, uv, level).rg * 2.0 - 1.0;
+}
+    return vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
+}
+
+fn relief_size(in: VertexOutput) -> vec2<f32> {
+@if(BINDLESS) {
+    let slot = mesh[in.instance_index].material_and_lightmap_bind_group_slot & 0xffffu;
+    return vec2<f32>(textureDimensions(bindless_textures_2d[material_indices[slot].normal_map_texture]));
+}
+@else {
+    return vec2<f32>(textureDimensions(pbr_bindings::normal_map_texture));
+}
+}
+
+// Where the maps put the fine relief: the pores and the lines, from 0 to 1.
+fn places(in: VertexOutput, uv: vec2<f32>, du: vec2<f32>, dv: vec2<f32>) -> vec2<f32> {
+@if(PBR_TRANSMISSION_TEXTURES_SUPPORTED && BINDLESS) {
+    let slot = mesh[in.instance_index].material_and_lightmap_bind_group_slot & 0xffffu;
+    return textureSampleGrad(bindless_textures_2d[material_indices[slot].thickness_texture],
+        bindless_samplers_filtering[material_indices[slot].thickness_sampler], uv, du, dv).rb;
+}
+@if(PBR_TRANSMISSION_TEXTURES_SUPPORTED && !BINDLESS) {
+    return textureSampleGrad(pbr_bindings::thickness_texture, pbr_bindings::thickness_sampler, uv, du, dv).rb;
+}
+@if(!PBR_TRANSMISSION_TEXTURES_SUPPORTED) {
+    return vec2(0.0, 0.6);
+}
+}
+
+fn tile(in: VertexOutput, furrows: bool, uv: vec2<f32>, du: vec2<f32>, dv: vec2<f32>) -> vec4<f32> {
+@if(BINDLESS) {
+    let slot = mesh[in.instance_index].material_and_lightmap_bind_group_slot & 0xffffu;
+    let own = skin_indices[slot];
+    return textureSampleGrad(bindless_textures_2d[select(own.pores, own.furrows, furrows)],
+        bindless_samplers_filtering[own.relief_sampler], uv, du, dv);
+}
+@else {
+    if furrows {
+        return textureSampleGrad(furrows_texture, relief_sampler, uv, du, dv);
+    }
+    return textureSampleGrad(pores_texture, relief_sampler, uv, du, dv);
+}
+}
+
+// The fine relief of the skin at one point.
+struct Fine {
+    // The slopes along the texture, x to the right and y up.
+    slope: vec2<f32>,
+    // The mean square of the slopes that are too small for this pixel.
+    lost: f32,
+    // How deep the point lies in a pore or a line, from 0 to 1.
+    pit: f32,
+}
+
+// Lay the tiles over the skin at one scale in millimeters. `repeats` is the power of two that
+// gives this scale. The tile shows at the two nearest whole powers, so its scale stays the same
+// where the texture stretches, and the two together do not repeat visibly. The second is turned
+// by a right angle.
+fn fine_relief(in: VertexOutput, repeats: f32, depth: vec2<f32>, du: vec2<f32>, dv: vec2<f32>) -> Fine {
+    var fine = Fine(vec2(0.0), 0.0, 0.0);
+    let first = floor(repeats);
+    let share = repeats - first;
+    let parts = vec2(1.0 - share, share) * inverseSqrt((1.0 - share) * (1.0 - share) + share * share);
+    for (var octave = 0; octave < 2; octave++) {
+        let level = first + f32(octave);
+        let size = exp2(level);
+        let turned = (i32(level) & 1) != 0;
+        var uv = in.uv * size + fract(level * 0.37);
+        var dx = du * size;
+        var dy = dv * size;
+        if turned {
+            uv = vec2(-uv.y, uv.x);
+            dx = vec2(-dx.y, dx.x);
+            dy = vec2(-dy.y, dy.x);
+        }
+        for (var kind = 0; kind < 2; kind++) {
+            let k = depth[kind] * parts[octave];
+            if k < 0.004 {
+                continue;
+            }
+            let t = tile(in, kind == 1, uv, dx, dy);
+            let xy = t.rg * 2.0 - 1.0;
+            var slope = xy * inverseSqrt(max(1.0 - dot(xy, xy), 0.05));
+            if turned {
+                slope = vec2(-slope.y, slope.x);
+            }
+            fine.slope += slope * k;
+            fine.lost += 0.25 * t.a * t.a * k * k;
+            fine.pit += saturate((0.62 - t.b) * 2.4) * k;
+        }
+    }
+    fine.pit = saturate(fine.pit);
+    return fine;
+}
+
+// The skin at one point.
+struct Skin {
+    P: vec3<f32>,
+    V: vec3<f32>,
+    // The normal of the mesh, the normal with all relief, and the one that red light sees.
+    G: vec3<f32>,
+    N: vec3<f32>,
+    soft: vec3<f32>,
+    albedo: vec3<f32>,
+    // The reflectance at a right angle, and the widths of the two highlights.
+    f0: f32,
+    tight: f32,
+    wide: f32,
+    wide_share: f32,
+    // The wet film over the skin, and its width.
+    coat: f32,
+    coat_tight: f32,
+    n_dot_v: f32,
+    // How far the light turns around the surface, in radians, for each channel.
+    angle: vec3<f32>,
+    // The way of the light in the tissue for each channel, in meters.
+    width: vec3<f32>,
+    // The share of light that a thin part lets through, and its thickness in meters.
+    thin: f32,
+    thickness: f32,
+    free_path: vec3<f32>,
+}
+
+struct Lit {
+    diffuse: vec3<f32>,
+    specular: vec3<f32>,
+}
+
+// The mean of the clamped cosine under a spherical Gaussian of the width `angle`, in radians:
+// the light at a point of a sphere after it has spread in the skin. The fit of Hill for the
+// irradiance of a spherical Gaussian. It stays within 3 percent of the diffusion of the measured
+// skin profile over a sphere, for a radius from 4 mm up.
+fn around(cosine: vec3<f32>, angle: vec3<f32>) -> vec3<f32> {
+    let inverse = max(angle * angle, vec3(1e-5));
+    let e = exp(-1.0 / inverse);
+    let e2 = e * e;
+    let scale = 1.0 + 2.0 * e2 - inverse;
+    let bias = (e - e2) * inverse - e2;
+    let x = sqrt(max(1.0 - scale, vec3(1e-6)));
+    let x0 = 0.36 * cosine;
+    let x1 = x / 1.44;
+    let n = x0 + x1;
+    let y = select(saturate(cosine), n * n / x, abs(x0) <= x1);
+    return max(scale * y + bias, vec3(0.0));
+}
+
+// The reflection of one round lamp in one highlight, without the Fresnel term. `reach` goes to
+// the middle of the lamp. The lamp shows as its point that is the nearest to the reflected ray.
+struct Highlight {
+    value: f32,
+    fresnel: f32,
+}
+
+fn highlight(N: vec3<f32>, V: vec3<f32>, n_dot_v: f32, alpha: f32, reach: vec3<f32>, radius: f32) -> Highlight {
+    let R = reflect(-V, N);
+    let ray = max(dot(reach, R), 1e-4) * R - reach;
+    let nearest = reach + ray * saturate(radius * inverseSqrt(max(dot(ray, ray), 1e-10)));
+    let L = normalize(nearest);
+    let spread = saturate(alpha + radius / (2.0 * length(reach)));
+    let a = mix(alpha, spread, lighting::specular_fix_remap(alpha));
+    let energy = alpha / spread;
+    let H = normalize(L + V);
+    let n_dot_l = saturate(dot(N, L));
+    let value = lighting::D_GGX(a, saturate(dot(N, H)))
+        * lighting::V_SmithGGXCorrelated(a, n_dot_v, max(n_dot_l, 1e-4)) * energy * energy * n_dot_l;
+    return Highlight(value, pow(1.0 - saturate(dot(L, H)), 5.0));
+}
+
+// The light that the skin sends to the viewer from one lamp of one unit. `reach` goes to the lamp.
+fn respond(s: Skin, reach: vec3<f32>, radius: f32, seen: vec3<f32>) -> Lit {
+    let distance = length(reach);
+    let L = reach / distance;
+    // Red light crosses more skin than blue light does, so it sees less of the relief.
+    let cosine = vec3(
+        dot(s.soft, L),
+        dot(normalize(mix(s.soft, s.N, 0.62)), L),
+        dot(normalize(mix(s.soft, s.N, 0.86)), L),
+    );
+    let lamp = 0.5 * radius / distance;
+    let light = around(cosine, sqrt(s.angle * s.angle + lamp * lamp));
+    var lit: Lit;
+    lit.diffuse = s.albedo * light * seen * (1.0 / PI);
+    lit.specular = vec3(0.0);
+    // The highlight does not enter the skin: it has the sharpest shadow.
+    let free = seen.b;
+    if free > 0.0 && dot(s.G, L) > -0.1 {
+        let a = highlight(s.N, s.V, s.n_dot_v, s.tight, reach, radius);
+        let b = highlight(s.N, s.V, s.n_dot_v, s.wide, reach, radius);
+        let fresnel = s.f0 + (1.0 - s.f0) * a.fresnel;
+        var oil = mix(a.value, b.value, s.wide_share) * fresnel;
+        if s.coat > 0.004 {
+            let film = normalize(mix(s.G, s.N, 0.35));
+            let c = highlight(film, s.V, max(dot(film, s.V), 1e-4), s.coat_tight, reach, radius);
+            let share = (0.04 + 0.96 * c.fresnel) * s.coat;
+            lit.diffuse *= 1.0 - share;
+            oil = oil * (1.0 - share) * (1.0 - share) + c.value * share;
+        }
+        lit.specular = vec3(oil * free);
+    }
+    return lit;
+}
+
+// The light of a lamp behind a thin part. `way` is its way through the tissue, in meters.
+fn through(s: Skin, L: vec3<f32>, way: f32) -> vec3<f32> {
+    let behind = saturate((0.35 - dot(s.soft, L)) / 1.35);
+    return s.albedo * exp(-way / s.free_path) * behind * s.thin * (1.0 / PI);
+}
+
+fn occluded(open: vec3<f32>, albedo: vec3<f32>) -> vec3<f32> {
+    // Light that bounces in a fold takes the color of the skin (Jimenez et al. 2016).
+    let a = 2.0404 * albedo - 0.3324;
+    let b = -4.7951 * albedo + 0.6417;
+    let c = 2.7552 * albedo + 0.6903;
+    return max(open, ((open * a + b) * open + c) * open);
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     let values = values_of(in);
+@if(VISIBILITY_RANGE_DITHER)
+    pbr_functions::visibility_range_dither(in.position, in.visibility_range_dither);
     var pbr = pbr_input_from_standard_material(in, is_front);
-    pbr.material.base_color = alpha_discard(pbr.material.flags, pbr.material.alpha_cutoff, pbr.material.base_color);
+    let color = pbr_functions::alpha_discard(pbr.material.flags, pbr.material.alpha_cutoff, pbr.material.base_color);
+    pbr.material.base_color = color;
+
+    var s: Skin;
+    s.P = in.world_position.xyz;
+    s.V = pbr.V;
+    s.G = normalize(pbr.world_normal);
+    s.N = pbr.N;
+    s.soft = s.G;
+    s.albedo = color.rgb;
+    s.width = values.scatter.xyz;
+    let step_x = dpdx(s.P);
+    let step_y = dpdy(s.P);
+    var lost = 0.0;
+    var pit = 0.0;
+    // The size of a pixel on the surface.
+    let footprint = max(length(step_x), length(step_y));
+@if(VERTEX_UVS_A && VERTEX_TANGENTS && STANDARD_MATERIAL_NORMAL_MAP) {
+    // The relief that red light sees: blurred over its way in the skin.
+    let size = relief_size(in);
+    let du = dpdx(in.uv) * size;
+    let dv = dpdy(in.uv) * size;
+    let texels = sqrt(abs(du.x * dv.y - du.y * dv.x) / max(length(cross(step_x, step_y)), 1e-12));
+    let level = max(log2(max(3.0 * s.width.r * texels, 1e-3)), 0.5 * log2(max(max(dot(du, du), dot(dv, dv)), 1e-9)));
+    var t = relief(in, in.uv, level);
+    if (pbr.material.flags & pbr_types::STANDARD_MATERIAL_FLAGS_FLIP_NORMAL_MAP_Y) != 0u {
+        t.y = -t.y;
+    }
+    let frame = pbr_functions::calculate_tbn_mikktspace(pbr.world_normal, in.world_tangent);
+    s.soft = normalize(frame * t);
+@if(VERTEX_UVS_B) {
+    let depth = places(in, in.uv, dpdx(in.uv), dpdy(in.uv)) * vec2(values.through.w, values.fine.x);
+    let fine = fine_relief(in, in.uv_b.y, depth, dpdx(in.uv), dpdy(in.uv));
+    let up = select(1.0, -1.0, (pbr.material.flags & pbr_types::STANDARD_MATERIAL_FLAGS_FLIP_NORMAL_MAP_Y) != 0u);
+    s.N = normalize(s.N + frame[0] * fine.slope.x + frame[1] * fine.slope.y * up);
+    lost = fine.lost;
+    // Less light comes out of the bottom of a pore, and the blood shows more.
+    pit = fine.pit * values.fine.y;
+    s.albedo *= mix(vec3(1.0), vec3(0.74, 0.58, 0.52), pit);
+}
+}
+
+    // How strongly the surface bends, in 1/m.
+@if(VERTEX_UVS_B)
+    let bend = abs(in.uv_b.x);
+@if(!VERTEX_UVS_B)
+    let bend = 0.0;
+    s.angle = min(s.width * sqrt(bend * bend + values.scatter.w * values.scatter.w), vec3(0.9));
+
+    // A highlight widens where the normal changes inside a pixel, in place of a flicker
+    // (Tokuyoshi and Kaplanyan 2019).
+    let nx = dpdx(s.N);
+    let ny = dpdy(s.N);
+    let rough = min(0.5 * (dot(nx, nx) + dot(ny, ny)) + lost, 0.25);
+    let base = clamp(pbr.material.perceptual_roughness, 0.05, 1.0);
+    let tight = min(base * values.gloss.x, 1.0);
+    let wide = min(base * values.gloss.y, 1.0);
+    s.tight = sqrt(saturate(tight * tight * tight * tight + rough));
+    s.wide = sqrt(saturate(wide * wide * wide * wide + rough));
+    s.wide_share = values.gloss.z;
+    s.coat = pbr.material.clearcoat;
+    let film = max(pbr.material.clearcoat_perceptual_roughness, 0.089);
+    s.coat_tight = sqrt(saturate(film * film * film * film + rough));
+    s.n_dot_v = max(dot(s.N, s.V), 1e-4);
+    s.f0 = 0.16 * pbr.material.reflectance.g * pbr.material.reflectance.g * (1.0 - 0.75 * pit);
+    s.thin = saturate(pbr.material.diffuse_transmission * values.gloss.w);
+    s.thickness = pbr.material.thickness;
+    s.free_path = values.through.xyz;
+
+    let receives = (pbr.flags & MESH_FLAGS_SHADOW_RECEIVER_BIT) != 0u;
+    let view_z = dot(vec4<f32>(
+        view_bindings::view.view_from_world[0].z,
+        view_bindings::view.view_from_world[1].z,
+        view_bindings::view.view_from_world[2].z,
+        view_bindings::view.view_from_world[3].z
+    ), in.world_position);
+    // Farther away the blur of the shadow in the skin is smaller than a pixel.
+    let near = footprint < 0.0015;
+
+    var diffuse = vec3(0.0);
+    var specular = vec3(0.0);
+    let cluster = clustering::view_fragment_cluster_index(in.position.xy, view_z, pbr.is_orthographic);
+    var ranges = clustering::unpack_clusterable_object_index_ranges(cluster);
+    for (var i = ranges.first_point_light_index_offset; i < ranges.first_rect_light_index_offset; i++) {
+        let id = clustering::get_clusterable_object_id(i);
+        let light = &view_bindings::clustered_lights.data[id];
+        let reach = (*light).position_radius.xyz - s.P;
+        let distance_squared = dot(reach, reach);
+        let distance = sqrt(distance_squared);
+        let L = reach / distance;
+        let radius = (*light).position_radius.w;
+        var energy = lighting::getDistanceAttenuation(distance_squared, (*light).color_inverse_square_range.w);
+        let spot = i >= ranges.first_spot_light_index_offset;
+        if spot {
+            var axis = vec3((*light).light_custom_data.x, 0.0, (*light).light_custom_data.y);
+            axis.y = sqrt(max(0.0, 1.0 - axis.x * axis.x - axis.z * axis.z));
+            if ((*light).flags & mesh_view_types::POINT_LIGHT_FLAGS_SPOT_LIGHT_Y_NEGATIVE) != 0u {
+                axis.y = -axis.y;
+            }
+            let cone = saturate(dot(-axis, L) * (*light).light_custom_data.z + (*light).light_custom_data.w);
+            energy *= cone * cone;
+        }
+        if energy <= 0.0 {
+            continue;
+        }
+        let shadowed = receives && ((*light).flags & mesh_view_types::POINT_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u;
+        // The light turns around the edge of the lit side a little; past that, nothing arrives.
+        let faces = dot(s.G, L) > -0.35 || dot(s.soft, L) > -0.35;
+        var seen = vec3(1.0);
+        if shadowed && faces {
+            let lamp = radius / distance;
+            if spot && near {
+                seen = visible(spot_place(id, s.P, s.G, 1.0), lamp, s.width, in.position.xy).light;
+            } else if spot {
+                seen = vec3(shadows::fetch_spot_shadow(id, in.world_position, s.G, (*light).shadow_map_near_z, in.position.xy));
+            } else if near {
+                seen = point_visible(id, s.P, s.G, lamp, s.width, in.position.xy).light;
+            } else {
+                seen = vec3(shadows::fetch_point_shadow(id, in.world_position, s.G, in.position.xy));
+            }
+        }
+@if(CONTACT_SHADOWS && DEPTH_PREPASS) {
+        if receives && faces && seen.r > 0.0 && view_bindings::contact_shadows_settings.linear_steps > 0u
+            && ((*light).flags & mesh_view_types::POINT_LIGHT_FLAGS_CONTACT_SHADOWS_ENABLED_BIT) != 0u {
+            seen *= contact(s, in.position.xy, L);
+        }
+}
+        let E = (*light).color_inverse_square_range.rgb * energy;
+        if faces {
+            let lit = respond(s, reach, radius, seen);
+            diffuse += E * lit.diffuse;
+            specular += E * lit.specular;
+        }
+        if s.thin > 0.01 && dot(s.soft, L) < 0.35 {
+            var way = s.thickness;
+            if shadowed && spot {
+                way = way_through(spot_place(id, s.P - s.G * 0.0015, s.G, 0.0), in.position.xy);
+            }
+            diffuse += E * through(s, L, way);
+        }
+    }
+    let count = view_bindings::lights.n_directional_lights;
+    for (var i = 0u; i < count; i++) {
+        let light = &view_bindings::lights.directional_lights[i];
+        let L = (*light).direction_to_light;
+        let shadowed = receives && ((*light).flags & mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u;
+        let index = shadows::get_cascade_index(i, view_z);
+        let mapped = shadowed && index < (*light).num_cascades;
+        // Between two cascades, take the mean that Bevy takes.
+        let inner = mapped && near
+            && -view_z < (*light).cascades[index].far_bound * (1.0 - (*light).cascades_overlap_proportion);
+        let faces = dot(s.G, L) > -0.35 || dot(s.soft, L) > -0.35;
+        var seen = vec3(1.0);
+        if mapped && faces {
+            if inner {
+                let at = directional_place(i, index, s.P, s.G, 1.0);
+                if at.inside {
+                    // The disc of the sun covers half a degree.
+                    seen = visible(at.place, 0.0047, s.width, in.position.xy).light;
+                }
+            } else {
+                seen = vec3(shadows::fetch_directional_shadow(i, in.world_position, s.G, view_z, in.position.xy));
+            }
+            seen *= pbr.directional_shadow_factor;
+        }
+@if(CONTACT_SHADOWS && DEPTH_PREPASS) {
+        if receives && faces && seen.r > 0.0 && view_bindings::contact_shadows_settings.linear_steps > 0u
+            && ((*light).flags & mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_CONTACT_SHADOWS_ENABLED_BIT) != 0u {
+            seen *= contact(s, in.position.xy, L);
+        }
+}
+        let E = (*light).color.rgb;
+        if faces {
+            let lit = respond(s, L * 100.0, 0.47, seen);
+            diffuse += E * lit.diffuse;
+            specular += E * lit.specular;
+        }
+        if s.thin > 0.01 && dot(s.soft, L) < 0.35 {
+            var way = s.thickness;
+            if inner {
+                let at = directional_place(i, index, s.P - s.G * 0.0015, s.G, 0.0);
+                if at.inside {
+                    way = way_through(at.place, in.position.xy);
+                }
+            }
+            diffuse += E * through(s, L, way);
+        }
+    }
+@if(AREA_LIGHT_LUTS) {
+@if(AVAILABLE_STORAGE_BUFFER_BINDINGS__GE_3)
+    let first_rect = ranges.first_rect_light_index_offset;
+@if(AVAILABLE_STORAGE_BUFFER_BINDINGS__GE_3)
+    let last_rect = ranges.first_reflection_probe_index_offset;
+@if(!AVAILABLE_STORAGE_BUFFER_BINDINGS__GE_3)
+    let first_rect = 0u;
+@if(!AVAILABLE_STORAGE_BUFFER_BINDINGS__GE_3)
+    let last_rect = view_bindings::lights.n_rect_lights;
+    for (var i = first_rect; i < last_rect; i++) {
+@if(AVAILABLE_STORAGE_BUFFER_BINDINGS__GE_3)
+        var light = lighting::unpack_clustered_rect_light(clustering::get_clusterable_object_id(i));
+@if(!AVAILABLE_STORAGE_BUFFER_BINDINGS__GE_3)
+        var light = view_bindings::lights.rect_lights[i];
+        let lit = panel(s, light);
+        diffuse += lit.diffuse;
+        specular += lit.specular;
+    }
+}
+
+    // The light of the surroundings.
+    let open = pbr.diffuse_occlusion;
+    let ambient_open = occluded(open, s.albedo);
+    // A reflected ray that goes into the surface finds no light.
+    let R = reflect(-s.V, s.N);
+    let horizon = saturate(1.0 + 1.1 * dot(R, s.G));
+    let mirror_open = pbr.specular_occlusion * dot(open, LUMA) * horizon * horizon;
+    let rough_wide = sqrt(s.wide);
+    let rough_tight = sqrt(s.tight);
+    let ab_tight = lighting::F_AB(rough_tight, s.n_dot_v);
+    let ab_wide = lighting::F_AB(rough_wide, s.n_dot_v);
+    let mirror_tight = (s.f0 * ab_tight.x + ab_tight.y) * (1.0 - s.wide_share);
+    let mirror_wide = (s.f0 * ab_wide.x + ab_wide.y) * s.wide_share;
+    let film_normal = normalize(mix(s.G, s.N, 0.35));
+    let film_share = s.coat * (0.04 + 0.96 * pow(1.0 - max(dot(film_normal, s.V), 1e-4), 5.0));
+
+    var indirect = vec3(0.0);
+    var mirrored = vec3(0.0);
+    var found = false;
+@if(IRRADIANCE_VOLUME) {
+    indirect += irradiance_volume::irradiance_volume_light(s.P, s.soft, &ranges) * s.albedo * ambient_open;
+    found = true;
+}
+@if(ENVIRONMENT_MAP) {
+    // The irradiance with the soft normal, the two highlights at the levels of their roughness.
+    let first = environment_map::compute_radiances(
+        lighting::LayerLightingInput(s.soft, R, s.n_dot_v, rough_wide, s.wide), &ranges, s.P, found);
+    let second = environment_map::compute_radiances(
+        lighting::LayerLightingInput(s.N, R, s.n_dot_v, rough_tight, s.tight), &ranges, s.P, true);
+    indirect += first.irradiance * s.albedo * ambient_open * (1.0 - mirror_tight - mirror_wide);
+    mirrored += first.radiance * mirror_wide + second.radiance * mirror_tight;
+    if s.coat > 0.004 {
+        let wet = environment_map::compute_radiances(
+            lighting::LayerLightingInput(film_normal, reflect(-s.V, film_normal), max(dot(film_normal, s.V), 1e-4),
+                sqrt(s.coat_tight), s.coat_tight), &ranges, s.P, true);
+        mirrored = mirrored * (1.0 - film_share) + wet.radiance * film_share;
+        indirect *= 1.0 - film_share;
+    }
+    if s.thin > 0.01 {
+        // Light from behind a thin part.
+        let behind = environment_map::compute_radiances(
+            lighting::LayerLightingInput(-s.soft, -s.soft, 1.0, 1.0, 1.0), &ranges, s.P, false);
+        indirect += behind.irradiance * s.albedo * exp(-s.thickness / s.free_path) * s.thin;
+    }
+}
+    indirect += pbr_ambient::ambient_light(in.world_position, s.soft, s.V, s.n_dot_v, s.albedo,
+        vec3(s.f0), rough_wide, ambient_open);
+
+    // Pores and folds also shade the lamps a little.
+    let folds = mix(vec3(1.0), ambient_open, 0.35);
+    let light = diffuse * folds + specular * mix(1.0, dot(open, LUMA), 0.5) + indirect + mirrored * mirror_open;
     var out: FragmentOutput;
-    out.color = apply_pbr_lighting(pbr) + values.reserved;
-    out.color = main_pass_post_lighting_processing(pbr, out.color);
+    out.color = vec4(light * view_bindings::view.exposure + pbr.material.emissive.rgb * color.a, color.a);
+    out.color = pbr_functions::main_pass_post_lighting_processing(pbr, out.color);
     return out;
+}
+
+// The shadows of the last millimeters, such as those of a lid or a lash, which the bias of a
+// shadow map hides. The march on the screen stays that short: over a longer way, a nose that
+// stands before the cheek on the screen shades it like a wall. The tissue passes red light on.
+@if(CONTACT_SHADOWS && DEPTH_PREPASS)
+fn contact(s: Skin, frag: vec2<f32>, L: vec3<f32>) -> vec3<f32> {
+    let reach = min(view_bindings::contact_shadows_settings.length, 0.008);
+    let begin = s.P + s.G * 0.0005;
+    let jitter = utils::interleaved_gradient_noise(frag, view_bindings::globals.frame_count);
+    var shade = 0.0;
+    for (var i = 0; i < 8; i++) {
+        let part = (f32(i) + jitter) / 8.0;
+        let at = transforms::position_world_to_ndc(begin + L * reach * part);
+        let pixel = vec2<i32>(view_bindings::view.viewport.xy
+            + (at.xy * vec2(0.5, -0.5) + 0.5) * view_bindings::view.viewport.zw);
+        let seen = textureLoad(view_bindings::depth_prepass_texture, pixel, 0);
+        // How far the ray runs behind what the camera sees there, in meters.
+        let under = transforms::depth_ndc_to_view_z(seen) - transforms::depth_ndc_to_view_z(at.z);
+        if under < 0.007 {
+            shade = max(shade, smoothstep(0.0003, 0.0014, under) * (1.0 - 0.6 * part));
+        }
+    }
+    return 1.0 - shade * vec3(0.62, 0.90, 0.96);
+}
+
+// The light of a rectangular lamp: its diffuse part as one direction with the strength of the
+// whole panel, its highlights with linearly transformed cosines.
+@if(AREA_LIGHT_LUTS)
+fn panel(s: Skin, light: mesh_view_types::RectLight) -> Lit {
+    var lit = Lit(vec3(0.0), vec3(0.0));
+    let half_w = light.right * light.width * 0.5;
+    let half_h = light.up * light.height * 0.5;
+    var corners = array<vec3<f32>, 4>(
+        light.position + half_w - half_h,
+        light.position - half_w - half_h,
+        light.position - half_w + half_h,
+        light.position + half_w + half_h,
+    );
+    if dot(cross(light.up, light.right), s.P - corners[0]) <= 0.0 {
+        return lit;
+    }
+    var flow = vec3(0.0);
+    for (var i = 0; i < 4; i++) {
+        let a = normalize(corners[i] - s.P);
+        let b = normalize(corners[(i + 1) % 4] - s.P);
+        let c = cross(a, b);
+        let sine = length(c);
+        flow += c * (atan2(sine, dot(a, b)) / max(sine, 1e-6));
+    }
+    flow *= 0.5 / PI;
+    let strength = length(flow);
+    let L = flow / max(strength, 1e-6);
+    let to_lamp = light.position - s.P;
+    let E = light.color.rgb * lighting::getRangeFalloff(dot(to_lamp, to_lamp), 1.0 / max(light.range * light.range, 1e-4));
+    let cosine = vec3(
+        dot(s.soft, L),
+        dot(normalize(mix(s.soft, s.N, 0.62)), L),
+        dot(normalize(mix(s.soft, s.N, 0.86)), L),
+    );
+    // The panel covers a cone of about this angle.
+    let cone = 0.5 * sqrt(strength);
+    lit.diffuse = E * s.albedo * around(cosine, sqrt(s.angle * s.angle + cone * cone)) * strength;
+    if s.thin > 0.01 {
+        lit.diffuse += E * through(s, L, s.thickness) * PI * strength;
+    }
+    let a = panel_highlight(s, sqrt(s.tight), s.N, s.n_dot_v, s.f0, corners);
+    let b = panel_highlight(s, sqrt(s.wide), s.N, s.n_dot_v, s.f0, corners);
+    var oil = mix(a, b, s.wide_share);
+    if s.coat > 0.004 {
+        let film = normalize(mix(s.G, s.N, 0.35));
+        let share = s.coat * (0.04 + 0.96 * pow(1.0 - max(dot(film, s.V), 1e-4), 5.0));
+        oil = oil * (1.0 - share) + s.coat * panel_highlight(s, sqrt(s.coat_tight), film, max(dot(film, s.V), 1e-4), 0.04, corners);
+        lit.diffuse *= 1.0 - share;
+    }
+    lit.specular = E * oil;
+    return lit;
+}
+
+@if(AREA_LIGHT_LUTS)
+fn panel_highlight(s: Skin, roughness: f32, N: vec3<f32>, n_dot_v: f32, f0: f32, corners: array<vec3<f32>, 4>) -> f32 {
+    let uv = vec2(roughness, sqrt(1.0 - saturate(n_dot_v))) * (63.0 / 64.0) + 0.5 / 64.0;
+    let m = textureSampleLevel(view_bindings::area_light_luts, view_bindings::area_light_luts_sampler, uv, 0, 0.0);
+    let f = textureSampleLevel(view_bindings::area_light_luts, view_bindings::area_light_luts_sampler, uv, 1, 0.0);
+    let inverse = mat3x3<f32>(vec3(m.x, 0.0, m.y), vec3(0.0, 1.0, 0.0), vec3(m.z, 0.0, m.w));
+    return lighting::ltc_integrate_quad(N, s.V, s.P, inverse, corners) * (f0 * f.x + (1.0 - f0) * f.y);
 }

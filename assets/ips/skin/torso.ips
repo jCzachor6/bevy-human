@@ -35,6 +35,7 @@ asset SkinTorso {
   output roughness finish
   output specular shine
   output ao occluded
+  output emission grain
 
   const distribution typical = gaussian(mean = 0.5, sigma = 0.18)
 
@@ -68,6 +69,10 @@ asset SkinTorso {
     relief = directions
 
     // Material maps, with the greys of skin.ips.
+    layer fine(alpha = surface.source_over) {
+      rect(0, 0, 766, 1051, m.grain)
+    }
+    grain = fine
     layer rough(alpha = surface.source_over) {
       rect(0, 0, 766, 1051, m.rough)
     }

@@ -1,7 +1,7 @@
 use crate::{AssetId, ContentDigest, ErrorCode, HumanError, HumanResult};
 use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 
 /// A polygon corner keeps logical and UV identity separate.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -129,5 +129,61 @@ pub struct RenderGeometry {
     pub normals: Vec<Vec3>,
     pub uvs: Vec<Vec2>,
     pub indices: Vec<u32>,
+    /// The same surface with the triangles of its logical mesh, for the lower detail levels.
+    /// They use the first vertices. Empty for a surface that is not refined.
+    pub coarse: Vec<u32>,
+    /// The logical vertex of each render vertex. A refined surface has further vertices
+    /// between them: their IDs follow after the last logical vertex.
     pub render_to_logical: Vec<u32>,
+}
+
+impl RenderGeometry {
+    /// The surface with the triangles of its logical mesh, which still lies on the refined one.
+    pub fn unrefined(&self) -> Cow<'_, Self> {
+        let Some(last) = self.coarse.iter().max() else {
+            return Cow::Borrowed(self);
+        };
+        let count = *last as usize + 1;
+        Cow::Owned(Self {
+            positions: self.positions[..count].to_vec(),
+            normals: self.normals[..count].to_vec(),
+            uvs: self.uvs[..count].to_vec(),
+            indices: self.coarse.clone(),
+            coarse: Vec::new(),
+            render_to_logical: self.render_to_logical[..count].to_vec(),
+        })
+    }
+
+    /// The tangent of each vertex for a normal map: the direction of the texture axis U in
+    /// the surface, and the sign that makes `cross(normal, tangent) * sign` point up in the
+    /// image, as in glTF. It is the mean over the triangles of the vertex by their area in the
+    /// image, so it needs one pass where MikkTSpace takes a hundred times as long.
+    pub fn tangents(&self) -> Vec<[f32; 4]> {
+        let mut sums = vec![[Vec3::ZERO; 2]; self.positions.len()];
+        for triangle in self.indices.as_chunks::<3>().0 {
+            let [a, b, c] = triangle.map(|index| index as usize);
+            let (p, q) = (
+                self.positions[b] - self.positions[a],
+                self.positions[c] - self.positions[a],
+            );
+            let (s, t) = (self.uvs[b] - self.uvs[a], self.uvs[c] - self.uvs[a]);
+            let front = if s.perp_dot(t) < 0.0 { -1.0 } else { 1.0 };
+            let along = (p * t.y - q * s.y) * front;
+            let down = (q * s.x - p * t.x) * front;
+            for index in [a, b, c] {
+                sums[index][0] += along;
+                sums[index][1] += down;
+            }
+        }
+        sums.into_iter()
+            .zip(&self.normals)
+            .map(|([along, down], normal)| {
+                let tangent = (along - *normal * normal.dot(along))
+                    .try_normalize()
+                    .unwrap_or_else(|| normal.any_orthonormal_vector());
+                let up = normal.cross(tangent).dot(down) < 0.0;
+                tangent.extend(if up { 1.0 } else { -1.0 }).to_array()
+            })
+            .collect()
+    }
 }

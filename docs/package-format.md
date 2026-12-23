@@ -156,6 +156,8 @@ Each scale reference has two body vertex IDs and a positive source distance in m
 `VREF` has three `u32` body reference IDs per attachment logical vertex.
 `WGHT` and `OFFS` use format 5 for affine weights and meter-space offsets.
 `DELV` lists body logical IDs to mask.
+The optional `subdivision` in `META` says how often the drawn surface of the garment is refined, `1` or `2`. All
+other records use the vertices of `GEOM`.
 All three fitting arrays must match the attachment vertex count.
 A garment that moves on its own also has `fabric` in `META` and the section `FREE` in format 3: the free weight of each
 logical vertex, from 0 (it stays on the skin) to 1 (it hangs from its neighbors). A file has both or neither.

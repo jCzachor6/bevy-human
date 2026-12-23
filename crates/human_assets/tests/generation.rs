@@ -87,14 +87,29 @@ fn real_package_binds_every_control_and_deforms_from_the_base() {
         .abs()
             <= 1e-4
     );
-    for (position, logical) in generated
-        .body
-        .positions
-        .iter()
-        .zip(&generated.body.render_to_logical)
-    {
-        assert_eq!(*position, generated.logical_positions[*logical as usize]);
+    // The drawn surface has four quads for each polygon and still meets the logical vertices:
+    // what is built on them sits on it. The rings of the eyelids need a tenth of a millimetre.
+    let body = &generated.body;
+    assert_eq!(body.indices.len(), 13_378 * 4 * 6);
+    assert_eq!(body.coarse.len(), 13_378 * 6);
+    let eyes = human_core::face::eye_anchors(&imported.base, &generated.logical_positions).unwrap();
+    let mut errors = Vec::new();
+    for (position, vertex) in body.positions.iter().zip(&body.render_to_logical) {
+        let Some(own) = generated.logical_positions.get(*vertex as usize) else {
+            continue;
+        };
+        let error = own.distance(*position);
+        let lid = eyes.iter().any(|eye| eye.distance(*own) < 0.021);
+        assert!(error < if lid { 1.2e-4 } else { 6e-4 }, "{vertex}: {error}");
+        errors.push(error);
     }
+    errors.sort_by(f32::total_cmp);
+    assert!(errors.len() > 14_000 && errors[errors.len() * 9 / 10] < 1.2e-4);
+    assert!(
+        body.normals
+            .iter()
+            .all(|normal| (normal.length() - 1.0).abs() < 1e-4)
+    );
     let varied = |age: f64, modifier: Option<(&str, f64)>| {
         let mut recipe =
             HumanRecipe::from_json(include_str!("../../../assets/humans/default.human.json"))

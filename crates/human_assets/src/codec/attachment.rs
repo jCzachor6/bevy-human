@@ -3,6 +3,7 @@ use crate::{AssetError, AssetResult, PackageLimits, data::*};
 use human_core::{
     AssetId, ContentDigest, Vec3,
     attachment::{Cloth, Fabric},
+    refine::MAX_SUBDIVISION,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -19,7 +20,14 @@ struct Metadata {
     /// The fabric of a moving garment. The section `FREE` has its free weights.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fabric: Option<Fabric>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    subdivision: u8,
 }
+
+fn is_zero(value: &u8) -> bool {
+    *value == 0
+}
+
 pub fn encode_attachment(data: &ImportedAttachment) -> AssetResult<Vec<u8>> {
     let mesh = model::encode_model(&data.mesh)?;
     let mut sections = vec![
@@ -34,6 +42,7 @@ pub fn encode_attachment(data: &ImportedAttachment) -> AssetResult<Vec<u8>> {
                 material: data.material.clone(),
                 affine_sum_tolerance: data.affine_sum_tolerance,
                 fabric: data.cloth.as_ref().map(|cloth| cloth.fabric),
+                subdivision: data.subdivision,
             },
         )?,
         Section {
@@ -134,6 +143,7 @@ pub fn decode_attachment(
         material: m.material,
         affine_sum_tolerance: m.affine_sum_tolerance,
         cloth,
+        subdivision: m.subdivision,
     };
     validate_attachment(&result, body_vertices)?;
     Ok(result)
@@ -183,6 +193,12 @@ pub fn validate_attachment(data: &ImportedAttachment, body_vertices: usize) -> A
         && let Err(error) = cloth.validate(data.references.len())
     {
         return Err(AssetError::data(&data.id, error.message));
+    }
+    if data.subdivision > MAX_SUBDIVISION {
+        return Err(AssetError::data(
+            &data.id,
+            "a garment is refined 0, 1 or 2 times",
+        ));
     }
     Ok(())
 }
