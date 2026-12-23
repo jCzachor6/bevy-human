@@ -94,34 +94,6 @@ pub(super) fn smooth(t: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
-/// Blend the normals of the small folds into the broader curvature of the
-/// face. This approximates the soft terminator of skin in a standard material.
-/// Use head space and the distance between eyes so both sides of each UV seam
-/// have identical shading, independent of the light, pose and camera.
-pub(crate) fn skin_normals(body: &mut crate::geometry::RenderGeometry, [a, b]: [Vec3; 2]) {
-    let scale = a.distance(b);
-    if scale < 1e-5 {
-        return;
-    }
-    let center = 0.5 * (a + b);
-    for (&p, n) in body.positions.iter().zip(&mut body.normals) {
-        let q = (p - center) / scale;
-        if q.y < -1.65 || q.y > 0.65 || q.z < -0.22 || q.x.abs() > 1.12 {
-            continue;
-        }
-        let area = smooth((q.z + 0.22) / 0.32)
-            * smooth((1.12 - q.x.abs()) / 0.36)
-            * smooth((q.y + 1.65) / 0.4)
-            * smooth((0.65 - q.y) / 0.45);
-        let broad = Vec3::new(0.38 * q.x, 0.10 * q.y, 1.).normalize();
-        let facing = n.dot(broad);
-        // Leave silhouettes, the nostril cavities and outward planes intact.
-        let fold = smooth((facing + 0.38) / 0.43) * (1. - facing).clamp(0., 1.);
-        let wrap = 0.48 + 1.11 * smooth(-n.y * 1.8);
-        *n = (*n + wrap * area * fold * broad).normalize_or(*n);
-    }
-}
-
 /// Place the top incisors just below the seam. The fitted helper sometimes
 /// ends above the upper lip, leaving only the tongue in view on jaw opening.
 /// Translate both arches together to preserve the bite and molar clearance.
