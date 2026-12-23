@@ -1,0 +1,358 @@
+//! Measure the GPU time of the skin in a close-up at 1920 x 1080, without a window.
+//!
+//! `skin_cost <recipe.json> <package-root> [--height <meters>] [--picture <file.png>]`
+//!
+//! The camera shows a part of the head that is `height` meters tall (0.3 without the option).
+//! Three lamps with shadows and an even light from all sides light it. The body is drawn by
+//! turns with the material of the skin, with its base as a standard material, and not at all.
+//! The times are those of the opaque pass. The difference to the empty pass is the cost of the
+//! skin. `--picture` writes the last picture with the skin, to check what was measured.
+use bevy::{
+    app::ScheduleRunnerPlugin,
+    camera::{Hdr, RenderTarget},
+    core_pipeline::{Core3d, core_3d::main_opaque_pass_3d},
+    prelude::*,
+    render::{
+        Render, RenderApp, RenderSystems,
+        render_resource::{MapMode, PollType, TextureFormat, TextureUsages},
+        renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery},
+        view::{
+            ViewTarget,
+            screenshot::{Screenshot, save_to_disk},
+        },
+    },
+    window::ExitCondition,
+    winit::WinitPlugin,
+};
+use bevy_human::{
+    HumanBuildState, HumanPackageRegistry, HumanPart, HumanPlugin, HumanRecipe, HumanRequest,
+    shading::SkinMaterial,
+};
+use std::{
+    path::PathBuf,
+    process::ExitCode,
+    sync::mpsc::{Receiver, Sender, channel},
+    time::{Duration, Instant},
+};
+
+const SIZE: [u32; 2] = [1920, 1080];
+/// The frames of one turn, and those at its start that do not count.
+const TURN: usize = 90;
+const SETTLE: usize = 25;
+/// The turns of each material. The first ones only compile the pipelines.
+const ROUNDS: usize = 7;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Draw {
+    Skin,
+    Standard,
+    Nothing,
+}
+
+const DRAWS: [Draw; 3] = [Draw::Skin, Draw::Standard, Draw::Nothing];
+
+/// The two timestamps of a frame and the buffers that bring them back.
+#[derive(Resource)]
+struct Clock {
+    queries: wgpu::QuerySet,
+    resolved: wgpu::Buffer,
+    readback: Option<wgpu::Buffer>,
+    send: Sender<u64>,
+}
+
+/// Write the time at the end of an empty pass. The pass has the colour target of the view, so the
+/// GPU first finishes every pass before it. Each GPU that has timestamps at all can do this.
+fn stamp(clock: &Clock, target: &ViewTarget, context: &mut RenderContext, index: u32) {
+    context
+        .command_encoder()
+        .begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: None,
+            color_attachments: &[Some(target.get_color_attachment())],
+            depth_stencil_attachment: None,
+            timestamp_writes: Some(wgpu::RenderPassTimestampWrites {
+                query_set: &clock.queries,
+                beginning_of_pass_write_index: None,
+                end_of_pass_write_index: Some(index),
+            }),
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+}
+
+fn begin(clock: Res<Clock>, target: ViewQuery<&ViewTarget>, mut context: RenderContext) {
+    stamp(&clock, target.into_inner(), &mut context, 0);
+}
+
+fn end(
+    mut clock: ResMut<Clock>,
+    target: ViewQuery<&ViewTarget>,
+    device: Res<RenderDevice>,
+    mut context: RenderContext,
+) {
+    stamp(&clock, target.into_inner(), &mut context, 1);
+    let readback = device.wgpu_device().create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: 16,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let encoder = context.command_encoder();
+    encoder.resolve_query_set(&clock.queries, 0..2, &clock.resolved, 0);
+    encoder.copy_buffer_to_buffer(&clock.resolved, 0, &readback, 0, 16);
+    clock.readback = Some(readback);
+}
+
+/// Wait for the frame: a queue of frames would share the GPU between them.
+fn read(mut clock: ResMut<Clock>, device: Res<RenderDevice>) {
+    let Some(readback) = clock.readback.take() else {
+        return;
+    };
+    let send = clock.send.clone();
+    let buffer = readback.clone();
+    readback.slice(..).map_async(MapMode::Read, move |mapped| {
+        if mapped.is_ok()
+            && let Ok(bytes) = buffer.slice(..).get_mapped_range()
+        {
+            let time = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+            let _ = send.send(time(8).saturating_sub(time(0)));
+        }
+    });
+    let _ = device.wgpu_device().poll(PollType::wait_indefinitely());
+}
+
+fn manifests(root: &PathBuf) -> std::io::Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    for package in std::fs::read_dir(root)?.flatten() {
+        let Ok(revisions) = std::fs::read_dir(package.path()) else {
+            continue;
+        };
+        let manifest = |entry: std::fs::DirEntry| entry.path().join("manifest.human.pack.json");
+        found.extend(revisions.flatten().map(manifest).filter(|m| m.is_file()));
+    }
+    found.sort();
+    Ok(found)
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let mut arguments = std::env::args().skip(1);
+    let usage = "usage: skin_cost <recipe.json> <package-root> [--height <m>] [--picture <png>]";
+    let (Some(recipe), Some(root)) = (arguments.next(), arguments.next()) else {
+        return Err(usage.into());
+    };
+    let (mut height, mut picture) = (0.3f32, None);
+    while let Some(name) = arguments.next() {
+        let value = arguments.next().ok_or(usage)?;
+        match name.as_str() {
+            "--height" => height = value.parse()?,
+            "--picture" => picture = Some(PathBuf::from(value)),
+            _ => return Err(usage.into()),
+        }
+    }
+    let recipe = HumanRecipe::from_json(&std::fs::read_to_string(recipe)?)?.into_recipe();
+    let registry = HumanPackageRegistry::from_manifests(manifests(&PathBuf::from(root))?)?;
+    let mut app = App::new();
+    app.add_plugins(
+        DefaultPlugins
+            .set(WindowPlugin {
+                primary_window: None,
+                exit_condition: ExitCondition::DontExit,
+                ..default()
+            })
+            .disable::<WinitPlugin>(),
+    )
+    .add_plugins(ScheduleRunnerPlugin::default())
+    .insert_resource(registry)
+    .insert_resource(ClearColor(Color::linear_rgb(0.1, 0.1, 0.12)))
+    .insert_resource(GlobalAmbientLight {
+        brightness: 700.0,
+        ..default()
+    })
+    .add_plugins(HumanPlugin);
+    app.finish();
+    app.cleanup();
+    let times = time_the_opaque_pass(&mut app)?;
+    let world = app.world_mut();
+    let mut image =
+        Image::new_target_texture(SIZE[0], SIZE[1], TextureFormat::Rgba8UnormSrgb, None);
+    image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
+    let target = world.resource_mut::<Assets<Image>>().add(image);
+    let human = world.spawn(HumanRequest::from_recipe(recipe)).id();
+    let started = Instant::now();
+    loop {
+        app.update();
+        match app.world().get::<HumanBuildState>(human) {
+            Some(HumanBuildState::Ready) => break,
+            Some(HumanBuildState::Failed(error)) => return Err(error.to_string().into()),
+            _ if started.elapsed() > Duration::from_secs(180) => return Err("timed out".into()),
+            _ => std::thread::sleep(Duration::from_millis(5)),
+        }
+    }
+    let world = app.world_mut();
+    let mut body = None;
+    for (entity, part, mut visible) in world
+        .query::<(Entity, &HumanPart, &mut Visibility)>()
+        .iter_mut(world)
+    {
+        if *part == HumanPart::Body {
+            body = Some(entity);
+        } else {
+            *visible = Visibility::Hidden;
+        }
+    }
+    let body = body.ok_or("the human has no body")?;
+    let skin = world
+        .get::<MeshMaterial3d<SkinMaterial>>(body)
+        .ok_or("the body has no painted skin")?
+        .clone();
+    let base = world.resource::<Assets<SkinMaterial>>().get(&skin.0);
+    let base = base.ok_or("missing material")?.base.clone();
+    let plain = MeshMaterial3d(world.resource_mut::<Assets<StandardMaterial>>().add(base));
+    let eyes = world
+        .get::<bevy_human::HumanDimensions>(human)
+        .map_or(Vec3::new(0.0, 1.6, 0.05), |dimensions| {
+            dimensions.eye_point()
+        });
+    let aim = eyes - Vec3::Y * 0.03;
+    let fov = 25f32.to_radians();
+    let away = height * 0.5 / (fov * 0.5).tan();
+    let eye = aim + Vec3::new(0.35, 0.05, 1.0).normalize() * away;
+    world.spawn((
+        Camera3d::default(),
+        Hdr,
+        Msaa::Off,
+        RenderTarget::Image(target.clone().into()),
+        Projection::Perspective(PerspectiveProjection {
+            fov,
+            near: 0.05,
+            ..default()
+        }),
+        Transform::from_translation(eye).looking_at(aim, Vec3::Y),
+    ));
+    for (from, color) in [
+        ([-2.4, 2.8, 2.5], [1.0, 0.91, 0.80]),
+        ([2.4, 2.5, -2.2], [1.0, 0.80, 0.58]),
+        ([-2.5, 2.3, 1.4], [0.64, 0.79, 1.0]),
+    ] {
+        world.spawn((
+            SpotLight {
+                color: Color::linear_rgb(color[0], color[1], color[2]),
+                intensity: 900_000.0,
+                range: 30.0,
+                radius: 0.4,
+                outer_angle: 0.6,
+                inner_angle: 0.4,
+                shadow_maps_enabled: true,
+                ..default()
+            },
+            Transform::from_translation(Vec3::from(from)).looking_at(aim, Vec3::Y),
+        ));
+    }
+    let mut results: [Vec<f64>; 3] = Default::default();
+    for round in 0..ROUNDS {
+        for (draw, results) in DRAWS.iter().zip(&mut results) {
+            let mut root = app.world_mut().entity_mut(body);
+            root.remove::<(
+                MeshMaterial3d<SkinMaterial>,
+                MeshMaterial3d<StandardMaterial>,
+            )>();
+            root.insert(match draw {
+                Draw::Nothing => Visibility::Hidden,
+                _ => Visibility::Visible,
+            });
+            match draw {
+                Draw::Standard => root.insert(plain.clone()),
+                _ => root.insert(skin.clone()),
+            };
+            for frame in 0..TURN {
+                app.update();
+                let nanoseconds: Vec<u64> = times.try_iter().collect();
+                if round == 0 {
+                    std::thread::sleep(Duration::from_millis(15));
+                } else if frame >= SETTLE {
+                    results.extend(nanoseconds.into_iter().map(|t| t as f64 * 1e-6));
+                }
+            }
+            if round > 0
+                && *draw == Draw::Skin
+                && let Some(path) = picture.take()
+            {
+                app.world_mut()
+                    .spawn(Screenshot::image(target.clone()))
+                    .observe(save_to_disk(path));
+                for _ in 0..10 {
+                    app.update();
+                }
+                times.try_iter().count();
+            }
+        }
+    }
+    let median = |values: &mut Vec<f64>| {
+        values.sort_by(f64::total_cmp);
+        values[values.len() / 2]
+    };
+    let [skin, standard, nothing] = results.each_mut().map(median);
+    println!(
+        "the opaque pass, median of {} frames each",
+        results[0].len()
+    );
+    println!("  without the body       {nothing:.3} ms");
+    println!("  a standard material    {:.3} ms more", standard - nothing);
+    println!("  the skin               {:.3} ms more", skin - nothing);
+    Ok(())
+}
+
+fn time_the_opaque_pass(app: &mut App) -> Result<Receiver<u64>, Box<dyn std::error::Error>> {
+    let (send, times) = channel();
+    let render = app
+        .get_sub_app_mut(RenderApp)
+        .ok_or("this machine has no renderer")?;
+    let device = render.world().resource::<RenderDevice>();
+    if !device.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
+        return Err("this GPU has no timestamps".into());
+    }
+    let period = render
+        .world()
+        .resource::<RenderQueue>()
+        .get_timestamp_period();
+    if period != 1.0 {
+        println!("a tick has {period} ns: multiply the times below by it");
+    }
+    let device = device.wgpu_device();
+    let queries = device.create_query_set(&wgpu::QuerySetDescriptor {
+        label: None,
+        ty: wgpu::QueryType::Timestamp,
+        count: 2,
+    });
+    let resolved = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: 16,
+        usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    render
+        .insert_resource(Clock {
+            queries,
+            resolved,
+            readback: None,
+            send,
+        })
+        .add_systems(
+            Core3d,
+            (
+                begin.before(main_opaque_pass_3d),
+                end.after(main_opaque_pass_3d),
+            ),
+        )
+        .add_systems(Render, read.in_set(RenderSystems::Cleanup));
+    Ok(times)
+}

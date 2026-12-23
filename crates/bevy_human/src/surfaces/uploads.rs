@@ -219,6 +219,15 @@ pub(crate) struct Binding {
     edits: Vec<PrivateImage>,
 }
 
+impl Binding {
+    /// The image of a slot: the one that the host edited, or the shared one.
+    fn image(&self, slot: usize) -> Option<Handle<Image>> {
+        let shared = self.surface.paint.images[slot].as_ref()?.handle();
+        let edited = self.edits.iter().find(|edit| edit.slot == slot);
+        Some(edited.map_or(shared, |edit| edit.handle.clone()))
+    }
+}
+
 #[cfg(feature = "hair-motion")]
 impl Binding {
     /// The fiber atlas of a hair surface.
@@ -426,7 +435,8 @@ impl Uploads {
                         } else {
                             Shading::of(&surface.part, &surface.paint.material.id, level)
                         };
-                        SurfaceMaterial::add(world, shading, material(&part.binding))
+                        let tissue = part.binding.image(4);
+                        SurfaceMaterial::add(world, shading, material(&part.binding), tissue)
                     }
                 });
             }
@@ -458,8 +468,6 @@ impl Uploads {
         generation: u64,
         body: &BuiltBody,
     ) -> Vec<String> {
-        #[cfg(feature = "tinynedo")]
-        let generated = &body.variant.products.generated;
         #[cfg(feature = "hair-motion")]
         crate::hair_motion::show_skinned(world, root);
         let joints = world
@@ -473,14 +481,6 @@ impl Uploads {
             world.entity_mut(root).remove::<SavedEdits>();
         }
         let mut warnings = Vec::new();
-        #[cfg(feature = "tinynedo")]
-        let pose_tangents = (body.profile.eligible
-            || (body.simulation.cloth
-                && generated
-                    .attachments
-                    .iter()
-                    .any(|a| a.asset.as_str() == crate::cloth::TUNIC)))
-            && crate::cloth::live_renderer(world);
         for staged in self.parts {
             let PartUpload {
                 part,
@@ -609,10 +609,12 @@ impl Uploads {
                         rest_geometry: geometry.clone(),
                     });
                 }
-                // The hair keeps its fitted frame; the pose turns it with the skin.
-                let tangents = paint.hair.is_some() || paint.kinds.contains(&MapKind::Anisotropy);
-                #[cfg(feature = "tinynedo")]
-                let tangents = tangents || (part == HumanPart::Body && pose_tangents);
+                // The hair keeps its fitted frame; the pose turns it with the skin. The relief of
+                // the body turns with the pose too: in its rest frame, the light would come from
+                // a wrong side on a raised arm.
+                let tangents = paint.hair.is_some()
+                    || paint.kinds.contains(&MapKind::Anisotropy)
+                    || (part == HumanPart::Body && paint.material.normal_texture.is_some());
                 if tangents
                     && world.get::<crate::skin::FittedTangents>(entity).is_none()
                     && let Some(VertexAttributeValues::Float32x4(rest)) =
@@ -649,16 +651,7 @@ fn material(binding: &Binding) -> StandardMaterial {
         coat,
         thickness,
         anisotropy,
-    ] = std::array::from_fn(|slot| {
-        let handle = paint.images[slot].as_ref()?.handle();
-        Some(
-            binding
-                .edits
-                .iter()
-                .find(|edit| edit.slot == slot)
-                .map_or(handle, |edit| edit.handle.clone()),
-        )
-    });
+    ] = std::array::from_fn(|slot| binding.image(slot));
     let mut data = paint.material.clone();
     let mut kinds = paint.kinds.clone();
     if let Some(overrides) = &surface.overrides {

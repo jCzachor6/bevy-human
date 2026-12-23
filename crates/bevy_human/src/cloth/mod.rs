@@ -367,7 +367,8 @@ fn install_runtime(app: &mut App) {
 pub(crate) struct RenderAvailable(pub bool);
 
 /// Keep fitted tangents for the supported profile only when the renderer is installed.
-pub(super) fn live_renderer(world: &World) -> bool {
+#[cfg(test)]
+fn live_renderer(world: &World) -> bool {
     world
         .get_resource::<RenderAvailable>()
         .is_some_and(|available| available.0)

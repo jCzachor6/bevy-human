@@ -167,6 +167,7 @@ struct PaintKey {
 }
 
 /// Slots are colour, normal, occlusion, surface, coat, thickness and anisotropy.
+/// For the shader of the skin, the coat has the thickness too, and it needs no feature.
 /// PNG source bit depth is fixed by the package digest.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct ImagePolicy {
@@ -175,9 +176,10 @@ struct ImagePolicy {
 }
 
 impl ImagePolicy {
-    fn maps(mipmaps: bool) -> [Option<Self>; 7] {
+    fn maps(mipmaps: bool, skin: bool) -> [Option<Self>; 7] {
+        let slots = if skin { 5 } else { 4 };
         std::array::from_fn(|slot| {
-            (slot < 4 || cfg!(feature = "material-maps")).then_some(Self {
+            (slot < slots || cfg!(feature = "material-maps")).then_some(Self {
                 srgb: slot == 0,
                 mipmaps,
             })
@@ -262,7 +264,7 @@ pub(crate) fn apply_maps(
     maps: &MapImages,
 ) {
     #[cfg(not(feature = "material-maps"))]
-    debug_assert!(maps.coat.is_none() && maps.thickness.is_none() && maps.anisotropy.is_none());
+    debug_assert!(maps.thickness.is_none() && maps.anisotropy.is_none());
     let has = |kind: MapKind| kinds.contains(&kind);
     if has(MapKind::Roughness) {
         // Blue holds 255: the metal is the value of the material.
@@ -395,7 +397,7 @@ pub(crate) fn prepare(
                 .manifest
                 .content_digest
         };
-        let maps = ImagePolicy::maps(mipmaps);
+        let maps = ImagePolicy::maps(mipmaps, is_tissue(id));
         let key = PaintKey {
             version: human_core::build::PAINT_CACHE_VERSION,
             level: Level::L0,
@@ -478,6 +480,15 @@ pub(crate) fn prepare(
     })
 }
 
+/// Whether the shader of the skin draws this material.
+fn is_tissue(id: &AssetId) -> bool {
+    *id == human_core::skin::material()
+        || matches!(
+            FaceKind::from_material(id),
+            Some(FaceKind::Teeth | FaceKind::Tongue)
+        )
+}
+
 fn over_budget() -> HumanError {
     HumanError::new(
         ErrorCode::HumanResourceLimit,
@@ -500,9 +511,12 @@ fn paint(
         // A host that brings painted skins and no painter has none: its skin is smooth.
         let _ = human_face::skin::relief();
     }
-    let resolved =
+    let mut resolved =
         human_assets::export::resolve_material(materials, id, body.then_some(&Surface::default()))
             .map_err(|e| error(e.to_string()).with_asset(id))?;
+    if is_tissue(id) {
+        crate::shading::pack(&mut resolved.maps);
+    }
     let material = resolved.material;
     let kinds = resolved.maps.kinds;
     let mut images = [None, None, None, None, None, None, None];
@@ -511,9 +525,8 @@ fn paint(
         resolved.normal,
         resolved.occlusion,
         resolved.maps.surface,
-        // Skip mip generation and image uploads for maps the shader cannot use.
-        #[cfg(feature = "material-maps")]
         resolved.maps.coat,
+        // Skip mip generation and image uploads for maps the shader cannot use.
         #[cfg(feature = "material-maps")]
         resolved.maps.thickness,
         #[cfg(feature = "material-maps")]
