@@ -19,6 +19,9 @@ pub struct ReliefTile {
     pub pixels: Vec<u8>,
 }
 
+/// The pixels along an edge of a tile.
+const EDGE: u32 = 1024;
+
 static TILES: Mutex<Option<Arc<[ReliefTile; 2]>>> = Mutex::new(None);
 
 /// The tile of the pores and the tile of the fine lines. The first call paints them, which
@@ -28,18 +31,24 @@ pub fn relief() -> HumanResult<Arc<[ReliefTile; 2]>> {
     if let Some(tiles) = &*tiles {
         return Ok(tiles.clone());
     }
-    let [pores, furrows] = RELIEF;
-    let (pores, furrows) = std::thread::scope(|scope| {
-        let other = scope.spawn(|| tile(furrows, &run));
-        (tile(pores, &run), other.join())
+    let [pores, furrows, swell] = std::thread::scope(|scope| {
+        RELIEF
+            .map(|program| scope.spawn(move || texels(program, &run)))
+            .map(|painted| {
+                painted
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
     });
-    let furrows = furrows.unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
-    let painted = Arc::new([pores?, furrows]);
+    let swell = swell?;
+    let [pores, furrows] = [tile(&pores?, &swell), tile(&furrows?, &swell)];
+    let painted = Arc::new([pores, furrows]);
     *tiles = Some(painted.clone());
     Ok(painted)
 }
 
-fn tile((name, program): (&str, &[u8]), runner: Runner<'_>) -> HumanResult<ReliefTile> {
+/// The slope to the right, the slope up and the height of each texel that a program paints.
+fn texels((name, program): (&str, &[u8]), runner: Runner<'_>) -> HumanResult<Vec<[f32; 3]>> {
     let job = PaintJob {
         name,
         program,
@@ -47,35 +56,40 @@ fn tile((name, program): (&str, &[u8]), runner: Runner<'_>) -> HumanResult<Relie
         seed: 0,
         inputs: &[],
         mesh: None,
-        size: None,
+        size: Some((EDGE, EDGE)),
     };
     let painted = runner(&job).map_err(|failure| failure.at("/skin", name))?;
-    let height = painted.maps.iter().find(|(kind, _)| *kind == MapKind::Ao);
-    let edge = painted.width;
-    let (Some(normal), Some((_, height)), true) = (
-        &painted.normal,
-        height,
-        edge == painted.height && edge.is_power_of_two(),
-    ) else {
+    let size = (painted.width, painted.height);
+    let Some(normal) = painted.normal.as_ref().filter(|_| size == (EDGE, EDGE)) else {
         return Err(HumanError::new(
             ErrorCode::HumanInfrastructure,
             "/skin",
-            format!("the program {name} paints no relief tile"),
+            format!("the program {name} paints no relief"),
         ));
     };
-    let first = normal
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(height.as_chunks::<4>().0)
-        .map(|(normal, height)| {
+    let height = painted.maps.iter().find(|(kind, _)| *kind == MapKind::Ao);
+    let height = height.map(|(_, height)| height.as_chunks::<4>().0);
+    let directions = normal.as_chunks::<4>().0.iter().enumerate();
+    Ok(directions
+        .map(|(index, normal)| {
             let [x, y, z] = [0, 1, 2].map(|i| f32::from(normal[i]) / 127.5 - 1.0);
-            let slope = [x / z.max(0.1), y / z.max(0.1)];
-            let square = slope[0] * slope[0] + slope[1] * slope[1];
-            [slope[0], slope[1], f32::from(height[0]) / 255.0, square]
+            let height = height.map_or(255, |height| height[index][0]);
+            [x / z.max(0.1), y / z.max(0.1), f32::from(height) / 255.0]
+        })
+        .collect())
+}
+
+/// One tile with the slow bumps in it: the slopes of the two add up.
+fn tile(own: &[[f32; 3]], swell: &[[f32; 3]]) -> ReliefTile {
+    let first = own
+        .iter()
+        .zip(swell)
+        .map(|([x, y, height], [across, up, _])| {
+            let (x, y) = (x + across, y + up);
+            [x, y, *height, x * x + y * y]
         })
         .collect();
-    Ok(levels(edge as usize, first))
+    levels(EDGE as usize, first)
 }
 
 /// Encode the texels of the first level (slope x, slope y, height, square of the slope) and

@@ -243,7 +243,9 @@ struct Skin {
     f0: f32,
     tight: f32,
     wide: f32,
+    // The share of the wide highlight, and its color.
     wide_share: f32,
+    wide_color: vec3<f32>,
     // The wet film over the skin, and its width.
     coat: f32,
     coat_tight: f32,
@@ -349,7 +351,7 @@ fn respond(s: Skin, reach: vec3<f32>, radius: f32, unshadowed: vec3<f32>) -> Lit
         let a = highlight(s.N, s.V, s.n_dot_v, s.tight, reach, radius);
         let b = highlight(s.N, s.V, s.n_dot_v, s.wide, reach, radius);
         let fresnel = s.f0 + (1.0 - s.f0) * a.fresnel;
-        var oil = mix(a.value, b.value, s.wide_share) * fresnel;
+        var oil = mix(vec3(a.value), b.value * s.wide_color, s.wide_share) * fresnel;
         if s.coat > 0.004 {
             let film = normalize(mix(s.G, s.N, 0.35));
             let c = highlight(film, s.V, max(dot(film, s.V), 1e-4), s.coat_tight, reach, radius);
@@ -357,7 +359,7 @@ fn respond(s: Skin, reach: vec3<f32>, radius: f32, unshadowed: vec3<f32>) -> Lit
             lit.diffuse *= 1.0 - share;
             oil = oil * (1.0 - share) * (1.0 - share) + c.value * share;
         }
-        lit.specular = vec3(oil * free);
+        lit.specular = oil * free;
     }
     return lit;
 }
@@ -443,7 +445,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let wide = min(base * values.gloss.y, 1.0);
     s.tight = sqrt(saturate(tight * tight * tight * tight + rough));
     s.wide = sqrt(saturate(wide * wide * wide * wide + rough));
+    // The light of the wide highlight has turned around in the top layer of the skin, so it has
+    // some of the color of the skin. In white it would lie on dark skin like dust.
     s.wide_share = values.gloss.z;
+    s.wide_color = sqrt(color.rgb / max(max(color.r, max(color.g, color.b)), 1e-3));
     s.coat = maps.tissue.r;
     let film = max(maps.tissue.g, 0.089);
     s.coat_tight = sqrt(saturate(film * film * film * film + rough));
@@ -606,17 +611,25 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Lagarde and Rousiers 2014, for the wide highlight.
     mirror_seen = saturate(pow(s.n_dot_v + seen, exp2(-16.0 * s.wide - 1.0)) - 1.0 + seen);
 }
+    // In the shade a face lights itself: the light comes from the cheek, the neck and the
+    // shoulder too, and it has the color of the skin. Without it, the shade looks grey and green.
+    let bounced = s.albedo * mix(vec3(1.0), s.wide_color, 0.4);
     let ambient_open = occluded(open, s.albedo);
     // A reflected ray that goes into the surface finds no light.
     let R = reflect(-s.V, s.N);
     let horizon = saturate(1.0 + 1.1 * dot(R, s.G));
-    let mirror_open = mirror_seen * open * horizon * horizon * s.shown;
+    var mirror_open = mirror_seen * open * horizon * horizon * s.shown;
+@if(DEPTH_PREPASS) {
+    if s.n_dot_v < 0.5 {
+        mirror_open *= mix(1.0, passed(s, in.position.xy, R), smoothstep(0.5, 0.3, s.n_dot_v));
+    }
+}
     let rough_wide = sqrt(s.wide);
     let rough_tight = sqrt(s.tight);
     let ab_tight = lighting::F_AB(rough_tight, s.n_dot_v);
     let ab_wide = lighting::F_AB(rough_wide, s.n_dot_v);
     let mirror_tight = (s.f0 * ab_tight.x + ab_tight.y) * (1.0 - s.wide_share);
-    let mirror_wide = (s.f0 * ab_wide.x + ab_wide.y) * s.wide_share;
+    let mirror_wide = (s.f0 * ab_wide.x + ab_wide.y) * s.wide_share * s.wide_color;
     let film_normal = normalize(mix(s.G, s.N, 0.35));
     let film_share = s.coat * (0.04 + 0.96 * pow(1.0 - max(dot(film_normal, s.V), 1e-4), 5.0));
 
@@ -624,7 +637,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var mirrored = vec3(0.0);
     var found = false;
 @if(IRRADIANCE_VOLUME) {
-    indirect += irradiance_volume::irradiance_volume_light(s.P, s.soft, &ranges) * s.albedo * ambient_open;
+    indirect += irradiance_volume::irradiance_volume_light(s.P, s.soft, &ranges) * bounced * ambient_open;
     found = true;
 }
 @if(ENVIRONMENT_MAP) {
@@ -633,7 +646,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         lighting::LayerLightingInput(s.soft, R, s.n_dot_v, rough_wide, s.wide), &ranges, s.P, found);
     let second = environment_map::compute_radiances(
         lighting::LayerLightingInput(s.N, R, s.n_dot_v, rough_tight, s.tight), &ranges, s.P, true);
-    indirect += first.irradiance * s.albedo * ambient_open * (1.0 - mirror_tight - mirror_wide);
+    indirect += first.irradiance * bounced * ambient_open * (1.0 - mirror_tight - mirror_wide);
     mirrored += first.radiance * mirror_wide + second.radiance * mirror_tight;
     if s.coat > 0.004 {
         let wet = environment_map::compute_radiances(
@@ -649,7 +662,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         indirect += behind.irradiance * s.albedo * exp(-s.thickness / s.free_path) * s.thin;
     }
 }
-    indirect += pbr_ambient::ambient_light(in.world_position, s.soft, s.V, s.n_dot_v, s.albedo,
+    indirect += pbr_ambient::ambient_light(in.world_position, s.soft, s.V, s.n_dot_v, bounced,
         vec3(s.f0), rough_wide, ambient_open);
 
     let light = diffuse + specular + indirect + mirrored * mirror_open;
@@ -681,6 +694,29 @@ fn contact(s: Skin, frag: vec2<f32>, L: vec3<f32>) -> vec3<f32> {
         }
     }
     return 1.0 - shade * vec3(0.62, 0.90, 0.96);
+}
+
+// The share of a reflected ray that passes the body. At a flat angle the lower edge of a lip
+// mirrors the chin and the jaw mirrors the neck. With the surroundings in their place, a bright
+// line would run along each such edge.
+@if(DEPTH_PREPASS)
+fn passed(s: Skin, frag: vec2<f32>, R: vec3<f32>) -> f32 {
+    let jitter = utils::interleaved_gradient_noise(frag, view_bindings::globals.frame_count);
+    let begin = s.P + s.G * 0.0005;
+    var open = 1.0;
+    for (var i = 0; i < 6; i++) {
+        let part = (f32(i) + jitter) / 6.0;
+        let at = transforms::position_world_to_ndc(begin + R * (0.003 + 0.077 * part * part));
+        let pixel = vec2<i32>(view_bindings::view.viewport.xy
+            + (at.xy * vec2(0.5, -0.5) + 0.5) * view_bindings::view.viewport.zw);
+        let seen = textureLoad(view_bindings::depth_prepass_texture, pixel, 0);
+        // How far the ray runs behind what the camera sees there, in meters.
+        let under = transforms::depth_ndc_to_view_z(seen) - transforms::depth_ndc_to_view_z(at.z);
+        if under < 0.08 {
+            open = min(open, 1.0 - smoothstep(0.0004, 0.0024, under));
+        }
+    }
+    return open;
 }
 
 // The light of a rectangular lamp: its diffuse part as one direction with the strength of the
@@ -722,7 +758,7 @@ fn panel(s: Skin, light: mesh_view_types::RectLight) -> Lit {
     }
     let a = panel_highlight(s, sqrt(s.tight), s.N, s.n_dot_v, s.f0, corners);
     let b = panel_highlight(s, sqrt(s.wide), s.N, s.n_dot_v, s.f0, corners);
-    var oil = mix(a, b, s.wide_share);
+    var oil = mix(vec3(a), b * s.wide_color, s.wide_share);
     if s.coat > 0.004 {
         let film = normalize(mix(s.G, s.N, 0.35));
         let share = s.coat * (0.04 + 0.96 * pow(1.0 - max(dot(film, s.V), 1e-4), 5.0));

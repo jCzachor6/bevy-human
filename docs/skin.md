@@ -58,7 +58,7 @@ and all layers on.
 | --- | --- | --- | --- |
 | `complexion` | See [Face detail](#face-detail) | Each side | How deep the pores and the fine lines are, the oil film, cavity shade, small blood vessels and pigment. |
 | `blush` | `strength` (`0` to `1`), `tint` (color) | The same on both sides | Redder cheeks, nose, ears, chin, shoulders, elbows, knees, buttocks, and knuckles. The seed rolls a light blush for most humans. |
-| `age` | `strength` (`0` to `1`) | Each side | Wrinkles as relief (forehead, between the brows, the corners of the eyes, under the eyes, from the nose to the mouth, from the mouth down, over the upper lip, the neck, the knuckles) and brown age spots on the face and the back of the hands. Without `strength`, the strength follows `body.age`: nothing before about 25 years, the full strength from about 75 years. |
+| `age` | `strength` (`0` to `1`) | Each side | Wrinkles as relief (forehead, between the brows, the corners of the eyes, under the eyes, from the nose to the mouth, from the mouth down, over the upper lip, the neck, the knuckles) and brown age spots on the face and the back of the hands. Without `strength`, the strength follows `body.age`: nothing for a `body.age` of `0.5` (a young adult), the full strength from `0.9`. |
 | `freckles` | `amount` (`0` to `1`), `tint` (color) | Each side | Freckles on the nose and the cheeks, the forehead, the arms, the shoulders, the upper back and chest, the backs of the hands, and the shins. Without `amount`, about half of the seeds have no freckles. |
 | `moles` | `amount` (`0` to `1`) | Each side | Small dark moles on the head and the body, most of them a little raised, and for about one seed in eight a birthmark on one side. |
 | `scalp` | `strength`, `gray`, `part`, `bald` (`0` to `1`), `tint` (color) | The whole scalp | The roots of the hair in its color: a soft shade, a dot for each hair and short stubs at the outline, with the part as a thin line of skin. The [hair](hair.md#roots) sets the seed and the inputs that the recipe does not. Without hair the layer is off, unless the recipe names it: that is a shaved head. |
@@ -90,7 +90,7 @@ program thus gives a new build key.
 
 Existing recipes get the new detail automatically. Use `skin.layers.complexion.inputs` to
 set any of these values from `0` to `1`. The seed sets the other values. The default relief,
-oil film, pigment, vessels and fine wrinkles also follow `body.age`. The placement of each
+oil film, pigment, vessels and fine wrinkles also follow `body.age` from `0.5` (a young adult) on. The placement of each
 type of mark has a separate random stream. A change to the oil film keeps the same pores.
 
 | Input | Effect |
@@ -334,8 +334,9 @@ A GLB has the maps as textures of its own material model; see [exports](exports.
 
 A pore is smaller than a pixel of the skin image. So the pores and the fine lines are two tiles that
 repeat over the skin: `pores.ips` paints round pores with grain between them, and `furrows.ips` paints the net of
-fine lines that crosses the skin of the hand and the neck. Each tile covers 40 mm of the body and has no
-visible border. The shader keeps this size on each part of the body, also where the texture layout stretches the
+fine lines that crosses the skin of the hand and the neck. `swell.ips` adds slow bumps of two to four millimetres to
+both: from the distance of a portrait on, a pore is smaller than a pixel, and without the bumps a wide highlight looks like
+wax. Each tile covers 40 mm of the body and has no visible border. The shader keeps this size on each part of the body, also where the texture layout stretches the
 skin: the plugin measures the layout at each vertex. The shader lays each tile over the skin at two sizes, and
 turns the second by a right angle, so no pattern repeats visibly. Far from the camera the relief that is
 smaller than a pixel turns into roughness.
@@ -372,11 +373,13 @@ tone mapping. It needs no pass of its own.
 - **The edge of a shadow** is as wide as the lamp makes it, and red light goes farther into the shade. Give each
   lamp a `radius`: a lamp of the size of a point gives hard shadows.
 - **Two highlights.** The oil on the skin gives a tight highlight over a wide soft one, with a reflectance of
-  0.028. Where the relief changes inside one pixel, the highlight gets wider and does not flicker.
+  0.028. The tight one is white. The wide one has some of the color of the skin, so it does not lie on dark skin like
+  dust. Where the relief changes inside one pixel, the highlight gets wider and does not flicker.
 - **Light through thin parts.** A lamp behind an ear makes it glow. For spot and directional lamps with shadows the shadow
   map gives the way through the tissue. For the other lamps the thickness map does.
-- **Folds.** The painted ambient occlusion also keeps lamps at a flat angle out of a fold. Light that bounces in a fold
-  takes the color of the skin.
+- **Folds and shade.** The painted ambient occlusion also keeps lamps at a flat angle out of a fold. In the shade a face
+  lights itself: the light of the surroundings takes some of the color of the skin there. With a depth prepass, a ray
+  that reflects at a flat angle and meets the body finds no surroundings, so no bright line runs along a lip or the jaw.
 - **The wet film** of the lips, the edges of the eyelids, the inside of the mouth, the teeth and the tongue reflects as a
   smooth layer over the tissue.
 
@@ -418,7 +421,7 @@ The library `tissue.ips` supplies the path and transmission profile for the thre
 | `age_head.ips`, `age_head_maps.ips`, `age_hand.ips` | `age` | Head, hand |
 | `freckles_head.ips`, `freckles_body.ips`, `freckles_hand.ips` | `freckles` | Head, body, hand |
 | `moles_head.ips`, `moles_body.ips` | `moles` | Head, body |
-| `pores.ips`, `furrows.ips` | (tiles) | 1024 by 1024: 40 mm of fine relief |
+| `pores.ips`, `furrows.ips`, `swell.ips` | (tiles) | 1024 by 1024: 40 mm of fine relief |
 | `scalp.ips` | `scalp` | The scalp chart, on the head |
 
 Rules for a program of the skin:

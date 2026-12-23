@@ -27,7 +27,8 @@ asset ComplexionHeadMaps {
   draw(chart, width = 690, height = 730, blend = surface.source_over) {
     key = seed.initial().fork("complexion")
     local = key.fork(int(side))
-    maturity = smoothstep(0.18, 0.87, age)
+    // 0 for a young adult (an `age` of 0.5), 1 from about 75 years.
+    maturity = smoothstep(0.50, 0.90, age)
     open = level(pores, key.fork("pores"), 0.52 + 0.13 * maturity)
     oil = level(oiliness, key.fork("oil"), 0.57 - 0.12 * maturity)
     shade = level(cavity, key.fork("cavity"), 0.56)
@@ -80,17 +81,19 @@ asset ComplexionHeadMaps {
     }
     relief = directions
 
-    // Sebum is patchy. Leave the floor of a pore and each groove matt.
+    // Sebum is patchy. It lies on the forehead, the nose and the chin, and only in weak patches
+    // on the cheeks. Leave the floor of a pore and each groove matt.
     layer film(alpha = surface.source_over) {
       zone(682.0, 318.0, 97.0, 80.0, 0.82, 0.16)
       zone(685.0, 426.0, 32.0, 90.0, 0.83, 0.18)
       zone(683.0, 472.0, 30.0, 35.0, 0.91, 0.24)
-      zone(602.0, 455.0, 71.0, 28.0, 0.55, 0.18)
+      zone(602.0, 455.0, 71.0, 28.0, 0.16, 0.18)
       zone(682.0, 608.0, 47.0, 32.0, 0.62, 0.12)
     }
-    oil_mask = mask.intersect(mask.union(mask.from(film), fields), area)
+    oil_mask = mask.intersect(mask.from(film), area)
     layer finish_map(alpha = surface.source_over) {
       surface.paint(oil_mask, color.set_a(#8c8c8c, int(236.0 * oil)))
+      surface.paint(mask.intersect(fields, area), color.set_a(#9c9c9c, int(96.0 * oil)))
       surface.paint(texture, color.set_a(#dfdfdf, int(212.0 * oil)))
       surface.paint(creases, color.set_a(#ffffff, int(255.0 * lines)))
     }

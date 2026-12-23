@@ -49,7 +49,10 @@ asset SkinHand {
   draw(chart, width = 806, height = 778) {
     m = skin.Skin(base = skin_tone(tone))
     key = seed.initial()
-    rect(0, 0, 806, 778, m.base)
+    // A fine grain, so that a soft shade does not show as rings on dark skin. See head.ips.
+    rect(0, 0, 806, 778, color.scale(m.base, 0.965))
+    dither = noise.mask({0, 0}, {806, 778}, noise.mode_value, {0.83, 0.77}, 0.5, key.fork("dither"), octaves = 1, softness = 1.0, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(dither, color.set_a(color.scale(m.base, 1.10), 140), blend = surface.source_over)
     // The back of the hand. torso.ips has the same shade at the wrist.
     rect(0, 0, 806, 778, color.set_a(m.sun, 158))
     patches = noise.mask({0, 0}, {806, 778}, noise.mode_fbm, {0.070, 0.078} / K, 0.02, key.fork("patches"), octaves = 3, softness = 0.36, comparison = noise.above, warp_amount = 0.5)
@@ -90,7 +93,9 @@ asset SkinHand {
     }
     stream.pop()
 
-    surface.paint(patches, color.set_a(m.blood, 30), blend = surface.source_over)
+    // Melanin hides the blood of dark skin.
+    flow = lerp(0.15, 1.0, smoothstep(0.24, 0.58, m.light))
+    surface.paint(patches, color.set_a(m.blood, int(30.0 * flow)), blend = surface.source_over)
     broad = noise.mask({0, 0}, {806, 778}, noise.mode_fbm, {0.030, 0.034} / K, 0.0, key.fork("broad"), octaves = 3, softness = 0.5, comparison = noise.above, warp_amount = 0.3)
     surface.paint(broad, color.set_a(m.brown, 30), blend = surface.source_over)
     specks = noise.mask({0, 0}, {806, 778}, noise.mode_fbm, {0.40, 0.44} / K, 0.10, key.fork("specks"), octaves = 2, softness = 0.26, comparison = noise.above, warp_amount = 0.0)

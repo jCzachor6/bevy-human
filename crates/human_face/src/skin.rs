@@ -538,7 +538,7 @@ impl Grid<'_> {
     /// gets each painted pixel of those islands with the four pixels of the head around its
     /// place there, and their weights. Those islands have programs of their own, which know only
     /// the plain skin around the lids and the lips. The head has the shades there.
-    fn from_head(self, painted: &[bool], mut change: impl FnMut(usize, [(usize, f32); 4])) {
+    fn carry_from_head(self, painted: &[bool], mut change: impl FnMut(usize, [(usize, f32); 4])) {
         let size = self.size();
         let owners = self.layout.owners();
         for pixel in (0..painted.len()).filter(|pixel| painted[*pixel]) {
@@ -639,7 +639,7 @@ fn compose_color(layout: &Layout, scale: usize, tone: [u8; 3], runs: &[Vec<Run<'
             color[pixel * 4..pixel * 4 + 3].copy_from_slice(&source[..3]);
         }
     }
-    grid.from_head(&painted, |pixel, near| {
+    grid.carry_from_head(&painted, |pixel, near| {
         for channel in 0..3 {
             let head = weighted(&color, near, channel);
             let own = &mut color[pixel * 4 + channel];
@@ -816,7 +816,7 @@ fn compose_maps(layout: &Layout, plain: &Plain, runs: &[Vec<Run<'_>>]) -> (Vec<u
             }
         }
     }
-    grid.from_head(&painted, |pixel, near| {
+    grid.carry_from_head(&painted, |pixel, near| {
         for (kind, (image, channel)) in &places {
             let head = weighted(&packed[*image].1, near, *channel);
             let own = &mut packed[*image].1[pixel * 4 + channel];

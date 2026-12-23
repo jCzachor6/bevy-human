@@ -32,7 +32,8 @@ asset ComplexionHead {
     m = skin.Skin(base = base)
     key = seed.initial().fork("complexion")
     local = key.fork(int(side))
-    maturity = smoothstep(0.18, 0.87, age)
+    // 0 for a young adult (an `age` of 0.5), 1 from about 75 years.
+    maturity = smoothstep(0.50, 0.90, age)
     blood = level(capillaries, key.fork("blood"), 0.43 + 0.13 * maturity)
     melanin = level(pigmentation, key.fork("pigment"), 0.5 + 0.13 * maturity)
     area = face()
@@ -91,20 +92,21 @@ asset ComplexionHead {
     }
   }
 
-  // Pigment lies in broad patches with small islands along their margins. The part near the
+  // Pigment lies in broad, very soft patches: with a border they look like dirt or a bruise.
+  // Small islands lie in them and between them. The part near the
   // centre line fades out, because each side has patches of its own.
   pigment(m: skin.Skin, rolls: seed, area: mask, strength: f32) {
-    broad = noise.mask({0, 0}, {1380, 1460}, noise.mode_fbm, {0.036, 0.033} / K, 0.075, rolls.fork("melanin"), octaves = 3, softness = 0.36, comparison = noise.above, warp_amount = 0.4)
-    fine = noise.mask({0, 0}, {1380, 1460}, noise.mode_fbm, {0.17, 0.19} / K, 0.10, rolls.fork("mottling"), octaves = 2, softness = 0.30, comparison = noise.above, warp_amount = 0.0)
+    broad = noise.mask({0, 0}, {1380, 1460}, noise.mode_fbm, {0.036, 0.033} / K, 0.06, rolls.fork("melanin"), octaves = 2, softness = 0.9, comparison = noise.above, warp_amount = 0.4)
+    fine = noise.mask({0, 0}, {1380, 1460}, noise.mode_fbm, {0.17, 0.19} / K, 0.10, rolls.fork("mottling"), octaves = 2, softness = 0.5, comparison = noise.above, warp_amount = 0.0)
     layer middle(alpha = surface.source_over) {
       for column in 0..30 {
         rect(1379 - column, 0, 1, 1460, color.set_a(#ffffff, int(255.0 * (1.0 - smoothstep(0.0, 30.0, float(column))))))
       }
     }
     clip(mask.subtract(area, mask.from(middle))) {
-      surface.paint(broad, color.set_a(m.brown, int(74.0 * strength)), blend = surface.source_over)
-      surface.paint(mask.intersect(broad, fine), color.set_a(m.brown, int(84.0 * strength)), blend = surface.source_over)
-      surface.paint(mask.subtract(fine, broad), color.set_a(color.scale(m.base, 1.08), int(70.0 * strength)), blend = surface.source_over)
+      surface.paint(broad, color.set_a(m.brown, int(26.0 * strength)), blend = surface.source_over)
+      surface.paint(mask.intersect(broad, fine), color.set_a(m.brown, int(36.0 * strength)), blend = surface.source_over)
+      surface.paint(mask.subtract(fine, broad), color.set_a(color.scale(m.base, 1.08), int(54.0 * strength)), blend = surface.source_over)
     }
   }
 
@@ -114,15 +116,15 @@ asset ComplexionHead {
     // Dark skin hides its vessels.
     shown = strength * smoothstep(0.18, 0.62, m.light)
     layer beds(alpha = surface.source_over) {
-      zone(594.0, 466.0, 80.0, 52.0, 0.82, 0.22)
-      zone(668.0, 480.0, 26.0, 28.0, 0.91, 0.16)
-      zone(569.0, 409.0, 41.0, 45.0, 0.40, 0.16)
-      zone(690.0, 462.0, 24.0, 24.0, 0.70, 0.2)
-      zone(686.0, 612.0, 46.0, 30.0, 0.50, 0.2)
+      zone(590.0, 466.0, 96.0, 64.0, 0.74, 0.12)
+      zone(668.0, 480.0, 24.0, 26.0, 0.62, 0.16)
+      zone(569.0, 409.0, 41.0, 45.0, 0.30, 0.16)
+      zone(690.0, 464.0, 24.0, 24.0, 0.54, 0.2)
+      zone(686.0, 612.0, 42.0, 28.0, 0.40, 0.2)
     }
-    flecks = noise.mask({0, 0}, {1380, 1460}, noise.mode_fbm, {0.118, 0.104} / K, 0.08, rolls.fork("flush"), octaves = 3, softness = 0.26, comparison = noise.above, warp_amount = 0.6)
+    flecks = noise.mask({0, 0}, {1380, 1460}, noise.mode_fbm, {0.26, 0.24} / K, 0.06, rolls.fork("flush"), octaves = 3, softness = 0.6, comparison = noise.above, warp_amount = 0.6)
     flushed = mask.intersect(flecks, mask.intersect(mask.from(beds), area))
-    surface.paint(flushed, color.set_a(m.blood, int(66.0 * strength)), blend = surface.source_over)
+    surface.paint(flushed, color.set_a(m.blood, int(27.0 * strength)), blend = surface.source_over)
     if (shown > 0.02) {
       stream.push(rolls.fork("capillaries"))
       layer paths(alpha = surface.source_over) {

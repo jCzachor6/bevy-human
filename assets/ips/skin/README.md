@@ -1,8 +1,8 @@
 # Skin programs
 
 The [Infinite Props](https://infiniteprops.dev) programs paint the skin of a generated human.
-One program sets the tone. Eleven programs paint the base. Thirteen programs add the complexion,
-blush, age marks, freckles and moles. Two programs paint the tiles of the pores and the fine lines. A program can
+One program sets the tone. Eleven programs paint the base. Fourteen programs add the complexion,
+blush, age marks, freckles, moles and the roots of the hair. Three programs paint the tiles of the pores and the fine lines. A program can
 also supply the normal map `relief` and [material maps](#material-maps). See
 [painted skin](../../../docs/skin.md) for the recipe, regions, seams and light.
 
@@ -43,6 +43,7 @@ places in it are in pixels of the region.
 | `scalp.ips` | 1536 x 1536, the scalp chart | medium | The roots of the hair through the mesh region `scalp`: the shade, a dot for each group of hairs, short stubs at the hairline and the part. It imports the hairline and the part from `../hair/layout.ips`. |
 | `moles_head.ips`, `moles_body.ips` | head, body | high | Small dark moles, most of them a little raised; rarely a light brown or a red birthmark on the body. Relief: the raised moles. |
 | `pores.ips` | 1024 x 1024 | low | The tile of the pores, 40 by 40 mm, without a seam: a round pit in each cell of a wrapped lattice, some large and most small, furrows between them, and grain. |
+| `swell.ips` | 1024 x 1024 | low | Slow bumps and hollows of two to four millimetres. bevy-human adds their slopes to both tiles. At the distance of a portrait they break up a highlight that would look like wax. |
 | `furrows.ips` | 1024 x 1024 | low | The tile of the fine lines, 40 by 40 mm, without a seam: a net of lines along the diagonals of a wrapped lattice, which divides the skin into soft cushions, and finer lines on them. |
 
 Use the tone and the layers to change the appearance of the skin.
@@ -96,10 +97,10 @@ fork on `side`, so both sides and all regions of one human agree.
 | `lids.ips` | `lid shade`, `under eye` | How dark the upper lids and the skin under the eyes are when the recipe does not set them. |
 | `torso.ips` | `areola`, `bumps` | The size and the shade of the areola; its bumps. |
 | `torso.ips`, `legs.ips` | `warm`, `dark`, `pores` | Noise in the coordinates of the full body canvas: the same in the rows that both programs paint. |
-| `blush_*.ips` | `blush`, `blush tint` | The strength (0.1 to 1, mostly light) and the color. |
+| `blush_*.ips` | `blush`, `blush tint` | The strength (0.04 to 0.7, mostly light) and the color. |
 | `age_head_maps.ips` | `wrinkles`, `crease breaks` | The long folds meet at the center line. Short folds and breaks vary on each side. |
 | `age_head.ips` | `age` with the side | The spots and the vessels. |
-| `pores.ips`, `furrows.ips` | `places`, `sizes`, `turns`, `first`, `second`, `across`, `grain` | One seed for all humans. |
+| `pores.ips`, `furrows.ips`, `swell.ips` | `places`, `sizes`, `turns`, `first`, `second`, `across`, `grain` | One seed for all humans. |
 | `freckles_*.ips` | `freckles`, `freckle tint` | Whether there are freckles (for half of the seeds), how many, and their color. |
 | `freckles_*.ips` | `freckle spots`, `small freckles`, `freckle keep`, `freckle clusters`, with the side | The places of the freckles. |
 | `moles_*.ips` | `moles` | How many moles (at least one when the recipe does not set `amount`). |

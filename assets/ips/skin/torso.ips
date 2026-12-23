@@ -47,7 +47,10 @@ asset SkinTorso {
     }
     m = skin.Skin(base = base)
 
-    rect(0, 0, 766, 1051, m.base)
+    // A fine grain, so that a soft shade does not show as rings on dark skin. See head.ips.
+    rect(0, 0, 766, 1051, color.scale(m.base, 0.965))
+    dither = noise.mask({0, 0}, {766, 1051}, noise.mode_value, {0.83, 0.77}, 0.5, seed.initial().fork("dither"), octaves = 1, softness = 1.0, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(dither, color.set_a(color.scale(m.base, 1.10), 140), blend = surface.source_over)
     // The neck and the forearm see the sun: head.ips and hand.ips have the same shade there.
     for y in 0..230 {
       rect(400, y, 366, 1, color.set_a(m.sun, int(158.0 * (1.0 - smoothstep(110.0, 230.0, float(y))))))
@@ -55,18 +58,20 @@ asset SkinTorso {
     for x in 0..250 {
       rect(x, 170, 1, 290, color.set_a(m.sun, int(158.0 * (1.0 - smoothstep(110.0, 250.0, float(x))))))
     }
+    // Melanin hides the blood of dark skin.
+    flow = lerp(0.15, 1.0, smoothstep(0.24, 0.58, m.light))
     // Blood in patches, the most on the neck and the upper chest, and specks of melanin.
     broad = noise.mask({0, 0}, {766, 1051}, noise.mode_fbm, {0.024, 0.026}, 0.0, seed.initial().fork("broad"), octaves = 3, softness = 0.52, comparison = noise.above, warp_amount = 0.3)
     patches = noise.mask({0, 0}, {766, 1051}, noise.mode_fbm, {0.072, 0.078}, 0.04, seed.initial().fork("patches"), octaves = 3, softness = 0.34, comparison = noise.above, warp_amount = 0.4)
     clip(patches) {
-      glow(700.0, 120.0, 120.0, 90.0, m.blood, 26)
-      glow(720.0, 300.0, 130.0, 110.0, m.blood, 28)
-      glow(470.0, 230.0, 110.0, 80.0, m.blood, 34)
-      glow(250.0, 260.0, 130.0, 70.0, m.blood, 30)
+      glow(700.0, 120.0, 120.0, 90.0, m.blood, int(26.0 * flow))
+      glow(720.0, 300.0, 130.0, 110.0, m.blood, int(28.0 * flow))
+      glow(470.0, 230.0, 110.0, 80.0, m.blood, int(34.0 * flow))
+      glow(250.0, 260.0, 130.0, 70.0, m.blood, int(30.0 * flow))
     }
-    surface.paint(broad, color.set_a(m.blood, 15), blend = surface.source_over)
+    surface.paint(broad, color.set_a(m.blood, int(15.0 * flow)), blend = surface.source_over)
     surface.paint(mask.invert(broad), color.set_a(m.gold, 52), blend = surface.source_over)
-    surface.paint(patches, color.set_a(m.blood, 14), blend = surface.source_over)
+    surface.paint(patches, color.set_a(m.blood, int(14.0 * flow)), blend = surface.source_over)
     specks = noise.mask({0, 0}, {766, 1051}, noise.mode_fbm, {0.36, 0.40}, 0.12, seed.initial().fork("specks"), octaves = 2, softness = 0.28, comparison = noise.above, warp_amount = 0.0)
     surface.paint(specks, color.set_a(m.brown, 36), blend = surface.source_over)
 

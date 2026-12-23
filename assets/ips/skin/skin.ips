@@ -13,7 +13,7 @@ material Skin {
   // Melanin takes the most blue and some red: freckles, sun, folds with much pigment.
   brown = color.mul(base, #cda07a)
   // Thick skin with little blood is yellower: the forehead, the jaw, the sole.
-  gold = color.mul(base, #fff8e8)
+  gold = color.mul(base, #fcfcea)
   // Thin skin over veins: a little cooler and darker.
   cool = color.mul(base, #cdbfc9)
   // Skin that sees the sun: the neck, the forearm and the hand are darker than the chest.

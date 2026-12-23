@@ -198,7 +198,7 @@ impl SkinValues {
         least_bend: 24.0,
         tight: 0.72,
         wide: 1.28,
-        wide_share: 0.3,
+        wide_share: 0.26,
         glow: 1.0,
         through: Vec3::new(0.0037, 0.0014, 0.0007),
         pores: 1.0,
