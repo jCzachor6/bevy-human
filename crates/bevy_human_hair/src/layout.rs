@@ -5,7 +5,7 @@ use human_core::{ContentDigest, ErrorCode, HumanResult};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The most guides of one layout.
-pub const MAX_GUIDES: usize = 512;
+pub const MAX_GUIDES: usize = 2048;
 /// The tiles of the fiber atlas, in the order of `fibers.ips`.
 pub mod tile {
     /// A dense lock.
@@ -24,8 +24,16 @@ pub mod tile {
     pub const TUFTS: u32 = 6;
     /// The ribbon of a coil.
     pub const COIL: u32 = 7;
+    /// Hair that leaves the skin all over the upper half of its tile, for a soft hairline.
+    pub const HAIRLINE: u32 = 8;
+    /// The short curved hair of a beard, which leaves the skin in the same way.
+    pub const BEARD: u32 = 9;
+    /// A few separate hairs of a beard.
+    pub const BRISTLES: u32 = 10;
+    /// A few long hairs that go their own ways.
+    pub const STRAYS: u32 = 11;
     /// The number of tiles.
-    pub const COUNT: u32 = 8;
+    pub const COUNT: u32 = 12;
 }
 
 /// The most knots of one guide.
@@ -300,20 +308,15 @@ pub enum FiberMap {
     /// sRGB colour and coverage.
     Color,
     Normal,
-    Roughness,
-    /// Red is ambient occlusion. Green is the gray selection rank per fiber.
+    /// How deep each fiber lies in its lock, from 0 below the others to 1 on top, in red. Then
+    /// three random values: the gray rank of the fiber, the value of its lock, and in alpha
+    /// the grain of the fiber.
     Occlusion,
     Anisotropy,
 }
 
 impl FiberMap {
-    pub const ALL: [Self; 5] = [
-        Self::Color,
-        Self::Normal,
-        Self::Roughness,
-        Self::Occlusion,
-        Self::Anisotropy,
-    ];
+    pub const ALL: [Self; 4] = [Self::Color, Self::Normal, Self::Occlusion, Self::Anisotropy];
 }
 
 /// The strand maps of a style: one image of each [`FiberMap`], with RGBA8 rows from
@@ -360,7 +363,7 @@ impl FiberAtlas {
             }
         }
         if maps.len() != FiberMap::ALL.len() {
-            return Err(invalid("a fiber atlas has five images".into()));
+            return Err(invalid("a fiber atlas has four images".into()));
         }
         let mut content = format!("{width} {height} {tiles:?}\n").into_bytes();
         for image in maps.values() {
@@ -441,7 +444,7 @@ mod tests {
     #[test]
     fn a_broken_layout_names_its_problem() {
         let knots = || [path(3), path(2)].concat();
-        assert!(rejected(vec![], vec![]).contains("1 to 512 guides"));
+        assert!(rejected(vec![], vec![]).contains("1 to 2048 guides"));
         assert!(rejected(vec![guide(7, 0, 3), guide(7, 3, 2)], knots()).contains("repeats"));
         assert!(rejected(vec![guide(7, 0, 3), guide(9, 2, 3)], knots()).contains("previous"));
         assert!(rejected(vec![guide(7, 0, 3), guide(9, 3, 3)], knots()).contains("past the end"));
@@ -459,8 +462,9 @@ mod tests {
         let mut infinite = path(3);
         infinite[2].offset[0] = f32::NAN;
         assert!(rejected(vec![guide(7, 0, 3)], infinite).contains("finite"));
-        let many: Vec<_> = (0..513).map(|i| guide(i, i * 2, 2)).collect();
-        assert!(rejected(many, path(1026)).contains("513"));
+        let count = MAX_GUIDES as u32 + 1;
+        let many: Vec<_> = (0..count).map(|i| guide(i, i * 2, 2)).collect();
+        assert!(rejected(many, path(2 * count as usize)).contains("2049"));
     }
 
     #[test]
@@ -498,7 +502,7 @@ mod tests {
     }
 
     #[test]
-    fn an_atlas_needs_five_images_of_its_size() {
+    fn an_atlas_needs_four_images_of_its_size() {
         let images = |bytes: usize| {
             FiberMap::ALL
                 .into_iter()

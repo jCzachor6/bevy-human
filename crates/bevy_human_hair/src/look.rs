@@ -7,8 +7,10 @@ use crate::{
 };
 use human_core::ContentDigest;
 
-/// The colour of a gray fiber, as sRGB.
-const GRAY: [u8; 3] = [0xc9, 0xc6, 0xc0];
+/// The colour of a gray fiber as sRGB: silver between dark hair, and nearly white on a head
+/// that has turned white.
+const SILVER: [u8; 3] = [0x93, 0x90, 0x8b];
+const WHITE: [u8; 3] = [0xc9, 0xc6, 0xc0];
 
 /// How the material colours the fibers of one recipe.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -24,9 +26,13 @@ pub struct HairLook {
 impl HairLook {
     /// The look of the hair of a recipe.
     pub fn new(spec: &HairSpec) -> Self {
+        let linear = |color: [u8; 3]| color.map(|c| srgb_to_linear(f32::from(c) / 255.0));
+        let (silver, white) = (linear(SILVER), linear(WHITE));
+        let turned = ((spec.gray - 0.5) / 0.5).clamp(0.0, 1.0);
+        let turned = turned * turned * (3.0 - 2.0 * turned);
         Self {
-            pigment: spec.tint.map(|c| srgb_to_linear(f32::from(c) / 255.0)),
-            gray_pigment: GRAY.map(|c| srgb_to_linear(f32::from(c) / 255.0)),
+            pigment: linear(spec.tint),
+            gray_pigment: std::array::from_fn(|c| silver[c] + (white[c] - silver[c]) * turned),
             gray: spec.gray.clamp(0.0, 1.0),
         }
     }
@@ -67,8 +73,8 @@ impl HairLook {
     pub fn paint(&self, images: &FiberImages) -> Vec<u8> {
         let (width, height) = images.atlas_size();
         let (w, h) = (width as usize, height as usize);
-        let color = images.unpack(&images.color);
-        let surface = images.unpack(&images.surface);
+        let fibers = images.unpack(&images.fibers);
+        let flow = images.unpack(&images.flow);
         let mut rows = vec![0.5f32; w * h];
         for &[x, y, tw, th] in images.tiles() {
             for ty in 0..th as usize {
@@ -79,14 +85,14 @@ impl HairLook {
         }
         let mean = images.mean().max(1e-4);
         let mut pixels = Vec::with_capacity(w * h * 4);
-        let texels = color.as_chunks::<4>().0.iter();
-        for (i, (texel, surface)) in texels.zip(surface.as_chunks::<4>().0).enumerate() {
-            let [r, g, b] = [0, 1, 2].map(|c| srgb_to_linear(f32::from(texel[c]) / 255.0));
-            let lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / mean;
-            let [rank, spread] = [surface[2], surface[3]].map(|v| f32::from(v) / 255.0);
+        let texels = fibers.as_chunks::<4>().0.iter();
+        for (i, (fiber, flow)) in texels.zip(flow.as_chunks::<4>().0).enumerate() {
+            let [tone, _, rank, _] = fiber.map(|v| f32::from(v) / 255.0);
+            let spread = f32::from(flow[2]) / 255.0;
+            let lum = tone * tone / mean;
             let albedo = self.albedo(lum, rows[i], gray_share(rank, spread, self.gray));
             pixels.extend(albedo.map(|v| (linear_to_srgb(v) * 255.0).round() as u8));
-            pixels.push(texel[3]);
+            pixels.push(fiber[3]);
         }
         pixels
     }
@@ -118,6 +124,7 @@ mod tests {
             length: 1.0,
             density: 1.0,
             curl: 0.35,
+            temples: 0.2,
             tint,
             gray,
             motion: false,

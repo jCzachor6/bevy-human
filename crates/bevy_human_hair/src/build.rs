@@ -132,7 +132,7 @@ pub fn image_key(spec: &HairSpec) -> ContentDigest {
 }
 
 /// The most triangles of a whole hair at full detail.
-pub const MOST_TRIANGLES: usize = 60_000;
+pub const MOST_TRIANGLES: usize = 55_000;
 
 /// Fit checked data from either the embedded programs or the host. Use the
 /// original model for the chart, the fitted logical head for growth and the
@@ -172,7 +172,9 @@ pub fn fit(
         let mut sheets = std::array::from_fn(|_| Sheet::default());
         let mut curves = Vec::with_capacity(paths.len());
         for ((guide, root), path) in layout.guides().iter().zip(&roots).zip(&paths) {
-            let line = (path, layout.knots(guide), apart);
+            // The bed lies below the other hair. Nobody sees its bends.
+            let coarse = if guide.layer == 0 { 1.8 } else { 1.0 };
+            let line = (path, layout.knots(guide), apart * coarse);
             let from = (root, guide.tie.and_then(|tie| bundle(tie.bundle)));
             let curve = ribbons::emit(&mut sheets, guide, line, from, &contact, atlas)?;
             curves.push(curve);
@@ -191,7 +193,7 @@ pub fn fit(
         let drawn = draw(apart)?;
         let count = drawn.0.iter().map(|s| s.geometry.indices.len() / 3);
         let count = count.sum::<usize>();
-        if count <= MOST_TRIANGLES || apart > 2.0 {
+        if count <= MOST_TRIANGLES || apart > 5.0 {
             break drawn;
         }
         apart *= (count as f32 / MOST_TRIANGLES as f32).max(1.04);

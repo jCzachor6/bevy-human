@@ -313,7 +313,7 @@ pub(crate) fn prepare(
             blocks: cache.blocks,
         };
         let build_paint = || match &hair_atlas {
-            Some(atlas) => Ok(hair::paint(atlas)),
+            Some(atlas) => Ok(hair::paint(atlas, cache.blocks)),
             None => paint(materials, id, body, cache.blocks, budget),
         };
         let part = if body {
