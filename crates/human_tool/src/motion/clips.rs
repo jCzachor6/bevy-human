@@ -16,14 +16,16 @@ pub struct Motion {
 pub const MOTIONS: &[Motion] = &[
     motion("Stand_Relaxed_Loop", 10.0, |at| alive(at, 3, MAN)),
     motion("Stand_Relaxed_F_Loop", 10.0, |at| alive(at, 3, WOMAN)),
-    motion("Stand_Shift_Loop", 12.0, shift),
-    motion("Stand_Shift_F_Loop", 12.0, shift_f),
+    motion("Stand_Shift_Loop", 12.0, |at| shift(at, MAN, MAN_SHIFTED)),
+    motion("Stand_Shift_F_Loop", 12.0, |at| {
+        shift(at, WOMAN, WOMAN_SHIFTED)
+    }),
     motion("Stand_Belt_Loop", 10.0, |at| alive(at, 3, at_the_belt(MAN))),
     motion("Stand_Belt_F_Loop", 10.0, |at| {
         alive(at, 3, at_the_belt(WOMAN))
     }),
-    motion("Stand_Crossed_Loop", 10.0, |at| crossed(at, MAN)),
-    motion("Stand_Crossed_F_Loop", 10.0, |at| crossed(at, WOMAN)),
+    motion("Stand_Crossed_Loop", 10.0, |at| crossed(at, MAN, 0.0)),
+    motion("Stand_Crossed_F_Loop", 10.0, |at| crossed(at, WOMAN, 0.035)),
     motion("Listen_Loop", 10.0, |at| listen(at, MAN)),
     motion("Listen_F_Loop", 10.0, |at| listen(at, WOMAN)),
     motion("Talk_Loop", 11.0, |at| talk(at, MAN)),
@@ -150,8 +152,8 @@ fn through(at: f32, late: f32, keys: &[Key]) -> Pose {
 /// A loose hand: each finger bends a little more than the one before it.
 const fn loose(curl: f32) -> Hand {
     Hand {
-        pronation: 20.0,
-        flex: 6.0,
+        pronation: 14.0,
+        flex: 5.0,
         tilt: 2.0,
         curl: [curl * 0.72, curl, curl * 1.16, curl * 1.28],
         spread: 3.0,
@@ -169,7 +171,7 @@ const fn hanging(out: f32, front: f32, bend: f32) -> Arm {
         from_hips: Vec3::ZERO,
         show: 0.0,
         from_chest: Vec3::ZERO,
-        elbow: 28.0,
+        elbow: 8.0,
     }
 }
 
@@ -224,66 +226,65 @@ const fn shoulder(up: f32, front: f32) -> Shoulder {
     Shoulder { up, front }
 }
 
-/// A man at ease: the weight on the right leg, the left foot a step out.
+/// A man at ease. His hips lie over the right leg and his shoulders lean back against them. The
+/// left knee is loose and its foot points out.
 const MAN: Pose = Pose {
-    shift: Vec3::new(-0.045, -0.018, 0.012),
-    hips: Turn::new(5.0, 2.0, -3.0),
-    spine: Turn::new(-3.0, -1.0, 4.6),
-    head: Turn::new(1.0, 1.0, 0.4),
+    shift: Vec3::new(-0.088, -0.022, 0.010),
+    hips: Turn::new(8.0, 1.5, -8.0),
+    spine: Turn::new(-7.0, -1.0, 13.0),
+    head: Turn::new(8.0, 1.5, -3.0),
     left: Side {
-        shoulder: shoulder(-2.0, 2.0),
-        arm: hanging(0.085, 0.105, 0.034),
+        shoulder: shoulder(1.0, 0.0),
+        arm: hanging(0.062, -0.008, 0.009),
         hand: loose(0.30),
-        foot: foot(0.165, 0.075, 24.0, 0.0),
+        foot: foot(0.120, 0.085, 32.0, 12.0),
     },
     right: Side {
-        shoulder: shoulder(-3.0, 3.0),
-        arm: hanging(0.08, 0.075, 0.026),
+        shoulder: shoulder(0.0, 1.0),
+        arm: hanging(0.036, -0.018, 0.007),
         hand: loose(0.34),
-        foot: foot(0.115, -0.02, 14.0, 0.0),
+        foot: foot(0.075, -0.020, 12.0, 0.0),
     },
 };
 
-/// A woman at ease: the feet closer, one hip out, the free knee before the other.
+/// A woman at ease. Her hips lie over the left leg, and the right knee turns to the other one.
 const WOMAN: Pose = Pose {
-    shift: Vec3::new(-0.052, -0.022, 0.008),
-    hips: Turn::new(4.0, 0.5, -4.5),
-    spine: Turn::new(-3.0, -1.0, 6.2),
-    head: Turn::new(2.0, 0.0, -1.0),
+    shift: Vec3::new(0.080, -0.024, 0.010),
+    hips: Turn::new(-8.0, 0.5, 9.0),
+    spine: Turn::new(7.0, -1.0, -13.5),
+    head: Turn::new(-7.0, 1.0, 3.5),
     left: Side {
-        shoulder: shoulder(-3.0, 0.0),
-        arm: hanging(0.075, 0.10, 0.036),
+        shoulder: shoulder(0.0, 0.0),
+        arm: hanging(0.028, -0.018, 0.009),
         hand: loose(0.24),
-        foot: foot(0.10, 0.07, 22.0, -8.0),
+        foot: foot(0.050, -0.010, 10.0, 0.0),
     },
     right: Side {
-        shoulder: shoulder(-4.0, 0.0),
-        arm: hanging(0.07, 0.07, 0.028),
+        shoulder: shoulder(1.0, 0.0),
+        arm: hanging(0.050, -0.010, 0.011),
         hand: loose(0.27),
-        foot: foot(0.075, -0.01, 10.0, 0.0),
+        foot: foot(0.075, 0.085, 30.0, -10.0),
     },
 };
 
-/// The same stand with the weight on the other leg. The feet stay where they are.
-const fn on_the_left(pose: Pose, shift: Vec3, hips: Turn, spine: Turn) -> Pose {
-    Pose {
-        shift,
-        hips,
-        spine,
-        head: Turn::new(-3.0, 1.0, -0.6),
-        ..pose
-    }
-}
+/// The same people with the weight on the other leg. The feet stay where they are.
+const MAN_SHIFTED: Pose = Pose {
+    shift: Vec3::new(0.122, -0.026, 0.066),
+    hips: Turn::new(-2.0, 1.5, 8.0),
+    spine: Turn::new(3.0, -1.0, -13.0),
+    head: Turn::new(-6.0, 1.0, 2.5),
+    ..MAN
+};
+const WOMAN_SHIFTED: Pose = Pose {
+    shift: Vec3::new(-0.086, -0.026, 0.066),
+    hips: Turn::new(3.0, 0.5, -9.0),
+    spine: Turn::new(-3.0, -1.0, 13.5),
+    head: Turn::new(6.0, 0.5, -3.0),
+    ..WOMAN
+};
 
-/// A man who changes the leg that carries him, and changes back.
-fn shift(at: f32) -> Pose {
-    let left = on_the_left(
-        MAN,
-        Vec3::new(0.066, -0.020, 0.034),
-        Turn::new(-2.0, 2.0, 3.0),
-        Turn::new(3.0, -1.0, -4.4),
-    );
-    // The body goes through the middle a little higher than it stands.
+/// A human who changes the leg that carries the weight, and changes back.
+fn shift(at: f32, first: Pose, second: Pose) -> Pose {
     let pose = through(
         at,
         0.05,
@@ -291,39 +292,12 @@ fn shift(at: f32) -> Pose {
             Key {
                 from: 0.0,
                 to: 0.36,
-                pose: MAN,
+                pose: first,
             },
             Key {
                 from: 0.50,
-                to: 0.85,
-                pose: left,
-            },
-        ],
-    );
-    alive(at, 4, pose)
-}
-
-/// A woman who changes the leg that carries her, and changes back.
-fn shift_f(at: f32) -> Pose {
-    let left = on_the_left(
-        WOMAN,
-        Vec3::new(0.058, -0.020, 0.028),
-        Turn::new(-3.0, 0.5, 4.5),
-        Turn::new(3.0, -1.0, -6.0),
-    );
-    let pose = through(
-        at,
-        0.05,
-        &[
-            Key {
-                from: 0.0,
-                to: 0.34,
-                pose: WOMAN,
-            },
-            Key {
-                from: 0.47,
                 to: 0.86,
-                pose: left,
+                pose: second,
             },
         ],
     );
@@ -343,15 +317,16 @@ fn at_the_belt(mut pose: Pose) -> Pose {
     pose
 }
 
-/// Arms crossed: the left forearm lies on the right one, and each hand rests at the other arm.
-fn crossed(at: f32, mut pose: Pose) -> Pose {
+/// Arms crossed. The left forearm lies on the right one and its hand holds the other arm; the right
+/// hand is tucked in. `low` moves both down, below the bust of a woman.
+fn crossed(at: f32, mut pose: Pose, low: f32) -> Pose {
     pose.spine.pitch += 1.5;
     pose.left.shoulder = shoulder(1.0, 5.0);
     pose.right.shoulder = shoulder(1.0, 4.0);
-    pose.left.arm = at_chest(0.015, -0.270, 0.215, 40.0);
-    pose.left.hand = hand(-32.0, 40.0, -14.0, 0.30);
-    pose.right.arm = at_chest(-0.02, -0.312, 0.140, 40.0);
-    pose.right.hand = hand(8.0, 30.0, 14.0, 0.22);
+    pose.left.arm = at_chest(-0.035, -0.225 - low, 0.205, 75.0);
+    pose.left.hand = hand(-55.0, 30.0, 9.0, 0.44);
+    pose.right.arm = at_chest(-0.030, -0.280 - low, 0.115, 72.0);
+    pose.right.hand = hand(-40.0, 10.0, 6.0, 0.24);
     // Now and then the head turns, and the weight goes a little back.
     let look = pulse(at, 0.62, 0.20);
     pose.head.yaw -= 12.0 * look;

@@ -19,7 +19,7 @@ use crate::{
 const ROWS: usize = 14;
 const SECTORS: usize = 24;
 /// Clothes that stand off further than this give way to a hand.
-const GIVE: f32 = 0.045;
+const GIVE: f32 = 0.025;
 /// The furthest that a hand moves. A clip that needs more was not made for this body.
 const FURTHEST: f32 = 0.20;
 /// A vertex belongs to a tube when its joints have this share of it.
@@ -50,7 +50,7 @@ const HAND: [(&str, f32); 7] = [
     ("thumb_03", 0.013),
 ];
 /// The end of the sleeve on the way from the elbow to the wrist, and its radius.
-const CUFF: (f32, f32) = (0.82, 0.046);
+const CUFF: (f32, f32) = (0.82, 0.040);
 const ELBOW: f32 = 0.048;
 
 fn joint(name: &str) -> usize {
