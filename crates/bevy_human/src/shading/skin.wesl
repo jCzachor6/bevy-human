@@ -613,7 +613,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 }
     // In the shade a face lights itself: the light comes from the cheek, the neck and the
     // shoulder too, and it has the color of the skin. Without it, the shade looks grey and green.
-    let bounced = s.albedo * mix(vec3(1.0), s.wide_color, 0.4);
+    let bounced = s.albedo * mix(vec3(1.0), s.wide_color, 0.75);
     let ambient_open = occluded(open, s.albedo);
     // A reflected ray that goes into the surface finds no light.
     let R = reflect(-s.V, s.N);

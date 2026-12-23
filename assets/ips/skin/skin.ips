@@ -16,8 +16,9 @@ material Skin {
   gold = color.mul(base, #fcfcea)
   // Thin skin over veins: a little cooler and darker.
   cool = color.mul(base, #cdbfc9)
-  // Skin that sees the sun: the neck, the forearm and the hand are darker than the chest.
-  sun = color.mul(base, #e2d5c9)
+  // Skin that sees the sun: the neck, the forearm and the hand are darker than the chest. They
+  // are not redder: a face only looks calmer, because its highlights take colour away.
+  sun = color.mul(base, #ddd8cd)
   // Darker and a little redder: folds, the navel, the nostrils.
   shadow = color.mul(base, #b8958a)
   // Blood under thin skin: the nose, the ears, knees, elbows, knuckles.
@@ -61,7 +62,7 @@ material Skin {
   coat_rough_wet = #1a1a1a
   // Light that scatters through thin parts: the ear, the wings of the nose, the fingers.
   scatter_ear = #ffffff
-  scatter_nose = #8c8c8c
+  scatter_nose = #383838
   scatter_finger = #707070
   // The thickness under those parts: the full thickness is 5 cm in bevy-human.
   thin_ear = #1a1a1a

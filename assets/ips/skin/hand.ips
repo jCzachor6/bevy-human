@@ -56,12 +56,13 @@ asset SkinHand {
     // The back of the hand. torso.ips has the same shade at the wrist.
     rect(0, 0, 806, 778, color.set_a(m.sun, 158))
     patches = noise.mask({0, 0}, {806, 778}, noise.mode_fbm, {0.070, 0.078} / K, 0.02, key.fork("patches"), octaves = 3, softness = 0.36, comparison = noise.above, warp_amount = 0.5)
-    // Blood over the joints of the fingers and between them.
-    joints(m.blood, m.shadow, 0.55)
-    clip(patches) {
-      joints(m.blood, m.shadow, 0.55)
+    // Blood over the joints of the fingers and between them, half of it in fine mottles.
+    joints(m.blood, m.shadow, 0.15)
+    mottles = noise.mask({0, 0}, {806, 778}, noise.mode_fbm, {0.30, 0.33} / K, 0.02, key.fork("mottles"), octaves = 2, softness = 0.6, comparison = noise.above, warp_amount = 0.2)
+    clip(mottles) {
+      joints(m.blood, m.shadow, 0.21)
     }
-    glow(238.0, 262.0, 74.0, 66.0, m.blood, 0.13)
+    glow(238.0, 262.0, 74.0, 66.0, m.blood, 0.08)
 
     layer palm_shape(alpha = surface.source_over) {
       poly(palm, #ffffff)
@@ -71,27 +72,35 @@ asset SkinHand {
     surface.paint(palm_mask, m.palm, blend = surface.source_over)
     clip(palm_mask) {
       // The balls of the hand and the tips of the fingers have the most blood.
-      glow(160.0, 84.0, 34.0, 26.0, m.blood, 0.26)
-      glow(166.0, 158.0, 26.0, 22.0, m.blood, 0.22)
-      glow(118.0, 118.0, 20.0, 44.0, m.blood, 0.20)
+      glow(160.0, 84.0, 38.0, 30.0, m.blood, 0.16)
+      glow(166.0, 158.0, 30.0, 26.0, m.blood, 0.14)
+      glow(118.0, 118.0, 24.0, 46.0, m.blood, 0.12)
       for i in 0..4 {
-        glow(pad_tip[i].x + 6.0, pad_tip[i].y, 14.0, 12.0, m.blood, 0.44)
+        glow(pad_tip[i].x + 6.0, pad_tip[i].y, 15.0, 13.0, m.blood, 0.24)
       }
-      glow(126.0, 16.0, 14.0, 14.0, m.blood, 0.42)
-      glow(362.0, 282.0, 14.0, 16.0, m.blood, 0.36)
-      stream.push(key.fork("palm lines"))
-      palm_lines(2.2, m.shadow, 0.55)
-      stream.pop()
+      glow(126.0, 16.0, 15.0, 15.0, m.blood, 0.22)
+      glow(362.0, 282.0, 15.0, 17.0, m.blood, 0.20)
     }
 
-    stream.push(key.fork("joint creases"))
-    for i in 0..5 {
-      tip = vec2.normalize(nail_tip[i])
-      c = nail_at[i]
-      joint(c - tip * 14.0, tip, 5.0, 3, 1.7, 1.5, m.shadow, 0.42)
-      joint(c - tip * 38.0, tip, 7.0, 6, 2.1, 1.7, m.shadow, 0.46)
+    // The lines are soft: skin in a crease is redder first and darker only at its bottom.
+    layer lines(alpha = surface.source_over) {
+      stream.push(key.fork("palm lines"))
+      palm_lines()
+      stream.pop()
     }
-    stream.pop()
+    layer folds(alpha = surface.source_over) {
+      stream.push(key.fork("joint creases"))
+      for i in 0..5 {
+        tip = vec2.normalize(nail_tip[i])
+        c = nail_at[i]
+        joint(c - tip * 14.0, tip, 5.4, 4, 1.7, 0.80)
+        joint(c - tip * 38.0, tip, 7.4, 7, 2.0, 0.95)
+      }
+      stream.pop()
+    }
+    creases = mask.union(mask.intersect(mask.from(lines), palm_mask), mask.from(folds))
+    surface.paint(creases.blur(2.6), color.set_a(m.blood, 120), blend = surface.source_over)
+    surface.paint(creases.blur(0.9), color.set_a(m.shadow, 116), blend = surface.source_over)
 
     // Melanin hides the blood of dark skin.
     flow = lerp(0.15, 1.0, smoothstep(0.24, 0.58, m.light))
@@ -100,7 +109,7 @@ asset SkinHand {
     surface.paint(broad, color.set_a(m.brown, 30), blend = surface.source_over)
     specks = noise.mask({0, 0}, {806, 778}, noise.mode_fbm, {0.40, 0.44} / K, 0.10, key.fork("specks"), octaves = 2, softness = 0.26, comparison = noise.above, warp_amount = 0.0)
     clip(mask.invert(palm_mask)) {
-      surface.paint(specks, color.set_a(m.brown, 52), blend = surface.source_over)
+      surface.paint(specks, color.set_a(m.brown, 34), blend = surface.source_over)
     }
   }
 
@@ -142,54 +151,81 @@ asset SkinHand {
     for i in 0..5 {
       c = nail_at[i]
       tip = vec2.normalize(nail_tip[i])
-      glow(c.x - tip.x * 14.0, c.y - tip.y * 14.0, 9.0, 9.0, blood, 0.42 * amount)
-      glow(c.x - tip.x * 38.0, c.y - tip.y * 38.0, 12.0, 12.0, blood, 0.62 * amount)
-      glow(c.x - tip.x * 38.0, c.y - tip.y * 38.0, 7.0, 7.0, shadow, 0.20 * amount)
-      glow(c.x - tip.x * 3.0, c.y - tip.y * 3.0, 11.0, 11.0, blood, 0.34 * amount)
+      glow(c.x - tip.x * 14.0, c.y - tip.y * 14.0, 13.0, 13.0, blood, 0.46 * amount)
+      glow(c.x - tip.x * 38.0, c.y - tip.y * 38.0, 17.0, 17.0, blood, 0.66 * amount)
+      glow(c.x - tip.x * 38.0, c.y - tip.y * 38.0, 10.0, 10.0, shadow, 0.30 * amount)
+      glow(c.x - tip.x * 3.0, c.y - tip.y * 3.0, 13.0, 13.0, blood, 0.40 * amount)
       if (i < 4) {
-        glow(c.x - tip.x * 78.0, c.y - tip.y * 78.0, 15.0, 15.0, blood, 0.58 * amount)
+        glow(c.x - tip.x * 78.0, c.y - tip.y * 78.0, 20.0, 20.0, blood, 0.60 * amount)
       }
     }
   }
 
   // The creases across the back of a finger, over a joint: short curves that open away from
   // its middle. `tip` points to the end of the finger.
-  joint(at: vec2, tip: vec2, half: f32, count: i32, step: f32, width: f32, tint: color, strength: f32) {
+  joint(at: vec2, tip: vec2, half: f32, count: i32, step: f32, strength: f32) {
     across = {0.0 - tip.y, tip.x}
     for k in 0..count {
       off = (float(k) - float(count - 1) * 0.5) * step + (-0.4 to 0.4)
-      reach = half * (1.0 - 0.09 * abs(off) / step) * (0.82 to 1.05)
+      reach = half * (1.0 - 0.09 * abs(off) / step) * (0.74 to 1.05)
       bow = off * 0.55
       a = at + tip * (off + bow) - across * reach
-      b = at + tip * off
       c = at + tip * (off + bow) + across * reach
-      curve(a * K, b * K, c * K, width, color.set_a(tint, int(255.0 * strength * (0.6 to 1.0))))
+      crease(a, at + tip * off, c, 0.85, strength * (0.45 to 1.0))
     }
   }
 
-  // The lines of the palm: around the thumb, across the middle and under the fingers, and the
-  // folds of the fingers.
-  palm_lines(width: f32, tint: color, strength: f32) {
-    main = color.set_a(tint, int(255.0 * strength))
-    faint = color.set_a(tint, int(170.0 * strength))
-    curve({107.0, 91.0} * K, {150.0, 104.0} * K, {190.0, 98.0 + (0.0 to 8.0)} * K, width * 1.2, main)
-    curve({106.0, 94.0} * K, {138.0, 122.0} * K, {166.0, 152.0 + (0.0 to 8.0)} * K, width * 1.1, main)
-    curve({105.0, 121.0} * K, {122.0, 138.0} * K, {142.0, 172.0} * K, width * 1.1, main)
-    curve({130.0, 134.0} * K, {152.0, 128.0} * K, {186.0, 124.0} * K, width * 0.8, faint)
+  // The lines of the palm: around the thumb, across the middle and under the fingers, some
+  // short ones between them, and the folds of the fingers.
+  palm_lines() {
+    crease({107.0, 91.0}, {150.0, 104.0}, {190.0, 98.0 + (0.0 to 8.0)}, 1.6, 0.95)
+    crease({106.0, 94.0}, {138.0, 122.0}, {166.0, 152.0 + (0.0 to 8.0)}, 1.5, 0.90)
+    crease({105.0, 121.0}, {122.0, 138.0}, {142.0, 172.0}, 1.5, 0.90)
+    crease({130.0, 134.0}, {152.0, 128.0}, {186.0, 124.0}, 1.1, 0.50)
+    for k in 0..12 {
+      x = 112.0 to 176.0
+      y = 88.0 to 160.0
+      turn = -0.9 to 0.9
+      reach = 5.0 to 14.0
+      way = {cos(turn), sin(turn)}
+      crease({x, y} - way * reach, {x + (-1.6 to 1.6), y + (-1.6 to 1.6)}, {x, y} + way * reach, 0.8, 0.12 to 0.36)
+    }
     for i in 0..4 {
       a = pad_tip[i]
       b = pad_base[i]
-      along = vec2.normalize(b - a)
-      across = {0.0 - along.y, along.x}
+      along_finger = vec2.normalize(b - a)
+      across = {0.0 - along_finger.y, along_finger.x}
       for k in 0..3 {
         at = a + (b - a) * (0.32 + 0.31 * float(k))
-        half = 6.0 + 1.2 * float(k)
-        curve((at - across * half) * K, (at + along * 1.6) * K, (at + across * half) * K, width, main)
+        half = 6.4 + 1.2 * float(k)
+        crease(at - across * half, at + along_finger * 1.6, at + across * half, 1.3, 0.80)
         if (k > 0) {
-          curve((at - across * half + along * 2.4) * K, (at + along * 3.8) * K, (at + across * half + along * 2.4) * K, width * 0.7, faint)
+          crease(at - across * half + along_finger * 2.4, at + along_finger * 3.8, at + across * half + along_finger * 2.4, 0.9, 0.42)
         }
       }
     }
+  }
+
+  // A soft line in seven parts with an uneven course. Each part ends half way between two knots,
+  // so the parts meet without a corner. It is the widest and the deepest near its middle.
+  crease(a: vec2, b: vec2, c: vec2, width: f32, strength: f32) {
+    list<f32> part_width = [0.55, 0.85, 1.0, 1.0, 0.92, 0.72, 0.45]
+    list<f32> part_depth = [0.30, 0.68, 0.94, 1.0, 0.82, 0.50, 0.20]
+    span = c - a
+    across = vec2.normalize({0.0 - span.y, span.x}) * min(1.0, vec2.len(span) * 0.03)
+    start = a
+    knot = along(a, b, c, 0.5 / 7.0)
+    for i in 0..7 {
+      ahead = along(a, b, c, min((float(i) + 1.5) / 7.0, 1.0)) + across * (-1.0 to 1.0)
+      stop = (knot + ahead) * 0.5
+      curve(start * K, knot * K, stop * K, max(width * K * part_width[i], 1.0), color.set_a(#ffffff, int(255.0 * strength * part_depth[i])))
+      start = stop
+      knot = ahead
+    }
+  }
+
+  along(a: vec2, b: vec2, c: vec2, t: f32) -> vec2 {
+    return lerp(lerp(a, b, t), lerp(b, c, t), t)
   }
 
   // The plate of a nail on its canvas: an oval `ax` rings long along the tip (to the right)

@@ -64,7 +64,8 @@ asset SkinHead {
     // millimetres, so a cheek is not one spot of colour.
     broad = noise.mask({0, 0}, {1380, 1460}, noise.mode_fbm, {0.030, 0.033} / K, 0.0, key.fork("broad"), octaves = 2, softness = 0.9, comparison = noise.above, warp_amount = 0.35)
     patches = noise.mask({0, 0}, {1380, 1460}, noise.mode_fbm, {0.098, 0.106} / K, 0.03, key.fork("patches"), octaves = 2, softness = 0.9, comparison = noise.above, warp_amount = 0.4)
-    mottles = noise.mask({0, 0}, {1380, 1460}, noise.mode_fbm, {0.30, 0.33} / K, 0.02, key.fork("mottles"), octaves = 2, softness = 0.6, comparison = noise.above, warp_amount = 0.2)
+    // Only the face and the ear show the mottles.
+    mottles = noise.mask({700, 660}, {680, 660}, noise.mode_fbm, {0.30, 0.33} / K, 0.02, key.fork("mottles"), octaves = 2, softness = 0.6, comparison = noise.above, warp_amount = 0.2)
     flush(m.blood, 0.045)
     clip(patches) {
       flush(m.blood, 0.02)
@@ -112,8 +113,8 @@ asset SkinHead {
   // Where blood shows under the skin of a face.
   flush(blood: color, amount: f32) {
     // High on the cheekbone, under the outer half of the eye.
-    glow(586.0, 464.0, 86.0, 56.0, blood, 0.56 * amount)
-    glow(604.0, 480.0, 124.0, 92.0, blood, 0.34 * amount)
+    glow(584.0, 470.0, 118.0, 82.0, blood, 0.42 * amount)
+    glow(600.0, 486.0, 164.0, 126.0, blood, 0.34 * amount)
     // The tip and the wing of the nose, the chin, and the ear.
     glow(690.0, 466.0, 30.0, 28.0, blood, 1.0 * amount)
     glow(663.0, 484.0, 16.0, 17.0, blood, 1.1 * amount)

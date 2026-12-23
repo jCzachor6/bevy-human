@@ -44,7 +44,7 @@ required-features = ["render"]
 
 [[example]]
 name = "skin_cost"
-required-features = ["render", "ips"]
+required-features = ["example-window", "ips"]
 
 [features]
 default = ["render", "ips"]

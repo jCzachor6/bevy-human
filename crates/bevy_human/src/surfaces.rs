@@ -174,7 +174,7 @@ pub(crate) fn apply_maps(
     maps: &MapImages,
 ) {
     #[cfg(not(feature = "material-maps"))]
-    debug_assert!(maps.thickness.is_none() && maps.anisotropy.is_none());
+    debug_assert!(maps.coat.is_none() && maps.thickness.is_none() && maps.anisotropy.is_none());
     let has = |kind: MapKind| kinds.contains(&kind);
     if has(MapKind::Roughness) {
         // Blue holds 255: the metal is the value of the material.

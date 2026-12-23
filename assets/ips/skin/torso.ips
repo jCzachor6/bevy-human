@@ -62,18 +62,18 @@ asset SkinTorso {
     flow = lerp(0.15, 1.0, smoothstep(0.24, 0.58, m.light))
     // Blood in patches, the most on the neck and the upper chest, and specks of melanin.
     broad = noise.mask({0, 0}, {766, 1051}, noise.mode_fbm, {0.024, 0.026}, 0.0, seed.initial().fork("broad"), octaves = 3, softness = 0.52, comparison = noise.above, warp_amount = 0.3)
-    patches = noise.mask({0, 0}, {766, 1051}, noise.mode_fbm, {0.072, 0.078}, 0.04, seed.initial().fork("patches"), octaves = 3, softness = 0.34, comparison = noise.above, warp_amount = 0.4)
+    patches = noise.mask({0, 0}, {766, 1051}, noise.mode_fbm, {0.072, 0.078}, 0.04, seed.initial().fork("patches"), octaves = 3, softness = 0.6, comparison = noise.above, warp_amount = 0.4)
     clip(patches) {
-      glow(700.0, 120.0, 120.0, 90.0, m.blood, int(26.0 * flow))
-      glow(720.0, 300.0, 130.0, 110.0, m.blood, int(28.0 * flow))
-      glow(470.0, 230.0, 110.0, 80.0, m.blood, int(34.0 * flow))
-      glow(250.0, 260.0, 130.0, 70.0, m.blood, int(30.0 * flow))
+      glow(700.0, 160.0, 120.0, 90.0, m.blood, int(9.0 * flow))
+      glow(720.0, 300.0, 130.0, 110.0, m.blood, int(17.0 * flow))
+      glow(470.0, 230.0, 110.0, 80.0, m.blood, int(20.0 * flow))
+      glow(250.0, 260.0, 130.0, 70.0, m.blood, int(18.0 * flow))
     }
-    surface.paint(broad, color.set_a(m.blood, int(15.0 * flow)), blend = surface.source_over)
-    surface.paint(mask.invert(broad), color.set_a(m.gold, 52), blend = surface.source_over)
-    surface.paint(patches, color.set_a(m.blood, int(14.0 * flow)), blend = surface.source_over)
+    surface.paint(broad, color.set_a(m.blood, int(8.0 * flow)), blend = surface.source_over)
+    surface.paint(mask.invert(broad), color.set_a(m.gold, 30), blend = surface.source_over)
+    surface.paint(patches, color.set_a(m.blood, int(8.0 * flow)), blend = surface.source_over)
     specks = noise.mask({0, 0}, {766, 1051}, noise.mode_fbm, {0.36, 0.40}, 0.12, seed.initial().fork("specks"), octaves = 2, softness = 0.28, comparison = noise.above, warp_amount = 0.0)
-    surface.paint(specks, color.set_a(m.brown, 36), blend = surface.source_over)
+    surface.paint(specks, color.set_a(m.brown, 26), blend = surface.source_over)
 
     layer spots(alpha = surface.source_over) {
       // The armpit.

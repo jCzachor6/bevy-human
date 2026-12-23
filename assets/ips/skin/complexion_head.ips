@@ -23,6 +23,8 @@ asset ComplexionHead {
 
   // The pixels of the canvas for each pixel of the region, along an edge.
   const f32 K = 2.0
+  // All noise lies in the window of the face, from (446, 190) to (690, 670) of the region. The
+  // rest of the head would cost three times as much and show nothing.
 
   draw(chart, width = 1380, height = 1460, blend = surface.source_over) {
     base = #c89d85
@@ -96,8 +98,8 @@ asset ComplexionHead {
   // Small islands lie in them and between them. The part near the
   // centre line fades out, because each side has patches of its own.
   pigment(m: skin.Skin, rolls: seed, area: mask, strength: f32) {
-    broad = noise.mask({0, 0}, {1380, 1460}, noise.mode_fbm, {0.036, 0.033} / K, 0.06, rolls.fork("melanin"), octaves = 2, softness = 0.9, comparison = noise.above, warp_amount = 0.4)
-    fine = noise.mask({0, 0}, {1380, 1460}, noise.mode_fbm, {0.17, 0.19} / K, 0.10, rolls.fork("mottling"), octaves = 2, softness = 0.5, comparison = noise.above, warp_amount = 0.0)
+    broad = noise.mask({892, 380}, {488, 960}, noise.mode_fbm, {0.036, 0.033} / K, 0.06, rolls.fork("melanin"), octaves = 2, softness = 0.9, comparison = noise.above, warp_amount = 0.4)
+    fine = noise.mask({892, 380}, {488, 960}, noise.mode_fbm, {0.17, 0.19} / K, 0.10, rolls.fork("mottling"), octaves = 2, softness = 0.5, comparison = noise.above, warp_amount = 0.0)
     layer middle(alpha = surface.source_over) {
       for column in 0..30 {
         rect(1379 - column, 0, 1, 1460, color.set_a(#ffffff, int(255.0 * (1.0 - smoothstep(0.0, 30.0, float(column))))))
@@ -116,13 +118,13 @@ asset ComplexionHead {
     // Dark skin hides its vessels.
     shown = strength * smoothstep(0.18, 0.62, m.light)
     layer beds(alpha = surface.source_over) {
-      zone(590.0, 466.0, 96.0, 64.0, 0.74, 0.12)
+      zone(588.0, 472.0, 130.0, 92.0, 0.60, 0.06)
       zone(668.0, 480.0, 24.0, 26.0, 0.62, 0.16)
       zone(569.0, 409.0, 41.0, 45.0, 0.30, 0.16)
       zone(690.0, 464.0, 24.0, 24.0, 0.54, 0.2)
       zone(686.0, 612.0, 42.0, 28.0, 0.40, 0.2)
     }
-    flecks = noise.mask({0, 0}, {1380, 1460}, noise.mode_fbm, {0.26, 0.24} / K, 0.06, rolls.fork("flush"), octaves = 3, softness = 0.6, comparison = noise.above, warp_amount = 0.6)
+    flecks = noise.mask({892, 380}, {488, 960}, noise.mode_fbm, {0.26, 0.24} / K, 0.06, rolls.fork("flush"), octaves = 3, softness = 0.6, comparison = noise.above, warp_amount = 0.6)
     flushed = mask.intersect(flecks, mask.intersect(mask.from(beds), area))
     surface.paint(flushed, color.set_a(m.blood, int(27.0 * strength)), blend = surface.source_over)
     if (shown > 0.02) {

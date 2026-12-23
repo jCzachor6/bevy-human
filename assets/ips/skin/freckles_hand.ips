@@ -51,8 +51,16 @@ asset FrecklesHand {
           oval(c.x, c.y, reach, reach, #ffffff)
         }
       }
+      // Most lie on the back of the hand, few on the fingers.
+      layer back(alpha = surface.source_over) {
+        rect(0, 0, 403, 389, #ffffff52)
+        for i in 0..14 {
+          t = 1.0 - float(i) / 14.0
+          oval(258.0, 250.0, 118.0 * t, 96.0 * t, #ffffff24)
+        }
+      }
       marks = mask.subtract(mask.subtract(mask.intersect(cells, keep), mask.from(palms).blur(3.0)), mask.from(nails))
-      surface.paint(marks, color.set_a(dot, int(35.0 + 60.5 * share)), blend = surface.source_over)
+      surface.paint(mask.intersect(marks, mask.from(back)), color.set_a(dot, int(30.0 + 52.0 * share)), blend = surface.source_over)
     }
   }
 

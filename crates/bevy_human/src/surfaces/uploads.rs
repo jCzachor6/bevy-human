@@ -682,6 +682,9 @@ fn material(binding: &Binding) -> StandardMaterial {
         },
         ..default()
     };
+    // The shader of the skin reads its second image itself: see `shading::pack`.
+    let coat = coat
+        .filter(|_| kinds.contains(&MapKind::Clearcoat) || kinds.contains(&MapKind::Subsurface));
     crate::surfaces::apply_maps(
         &mut material,
         &kinds,

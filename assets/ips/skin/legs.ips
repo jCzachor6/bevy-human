@@ -41,14 +41,14 @@ asset SkinLegs {
     surface.paint(dither, color.set_a(color.scale(m.base, 1.10), 140), blend = surface.source_over)
     // The noise of the whole body canvas, moved up to this program's rows.
     broad = mask.offset(noise.mask({0, 1047}, {766, 673}, noise.mode_fbm, {0.024, 0.026}, 0.0, seed.initial().fork("broad"), octaves = 3, softness = 0.52, comparison = noise.above, warp_amount = 0.3), 0, -1047)
-    patches = mask.offset(noise.mask({0, 1047}, {766, 673}, noise.mode_fbm, {0.072, 0.078}, 0.04, seed.initial().fork("patches"), octaves = 3, softness = 0.34, comparison = noise.above, warp_amount = 0.4), 0, -1047)
+    patches = mask.offset(noise.mask({0, 1047}, {766, 673}, noise.mode_fbm, {0.072, 0.078}, 0.04, seed.initial().fork("patches"), octaves = 3, softness = 0.6, comparison = noise.above, warp_amount = 0.4), 0, -1047)
     // Melanin hides the blood of dark skin.
     flow = lerp(0.15, 1.0, smoothstep(0.24, 0.58, m.light))
-    surface.paint(broad, color.set_a(m.blood, int(20.0 * flow)), blend = surface.source_over)
-    surface.paint(mask.invert(broad), color.set_a(m.gold, 52), blend = surface.source_over)
-    surface.paint(patches, color.set_a(m.blood, int(18.0 * flow)), blend = surface.source_over)
+    surface.paint(broad, color.set_a(m.blood, int(11.0 * flow)), blend = surface.source_over)
+    surface.paint(mask.invert(broad), color.set_a(m.gold, 30), blend = surface.source_over)
+    surface.paint(patches, color.set_a(m.blood, int(10.0 * flow)), blend = surface.source_over)
     specks = mask.offset(noise.mask({0, 1047}, {766, 673}, noise.mode_fbm, {0.36, 0.40}, 0.12, seed.initial().fork("specks"), octaves = 2, softness = 0.28, comparison = noise.above, warp_amount = 0.0), 0, -1047)
-    surface.paint(specks, color.set_a(m.brown, 36), blend = surface.source_over)
+    surface.paint(specks, color.set_a(m.brown, 26), blend = surface.source_over)
 
     layer spots(alpha = surface.source_over) {
       // The inner ankle, and the skin over the pubic bone.
