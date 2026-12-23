@@ -213,7 +213,8 @@ fn real_package_binds_every_control_and_deforms_from_the_base() {
 /// The sizes of a default body come from a survey of people, see `docs/bodies.md`.
 #[test]
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported human.core package"]
-fn an_average_adult_has_a_head_of_the_size_of_people() {
+fn an_average_adult_has_the_sizes_of_people() {
+    use human_core::Vec3;
     let package = ValidatedPackage::open(
         &package_root().join("human.core/hm08-v1/manifest.human.pack.json"),
         &PackageLimits::default(),
@@ -232,10 +233,20 @@ fn an_average_adult_has_a_head_of_the_size_of_people() {
     // Points on the middle line of the head, and on its widest place above the ears.
     let [top, chin, brow, back] = [881, 5296, 234, 962];
     let [left, right] = [7568, 863];
-    // Breadth and length are the means of ANSUR II.
-    for (gender, breadth, length, height) in
-        [(1.0, 154.3, 199.5, 241.0), (0.0, 147.8, 189.8, 224.0)]
-    {
+    // Breadth and length are the means of ANSUR II. Those of the body are for its lean people: the
+    // stature, and as parts of it the crotch, the hip bone, the lowest rib and the foot.
+    for (gender, [breadth, length, height], [stature, crotch, hip, rib, foot]) in [
+        (
+            1.0,
+            [154.3, 199.5, 241.0],
+            [1.758, 0.485, 0.606, 0.637, 0.154],
+        ),
+        (
+            0.0,
+            [147.8, 189.8, 224.0],
+            [1.625, 0.481, 0.610, 0.647, 0.150],
+        ),
+    ] {
         let mut recipe =
             HumanRecipe::from_json(include_str!("../../../assets/humans/default.human.json"))
                 .unwrap()
@@ -261,6 +272,48 @@ fn an_average_adult_has_a_head_of_the_size_of_people() {
                 "the {what} of a head with the gender {gender} is {size} mm, expected {expected}"
             );
         }
+        let floor = points[..13380].iter().map(|p| p.y).fold(f32::MAX, f32::min);
+        let tall = points[top].y - floor;
+        assert!((tall - stature).abs() < 0.01, "a stature of {tall} m");
+        let body: Vec<Vec3> = points[..13380]
+            .iter()
+            .map(|point| (*point - Vec3::Y * floor) / tall)
+            .collect();
+        // The extent of the points in a layer, away from the arms.
+        let extent = |low: f32, high: f32| {
+            let layer = body
+                .iter()
+                .filter(|p| p.y > low && p.y < high && p.x.abs() < 0.14);
+            layer.fold([Vec3::MAX, Vec3::MIN], |[a, b], p| [a.min(*p), b.max(*p)])
+        };
+        let middle = body
+            .iter()
+            .filter(|p| p.x.abs() < 0.0025 && p.y > 0.3 && p.y < 0.6);
+        let between = middle.map(|p| p.y).fold(f32::MAX, f32::min);
+        assert!(
+            (between - crotch).abs() < 0.01,
+            "the crotch is at {between}"
+        );
+        // The waist is the narrowest place between the hip bones and the ribs.
+        let breadth = |part: &f32| {
+            let [a, b] = extent(part - 0.007, part + 0.007);
+            b.x - a.x
+        };
+        let waist = (57..70).map(|part| part as f32 / 100.0);
+        let waist = waist
+            .min_by(|a, b| breadth(a).total_cmp(&breadth(b)))
+            .unwrap();
+        assert!(
+            waist > hip + 0.01 && waist < rib + 0.01,
+            "the waist is at {waist}"
+        );
+        let sole = body.iter().filter(|p| p.y < 0.023 && p.x > 0.0);
+        let [heel, toes] = sole.fold([f32::MAX, f32::MIN], |[a, b], p| [a.min(p.z), b.max(p.z)]);
+        assert!(
+            (toes - heel - foot).abs() < 0.006,
+            "a foot of {}",
+            toes - heel
+        );
     }
 }
 

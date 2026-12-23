@@ -1,19 +1,68 @@
 //! The body controls of hm08, brought to the sizes of people.
 //!
 //! The macro targets of the model draw a mannequin. Its head has 1/7.9 of the stature and is 10 percent
-//! too narrow. Every body therefore gets a share of some detail targets besides what the recipe
-//! asks for. The shares were fitted such that an average man and an average woman of 25 years have
-//! the sizes in `docs/bodies.md`.
+//! too narrow, and its upper arm is 14 percent short. A woman has a pelvis that is 5 cm too tall on short
+//! legs, and the wrists and the feet of a doll. Every body therefore gets a share of some detail targets
+//! besides what the recipe asks for. The shares were fitted such that an average man and an average
+//! woman of 25 years have the sizes in `docs/bodies.md`.
 use crate::recipe::{AGE_KNOTS, Body};
 
 /// The controls of one correction, with their share for a woman and for a man.
 type Share = (&'static [&'static str], [f64; 2]);
 
-const SHARES: [Share; 3] = [
+const SHARES: [Share; 19] = [
     // The breadth, the height and the length of the head.
-    (&["head/head-scale-horiz-decr|incr"], [0.445, 0.50]),
+    (&["head/head-scale-horiz-decr|incr"], [0.445, 0.5]),
     (&["head/head-scale-vert-decr|incr"], [0.46, 0.42]),
     (&["head/head-scale-depth-decr|incr"], [0.33, 0.04]),
+    // Shoulders, trunk and legs.
+    (&["measure/measure-shoulder-dist-decr|incr"], [-0.3, -0.53]),
+    (
+        &["measure/measure-waisttohip-dist-decr|incr"],
+        [-0.59, -0.23],
+    ),
+    (&["hip/hip-waist-down|up"], [-0.35, 0.0]),
+    (&["measure/measure-upperleg-height-decr|incr"], [0.38, 0.32]),
+    (
+        &["measure/measure-lowerleg-height-decr|incr"],
+        [0.21, -0.16],
+    ),
+    (&["measure/measure-knee-circ-decr|incr"], [0.16, 0.23]),
+    (&["measure/measure-calf-circ-decr|incr"], [0.04, 0.0]),
+    (&["measure/measure-ankle-circ-decr|incr"], [0.08, 0.0]),
+    // Arms, hands and feet.
+    (&["measure/measure-upperarm-circ-decr|incr"], [0.06, 0.04]),
+    (&["measure/measure-wrist-circ-decr|incr"], [0.13, 0.14]),
+    (&["measure/measure-upperarm-length-decr|incr"], [0.32, 0.38]),
+    (&["measure/measure-lowerarm-length-decr|incr"], [0.29, 0.0]),
+    (
+        &[
+            "armslegs/l-lowerarm-fat-decr|incr",
+            "armslegs/r-lowerarm-fat-decr|incr",
+        ],
+        [0.29, 0.36],
+    ),
+    (
+        &[
+            "armslegs/l-lowerarm-muscle-decr|incr",
+            "armslegs/r-lowerarm-muscle-decr|incr",
+        ],
+        [0.14, 0.14],
+    ),
+    (
+        &[
+            "armslegs/l-hand-scale-decr|incr",
+            "armslegs/r-hand-scale-decr|incr",
+        ],
+        [0.16, -0.06],
+    ),
+    (
+        &[
+            "armslegs/l-foot-scale-decr|incr",
+            "armslegs/r-foot-scale-decr|incr",
+        ],
+        [0.42, 0.07],
+    ),
 ];
 
 /// The corrected controls of a body, each with the value that adds to that of the recipe. A child
