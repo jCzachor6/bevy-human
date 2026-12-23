@@ -6,7 +6,8 @@
 // A start lays the cloth out in its rest shape around the body in its rest pose, and carries the
 // body into its pose in the steps of the first frame. A leg that is raised then is under the
 // skirt, and an arm is on the side of the cloak where its maker put it. The passes of a frame:
-//   skin    carries all particles with the skin: where the cloth is held, and from where
+//   skin    carries all particles with the skin: where the cloth is held, and from where. It also
+//           brings the last places into this frame, which counts from the place of the root now
 //   begin   lays the cloth out in its rest shape, in the first frame of a start
 //   track   looks for the nearest particle of the garments below
 // then for each part of a step
@@ -300,6 +301,7 @@ fn skin(@builtin(global_invocation_id) id: vec3<u32>) {
     } else {
         goal.before = mix(old.before, old.now, clock.reached) + vec4(clock.shift, 0.0);
         goal.before_turn = between(old.before_turn, old.now_turn, clock.reached);
+        state[i].place += vec4(clock.shift, 0.0);
     }
     goals[i] = goal;
 }
