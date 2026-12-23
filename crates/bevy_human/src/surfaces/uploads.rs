@@ -177,12 +177,12 @@ pub(crate) fn trim(
 
 /// Memory that an actor holds beside its surfaces. It counts against the limits of the host
 /// until this drops.
-#[cfg(feature = "hair-motion")]
+#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
 pub(crate) struct Lease {
     _parts: [Allocation; 2],
 }
 
-#[cfg(feature = "hair-motion")]
+#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
 impl Residency {
     /// Reserve the bytes of `data`, once for all actors that hold it, and the bytes that this
     /// actor has for itself.
@@ -462,6 +462,8 @@ impl Uploads {
         let generated = &body.variant.products.generated;
         #[cfg(feature = "hair-motion")]
         crate::hair_motion::show_skinned(world, root);
+        #[cfg(feature = "cloth-motion")]
+        crate::cloth_motion::show_skinned(world, root);
         let joints = world
             .get::<crate::HumanSkeleton>(root)
             .map(|s| s.joints.clone())

@@ -23,6 +23,7 @@ default = ["material-maps"]
 material-maps = ["bevy_human/material-maps"]
 tinynedo = ["bevy_human/tinynedo"]
 hair-motion = ["bevy_human/hair-motion"]
+cloth-motion = ["bevy_human/cloth-motion"]
 
 [dependencies]
 bevy = { workspace = true, features = [

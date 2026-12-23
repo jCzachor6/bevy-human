@@ -152,7 +152,7 @@ pub(super) fn shoot(
         bevy_human::HumanClothPlugin,
         bevy_human::HumanSoftBodyPlugin,
     ));
-    #[cfg(feature = "hair-motion")]
+    #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
     app.insert_resource(bevy_human::HumanWind(Vec3::from(script.wind)));
 
     let film = Film {
@@ -381,6 +381,17 @@ impl Film {
                 == Some(&bevy_human::HumanHairMotionStatus::Pending)
             {
                 return Ok(false);
+            }
+            #[cfg(feature = "cloth-motion")]
+            match world.get::<bevy_human::HumanClothMotionStatus>(*entity) {
+                Some(bevy_human::HumanClothMotionStatus::Pending) => return Ok(false),
+                Some(bevy_human::HumanClothMotionStatus::Skinned(reason)) => {
+                    eprintln!(
+                        "{}: the garments stand still: {reason}",
+                        actor.recipe.display()
+                    );
+                }
+                _ => {}
             }
         }
         Ok(true)
