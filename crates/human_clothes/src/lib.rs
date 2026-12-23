@@ -9,6 +9,7 @@ pub mod mesh;
 pub mod programs;
 pub mod reference;
 pub mod scales;
+pub mod tailor;
 
 pub use fitting::fit_clothing;
 pub use mesh::{ClothingMesh, FittedClothing, FittedVertex};

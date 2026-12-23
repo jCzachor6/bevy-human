@@ -15,7 +15,7 @@ license.workspace = true
 default = []
 # Paint the face parts and run the hair programs with the embedded Infinite Props runtime
 # (C++, MPL-2.0).
-ips = ["human_face/ips", "bevy_human_hair/ips"]
+ips = ["human_face/ips", "bevy_human_hair/ips", "human_clothes?/ips"]
 # The package writer, the rewrite of a package in the current format, and the import of the
 # Universal Animation Library. The writer compresses binary payloads with libzstd (C).
 source-import = ["dep:gltf", "dep:zstd", "dep:human_clothes"]
@@ -46,3 +46,7 @@ required-features = ["export", "source-import", "ips"]
 [[test]]
 name = "clothing"
 required-features = ["source-import"]
+
+[[example]]
+name = "clay"
+required-features = ["source-import", "ips"]
