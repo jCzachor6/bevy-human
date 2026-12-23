@@ -63,13 +63,21 @@ The three spine joints are interpolated between the fitted pelvis and neck landm
 The interpolation uses the source UAL rest fractions, so long and short bodies keep a
 continuous spine chain without copying source bone lengths.
 
-Canonical target rotations start from the stored UAL rest orientation.
-A shortest-arc correction aligns each source bone direction with its fitted target direction.
+Skinning only sees the turn of a joint from its rest pose, so the frame of a joint is a choice.
+The fitted frames are chosen such that a joint has the same rotation in a clip and on the body when both
+do the same thing:
+
+| Joints | Rest frame |
+| --- | --- |
+| Torso, neck, head, feet, toes | The frame of the UAL rest pose. Both rest poses stand upright on flat feet. |
+| Arms, hands, fingers, legs, clavicles | The UAL frame, turned so that it follows the fitted bone. |
+
+A frame along each bone of the torso would add the difference between the two spines to every pose: the
+body leans to the front, the head tips back, and the toes sink into the ground.
+The arms and legs of the two rest poses differ, so their frames must follow the bones. The roll about a bone comes from
+the parent joint. In the arm it comes from what shows it: the hinge of the bent elbow for the upper arm and
+the forearm, and the row of knuckles for the hand. A hand points at its middle finger.
 Leaf joints use their parent-to-leaf direction.
-This keeps the source twist while the limbs follow the generated body pose.
-During UAL playback, clavicles retain their fitted neutral angle relative to the chest.
-Only their source articulation from rest is transferred. Upper-arm local rotations compensate
-for the calibrated clavicle parent and keep the sampled UAL global orientations.
 
 Supplementary bones use the MakeHuman head, tail, and rotation-plane landmarks.
 Their global rest transform is calculated in human-local mesh space.

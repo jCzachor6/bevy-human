@@ -78,21 +78,27 @@ Examples:
    union of source key times.
 2. Apply the recorded `Armature` parent rotation to the canonical root. The shared joint
    hierarchy then reconstructs the source global rotations in human-local space.
-3. Use the sampled canonical orientations as the target animation reference for the limbs,
-   spine, and head:
+3. Use the sampled canonical orientations as the target animation reference for the arms,
+   spine, head, and feet:
 
    ```text
    target_global_rotation = source_global_rotation
    target_local = inverse(target_parent_global) * target_global
    ```
 
-   The fitted canonical frames retain the UAL anatomical axes in human-local space.
-   Their bind rotations follow the generated mesh's A-pose. UAL animations use a T-pose
+   The [fitted canonical frames](rig-and-skinning.md#landmark-fit) make this correct for each joint.
+   Those of the arms follow the generated mesh's A-pose. UAL animations use a T-pose
    reference. The inverse binds account for this difference. Adding it to each animated
    rotation lowers the arms twice and can put the forearms through the torso.
    A different rotation correction at each joint can also add wrist and finger motion
    when only the parent arm moves. Keep parent motion consistent through the whole chain.
    The fitted bind data remain unchanged; no clip frame replaces them.
+
+   An elbow and a knee are hinges. The library bends a limb in any plane, never rolls the upper arm or
+   the thigh, and gives the difference to the forearm or the calf as a twist of up to 45 degrees. On a body with an elbow and a
+   kneecap the crease then lies beside the bend. So both bones of a limb roll until their X axes lie
+   across the bend. The bones keep their directions, and the hand and the foot keep their rotations. A straight limb takes
+   the roll of the moments around it in which it is bent.
 
 4. Calibrate each clavicle in the fitted chest frame:
 
@@ -107,19 +113,29 @@ Examples:
    Recalculate each upper-arm local rotation against its calibrated parent, so the arm keeps
    the sampled UAL global orientation. This preserves arm and finger motion through the chain.
 
-5. Copy fitted target rest local translations. A source translation moves a joint only by
-   its difference from the source rest pose, scaled by the fitted leg-length ratio:
+   The collar bone also follows the arm. The arms of the generated body stand off by about 41 degrees at rest, and its
+   shoulders are raised with them. When only the arm sinks, a shelf stays where the shoulder should slope from the
+   neck to the arm. So the collar bone takes 25 percent of the way of an arm that sinks below its rest pose, and 12 percent of
+   the way of one that rises above it. The clips of the library lift the collar bones only for an arm over the head.
 
-   ```text
-   target_translation = fitted_rest_translation + (source_translation - source_rest_translation) * scale
-   ```
-
+5. Copy fitted target rest local translations. The source translation of the root moves the
+   fitted root by its difference from the source rest pose, scaled by the ratio of the leg lengths.
    A channel is transferred when its values vary beyond `1e-5`, or when a key is more than
    `1e-4` m from the source rest pose. A static channel equal to the rest pose is discarded,
-   so no source offset replaces a fitted bone length. In the supplied library only `root` and
-   `pelvis` move. A seated, crawling, or driving clip holds the pelvis at a constant offset;
-   the adapter transfers that offset, so the hips are at the seat height.
-6. Keep target rest scale unless a source scale channel genuinely varies.
+   so no source offset replaces a fitted bone length.
+6. Solve the legs for the feet. The middle between the hips and both ankles take the path of the source,
+   relative to the root and scaled by the ratio of the leg lengths:
+
+   ```text
+   target_point = standing_point + (source_point - source_rest_point) * scale
+   ```
+
+   The standing point of an ankle is above its own flat sole, so a foot that is on the ground in the
+   source is on the ground on each body, and a planted foot does not slide. Hip and knee follow from the law
+   of cosines and keep the plane of the source knee. The pelvis joint takes the place that puts the hips
+   there: it lies elsewhere between the hips of the two bodies. When a foot under the hips is out of reach, because the
+   hips of the body are wider, the pelvis goes down by up to 5 cm.
+7. Keep target rest scale unless a source scale channel genuinely varies.
 
 The result caches by clip ID, source digest, fitted rig signature, and
 `ANIMATION_ADAPTER_VERSION`. The plugin cache is bounded and shared across builds.
@@ -127,6 +143,8 @@ Changing a material does not refit the body or regenerate clips.
 Adapter version 2 corrects the A-pose/T-pose transfer and inherited limb rotations.
 Adapter version 3 also calibrates clavicle articulation against the fitted chest frame.
 Adapter version 4 transfers a constant pelvis offset from the source rest pose.
+Adapter version 5 uses rest frames without the offsets between the two spines, hands, and feet, solves the
+legs for the feet, makes the elbows and the knees hinges, and lets the collar bones follow the arms.
 
 ## Independent playback
 
@@ -216,8 +234,9 @@ HUMAN_TEST_PACKAGE_ROOT="$PWD/assets/packs" cargo test --locked -p bevy_human --
 ```
 
 The asset suite adapts and samples all 240 clip/variant cases over five times each,
-checks finite rigid transforms, verifies limb and finger directions against the sampled
-UAL motion, and checks that only `root` and `pelvis` change translation.
+checks finite rigid transforms, verifies arm and finger directions and the turns of the torso, head, and
+feet against the sampled UAL motion, and checks that only `root` and `pelvis` change translation.
+It compares the way and the height of both ankles with the scaled source.
 It checks that the seated, crawling, and driving clips lower the hips in model space.
 In the chest frame, each shoulder's displacement must stay within the chord length allowed
 by its source clavicle articulation. This catches an added neutral bind-angle offset.
