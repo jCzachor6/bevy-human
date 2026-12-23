@@ -92,11 +92,22 @@ The `skin` section changes only the images. It is not part of the geometry diges
 one content digest of all skin programs, as it contains the content digest of each package: a changed
 program thus gives a new build key.
 
+## Men and women
+
+`body.gender` goes from `0` (a woman) to `1` (a man), and the skin follows it when the recipe does not say otherwise:
+
+| What | A woman | A man | Set it with |
+| --- | --- | --- | --- |
+| Tone, when the seed rolls it | As rolled | A little darker and redder | `skin.inputs.tone` |
+| Pores | Fine | Coarse, and low bumps of 4 to 8 mm between them | `complexion`: `pores` |
+| Blood and pigment | Even | More of it, in patches | `complexion`: `capillaries`, `pigmentation` |
+
 ## Face detail
 
 Existing recipes get the new detail automatically. Use `skin.layers.complexion.inputs` to
 set any of these values from `0` to `1`. The seed sets the other values. The default relief,
-oil film, pigment, vessels and fine wrinkles also follow `body.age` from `0.5` (a young adult) on. The placement of each
+oil film, pigment, vessels and fine wrinkles also follow `body.age` from `0.5` (a young adult) on, and `body.gender` (see
+[men and women](#men-and-women)). The placement of each
 type of mark has a separate random stream. A change to the oil film keeps the same pores.
 
 | Input | Effect |
@@ -396,7 +407,7 @@ human in its `SkinMaterial` asset.
 ## Run time
 
 The plugin and the tools paint the skin while they build the human. A run of the programs paints the tone first;
-each other program gets that tone as the input `tone`, the side (`0` right, `1` left) as `side`, and `body.age` as `age`.
+each other program gets that tone as the input `tone`, the side (`0` right, `1` left) as `side`, `body.age` as `age`, and `body.gender` as `gender`.
 At most four programs run at the same time. The images do not depend on the number of threads, and the
 same recipe gives the same bytes on each platform.
 
@@ -435,7 +446,7 @@ The library `tissue.ips` supplies the path and transmission profile for the thre
 
 Rules for a program of the skin:
 
-- It declares the inputs `tone` (color), `side`, and `age` (numbers), and the inputs of its layer.
+- It declares the inputs `tone` (color), `side`, `age`, and `gender` (numbers), and the inputs of its layer.
   Each base program also declares `lips` and the inputs from `Region::inputs`. A test compares
   these names with the compiled program.
 - It paints the canvas of its region in `draw(chart, width = ..., height = ...)`. The base is opaque. A program

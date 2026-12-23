@@ -125,7 +125,8 @@ fork on `side`, so both sides and all regions of one human agree.
 ## Inputs
 
 Each program has the inputs `tone` (a transparent color paints with a default tone),
-`side` (0 or 1), and `age` (0 to 1, from `body.age`). bevy-human sets them for each run.
+`side` (0 or 1), `age` (0 to 1, from `body.age`) and `gender` (0 to 1, from `body.gender`; 1 is a man).
+bevy-human sets them for each run. `tone.ips` has only `tone` and `gender`.
 
 | Program | Input | Values |
 | --- | --- | --- |

@@ -13,6 +13,7 @@ asset DirtBody {
   input color tone = #00000000
   input f32 side = 0.0
   input f32 age = 0.0
+  input f32 gender = 0.5
   input f32 amount = 0.5
   input color tint = #00000000
   input mesh {

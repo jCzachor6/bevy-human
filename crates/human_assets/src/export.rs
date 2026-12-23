@@ -348,6 +348,7 @@ fn skin_material(
         skin: &skin,
         face_seed: recipe.face.seed,
         age: recipe.body.age,
+        gender: recipe.body.gender,
         layout,
         fine: materials.fine_skin,
         threads: materials.threads,

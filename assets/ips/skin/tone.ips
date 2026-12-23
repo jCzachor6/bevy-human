@@ -3,7 +3,8 @@
 //
 // A recipe sets the tone with the input `tone`. Without it the seed rolls a tone from
 // very light to very dark skin, all with the same probability, and a small shift of
-// the undertone to yellow or to pink.
+// the undertone to yellow or to pink. The skin of a man (`gender` 1) is a little darker and
+// redder than that of a woman with the same roll.
 //
 // Maps: the roughness and the reflections of the plain skin. bevy-human gives them to
 // each pixel that no region owns, as it gives the tone.
@@ -13,6 +14,7 @@ import skin from "skin.ips"
 asset SkinTone {
   size 1x1
   input color tone = #00000000
+  input f32 gender = 0.5
   output roughness finish
   output specular shine
 
@@ -33,6 +35,7 @@ asset SkinTone {
     } else {
       base = color.mix(base, color.mul(base, #fde0dc), (0.0 - under) * 0.7)
     }
+    base = color.mul(base, color.mix(#ffffff, #f2e5e0, clamp(gender, 0.0, 1.0)))
     if (tone.a != 0) {
       base = tone
     }

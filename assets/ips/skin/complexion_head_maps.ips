@@ -9,6 +9,7 @@ asset ComplexionHeadMaps {
   input color tone = #00000000
   input f32 side = 0.0
   input f32 age = 0.0
+  input f32 gender = 0.5
   input f32 pores = -1.0
   input f32 oiliness = -1.0
   input f32 capillaries = -1.0
@@ -27,12 +28,13 @@ asset ComplexionHeadMaps {
   draw(chart, width = 690, height = 730, blend = surface.source_over) {
     key = seed.initial().fork("complexion")
     local = key.fork(int(side))
-    // 0 for a young adult (an `age` of 0.5), 1 from about 75 years.
+    // 0 for a young adult (an `age` of 0.5), 1 from about 75 years. The skin of a man has coarser
+    // pores and is uneven by itself, with low bumps of four to eight millimetres.
     maturity = smoothstep(0.50, 0.90, age)
-    open = level(pores, key.fork("pores"), 0.52 + 0.13 * maturity)
+    open = level(pores, key.fork("pores"), lerp(0.30, 0.76, gender) + 0.13 * maturity)
     oil = level(oiliness, key.fork("oil"), 0.57 - 0.12 * maturity)
     shade = level(cavity, key.fork("cavity"), 0.56)
-    lines = level(fine_wrinkles, key.fork("lines"), 0.24 + 0.52 * maturity)
+    lines = level(fine_wrinkles, key.fork("lines"), lerp(0.18, 0.30, gender) + 0.52 * maturity)
 
     // Keep detail away from the wet margins. The oil film continues
     // across the middle of the face. Only broad pigment fades there.
@@ -72,8 +74,11 @@ asset ComplexionHeadMaps {
     }
     grain = kept
 
+    rugged = smoothstep(0.30, 1.0, gender) * open
+    lumps = noise.mask({445, 192}, {245, 480}, noise.mode_fbm, {0.12, 0.13}, 0.0, key.fork("lumps"), octaves = 2, softness = 1.2, comparison = noise.above, warp_amount = 0.0)
     layer height(alpha = surface.source_over) {
       rect(0, 0, 690, 730, #808080)
+      surface.paint(mask.intersect(lumps, area), color.set_a(#c0c0c0, int(230.0 * rugged)))
       surface.paint(creases, color.set_a(#303030, int(255.0 * lines)))
     }
     layer directions(encoding = surface.normal) {

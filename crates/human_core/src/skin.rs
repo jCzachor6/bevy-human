@@ -187,8 +187,8 @@ impl Layer {
 
 /// The inputs that each program of a layer has, before the inputs of its layer: the
 /// skin tone (a colour), the side (0 for the right side, 1 for the left side), and the
-/// age of the body (0 to 1).
-pub const COMMON_INPUTS: [&str; 3] = ["tone", "side", "age"];
+/// age and the gender of the body (0 to 1; a gender of 1 is a man).
+pub const COMMON_INPUTS: [&str; 4] = ["tone", "side", "age", "gender"];
 
 /// The layer that shows a shaved beard, on the chart of the beards (`hair::BeardChart`).
 pub const STUBBLE: &str = "stubble";
@@ -196,8 +196,8 @@ pub const STUBBLE: &str = "stubble";
 /// The layer of the grime on the head, the neck, the arms and the hands. It also lies on the nails.
 pub const DIRT: &str = "dirt";
 
-/// The program that rolls the skin tone from the seed, or takes it from its input
-/// `tone`. Its image is one pixel. Each other program gets that colour as `tone`.
+/// The program that rolls the skin tone from the seed and the `gender`, or takes it from its
+/// input `tone`. Its image is one pixel. Each other program gets that colour as `tone`.
 pub const TONE: &[u8] = include_bytes!("../programs/skin/tone.iprop");
 
 /// The programs of the fine relief, which the shader of the skin repeats over the body in two
@@ -437,6 +437,7 @@ pub fn image_key(
     skin: &Skin,
     face_seed: u32,
     age: f64,
+    gender: f64,
     layout: &Layout,
     fine: bool,
 ) -> crate::HumanResult<ContentDigest> {
@@ -463,7 +464,7 @@ pub fn image_key(
         programs_digest(),
         layout.key(),
         base,
-        age as f32,
+        [age as f32, gender as f32],
         crate::recipe::paint_inputs(&skin.inputs),
         layers,
         fine,

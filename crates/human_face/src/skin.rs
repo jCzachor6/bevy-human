@@ -68,6 +68,8 @@ pub struct SkinRequest<'a> {
     pub face_seed: u32,
     /// The age of the body, from 0 to 1.
     pub age: f64,
+    /// The gender of the body, from 0 for a woman to 1 for a man.
+    pub gender: f64,
     pub layout: &'a Layout,
     /// Paint the colour with twice the pixels along each edge, for a human near the camera.
     pub fine: bool,
@@ -80,7 +82,14 @@ impl SkinRequest<'_> {
     /// The identity of the images of this request: the programs, the layout, and each
     /// value that a program gets. The number of threads is not a part of it.
     pub fn key(&self) -> HumanResult<ContentDigest> {
-        image_key(self.skin, self.face_seed, self.age, self.layout, self.fine)
+        image_key(
+            self.skin,
+            self.face_seed,
+            self.age,
+            self.gender,
+            self.layout,
+            self.fine,
+        )
     }
 }
 
@@ -183,10 +192,12 @@ fn paint_with(
     let skin_inputs = typed_inputs("/skin/inputs", INPUTS, &request.skin.inputs)?;
 
     // The tone comes first: each other program gets it.
+    let gender = ("gender", PaintInput::Number(request.gender as f32));
     let tone_inputs: Vec<_> = skin_inputs
         .iter()
         .copied()
         .filter(|(name, _)| *name == "tone")
+        .chain([gender])
         .collect();
     let painted_tone = runner(&PaintJob {
         name: "skin/tone",
@@ -213,6 +224,7 @@ fn paint_with(
     let common = [
         ("tone", PaintInput::Color([tone[0], tone[1], tone[2], 255])),
         ("age", PaintInput::Number(request.age as f32)),
+        gender,
     ];
     let no_inputs = BTreeMap::<String, FaceInput>::new();
     let mut tasks = Vec::new();

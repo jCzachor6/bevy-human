@@ -16,6 +16,8 @@ material Skin {
   gold = color.mul(base, #fcfcea)
   // Thin skin over veins: a little cooler and darker.
   cool = color.mul(base, #cdbfc9)
+  // The hollows of a face, which see less light and have less blood: greyer, not brown.
+  hollow = color.mul(base, #c3bfcb)
   // Skin that sees the sun: the neck, the forearm and the hand are darker than the chest. They
   // are not redder: a face only looks calmer, because its highlights take colour away.
   sun = color.mul(base, #ddd8cd)
