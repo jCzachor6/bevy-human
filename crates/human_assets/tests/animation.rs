@@ -2,14 +2,18 @@
 use human_assets::{
     PackageLimits, ValidatedPackage, body_assets,
     generate::{capabilities, outfit_assets, pose_data, rig_assets, source_clip},
-    package::{merge_catalogs, packages_for_recipe},
+    package::{load_clip_and_rig, merge_catalogs, packages_for_recipe},
 };
 use human_core::{
     HumanRecipe, Mat4, Quat, Vec3,
-    animation::{ClipPlayback, SourceClip, SourceTrackProperty, adapt_clip},
+    animation::{ClipPlayback, SourceClip, SourceTrackProperty, adapt_clip, blend_poses},
     build::{GeneratedHuman, ResolvedHuman, generate},
+    outline::{Clearances, Outline},
     recipe::RootMotion,
-    rig::{FittedRig, UAL1_JOINT_COUNT, UAL1_JOINT_PARENTS, Ual1Profile, skin_position},
+    rig::{
+        FittedRig, UAL1_JOINT_COUNT, UAL1_JOINT_NAMES, UAL1_JOINT_PARENTS, Ual1Profile,
+        skin_position,
+    },
 };
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
@@ -329,7 +333,7 @@ fn all_240_supplied_clip_variants_adapt_and_sample_with_fitted_lengths() {
             assert!((adapted.duration - source.duration).abs() < 1e-6);
             // Most of these moments lie between two samples.
             let mut ankles = Vec::new();
-            for time in times {
+            for time in (0..=32).map(|part| source.duration * part as f32 / 32.0) {
                 let sample = adapted.sample(time);
                 ankles.push(assert_limb_directions(
                     profile,
@@ -380,6 +384,65 @@ fn all_240_supplied_clip_variants_adapt_and_sample_with_fitted_lengths() {
     }
     assert_eq!(cases, 240);
     assert_eq!(lowered_cases, 2 * lowered.len());
+}
+
+/// The hands of a stand lie on the thighs, and those of a gait pass beside them. So a fade of 0.15 s
+/// brings a hand deep into the body within a frame or two. The arms still come out of it without a twitch,
+/// from any phase of the gait.
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core, human.wardrobe, human.motion and ual.core"]
+fn no_arm_twitches_when_a_gait_ends_in_a_stand() {
+    const FRAME: f32 = 1.0 / 60.0;
+    let built = build_text(include_str!(
+        "../../../assets/humans/dressed-walk.human.json"
+    ));
+    let fitted = built.generated.rig.as_ref().unwrap();
+    let profile = &built.resolved.rig.as_ref().unwrap().profile;
+    let outline = Outline::of(&built.generated).unwrap();
+    let clip = |id: String| {
+        let (rig, clip) = load_clip_and_rig(&built.packages, &id.parse().unwrap()).unwrap();
+        adapt_clip(profile, &source_clip(&rig, clip).unwrap(), fitted).unwrap()
+    };
+    let gaits =
+        ["Walk_Loop", "Jog_Fwd_Loop"].map(|name| format!("ual.core/animations/in_place/{name}"));
+    let stands = ["Stand_Relaxed_Loop", "Stand_Relaxed_F_Loop"]
+        .map(|name| format!("human.motion/animations/in_place/{name}"));
+    let stands = stands.map(clip);
+    for gait in gaits.map(clip) {
+        for stand in &stands {
+            for phase in 0..24 {
+                let mut from = gait.sample(gait.duration * phase as f32 / 24.0).local;
+                outline.clear(&mut from, None);
+                let mut shown = from.clone();
+                let mut clearances = Clearances::default();
+                for frame in 1..=20 {
+                    let part = (frame as f32 / 9.0).min(1.0);
+                    let still = stand.sample(frame as f32 * FRAME).local;
+                    let mut pose = blend_poses(&from, &still, part * part * (3.0 - 2.0 * part));
+                    clearances = outline.clear(&mut pose, Some((clearances, FRAME)));
+                    for joint in outline.joints() {
+                        let turn = shown[joint].rotation.angle_between(pose[joint].rotation);
+                        // The fade alone turns an elbow by up to 0.21 rad in a frame.
+                        assert!(
+                            turn < 0.25,
+                            "{} into {}, phase {phase}, frame {frame}: {} turns by {turn}",
+                            gait.id,
+                            stand.id,
+                            UAL1_JOINT_NAMES[joint]
+                        );
+                    }
+                    shown = pose;
+                }
+                // The hands end where a still picture has them.
+                let mut still = stand.sample(20.0 * FRAME).local;
+                outline.clear(&mut still, None);
+                for joint in outline.joints() {
+                    let off = still[joint].rotation.angle_between(shown[joint].rotation);
+                    assert!(off < 3e-3, "{}: {off}", UAL1_JOINT_NAMES[joint]);
+                }
+            }
+        }
+    }
 }
 
 #[test]

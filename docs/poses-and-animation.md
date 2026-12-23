@@ -148,6 +148,24 @@ Adapter version 3 also calibrates clavicle articulation against the fitted chest
 Adapter version 4 transfers a constant pelvis offset from the source rest pose.
 Adapter version 5 uses rest frames without the offsets between the two spines, hands, and feet, solves the
 legs for the feet, makes the elbows and the knees hinges, and lets the collar bones follow the arms.
+Adapter version 6 rolls a straight limb evenly and takes more samples where a limb turns fast.
+
+## Arms and clothes
+
+A clip is made on one body. On a wide one, or in a coat, the hands of the same clip hang inside the hips.
+`human_core::outline::Outline` knows how far the body and its clothes reach around the trunk and the thighs of one human, and
+`Outline::clear` moves the arms of a pose out:
+
+- The forearm and the elbow keep out of the body. A sleeve may press into a wide shirt.
+- The hand keeps out of the clothes too, but a cloth that stands off gives way until it is 25 mm from the body.
+- Fingers that are inside turn the hand by up to 20 degrees first. So a hand lies along a hip, and its arm hangs close to it.
+- The wrist moves by up to 20 cm. The arm keeps the bend and the axis of its elbow.
+
+A clip can rely on it: a hand that is written a little inside the waist rests at the belt of each human.
+
+The plugin does it at the end of `HumanPlaybackSet::Animation` for the pose of a clip and of the game layer, and never for a pose that the
+host makes. In a short fade a hand can come deep into the body within one frame. So the arm comes out at up to 1 m/s and 5 rad/s in place of a twitch.
+A GLB file has the moved arms in its tracks.
 
 ## Independent playback
 

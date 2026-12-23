@@ -169,11 +169,11 @@ pub struct AdaptedClip {
 }
 
 impl AdaptedClip {
-    /// Move the arms of every sample out of a dressed body. A player of the plugin does it in
-    /// each frame; a file needs it in the clip.
+    /// Move the arms of every sample out of a dressed body. The plugin does it in each frame; a
+    /// file needs it in the clip.
     pub fn clear_arms(&mut self, outline: &crate::outline::Outline) {
         for sample in &mut self.samples {
-            outline.clear(sample);
+            outline.clear(sample, None);
         }
     }
 

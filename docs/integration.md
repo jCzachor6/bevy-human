@@ -438,15 +438,16 @@ The pose of a human is made in `PostUpdate`, in this order. Each step reads what
 | Step | Set | What runs there |
 | --- | --- | --- |
 | 1 | `HumanGameSet` (with `HumanGamePlugin`) | `Clock`, `Motion`, `Prepare`, `Locomotion`, `Actions`, `Pose`: the tick, the locomotion, the actions and their events, and the joints of each actor that the game layer drives. |
-| 2 | `HumanPlaybackSet::Animation` | The clip of each `HumanAnimation` that the game layer does not drive, and `HumanRootMotion`. |
+| 2 | `HumanPlaybackSet::Animation` | The clip of each `HumanAnimation` that the game layer does not drive, and `HumanRootMotion`. Then the arms of both layers [move out of the body and its clothes](poses-and-animation.md#arms-and-clothes). |
 | 3 | `HumanPlaybackSet::Face` | The joints of the face. |
 | 4 | `HumanPlaybackSet::Corrections` | Your changes to the pose: an aim offset, a lean, a hit reaction. |
 | 5 | `HumanPlaybackSet::Ik` | Your inverse kinematics: a hand on a target, a foot on the ground. |
-| 6 | `HumanPlaybackSet::Sockets` | The items with a `HumanSocket` follow their joints. |
-| 7 | `TransformSystems::Propagate` (Bevy) | Every joint, item and child of an item gets its `GlobalTransform`. |
-| 8 | `HumanPlaybackSet::Skinning` | The CPU-skinned meshes (`cpu_full`) take the pose. |
+| 6 | `HumanPlaybackSet::Helpers` | The joints that only shape the skin take [their parts of the turns](rig-and-skinning.md#helpers) of the joints that they follow. |
+| 7 | `HumanPlaybackSet::Sockets` | The items with a `HumanSocket` follow their joints. |
+| 8 | `TransformSystems::Propagate` (Bevy) | Every joint, item and child of an item gets its `GlobalTransform`. |
+| 9 | `HumanPlaybackSet::Skinning` | The CPU-skinned meshes (`cpu_full`) take the pose. |
 
-Steps 2 to 6 run one after the other before the propagation, and step 8 after it. `HumanPlaybackSet::Skinning` is
+Steps 2 to 7 run one after the other before the propagation, and step 9 after it. `HumanPlaybackSet::Skinning` is
 configured with and without the `render` feature, so your systems can order against it in both builds; without `render`
 it is empty.
 

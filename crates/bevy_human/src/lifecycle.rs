@@ -839,7 +839,7 @@ fn install_skeleton(
     // The clothes can change without the skeleton.
     match &plan.variant.outline {
         Some(outline) => {
-            let room = crate::playback::ArmRoom(outline.clone());
+            let room = crate::playback::ArmRoom::new(outline.clone());
             world.entity_mut(entity).insert(room);
         }
         None => {
