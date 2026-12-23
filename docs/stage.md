@@ -84,6 +84,7 @@ A script is a JSON file. Paths of recipes are relative to it. Positions are in m
 | `actors[].blink` | No blinks | The seed of the blinks. |
 | `actors[].lod` | Full detail | A detail level from 0 to 3. |
 | `actors[].moves` | Empty | Later places as `{ "t", "at", "yaw" }`. The actor moves at an even pace between them. |
+| `actors[].walks` | `false` | Stand, walk and run by the speed of the moves, blended as in a game, in place of one clip. |
 | `camera[].view` | Required | `fixed` with `eye` and `target`, `head` with `actor`, `yaw`, `pitch`, `height` and `drop`, or `stage` with `height`, `middle`, `yaw` and `pitch`. |
 | `camera[].t`, `fov`, `f_stop` | `0`, `24`, all in focus | The camera moves smoothly from one shot to the next. |
 | `camera[].cut` | `false` | `true` jumps to this shot at its time. |

@@ -18,11 +18,16 @@ path = "src/main.rs"
 [[bin]]
 name = "human_stage"
 
+[[bin]]
+name = "human_bench"
+required-features = ["hair-motion", "cloth-motion"]
+
 [features]
 default = ["material-maps"]
 material-maps = ["bevy_human/material-maps"]
 tinynedo = ["bevy_human/tinynedo"]
 hair-motion = ["bevy_human/hair-motion"]
+cloth-motion = ["bevy_human/cloth-motion"]
 
 [dependencies]
 bevy = { workspace = true, features = [
@@ -37,6 +42,8 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 infinite_props.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
+# The benchmark writes timestamps, which Bevy does not export.
+wgpu = { version = "30.0.2", default-features = false, features = ["wgsl"] }
 
 [lints]
 workspace = true
