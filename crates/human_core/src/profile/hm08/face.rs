@@ -90,6 +90,7 @@ impl RestFace {
         };
         let lid = LidShape::new(
             recipe.body.phenotype.asian as f32,
+            1. - recipe.body.gender as f32,
             control(super::sculpt::LID_CREASE),
         );
         for (i, (name, _)) in SIDES.iter().enumerate() {

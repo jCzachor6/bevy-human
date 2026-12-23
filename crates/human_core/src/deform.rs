@@ -587,8 +587,8 @@ fn resolve_weights(
         component_weights.insert(name.clone(), weights_for(component, &recipe.body)?);
     }
     let mut weights = BTreeMap::new();
-    let calibrated: BTreeMap<_, _> = if recipe.model.as_str() == hm08::MODEL {
-        hm08::calibration::shares(&recipe.body).collect()
+    let calibrated = if recipe.model.as_str() == hm08::MODEL {
+        hm08::calibration::shares(&recipe.body)
     } else {
         BTreeMap::new()
     };
@@ -598,8 +598,14 @@ fn resolve_weights(
             .modifiers
             .get(id)
             .copied()
-            .unwrap_or(spec.range.default)
-            + calibrated.get(id.as_str()).copied().unwrap_or(0.0);
+            .unwrap_or(spec.range.default);
+        let share = calibrated.get(id.as_str()).copied().unwrap_or(0.0);
+        // No mix of sculpted modifiers folds the skin while each one is in its range.
+        let value = if id.as_str().starts_with(hm08::sculpt::NAMESPACE) {
+            (value + share).clamp(spec.range.min, spec.range.max)
+        } else {
+            value + share
+        };
         match spec.kind {
             ControlKind::Paired => {
                 let negative = binding.negative.as_deref().expect("pair checked");

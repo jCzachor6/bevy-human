@@ -306,6 +306,22 @@ pub const CONTROLS: &[Control] = &[
         }],
         Opposite(0.9),
     ),
+    // The front of the cheek below the eye: round and full, or flat.
+    control(
+        "sculpt/cheek-front",
+        0.,
+        &[Push {
+            path: &[
+                [23., -25., 19., 0.6],
+                [32., -26., 15., 1.],
+                [42., -25., 8., 0.9],
+                [52., -22., -3., 0.4],
+            ],
+            reach: 19.,
+            push: [0.8, 0.8, 4.2],
+        }],
+        Opposite(0.8),
+    ),
     // The hollow below the cheekbone, or a full cheek.
     control(
         "sculpt/cheek-hollow",

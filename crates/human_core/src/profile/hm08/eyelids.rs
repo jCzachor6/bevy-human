@@ -60,13 +60,15 @@ struct Opening {
     /// The height of the arch of each lid over the line between the corners.
     upper: f32,
     lower: f32,
+    /// How round the upper arch is. A lower value gives longer, sharper corners.
+    round: f32,
 }
 
 /// The arch of a lid from the outer corner (0) to the inner corner (1). The upper lid has its top
 /// a little to the temple.
-fn arch(upper: bool, t: f32) -> f32 {
+fn arch(upper: bool, t: f32, round: f32) -> f32 {
     if upper {
-        1. - (2. * t.powf(0.92) - 1.).abs().powf(2.15)
+        1. - (2. * t.powf(0.92) - 1.).abs().powf(round)
     } else {
         1. - (2. * t.powf(0.96) - 1.).abs().powf(2.5)
     }
@@ -94,31 +96,33 @@ impl Opening {
         let (outer, inner) = (rim[OUTER], rim[INNER]);
         // The distance between the inner corners is a little more than the length of one eye.
         let x = [
-            -(1.13 + 0.42 * (-outer.x - 0.82)).clamp(1.02, 1.24),
+            -(1.13 + 0.035 * lid.open + 0.42 * (-outer.x - 0.82)).clamp(1.02, 1.24),
             (0.46 * half_distance + 0.3 * (inner.x - 0.72)).clamp(0.92, 1.20),
         ];
         let middle = -0.262 + 0.36 * (0.5 * (outer.y + inner.y) + 0.15);
         let tilt = 0.09 + 0.78 * (outer.y - inner.y);
-        let y = [middle + 0.5 * tilt, middle - 0.5 * tilt];
+        let y = [middle + 0.5 * tilt + 0.06 * lid.open, middle - 0.5 * tilt];
         let top = (0.30 + 0.55 * (top - bottom - 0.55)).clamp(0.08, 0.48);
         let bottom = -0.425 + 0.36 * (bottom + 0.36);
         // The fold over an inner corner covers a part of it, and the lid above is lower.
-        let top = top - 0.04 * lid.fold;
+        let top = top - 0.01 * lid.open - lid.fold * (0.04 - 0.02 * lid.open);
         let inner_fold = 0.036 * lid.fold;
+        let round = 2.15 - 0.27 * lid.open;
         let pupil = -x[0] / (x[1] - x[0]);
         let line = y[0] + (y[1] - y[0]) * pupil;
         Self {
             outer: Vec2::new(x[0], y[0]),
             inner: Vec2::new(x[1] - inner_fold, y[1] - 0.5 * inner_fold),
-            upper: (top - line).max(0.05) / arch(true, pupil),
-            lower: (line - bottom).max(0.03) / arch(false, pupil),
+            upper: (top - line).max(0.05) / arch(true, pupil, round),
+            lower: (line - bottom).max(0.03) / arch(false, pupil, round),
+            round,
         }
     }
 
     fn point(&self, upper: bool, t: f32) -> Vec2 {
         let line = self.outer.lerp(self.inner, t);
         let rise = if upper { self.upper } else { -self.lower };
-        line + Vec2::Y * (rise * arch(upper, t))
+        line + Vec2::Y * (rise * arch(upper, t, self.round))
     }
 
     /// The point at a share of the length of one lid, from the outer corner.
@@ -190,15 +194,22 @@ pub(super) struct LidShape {
     pub crease: f32,
     /// How much of the inner corner the skin of the upper lid covers, from 0 to 1.
     pub fold: f32,
+    /// How open the eye of a woman is beside that of a man, from 0 to 1.
+    pub open: f32,
 }
 
 impl LidShape {
     /// Many people of East Asian ancestry have a low crease or none, and a fold of skin over the
     /// inner corner of the eye.
-    pub(super) fn new(asian: f32, crease: f32) -> Self {
+    ///
+    /// The lid of a woman is a narrow plate below its crease, also with a fold. Her eye is longer,
+    /// and its outer corner lies higher.
+    pub(super) fn new(asian: f32, woman: f32, crease: f32) -> Self {
         Self {
-            crease: (1. - 0.78 * asian + 0.85 * crease).clamp(0., 1.75),
+            crease: (1. - 0.78 * asian - woman * (0.3 - 0.55 * asian) + 0.85 * crease)
+                .clamp(0., 1.75),
             fold: asian,
+            open: woman,
         }
     }
 }
@@ -382,7 +393,7 @@ fn fold(fitted: &mut Grid, fullness: &[f32; N], shares: &[f32; N], lid: LidShape
         let place = |v: Vec3| (v - root).truncate().dot(outward);
         let room = place(fitted[ROWS - 1][i]);
         // Fuller lids, as in many East Asian faces, have a lower and softer crease.
-        let full = fullness[i];
+        let full = fullness[i] * (1. - 0.5 * lid.open);
         let crease = ((0.225 - 0.105 * full) * lid.crease)
             .min(0.46 * room)
             .max(0.036);

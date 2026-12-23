@@ -308,7 +308,7 @@ impl Film {
             }
             if actor.walks {
                 let level = HumanLod::Fixed(HumanLodLevel::L0);
-                entity.insert((HumanCharacter::player(), HumanMotionSet::ual(), level));
+                entity.insert((HumanCharacter::player(), HumanMotionSet::people(), level));
             }
             if let Some(level) = actor.lod {
                 let level = HumanLodLevel::ALL

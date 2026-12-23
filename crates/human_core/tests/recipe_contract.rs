@@ -593,7 +593,8 @@ fn the_face_takes_its_colours_from_the_hair_and_its_brows_from_the_body() {
     assert!(of(&woman, "thickness") < of(&man, "thickness"));
     assert!(of(&woman, "height") > of(&man, "height"));
     assert!(number(&woman.lashes.inputs["lower"]) > number(&man.lashes.inputs["lower"]));
-    // What the recipe sets stays, and nothing changes the recipe itself.
+    // What the recipe sets stays, and nothing changes the recipe itself. It measures the shape of
+    // the brows by the usual ones of the body.
     let own = altered(|v| {
         v["hair"] = json!({"style": "loose_waves", "tint": "#c8a36e"});
         v["face"] = json!({"eyebrows": {"inputs": {"tint": "#203040", "arch": 1.2}}});
@@ -604,7 +605,9 @@ fn the_face_takes_its_colours_from_the_hair_and_its_brows_from_the_body() {
         set.eyebrows.inputs["tint"],
         FaceInput::Color("#203040".into())
     );
-    assert_eq!(set.eyebrows.inputs["arch"], FaceInput::Number(1.2));
+    let usual = altered(|v| v["face"] = json!({"eyebrows": {"inputs": {"arch": 1}}})).unwrap();
+    let ratio = of(&set, "arch") / of(&resolved(usual.recipe()), "arch");
+    assert!((ratio - 1.2).abs() < 1e-9, "{ratio}");
     assert_eq!(own.recipe().face.eyebrows.inputs.len(), 2);
 }
 
