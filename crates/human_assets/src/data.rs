@@ -1,5 +1,6 @@
 use human_core::{
     AssetId, ContentDigest, Vec3,
+    attachment::Cloth,
     geometry::{BaseModel, TargetSet},
 };
 use serde::{Deserialize, Serialize};
@@ -162,6 +163,7 @@ pub struct ImportedAttachment {
     pub z_depth: i32,
     pub material: AssetId,
     pub affine_sum_tolerance: f32,
+    pub cloth: Option<Cloth>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct NativeMaterial {

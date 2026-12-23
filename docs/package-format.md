@@ -157,6 +157,9 @@ Each scale reference has two body vertex IDs and a positive source distance in m
 `WGHT` and `OFFS` use format 5 for affine weights and meter-space offsets.
 `DELV` lists body logical IDs to mask.
 All three fitting arrays must match the attachment vertex count.
+A garment that moves on its own also has `fabric` in `META` and the section `FREE` in format 3: the free weight of each
+logical vertex, from 0 (it stays on the skin) to 1 (it hangs from its neighbors). A file has both or neither.
+`fabric` holds `thickness` in meters, `mass` in kilograms per square meter, and `stretch` and `bend` from 0 to 1.
 Negative affine weights are valid; they use a separate rule from skin weights.
 The fitting profile permits a sum error of `2e-5` from decimal input rounding.
 The source `basemesh` name plus the explicit import selection supplied a recorded compatibility decision;

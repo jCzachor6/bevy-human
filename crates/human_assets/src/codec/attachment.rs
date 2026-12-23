@@ -1,6 +1,9 @@
 use super::*;
 use crate::{AssetError, AssetResult, PackageLimits, data::*};
-use human_core::{AssetId, ContentDigest, Vec3};
+use human_core::{
+    AssetId, ContentDigest, Vec3,
+    attachment::{Cloth, Fabric},
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -13,10 +16,13 @@ struct Metadata {
     z_depth: i32,
     material: AssetId,
     affine_sum_tolerance: f32,
+    /// The fabric of a moving garment. The section `FREE` has its free weights.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fabric: Option<Fabric>,
 }
 pub fn encode_attachment(data: &ImportedAttachment) -> AssetResult<Vec<u8>> {
     let mesh = model::encode_model(&data.mesh)?;
-    encode(vec![
+    let mut sections = vec![
         json_section(
             *b"META",
             &Metadata {
@@ -27,6 +33,7 @@ pub fn encode_attachment(data: &ImportedAttachment) -> AssetResult<Vec<u8>> {
                 z_depth: data.z_depth,
                 material: data.material.clone(),
                 affine_sum_tolerance: data.affine_sum_tolerance,
+                fabric: data.cloth.as_ref().map(|cloth| cloth.fabric),
             },
         )?,
         Section {
@@ -55,7 +62,11 @@ pub fn encode_attachment(data: &ImportedAttachment) -> AssetResult<Vec<u8>> {
             data.references.iter().flat_map(|r| r.offset.to_array()),
         ),
         u32_section(*b"DELV", &data.delete_vertices),
-    ])
+    ];
+    if let Some(cloth) = &data.cloth {
+        sections.push(floats_section(*b"FREE", F32, cloth.free.iter().copied()));
+    }
+    encode(sections)
 }
 pub fn decode_attachment(
     bytes: &[u8],
@@ -66,7 +77,9 @@ pub fn decode_attachment(
     let bytes = unpack(bytes, limits)?;
     let c = Container::decode(
         &bytes,
-        &[*b"META", *b"GEOM", *b"VREF", *b"WGHT", *b"OFFS", *b"DELV"],
+        &[
+            *b"META", *b"GEOM", *b"VREF", *b"WGHT", *b"OFFS", *b"DELV", *b"FREE",
+        ],
         limits,
     )?;
     let m: Metadata = json_from(&c, *b"META", limits)?;
@@ -96,6 +109,19 @@ pub fn decode_attachment(
             offset: Vec3::from_slice(o),
         })
         .collect();
+    let cloth = match (m.fabric, c.optional(*b"FREE", F32)?) {
+        (Some(fabric), Some(free)) => Some(Cloth {
+            free: read_f32(free, limits.vertices)?,
+            fabric,
+        }),
+        (None, None) => None,
+        _ => {
+            return Err(AssetError::data(
+                "attachment",
+                "a moving garment needs a fabric and free weights",
+            ));
+        }
+    };
     let result = ImportedAttachment {
         id: m.id,
         source_uuid: m.source_uuid,
@@ -107,6 +133,7 @@ pub fn decode_attachment(
         z_depth: m.z_depth,
         material: m.material,
         affine_sum_tolerance: m.affine_sum_tolerance,
+        cloth,
     };
     validate_attachment(&result, body_vertices)?;
     Ok(result)
@@ -151,6 +178,11 @@ pub fn validate_attachment(data: &ImportedAttachment, body_vertices: usize) -> A
         || data.delete_vertices.iter().collect::<BTreeSet<_>>().len() != data.delete_vertices.len()
     {
         return Err(AssetError::data(&data.id, "invalid delete mask"));
+    }
+    if let Some(cloth) = &data.cloth
+        && let Err(error) = cloth.validate(data.references.len())
+    {
+        return Err(AssetError::data(&data.id, error.message));
     }
     Ok(())
 }

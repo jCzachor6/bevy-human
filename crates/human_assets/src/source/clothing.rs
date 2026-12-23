@@ -193,6 +193,7 @@ fn imported_attachment(
         z_depth,
         material: material.clone(),
         affine_sum_tolerance: 2e-5,
+        cloth: mesh.cloth.clone(),
     };
     codec::attachment::validate_attachment(&attachment, base.logical_positions.len())?;
     Ok(attachment)
@@ -808,6 +809,7 @@ mod tests {
             uvs: base.uvs.clone(),
             polygons: vec![polygon],
             groups: BTreeMap::from([("body".to_string(), vec![0, 1, 2])]),
+            cloth: None,
         };
         let fitted = FittedClothing {
             bindings: vec![

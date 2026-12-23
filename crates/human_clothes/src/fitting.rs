@@ -128,6 +128,14 @@ pub fn validate_clothing_mesh(reference: &BaseModel, clothing: &ClothingMesh) ->
             "every clothing vertex must be referenced by at least one polygon",
         ));
     }
+    if let Some(cloth) = &clothing.cloth {
+        cloth
+            .validate(clothing.positions.len())
+            .map_err(|mut error| {
+                error.pointer = format!("/clothing{}", error.pointer);
+                error
+            })?;
+    }
     Ok(())
 }
 
@@ -1272,6 +1280,7 @@ mod tests {
             uvs: vec![Vec2::ZERO; 4],
             polygons: vec![polygon(&[0, 1, 2, 3], "torso")],
             groups: BTreeMap::from([("torso".to_string(), vec![0, 1, 2, 3])]),
+            cloth: None,
         }
     }
 
@@ -1369,6 +1378,7 @@ mod tests {
             uvs: vec![Vec2::ZERO; 3],
             polygons: vec![polygon(&[0, 1, 2], "sole")],
             groups: BTreeMap::from([("sole".to_string(), vec![0, 1, 2])]),
+            cloth: None,
         };
         let error = fit_clothing(&reference, &clothing, "Body")
             .expect_err("collinear rigid triangle must fail");

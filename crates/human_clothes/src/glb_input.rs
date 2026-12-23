@@ -250,6 +250,7 @@ pub fn parse_clothing_glb(
                     uvs,
                     polygons,
                     groups,
+                    cloth: None,
                 },
             ));
         }

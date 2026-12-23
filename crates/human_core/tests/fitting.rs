@@ -81,6 +81,7 @@ fn affine_scale_and_translation_work_for_single_and_negative_references() {
         delete_vertices: Vec::new(),
         z_depth: 0,
         material: "test.core/materials/plain".parse().unwrap(),
+        cloth: None,
     };
     let fitted = definition.fit(&body, digest).unwrap();
     assert!((fitted.positions[0] - Vec3::new(0.2, 0.1, 0.2)).length() < 1e-6);
@@ -94,6 +95,27 @@ fn affine_scale_and_translation_work_for_single_and_negative_references() {
     let mut invalid = definition;
     invalid.scale[0].as_mut().unwrap().source_distance_meters = 0.0;
     assert!(invalid.fit(&body, digest).is_err());
+}
+
+#[test]
+fn cloth_needs_a_weight_for_each_vertex_and_a_real_fabric() {
+    let cloth = Cloth {
+        free: vec![0.0, 0.5, 1.0],
+        fabric: Fabric::WOOL,
+    };
+    assert!(cloth.validate(3).is_ok() && cloth.moves());
+    assert!(cloth.validate(4).is_err());
+    for free in [-0.1, 1.1, f32::NAN] {
+        let mut wrong = cloth.clone();
+        wrong.free[1] = free;
+        assert!(wrong.validate(3).is_err(), "{free}");
+    }
+    let mut paper = cloth.clone();
+    paper.fabric.thickness = 0.0;
+    assert!(paper.validate(3).is_err());
+    let mut pinned = cloth;
+    pinned.free.fill(0.0);
+    assert!(pinned.validate(3).is_ok() && !pinned.moves());
 }
 
 fn geometry() -> RenderGeometry {
