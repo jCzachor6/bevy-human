@@ -33,8 +33,8 @@ asset Eyebrows {
     layer rows(alpha = surface.source_over) {
       for row in 0..8 {
         tone = color.shade(tint, row * 2 - 5)
-        if (row == 6) { tone = #a39d96 }
-        if (row == 7) { tone = #cfcac2 }
+        if (row == 6) { tone = #8d8780 }
+        if (row == 7) { tone = #b8b3ab }
         for step in 0..128 {
           t = (float(step) + 0.5) / 128.0
           ink = color.shade(tone, int(lerp(-2.6, 2.4, t)))
@@ -47,6 +47,8 @@ asset Eyebrows {
     outline()
   }
 
+  // The brow of a calm face rests nearly level. A head that drops toward the nose looks stern,
+  // and a tail that drops below the head looks sad.
   outline() {
     // The top of the arch lies above the outer edge of the iris.
     stream.push(seed.initial().fork("peak"))
@@ -54,14 +56,14 @@ asset Eyebrows {
     stream.pop()
     for i in 0..17 {
       x = float(i) / 16.0
-      rise = smoothstep(-0.12, peak, x) - 0.92 * smoothstep(peak - 0.05, 1.12, x)
-      line = {round(1000.0 * (10.5 + 49.0 * x - 3.2 * x * x * x * x)), 15600, round(4900.0 * height(x)), round(6400.0 * rise)}
+      rise = 0.32 + 0.68 * smoothstep(-0.05, peak, x) - 0.74 * smoothstep(peak - 0.04, 1.15, x)
+      line = {round(1000.0 * (10.5 + 49.0 * x - 3.2 * x * x * x * x)), 15600, round(4900.0 * height(x)), round(4300.0 * rise)}
     }
   }
 
   // The half height of the brow at a place along it, as a part of the largest.
   height(x: f32) -> f32 {
-    return (0.55 + 0.45 * smoothstep(0.0, 0.16, x)) * (1.0 - 0.86 * smoothstep(0.40, 1.03, x))
+    return (0.70 + 0.30 * smoothstep(0.0, 0.18, x)) * (1.0 - 0.84 * smoothstep(0.44, 1.03, x))
   }
 
   // A place on the bed in pixels.
@@ -72,11 +74,11 @@ asset Eyebrows {
   groom(ink: color) {
     clumps = seed.initial().fork("clumps")
     stream.push(seed.initial().fork("hairs"))
-    for i in 0..640 {
+    for i in 0..820 {
       // Steps of the golden ratio spread any first part of the list over the whole brow.
       step = 0.31 + float(i) * 0.61803399
       along = step - floor(step)
-      x = 1.0 - pow(1.0 - along, 0.62)
+      x = 1.0 - pow(1.0 - along, 0.56)
       nose = 1.0 - smoothstep(0.0, 0.25, x)
       y = -1.0 to 1.0 with typical
       y = clamp(y * (1.0 - 0.35 * nose) - 0.05 - 0.34 * nose, -1.0, 1.0)
@@ -88,15 +90,15 @@ asset Eyebrows {
       angle = angle + 26.0 * noise.fbm(x * 15.0, y * 1.6, 2, clumps) + (-5.0 to 5.0)
       if (chance(0.05)) { angle = angle + (-24.0 to 24.0) }
       turn = lerp(lerp(9.0, -17.0, low), -40.0, nose) + (-9.0 to 9.0)
-      length = lerp(7.8, 5.2, smoothstep(0.5, 1.0, x)) * (1.0 - 0.24 * nose) * (0.84 + 0.16 * low)
+      length = lerp(7.8, 5.2, smoothstep(0.5, 1.0, x)) * (1.0 - 0.24 * nose) * (1.0 - 0.18 * low)
       length = length * (0.70 to 1.12)
       lift = lerp(0.55, 0.95, nose) * (0.7 to 1.25)
-      width = 0.058 to 0.092
+      width = 0.066 to 0.104
       tone = 0.0 to 1.0
       // The first hairs beside the nose are few and fine.
-      fine = smoothstep(-0.05, 0.13, x)
-      if ((0.0 to 1.0) < 0.30 + 0.70 * fine) {
-        width = width * (0.72 + 0.28 * fine)
+      fine = smoothstep(-0.02, 0.19, x)
+      if ((0.0 to 1.0) < 0.10 + 0.90 * fine) {
+        width = width * (0.66 + 0.34 * fine)
         roots = {round(x * 1000.0), round(y * 1000.0), round(angle * 10.0), round(length * 1000.0)}
         shapes = {round(turn * 10.0), round(lift * 1000.0), round(width * 1000.0), round(tone * 999.0)}
         stroke(x, y, angle, turn, length, width, color.shade(ink, int(tone * 5.0) - 3))

@@ -4,7 +4,9 @@
 //! the fitted lids. Four strips belong to the part as well: the shade of each lid on the eye, the
 //! dark line of the roots, and the tears on the lower lid. Hairs and strips are bound to the edge
 //! of their lid, so they go with it in a blink. The eye turns below them.
-use super::strands::{Knot, Layout, Lists, VARIANTS, interpolate_weights, lists, smooth, tone_row};
+use super::strands::{
+    Knot, Layout, Lists, Strip, VARIANTS, interpolate_weights, lists, smooth, tone_row,
+};
 use super::{FaceKind, SIDES, Surface, error, globe, group};
 use crate::{
     HumanResult, Vec2, Vec3,
@@ -15,20 +17,26 @@ use crate::{
 };
 use std::sync::OnceLock;
 
-/// The knots of a hair, and the columns and rows of the strips.
 const KNOTS: usize = 7;
-const UPPER_SHADE: (u32, u32) = (24, 6);
-const LOWER_SHADE: (u32, u32) = (24, 4);
-const ROOT_LINE: (u32, u32) = (24, 2);
-const TEARS: (u32, u32) = (24, 2);
+const UPPER_SHADE: Strip = Strip {
+    size: (24, 6),
+    far: (4, 3),
+};
+const LOWER_SHADE: Strip = Strip {
+    size: (24, 4),
+    far: (4, 4),
+};
+const ROOT_LINE: Strip = Strip {
+    size: (24, 2),
+    far: (4, 1),
+};
+/// Nobody sees the tears from afar.
+const TEARS: Strip = Strip {
+    size: (24, 2),
+    far: (0, 0),
+};
 pub(crate) const LAYOUT: Layout = Layout {
-    strips: &[
-        (UPPER_SHADE, (4, 3)),
-        (LOWER_SHADE, (4, 4)),
-        (ROOT_LINE, (4, 1)),
-        // Nobody sees the tears from afar.
-        (TEARS, (0, 0)),
-    ],
+    strips: &[UPPER_SHADE, LOWER_SHADE, ROOT_LINE, TEARS],
     knots: KNOTS as u32,
 };
 /// The rows of the image that belong to each strip, as parts of its height.
@@ -36,8 +44,6 @@ const UPPER_SHADE_V: [f32; 2] = [0.0, 0.243];
 const LOWER_SHADE_V: [f32; 2] = [0.25, 0.367];
 const ROOT_LINE_V: [f32; 2] = [0.375, 0.4375];
 const TEARS_V: [f32; 2] = [0.45, 0.49];
-/// The first rows of both shades: they lie on the edges of the lids.
-pub(super) const EDGES_V: [f32; 2] = [UPPER_SHADE_V[0], LOWER_SHADE_V[0]];
 /// The share of the listed hairs that a lid of the fullness 1 has.
 const USUAL: f32 = 0.74;
 /// The length of the longest upper and lower lashes in radii of the eye.
@@ -171,7 +177,7 @@ impl Part<'_> {
     fn strip(
         &mut self,
         lid: &Lid<'_>,
-        size: (u32, u32),
+        Strip { size, .. }: Strip,
         (sign, up): (f32, bool),
         point: impl Fn(f32, u32) -> Point,
     ) -> HumanResult<()> {
@@ -278,15 +284,15 @@ pub(super) fn build(
         let [upper, lower] = columns.map(|columns| Lid::new(rings, columns, positions));
 
         let spec = Shade {
-            rows: UPPER_SHADE.1,
-            reach: 0.44,
+            rows: UPPER_SHADE.size.1,
+            reach: 0.50,
             v: UPPER_SHADE_V,
         };
         part.strip(&upper, UPPER_SHADE, (sign, false), |u, row| {
             ball.shade(&upper, &lower, (u, row), spec)
         })?;
         let spec = Shade {
-            rows: LOWER_SHADE.1,
+            rows: LOWER_SHADE.size.1,
             reach: 0.16,
             v: LOWER_SHADE_V,
         };
@@ -314,7 +320,7 @@ pub(super) fn build(
             let (out, way, _) = ball.across(&lower, &upper, u);
             let shelf = lower.point(SHELF, lower.at(u));
             let on_eye = out * 0.035_f32.cos() + way * 0.035_f32.sin();
-            let t = row as f32 / TEARS.1 as f32;
+            let t = row as f32 / TEARS.size.1 as f32;
             let v = TEARS_V[0] + (TEARS_V[1] - TEARS_V[0]) * t;
             let inner = center + on_eye * (1.012 * radius);
             let outer = shelf - way * (0.004 * radius) + out * (0.006 * radius);

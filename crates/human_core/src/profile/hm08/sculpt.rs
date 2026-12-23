@@ -21,6 +21,8 @@ use std::collections::BTreeSet;
 
 /// The namespace of these modifiers in a recipe.
 pub const NAMESPACE: &str = "sculpt/";
+/// The crease of the upper lid. The fit of the lids applies it, so it has no strokes.
+pub(super) const LID_CREASE: &str = "sculpt/lid-crease";
 
 /// One modifier.
 pub struct Control {
@@ -46,11 +48,12 @@ enum Stroke {
         reach: f32,
         push: [f32; 3],
     },
-    /// Gather the skin toward a curve: a share of the distance at the middle of the reach.
+    /// Gather the skin toward a curve: shares of the distance to the side, up and forward, at the
+    /// middle of the reach. A share below 0 spreads the skin.
     Gather {
         path: &'static [[f32; 4]],
         reach: f32,
-        share: f32,
+        share: [f32; 3],
     },
     /// Push one or both lips around a ring of polygons. `ring` counts from the line of the mouth
     /// (1) over the edge of the red (7) to the skin (9). `along` is the place from the middle (0)
@@ -143,6 +146,24 @@ pub const CONTROLS: &[Control] = &[
         ],
         Opposite(0.75),
     ),
+    // The height of the brow over the eye. A low brow reads as anger, so the brows of a calm face
+    // rest a little higher than those of hm08.
+    control(
+        "sculpt/brow-lift",
+        0.3,
+        &[Push {
+            path: &[
+                [5., 17., 29., 0.85],
+                [18., 19., 26., 1.],
+                [32., 19., 21., 1.],
+                [46., 14., 9., 0.9],
+                [54., 8., -4., 0.5],
+            ],
+            reach: 17.,
+            push: [0., 3.2, 0.2],
+        }],
+        Opposite(0.9),
+    ),
     // How deep the eyes lie: the hollow between the brow and the lid, and beside the nose.
     control(
         "sculpt/socket-depth",
@@ -181,6 +202,8 @@ pub const CONTROLS: &[Control] = &[
         }],
         Opposite(0.8),
     ),
+    // The crease of the upper lid: high, or none at all.
+    control(LID_CREASE, 0., &[], Own(&[])),
     // The groove from the inner corner of the eye toward the cheek.
     control(
         "sculpt/tear-trough",
@@ -328,7 +351,7 @@ pub const CONTROLS: &[Control] = &[
     // The groove under the nose and the ridges beside it.
     control(
         "sculpt/philtrum",
-        0.45,
+        0.35,
         &[
             Push {
                 path: &[[0., -51., 29., 0.8], [0., -57., 32., 1.]],
@@ -358,7 +381,7 @@ pub const CONTROLS: &[Control] = &[
     // The rise of the skin along the edge of the red.
     control(
         "sculpt/lip-border",
-        0.45,
+        0.25,
         &[
             OnLip {
                 lip: Both,
@@ -479,6 +502,28 @@ pub const CONTROLS: &[Control] = &[
         ],
         Opposite(0.75),
     ),
+    // The width of the mouth. A wide mouth wraps around the teeth.
+    control(
+        "sculpt/mouth-width",
+        0.45,
+        &[Gather {
+            path: &[[0., -54., 30., 1.], [0., -78., 26., 1.]],
+            reach: 60.,
+            share: [-0.3, 0., -0.12],
+        }],
+        Opposite(0.7),
+    ),
+    // The rest of the mouth. The corners of a calm, friendly mouth lie a little above its middle.
+    control(
+        "sculpt/mouth-rise",
+        0.35,
+        &[Push {
+            path: &[[25., -66., 13., 1.], [31., -65., 9., 0.8]],
+            reach: 15.,
+            push: [0.4, 2.4, 0.],
+        }],
+        Opposite(0.9),
+    ),
     // The corner of the mouth sinks between the muscles that meet beside it.
     control(
         "sculpt/mouth-corner",
@@ -556,7 +601,7 @@ pub const CONTROLS: &[Control] = &[
             Gather {
                 path: JAW,
                 reach: 14.,
-                share: 0.34,
+                share: [0.34; 3],
             },
             Push {
                 path: JAW,
@@ -813,7 +858,7 @@ impl Head {
                 Gather { path, reach, share } => {
                     self.stroke(path, reach, &mut sums, |p, place, weight| {
                         // Nothing moves on the curve itself, so its line stays where it is.
-                        (place - p) * (share * weight)
+                        (place - p) * Vec3::from(share) * weight
                     });
                 }
                 OnLip {

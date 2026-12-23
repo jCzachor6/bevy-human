@@ -53,7 +53,7 @@ vertex order for detail levels and simulation.
 | `WGHT` | f32 | Weight of each influence. |
 | `IBND` | mat4 | Inverse bind matrix of each joint, column-major. |
 | `JLOC` | f32 | Ten values for each joint: translation, rotation `xyzw`, scale. The rest transforms of all joints come first, then the initial pose transforms. |
-| `GAME` | UTF-8 JSON | Variant key, material keys, brow atlas size and version, clip dependency, vertex maps, hidden triangles, rig landmarks, source joint map and diagnostics. |
+| `GAME` | UTF-8 JSON | Variant key, material keys, clip dependency, vertex maps, hidden triangles, rig landmarks, source joint map and diagnostics. |
 | `LOGI` | vec3 | Fitted logical body positions, including helpers. |
 | `HASH` | 32 bytes | SHA-256 digest of all preceding bytes. |
 

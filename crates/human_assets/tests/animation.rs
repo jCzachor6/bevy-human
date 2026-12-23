@@ -457,7 +457,7 @@ fn fitted_lids_meet_over_a_turning_eye_and_carry_the_lashes() {
             .find(|p| p.asset == kind.asset())
             .unwrap()
     };
-    let center = fitted_eyes(&human.attachments).unwrap()[1].center;
+    let center = fitted_eyes(&human.attachments).unwrap()[1];
     let pole = part(FaceKind::Eyes).geometry.positions[0];
     let radius = center.distance(pole) / (1. + CORNEA_HEIGHT);
     let eye = rig.bones.iter().position(|b| b.name == "eye.R").unwrap();
@@ -497,16 +497,101 @@ fn fitted_lids_meet_over_a_turning_eye_and_carry_the_lashes() {
     assert!(straight.distance(looking) > 0.002);
     assert!((shut - turned).abs() < 1e-5);
 
-    let weights = &part(FaceKind::Lashes).skin_weights;
-    for side in weights.chunks_exact(weights.len() / 2) {
-        let hairs = &side[5 * (12 + 13)..];
-        assert!(!hairs.is_empty());
-        for strip in hairs.as_chunks::<10>().0 {
-            assert!(
-                strip
+    // Each lash moves as one with its root: two vertices at each of seven knots.
+    let lashes = part(FaceKind::Lashes);
+    let first = lashes.geometry.uvs.iter().position(|uv| uv.y > 0.5);
+    let side = &lashes.skin_weights[first.unwrap()..lashes.skin_weights.len() / 2];
+    assert!(!side.is_empty() && side.len().is_multiple_of(14));
+    for hair in side.as_chunks::<14>().0 {
+        assert!((1..=4).contains(&hair[0].len()));
+        assert!(hair.iter().all(|weights| weights == &hair[0]));
+    }
+}
+
+/// A shut lid covers the whole eye on the drawn surface, also the cornea of an eye that looks to
+/// the side.
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and ual.core"]
+fn a_shut_lid_covers_a_turned_eye_on_every_head() {
+    use human_core::face::{FaceKind, IRIS_UV_RADIUS, fitted_eyes};
+    for (gender, age, [african, asian, caucasian]) in [
+        (0., 0.52, [0., 0., 1.]),
+        (0., 0.52, [1., 0., 0.]),
+        (1., 0.55, [0., 1., 0.]),
+        (1., 0.68, [0., 0., 1.]),
+        (1., 0.95, [0., 0., 1.]),
+    ] {
+        let mut recipe: Value =
+            serde_json::from_str(include_str!("../../../assets/humans/rigged.human.json")).unwrap();
+        recipe["body"] = json!({"gender": gender, "age": age,
+            "phenotype": {"african": african, "asian": asian, "caucasian": caucasian}});
+        recipe["pose"] = json!({"face_units": {"RightUpperLidClosed": 0.94}});
+        let human = build_text(&recipe.to_string()).generated;
+        let rig = human.rig.as_ref().unwrap();
+        let layer = &human.pose.as_ref().unwrap().face;
+        let eyes = human
+            .attachments
+            .iter()
+            .find(|part| part.asset == FaceKind::Eyes.asset())
+            .unwrap();
+        let center = fitted_eyes(&human.attachments).unwrap()[1];
+        let body = &human.body;
+        // The skin around the right eye, and the clear part of that eye.
+        let near: Vec<[u32; 3]> = body.indices.as_chunks::<3>().0.to_vec();
+        let near: Vec<_> = near
+            .into_iter()
+            .filter(|t| body.positions[t[0] as usize].distance(center) < 0.03)
+            .collect();
+        let cornea: Vec<usize> = (0..eyes.geometry.positions.len() / 2)
+            .filter(|i| {
+                let from_axis = eyes.geometry.uvs[*i] - human_core::Vec2::splat(0.5);
+                from_axis.length() <= IRIS_UV_RADIUS
+            })
+            .collect();
+        let joint = rig.bones.iter().position(|b| b.name == "eye.R").unwrap();
+        for (turn, tilt) in [(0., 0.), (0.8, 0.), (-0.8, 0.), (0., 0.6), (0., -0.6)] {
+            let values = BTreeMap::from([
+                ("RightUpperLidClosed".into(), 0.94),
+                ("RightLowerLidUp".into(), 0.12),
+                ("RightEyeturn".into(), turn),
+                ("RightEyeVertical".into(), tilt),
+            ]);
+            let local = layer.evaluate_with_values(&values).unwrap();
+            let matrices = sample_matrices(rig, &local);
+            let globe = matrices[joint].transform_point3(center);
+            let skin: BTreeMap<u32, Vec3> = near
+                .iter()
+                .flatten()
+                .map(|&i| {
+                    let k = i as usize;
+                    let weights = &human.body_weights[k];
+                    let place = skin_position(body.positions[k], weights, &matrices).unwrap();
+                    (i, place - globe)
+                })
+                .collect();
+            for &i in &cornea {
+                let eye = &eyes.geometry.positions[i];
+                let eye = skin_position(*eye, &eyes.skin_weights[i], &matrices).unwrap() - globe;
+                let out = eye.normalize();
+                // How far the outermost skin lies in the direction of this point.
+                let cover = near
                     .iter()
-                    .all(|w| w == &strip[0] && (1..=4).contains(&w.len()))
-            );
+                    .filter_map(|t| {
+                        let [a, b, c] = t.map(|k| skin[&k]);
+                        let normal = (b - a).cross(c - a);
+                        let along = normal.dot(out);
+                        let inside = [(a, b), (b, c), (c, a)]
+                            .iter()
+                            .all(|(p, q)| p.cross(*q).dot(out) * along >= 0.);
+                        inside.then(|| normal.dot(a) / along)
+                    })
+                    .fold(0., f32::max);
+                assert!(
+                    cover > eye.length() + 1e-4,
+                    "age {age}, gaze {turn} {tilt}: the skin is {} mm under the eye at {out}",
+                    (eye.length() - cover) * 1000.
+                );
+            }
         }
     }
 }

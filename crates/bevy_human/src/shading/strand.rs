@@ -34,10 +34,10 @@ pub struct StrandValues {
     pub fibre: Vec3,
     /// How far the normal of a hair turns from the skin below it (0) to the viewer (1).
     pub round: f32,
+    /// The light that reaches the root and the tip of a hair between the others, from 0 to 1.
+    pub light: Vec2,
     /// The cover of the strips on the skin, as a factor of their image.
     pub bed: f32,
-    /// The light that reaches the root of a hair between the others, from 0 to 1.
-    pub root: f32,
     /// The first row of the tears, as a part of the height of the image.
     pub tears: f32,
     /// The roughness of the tears.
@@ -47,18 +47,18 @@ pub struct StrandValues {
 impl StrandValues {
     /// Near hairs stand on a bed that is only their shade. From afar the bed is the brow.
     pub const BROWS: Self = Self {
-        fibre: Vec3::new(0.42, 0.75, 0.8),
+        fibre: Vec3::new(0.48, 0.75, 0.4),
         round: 0.4,
-        bed: 0.5,
-        root: 0.45,
+        light: Vec2::new(0.35, 0.72),
+        bed: 1.0,
         tears: 1.0,
         film: 1.0,
     };
     pub const LASHES: Self = Self {
-        fibre: Vec3::new(0.38, 0.75, 0.7),
+        fibre: Vec3::new(0.5, 0.75, 0.12),
         round: 0.6,
+        light: Vec2::new(0.6, 1.0),
         bed: 1.0,
-        root: 0.6,
         tears: 0.4375,
         film: 0.07,
     };

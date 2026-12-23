@@ -238,15 +238,17 @@ asset SkinLids {
   // Use the unpainted skin tone. The colours describe tissue only.
   // The film gets all of its highlights from the surface normals and lights.
   waterline(upper: f32, base: color, lid: color, shadow: color, mucosa: color) {
-    pink = color.mix(base, #ce7777, 0.34)
-    inside = color.mix(lid, mucosa, 0.51)
-    margin(upper, color.mix(pink, shadow, 0.63 * upper), color.mix(inside, shadow, 0.58 * upper))
+    pink = color.mix(base, #cf8078, 0.26)
+    inside = color.mix(lid, mucosa, 0.36)
+    margin(upper, color.mix(pink, shadow, 0.55 * upper), color.mix(inside, shadow, 0.48 * upper))
     glow(0.0, row(0.0, upper), 30.0, 45.0, shadow, 95)
-    // The soft fold in the lacrimal lake straddles both charts.
-    tissue = color.mix(pink, mucosa, 0.62)
-    glow(256.0, row(1.9, upper), 49.0, 44.0, tissue, 255)
-    glow(254.0, row(2.0, upper), 18.0, 14.0, color.mix(tissue, #ad5554, 0.24), 210)
-    glow(256.0, row(2.63, upper), 20.0, 8.0, color.mix(mucosa, shadow, 0.38), 136)
+    // The moist tissue beside the tear duct straddles both charts. Little light gets below the
+    // upper lid, so the tissue is paler there.
+    tissue = color.mix(color.mix(base, #e08a84, 0.42), #f2c4b6, 0.30 * upper)
+    glow(256.0, row(1.2, upper), 78.0, 46.0, tissue, 255)
+    glow(256.0, row(1.9, upper), 49.0, 40.0, tissue, 200)
+    glow(254.0, row(2.0, upper), 18.0, 14.0, color.mix(tissue, #b9605a, 0.22), 170)
+    glow(256.0, row(2.7, upper), 20.0, 8.0, color.mix(tissue, shadow, 0.45), 120)
   }
 
   // The relief of one lid. The curved margin of the mesh needs no pore relief. The fold of the upper lid is a soft groove,

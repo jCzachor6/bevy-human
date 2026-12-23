@@ -21,8 +21,8 @@ asset Lashes {
 
   draw {
     layer strips(alpha = surface.source_over) {
-      shade(0, 128, 0.62)
-      shade(128, 64, 0.30)
+      shade(0, 128, 0.80)
+      shade(128, 64, 0.36)
       line_of_roots(tint)
       // Tears have no colour. This is what a viewer without their shading shows.
       rect(0, 224, 1024, 32, #fff4ee14)

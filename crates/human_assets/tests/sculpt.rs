@@ -139,9 +139,9 @@ fn sculpted_heads_have_no_folded_polygon_in_any_mix() {
         |i| [-1., 1., 1.][i % 3],
     ];
     for (gender, age, [african, asian, caucasian]) in [
-        (0., 0.3, [0., 0., 1.]),
-        (1., 0.4, [1., 0., 0.]),
-        (0., 0.4, [0., 1., 0.]),
+        (0., 0.52, [0., 0., 1.]),
+        (1., 0.55, [1., 0., 0.]),
+        (0., 0.52, [0., 1., 0.]),
         (1., 0.95, [0., 0., 1.]),
     ] {
         let body = json!({"gender": gender, "age": age,

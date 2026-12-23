@@ -1,7 +1,11 @@
 //! Rest corrections for the polygon rings of the hm08 lip and eyelid islands.
 //! The first row turns inward to the mouth or socket.
 //! No fitting depends on the paint seed, the camera or the actor's current pose.
-use super::{SIDES, eyelids::fit_lids, layout::lips};
+use super::{
+    SIDES,
+    eyelids::{LidShape, fit_lids},
+    layout::lips,
+};
 use crate::{
     HumanRecipe, Vec3,
     geometry::{BaseModel, Corner},
@@ -80,9 +84,20 @@ impl RestFace {
         let Some([left, right]) = crate::face::eye_anchors(model, points) else {
             return;
         };
+        let lid = LidShape::new(
+            recipe.body.phenotype.asian as f32,
+            control(super::sculpt::LID_CREASE),
+        );
         for (i, (name, _)) in SIDES.iter().enumerate() {
             let helper = &model.groups[*name];
-            fit_lids(points, &self.lids[i], model, helper, left.distance(right));
+            fit_lids(
+                points,
+                &self.lids[i],
+                model,
+                helper,
+                left.distance(right),
+                lid,
+            );
         }
     }
 }
@@ -94,7 +109,7 @@ pub(super) fn smooth(t: f32) -> f32 {
 
 /// Place the top incisors just below the seam. The fitted helper sometimes
 /// ends above the upper lip, leaving only the tongue in view on jaw opening.
-/// Translate both arches together to preserve the bite and molar clearance.
+/// Both arches move down together, so the bite keeps its height.
 fn fit_mouth_interior(points: &mut [Vec3], model: &BaseModel, seam: &[usize]) {
     let mid = 0.5 * (points[seam[0]] + points[seam[lips::HALF]]);
     let width = seam.iter().map(|&i| points[i].x.abs()).fold(0., f32::max);
@@ -110,8 +125,12 @@ fn fit_mouth_interior(points: &mut [Vec3], model: &BaseModel, seam: &[usize]) {
             .reduce(f32::min);
         if let Some(tip) = tip {
             let down = (tip - mid.y + 0.105 * width).clamp(0., 0.17 * width);
-            for &i in upper.iter().chain(lower) {
-                points[i as usize].y -= down;
+            // A smile pulls the lips against the teeth. The arches of hm08 touch the skin already,
+            // and the lower one does not close behind the upper one as in a human bite.
+            for (arch, back) in [(upper, 0.065), (lower, 0.135)] {
+                for &i in arch {
+                    points[i as usize] -= Vec3::new(0., down, back * width);
+                }
             }
         }
     }
@@ -119,7 +138,7 @@ fn fit_mouth_interior(points: &mut [Vec3], model: &BaseModel, seam: &[usize]) {
         for &i in tongue {
             let p = &mut points[i as usize];
             let front = smooth(1. - (mid.z - p.z) / (2.6 * width).max(1e-5));
-            *p -= Vec3::new(0., 0.18, 0.12) * width * front;
+            *p -= Vec3::new(0., 0.18, 0.20) * width * front;
         }
     }
 }
@@ -260,7 +279,7 @@ impl MouthCorner {
             .union(&outside)
             .filter_map(|&vertex| {
                 let distance = rest[vertex].distance(corner) / width;
-                let share = (-(distance / 0.19).powi(2)).exp();
+                let share = (-(distance / 0.23).powi(2)).exp();
                 (share > 0.01).then_some((vertex, share))
             })
             .collect();
@@ -273,7 +292,7 @@ impl MouthCorner {
 
     fn fit(&self, points: &mut [Vec3]) {
         const STEPS: usize = 28;
-        const DEPTH: f32 = 0.055;
+        const DEPTH: f32 = 0.034;
         let mut next = vec![Vec3::ZERO; self.relaxed.len()];
         for _ in 0..STEPS {
             for (v, next) in self.relaxed.iter().zip(&mut next) {

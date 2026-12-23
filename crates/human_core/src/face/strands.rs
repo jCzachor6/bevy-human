@@ -125,11 +125,20 @@ fn grid(
     })
 }
 
-/// The order of the vertices of a part: for each eye first the strips on the skin, then the hairs.
+/// A strip of quads on the skin or on the eye.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Strip {
+    /// Columns and rows.
+    pub size: (u32, u32),
+    /// The steps between the columns and the rows that a distant level keeps. A strip with the
+    /// steps 0 is not visible from there.
+    pub far: (u32, u32),
+}
+
+/// The order of the vertices of a part: for each eye first the strips, then the hairs.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Layout {
-    /// Columns and rows of each strip, and the steps between those that the level L2 keeps.
-    pub strips: &'static [((u32, u32), (u32, u32))],
+    pub strips: &'static [Strip],
     /// The knots of a hair: one more than an even number.
     pub knots: u32,
 }
@@ -137,11 +146,8 @@ pub(crate) struct Layout {
 impl Layout {
     /// The triangles of the whole part at a detail level. `None` for a mesh with another layout.
     pub fn indices(&self, vertices: usize, level: DetailLevel) -> Option<Vec<u32>> {
-        let strips: u32 = self
-            .strips
-            .iter()
-            .map(|((c, r), _)| (c + 1) * (r + 1))
-            .sum();
+        let count = |(columns, rows): (u32, u32)| (columns + 1) * (rows + 1);
+        let strips: u32 = self.strips.iter().map(|strip| count(strip.size)).sum();
         let half = u32::try_from(vertices).ok()? / 2;
         let hairs = half.checked_sub(strips)?;
         if !vertices.is_multiple_of(2) || !hairs.is_multiple_of(2 * self.knots) {
@@ -150,14 +156,16 @@ impl Layout {
         let mut indices = Vec::new();
         for side in [0, half] {
             let mut first = side;
-            for &((columns, rows), steps) in self.strips {
+            for strip in self.strips {
                 let steps = if level < DetailLevel::L2 {
                     (1, 1)
                 } else {
-                    steps
+                    strip.far
                 };
-                indices.extend(grid(first, (columns, rows), steps));
-                first += (columns + 1) * (rows + 1);
+                if steps != (0, 0) {
+                    indices.extend(grid(first, strip.size, steps));
+                }
+                first += count(strip.size);
             }
             // The list spreads any part of it over the whole brow or lid.
             let (hair, knot) = match level {

@@ -179,7 +179,7 @@ app.insert_resource(registry);
 ```
 
 Submit the usual `HumanRequest`. On a cache miss the worker checks the bake against the pinned
-packages, render variant, materials, brow atlas and clip. Keep the packages available for validation,
+packages, render variant, materials and clip. Keep the packages available for validation,
 textures, clip adaptation and live builds. A valid bake skips target loading and rig fitting.
 Read `HumanBuildSource` on the ready root. `Prebuilt` means the worker loaded the bake.
 `Generated` means it built the actor from the recipe. `Rebuilt` means it rejected the bake and

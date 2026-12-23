@@ -2,7 +2,7 @@
 //! the fitted skin above each eye. Below the hairs lies a bed: a strip on the skin with the shade
 //! between the hairs. From afar the bed alone is the brow.
 use super::strands::{
-    Knot, Layout, Lists, VARIANTS, interpolate_weights, lists, samples, smooth, tone_row,
+    Knot, Layout, Lists, Strip, VARIANTS, interpolate_weights, lists, samples, smooth, tone_row,
 };
 use super::{FaceKind, SIDES, Surface, error, group, mean};
 use crate::{
@@ -16,11 +16,13 @@ use crate::{
 use glam::Mat2;
 use std::sync::OnceLock;
 
-/// The knots of a hair, and the columns and rows of the bed.
 const KNOTS: usize = 5;
-const BED: (u32, u32) = (28, 6);
+const BED: Strip = Strip {
+    size: (28, 6),
+    far: (4, 3),
+};
 pub(crate) const LAYOUT: Layout = Layout {
-    strips: &[(BED, (4, 3))],
+    strips: &[BED],
     knots: KNOTS as u32,
 };
 /// The part of the brow that the image of the bed shows: from the nose to the tail, and from the
@@ -28,7 +30,7 @@ pub(crate) const LAYOUT: Layout = Layout {
 const BED_ALONG: [f32; 2] = [-0.05, 1.07];
 const BED_ACROSS: f32 = 128.0 / 88.0;
 /// The share of the listed hairs that a brow of the fullness 1 has.
-const USUAL: f32 = 0.68;
+const USUAL: f32 = 0.84;
 
 fn table(name: &str) -> Lists {
     lists(include_str!("../../programs/eyebrows.hairs"), name)
@@ -271,10 +273,11 @@ pub(super) fn build(
         // The bed. Its columns run to the left in the front view of both sides, so all its
         // triangles have the same order.
         let first = surface.positions.len() as u32;
-        for row in 0..=BED.1 {
-            let v = row as f32 / BED.1 as f32;
-            for column in 0..=BED.0 {
-                let u = column as f32 / BED.0 as f32;
+        let (columns, rows) = BED.size;
+        for row in 0..=rows {
+            let v = row as f32 / rows as f32;
+            for column in 0..=columns {
+                let u = column as f32 / columns as f32;
                 let u = if sign < 0.0 { u } else { 1.0 - u };
                 let x = BED_ALONG[0] + (BED_ALONG[1] - BED_ALONG[0]) * u;
                 let anchor = skin.anchor(line.place(x, BED_ACROSS * (1.0 - 2.0 * v)))?;
@@ -286,7 +289,7 @@ pub(super) fn build(
                 influence(&anchor, 1)?;
             }
         }
-        surface.grid(first, BED);
+        surface.grid(first, BED.size);
 
         let variant = (shape.seed as usize + index) % VARIANTS;
         for hair in hairs[variant].iter().take(count) {

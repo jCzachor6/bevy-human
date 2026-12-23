@@ -352,8 +352,11 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
                 id.as_str(),
                 "human.face/parts/lashes" | "human.face/parts/eyebrows"
             );
-            let mapped = cfg!(feature = "material-maps") && strands;
-            assert_eq!(material.anisotropy_strength, if mapped { 1.0 } else { 0.0 });
+            // Only the highlight of a hair stretches.
+            assert_eq!(
+                material.anisotropy_strength,
+                if strands { 1.0 } else { 0.0 }
+            );
             assert_eq!(
                 material.reflectance,
                 StandardMaterial::default().reflectance
@@ -366,7 +369,7 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
             }
             if id.as_str() == "human.face/parts/eyebrows" {
                 assert_eq!(material.alpha_mode, AlphaMode::Blend);
-                assert!(material.normal_map_texture.is_some());
+                assert!(material.base_color_texture.is_some());
                 face_parts += 1;
             }
             if id.as_str() == "human.face/parts/eyes" {

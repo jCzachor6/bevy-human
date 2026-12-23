@@ -33,7 +33,7 @@ pub const IRIS_ANGLE: f32 = 0.42;
 pub const EYE_IMAGE_ANGLE: f32 = 1.7;
 /// How far the middle of the cornea stands out of the eyeball, in radii. The lids are thicker,
 /// so a closed lid covers it.
-pub const CORNEA_HEIGHT: f32 = 0.078;
+pub const CORNEA_HEIGHT: f32 = 0.07;
 /// The gum row and the row of the biting edge of the upper arch in the teeth image, as
 /// a part of the image height. `teeth.ips` ends each upper crown at the row 60 of 128;
 /// the edge is one row before that, where each crown is opaque. The lower arch is the
@@ -89,7 +89,7 @@ const EYE_INPUTS: &[(&str, InputKind)] = &[
 const LASH_INPUTS: &[(&str, InputKind)] = &[
     ("tint", InputKind::Color),
     ("length", number(0.5, 1.4)),
-    ("fullness", number(0.5, 1.35)),
+    ("fullness", number(0.5, 1.5)),
     ("lower", number(0.0, 1.5)),
 ];
 const BROW_INPUTS: &[(&str, InputKind)] = &[
@@ -98,7 +98,7 @@ const BROW_INPUTS: &[(&str, InputKind)] = &[
     ("thickness", number(0.5, 1.5)),
     ("arch", number(0.0, 1.5)),
     ("height", number(-1.0, 1.0)),
-    ("fullness", number(0.4, 1.45)),
+    ("fullness", number(0.5, 1.5)),
 ];
 const TEETH_INPUTS: &[(&str, InputKind)] = &[("tint", InputKind::Color)];
 const TONGUE_INPUTS: &[(&str, InputKind)] = &[("tint", InputKind::Color)];
@@ -164,7 +164,8 @@ pub fn resolved(recipe: &HumanRecipe) -> Face {
         ("tint", darker(1.0 - 0.36 * light)),
         (
             "gray",
-            FaceInput::Number(hair.map_or(0.0, |hair| 0.85 * hair.gray)),
+            // The brows turn gray later than the hair.
+            FaceInput::Number(hair.map_or(0.0, |hair| 0.7 * hair.gray.powf(1.5))),
         ),
         (
             "thickness",
@@ -176,7 +177,7 @@ pub fn resolved(recipe: &HumanRecipe) -> Face {
         ),
         (
             "height",
-            FaceInput::Number(between(0.1, -0.4) + vary(4, 0.2)),
+            FaceInput::Number(between(0.1, -0.15) + vary(4, 0.2)),
         ),
         (
             "fullness",
@@ -544,46 +545,23 @@ pub fn eye_tangents(eyes: &RenderGeometry) -> Vec<[f32; 4]> {
         .collect()
 }
 
-/// One rest eye, measured before animation or LOD reduction.
-#[derive(Clone, Copy, Debug)]
-pub struct FittedEye {
-    pub center: Vec3,
-    /// The height of the opening between the lids over the center of the eye, in radii.
-    pub opening: Option<f32>,
-}
-
-/// Recover the fitted centers from the two poles of each sphere. This also
-/// works on prebuilt parts. The right sphere comes first in the draw, but
-/// callers use left, right order, as in [`eye_anchors`].
-pub fn fitted_eyes(parts: &[GeneratedPart]) -> Option<[FittedEye; 2]> {
-    let part = |kind: FaceKind| {
-        let id = kind.asset();
-        parts.iter().find(|p| p.asset == id).map(|p| &p.geometry)
-    };
-    let eyes = &part(FaceKind::Eyes)?.positions;
+/// Recover the fitted centers of the eyes from the two poles of each sphere, before animation
+/// or LOD reduction. This also works on prebuilt parts. The right sphere comes first in the draw,
+/// but callers use left, right order, as in [`eye_anchors`].
+pub fn fitted_eyes(parts: &[GeneratedPart]) -> Option<[Vec3; 2]> {
+    let id = FaceKind::Eyes.asset();
+    let part = parts.iter().find(|part| part.asset == id)?;
+    let eyes = &part.geometry.positions;
     if eyes.len() != 2 * EYE_VERTICES {
         return None;
     }
-    let lashes = part(FaceKind::Lashes);
-    let measure = |sphere: &[Vec3]| {
+    // The front pole is the top of the cornea.
+    let center = |sphere: &[Vec3]| {
         let (front, back) = (sphere[0], sphere[EYE_VERTICES - 1]);
-        let radius = front.distance(back) / (2. + CORNEA_HEIGHT);
-        let center = back + (front - back) / (2. + CORNEA_HEIGHT);
-        let root = |row: f32| {
-            let g = lashes?;
-            g.positions
-                .iter()
-                .zip(&g.uvs)
-                .filter(|(p, uv)| (uv.y - row).abs() < 1e-5 && (p.x - center.x).abs() < radius)
-                .min_by(|(p, _), (q, _)| (p.x - center.x).abs().total_cmp(&(q.x - center.x).abs()))
-                .map(|(p, _)| p.y)
-        };
-        let [top, bottom] = lashes::EDGES_V.map(root);
-        let opening = top.zip(bottom).map(|(t, b)| (t - b) / radius);
-        (radius > 1e-5).then_some(FittedEye { center, opening })
+        (front.distance(back) > 2e-5).then(|| back + (front - back) / (2. + CORNEA_HEIGHT))
     };
     let (right, left) = eyes.split_at(EYE_VERTICES);
-    Some([measure(left)?, measure(right)?])
+    Some([center(left)?, center(right)?])
 }
 
 fn eyes(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
@@ -1125,50 +1103,38 @@ mod tests {
     }
 
     #[test]
-    fn brow_layers_have_depth_and_follow_the_fitted_skin() {
+    fn brow_hairs_stand_on_the_fitted_skin_and_move_with_it() {
         let model = forehead();
         let weights = [0, 0, 1, 1].map(|bone| vec![Influence { bone, weight: 1.0 }]);
-        let face = Face::default();
         let mut fitted = model.logical_positions.clone();
         for p in &mut fitted {
             p.y *= 1.25;
         }
-        let part = eyebrows::build(&model, &fitted, &face, Some(&weights)).unwrap();
+        let part = eyebrows::build(&model, &fitted, &Face::default(), Some(&weights)).unwrap();
         let g = part.geometry;
         assert_eq!(g.positions.len(), part.skin_weights.len());
-        for (p, influences) in g.positions.iter().zip(&part.skin_weights) {
+        let (mut bed, mut tips) = (0, 0.0_f32);
+        for ((p, uv), influences) in g.positions.iter().zip(&g.uvs).zip(&part.skin_weights) {
             assert_eq!(influences.len(), 2);
             assert_eq!((influences[0].bone, influences[1].bone), (0, 1));
+            // Both sides of a ribbon have the influences of its middle.
             let top = p.y / 0.05;
-            assert!((influences[0].weight - (1.0 - top)).abs() < 1e-6);
-            assert!((influences[1].weight - top).abs() < 1e-6);
-            assert!((0.00035..=0.001501).contains(&p.z));
-        }
-        let mesh = eyebrows::BrowShape::from_face(&face).region_mesh();
-        assert_eq!(g.indices.len(), mesh.corners.len() * 2);
-        for region in &mesh.regions {
-            let mut height = 0.0_f32;
-            for &(index, canvas) in &region.triangles {
-                let at = index as usize * 3;
-                let [a, b, c] = canvas.map(Vec2::from);
-                assert!((b - a).perp_dot(c - a).abs() > 1e-8);
-                for i in at..at + 3 {
-                    let vertex = g.indices[i] as usize;
-                    assert_eq!(g.uvs[vertex].to_array(), mesh.corners[i]);
-                    height = height.max(g.positions[vertex].z);
-                }
-            }
-            if region.name == "roots" {
-                assert!(height <= 0.00101);
+            assert!((influences[0].weight - (1.0 - top)).abs() < 2e-3);
+            assert!((influences[1].weight - top).abs() < 2e-3);
+            // The skin is at z = 0.
+            if uv.y <= 0.5 {
+                bed += 1;
+                assert!((p.z - 0.0002).abs() < 1e-6);
             } else {
-                assert!(height > 0.0013, "{}", region.name);
+                assert!((0.00014..0.0016).contains(&p.z), "{p}");
+                tips = tips.max(p.z);
             }
         }
+        assert!(bed > 0 && tips > 0.001);
     }
 
     #[test]
     fn brow_controls_change_the_shape_and_keep_triangles_facing_out() {
-        use crate::recipe::FaceInput;
         let model = forehead();
         let generate = |face: &Face| {
             let part = eyebrows::build(&model, &model.logical_positions, face, None).unwrap();
@@ -1191,26 +1157,73 @@ mod tests {
         assert_ne!(natural, generate(&face));
         face.eyebrows.seed = Some(0);
         assert_eq!(natural, generate(&face));
+        // The hairs of the left side are not those of the right side.
+        let (right, left) = natural.split_at(natural.len() / 2);
+        assert_eq!(right.len(), left.len());
+        let mirrored = |(a, b): (&Vec3, &Vec3)| (*a * Vec3::new(-1.0, 1.0, 1.0)).distance(*b);
+        assert!(right.iter().zip(left).map(mirrored).fold(0.0, f32::max) > 0.002);
         for seed in [0, 7, 12, 31, u32::MAX] {
             face.eyebrows.seed = Some(seed);
-            let mut shape = |arch, thickness| {
-                face.eyebrows
-                    .inputs
-                    .insert("arch".into(), FaceInput::Number(arch));
-                face.eyebrows
-                    .inputs
-                    .insert("thickness".into(), FaceInput::Number(thickness));
+            let mut shape = |values: [(&str, f64); 4]| {
+                for (name, value) in values {
+                    face.eyebrows
+                        .inputs
+                        .insert(name.into(), FaceInput::Number(value));
+                }
                 generate(&face)
             };
-            let flat = shape(0.3, 0.5);
-            let arched = shape(1.5, 0.5);
-            let wide = shape(0.3, 1.5);
-            let full = shape(1.5, 1.5);
-            assert!(flat.len() < wide.len());
-            assert_eq!(wide.len(), full.len());
+            let mut brow = |arch, thickness, height, fullness| {
+                shape([
+                    ("arch", arch),
+                    ("thickness", thickness),
+                    ("height", height),
+                    ("fullness", fullness),
+                ])
+            };
+            let (flat, arched) = (brow(0.0, 0.5, 0.0, 1.0), brow(1.5, 0.5, 0.0, 1.0));
+            let (wide, high) = (brow(0.0, 1.5, 0.0, 1.0), brow(0.0, 0.5, 1.0, 1.0));
+            let (thin, full) = (brow(0.0, 0.5, 0.0, 0.5), brow(1.5, 1.5, 1.0, 1.5));
             let top = |p: &[Vec3]| p.iter().map(|p| p.y).fold(0.0, f32::max);
-            assert!(top(&arched) > top(&flat) + 0.005);
-            assert!(top(&full) > top(&arched) + 0.001);
+            assert!(top(&arched) > top(&flat) + 0.002);
+            assert!(top(&wide) > top(&flat) + 0.002);
+            assert!(top(&high) > top(&flat) + 0.002);
+            assert!(thin.len() < flat.len() && flat.len() < full.len());
+        }
+    }
+
+    /// The strand material reads each hair back from its ribbon, at full and at reduced detail.
+    #[test]
+    fn every_detail_level_keeps_whole_hairs() {
+        use crate::lod::{DetailLevel, SurfaceKind, reduce};
+        let model = forehead();
+        let part = eyebrows::build(&model, &model.logical_positions, &Face::default(), None)
+            .unwrap()
+            .geometry;
+        let kind = SurfaceKind::Face(FaceKind::Eyebrows);
+        let mut last = usize::MAX;
+        for level in DetailLevel::ALL {
+            let g = reduce(&part, &[], kind, level).unwrap().geometry;
+            assert!(g.indices.len() < last, "{level:?}");
+            last = g.indices.len();
+            let strands = strands::Strands::of(&g);
+            let mut hairs = 0;
+            for (i, ([half, row], uv)) in strands.widths.iter().zip(&g.uvs).enumerate() {
+                if uv.y <= 0.5 {
+                    assert_eq!((*half, strands.positions[i]), (0.0, g.positions[i]));
+                    continue;
+                }
+                // Both sides of a knot meet in the middle of the hair.
+                let j = i ^ 1;
+                assert_eq!(*half, -strands.widths[j][0]);
+                assert!((2e-6..6e-5).contains(&half.abs()), "{half}");
+                assert_eq!(strands.positions[i], strands.positions[j]);
+                assert!(((row - 0.5) * 16.0 - 0.5).rem_euclid(1.0) < 1e-3, "{row}");
+                let along = Vec3::from_slice(&strands.tangents[i]);
+                assert!(along.is_normalized() && along.dot(strands.normals[i]).abs() < 1e-5);
+                hairs += usize::from(uv.x == 0.0);
+            }
+            // Far away only the bed is left.
+            assert_eq!(hairs > 0, level < DetailLevel::L2, "{level:?}");
         }
     }
 

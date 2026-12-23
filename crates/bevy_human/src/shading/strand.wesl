@@ -22,10 +22,10 @@ struct StrandValues {
     fibre: vec3<f32>,
     // How far the normal of a hair turns from the skin below it to the viewer.
     round: f32,
+    // The light that reaches the root and the tip of a hair between the others.
+    light: vec2<f32>,
     // The cover of the strips on the skin, as a factor of their image.
     bed: f32,
-    // The light that reaches the root of a hair between the others.
-    root: f32,
     // The first row of the tears in the image. No row of a brow is below it.
     tears: f32,
     // The roughness of the tears.
@@ -120,10 +120,11 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         pbr.anisotropy_T = normalize(cross(pbr.N, along) + vec3(1e-6, 0.0, 0.0));
         pbr.anisotropy_B = along;
 }
-        // The others hide the light from the root.
-        let depth = mix(values.root, 1.0, smoothstep(0.0, 0.7, in.uv.x));
-        pbr.diffuse_occlusion *= depth;
-        pbr.specular_occlusion *= depth;
+        // The other hairs take a part of the light, most of it at the root. That goes for the
+        // light of the lamps as well, so it is a factor of the colour.
+        let light = mix(values.light.x, values.light.y, smoothstep(0.0, 0.7, in.uv.x));
+        pbr.material.base_color = vec4(pbr.material.base_color.rgb * light, pbr.material.base_color.a);
+        pbr.specular_occlusion *= light;
         out.color = apply_pbr_lighting(pbr);
     } else if in.uv.y > values.tears {
         // Only the reflections of the tears show. Their brightness is their cover.
