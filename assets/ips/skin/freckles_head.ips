@@ -1,20 +1,23 @@
 // Freckles of the head, for one side: bevy-human paints this program for each side
 // with `side` 0 (right) and 1 (left). Most on the nose and the cheeks, a few on the
-// forehead, the chin and the temples.
+// forehead, the chin and the temples. The canvas has two pixels for each pixel of the region
+// along an edge; the places below are in pixels of the region.
 //
 // The family (whether there are freckles, how many, their colour) comes from named
 // streams without the side, so both sides and freckles_body.ips agree. Only the places
 // of the freckles depend on the side.
 //
+// Freckles have three sizes, from about 3 mm down to half a millimetre. The large ones are the
+// darkest, and each size has faded ones. They lie in clusters that thin out.
+//
 // Inputs: `amount` from 0 to 1 (-1 rolls it: no freckles for about half of the seeds),
-// `tint` (transparent: a brown of the tone).
-// Maps: each freckle reflects a little less light.
+// `tint` (transparent: more melanin in the tone).
 // Variety: high
 enable mesh_regions
 import skin from "skin.ips"
 
 asset FrecklesHead {
-  size 690x730
+  size 1380x1460
   input color tone = #00000000
   input f32 side = 0.0
   input f32 age = 0.0
@@ -23,41 +26,47 @@ asset FrecklesHead {
   input mesh {
     region chart
   }
-  output specular shine
 
-  draw(chart, width = 690, height = 730, blend = surface.source_over) {
-    base = #c58c6a
+  // The pixels of the canvas for each pixel of the region, along an edge.
+  const f32 K = 2.0
+
+  draw(chart, width = 1380, height = 1460, blend = surface.source_over) {
+    base = #c89d85
     if (tone.a != 0) {
       base = color.set_a(tone, 255)
     }
     m = skin.Skin(base = base)
     share = freckle_density(amount)
     dot = freckle_tint(m.base, tint)
-    side_seed = int(side)
+    rolls = seed.initial().fork("freckle spots").fork(int(side))
     if (share > 0.01) {
-      // Larger and smaller spots, and about half of them faded or gone, so that the
-      // freckles are not a regular pattern. The noise is only in the box of the areas
-      // that have freckles: the face from the temple to the centre line.
-      large = noise.mask({420, 236}, {270, 420}, noise.mode_cell, {0.2, 0.2}, 0.14 + 0.12 * share, seed.initial().fork("freckle spots").fork(side_seed), octaves = 1, softness = 0.06, comparison = noise.below, warp_amount = 0.35)
-      small = noise.mask({420, 236}, {270, 420}, noise.mode_cell, {0.42, 0.42}, 0.12 + 0.1 * share, seed.initial().fork("small freckles").fork(side_seed), octaves = 1, softness = 0.06, comparison = noise.below, warp_amount = 0.0)
-      keep = noise.mask({420, 236}, {270, 420}, noise.mode_value, {0.3, 0.3}, 0.55 - 0.25 * share, seed.initial().fork("freckle keep").fork(side_seed), octaves = 1, softness = 0.3, comparison = noise.above, warp_amount = 0.0)
-      spots = mask.intersect(mask.union(large, small), keep)
-      clusters = noise.mask({420, 236}, {270, 420}, noise.mode_fbm, {0.03, 0.03}, 0.25 - 0.5 * share, seed.initial().fork("freckle clusters").fork(side_seed), octaves = 2, softness = 0.6, comparison = noise.above, warp_amount = 0.0)
+      clusters = noise.mask({840, 440}, {540, 860}, noise.mode_fbm, {0.034, 0.036} / K, 0.22 - 0.55 * share, rolls.fork("clusters"), octaves = 3, softness = 0.55, comparison = noise.above, warp_amount = 0.3)
       layer area(alpha = surface.source_over) {
-        area_spot(600.0, 470.0, 72.0, 54.0, 80)
-        area_spot(675.0, 462.0, 24.0, 42.0, 80)
-        area_spot(640.0, 300.0, 60.0, 56.0, 30)
-        area_spot(660.0, 622.0, 40.0, 30.0, 24)
-        area_spot(470.0, 420.0, 50.0, 60.0, 20)
+        place(604.0, 462.0, 92.0, 62.0, 0.95)
+        place(684.0, 452.0, 42.0, 60.0, 0.95)
+        place(640.0, 300.0, 96.0, 70.0, 0.52)
+        place(664.0, 612.0, 60.0, 40.0, 0.42)
+        place(500.0, 440.0, 74.0, 80.0, 0.40)
+        place(646.0, 516.0, 44.0, 34.0, 0.55)
       }
-      marks = mask.intersect(mask.intersect(spots, clusters), mask.from(area))
-      surface.paint(marks, color.set_a(dot, int(90.0 + 130.0 * share)), blend = surface.source_over)
-      // A freckle reflects a little less light.
-      layer pigment(alpha = surface.source_over) {
-        surface.paint(marks, color.set_a(m.shine_freckle, int(90.0 + 130.0 * share)), blend = surface.source_over)
+      region_mask = mask.intersect(clusters, mask.from(area))
+      layer marks(alpha = surface.source_over) {
+        clip(region_mask) {
+          spots(dot, rolls.fork(1), 0.135, 0.13 + 0.12 * share, 0.62, 0.34 + 0.48 * share)
+          spots(dot, rolls.fork(2), 0.235, 0.13 + 0.11 * share, 0.55, 0.30 + 0.42 * share)
+          spots(dot, rolls.fork(3), 0.430, 0.13 + 0.09 * share, 0.50, 0.26 + 0.36 * share)
+        }
       }
-      shine = pigment
+      surface.paint(marks, blend = surface.source_over)
     }
+  }
+
+  // The freckles of one size: one place for each cell of the noise, `reach` of the cell wide.
+  // A slower noise fades some of them and takes others away.
+  spots(dot: color, rolls: seed, often: f32, reach: f32, kept: f32, strength: f32) {
+    cells = noise.mask({840, 440}, {540, 860}, noise.mode_cell, {often, often * 1.08} / K, reach, rolls, octaves = 1, softness = 0.085, comparison = noise.below, warp_amount = 0.42)
+    faded = noise.mask({840, 440}, {540, 860}, noise.mode_value, {often * 0.83, often * 0.9} / K, kept, rolls.fork("keep"), octaves = 1, softness = 0.42, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(mask.intersect(cells, faded), color.set_a(dot, int(255.0 * strength)), blend = surface.source_over)
   }
 
   // How many freckles: the input, or a roll. Without the input about half of the seeds
@@ -76,7 +85,7 @@ asset FrecklesHead {
     return 0.15 + 0.85 * level
   }
 
-  // The colour of the freckles: the input, or a brown of the tone.
+  // The colour of the freckles: the input, or the tone under more melanin.
   freckle_tint(tone_base: color, chosen: color) -> color {
     stream.push(seed.initial().fork("freckle tint"))
     shade = 0.0 to 1.0 with gaussian(mean = 0.5, sigma = 0.18)
@@ -84,14 +93,19 @@ asset FrecklesHead {
     if (chosen.a != 0) {
       return color.set_a(chosen, 255)
     }
-    return color.mix(tone_base, #6a3418, 0.3 + 0.25 * shade)
+    return color.mul(tone_base, color.mix(#c88f68, #a06a48, shade))
   }
 
-  // A soft area for a mask: ovals that grow toward the middle, each with `alpha`.
-  area_spot(x: f32, y: f32, rx: f32, ry: f32, alpha: i32) {
-    for i in 0..8 {
-      k = 1.0 - float(i) / 8.0
-      oval(x, y, rx * k, ry * k, color.set_a(#ffffff, alpha))
+  // A soft area for a mask, with `strength` in its middle.
+  place(x: f32, y: f32, rx: f32, ry: f32, strength: f32) {
+    previous = 0.0
+    for step in 0..16 {
+      t = (float(step) + 1.0) / 16.0
+      coverage = strength * smoothstep(0.0, 1.0, t)
+      alpha = (coverage - previous) / (1.0 - previous)
+      radius = lerp(1.0, 0.25, t) * K
+      oval(x * K, y * K, rx * radius, ry * radius, color.set_a(#ffffff, int(255.0 * alpha + 0.5)))
+      previous = coverage
     }
   }
 }

@@ -1,5 +1,5 @@
 //! Worker-side preparation. No world assets change until every surface is ready.
-mod blocks;
+pub(crate) mod blocks;
 mod detail;
 mod hair;
 mod uploads;
@@ -8,7 +8,7 @@ use crate::{HumanLodLevel as Level, HumanPart};
 use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
 use bevy::{
     asset::RenderAssetUsages,
-    image::{CompressedImageFormatSupport, CompressedImageFormats, ImageSampler, ImageType},
+    image::{CompressedImageFormats, ImageSampler, ImageType},
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
@@ -44,6 +44,8 @@ pub(crate) struct RenderCache {
     archives: Option<Arc<Cache<PaintKey, detail::Archive>>>,
     meshes: Arc<Cache<MeshKey, RestMesh>>,
     binds: Arc<Cache<ContentDigest, Upload<SkinnedMeshInverseBindposes>>>,
+    /// The skin of this build has a colour image of 4096 pixels. See `HumanSkinDetail`.
+    pub fine_skin: bool,
     /// The block formats of the device.
     blocks: Blocks,
 }
@@ -55,6 +57,7 @@ impl Default for RenderCache {
             archives: None,
             meshes: Arc::new(Cache::new(0)),
             binds: Arc::new(Cache::new(0)),
+            fine_skin: false,
             blocks: Blocks::None,
         }
     }
@@ -63,9 +66,8 @@ impl Default for RenderCache {
 impl RenderCache {
     /// The cache of a world, for a worker, with the formats of the device that draws it.
     pub fn of(world: &World) -> Self {
-        let formats = world.get_resource::<CompressedImageFormatSupport>();
         Self {
-            blocks: formats.map_or(Blocks::None, |formats| Blocks::of(formats.0)),
+            blocks: Blocks::of_device(world),
             ..world.resource::<Self>().clone()
         }
     }
@@ -84,7 +86,8 @@ struct PaintKey {
 }
 
 /// What the images of a paint hold: colour, normal, occlusion, surface, coat, thickness and
-/// anisotropy. The occlusion of a package has its value in red.
+/// anisotropy. The occlusion of a package has its value in red. For the shader of the skin the
+/// coat has the thickness too.
 const CONTENTS: [Content; 7] = [
     Content::Color,
     Content::Normal,
@@ -283,7 +286,13 @@ pub(crate) fn prepare(
             let layout = human_core::skin::layout(&materials.human.model);
             let layout = layout.as_ref().as_ref().map_err(|why| error(why.clone()))?;
             let skin = human_core::hair::rooted_skin(recipe);
-            human_core::skin::image_key(&skin, recipe.face.seed, recipe.body.age, layout)?
+            human_core::skin::image_key(
+                &skin,
+                recipe.face.seed,
+                recipe.body.age,
+                layout,
+                materials.fine_skin,
+            )?
         } else {
             materials
                 .packages
@@ -375,6 +384,15 @@ pub(crate) fn prepare(
     })
 }
 
+/// Whether the shader of the skin draws this material.
+fn is_tissue(id: &AssetId) -> bool {
+    *id == human_core::skin::material()
+        || matches!(
+            FaceKind::from_material(id),
+            Some(FaceKind::Teeth | FaceKind::Tongue)
+        )
+}
+
 fn over_budget() -> HumanError {
     HumanError::new(
         ErrorCode::HumanResourceLimit,
@@ -393,12 +411,17 @@ fn paint(
     let mut remaining = initial_budget;
     if *id == human_core::skin::material() {
         // The first skin of the process paints the tiles that its shader needs, on this thread.
-        // A host that brings painted skins and no painter has none: its skin is smooth.
-        let _ = human_face::skin::relief();
+        crate::shading::prepare_relief(blocks);
     }
-    let resolved =
+    let mut resolved =
         human_assets::export::resolve_material(materials, id, body.then_some(&Surface::default()))
             .map_err(|e| error(e.to_string()).with_asset(id))?;
+    if is_tissue(id) {
+        crate::shading::pack(&mut resolved.maps);
+    } else if !cfg!(feature = "material-maps") {
+        // Skip the work for a map that the shader cannot use.
+        resolved.maps.coat = None;
+    }
     let material = resolved.material;
     let kinds = resolved.maps.kinds;
     let mut images = [const { None }; 7];
@@ -407,8 +430,6 @@ fn paint(
         resolved.normal,
         resolved.occlusion,
         resolved.maps.surface,
-        // Skip the work for maps that the shader cannot use.
-        #[cfg(feature = "material-maps")]
         resolved.maps.coat,
         #[cfg(feature = "material-maps")]
         resolved.maps.thickness,

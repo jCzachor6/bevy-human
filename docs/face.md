@@ -134,9 +134,9 @@ The parts are surfaces of the human, after the fitted attachments, in this order
 
 A roughness map replaces the roughness of the material. A painter that gives no roughness map gives roughness
 `0.22` to the eyes, `0.7` to the brows, `0.3` to the teeth, and `0.5` to the tongue. The direction of the highlights makes the highlights
-of the hairs long, along each hair. The plugin shows the maps as it shows the maps of the
-[painted skin](skin.md#material-maps): the clear coat, the subsurface scattering, the thickness,
-and the direction of the highlights need the feature `material-maps`.
+of the hairs long, along each hair. The teeth and the tongue have the material of the
+[skin](skin.md#light), which shows all their maps. The clear coat of the eyes and the direction of the
+highlights need the feature `material-maps`.
 
 No package holds these IDs. The package ID `human.face` is reserved, and a recipe cannot select it.
 `human_assets::export::resolve_material` paints the image of a face material from the `face` section.

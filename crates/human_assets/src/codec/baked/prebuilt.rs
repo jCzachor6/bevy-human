@@ -128,7 +128,7 @@ fn dependencies(
             let layout = skin::layout(&request.model);
             let layout = layout.as_ref().as_ref().map_err(|why| invalid(why))?;
             let skin = human_core::hair::rooted_skin(r);
-            skin::image_key(&skin, r.face.seed, r.body.age, layout)?
+            skin::image_key(&skin, r.face.seed, r.body.age, layout, false)?
         } else {
             package(&id)?
         };

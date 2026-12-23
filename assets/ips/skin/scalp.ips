@@ -16,7 +16,7 @@ enable mesh_regions
 import chart from "../hair/layout.ips"
 
 asset Scalp {
-  size 690x730
+  size 1380x1460
   input color tone = #00000000
   input f32 side = 0.0
   input f32 age = 0.0

@@ -91,7 +91,8 @@ struct RegistryInner {
 }
 
 /// The default memory for kept painted skins: four skins of five images of 16 MiB (the
-/// colour, the normal directions and three packed material maps).
+/// colour, the normal directions and three packed material maps), or two whose fine colour
+/// takes 64 MiB.
 #[cfg(feature = "render")]
 const SKIN_CACHE_BYTES: usize = 320 * 1024 * 1024;
 
@@ -343,7 +344,8 @@ impl HumanPackageRegistry {
         self
     }
 
-    /// Keep at most this number of bytes of painted skins. A painted skin has 80 MiB.
+    /// Keep at most this number of bytes of painted skins. A painted skin has 80 MiB, or 128 MiB
+    /// with the fine colour that every human but an NPC gets.
     /// The plugin keeps the skins of the most recent humans, so a human that is built
     /// again for new clothes or a new pose is not painted again. The default is 320 MiB.
     /// With 0 the registry keeps no raw skin after painting. The render cache can still reuse the uploaded maps.
@@ -566,6 +568,7 @@ impl HumanPackageRegistry {
                 packages: &owned,
                 human: &resolved,
                 skins: Some(&self.inner.skins),
+                fine_skin: render.fine_skin,
                 threads: human_assets::export::paint_threads(),
             },
             &variant.products,

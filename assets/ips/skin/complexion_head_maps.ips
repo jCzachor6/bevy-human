@@ -1,0 +1,192 @@
+// The maps of the fine detail on the face: where the pores and the fine lines go, the shallow
+// wrinkles, and the film of oil. complexion_head.ips paints the colour. The two sides have the
+// same finish and different marks. The head chart also reaches the enlarged islands of the
+// lids and lips. Use one mask per feature for all its maps. Keep the wet margins clear.
+enable mesh_regions
+
+asset ComplexionHeadMaps {
+  size 690x730
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input f32 pores = -1.0
+  input f32 oiliness = -1.0
+  input f32 capillaries = -1.0
+  input f32 pigmentation = -1.0
+  input f32 cavity = -1.0
+  input f32 fine_wrinkles = -1.0
+  input mesh {
+    region chart
+  }
+  output normal relief
+  output roughness finish
+  output ao occluded
+  output specular shine
+  output emission grain
+
+  draw(chart, width = 690, height = 730, blend = surface.source_over) {
+    key = seed.initial().fork("complexion")
+    local = key.fork(int(side))
+    // 0 for a young adult (an `age` of 0.5), 1 from about 75 years.
+    maturity = smoothstep(0.50, 0.90, age)
+    open = level(pores, key.fork("pores"), 0.52 + 0.13 * maturity)
+    oil = level(oiliness, key.fork("oil"), 0.57 - 0.12 * maturity)
+    shade = level(cavity, key.fork("cavity"), 0.56)
+    lines = level(fine_wrinkles, key.fork("lines"), 0.24 + 0.52 * maturity)
+
+    // Keep detail away from the wet margins. The oil film continues
+    // across the middle of the face. Only broad pigment fades there.
+    layer face(alpha = surface.source_over) {
+      zone(642.0, 414.0, 190.0, 218.0, 1.0, 0.41)
+      zone(618.0, 319.0, 144.0, 110.0, 0.95, 0.34)
+      zone(634.0, 527.0, 162.0, 120.0, 1.0, 0.36)
+      zone(687.0, 607.0, 73.0, 55.0, 1.0, 0.37)
+    }
+    layer reserved(alpha = surface.source_over) {
+      zone(617.0, 411.0, 48.0, 25.0, 1.0, 0.58)
+      zone(689.0, 553.0, 60.0, 46.0, 1.0, 0.74)
+      zone(674.0, 488.0, 14.0, 12.0, 1.0, 0.54)
+    }
+    area = mask.subtract(mask.from(face), mask.from(reserved))
+
+    // The pores and the fine lines come from the tiles of the shader. This map says how deep
+    // they are: open pores on the nose and beside it, on the chin and between the brows, and
+    // smaller ones out to the ear; lines on the forehead, around the eye and on the jaw.
+    fields = noise.mask({445, 192}, {245, 480}, noise.mode_fbm, {0.077, 0.067}, 0.04, local.fork("clusters"), octaves = 2, softness = 0.45, comparison = noise.above, warp_amount = 0.0)
+    texture = mask.intersect(noise.mask({445, 192}, {245, 480}, noise.mode_value, {0.81, 0.9}, 0.54, local.fork("grain"), octaves = 1, softness = 0.42, comparison = noise.above, warp_amount = 0.0), area)
+    creases = mask.intersect(wrinkles(local), area)
+    layer fine(alpha = surface.source_over) {
+      surface.paint(area, places(0.42, 0.55, open, lines))
+      spread(676.0, 320.0, 120.0, 86.0, places(0.52, 0.72, open, lines), 0.9, 0.3)
+      spread(600.0, 470.0, 92.0, 70.0, places(0.86, 0.30, open, lines), 0.95, 0.25)
+      spread(683.0, 452.0, 42.0, 70.0, places(1.0, 0.12, open, lines), 1.0, 0.45)
+      spread(666.0, 486.0, 26.0, 24.0, places(1.0, 0.10, open, lines), 1.0, 0.4)
+      spread(684.0, 612.0, 62.0, 36.0, places(0.92, 0.25, open, lines), 0.95, 0.3)
+      spread(617.0, 408.0, 62.0, 34.0, places(0.10, 0.95, open, lines), 1.0, 0.55)
+      spread(689.0, 553.0, 62.0, 34.0, places(0.30, 0.40, open, lines), 0.9, 0.5)
+    }
+    layer kept(alpha = surface.source_over) {
+      clip(mask.invert(mask.from(wet_margins()))) {
+        surface.paint(fine, blend = surface.source_over)
+      }
+    }
+    grain = kept
+
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 690, 730, #808080)
+      surface.paint(creases, color.set_a(#303030, int(255.0 * lines)))
+    }
+    layer directions(encoding = surface.normal) {
+      surface.paint(height.normal(1.08))
+    }
+    relief = directions
+
+    // Sebum is patchy. It lies on the forehead, the nose and the chin, and only in weak patches
+    // on the cheeks. Leave the floor of a pore and each groove matt.
+    layer film(alpha = surface.source_over) {
+      zone(682.0, 318.0, 97.0, 80.0, 0.82, 0.16)
+      zone(685.0, 426.0, 32.0, 90.0, 0.83, 0.18)
+      zone(683.0, 472.0, 30.0, 35.0, 0.91, 0.24)
+      zone(602.0, 455.0, 71.0, 28.0, 0.16, 0.18)
+      zone(682.0, 608.0, 47.0, 32.0, 0.62, 0.12)
+    }
+    oil_mask = mask.intersect(mask.from(film), area)
+    layer finish_map(alpha = surface.source_over) {
+      surface.paint(oil_mask, color.set_a(#8c8c8c, int(236.0 * oil)))
+      surface.paint(mask.intersect(fields, area), color.set_a(#9c9c9c, int(96.0 * oil)))
+      surface.paint(texture, color.set_a(#dfdfdf, int(212.0 * oil)))
+      surface.paint(creases, color.set_a(#ffffff, int(255.0 * lines)))
+    }
+    finish = finish_map
+    // Cavity occlusion only affects indirect light and the reflection.
+    // The same features carry the normal, so the lit side can change.
+    layer ambient(alpha = surface.source_over) {
+      surface.paint(creases, color.set_a(#858585, int(255.0 * lines * shade)))
+    }
+    occluded = ambient
+    layer reflection(alpha = surface.source_over) {
+      surface.paint(creases, color.set_a(#888888, int(255.0 * lines * shade)))
+    }
+    shine = reflection
+  }
+
+  // The depth of the pores in red and of the fine lines in green.
+  places(open: f32, lined: f32, pores: f32, lines: f32) -> color {
+    return rgb(int(255.0 * clamp(open * (0.35 + 1.25 * pores), 0.0, 1.0)), int(255.0 * clamp(lined * (0.45 + 0.9 * lines), 0.0, 1.0)), 0)
+  }
+
+  // The edge of the lids, the red of the lips and the nostril have no fine relief.
+  wet_margins() -> layer {
+    layer wet(alpha = surface.source_over) {
+      zone(618.0, 407.0, 29.0, 8.0, 1.0, 0.62)
+      zone(689.0, 553.0, 42.0, 13.0, 1.0, 0.8)
+      zone(674.0, 488.0, 12.0, 9.0, 1.0, 0.5)
+    }
+    return wet
+  }
+
+  // A soft zone in one color: full in its core, nothing at its edge.
+  spread(x: f32, y: f32, rx: f32, ry: f32, tint: color, strength: f32, core: f32) {
+    layer shape(alpha = surface.source_over) {
+      zone(x, y, rx, ry, strength, core)
+    }
+    surface.paint(mask.from(shape), tint, blend = surface.source_over)
+  }
+
+  level(chosen: f32, rolls: seed, centre: f32) -> f32 {
+    if (chosen >= 0.0) {
+      return chosen
+    }
+    stream.push(rolls)
+    shift = -0.17 to 0.17
+    stream.pop()
+    return clamp(centre + shift, 0.0, 1.0)
+  }
+
+  // Accumulate smooth coverage from the edge to a small inner ellipse.
+  // Source-over already contains the opacity of all previous ovals.
+  zone(x: f32, y: f32, rx: f32, ry: f32, strength: f32, core: f32) {
+    steps = int(clamp(max(rx, ry) * 0.36, 12.0, 64.0))
+    previous = 0.0
+    for step in 0..steps {
+      t = (float(step) + 1.0) / float(steps)
+      coverage = strength * smoothstep(0.0, 1.0, t)
+      alpha = (coverage - previous) / (1.0 - previous)
+      radius = lerp(1.0, core, t)
+      oval(x, y, rx * radius, ry * radius, color.set_a(#ffffff, int(255.0 * alpha + 0.5)))
+      previous = coverage
+    }
+  }
+
+  // Short relaxed lines. The age layer adds the longer, deeper folds.
+  wrinkles(rolls: seed) -> mask {
+    stream.push(rolls.fork("fine lines"))
+    layer grooves(alpha = surface.source_over) {
+      for k in 0..14 {
+        x = 569.0 to 666.0
+        y = 279.0 to 353.0
+        length = 11.0 to 36.0
+        curve({x, y}, {x + length * 0.47, y - (1.0 to 3.75)}, {x + length, y + (-2.0 to 2.0)}, 0.9, #ffffff9b)
+      }
+      for k in 0..5 {
+        a = 2.51 + float(k) * 0.25 + (-0.08 to 0.08)
+        span = 10.0 to 22.0
+        x = 586.0 to 594.0
+        y = 408.0 to 415.0
+        curve({x, y}, {x - span * 0.53, y + sin(a) * span * 0.25}, {x + cos(a) * span, y + sin(a) * span}, 0.85, #ffffffb0)
+      }
+      for k in 0..4 {
+        x = 581.0 to 605.0
+        y = 426.0 to 434.0
+        curve({x, y}, {x + 16.0, y + 8.0}, {x + (24.0 to 43.0), y + 3.0}, 0.8, #ffffff90)
+      }
+      for k in 0..7 {
+        x = 631.0 to 656.0
+        y = 501.0 to 572.0
+        curve({x, y}, {x - 3.6, y + 7.0}, {x - 4.7, y + (12.0 to 19.0)}, 0.8, #ffffff78)
+      }
+    }
+    stream.pop()
+    return mask.from(grooves)
+  }
+}

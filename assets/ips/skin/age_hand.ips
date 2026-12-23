@@ -4,7 +4,7 @@
 // grooves.
 //
 // Inputs: `strength` from 0 to 1 (-1: from the age of the body, nothing before about
-// 40 years).
+// 25 years).
 // Variety: medium
 enable mesh_regions
 import skin from "skin.ips"
@@ -26,18 +26,18 @@ asset AgeHand {
   const list<vec2> nail_tip = [{-1.0, 0.09}, {-0.98, 0.22}, {-0.7, 0.72}, {0.05, 1.0}, {0.2, 0.98}]
 
   draw(chart, width = 403, height = 389, blend = surface.source_over) {
-    base = #c58c6a
+    base = #c89d85
     if (tone.a != 0) {
       base = color.set_a(tone, 255)
     }
     m = skin.Skin(base = base)
     level = strength
     if (strength < 0.0) {
-      level = smoothstep(0.55, 1.0, age)
+      level = smoothstep(0.50, 0.90, age)
     }
     side_seed = int(side)
     if (level > 0.01) {
-      spot = color.mix(m.base, #6a4028, 0.32)
+      spot = color.mul(m.base, #b8845e)
       layer marks(alpha = surface.source_over) {
         stream.push(seed.initial().fork("age spots").fork(side_seed))
         count = int(level * 10.0 + 0.5)

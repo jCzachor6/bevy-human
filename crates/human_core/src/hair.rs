@@ -6,6 +6,7 @@ use crate::{
     geometry::BaseModel,
     profile::hm08::BODY,
     recipe::{BeardStyle, Body, Face, FaceInput, HairStyle, HumanRecipe, Skin},
+    skin::STUBBLE,
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::OnceLock};
@@ -360,8 +361,6 @@ pub fn rooted_skin(recipe: &HumanRecipe) -> Skin {
 
 /// The layer of the skin that shows the roots of the hair.
 pub const SCALP: &str = "scalp";
-/// The layer of the skin that shows the shadow of a beard.
-pub const STUBBLE: &str = "stubble";
 
 /// The scalp chart: directions from the middle of the reference head of `hm08`, on which the
 /// head is about a ball. A point of the scalp keeps its place on the chart on every body.

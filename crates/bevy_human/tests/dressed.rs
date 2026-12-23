@@ -69,11 +69,14 @@ fn parts(app: &mut App, root: Entity) -> Vec<PartRecord> {
         .world_mut()
         .query::<(Entity, &HumanOwned, &HumanPart, &Mesh3d)>();
     let world = app.world();
-    query
+    let mut parts: Vec<_> = query
         .iter(world)
         .filter(|(_, owned, _, _)| owned.root == root)
         .filter_map(|(e, _, part, mesh)| Some((e, part.clone(), mesh.id(), material_id(world, e)?)))
-        .collect()
+        .collect();
+    // The order of a query changes with the components of the entities.
+    parts.sort_by_key(|part| part.0);
+    parts
 }
 /// The hair has its own material type, so `parts` does not list it.
 fn hair_mesh(app: &mut App, root: Entity) -> AssetId<Mesh> {
