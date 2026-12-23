@@ -6,18 +6,27 @@ use bevy::{
     image::{ImageAddressMode, ImageFilterMode, ImageSamplerDescriptor},
     render::render_resource::{TextureViewDescriptor, TextureViewDimension},
 };
-use human_core::garment::{GarmentLook, GarmentMaterial};
+use human_core::garment::{GarmentLook, GarmentMaterial, Tile};
 
 /// A tile or the trims, for all garments of a world.
 pub(crate) struct SharedImage {
     upload: Upload<Image>,
     pub bytes: usize,
+    /// The mean pixel of each layer.
+    means: Vec<[u8; 4]>,
 }
 
 impl SharedImage {
     fn new(image: Image) -> Self {
+        let data = image.data.as_deref().unwrap_or_default();
+        let layer = data.len() / image.texture_descriptor.size.depth_or_array_layers as usize;
         Self {
-            bytes: image.data.as_ref().map_or(0, Vec::len),
+            bytes: data.len(),
+            // The last mip level has one pixel.
+            means: data
+                .chunks_exact(layer.max(4))
+                .filter_map(|layer| layer.last_chunk::<4>().copied())
+                .collect(),
             upload: Upload::new(image),
         }
     }
@@ -108,6 +117,64 @@ impl GarmentPaint {
                 crumple: Some(self.crumple.upload.handle()),
             },
         }
+    }
+}
+
+/// The part of a small square image that shows the sheet. Cells below it have the mean color of
+/// a trim or of a plain fabric.
+const CROWD_SHEET: f32 = 0.8;
+const CELLS: UVec2 = UVec2::new(16, 4);
+
+/// The place of a texture coordinate in the small image of a garment that a crowd shows.
+pub(super) fn crowd_uv(uv: Vec2) -> Vec2 {
+    let cell = match Tile::of(uv) {
+        // The other half of the garment lies one sheet further.
+        Tile::Sheet if uv.x > 1. => return Vec2::new(uv.x - 1., uv.y * CROWD_SHEET),
+        Tile::Sheet => return Vec2::new(uv.x, uv.y * CROWD_SHEET),
+        Tile::Trim(k) => k.min(CELLS.x * CELLS.y - 4),
+        Tile::Plain(k) => CELLS.x * CELLS.y - 3 + k,
+    };
+    let at = (UVec2::new(cell % CELLS.x, cell / CELLS.x).as_vec2() + 0.5) / CELLS.as_vec2();
+    Vec2::new(at.x, CROWD_SHEET + at.y * (1. - CROWD_SHEET))
+}
+
+impl GarmentPaint {
+    /// The sRGB color of a place in the small image of a crowd. `sheet` reads the sheet.
+    pub(super) fn crowd(
+        &self,
+        look: &GarmentLook,
+        uv: Vec2,
+        sheet: impl Fn(Vec2) -> [u8; 4],
+    ) -> [u8; 4] {
+        // The mean of the sheet and of the trims shows the dye as it is at this brightness.
+        const NEUTRAL: f32 = 214.;
+        let data = if uv.y < CROWD_SHEET {
+            sheet(Vec2::new(uv.x, uv.y / CROWD_SHEET))
+        } else {
+            let at = Vec2::new(uv.x, (uv.y - CROWD_SHEET) / (1. - CROWD_SHEET));
+            let at = (at * CELLS.as_vec2()).as_uvec2().min(CELLS - 1);
+            let cell = at.y * CELLS.x + at.x;
+            let plain = CELLS.x * CELLS.y - 3;
+            if cell >= plain {
+                let part = |k| if cell == plain + k { 255 } else { 0 };
+                [NEUTRAL as u8, part(1), part(2), 255]
+            } else {
+                let means = &self.trims[0].means;
+                means.get(cell as usize).copied().unwrap_or([255; 4])
+            }
+        };
+        let [light, second, third] = [data[0], data[1], data[2]].map(f32::from);
+        let parts = [(255. - second - third).max(0.), second, third];
+        let sum = parts.iter().sum::<f32>().max(1.);
+        std::array::from_fn(|c| {
+            if c == 3 {
+                return data[3];
+            }
+            let dye = |k: usize| human_assets::export::srgb_to_linear(look.dyes[k][c]);
+            let color: f32 = (0..3).map(|k| dye(k) * parts[k] / sum).sum();
+            let color = human_assets::export::linear_to_srgb((color * light / NEUTRAL).min(1.));
+            (color * 255. + 0.5) as u8
+        })
     }
 }
 

@@ -67,8 +67,9 @@ pub(super) fn geometry(builder: &Builder<'_>, group: &[usize]) -> HumanResult<Re
     let mut out = ReducedSurface::default();
     for (i, tile) in tiles(builder, group) {
         let mut part = builder.reduced(i)?;
+        let sewn = builder.inputs[i].archive.garment().is_some();
         for uv in &mut part.geometry.uvs {
-            *uv = tile.uv(*uv);
+            *uv = tile.uv(if sewn { garment::crowd_uv(*uv) } else { *uv });
         }
         out.append(part);
     }
@@ -97,13 +98,14 @@ pub(super) fn plain(source: &NativeMaterial) -> Paint {
     }
 }
 
-struct Color {
+struct Color<'a> {
     image: Option<Image>,
     factor: [f32; 4],
+    garment: Option<(&'a garment::GarmentPaint, &'a GarmentLook)>,
 }
 
-impl Color {
-    fn new(input: &Input, limit: u32) -> HumanResult<Self> {
+impl<'a> Color<'a> {
+    fn new(input: &'a Input, limit: u32) -> HumanResult<Self> {
         let mut m = input.archive.material.clone();
         if let Some(overrides) = &input.overrides {
             human_assets::export::apply_surface(&mut m, overrides);
@@ -123,10 +125,18 @@ impl Color {
         Ok(Self {
             image,
             factor: m.color_srgba,
+            garment: input.archive.garment().zip(input.dress.as_ref()),
         })
     }
 
     fn sample(&self, uv: Vec2) -> [u8; 4] {
+        match self.garment {
+            Some((paint, look)) => paint.crowd(look, uv, |uv| self.pixel(uv)),
+            None => self.tinted(uv),
+        }
+    }
+
+    fn pixel(&self, uv: Vec2) -> [u8; 4] {
         let mut pixel = [255; 4];
         if let Some(image) = &self.image
             && let Some(data) = &image.data
@@ -137,6 +147,11 @@ impl Color {
             let offset = 4 * (y * image.width() as usize + x);
             pixel.copy_from_slice(&data[offset..offset + 4]);
         }
+        pixel
+    }
+
+    fn tinted(&self, uv: Vec2) -> [u8; 4] {
+        let mut pixel = self.pixel(uv);
         let (linear, srgb) = srgb_tables();
         for (c, v) in pixel.iter_mut().enumerate() {
             if self.factor[c] == 1. {
@@ -161,7 +176,7 @@ fn bake_marks(
     tile: Tile,
     body: &RenderGeometry,
     part: &RenderGeometry,
-    color: Color,
+    color: Color<'_>,
 ) {
     let Ok(b) = Bounds::from_positions(&part.positions) else {
         return;

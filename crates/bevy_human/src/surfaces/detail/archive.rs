@@ -138,6 +138,10 @@ impl Archive {
         Some(self.garment.as_ref()?.data.look(inputs))
     }
 
+    pub(super) fn garment(&self) -> Option<&garment::GarmentPaint> {
+        self.garment.as_deref()
+    }
+
     pub(super) fn fibers(&self) -> Option<&Arc<bevy_human_hair::FiberImages>> {
         self.hair.as_ref()
     }
@@ -176,7 +180,9 @@ impl Archive {
             SurfaceKind::Brows(_) | SurfaceKind::Face(FaceKind::Lashes) => size / 2,
             SurfaceKind::Face(_) => size / 4,
         });
-        if level >= Level::L2 {
+        // The images of a garment hold data that only its own material can read.
+        let plain = level >= Level::L2 && self.garment.is_none();
+        if plain {
             kinds.retain(|kind| matches!(kind, MapKind::Roughness | MapKind::Ao));
             material.normal_texture = None;
         }
@@ -184,7 +190,7 @@ impl Archive {
             let Some(archived) = archived else {
                 continue;
             };
-            if level >= Level::L2 && (i == 1 || i >= 4) {
+            if plain && (i == 1 || i >= 4) {
                 continue;
             }
             let image = archived.read(cap, false)?;
@@ -198,7 +204,7 @@ impl Archive {
             bytes,
             decode_cost: self.decode_cost,
             hair: None,
-            garment: self.garment.clone().filter(|_| level < Level::L2),
+            garment: self.garment.clone(),
         })
     }
 }

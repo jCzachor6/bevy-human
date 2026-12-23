@@ -277,6 +277,13 @@ impl Builder<'_> {
                     bytes.extend(v.unwrap_or(-1.).to_le_bytes());
                 }
             }
+            for v in input
+                .dress
+                .iter()
+                .flat_map(|look| look.dyes.iter().flatten())
+            {
+                bytes.extend(v.to_le_bytes());
+            }
         }
         ContentDigest::of(&bytes)
     }
