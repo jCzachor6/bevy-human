@@ -28,7 +28,7 @@ asset TexturedCrop {
     // An even lattice for the bed of short hair that closes the scalp, and one for the
     // tufts over it. The outline of the hair cuts both.
     for bed in 0..2 {
-      count = 330
+      count = 390
       if (bed == 1) { count = 1120 }
       for i in 0..count {
         id = bed * 1000 + i
@@ -149,12 +149,13 @@ asset TexturedCrop {
       rise = 0.05
       lay = 0.0
       // Beside the outline the hair of the forehead runs along it. A wide strip would show its side.
-      width = 0.088 * lerp(1.0, 0.5, front * (1.0 - smoothstep(0.15, 0.40, inside)))
+      width = 0.088 * lerp(1.0, 0.5, front * (1.0 - smoothstep(0.08, 0.22, inside)))
       meet = 0.0
     }
     if (kind >= 2) {
       tile = 8
-      reach = (0.11 to 0.27) * size
+      // Shortest at the nape, where longer hair would lie on the neck.
+      reach = (0.11 to 0.27) * size * lerp(1.0, 0.42, smoothstep(0.25, 0.80, -s.sz))
       rise = 0.08 to 0.30
       lay = -0.12
       swing = 0.3 * curl
