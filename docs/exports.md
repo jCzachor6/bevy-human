@@ -234,8 +234,9 @@ Release `1.0.0` removes these parts:
   [`physics.jelly`](integration.md#soft-parts-of-the-body) takes its place: it moves all soft parts of the body, and it is on by default.
 - The recipes `jelly-mannequin` and `jelly-tunic`.
 - 20 face units of MakeHuman, which turned the lips about points deep in the skull. The package `human.core` has
-  18 others, which move the [joints of the expressions](rig-and-skinning.md#joints-of-the-expressions). A recipe or a
-  game that names an old unit fails with `HUMAN_INCOMPATIBLE_ASSET`, so change the names:
+  18 others, which move the [joints of the expressions](rig-and-skinning.md#joints-of-the-expressions). A recipe that
+  names an old unit fails with `HUMAN_UNKNOWN_CONTROL` at its field. A game that writes an old name into the values of
+  a `HumanFacialPose` gets no error, and the unit does nothing. So look for the old names and change them:
 
   | Old unit | In its place |
   | --- | --- |

@@ -402,6 +402,7 @@ and the error tells you that the build has no painter.
 
 ## Known limits
 
+- The wide smile that shows the teeth does not look natural yet. The small smile with closed lips, which is half of the expression, does.
 - The body mesh has a small rim beside each corner of the mouth. A low lamp from the other side lights its inner wall, which leaves a small bright dot.
 - Strong values of `eyes/*-epicanthus-in|out` lift the skin at the inner corner of the eye off the ball, as in the raw shape. A gap shows there, also below a shut lid.
 - `sculpt/...` moves the skin within 3 mm of a corner of the mouth in one piece. It can move the corner, but not change its shape.
