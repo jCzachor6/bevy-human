@@ -1,34 +1,25 @@
 # Bevy Human
 
 **Realistic, dressed, animated humans for [Bevy](https://bevy.org), made by code.** One JSON recipe gives a person:
-body, face, skin, hair, beard, makeup, clothes and motion. No modelling program, no texture files, no downloads at run time.
+body, face, skin, hair, beard, makeup, clothes and motion. No modelling program and no texture files.
 
-![Twelve people of the cast in a courtyard at dusk](docs/images/cast.jpg)
+[![Amara and Jiro dance in a courtyard at dusk](docs/images/dance.webp)](https://github.com/jCzachor6/bevy-human/releases/tag/v1.0.0)
 
-| | | |
-| --- | --- | --- |
-| ![Ilse, a herbalist](docs/images/ilse.jpg) | ![Mei, a noblewoman](docs/images/mei.jpg) | ![Rafael, a hunter](docs/images/rafael.jpg) |
-| ![Runa, a traveller](docs/images/runa.jpg) | ![Osric, a veteran](docs/images/osric.jpg) | ![Leila, a noblewoman](docs/images/leila.jpg) |
+*Rendered in Bevy. Hair and clothes move on the GPU. Click for the whole film in full quality.*
 
-Every picture on this page was rendered with Bevy by `human_stage`, a tool of this repository. The people are not real.
+## Four skills: tell Claude what you want
 
-[![A couple dances in a courtyard](docs/images/dance.webp)](https://github.com/jCzachor6/bevy-human/releases/tag/v1.0.0)
+The easiest way to work with Bevy Human. [`assets/skills`](assets/skills) teaches [Claude Code](https://claude.com/claude-code) this
+project; copy the folders into `.claude/skills` of your game and ask in your own words.
 
-## What you get
+| Skill | Ask, for example |
+| --- | --- |
+| [**bevy-human-integrate**](assets/skills/bevy-human-integrate/SKILL.md) | *"Add a guard who walks around to my Bevy game."* |
+| [**bevy-human-bodies-and-faces**](assets/skills/bevy-human-bodies-and-faces/SKILL.md) | *"Make a friendly woman of about forty with freckles."* |
+| [**bevy-human-hair**](assets/skills/bevy-human-hair/SKILL.md) | *"Give him a long tied tail and a short gray beard."* |
+| [**bevy-human-clothes**](assets/skills/bevy-human-clothes/SKILL.md) | *"Dress her as a traveller, in dark green, without the cloak."* |
 
-- **Bodies and faces.** Age, weight, muscle, origin and many single measures on the MakeHuman base, and
-  [a cast of twelve people](docs/bodies.md#the-cast) to start from.
-- **Skin.** Pores, freckles, moles, stubble, dirt, the lines of an expression, and light that travels in the tissue.
-  [Makeup](docs/makeup.md) from natural to evening.
-- **Hair and beards.** [Seven hairstyles and six beards](docs/hair.md), any colour and amount of gray. They move on the GPU.
-- **Clothes.** [63 garments for eleven outfits](docs/wardrobe.md), with dyes, wear and dirt. Skirts, coats and cloaks move.
-- **Motion.** 120 clips of the Universal Animation Library, relaxed stands and a [dance for two](docs/poses-and-animation.md)
-  whose hands meet, facial expressions, blinks, gaze, and soft parts of the body that follow a movement a little late.
-- **Made for games.** A simple human stands in the world at once, and its [details arrive while the game runs](docs/integration.md#a-human-appears-at-once).
-  Detail levels for crowds, shared meshes and images, a cache on the disk, sockets for items, a server without a renderer.
-- **Export.** Rigged [GLB files](docs/exports.md) with clips, under CC0.
-
-## Quick start
+## Try it in a minute
 
 You need Rust 1.97.1 or later, a GPU, and a C++ compiler for the painter.
 
@@ -38,10 +29,55 @@ cd bevy-human
 cargo run --release --locked -p bevy_human --features example-window --example starter -- assets/packs
 ```
 
-A dressed player walks in a circle with a baton in the hand. Hold **Shift** to run and **Space** to stand.
-Press **C** to dye the jerkin while the player moves.
+A dressed player walks in a circle. Hold **Shift** to run, **Space** to stand, and press **C** to dye the jerkin while he moves.
 
-### In your game
+## What you get
+
+### Skin and makeup
+
+![Four women in evening makeup and gowns](docs/images/makeup.jpg)
+
+Pores, freckles, moles, stubble, dirt, and light that travels in the tissue. [Makeup](docs/makeup.md) from natural to evening,
+matched to the tone of the [skin](docs/skin.md).
+
+### Hair and beards
+
+![Hairstyles and beards](docs/images/hair.jpg)
+
+[Seven hairstyles and six beards](docs/hair.md) in every colour, length and amount of gray. They swing, fall on the shoulders and
+answer the wind.
+
+### Clothes
+
+![Eleven outfits of the wardrobe](docs/images/outfits.jpg)
+
+[63 garments for eleven outfits](docs/wardrobe.md), sewn by programs: dye them, wear them out, make them dirty, mix them.
+
+### Faces that live
+
+![Ilse smiles, looks aside, wonders and frowns](docs/images/expressions.webp)
+
+[Expressions](docs/poses-and-animation.md) with the lines of the skin, blinks and gaze, on top of every clip.
+
+### Bodies for everyone
+
+![Eight bodies from slender to heavy, from young to old](docs/images/bodies.jpg)
+
+Age, weight, muscle, height, origin and many single measures. [Soft parts](docs/integration.md#soft-parts-of-the-body) follow a
+movement a little late, as they do in life.
+
+### There at once
+
+![A human appears in a simple form, and the details follow](docs/images/appear.webp)
+
+A simple human [stands in the world at once](docs/integration.md#a-human-appears-at-once) and gets its details while the game runs.
+A cache on the disk, shared meshes and detail levels keep crowds cheap. A server needs no renderer.
+
+### And out again
+
+Export any human as a rigged [GLB](docs/exports.md) with its clips, for Blender or another engine, under CC0.
+
+## In your game
 
 ```toml
 [dependencies]
@@ -56,40 +92,6 @@ bevy_human = "1.0.0"
 
 The [starter](crates/bevy_human/examples/starter.rs) shows all of it in one file, and [Integration](docs/integration.md) explains each part.
 
-## A person is a recipe
-
-```json
-{
-  "body": { "gender": 0.0, "age": 0.53, "muscle": 0.5, "weight": 0.45 },
-  "hair": { "style": "loose_waves", "tint": "#7a2f16" },
-  "makeup": { "eyeliner": {}, "eyeshadow": {} },
-  "attachments": [
-    { "slot": "clothes", "asset": "human.wardrobe/clothes/wool-dress", "inputs": { "primary": "#26345c" } }
-  ]
-}
-```
-
-This is a part of one. Complete recipes are in [`assets/humans`](assets/humans), the people of the pictures in
-[`assets/humans/cast`](assets/humans/cast). Look at one, change it, and look again:
-
-```sh
-cargo run --release --locked -p human_preview --features hair-motion,cloth-motion -- \
-  --human assets/humans/cast/ilse.human.json --package-root assets/packs --watch
-```
-
-## Skills for Claude Code
-
-[`assets/skills`](assets/skills) has four skills that teach Claude to use this project:
-
-| Skill | For |
-| --- | --- |
-| [`bevy-human-integrate`](assets/skills/bevy-human-integrate/SKILL.md) | Humans in a Bevy app: features, packages, players, crowds, servers |
-| [`bevy-human-bodies-and-faces`](assets/skills/bevy-human-bodies-and-faces/SKILL.md) | Bodies, faces, skin, makeup and animation |
-| [`bevy-human-hair`](assets/skills/bevy-human-hair/SKILL.md) | Hairstyles and beards, also new ones |
-| [`bevy-human-clothes`](assets/skills/bevy-human-clothes/SKILL.md) | Outfits from the wardrobe, and new garments |
-
-Copy a folder to `.claude/skills` of your project.
-
 ## Documentation
 
 | Topic | |
@@ -97,15 +99,15 @@ Copy a folder to `.claude/skills` of your project.
 | [Integration](docs/integration.md) | The plugin in a game: requests, motion, sockets, changes of clothes, crowds, servers |
 | [Bodies](docs/bodies.md), [faces](docs/face.md), [skin](docs/skin.md), [makeup](docs/makeup.md), [hair](docs/hair.md), [wardrobe](docs/wardrobe.md) | What a recipe can say |
 | [Poses and animation](docs/poses-and-animation.md) | Clips, expressions, root motion |
-| [Stage](docs/stage.md) | Stills and films like the ones above |
+| [Stage](docs/stage.md) | Stills and films like the ones on this page |
 | [Exports](docs/exports.md) | GLB and baked files, and upgrades from earlier releases |
 | [Performance](docs/performance.md) | Measured times and memory |
 | [Recipe schema](schemas/human.schema.json) and [contract](schemas/human.contract.md) | Every field and its exact meaning |
 | [Development](docs/development.md) | The crates, all commands, tests, rules of a release |
 
-## Known limits of 1.0
+### Known limits of 1.0
 
-- The wide smile that shows the teeth does not look natural yet. The small smile, surprise and anger do.
+- The wide smile that shows the teeth does not look natural yet. The small smile does.
 - In strong movement folds can pass through each other, most of all in the red dancing skirt, and some sleeve ends look torn
   above the bracers. [The wardrobe](docs/wardrobe.md) lists what is known for each outfit.
 - Long hair in a close-up costs about 2 ms of an Apple M5. Beards shimmer a little with four samples per pixel.
@@ -113,7 +115,18 @@ Copy a folder to `.claude/skills` of your project.
 ## License
 
 The code has the [MIT license](LICENSE-MIT). The packages in `assets/packs` are CC0 1.0: the MakeHuman II base, the garments and
-motions of this project, and the [Universal Animation Library](https://quaternius.com). An exported human is yours without conditions.
-See [the terms of the assets](assets/LICENSE-ASSETS.md).
+motions of this project, and the [Universal Animation Library](https://quaternius.com).
+See [the terms of the assets](assets/LICENSE-ASSETS.md). The feature `ips`, on by default, links the
+[Infinite Props](https://crates.io/crates/infinite_props) runtime, a separate work under the MPL-2.0.
 
-The feature `ips`, on by default, links the [Infinite Props](https://crates.io/crates/infinite_props) runtime, a separate work under the MPL-2.0.
+## Twelve people for your game
+
+![The twelve people of the cast in a courtyard at dusk](docs/images/cast.jpg)
+
+They are yours: take one as it is, or change a few lines and get somebody new. None of them is a real person.
+
+| | | | |
+| :---: | :---: | :---: | :---: |
+| ![Ilse](docs/images/ilse.jpg)<br>[Ilse](assets/humans/cast/ilse.human.json) | ![Mei](docs/images/mei.jpg)<br>[Mei](assets/humans/cast/mei.human.json) | ![Amara](docs/images/amara.jpg)<br>[Amara](assets/humans/cast/amara.human.json) | ![Leila](docs/images/leila.jpg)<br>[Leila](assets/humans/cast/leila.human.json) |
+| ![Runa](docs/images/runa.jpg)<br>[Runa](assets/humans/cast/runa.human.json) | ![Sybil](docs/images/sybil.jpg)<br>[Sybil](assets/humans/cast/sybil.human.json) | ![Rafael](docs/images/rafael.jpg)<br>[Rafael](assets/humans/cast/rafael.human.json) | ![Kofi](docs/images/kofi.jpg)<br>[Kofi](assets/humans/cast/kofi.human.json) |
+| ![Jiro](docs/images/jiro.jpg)<br>[Jiro](assets/humans/cast/jiro.human.json) | ![Osric](docs/images/osric.jpg)<br>[Osric](assets/humans/cast/osric.human.json) | ![Torben](docs/images/torben.jpg)<br>[Torben](assets/humans/cast/torben.human.json) | ![Emrys](docs/images/emrys.jpg)<br>[Emrys](assets/humans/cast/emrys.human.json) |
