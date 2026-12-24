@@ -119,8 +119,10 @@ fn look(name: LookName) -> Look {
             surroundings: 330.0,
             turn: 0.0,
             lamps: vec![
-                // The lanterns over the camera, the last daylight behind, the fire at the side.
-                lamp([-1.9, 3.1, 3.4], 1050.0, [1.0, 0.70, 0.42], 0.55, true),
+                // The lanterns on both sides of the camera, so that two people who look at each other
+                // both have light on their faces. The last daylight behind, the fire at the side.
+                lamp([-2.4, 2.6, 3.4], 2000.0, [1.0, 0.72, 0.45], 0.70, true),
+                lamp([2.9, 2.3, 3.4], 850.0, [1.0, 0.74, 0.48], 0.80, true),
                 lamp([3.0, 3.9, -3.0], 1500.0, [0.50, 0.66, 1.0], 0.45, true),
                 lamp([-3.2, 1.9, -2.2], 1500.0, [1.0, 0.52, 0.20], 0.40, true),
             ],

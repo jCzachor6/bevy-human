@@ -28,9 +28,10 @@ asset CourtyardProps {
     hoops = {27.8, 59.0}
     hoops = {24.2, 76.0}
 
-    for i in 0..11 {
-      t = float(i) / 10.0
-      lantern = {3.4 + 5.4 * sin(t * 3.14159), t * 17.0}
+    // A paper lantern is round, with an opening below and above.
+    for i in 0..29 {
+      a = float(i) / 28.0 * 3.14159
+      lantern = {2.0 + 6.8 * sin(a), 8.5 - 8.5 * cos(a)}
     }
     lantern_cap = {4.6, 16.4}
     lantern_cap = {4.9, 17.2}
