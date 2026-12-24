@@ -295,8 +295,9 @@ pub(super) fn build(
             let mut at = line.place(x * 0.001, y * 0.001);
             let first = along.to_angle() + (angle * 0.1).to_radians();
             let turn = (turn * 0.1).to_radians();
-            // Thick brows also have longer hairs.
-            let step = length * 0.001 * (0.8 + 0.2 * shape.thickness) / (KNOTS - 1) as f32;
+            // Thin brows also have shorter and finer hairs.
+            let step = length * 0.001 * (0.55 + 0.45 * shape.thickness) / (KNOTS - 1) as f32;
+            let width = width * (0.75 + 0.25 * shape.thickness);
             let mut places = [(Vec3::ZERO, Vec3::Z); KNOTS];
             for (k, place) in places.iter_mut().enumerate() {
                 let t = k as f32 / (KNOTS - 1) as f32;

@@ -6,7 +6,7 @@ use crate::{
 use human_core::{
     AssetId, ContentDigest, PackageId,
     catalog::{HumanCatalog, NumericRange, PackageEntry},
-    profile::hm08::sculpt,
+    profile::hm08::{figure, sculpt},
 };
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "source-import")]
@@ -480,16 +480,19 @@ impl ValidatedPackage {
         let model = self.load_model(id)?;
         let mut targets = self.packaged_targets(id, &model)?;
         if sculpt::supports(id)
-            && let Some(sculpted) = sculpt::targets(&model.base)
+            && let Some(face) = sculpt::targets(&model.base)
         {
-            for (control, deltas) in sculpt::CONTROLS.iter().zip(sculpted) {
-                let names = sculpt::target_names(control);
+            let face = sculpt::CONTROLS.iter().zip(face);
+            let face = face.map(|(c, deltas)| (c.id, sculpt::target_names(c), deltas));
+            let figure = figure::CONTROLS.iter().zip(figure::targets(&model.base));
+            let figure = figure.map(|(c, deltas)| (c.id, figure::target_names(c), deltas));
+            for (id, names, deltas) in face.chain(figure) {
                 let [negative, positive] = names.clone();
                 targets.controls.details.insert(
-                    control.id.into(),
+                    id.into(),
                     DetailControl {
-                        id: control.id.into(),
-                        source_name: control.id.into(),
+                        id: id.into(),
+                        source_name: id.into(),
                         negative: Some(negative),
                         positive,
                     },
@@ -1212,10 +1215,12 @@ pub fn merge_catalogs(packages: &[ValidatedPackage]) -> AssetResult<HumanCatalog
     }
     for (id, model) in &mut result.models {
         if sculpt::supports(id) {
-            let controls = sculpt::CONTROLS.iter();
+            let face = sculpt::CONTROLS.iter().map(|c| (c.id, sculpt::spec()));
+            let figure = figure::CONTROLS.iter().map(|c| (c.id, figure::spec()));
+            let controls = face.chain(figure);
             model
                 .controls
-                .extend(controls.map(|c| (c.id.to_owned(), sculpt::spec(c))));
+                .extend(controls.map(|(id, spec)| (id.to_owned(), spec)));
         }
     }
     for (id, entry) in &result.packages {
