@@ -1,13 +1,21 @@
+mod flesh;
 mod helpers;
 
-pub use crate::profile::hm08::soft::{SoftJoint, SoftPart, soft_joints};
+pub use crate::profile::hm08::{
+    mimic::moves_flesh,
+    soft::{SoftJoint, SoftPart, soft_joints},
+};
+pub use flesh::FleshNormals;
 pub use helpers::{Helper, helpers};
 
 pub use crate::profile::ual1::{
     UAL1_JOINT_COUNT, UAL1_JOINT_NAMES, UAL1_JOINT_PARENTS, UAL1_ROLES, canonical_pose_source,
     source_bone_target,
 };
-use crate::profile::{RigProfile, ual1::canonical_landmark_names};
+use crate::profile::{
+    RigProfile,
+    ual1::{canonical_landmark_names, is_replaced},
+};
 use crate::{AssetId, ContentDigest, ErrorCode, HumanError, HumanResult, geometry::RenderGeometry};
 use glam::{Mat4, Quat, Vec3};
 use std::collections::{BTreeMap, BTreeSet};
@@ -799,6 +807,10 @@ pub(crate) fn fit_with_model(
             return Err(rig_error("UAL1 profile is not the canonical hierarchy"));
         }
     }
+    let profile = RigProfile::for_asset(&assets.id);
+    let face = model
+        .filter(|_| profile.supplementary)
+        .and_then(crate::skin::rest_face);
     let landmarks = evaluate_landmarks(assets, positions)?;
     let source_positions: Vec<Vec3> = assets
         .profile
@@ -923,6 +935,10 @@ pub(crate) fn fit_with_model(
             }
             None => 1,
         };
+        if face.is_some() && is_replaced(&source.name) {
+            source_to_target[index] = parent;
+            continue;
+        }
         if parent as usize >= bones.len() {
             return Err(rig_error(format!(
                 "source bone {} has an unresolved target parent",
@@ -1007,7 +1023,6 @@ pub(crate) fn fit_with_model(
         }
         weights.push(normalize_weights(mapped, vertex, bones.len())?);
     }
-    let profile = RigProfile::for_asset(&assets.id);
     if let Some(projection) = profile.projection {
         let indices: Vec<_> = projection
             .iter()
@@ -1059,10 +1074,14 @@ pub(crate) fn fit_with_model(
             *list = merge_weights(std::mem::take(list), vertex)?;
         }
     }
-    if profile.supplementary
-        && let Some(model) = model
-        && let Some(face) = crate::skin::rest_face(model)
-    {
+    if let Some(face) = face {
+        face.mimic.fit(
+            positions,
+            &mut bones,
+            &mut rest_globals,
+            &mut inverse_binds,
+            &mut weights,
+        )?;
         face.lid_weights(positions, &bones, &rest_globals, &mut weights)?;
     }
     if profile.supplementary {

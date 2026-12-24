@@ -1,0 +1,79 @@
+// A leather binding around the edge of the cloth: 14 mm wide, with a seam of thick thread.
+// The leather is the second fabric and the thread the third one.
+asset Binding {
+  size 1024x128
+  output normal relief
+  output ao shade
+  output metallic second
+  output transmission trim
+  output clearcoat wear
+  output subsurface dirt
+
+  draw {
+    layer strokes(alpha = surface.source_over) { stitches() }
+    m = mask.from(strokes)
+    layer band(alpha = surface.source_over) { edge() }
+    b = mask.from(band)
+    rect(0, 0, 1024, 128, #d8d8d8)
+    surface.paint(b, #d8d8d8, blend = surface.source_over)
+    rect(0, 40, 1024, 5, #9a9a9ac0)
+    surface.paint(m, #e8e8e8, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #404040)
+      surface.paint(b.blur(2.0), #d0d0d0)
+      rect(0, 0, 1024, 3, #a0a0a0)
+      dents()
+      surface.paint(m, #ffffff)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(4.6, 1.0)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #ffffff)
+      for i in 0..16 { v = 120 + i * 8; rect(0, 45 + i, 1024, 1, rgb(v, v, v)) }
+      surface.paint(mask.expand(m, 2).blur(1.0), #9c9c9c)
+      surface.paint(m, #ffffff)
+    }
+    shade = dark
+    layer leather(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #000000)
+      surface.paint(b, #ffffff)
+    }
+    second = leather
+    layer thread(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #000000)
+      surface.paint(m, #ffffff)
+    }
+    trim = thread
+    layer rub(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #000000)
+      for i in 0..44 { v = 40 + 200 * (22 - i) * (22 - i) / 484; rect(0, i, 1024, 1, rgb(v, v, v)) }
+    }
+    wear = rub
+    layer soil(alpha = surface.source_over) {
+      for i in 0..128 { v = 200 - i; rect(0, i, 1024, 1, rgb(v, v, v)) }
+    }
+    dirt = soil
+  }
+
+  // The cut edge of the leather is not quite straight.
+  edge() {
+    for i in 0..256 {
+      y = 43.0 + 1.3 * sin(float(i) * 0.1472622) + 0.9 * sin(float(i) * 0.3681554)
+      rect(float(i) * 4.0, 0, 4, y, #ffffff)
+    }
+  }
+  stitches() {
+    for i in 0..64 {
+      x = float(i) * 16.0
+      y = 32.0 + roll(seed.initial().fork(i), -0.7, 0.7)
+      curve({x + 1.5, y}, {x + 6.0, y - 0.8}, {x + 10.5, y}, 3.4, #ffffff)
+    }
+  }
+  dents() {
+    for i in 0..64 {
+      x = float(i) * 16.0
+      oval(x, 32.0, 2.6, 2.4, #202020c8)
+      oval(x + 12.0, 32.0, 2.6, 2.4, #202020c8)
+    }
+  }
+}

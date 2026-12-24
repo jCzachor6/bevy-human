@@ -1,0 +1,93 @@
+// An embroidered vine: a wave with curls and leaves in its bends, between two fine lines.
+// It is 32 mm wide.
+asset Scroll {
+  size 1024x128
+  output normal relief
+  output ao shade
+  output transmission trim
+  output clearcoat wear
+  output subsurface dirt
+
+  draw {
+    layer strokes(alpha = surface.source_over) { motif() }
+    m = mask.from(strokes)
+    embroider(m)
+  }
+
+  motif() {
+    rect(0, 11, 1024, 3, #ffffff)
+    rect(0, 102, 1024, 3, #ffffff)
+    for i in -1..9 {
+      x = float(i) * 128.0
+      s = 1.0
+      if ((i + 2) % 2 == 1) { s = -1.0 }
+      y = 58.0
+      // The stem.
+      curve({x, y}, {x + 34.0, y + s * 46.0}, {x + 94.0, y + s * 46.0}, {x + 128.0, y}, 3.4, #ffffff)
+      // A curl into the bend.
+      px = x + 40.0
+      py = y + s * 30.0
+      for k in 0..26 {
+        t = float(k + 1) / 26.0
+        a = 2.4 - t * 7.4
+        r = 24.0 * (1.0 - 0.80 * t)
+        qx = x + 62.0 + r * cos(a)
+        qy = y + s * (4.0 + r * sin(a) * 0.92)
+        curve({px, py}, {(px + qx) * 0.5, (py + qy) * 0.5}, {qx, qy}, 3.0 - t * 0.7, #ffffff)
+        px = qx
+        py = qy
+      }
+      oval(x + 62.0, y + s * 4.0, 4.0, 4.0, #ffffff)
+      // Leaves on the outside of the bend.
+      leaf({x + 22.0, y + s * 28.0}, {x + 8.0, y + s * 40.0})
+      leaf({x + 106.0, y + s * 28.0}, {x + 121.0, y + s * 40.0})
+      leaf({x + 116.0, y + s * 14.0}, {x + 104.0, y - s * 2.0})
+    }
+  }
+
+  leaf(a: vec2, b: vec2) {
+    d = b - a
+    n = {0.0 - d.y, d.x} * 0.30
+    curve(a, a + d * 0.5 + n, b, 3.2, #ffffff)
+    curve(a, a + d * 0.5 - n, b, 3.2, #ffffff)
+    curve(a, a + d * 0.5, b, 3.0, #ffffff)
+  }
+
+  // Raised thread on the cloth of the garment.
+  embroider(m: mask) {
+    rect(0, 0, 1024, 128, #d8d8d8)
+    surface.paint(m, #dedede, blend = surface.source_over)
+    clip(m) { stitches(#6e6e6e78) }
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #505050)
+      surface.paint(m.blur(1.0), #e0e0e0)
+      clip(m) { stitches(#80808096) }
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(2.6, 0.6)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #ffffff)
+      surface.paint(mask.expand(m, 2).blur(1.0), #a8a8a8)
+      surface.paint(m, #ffffff)
+    }
+    shade = dark
+    layer thread(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #000000)
+      surface.paint(m, #ffffff)
+    }
+    trim = thread
+    layer rub(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #000000)
+      for i in 0..14 { v = 235 - i * 17; rect(0, i, 1024, 1, rgb(v, v, v)) }
+      surface.paint(m, #505050)
+    }
+    wear = rub
+    layer soil(alpha = surface.source_over) {
+      for i in 0..128 { v = 230 - i; rect(0, i, 1024, 1, rgb(v, v, v)) }
+    }
+    dirt = soil
+  }
+  stitches(c: color) {
+    for i in 0..290 { line(float(i) * 4.0 - 128.0, 0.0, float(i) * 4.0, 128.0, 1, c) }
+  }
+}

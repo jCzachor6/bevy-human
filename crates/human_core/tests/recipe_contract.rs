@@ -420,10 +420,10 @@ fn canonical_hash_uses_shape_and_preserves_meaningful_array_order() {
         base.geometry_digest().unwrap(),
         changed.geometry_digest().unwrap()
     );
-    // Part seeds keep both hair meshes fixed when the face seed changes.
+    // Part seeds keep the hairs and the teeth fixed when the face seed changes.
     let painted = altered(|v| {
         v["face"] =
-            json!({"seed": 9, "eyebrows": {"seed": 0}, "lashes": {"seed": 0}, "eyes": {"seed": 4, "inputs": {"iris": "#2f6fd0", "pupil": 0.4}}})
+            json!({"seed": 9, "eyebrows": {"seed": 0}, "lashes": {"seed": 0}, "teeth": {"seed": 0}, "eyes": {"seed": 4, "inputs": {"iris": "#2f6fd0", "pupil": 0.4}}})
     })
     .unwrap();
     assert_eq!(
@@ -475,12 +475,14 @@ fn canonical_hash_uses_shape_and_preserves_meaningful_array_order() {
             asset: AssetId::new("human.core/clothes/outer").unwrap(),
             material: None,
             enabled: true,
+            inputs: Default::default(),
         },
         Attachment {
             slot: AttachmentSlot::Clothes,
             asset: AssetId::new("human.core/clothes/inner").unwrap(),
             material: None,
             enabled: true,
+            inputs: Default::default(),
         },
     ];
     let first = layered.clone().validate().unwrap();
@@ -492,7 +494,7 @@ fn canonical_hash_uses_shape_and_preserves_meaningful_array_order() {
 }
 
 #[test]
-fn brow_and_lash_geometry_follow_only_the_active_seed_and_shape() {
+fn the_geometry_of_a_face_follows_only_the_active_seeds_and_shapes() {
     let digest = |face: Value| {
         altered(|v| v["face"] = face)
             .unwrap()
@@ -503,7 +505,9 @@ fn brow_and_lash_geometry_follow_only_the_active_seed_and_shape() {
     assert_ne!(seed, digest(json!({})));
     assert_eq!(
         seed,
-        digest(json!({"eyebrows": {"seed": 42}, "lashes": {"seed": 42}}))
+        digest(
+            json!({"eyebrows": {"seed": 42}, "lashes": {"seed": 42}, "teeth": {"seed": 42, "inputs": {"tint": "#e0d8c8"}}})
+        )
     );
     assert_eq!(
         seed,
@@ -1041,10 +1045,11 @@ fn invalid_hair_is_rejected_at_its_field() {
 
 #[test]
 fn hair_geometry_follows_only_the_resolved_shape() {
-    // The brows and lashes have their own seeds, so the seed of the face reaches only the hair.
+    // The brows, the lashes and the teeth have their own seeds, so the seed of the face reaches only
+    // the hair.
     let digest = |face_seed: u32, value: Value| {
         altered(|v| {
-            v["face"] = json!({"seed": face_seed, "eyebrows": {"seed": 1}, "lashes": {"seed": 2}});
+            v["face"] = json!({"seed": face_seed, "eyebrows": {"seed": 1}, "lashes": {"seed": 2}, "teeth": {"seed": 3}});
             v["hair"] = value;
         })
         .unwrap()

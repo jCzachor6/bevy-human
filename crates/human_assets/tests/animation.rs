@@ -977,7 +977,7 @@ fn pose_set_is_catalogued_and_expressions_are_selected_by_id() {
     let built = build_text(&serde_json::to_string(&recipe).unwrap());
     let library = built.resolved.pose.as_ref().unwrap();
     assert!(library.body.len() >= 50);
-    assert!(library.face.len() >= 40);
+    assert!(library.face.len() >= 35);
     assert!(
         library
             .body

@@ -81,7 +81,7 @@ fn fitted_ual_rig_has_canonical_slots_normalized_weights_and_rest_identity() {
     let generated = build(default_recipe());
     let rig = generated.rig.as_ref().expect("selected rig was fitted");
     assert_eq!(rig.canonical_joints, UAL1_JOINT_COUNT);
-    assert_eq!(rig.bones.len(), 146);
+    assert_eq!(rig.bones.len(), 129);
     assert!(
         rig.bones[UAL1_JOINT_COUNT..]
             .iter()
@@ -135,8 +135,8 @@ fn dressed_attachments_transfer_normalized_weights_and_keep_bind_pose() {
     let rig = generated.rig.as_ref().expect("selected rig was fitted");
     // Five garments and five generated face parts.
     assert_eq!(generated.attachments.len(), 10);
-    // The teeth and the tongue take the weights of their helper vertices: the upper
-    // arch follows the head, the lower arch follows the jaw, the tongue its own bones.
+    // The upper teeth with their gum follow the head and the lower ones the jaw. The tongue takes
+    // the weights of its helper vertices, which follow its own bones.
     let part = |asset: &str| {
         generated
             .attachments
@@ -158,18 +158,15 @@ fn dressed_attachments_transfer_normalized_weights_and_keep_bind_pose() {
         assert!((row.iter().sum::<f32>() - 1.0).abs() < 1e-6);
     }
     let teeth = part("human.face/parts/teeth");
-    assert_eq!(teeth.skin_weights.len(), 2 * 7 * 17);
-    // Two vertices of the source have a weight of 0.021 on the neck.
-    assert!(
-        teeth.skin_weights[..7 * 17]
-            .iter()
-            .all(|influences| weight_of(influences, "Head") > 0.97)
-    );
-    assert!(
-        teeth.skin_weights[7 * 17..]
-            .iter()
-            .all(|influences| weight_of(influences, "jaw") > 0.999)
-    );
+    // How much of a vertex follows a bone, and the highest vertex on it.
+    let on = |bone: &str| {
+        let rows = teeth.geometry.positions.iter().zip(&teeth.skin_weights);
+        let own = rows.filter(|(_, influences)| weight_of(influences, bone) > 0.999);
+        own.fold((0, 0.0), |(count, top), (p, _)| (count + 1, p.y.max(top)))
+    };
+    let ((upper, top), (lower, bottom)) = (on("Head"), on("jaw"));
+    assert_eq!((upper, 2 * upper), (lower, teeth.skin_weights.len()));
+    assert!(top > bottom + 0.01, "{top} {bottom}");
     // Some vertices at the root of the tongue have a small weight on the head.
     let tongue: Vec<f32> = part("human.face/parts/tongue")
         .skin_weights

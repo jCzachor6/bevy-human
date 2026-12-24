@@ -1,0 +1,120 @@
+// Oiled cowhide: a pebbled grain with pores, long soft creases and fine scratches. The tile
+// covers 128 mm.
+asset Leather {
+  size 512x512
+  output normal relief
+  output roughness finish
+  output list rect traits
+  output list rect worn
+  // How much the fabric creases.
+  output list rect folds
+
+  draw {
+    traits = {128.0, 0.03, 0.0, 0.9}
+    folds = {0.35, 0.0, 0.0, 0.0}
+    worn = {196.0, 146.0, 98.0, -0.12}
+    right = ramp_mask(0)
+    down = ramp_mask(1)
+    s = seed.initial()
+    grain = tiled(right, down, noise.mode_cell_edge, {0.115, 0.115}, 0.16, s.fork("grain"), 0.16, noise.below, 0.35)
+    fine = tiled(right, down, noise.mode_cell_edge, {0.24, 0.24}, 0.14, s.fork("fine"), 0.2, noise.below, 0.2)
+    cloud = tiled(right, down, noise.mode_fbm, {0.010, 0.012}, 0.03, s.fork("cloud"), 0.5, noise.above, 0.0)
+    dark = tiled(right, down, noise.mode_fbm, {0.019, 0.015}, 0.10, s.fork("dark"), 0.35, noise.above, 0.4)
+    crease = tiled(right, down, noise.mode_ridge, {0.008, 0.021}, 0.80, s.fork("crease"), 0.16, noise.above, 0.3)
+
+    layer tone(alpha = surface.source_over) {
+      rect(0, 0, 512, 512, #b8b8b8)
+      surface.paint(cloud, #e6e6e678)
+      surface.paint(dark, #6e6e6e78)
+      surface.paint(fine, #7a7a7a50)
+      surface.paint(grain, #5c5c5c6e)
+      surface.paint(crease, #4a4a4a78)
+      marks(0)
+    }
+    surface.paint(tone)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 512, 512, #b0b0b0)
+      surface.paint(cloud, #c8c8c850)
+      surface.paint(fine, #7c7c7c78)
+      surface.paint(grain, #505050b4)
+      surface.paint(crease, #202020aa)
+      marks(1)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(3.4, 0.9)) }
+    relief = n
+    layer rough(alpha = surface.source_over) {
+      rect(0, 0, 512, 512, #767676)
+      surface.paint(cloud, #5e5e5e96)
+      surface.paint(dark, #90909096)
+      surface.paint(grain, #b8b8b8a0)
+      surface.paint(crease, #c0c0c0a0)
+      marks(2)
+    }
+    finish = rough
+  }
+
+  // Pores and scratches. A mark that leaves one side comes back at the other.
+  marks(pass: i32) {
+    for i in 0..900 {
+      stream.push(seed.initial().fork("pore").fork(i))
+      p = {0.0 to 512.0, 0.0 to 512.0}
+      r = 0.6 to 1.4
+      stream.pop()
+      c = #3c3c3c8c
+      if (pass == 1) { c = #181818a0 }
+      if (pass == 2) { c = #d0d0d08c }
+      oval(p, r, r, c)
+    }
+    for i in 0..150 {
+      stream.push(seed.initial().fork("scratch").fork(i))
+      p = {0.0 to 512.0, 0.0 to 512.0}
+      angle = 0.0 to 6.2831853
+      long = 12.0 to 90.0
+      bend = -0.2 to 0.2
+      deep = 0.0 to 1.0
+      stream.pop()
+      a = {cos(angle), sin(angle)} * long * 0.5
+      b = {0.0 - sin(angle), cos(angle)} * long * bend
+      alpha = int(20.0 + 90.0 * deep * deep)
+      c = rgba(238, 238, 238, alpha)
+      if (pass == 1) { c = rgba(20, 20, 20, alpha) }
+      if (pass == 2) { c = rgba(160, 160, 160, alpha) }
+      for dx in 0..2 {
+        for dy in 0..2 {
+          q = p - {float(dx) * 512.0, float(dy) * 512.0}
+          if ((dx == 0 || q.x > -60.0) && (dy == 0 || q.y > -60.0)) { curve(q - a, q + b, q + a, 0.8, c) }
+        }
+      }
+    }
+  }
+
+  // Coverage that rises over the last 96 pixels.
+  ramp_mask(axis: i32) -> mask {
+    layer rise(alpha = surface.source_over) {
+      for i in 0..96 {
+        c = rgba(255, 255, 255, int(smooth(float(i) / 95.0) * 255.0))
+        if (axis == 0) { rect(416 + i, 0, 1, 512, c) } else { rect(0, 416 + i, 512, 1, c) }
+      }
+    }
+    return mask.from(rise)
+  }
+
+  // Noise without a seam: toward the right and the lower side it turns into the noise that
+  // lies before the left and the upper side.
+  tiled(right: mask, down: mask, mode: i32, frequency: vec2, threshold: f32, key: seed, soft: f32, compare: i32, warp: f32) -> mask {
+    layer all(alpha = surface.source_over) {
+      for dx in 0..2 {
+        for dy in 0..2 {
+          part = noise.mask({0.0 - 512.0 * float(dx), 0.0 - 512.0 * float(dy)}, {512, 512}, mode, frequency, threshold, key, 4, soft, compare, warp)
+          part = mask.offset(part, 512 * dx, 512 * dy)
+          mx = right
+          if (dx == 0) { mx = mask.invert(right) }
+          my = down
+          if (dy == 0) { my = mask.invert(down) }
+          clip(mx) { clip(my) { surface.paint(part, #ffffff) } }
+        }
+      }
+    }
+    return mask.from(all)
+  }
+}

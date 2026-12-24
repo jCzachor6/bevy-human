@@ -79,7 +79,7 @@ const PLANS: [Plan; 7] = [
         "upperarm_twist_02",
         LIMBS,
     ),
-    plan(SoftPart::Cheek, "soft_cheek", "risorius03", FACE),
+    plan(SoftPart::Cheek, "soft_cheek", "jowl", LIMBS),
     plan(SoftPart::Chin, "soft_chin", "jaw", MIDDLE),
 ];
 

@@ -7,8 +7,10 @@ const LUMA: vec3<f32> = vec3(0.2126, 0.7152, 0.0722);
 
 // The energy of each reflection.
 const PRIMARY: f32 = 0.2;
-const SECONDARY: f32 = 0.3;
+const SECONDARY: f32 = 0.5;
 const TRANSMITTED: f32 = 0.22;
+// The share of light that hair scatters many times and sends back like a matt surface.
+const MATT: f32 = 0.6;
 
 struct Fiber {
     // Linear colour of the fiber.
@@ -33,6 +35,22 @@ struct Fiber {
     silhouette: f32,
     // The share of light that reaches the strip straight through the hair above it.
     buried: f32,
+}
+
+// How much lighter than the mean a hair is at a distance from its root: new hair is dark, and sun
+// and wear bleach the ends of long hair. The same function as `look::grown`.
+fn grown(arc: f32, length: f32) -> f32 {
+    let long = smoothstep(0.03, 0.15, length);
+    let root = mix(mix(0.85, 0.45, long), mix(1.02, 0.9, long), smoothstep(0.0, min(0.06, 0.4 * length), arc));
+    return root * mix(1.0, 1.42, smoothstep(0.04, 0.28, arc));
+}
+
+// The colour of a fiber that is `more` times as bright as the mean one. Pigment takes light by its
+// amount: more of the same pigment is darker and richer, less of it lighter and paler. The same
+// function as `look::pigmented`.
+fn pigmented(base: vec3<f32>, more: f32) -> vec3<f32> {
+    let amount = 1.0 + log(more) / log(clamp(dot(base, LUMA), 1e-3, 0.35));
+    return pow(base, vec3(clamp(amount, 0.4, 2.5)));
 }
 
 fn gaussian(width: f32, x: f32) -> f32 {
@@ -85,16 +103,12 @@ fn scatter(f: Fiber, L: vec3<f32>, V: vec3<f32>, spread: f32) -> vec3<f32> {
     let through = gaussian(width * 0.6, sum - f.tilt) * behind * TRANSMITTED
         * stained(f.albedo, cos_d, ONCE) * f.thin;
 
-    // Light scattered many times inside the hair, without a direction along the fiber.
-    let wrap = saturate((dot(toward_view(f, V, sin_o), L) + 0.55) / 1.55);
-    let diffuse = f.albedo * (mix(wrap, cos_i, 0.4) * 0.75 / 3.14159265);
+    // Light scattered many times inside the hair, without a direction along the fiber: a lock is
+    // bright on the side that faces the lamp.
+    let wrap = saturate((dot(normalize(0.7 * f.N + 0.6 * f.shell), L) + 0.25) / 1.25);
+    let diffuse = f.albedo * (mix(wrap, cos_i, 0.25) * MATT / 3.14159265);
 
     return ((primary + secondary) * f.gloss + through) * cos_i + diffuse;
-}
-
-// The middle of the directions from which light comes back after many bounces.
-fn toward_view(f: Fiber, V: vec3<f32>, sin_o: f32) -> vec3<f32> {
-    return normalize(V - f.T * sin_o + f.N * 0.35);
 }
 
 // How much light from L reaches a fiber through the hair around it, without shadow
@@ -117,4 +131,11 @@ fn through_hair(f: Fiber, L: vec3<f32>) -> f32 {
 // The share of light that goes on from fiber to fiber inside the hair.
 fn passed_on(f: Fiber) -> f32 {
     return 0.19 + 0.42 * dot(f.albedo, LUMA);
+}
+
+// The colour of light of which the share `open` reaches a fiber: the rest of it came through other
+// fibers, and took their colour. So the depths of brown or red hair are warm and not gray.
+fn seeped(f: Fiber, open: f32) -> vec3<f32> {
+    let pigment = sqrt(f.albedo / max(dot(f.albedo, LUMA), 1e-4));
+    return open * mix(pigment, vec3(1.0), saturate(open));
 }

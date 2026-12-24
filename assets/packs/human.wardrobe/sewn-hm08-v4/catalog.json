@@ -1,0 +1,2950 @@
+{
+  "packages": {},
+  "models": {},
+  "materials": [
+    "human.wardrobe/materials/ankle-boots",
+    "human.wardrobe/materials/bodice-strap",
+    "human.wardrobe/materials/calf-wraps",
+    "human.wardrobe/materials/circle-skirt",
+    "human.wardrobe/materials/cloth-sash",
+    "human.wardrobe/materials/coat-dress",
+    "human.wardrobe/materials/collar-shirt",
+    "human.wardrobe/materials/corded-gaiters",
+    "human.wardrobe/materials/crossed-straps",
+    "human.wardrobe/materials/cuffed-boots",
+    "human.wardrobe/materials/double-girdle",
+    "human.wardrobe/materials/fine-shirt",
+    "human.wardrobe/materials/fur-mantle",
+    "human.wardrobe/materials/gathered-skirt",
+    "human.wardrobe/materials/habit",
+    "human.wardrobe/materials/herb-bundle",
+    "human.wardrobe/materials/hooded-cape",
+    "human.wardrobe/materials/hooded-cloak",
+    "human.wardrobe/materials/hunter-belt",
+    "human.wardrobe/materials/laced-bodice",
+    "human.wardrobe/materials/leather-bodice",
+    "human.wardrobe/materials/leather-boots",
+    "human.wardrobe/materials/leather-bracers",
+    "human.wardrobe/materials/leather-cuirass",
+    "human.wardrobe/materials/leather-jerkin",
+    "human.wardrobe/materials/leg-wraps",
+    "human.wardrobe/materials/linen-blouse",
+    "human.wardrobe/materials/linen-gown",
+    "human.wardrobe/materials/linen-shirt",
+    "human.wardrobe/materials/linen-underdress",
+    "human.wardrobe/materials/loose-shirt",
+    "human.wardrobe/materials/low-boots",
+    "human.wardrobe/materials/mail-skirt",
+    "human.wardrobe/materials/patched-apron",
+    "human.wardrobe/materials/patched-trousers",
+    "human.wardrobe/materials/petticoat",
+    "human.wardrobe/materials/plain-bracers",
+    "human.wardrobe/materials/quilted-coat",
+    "human.wardrobe/materials/robber-belt",
+    "human.wardrobe/materials/rolled-blouse",
+    "human.wardrobe/materials/rolled-shirt",
+    "human.wardrobe/materials/rope-belt",
+    "human.wardrobe/materials/rope-girdle",
+    "human.wardrobe/materials/sack-and-comb",
+    "human.wardrobe/materials/sack-and-rope",
+    "human.wardrobe/materials/sacks-and-beads",
+    "human.wardrobe/materials/satchel-belt",
+    "human.wardrobe/materials/scapular",
+    "human.wardrobe/materials/shears",
+    "human.wardrobe/materials/short-tunic",
+    "human.wardrobe/materials/shoulder-plates",
+    "human.wardrobe/materials/shoulder-strap",
+    "human.wardrobe/materials/silver-circlet",
+    "human.wardrobe/materials/silver-necklace",
+    "human.wardrobe/materials/spoon-and-sack",
+    "human.wardrobe/materials/stitched-cuirass",
+    "human.wardrobe/materials/torn-vest",
+    "human.wardrobe/materials/vial-belt",
+    "human.wardrobe/materials/waistcoat",
+    "human.wardrobe/materials/wool-dress",
+    "human.wardrobe/materials/wool-hood",
+    "human.wardrobe/materials/wool-trousers",
+    "human.wardrobe/materials/wound-bracers"
+  ],
+  "attachments": {
+    "human.wardrobe/clothes/ankle-boots": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/ankle-boots",
+      "z_depth": 150
+    },
+    "human.wardrobe/clothes/bodice-strap": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/bodice-strap",
+      "z_depth": 380
+    },
+    "human.wardrobe/clothes/calf-wraps": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/calf-wraps",
+      "z_depth": 120
+    },
+    "human.wardrobe/clothes/circle-skirt": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/circle-skirt",
+      "z_depth": 172
+    },
+    "human.wardrobe/clothes/cloth-sash": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/cloth-sash",
+      "z_depth": 395
+    },
+    "human.wardrobe/clothes/coat-dress": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/coat-dress",
+      "z_depth": 200
+    },
+    "human.wardrobe/clothes/collar-shirt": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/collar-shirt",
+      "z_depth": 110
+    },
+    "human.wardrobe/clothes/corded-gaiters": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/corded-gaiters",
+      "z_depth": 140
+    },
+    "human.wardrobe/clothes/crossed-straps": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/crossed-straps",
+      "z_depth": 380
+    },
+    "human.wardrobe/clothes/cuffed-boots": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/cuffed-boots",
+      "z_depth": 150
+    },
+    "human.wardrobe/clothes/double-girdle": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/double-girdle",
+      "z_depth": 400
+    },
+    "human.wardrobe/clothes/fine-shirt": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/fine-shirt",
+      "z_depth": 110
+    },
+    "human.wardrobe/clothes/fur-mantle": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/fur-mantle",
+      "z_depth": 350
+    },
+    "human.wardrobe/clothes/gathered-skirt": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/gathered-skirt",
+      "z_depth": 170
+    },
+    "human.wardrobe/clothes/habit": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/habit",
+      "z_depth": 160
+    },
+    "human.wardrobe/clothes/herb-bundle": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/herb-bundle",
+      "z_depth": 410
+    },
+    "human.wardrobe/clothes/hooded-cape": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/hooded-cape",
+      "z_depth": 340
+    },
+    "human.wardrobe/clothes/hooded-cloak": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/hooded-cloak",
+      "z_depth": 500
+    },
+    "human.wardrobe/clothes/hunter-belt": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/hunter-belt",
+      "z_depth": 400
+    },
+    "human.wardrobe/clothes/laced-bodice": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/laced-bodice",
+      "z_depth": 200
+    },
+    "human.wardrobe/clothes/leather-bodice": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/leather-bodice",
+      "z_depth": 200
+    },
+    "human.wardrobe/clothes/leather-boots": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/leather-boots",
+      "z_depth": 150
+    },
+    "human.wardrobe/clothes/leather-bracers": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/leather-bracers",
+      "z_depth": 310
+    },
+    "human.wardrobe/clothes/leather-cuirass": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/leather-cuirass",
+      "z_depth": 300
+    },
+    "human.wardrobe/clothes/leather-jerkin": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/leather-jerkin",
+      "z_depth": 300
+    },
+    "human.wardrobe/clothes/leg-wraps": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/leg-wraps",
+      "z_depth": 120
+    },
+    "human.wardrobe/clothes/linen-blouse": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/linen-blouse",
+      "z_depth": 90
+    },
+    "human.wardrobe/clothes/linen-gown": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/linen-gown",
+      "z_depth": 160
+    },
+    "human.wardrobe/clothes/linen-shirt": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/linen-shirt",
+      "z_depth": 90
+    },
+    "human.wardrobe/clothes/linen-underdress": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/linen-underdress",
+      "z_depth": 160
+    },
+    "human.wardrobe/clothes/loose-shirt": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/loose-shirt",
+      "z_depth": 110
+    },
+    "human.wardrobe/clothes/low-boots": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/low-boots",
+      "z_depth": 150
+    },
+    "human.wardrobe/clothes/mail-skirt": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/mail-skirt",
+      "z_depth": 250
+    },
+    "human.wardrobe/clothes/patched-apron": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/patched-apron",
+      "z_depth": 230
+    },
+    "human.wardrobe/clothes/patched-trousers": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/patched-trousers",
+      "z_depth": 100
+    },
+    "human.wardrobe/clothes/petticoat": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/petticoat",
+      "z_depth": 165
+    },
+    "human.wardrobe/clothes/plain-bracers": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/plain-bracers",
+      "z_depth": 310
+    },
+    "human.wardrobe/clothes/quilted-coat": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/quilted-coat",
+      "z_depth": 200
+    },
+    "human.wardrobe/clothes/robber-belt": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/robber-belt",
+      "z_depth": 400
+    },
+    "human.wardrobe/clothes/rolled-blouse": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/rolled-blouse",
+      "z_depth": 90
+    },
+    "human.wardrobe/clothes/rolled-shirt": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/rolled-shirt",
+      "z_depth": 110
+    },
+    "human.wardrobe/clothes/rope-belt": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/rope-belt",
+      "z_depth": 400
+    },
+    "human.wardrobe/clothes/rope-girdle": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/rope-girdle",
+      "z_depth": 400
+    },
+    "human.wardrobe/clothes/sack-and-comb": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/sack-and-comb",
+      "z_depth": 410
+    },
+    "human.wardrobe/clothes/sack-and-rope": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/sack-and-rope",
+      "z_depth": 410
+    },
+    "human.wardrobe/clothes/sacks-and-beads": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/sacks-and-beads",
+      "z_depth": 410
+    },
+    "human.wardrobe/clothes/satchel-belt": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/satchel-belt",
+      "z_depth": 400
+    },
+    "human.wardrobe/clothes/scapular": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/scapular",
+      "z_depth": 240
+    },
+    "human.wardrobe/clothes/shears": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/shears",
+      "z_depth": 410
+    },
+    "human.wardrobe/clothes/short-tunic": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/short-tunic",
+      "z_depth": 200
+    },
+    "human.wardrobe/clothes/shoulder-plates": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/shoulder-plates",
+      "z_depth": 360
+    },
+    "human.wardrobe/clothes/shoulder-strap": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/shoulder-strap",
+      "z_depth": 330
+    },
+    "human.wardrobe/clothes/silver-circlet": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/silver-circlet",
+      "z_depth": 600
+    },
+    "human.wardrobe/clothes/silver-necklace": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/silver-necklace",
+      "z_depth": 80
+    },
+    "human.wardrobe/clothes/spoon-and-sack": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/spoon-and-sack",
+      "z_depth": 410
+    },
+    "human.wardrobe/clothes/stitched-cuirass": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/stitched-cuirass",
+      "z_depth": 300
+    },
+    "human.wardrobe/clothes/torn-vest": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/torn-vest",
+      "z_depth": 210
+    },
+    "human.wardrobe/clothes/vial-belt": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/vial-belt",
+      "z_depth": 405
+    },
+    "human.wardrobe/clothes/waistcoat": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/waistcoat",
+      "z_depth": 210
+    },
+    "human.wardrobe/clothes/wool-dress": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/wool-dress",
+      "z_depth": 200
+    },
+    "human.wardrobe/clothes/wool-hood": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/wool-hood",
+      "z_depth": 340
+    },
+    "human.wardrobe/clothes/wool-trousers": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/wool-trousers",
+      "z_depth": 100
+    },
+    "human.wardrobe/clothes/wound-bracers": {
+      "compatibility": {
+        "models": [
+          [
+            101,
+            63,
+            126,
+            240,
+            151,
+            37,
+            239,
+            36,
+            69,
+            253,
+            92,
+            47,
+            177,
+            26,
+            167,
+            183,
+            141,
+            132,
+            100,
+            21,
+            165,
+            254,
+            129,
+            88,
+            12,
+            0,
+            2,
+            19,
+            43,
+            148,
+            161,
+            94
+          ]
+        ]
+      },
+      "slots": [
+        "clothes"
+      ],
+      "default_material": "human.wardrobe/materials/wound-bracers",
+      "z_depth": 310
+    }
+  },
+  "proxies": {
+    "human.wardrobe/proxies/male-generic": {
+      "models": [
+        [
+          101,
+          63,
+          126,
+          240,
+          151,
+          37,
+          239,
+          36,
+          69,
+          253,
+          92,
+          47,
+          177,
+          26,
+          167,
+          183,
+          141,
+          132,
+          100,
+          21,
+          165,
+          254,
+          129,
+          88,
+          12,
+          0,
+          2,
+          19,
+          43,
+          148,
+          161,
+          94
+        ]
+      ]
+    }
+  },
+  "rigs": {},
+  "pose_sets": {},
+  "expressions": {},
+  "animations": {}
+}

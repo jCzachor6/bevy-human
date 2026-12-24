@@ -595,6 +595,7 @@ impl Stage {
             let mut hidden = HumanHiddenParts::default();
             if matches!(variant, Variant::NoHair | Variant::Bare) {
                 hidden.hide(HumanPart::Hair);
+                hidden.hide(HumanPart::Beard);
             }
             if matches!(variant, Variant::NoClothes | Variant::Bare) {
                 clothes

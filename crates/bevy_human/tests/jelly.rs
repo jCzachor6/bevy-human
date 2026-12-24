@@ -4,7 +4,7 @@
 use bevy::{asset::AssetPlugin, prelude::*, time::TimeUpdateStrategy};
 use bevy_human::{
     HumanBuildState, HumanJelly, HumanPackageRegistry, HumanPlugin, HumanRecipe, HumanRequest,
-    HumanSkeleton,
+    HumanResourceLimits, HumanSkeleton,
 };
 use serde_json::{Value, json};
 use std::{
@@ -33,6 +33,11 @@ fn app(rate: f64) -> App {
         HumanPlugin,
     ))
     .insert_resource(HumanPackageRegistry::from_manifests(PACKAGES.map(manifest)).unwrap())
+    // Four humans with a skin of their own each.
+    .insert_resource(HumanResourceLimits {
+        image_bytes: 1 << 30,
+        ..default()
+    })
     .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
         1.0 / rate,
     )));

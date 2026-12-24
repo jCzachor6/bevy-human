@@ -85,6 +85,7 @@ pub(in crate::surfaces) struct Archive {
     /// The pixels of a hair surface, shared with every other actor of its atlas, and the
     /// blocks of the device. Each level compresses its own images.
     hair: Option<(Arc<bevy_human_hair::FiberImages>, Blocks)>,
+    garment: Option<Arc<garment::GarmentPaint>>,
     pub(in crate::surfaces) decode_cost: usize,
 }
 
@@ -101,8 +102,18 @@ impl Archive {
             kinds: paint.kinds,
             images,
             hair: paint.hair.map(|hair| (hair.atlas().clone(), hair.blocks)),
+            garment: paint.garment,
             decode_cost: paint.decode_cost,
         })
+    }
+
+    /// The look of a sewn garment with the values of a recipe.
+    pub(in crate::surfaces) fn dress(&self, inputs: &GarmentInputs) -> Option<GarmentLook> {
+        Some(self.garment.as_ref()?.data.look(inputs))
+    }
+
+    pub(super) fn garment(&self) -> Option<&garment::GarmentPaint> {
+        self.garment.as_deref()
     }
 
     pub(super) fn fibers(&self) -> Option<&Arc<bevy_human_hair::FiberImages>> {
@@ -135,6 +146,7 @@ impl Archive {
                 bytes: hair.bytes(),
                 decode_cost: self.decode_cost,
                 hair: Some(hair),
+                garment: None,
             });
         }
         let mut images = std::array::from_fn(|_| None);
@@ -147,7 +159,9 @@ impl Archive {
             SurfaceKind::Face(FaceKind::Eyebrows | FaceKind::Lashes) => size / 2,
             SurfaceKind::Face(_) => size / 4,
         });
-        if level >= Level::L2 {
+        // The images of a garment hold data that only its own material can read.
+        let plain = level >= Level::L2 && self.garment.is_none();
+        if plain {
             kinds.retain(|kind| matches!(kind, MapKind::Roughness | MapKind::Ao));
             material.normal_texture = None;
         }
@@ -155,7 +169,7 @@ impl Archive {
             let Some(archived) = archived else {
                 continue;
             };
-            if level >= Level::L2 && (i == 1 || i >= 4) {
+            if plain && (i == 1 || i >= 4) {
                 continue;
             }
             let image = archived.read(cap, false)?;
@@ -169,6 +183,7 @@ impl Archive {
             bytes,
             decode_cost: self.decode_cost,
             hair: None,
+            garment: self.garment.clone(),
         })
     }
 }
