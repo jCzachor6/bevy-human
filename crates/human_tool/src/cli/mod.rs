@@ -137,6 +137,8 @@ pub(super) fn run() -> ToolResult<()> {
         Command::BuildWardrobe {
             package,
             source_wardrobe,
+            only,
+            programs,
             revision,
             output,
         } => text::write_import(
@@ -144,6 +146,8 @@ pub(super) fn run() -> ToolResult<()> {
                 &ImportRequest::BuildWardrobe {
                     package,
                     source_wardrobe,
+                    only,
+                    programs,
                     output,
                     revision,
                 },
@@ -216,17 +220,19 @@ pub(super) fn run() -> ToolResult<()> {
         Command::Generate {
             recipe,
             package_root,
-        } => text::write_generation(
-            &application::generate(
+        } => {
+            let report = application::generate(
                 &BuildRequest {
                     recipe,
                     package_root,
                 },
                 &recipes,
                 &packages,
-            )?,
-            out,
-        )?,
+            )?;
+            let peak = human_tool::adapters::peak_memory();
+            text::write_generation(&report, out)?;
+            text::write_peak_memory(peak, out)?;
+        }
         Command::AnimationSuite {
             recipe,
             package_root,
@@ -261,15 +267,21 @@ pub(super) fn run() -> ToolResult<()> {
                 &recipes,
                 &packages,
             )?;
+            let peak = human_tool::adapters::peak_memory();
             let host = human_tool::adapters::host();
             if let Some(path) = &json {
-                let document = serde_json::json!({ "host": host, "measurement": report });
+                let document = serde_json::json!({
+                    "host": host,
+                    "measurement": report,
+                    "peak_memory_bytes": peak,
+                });
                 write_artifact(
                     format!("{}\n", serde_json::to_string_pretty(&document)?).as_bytes(),
                     path,
                 )?;
             }
             text::write_measure(&report, &host, out)?;
+            text::write_peak_memory(peak, out)?;
         }
         Command::Bake {
             recipe,

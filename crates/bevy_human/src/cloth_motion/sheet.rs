@@ -11,7 +11,7 @@
 use human_core::{Vec3, geometry::RenderGeometry};
 use std::{
     cmp::{Ordering, Reverse},
-    collections::{BTreeMap, BinaryHeap, HashMap},
+    collections::{BTreeMap, BinaryHeap, HashMap, VecDeque},
 };
 
 /// No particle, or no vertex.
@@ -180,8 +180,9 @@ impl Sheet {
     pub fn new(surface: &mut Surface, spacing: f32, outward: impl Fn(Vec3) -> Vec3) -> Self {
         let count = surface.places.len();
         let neighbors = surface.neighbors();
-        let mut on = carriers(surface, &neighbors, outward);
+        let (mut on, sure) = carriers(surface, &neighbors, outward);
         hold_loose(surface, &neighbors, &mut on);
+        follow(surface, &neighbors, &mut on, &sure);
         let surface = &*surface;
         let sheet = |v: u32| on[v as usize] == v;
         // The moving cloth, and a band of the cloth that holds it.
@@ -346,6 +347,61 @@ fn hold_loose(surface: &mut Surface, neighbors: &[Vec<u32>], on: &mut [u32]) {
     }
 }
 
+/// Let neighbors ride on neighboring places. In a fold several layers of the cloth lie closer
+/// together than the two sides of one, so the nearest place alone can be on another layer, and the
+/// parts tear when the fold opens. From the rim, where riding vertices meet the sheet, each one
+/// walks along the cloth to its nearest place, and begins at the place of its neighbor.
+fn follow(surface: &Surface, neighbors: &[Vec<u32>], on: &mut [u32], sure: &[bool]) {
+    let count = on.len() as u32;
+    let rides = (0..on.len()).map(|v| on[v] as usize != v && !neighbors[v].is_empty());
+    let rides = rides.collect::<Vec<_>>();
+    let far = |v: u32, w: u32| {
+        let [v, w] = [v, w].map(|i| surface.places[i as usize]);
+        v.distance_squared(w)
+    };
+    let walk = |v: u32, mut place: u32| {
+        loop {
+            // Two rings, so that a wrinkle does not stop the walk.
+            let ring = |w: u32| std::iter::once(w).chain(neighbors[w as usize].iter().copied());
+            let around = ring(place).flat_map(ring).filter(|w| !rides[*w as usize]);
+            let next = around.min_by(|a, b| far(v, *a).total_cmp(&far(v, *b)).then(a.cmp(b)));
+            match next {
+                Some(next) if far(v, next) < far(v, place) => place = next,
+                _ => return place,
+            }
+        }
+    };
+    // A part without a rim begins where it lies closest to cloth that is surely its own.
+    let starts = (0..count).filter(|v| rides[*v as usize]).map(|v| {
+        let near = Far(far(v, on[v as usize]));
+        (!sure[v as usize], near, v)
+    });
+    let mut starts = starts.collect::<Vec<_>>();
+    starts.sort_unstable();
+    let rim = |v: &u32| {
+        let list = &neighbors[*v as usize];
+        !rides[*v as usize] && list.iter().any(|w| rides[*w as usize])
+    };
+    let rim = (0..count).filter(rim).collect::<VecDeque<_>>();
+    let mut known = rides.iter().map(|rides| !rides).collect::<Vec<_>>();
+    let mut fill = |mut open: VecDeque<u32>| {
+        while let Some(u) = open.pop_front() {
+            known[u as usize] = true;
+            for &v in &neighbors[u as usize] {
+                if !known[v as usize] {
+                    known[v as usize] = true;
+                    on[v as usize] = walk(v, on[u as usize]);
+                    open.push_back(v);
+                }
+            }
+        }
+    };
+    fill(rim);
+    for (_, _, v) in starts {
+        fill([v].into());
+    }
+}
+
 /// Choose particles in a region: always the vertex that is farthest from all particles so far,
 /// until no vertex is farther than the spacing. Also gives the nearest particle of each vertex.
 fn sample(
@@ -478,8 +534,13 @@ fn linings(surface: &Surface, neighbors: &[Vec<u32>], outward: impl Fn(Vec3) -> 
 }
 
 /// The vertex that carries each vertex: itself on the sheet, a vertex of the outer side for the
-/// lining of thick cloth, and a vertex of the cloth under a small part.
-fn carriers(surface: &Surface, neighbors: &[Vec<u32>], outward: impl Fn(Vec3) -> Vec3) -> Vec<u32> {
+/// lining of thick cloth, and a vertex of the cloth under a small part. Also whether this is
+/// surely its own cloth, and not a layer of a fold that lies near.
+fn carriers(
+    surface: &Surface,
+    neighbors: &[Vec<u32>],
+    outward: impl Fn(Vec3) -> Vec3,
+) -> (Vec<u32>, Vec<bool>) {
     let count = surface.places.len();
     let mut on = (0..count as u32).collect::<Vec<_>>();
     let lining = linings(surface, neighbors, outward);
@@ -527,7 +588,7 @@ fn carriers(surface: &Surface, neighbors: &[Vec<u32>], outward: impl Fn(Vec3) ->
         let list = &pieces[name];
         let found = list
             .iter()
-            .map(|&v| sheets.nearest(surface, surface.places[v as usize], RIDES))
+            .map(|&v| sheets.nearest(surface, surface.places[v as usize], RIDES, |_, _| true))
             .collect::<Vec<_>>();
         let lies = found.iter().filter(|v| **v != NONE).count();
         if 10 * lies >= 6 * list.len() {
@@ -542,7 +603,10 @@ fn carriers(surface: &Surface, neighbors: &[Vec<u32>], outward: impl Fn(Vec3) ->
             }
         }
     }
-    // Then the lining, on the nearest vertex of the other side.
+    let mut sure = vec![true; count];
+    // Then the lining, on the cloth right behind it, which faces the other way. In a fold another
+    // layer can be nearer to a vertex than its own other side. Very thick cloth has only the
+    // nearest vertex.
     let sides = Cells::new(
         2.0 * THICK,
         (0u32..)
@@ -550,17 +614,23 @@ fn carriers(surface: &Surface, neighbors: &[Vec<u32>], outward: impl Fn(Vec3) ->
             .filter(|(v, _)| !lining[*v as usize]),
     );
     for v in (0..count).filter(|&v| lining[v]) {
-        let place = surface.places[v];
-        let far = |w: &u32| surface.places[*w as usize].distance_squared(place);
-        let nearest = sides.near(place).min_by(|a, b| {
-            let order = far(a).total_cmp(&far(b));
-            order.then(a.cmp(b))
+        let (place, normal) = (surface.places[v], surface.normals[v]);
+        let behind = sheets.nearest(surface, place, RIDES, |triangle, way| {
+            way.dot(normal) < 0.0 && surface.area(triangle).dot(normal) < 0.0
         });
-        if let Some(w) = nearest {
+        let far = |w: &u32| surface.places[*w as usize].distance_squared(place);
+        let nearest = || {
+            sides.near(place).min_by(|a, b| {
+                let order = far(a).total_cmp(&far(b));
+                order.then(a.cmp(b))
+            })
+        };
+        if let Some(w) = (behind != NONE).then_some(behind).or_else(nearest) {
             on[v] = on[w as usize];
         }
+        sure[v] = behind != NONE;
     }
-    on
+    (on, sure)
 }
 
 /// Triangles in cells, to find the cloth under a point.
@@ -589,15 +659,23 @@ impl Triangles {
         }
     }
 
-    /// The nearest corner of the nearest triangle, or [`NONE`] when none is within the limit.
-    fn nearest(&self, surface: &Surface, place: Vec3, limit: f32) -> u32 {
+    /// The nearest corner of the nearest triangle that fits, or [`NONE`] when none is within the
+    /// limit. A triangle comes with the way to it.
+    fn nearest(
+        &self,
+        surface: &Surface,
+        place: Vec3,
+        limit: f32,
+        fits: impl Fn([u32; 3], Vec3) -> bool,
+    ) -> u32 {
         let mut best = (limit * limit, NONE);
         let list = self.cells.get(&Cells::key(Self::SIZE, place));
         for &name in list.into_iter().flatten() {
             let triangle = self.list[name as usize];
             let corners = triangle.map(|v| surface.places[v as usize]);
-            let far = closest(place, corners).distance_squared(place);
-            if far < best.0 {
+            let way = closest(place, corners) - place;
+            let far = way.length_squared();
+            if far < best.0 && fits(triangle, way) {
                 let corner = (0..3).min_by(|&a, &b| {
                     let [a, b] = [a, b].map(|k: usize| corners[k].distance_squared(place));
                     a.total_cmp(&b)
@@ -801,6 +879,57 @@ mod tests {
             next += 1;
         }
         assert_eq!(seen.len(), sheet.vertices.len());
+    }
+
+    #[test]
+    fn the_lining_of_a_fold_rides_on_its_own_cloth() {
+        // Two layers of lined cloth, 9 mm apart: the lining of the first is nearer to the second.
+        let mut geometry = RenderGeometry::default();
+        for z in [0.0, 0.009] {
+            let cloth = geometry.indices.len();
+            panel(20, 20, Vec3::new(0.0, 0.0, z), &mut geometry);
+            let half = geometry.indices.len();
+            // The vertices of the lining lie between those of the cloth.
+            panel(20, 20, Vec3::new(0.005, 0.005, z - 0.005), &mut geometry);
+            turn(&mut geometry, half);
+            assert!(cloth < half);
+        }
+        // One garment: a strip joins the layers at the top.
+        let count = geometry.positions.len() as u32 / 4;
+        geometry
+            .indices
+            .extend([0, 1, 2 * count, 1, 2 * count + 1, 2 * count]);
+        let free = free_below(&geometry, -0.025);
+        let mut surface = Surface::new(&geometry, &geometry.indices, &free);
+        let sheet = Sheet::new(&mut surface, 0.04, |_| Vec3::Z);
+        // The strip has both layers in reach of its ends.
+        let layer = |v: usize| v / (2 * count as usize);
+        for v in (0..surface.places.len()).filter(|v| surface.places[*v].y < -0.01) {
+            let on = sheet.on[v] as usize;
+            assert_eq!(layer(on), layer(v), "{v} rides on {on}");
+        }
+    }
+
+    #[test]
+    fn neighbors_ride_on_neighbors_where_a_fold_lies_on_the_cloth() {
+        // Cloth with a rim and a lining that joins it at the lower edge. A second garment part lies
+        // 1 mm behind the lining, nearer than the cloth itself, which is 6 mm in front of it.
+        let mut geometry = RenderGeometry::default();
+        panel(20, 30, Vec3::ZERO, &mut geometry);
+        let cloth = geometry.positions.len() as u32;
+        let half = geometry.indices.len();
+        panel(20, 30, Vec3::new(0.003, 0.003, -0.006), &mut geometry);
+        turn(&mut geometry, half);
+        for x in 0..20 {
+            let (a, b) = (30 * 21 + x, cloth + 30 * 21 + x);
+            geometry.indices.extend([a, b, a + 1, a + 1, b, b + 1]);
+        }
+        let lined = geometry.positions.len();
+        panel(20, 30, Vec3::new(0.0, 0.0, -0.007), &mut geometry);
+        let free = free_below(&geometry, -0.025);
+        let (_, sheet) = sheet(&geometry, &free, 0.04);
+        let lining = &sheet.on[cloth as usize..lined];
+        assert_eq!(lining.iter().filter(|on| **on >= cloth).count(), 0);
     }
 
     #[test]

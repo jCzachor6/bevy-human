@@ -17,7 +17,10 @@ use bevy::{
     shader::ShaderRef,
 };
 use human_assets::export::{COAT_ROUGHNESS, MaterialTexture, PaintedMaps, TextureImage};
-use human_core::{geometry::RenderGeometry, skin::RELIEF_EDGE};
+use human_core::{
+    geometry::RenderGeometry,
+    skin::{RELIEF_EDGE, expression::windows},
+};
 use human_face::{MapKind, skin::ReliefTile};
 use std::{
     collections::BTreeMap,
@@ -33,8 +36,8 @@ pub type SkinMaterial = ExtendedMaterial<StandardMaterial, SkinShading>;
 /// keeps the maps of both under the limit of samplers, and draws of many actors share one
 /// bind group. The index table of this extension starts at 50. Its first binding is 100.
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug, Default)]
-#[data(50, SkinValues, binding_array(101))]
-#[bindless(index_table(range(50..56), binding(100)))]
+#[data(50, SkinUniform, binding_array(101))]
+#[bindless(index_table(range(50..57), binding(100)))]
 pub struct SkinShading {
     pub values: SkinValues,
     /// The wet film in red, its roughness in green, the thickness of the tissue in blue and the
@@ -50,6 +53,9 @@ pub struct SkinShading {
     /// The tile of the fine lines.
     #[texture(53)]
     pub furrows: Option<Handle<Image>>,
+    /// The lines that an expression folds into a face. See `human_core::skin::expression`.
+    #[texture(56)]
+    pub folds: Option<Handle<Image>>,
 }
 
 /// Which humans get a skin whose colour image has 4096 pixels along each edge in place of 2048.
@@ -77,10 +83,10 @@ pub(crate) fn has_fine_skin(world: &World, root: Entity) -> bool {
     }
 }
 
-/// The tiles of the fine relief as images, for each set of formats of a device.
-static RELIEF: Mutex<BTreeMap<Blocks, [Image; 2]>> = Mutex::new(BTreeMap::new());
+/// The shared relief as images, for each set of formats of a device.
+static RELIEF: Mutex<BTreeMap<Blocks, [Image; 3]>> = Mutex::new(BTreeMap::new());
 
-/// Paint and compress the tiles of the fine relief, unless an earlier call did. It takes about a
+/// Paint and compress the shared relief, unless an earlier call did. It takes about a
 /// second, so a worker calls it. A host that brings painted skins and no painter gets no tiles:
 /// its skin is smooth.
 pub(crate) fn prepare_relief(blocks: Blocks) {
@@ -88,13 +94,13 @@ pub(crate) fn prepare_relief(blocks: Blocks) {
     if !images.contains_key(&blocks)
         && let Ok(tiles) = human_face::skin::relief()
     {
-        images.insert(blocks, [0, 1].map(|i| relief_image(&tiles[i], blocks)));
+        images.insert(blocks, [0, 1, 2].map(|i| relief_image(&tiles[i], blocks)));
     }
 }
 
 /// The handles of these images: all humans of a world share them.
 #[derive(Resource)]
-struct ReliefImages([Handle<Image>; 2]);
+struct ReliefImages([Handle<Image>; 3]);
 
 impl SkinShading {
     /// The skin of a body. It has the fine relief as soon as a build has painted the tiles.
@@ -108,17 +114,19 @@ impl SkinShading {
             && let Some(tiles) = tiles.get(&Blocks::of_device(world))
             && let Some(mut images) = world.get_resource_mut::<Assets<Image>>()
         {
-            let handles = [0, 1].map(|i| images.add(tiles[i].clone()));
+            let handles = [0, 1, 2].map(|i| images.add(tiles[i].clone()));
             world.insert_resource(ReliefImages(handles));
         }
         match world.get_resource::<ReliefImages>() {
-            Some(ReliefImages([pores, furrows])) => {
+            Some(ReliefImages([pores, furrows, folds])) => {
                 shading.pores = Some(pores.clone());
                 shading.furrows = Some(furrows.clone());
+                shading.folds = Some(folds.clone());
             }
             None => {
                 shading.values.pores = 0.0;
                 shading.values.furrows = 0.0;
+                shading.values.folds = 0.0;
             }
         }
         shading
@@ -162,7 +170,8 @@ fn relief_image(tile: &ReliefTile, blocks: Blocks) -> Image {
     image
 }
 
-/// How light moves in the tissue and on it. The layout matches `SkinValues` in `skin.wesl`.
+/// How light moves in the tissue and on it. The layout matches the start of `SkinValues` in
+/// `skin.wesl`.
 #[derive(ShaderType, Clone, Copy, Debug, PartialEq)]
 pub struct SkinValues {
     /// The way of red, green and blue light in the tissue before it comes out, in meters.
@@ -188,6 +197,8 @@ pub struct SkinValues {
     pub pits: f32,
     /// 1 with a `tissue` image. The material sets it.
     pub film: f32,
+    /// How deep the lines of an expression are, as a factor of their image.
+    pub folds: f32,
 }
 
 impl SkinValues {
@@ -205,6 +216,7 @@ impl SkinValues {
         furrows: 0.8,
         pits: 0.5,
         film: 0.0,
+        folds: 1.0,
     };
     /// The teeth and the tongue: all colors go about as far, so an edge of a shadow is soft
     /// without a red line.
@@ -220,6 +232,7 @@ impl SkinValues {
         furrows: 0.0,
         pits: 0.0,
         film: 0.0,
+        folds: 0.0,
     };
 }
 
@@ -229,12 +242,36 @@ impl Default for SkinValues {
     }
 }
 
-impl From<&SkinShading> for SkinValues {
+/// An island of the skin image that shows a part of the image of the folds.
+#[derive(ShaderType, Clone, Copy, Debug)]
+struct FaceWindow {
+    low: Vec2,
+    high: Vec2,
+    scale: Vec2,
+    offset: Vec2,
+}
+
+/// The values of a material as the shader has them: `SkinValues` in `skin.wesl`.
+#[derive(ShaderType, Clone, Copy, Debug)]
+struct SkinUniform {
+    values: SkinValues,
+    face: [FaceWindow; 3],
+}
+
+impl From<&SkinShading> for SkinUniform {
     fn from(shading: &SkinShading) -> Self {
-        let film = if shading.tissue.is_some() { 1.0 } else { 0.0 };
         Self {
-            film,
-            ..shading.values
+            values: SkinValues {
+                film: if shading.tissue.is_some() { 1.0 } else { 0.0 },
+                ..shading.values
+            },
+            // The shader turns the first window, the one on the head.
+            face: windows().map(|window| FaceWindow {
+                low: window.low,
+                high: window.high,
+                scale: window.scale,
+                offset: window.offset,
+            }),
         }
     }
 }

@@ -1,0 +1,148 @@
+//! The lines that a face gets when it moves. `EXPRESSION` paints them on a window of the canvas
+//! of the head, with both halves of the face side by side. Here is where that window lies on the
+//! skin image, and how strong the lines are for the controls of a face.
+
+use super::{ISLANDS, PLACEMENTS, Placement, Region, SIZE, on_head, side};
+use crate::Vec2;
+use std::collections::BTreeMap;
+
+/// The program of the lines. All humans share its image.
+pub const EXPRESSION: (&str, &[u8]) = (
+    "skin/expression",
+    include_bytes!("../../programs/skin/expression.iprop"),
+);
+
+/// The left top corner of the window on the canvas of the head, and its edge, in pixels.
+const CORNER: Vec2 = Vec2::new(529.0, 200.0);
+const EDGE: f32 = 320.0;
+
+/// One island of the skin image that shows a part of the window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Window {
+    /// The box of the island, in texture coordinates.
+    pub low: Vec2,
+    pub high: Vec2,
+    /// The place of a texture coordinate in the window, from (0, 0) at its left top corner to
+    /// (1, 1), is `uv * scale + offset`. The right side of the face is on the left.
+    pub scale: Vec2,
+    pub offset: Vec2,
+    /// The island lies on its side: `v` runs along the window and `u` down. Take `uv.yx` then.
+    pub turned: bool,
+}
+
+/// The place in the window of a point of the skin image, in pixels.
+fn place(placement: &Placement, point: Vec2) -> Vec2 {
+    let head = on_head(placement, point).unwrap_or(point);
+    let canvas = side(Region::Head, placement.left).canvas_point(head);
+    let at = (canvas - CORNER) / EDGE;
+    if placement.left {
+        Vec2::new(1.0 - at.x, at.y)
+    } else {
+        at
+    }
+}
+
+/// The islands that show the window: the head, and the eyelids of the right and the left eye.
+pub fn windows() -> [Window; 3] {
+    let boxed = |([left, top, right, bottom], _): &([f32; 4], Region)| {
+        [Vec2::new(*left, *top), Vec2::new(*right, *bottom)].map(|corner| corner / SIZE as f32)
+    };
+    let of = |region: Region, sides: &[bool], [low, high]: [Vec2; 2]| {
+        let placements = PLACEMENTS
+            .iter()
+            .filter(|at| at.region == region && sides.contains(&at.left));
+        // Each axis of the window follows one axis of the island. The halves of the head differ
+        // by one pixel, so the head takes their mean.
+        let mean = |point: Vec2| {
+            let sum: Vec2 = placements.clone().map(|own| place(own, point)).sum();
+            sum / sides.len() as f32
+        };
+        let offset = mean(Vec2::ZERO);
+        Window {
+            low,
+            high,
+            scale: mean(Vec2::splat(SIZE as f32)) - offset,
+            offset,
+            turned: side(region, false).swap,
+        }
+    };
+    let islands = |region| ISLANDS.iter().filter(move |island| island.1 == region);
+    let mut head = islands(Region::Head).map(boxed);
+    let mut lids = islands(Region::Lids).map(boxed);
+    let next = |found: Option<[Vec2; 2]>| found.expect("an island of the table");
+    [
+        of(Region::Head, &[false, true], next(head.next())),
+        of(Region::Lids, &[false], next(lids.next())),
+        of(Region::Lids, &[true], next(lids.next())),
+    ]
+}
+
+/// How strong the lines are for the controls of a face, from 0 to 1: over the right and the left
+/// brow, and beside the right and the left eye. Raised brows fold the forehead. A smile raises
+/// the cheek and the lower lid, which folds the skin beside the eye. Young skin is thick and
+/// springs back: with a `body.age` of 0.5 the lines have less than half of their depth.
+pub fn strength(controls: &BTreeMap<String, f32>, age: f32) -> [f32; 4] {
+    let old = ((age - 0.5) / 0.3).clamp(0.0, 1.0);
+    let depth = 0.4 + 0.6 * old * old * (3.0 - 2.0 * old);
+    let sum = |parts: [(&str, f32); 2]| -> f32 {
+        let part = |(name, share): (&str, f32)| {
+            share * controls.get(name).copied().unwrap_or(0.0).max(0.0)
+        };
+        parts.map(part).iter().sum::<f32>().min(1.0) * depth
+    };
+    [
+        sum([("RightInnerBrowUp", 1.1), ("RightOuterBrowUp", 1.1)]),
+        sum([("LeftInnerBrowUp", 1.1), ("LeftOuterBrowUp", 1.1)]),
+        sum([("RightCheekUp", 0.8), ("RightLowerLidUp", 0.5)]),
+        sum([("LeftCheekUp", 0.8), ("LeftLowerLidUp", 0.5)]),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(window: &Window, uv: Vec2) -> Vec2 {
+        let along = if window.turned {
+            Vec2::new(uv.y, uv.x)
+        } else {
+            uv
+        };
+        along * window.scale + window.offset
+    }
+
+    /// A line crosses the border of an eyelid without a step, and both halves of the face meet
+    /// in the middle of the window.
+    #[test]
+    fn the_islands_agree_on_the_place_of_a_line() {
+        let [head, right, left] = windows();
+        for (window, is_left) in [(right, false), (left, true)] {
+            let placement = side(Region::Lids, is_left);
+            for t in [Vec2::new(0.2, 0.3), Vec2::new(0.9, 0.7)] {
+                let uv = window.low + (window.high - window.low) * t;
+                let on_face = on_head(placement, uv * SIZE as f32).unwrap() / SIZE as f32;
+                let gap = at(&window, uv).distance(at(&head, on_face));
+                assert!(gap < 1.0 / EDGE, "{gap}");
+                assert_eq!(at(&window, uv).x > 0.5, is_left);
+            }
+        }
+        let middle = head.low + (head.high - head.low) * 0.5;
+        assert!((at(&head, middle).x - 0.5).abs() < 2.0 / EDGE);
+    }
+
+    #[test]
+    fn an_expression_folds_its_own_side_and_the_most_on_old_skin() {
+        let of = |age: f32, parts: &[(&str, f32)]| {
+            let owned = parts.iter().map(|(name, value)| ((*name).into(), *value));
+            strength(&owned.collect(), age)
+        };
+        let controls = |parts: &[(&str, f32)]| of(0.9, parts);
+        assert_eq!(controls(&[("LeftBrowDown", 1.0)]), [0.0; 4]);
+        assert_eq!(controls(&[("RightOuterBrowUp", -1.0)]), [0.0; 4]);
+        let one = controls(&[("LeftOuterBrowUp", 0.5), ("RightCheekUp", 0.5)]);
+        assert!(one[0] == 0.0 && one[1] > 0.4 && one[2] > 0.3 && one[3] == 0.0);
+        let most = [("LeftInnerBrowUp", 1.0), ("LeftOuterBrowUp", 1.0)];
+        assert_eq!(controls(&most)[1], 1.0);
+        assert!((0.2..0.5).contains(&of(0.5, &most)[1]));
+    }
+}

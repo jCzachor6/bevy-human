@@ -1,0 +1,28 @@
+// Blown glass, almost full of a dark liquid: smooth, with a few bubbles. The tile covers 64 mm.
+asset Glass {
+  size 128x128
+  output normal relief
+  output roughness finish
+  output list rect traits
+  output list rect worn
+  output list rect folds
+
+  draw {
+    traits = {64.0, 0.0, 0.0, 0.3}
+    folds = {0.0, 0.0, 0.0, 0.0}
+    worn = {190.0, 190.0, 176.0, 0.2}
+    rect(0, 0, 128, 128, #b0b0b0)
+    layer height(alpha = surface.source_over) { rect(0, 0, 128, 128, #808080) }
+    for i in 0..12 {
+      stream.push(seed.initial().fork("bubble").fork(i))
+      p = {8.0 to 120.0, 8.0 to 120.0}
+      r = 1.0 to 2.6
+      stream.pop()
+      oval(p.x, p.y, r, r, #e8e8e8a0)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(1.0, 1.0)) }
+    relief = n
+    layer rough(alpha = surface.source_over) { rect(0, 0, 128, 128, #161616) }
+    finish = rough
+  }
+}

@@ -1,0 +1,341 @@
+// The armor of a robber: a big plate and three small ones on the right shoulder, held by a strap
+// across the chest, and a piece of old fur on the left one. All lengths are in millimeters.
+import body from "body.ips"
+import ways from "ways.ips"
+
+asset ShoulderPlates {
+  size 1024x512
+  output list rect panels
+  output list rect traits
+  output list point sheet
+  output list circle place
+  output list circle fit
+  output list point motion
+  output list rect weaves
+  output list rect hems
+  output list rect finishes
+  output list point cut
+  output list point size
+  output list point limits
+  output list point whole
+  output list rect fabric
+  output list rect dyes
+  output list point used
+  output list rect shapes
+  output list rect shape_looks
+  output list rect shape_points
+  output list rect parts
+  output list circle part_fits
+  output list rect straps
+  output list rect strap_points
+  output list rect strap_fits
+  output list rect strap_ties
+  output list rect fixtures
+  output list rect fixture_fits
+  output list rect fixture_ties
+  output list rect piles
+  output list rect pile_looks
+  output normal relief
+  output ao shade
+  output clearcoat wear
+  output subsurface dirt
+
+  // Pixels for a millimeter of the sheet.
+  const f32 scale = 1.28
+  const i32 cap_rows = 7
+  const i32 cols = 11
+
+  draw {
+    weaves = {3.0, 400.0, 900.0, 900.0}
+    weaves = {1.6, 60.0, 200.0, 200.0}
+    cut = {9.0, 0.0}
+    size = {800.0, 400.0}
+    limits = {8000, 24.0}
+    whole = {1.0, 0.0}
+    fabric = {5.0, 3.0, 0.98, 0.95}
+    dyes = {92.0, 54.0, 36.0, 3.0}
+    dyes = {146.0, 136.0, 120.0, 4.0}
+    dyes = {136.0, 110.0, 80.0, 6.0}
+    used = {0.55, 0.48}
+
+    // The plates are stiff: they keep their own shape, and only stay clear of what is under them.
+    // The big plate goes from the neck over the shoulder.
+    panels = {cap_rows, cols, 0, 0}
+    traits = {0.0, 0.0, 0.0, 12.0}
+    for r in 0..cap_rows {
+      for c in 0..cols {
+        s = float(c) / float(cols - 1)
+        t = float(r) / float(cap_rows - 1)
+        p = cap(s, t, 40.0)
+        sheet = cap_at(s, t)
+        place = {0.0 - p.x, p.y, cap_z(s, t, 40.0)}
+        fit = {3.0, 1.0, 1.0}
+        motion = {1.0, 0.0}
+      }
+    }
+    for k in 0..3 { lame(k) }
+    for k in 0..4 {
+      for i in 0..4 {
+        long = cols - 1
+        if (i % 2 == 1) { long = cap_rows - 1; if (k > 0) { long = 3 } }
+        hems = {4 * k + i, 0, long, 0}
+        finishes = {5.0, 12.0, 0.0, 0}
+      }
+    }
+    // Fur below the big plate, and a patch of it on the other shoulder.
+    fur_strip()
+    fur_patch()
+    piles = {4, 7.0, 32.0, 10.0}
+    pile_looks = {18.0, 28.0, 4, 7}
+    piles = {5, 7.6, 40.0, 11.0}
+    pile_looks = {24.0, 32.0, 4, 7}
+
+    // Strap 0 crosses the chest from the right shoulder, and strap 1 holds the fur.
+    straps = {13, 4, 34.0, 3.6}
+    for i in 0..13 {
+      way = ways.Crossed(point = i)
+      strap_points = {0.0 - way.x, way.y, way.z, 1.0}
+    }
+    strap_fits = {2.0, 160, 1.0, 1.0}
+    strap_ties = {0.0, 0.0, 0.0, 0.0}
+    straps = {8, 4, 30.0, 3.4}
+    for i in 0..7 {
+      f = float(i) / 6.0
+      over = body.Yoke(beside = 128.0 + 14.0 * sin(3.1415927 * f), turn = lerp(158.0, 24.0, f), out = 40.0)
+      strap_points = {over.x, over.y, over.z, 1.0}
+    }
+    strap_points = {104.0, 496.0, 184.0, 0.7}
+    strap_fits = {5.0, 10, 0.0, 1.0}
+    strap_ties = {0.0, 0.0, 0.0, 0.0}
+    buckle()
+    fixtures = {1, -14.0, 436.0, 220.0}
+    fixture_fits = {180.0, 4.0, 1.15, 0.0}
+    fixture_ties = {0.0, 0.0, 0.0, 100.0}
+    fixtures = {1, 110.0, 566.0, 160.0}
+    fixture_fits = {0.0, 4.0, 0.92, 0.0}
+    fixture_ties = {0.0, 0.0, 0.0, 101.0}
+    rivets()
+    paint()
+  }
+
+  // A place of the big plate: rows 0 to 3 lie on the shoulder, and the others on the arm. `s`
+  // goes from the front (0) to the back (1).
+  cap(s: f32, t: f32, lift: f32) -> vec2 {
+    f = (s - 0.5) * 2.0
+    y = body.Yoke(beside = lerp(98.0, 158.0, min(t * 2.0, 1.0)), turn = 88.0 + f * lerp(46.0, 60.0, t), out = lift)
+    along = lerp(-90.0, -34.0, clamp(t * 2.0 - 1.0, 0.0, 1.0))
+    arm = body.Arm(along = 0.0, turn = 0.0 - f * 0.29, out = lift)
+    b = {arm.x + 0.62 * along, arm.y - 0.78 * along}
+    return lerp({y.x, y.y}, b, smoothstep(0.42, 0.72, t))
+  }
+  cap_z(s: f32, t: f32, lift: f32) -> f32 {
+    f = (s - 0.5) * 2.0
+    y = body.Yoke(beside = lerp(98.0, 158.0, min(t * 2.0, 1.0)), turn = 88.0 + f * lerp(46.0, 60.0, t), out = lift)
+    arm = body.Arm(along = 0.0, turn = 0.0 - f * 0.29, out = lift)
+    return lerp(y.z, arm.z, smoothstep(0.42, 0.72, t))
+  }
+  cap_at(s: f32, t: f32) -> vec2 {
+    f = (s - 0.5) * 2.0
+    return {170.0 + f * lerp(118.0, 152.0, t), 26.0 + 142.0 * t + 14.0 * f * f}
+  }
+  // The small plates around the outside of the arm: the upper ones lie over the lower ones.
+  lame(k: i32) {
+    panels = {4, cols, 0, 0}
+    traits = {0.0, 0.0, 0.0, 12.0}
+    for r in 0..4 {
+      for c in 0..cols {
+        s = float(c) / float(cols - 1)
+        t = float(r) / 3.0
+        lift = 32.0 - 3.5 * float(k) + 5.0 * t
+        p = shoulder(k, s, t, lift)
+        sheet = lame_at(k, s, t)
+        place = {0.0 - p.x, p.y, shoulder_z(k, s, t, lift)}
+        fit = {3.0, 1.0, 1.0}
+        motion = {1.0, 0.0}
+      }
+    }
+  }
+  lame_along(k: i32, s: f32, t: f32) -> f32 {
+    e = (s - 0.5) * 2.0
+    high = 56.0 * (1.0 - 0.25 * e * e)
+    return 0.0 - 26.0 + 40.0 * float(k) + (t - 0.4) * high
+  }
+  shoulder(k: i32, s: f32, t: f32, lift: f32) -> vec2 {
+    along = lame_along(k, s, t)
+    up = max(0.0 - along, 0.0)
+    arm = body.Arm(along = max(along, 0.0), turn = (0.5 - s) * 0.58, out = lift)
+    return {arm.x - 0.62 * up, arm.y + 0.78 * up}
+  }
+  shoulder_z(k: i32, s: f32, t: f32, lift: f32) -> f32 {
+    along = lame_along(k, s, t)
+    arm = body.Arm(along = max(along, 0.0), turn = (0.5 - s) * 0.58, out = lift)
+    return arm.z
+  }
+  lame_at(k: i32, s: f32, t: f32) -> vec2 {
+    e = (s - 0.5) * 2.0
+    high = 56.0 * (1.0 - 0.25 * e * e)
+    return {500.0 + (s - 0.5) * 290.0, 50.0 + 78.0 * float(k) + (t - 0.4) * high}
+  }
+
+  fur_strip() {
+    panels = {3, cols, 0, 1}
+    traits = {0.0, 0.0, 0.0, 6.0}
+    for r in 0..3 {
+      for c in 0..cols {
+        s = float(c) / float(cols - 1)
+        t = 0.80 + 0.10 * float(r)
+        p = cap(0.02 + 0.96 * s, t, 33.0)
+        sheet = {30.0 + 280.0 * s, 250.0 + 16.0 * float(r)}
+        place = {0.0 - p.x, p.y, cap_z(0.02 + 0.96 * s, t, 33.0)}
+        fit = {3.0, 1.0, 1.0}
+        motion = {1.0, 0.0}
+      }
+    }
+  }
+  fur_patch() {
+    panels = {6, 9, 0, 1}
+    traits = {0.0, 0.0, 0.0, 6.0}
+    for r in 0..6 {
+      for c in 0..9 {
+        s = float(c) / 8.0
+        t = float(r) / 5.0
+        f = (s - 0.5) * 2.0
+        y = body.Yoke(beside = lerp(104.0, 168.0, t) + 4.0 * sin(s * 11.0), turn = 86.0 + f * lerp(44.0, 58.0, t), out = 30.0)
+        sheet = {350.0 + f * lerp(90.0, 130.0, t), 300.0 + 80.0 * t}
+        place = {y.x, y.y, y.z}
+        fit = {3.0, 1.0, 1.0}
+        motion = {1.0, 0.0}
+      }
+    }
+  }
+
+  // Shape 1: a heavy frame, its tongue, the loop, and the end of the strap.
+  buckle() {
+    shapes = {1, 2, 16, 101}
+    shape_looks = {8, 0.8, 0.0, 0.0}
+    for i in 0..16 {
+      side = i / 4
+      t = (float(side) + float(i % 4) / 3.0) * 1.5707963
+      cx = 14.0
+      cy = 16.0
+      if (side == 1 || side == 2) { cx = 0.0 - cx }
+      if (side >= 2) { cy = 0.0 - cy }
+      shape_points = {cx + 6.0 * cos(t), cy + 6.0 * sin(t), 1.6, 2.8}
+    }
+    shapes = {1, 1, 4, 101}
+    shape_looks = {7, 0.8, 0.0, 0.0}
+    shape_points = {-20.0, 0.0, 2.6, 2.6}
+    shape_points = {-6.0, 0.0, 5.0, 2.2}
+    shape_points = {10.0, 0.0, 4.8, 1.9}
+    shape_points = {22.0, 0.0, 3.0, 1.2}
+    shapes = {1, 4, 6, 4}
+    shape_looks = {0, 3.4, 0.0, 0.0}
+    shape_points = {-22.0, 0.0, 0.6, 15.5}
+    shape_points = {0.0, 0.0, 1.0, 15.5}
+    shape_points = {30.0, 0.0, 0.4, 15.5}
+    shape_points = {52.0, 0.0, 0.0, 15.5}
+    shape_points = {63.0, 0.0, 0.0, 12.0}
+    shape_points = {70.0, 0.0, 0.0, 5.0}
+    shapes = {1, 4, 5, 100}
+    shape_looks = {0, 2.2, 0.0, 0.0}
+    for i in 0..5 {
+      f = 0.5 - float(i) / 4.0
+      shape_points = {36.0, f * 42.0, 6.4 * sqrt(max(1.0 - 4.0 * f * f, 0.0)) - 2.4, 5.0}
+    }
+  }
+  rivets() {
+    shapes = {2, 0, 4, 101}
+    shape_looks = {8, 0.0, 0.0, 0.0}
+    shape_points = {0.0, 3.0, 0.0, 0.0}
+    shape_points = {3.2, 2.3, 0.0, 0.0}
+    shape_points = {5.2, 0.2, 0.0, 0.0}
+    shape_points = {5.2, -1.0, 0.0, 0.0}
+    for i in 0..8 {
+      p = cap_at(0.05 + 0.90 * float(i) / 7.0, 0.90)
+      parts = {2, p.x, p.y, 0.0}
+      part_fits = {0.0, 1.0, 0.0}
+    }
+    for i in 0..3 {
+      for side in 0..2 {
+        p = cap_at(0.05 + 0.90 * float(side), 0.22 + 0.24 * float(i))
+        parts = {2, p.x, p.y, 0.0}
+        part_fits = {0.0, 1.0, 0.0}
+      }
+    }
+    for k in 0..3 {
+      for i in 0..2 {
+        p = lame_at(k, 0.06 + 0.88 * float(i), 0.30)
+        parts = {2, p.x, p.y, 0.0}
+        part_fits = {0.0, 0.9, 0.0}
+        p = lame_at(k, 0.10 + 0.80 * float(i), 0.72)
+        parts = {2, p.x, p.y, 0.0}
+        part_fits = {0.0, 0.7, 0.0}
+      }
+    }
+  }
+
+  // The sheet: old leather with cracks, burns and long scratches.
+  paint() {
+    s = seed.initial()
+    cloud = noise.mask({0, 0}, {1024, 512}, noise.mode_fbm, {0.007, 0.007}, 0.0, s.fork("cloud"), 5, 0.8, noise.above, 0.2)
+    burn = noise.mask({0, 0}, {1024, 512}, noise.mode_fbm, {0.012, 0.012}, 0.13, s.fork("burn"), 5, 0.25, noise.above, 0.3)
+    crack = noise.mask({0, 0}, {1024, 512}, noise.mode_ridge, {0.014, 0.016}, 0.89, s.fork("crack"), 4, 0.08, noise.above, 0.5)
+    layer cuts(alpha = surface.source_over) { tooling() }
+    groove = mask.from(cuts)
+    layer marks(alpha = surface.source_over) { scratches() }
+    scratch = mask.from(marks)
+    rect(0, 0, 1024, 512, #c6c6c6)
+    surface.paint(cloud, #ececec96, blend = surface.source_over)
+    surface.paint(burn, #6a6a6ab4, blend = surface.source_over)
+    surface.paint(crack, #545454a0, blend = surface.source_over)
+    surface.paint(groove.blur(3.0), #747474a0, blend = surface.source_over)
+    surface.paint(groove, #464646c8, blend = surface.source_over)
+    surface.paint(scratch, #f0f0f0a0, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 512, #a0a0a0)
+      surface.paint(cloud.blur(6.0), #c0c0c096)
+      surface.paint(crack.blur(0.7), #303030dc)
+      surface.paint(groove.blur(1.2), #181818)
+      surface.paint(scratch, #505050c8)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(6.0, 1.1)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 1024, 512, #ffffff)
+      surface.paint(groove.blur(2.5), #6e6e6e)
+    }
+    shade = dark
+    layer rub(alpha = surface.source_over) {
+      rect(0, 0, 1024, 512, #545454)
+      surface.paint(cloud, #90909096)
+      surface.paint(mask.expand(groove, 5).blur(3.0), #b4b4b4)
+      surface.paint(scratch, #ffffff)
+    }
+    wear = rub
+    layer soil(alpha = surface.source_over) {
+      rect(0, 0, 1024, 512, #606060)
+      surface.paint(burn, #dcdcdc)
+    }
+    dirt = soil
+  }
+  tooling() {
+    for i in 0..48 {
+      f = float(i) / 48.0
+      g = float(i + 1) / 48.0
+      line(cap_at(f, 0.80) * scale, cap_at(g, 0.80) * scale, 2, #ffffff)
+      line(cap_at(f, 0.76) * scale, cap_at(g, 0.76) * scale, 1, #ffffff)
+      for side in 0..2 { line(cap_at(0.11 + 0.78 * float(side), f * 0.8) * scale, cap_at(0.11 + 0.78 * float(side), g * 0.8) * scale, 2, #ffffff) }
+      for k in 0..3 { line(lame_at(k, f, 0.86) * scale, lame_at(k, g, 0.86) * scale, 2, #ffffff) }
+    }
+  }
+  scratches() {
+    for i in 0..120 {
+      stream.push(seed.initial().fork("scratch").fork(i))
+      p = {0.0 to 1024.0, 0.0 to 512.0}
+      a = 0.0 to 3.14159
+      long = 8.0 to 60.0
+      stream.pop()
+      line(p, p + {long * cos(a), long * sin(a)}, 1, #ffffff)
+    }
+  }
+}

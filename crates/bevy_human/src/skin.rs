@@ -2,7 +2,7 @@
 use crate::HumanCpuSkin;
 use bevy::camera::primitives::Aabb;
 use bevy::{mesh::VertexAttributeValues, prelude::*};
-use human_core::rig::{joint_matrices, skin_vertices};
+use human_core::rig::{FleshNormals, joint_matrices, moves_flesh, skin_vertices};
 use std::{collections::HashMap, sync::Arc};
 
 /// The rest tangents of a surface with a normal map or an anisotropy map. The pose turns
@@ -55,6 +55,23 @@ pub(crate) struct GpuPosed;
 pub(crate) struct CpuState {
     skipped: bool,
     bounds: Vec<(usize, Aabb)>,
+    /// The skin that the joints of the face move, with the index of the head. Empty until the first pose.
+    flesh: Option<Option<(FleshNormals, usize)>>,
+}
+
+/// The skin of a body that needs the normals of its posed shape.
+fn flesh(skin: &HumanCpuSkin, skeleton: &crate::HumanSkeleton) -> Option<(FleshNormals, usize)> {
+    let head = skeleton.names.iter().position(|name| name == "Head")?;
+    let moves: Vec<bool> = skeleton
+        .names
+        .iter()
+        .map(|name| moves_flesh(name))
+        .collect();
+    let moves = |bone: u32| moves.get(bone as usize).is_some_and(|moves| *moves);
+    Some((
+        FleshNormals::new(&skin.rest_geometry, &skin.weights, moves)?,
+        head,
+    ))
 }
 
 struct Frame {
@@ -227,14 +244,15 @@ pub(crate) fn update_cpu_skins(
         &mut CpuState,
         Option<&ViewVisibility>,
         Has<GpuPosed>,
+        Option<&crate::HumanPart>,
     )>,
+    skeletons: Query<&crate::HumanSkeleton>,
     required: Query<(), With<crate::HumanMeshRequired>>,
     parents: Query<(Option<&Visibility>, Option<&ChildOf>)>,
     fitted: Query<&FittedTangents>,
-    #[cfg(feature = "tinynedo")] solvers: crate::cloth::SolverNeeds,
     joints: Query<Ref<GlobalTransform>>,
 ) {
-    for (entity, skin, mesh_handle, transform, mut state, view, gpu) in &mut skins {
+    for (entity, skin, mesh_handle, transform, mut state, view, gpu, part) in &mut skins {
         let seen = || {
             if support.0 {
                 view.is_none_or(|v| v.get())
@@ -244,8 +262,6 @@ pub(crate) fn update_cpu_skins(
         };
         let needed =
             required.contains(entity) || required.contains(skin.skeleton) || (!gpu && seen());
-        #[cfg(feature = "tinynedo")]
-        let needed = needed || solvers.requires(skin.skeleton, entity);
         if !needed {
             if !state.skipped {
                 state.skipped = true;
@@ -268,7 +284,10 @@ pub(crate) fn update_cpu_skins(
         let normal_matrices = frame
             .normals
             .get_or_insert_with(|| matrices.iter().map(|m| m.inverse().transpose()).collect());
-        let Ok((positions, normals)) = skin_vertices(
+        if skin.is_changed() {
+            state.flesh = None;
+        }
+        let Ok((positions, mut normals)) = skin_vertices(
             &skin.rest_geometry,
             &skin.weights,
             matrices,
@@ -276,6 +295,14 @@ pub(crate) fn update_cpu_skins(
         ) else {
             continue;
         };
+        if part == Some(&crate::HumanPart::Body)
+            && let Some((flesh, head)) = state.flesh.get_or_insert_with(|| {
+                let skeleton = skeletons.get(skin.skeleton).ok()?;
+                flesh(&skin, skeleton)
+            })
+        {
+            flesh.apply(&positions, matrices[*head], &mut normals);
+        }
         // Bevy flushes asset events before culling. Publish exactly one change now
         // so render extraction sees the current pose on the first visible frame.
         let Some(mesh) = meshes.get_mut_untracked(&mesh_handle.0) else {

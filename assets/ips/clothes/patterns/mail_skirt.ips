@@ -1,0 +1,161 @@
+// Mail for the hips and the upper arms: a skirt that is open in front, and two short sleeves. A
+// coat covers what lies between them. All lengths are in millimeters.
+import body from "body.ips"
+
+asset MailSkirt {
+  size 512x512
+  output list rect panels
+  output list rect traits
+  output list point sheet
+  output list circle place
+  output list circle fit
+  output list point motion
+  output list rect weaves
+  output list rect seams
+  output list rect spans
+  output list rect hems
+  output list rect finishes
+  output list circle belts
+  output list point cut
+  output list point size
+  output list point limits
+  output list point whole
+  output list rect fabric
+  output list rect dyes
+  output list point used
+  output normal relief
+  output ao shade
+  output clearcoat wear
+  output subsurface dirt
+
+  const f32 whole_size = 1024.0
+  const f32 waist = 226.0
+  const f32 length = 322.0
+  palette top_widths = [236.0, 246.0]
+  palette hem_widths = [262.0, 318.0]
+
+  draw {
+    // Iron rings: heavy, and without any stiffness.
+    weaves = {2.4, 4.0, 40.0, 30.0}
+    cut = {11.0, 5.0}
+    size = {whole_size, whole_size}
+    limits = {8000, 40.0}
+    whole = {1.0, 0.0}
+    fabric = {6.0, 5.0, 0.6, 0.05}
+    dyes = {112.0, 108.0, 102.0, 5.0}
+    dyes = {84.0, 48.0, 34.0, 3.0}
+    dyes = {120.0, 96.0, 70.0, 2.0}
+    used = {0.30, 0.50}
+    for side in 0..2 {
+      panels = {7, 6, 1, 0}
+      // In front each half follows its own thigh. The back is whole, so it follows the skirt.
+      traits = {0.0, 0.0, float(side), 60.0}
+      for r in 0..7 {
+        for c in 0..6 {
+          t = float(r) / 6.0
+          s = float(c) / 5.0
+          p = skirt(side, t, s)
+          q = skirt_z(side, t, s)
+          sheet = skirt_at(side, s, t)
+          place = {p.x, p.y, q.x}
+          fit = {5.0, 0.0, 0.0}
+          held = 0.0
+          if (r == 0) { held = 1.0 }
+          motion = {held, 0.6 * smoothstep(0.15, 0.7, t)}
+        }
+      }
+    }
+    // A sleeve hangs from the shoulder to the middle of the upper arm.
+    panels = {6, 13, 1, 0}
+    traits = {1.0, 0.0, 0.0, 24.0}
+    for r in 0..6 {
+      for c in 0..13 {
+        a = float(c) / 12.0
+        along = sleeve_along(r)
+        p = sleeve(a, along)
+        sheet = {520.0 + (a - 0.5) * 420.0, 660.0 + along}
+        place = {p.x, p.y, sleeve_z(a, along)}
+        fit = {18.0 + 5.0 * smoothstep(2.0, 5.0, float(r)), lerp(1.02, 1.14, float(r) / 5.0), 1.0}
+        held = 0.0
+        if (r == 0) { held = 1.0 }
+        motion = {held, 0.2 * smoothstep(2.0, 5.0, float(r))}
+      }
+    }
+    belts = {waist - 16.0, 22.0, 26.0}
+    // Side, back, and the sleeve.
+    seams = {1, 5, 0, 0}
+    spans = {0, 6, 0, 6}
+    seams = {7, 7, 1, 0}
+    spans = {0, 6, 0, 6}
+    seams = {11, 9, 0, 0}
+    spans = {0, 5, 0, 5}
+    hems = {3, 0, 6, 0}
+    finishes = {4.0, 10.0, 12.0, 3}
+    hems = {2, 0, 5, 0}
+    finishes = {4.0, 10.0, 12.0, 3}
+    hems = {6, 0, 5, 0}
+    finishes = {4.0, 10.0, 12.0, 3}
+    hems = {10, 0, 12, 0}
+    finishes = {4.5, 10.0, 0.0, 0}
+    paint()
+  }
+
+  // Dents and shadows; the rings are in the fabric.
+  paint() {
+    s = seed.initial()
+    stain = noise.mask({0, 0}, {512, 512}, noise.mode_fbm, {0.021, 0.021}, 0.10, s.fork("stain"), 4, 0.35, noise.above, 0.3)
+    rect(0, 0, 512, 512, #d0d0d0)
+    surface.paint(stain, #868686a0, blend = surface.source_over)
+    layer n(encoding = surface.normal) { rect(0, 0, 512, 512, #8080ff) }
+    relief = n
+    layer dark(alpha = surface.source_over) { rect(0, 0, 512, 512, #ffffff) }
+    shade = dark
+    layer rub(alpha = surface.source_over) { rect(0, 0, 512, 512, #404040) }
+    wear = rub
+    layer soil(alpha = surface.source_over) {
+      rect(0, 0, 512, 512, #606060)
+      surface.paint(stain, #d8d8d8)
+    }
+    dirt = soil
+  }
+
+  skirt_at(side: i32, s: f32, t: f32) -> vec2 {
+    angle = (hem_widths[side] - top_widths[side]) / length
+    inner = top_widths[side] / angle
+    reach = inner + length * t
+    return {210.0 + 380.0 * float(side) + reach * sin(angle * (s - 0.5)), 60.0 + reach * cos(angle * (s - 0.5)) - inner}
+  }
+  skirt_turn(side: i32, t: f32, s: f32) -> f32 {
+    if (side == 1) { return 3.1415927 - 1.5707963 * s }
+    return lerp(lerp(0.06, 0.30, t), 1.5707963, s)
+  }
+  share_of(side: i32, s: f32) -> f32 {
+    if (side == 0) { return lerp(0.02, 0.5, s) }
+    return lerp(1.0, 0.5, s)
+  }
+  skirt(side: i32, t: f32, s: f32) -> vec2 {
+    turn = skirt_turn(side, t, s)
+    w = body.Torso(share = share_of(side, s), height = waist, out = 40.0)
+    r = w.girth / 6.2831853 + length * t * 0.32
+    x = lerp(w.x, r * 1.08 * sin(turn), smoothstep(0.0, 0.3, t))
+    return {x, waist - length * t * 0.95}
+  }
+  skirt_z(side: i32, t: f32, s: f32) -> vec2 {
+    turn = skirt_turn(side, t, s)
+    w = body.Torso(share = share_of(side, s), height = waist, out = 40.0)
+    r = w.girth / 6.2831853 + length * t * 0.32
+    return {lerp(w.z, 34.0 + r * cos(turn), smoothstep(0.0, 0.3, t)), 0.0}
+  }
+
+  sleeve_along(r: i32) -> f32 { return 0.0 - 66.0 + 36.0 * float(r) }
+  // Above the armpit the arm goes on straight into the shoulder.
+  sleeve(a: f32, along: f32) -> vec2 {
+    arm = body.Arm(along = max(along, 0.0), turn = a, out = 22.0 + max(0.0 - along, 0.0) * 0.25)
+    up = max(0.0 - along, 0.0)
+    return {arm.x - 0.62 * up, arm.y + 0.78 * up}
+  }
+  sleeve_z(a: f32, along: f32) -> f32 {
+    arm = body.Arm(along = max(along, 0.0), turn = a, out = 22.0 + max(0.0 - along, 0.0) * 0.25)
+    return arm.z
+  }
+}

@@ -1,12 +1,20 @@
 {
   "id": "human.core/expressions/surprise",
   "name": "Surprise",
-  "description": "Native raised brows and open jaw.",
+  "description": "Raised brows, wide eyes and a round, open mouth.",
   "units": {
-    "JawDrop": 0.35,
-    "LeftInnerBrowUp": 0.3,
-    "LeftOuterBrowUp": 0.5,
-    "RightInnerBrowUp": 0.3,
-    "RightOuterBrowUp": 0.5
+    "JawDrop": 0.45,
+    "LeftInnerBrowUp": 1.0,
+    "LeftLipStretch": -0.6,
+    "LeftLowerLidUp": -0.2,
+    "LeftOuterBrowUp": 0.75,
+    "LeftUpperLidClosed": -0.55,
+    "LipsForward": 0.1,
+    "LowerLipDown": -0.3,
+    "RightInnerBrowUp": 1.0,
+    "RightLipStretch": -0.6,
+    "RightLowerLidUp": -0.2,
+    "RightOuterBrowUp": 0.75,
+    "RightUpperLidClosed": -0.55
   }
 }

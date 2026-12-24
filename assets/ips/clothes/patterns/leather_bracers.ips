@@ -1,0 +1,275 @@
+// Long bracers of thick leather with rivets and straps, over gloves without finger tips. All
+// lengths are in millimeters.
+import body from "body.ips"
+
+asset LeatherBracers {
+  size 1024x512
+  // 1 adds the fingerless gloves.
+  input f32 gloves = 1.0
+  // 1 leaves out the straps and the rivets: a plain, close bracer.
+  input f32 plain = 0.0
+  // 1 winds a cord around the forearm and lines the upper edge with fur.
+  input f32 wound = 0.0
+  output list rect panels
+  output list rect traits
+  output list point sheet
+  output list circle place
+  output list circle fit
+  output list point motion
+  output list rect weaves
+  output list rect hems
+  output list rect finishes
+  output list point cut
+  output list point size
+  output list point limits
+  output list rect fabric
+  output list rect dyes
+  output list point used
+  output list rect ribbons
+  output list rect ribbon_points
+  output list rect shapes
+  output list rect shape_looks
+  output list rect shape_points
+  output list rect parts
+  output list circle part_fits
+  output list rect wraps
+  output list circle wrap_looks
+  output list rect bares
+  output list rect cords
+  output list rect cord_points
+  output list rect piles
+  output list rect pile_looks
+  output normal relief
+  output ao shade
+  output clearcoat wear
+  output subsurface dirt
+
+  // Pixels for a millimeter of the sheet.
+  const f32 scale = 1.6
+  const f32 wide_size = 640.0
+  const i32 rows = 8
+
+  draw {
+    simple = int(plain + 0.5)
+    tied = int(wound + 0.5)
+    weaves = {3.0, 400.0, 900.0, 900.0}
+    cut = {9.0, 0.0}
+    size = {wide_size, 320.0}
+    limits = {6000, 30.0}
+    fabric = {5.0, 3.0, 0.98, 0.95}
+    dyes = {68.0, 44.0, 33.0, 3.0}
+    dyes = {146.0, 138.0, 126.0, 4.0}
+    // The gloves, or the cord and the tips of the fur.
+    if (tied == 1) { dyes = {124.0, 98.0, 70.0, 6.0} } else { dyes = {46.0, 34.0, 28.0, 3.0} }
+    used = {0.50, 0.38}
+    panels = {rows, 15, 1, 0}
+    traits = {1.0, 20.0, 0.0, 6.0}
+    for r in 0..rows {
+      for c in 0..15 {
+        s = float(c) / 14.0
+        t = float(r) / float(rows - 1)
+        sheet = cuff_at(s, t)
+        // The upper edge stands out, and it is higher at the outside of the elbow.
+        flare = 15.0 + 12.0 * smoothstep(0.30, 0.0, t) + 3.0 * smoothstep(0.8, 1.0, t)
+        if (simple == 1) { flare = 9.0 + 3.0 * smoothstep(0.2, 0.0, t) + 3.0 * smoothstep(0.85, 1.0, t) }
+        a = 0.52 + 0.96 * s
+        arm = body.Arm(along = lerp(186.0 - 22.0 * sin(s * 3.1415927), 338.0, t), turn = a, out = flare)
+        place = {arm.x, arm.y, arm.z}
+        fit = {flare, 1.0, 1.0}
+        motion = {1.0, 0.0}
+      }
+    }
+    for e in 0..4 {
+      long = 14
+      if (e % 2 == 1) { long = rows - 1 }
+      hems = {e, 0, long, 0}
+      finishes = {5.6, 12.0, 0.0, 0}
+    }
+    if (simple == 0) {
+      straps()
+      rivets()
+    }
+    if (tied == 1) {
+      // A ring of fur looks out above the upper edge.
+      panels = {3, 15, 1, 0}
+      traits = {1.0, 0.0, 0.0, 6.0}
+      for r in 0..3 {
+        for c in 0..15 {
+          s = float(c) / 14.0
+          t = float(r) / 2.0
+          sheet = {30.0 + 300.0 * s, 262.0 + 16.0 * t}
+          a = 0.52 + 0.96 * s
+          arm = body.Arm(along = 170.0 - 22.0 * sin(s * 3.1415927) + 20.0 * t, turn = a, out = 19.0 - 4.0 * t)
+          place = {arm.x, arm.y, arm.z}
+          fit = {19.0 - 4.0 * t, 1.0, 1.0}
+          motion = {1.0, 0.0}
+        }
+      }
+      piles = {1, 6.0, 20.0, 8.0}
+      pile_looks = {28.0, 28.0, 3, 7}
+      for half in 0..2 { cord(float(half) * wide_size) }
+    }
+    if (gloves > 0.5) {
+      // From the forearm to the first joint of each finger. A ball around the tip of a finger
+      // leaves the rest of it bare: the thumb first, then from the index to the little one.
+      wraps = {446.0, 208.0, 214.0, 122.0}
+      wrap_looks = {102, 2.4, 1.0}
+      bares = {392.0, 200.0, 288.0, 37.0}
+      bares = {453.0, 159.0, 319.0, 51.0}
+      bares = {478.0, 130.0, 301.0, 56.0}
+      bares = {492.0, 122.0, 272.0, 55.0}
+      bares = {486.0, 129.0, 235.0, 37.0}
+    }
+    paint()
+  }
+
+  // A cord in crooked turns around the bracer, with a loose end.
+  cord(far: f32) {
+    for k in 0..7 {
+      lean = roll(seed.initial().fork("turn").fork(k), -0.09, 0.09)
+      cords = {9, 102, 6, 4}
+      for i in 0..9 {
+        s = float(i) / 8.0
+        p = cuff_at(s, 0.20 + 0.105 * float(k) + lean * (s - 0.5) + 0.012 * sin(s * 9.0 + float(k)))
+        cord_points = {p.x + far, p.y, 1.8, 2.1}
+      }
+    }
+    p = cuff_at(0.40, 0.52)
+    cords = {5, 102, 6, 5}
+    cord_points = {p.x + far, p.y, 3.0, 2.1}
+    cord_points = {p.x + 8.0 + far, p.y + 10.0, 5.0, 2.1}
+    cord_points = {p.x + 5.0 + far, p.y + 26.0, 3.6, 2.1}
+    cord_points = {p.x + 12.0 + far, p.y + 42.0, 3.6, 2.0}
+    cord_points = {p.x + 10.0 + far, p.y + 56.0, 3.6, 1.0}
+  }
+
+  cuff_at(s: f32, t: f32) -> vec2 {
+    return {26.0 + 160.0 + (s - 0.5) * lerp(330.0, 236.0, t), 34.0 + 172.0 * t - 22.0 * sin(s * 3.1415927) * (1.0 - t)}
+  }
+  straps() {
+    for k in 0..3 {
+      t = 0.14 + 0.36 * float(k)
+      for half in 0..2 {
+        ribbons = {15, 4, 16.0, 2.8}
+        for i in 0..15 {
+          p = cuff_at(float(i) / 14.0, t)
+          ribbon_points = {p.x + float(half) * wide_size, p.y, 0.6, 1.0}
+        }
+        p = cuff_at(0.36, t)
+        parts = {1, p.x + float(half) * wide_size, p.y, 0.0}
+        part_fits = {3.6, 0.86, 0.0}
+      }
+    }
+    // Shape 1: a frame with its tongue and a loop.
+    shapes = {1, 2, 16, 101}
+    shape_looks = {6, 0.8, 0.0, 0.0}
+    for i in 0..16 {
+      side = i / 4
+      t = (float(side) + float(i % 4) / 3.0) * 1.5707963
+      cx = 7.5
+      cy = 9.0
+      if (side == 1 || side == 2) { cx = 0.0 - cx }
+      if (side >= 2) { cy = 0.0 - cy }
+      shape_points = {cx + 4.0 * cos(t), cy + 4.0 * sin(t), 0.6, 1.6}
+    }
+    shapes = {1, 1, 4, 101}
+    shape_looks = {6, 0.8, 0.0, 0.0}
+    shape_points = {-11.6, 0.0, 1.4, 1.5}
+    shape_points = {-3.0, 0.0, 2.9, 1.3}
+    shape_points = {6.0, 0.0, 2.7, 1.1}
+    shape_points = {13.0, 0.0, 1.6, 0.8}
+    shapes = {1, 4, 5, 100}
+    shape_looks = {0, 1.8, 0.0, 0.0}
+    for i in 0..5 {
+      f = 0.5 - float(i) / 4.0
+      shape_points = {21.0, f * 22.0, 2.6 * sqrt(max(1.0 - 4.0 * f * f, 0.0)) - 1.4, 3.4}
+    }
+  }
+  rivets() {
+    shapes = {2, 0, 4, 101}
+    shape_looks = {7, 0.0, 0.0, 0.0}
+    shape_points = {0.0, 2.2, 0.0, 0.0}
+    shape_points = {2.4, 1.7, 0.0, 0.0}
+    shape_points = {3.8, 0.2, 0.0, 0.0}
+    shape_points = {3.8, -1.0, 0.0, 0.0}
+    for half in 0..2 {
+      for r in 0..2 {
+        for c in 0..8 {
+          p = cuff_at(0.05 + 0.90 * float(c) / 7.0, 0.31 + 0.36 * float(r))
+          parts = {2, p.x + float(half) * wide_size, p.y, 0.0}
+          part_fits = {0.0, 1.0, 0.0}
+        }
+      }
+      for c in 0..7 {
+        p = cuff_at(0.08 + 0.84 * float(c) / 6.0, 0.945)
+        parts = {2, p.x + float(half) * wide_size, p.y, 0.0}
+        part_fits = {0.0, 0.85, 0.0}
+      }
+    }
+  }
+
+  paint() {
+    s = seed.initial()
+    cloud = noise.mask({0, 0}, {1024, 512}, noise.mode_fbm, {0.010, 0.010}, 0.0, s.fork("cloud"), 5, 0.8, noise.above, 0.2)
+    burn = noise.mask({0, 0}, {1024, 512}, noise.mode_fbm, {0.016, 0.016}, 0.16, s.fork("burn"), 5, 0.25, noise.above, 0.3)
+    crack = noise.mask({0, 0}, {1024, 512}, noise.mode_ridge, {0.018, 0.018}, 0.90, s.fork("crack"), 4, 0.08, noise.above, 0.5)
+    layer cuts(alpha = surface.source_over) { tooling() }
+    groove = mask.from(cuts)
+    layer marks(alpha = surface.source_over) { scratches() }
+    scratch = mask.from(marks)
+    rect(0, 0, 1024, 512, #c8c8c8)
+    surface.paint(cloud, #ececec96, blend = surface.source_over)
+    surface.paint(burn, #707070b4, blend = surface.source_over)
+    surface.paint(crack, #5a5a5a96, blend = surface.source_over)
+    surface.paint(groove.blur(3.0), #787878a0, blend = surface.source_over)
+    surface.paint(groove, #484848c8, blend = surface.source_over)
+    surface.paint(scratch, #f0f0f0a0, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 512, #a0a0a0)
+      surface.paint(cloud.blur(6.0), #c0c0c096)
+      surface.paint(crack.blur(0.7), #303030dc)
+      surface.paint(groove.blur(1.2), #181818)
+      surface.paint(scratch, #505050c8)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(6.0, 1.1)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 1024, 512, #ffffff)
+      surface.paint(groove.blur(2.5), #6e6e6e)
+    }
+    shade = dark
+    layer rub(alpha = surface.source_over) {
+      rect(0, 0, 1024, 512, #505050)
+      surface.paint(mask.expand(groove, 5).blur(3.0), #b4b4b4)
+      surface.paint(scratch, #ffffff)
+    }
+    wear = rub
+    layer soil(alpha = surface.source_over) {
+      rect(0, 0, 1024, 512, #606060)
+      surface.paint(burn, #dcdcdc)
+    }
+    dirt = soil
+  }
+  tooling() {
+    for i in 0..48 {
+      f = float(i) / 48.0
+      g = float(i + 1) / 48.0
+      line(cuff_at(f, 0.055) * scale, cuff_at(g, 0.055) * scale, 2, #ffffff)
+      line(cuff_at(f, 0.225) * scale, cuff_at(g, 0.225) * scale, 2, #ffffff)
+      line(cuff_at(f, 0.40) * scale, cuff_at(g, 0.40) * scale, 2, #ffffff)
+      line(cuff_at(f, 0.585) * scale, cuff_at(g, 0.585) * scale, 2, #ffffff)
+      line(cuff_at(f, 0.765) * scale, cuff_at(g, 0.765) * scale, 2, #ffffff)
+      line(cuff_at(f, 0.90) * scale, cuff_at(g, 0.90) * scale, 2, #ffffff)
+    }
+  }
+  scratches() {
+    for i in 0..110 {
+      stream.push(seed.initial().fork("scratch").fork(i))
+      p = {0.0 to 640.0, 0.0 to 360.0}
+      a = 0.0 to 3.14159
+      long = 8.0 to 40.0
+      stream.pop()
+      line(p, p + {long * cos(a), long * sin(a)}, 1, #ffffff)
+    }
+  }
+}

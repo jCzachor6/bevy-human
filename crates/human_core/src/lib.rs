@@ -8,6 +8,7 @@ pub mod deform;
 pub mod error;
 pub mod export;
 pub mod face;
+pub mod garment;
 pub mod geometry;
 pub mod hair;
 pub mod ids;

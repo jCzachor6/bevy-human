@@ -10,6 +10,7 @@
 mod atlas;
 mod decal;
 mod details;
+pub mod expression;
 mod eyes;
 mod lips;
 pub mod mesh;
@@ -785,7 +786,7 @@ pub(crate) fn rest_face(model: &BaseModel) -> Option<Arc<crate::profile::hm08::f
                 eyes::opening_grid(model, &found, island(eyes::RIGHT_ISLAND)?, false).ok()?;
             let left =
                 eyes::opening_grid(model, &found, island(eyes::RIGHT_ISLAND + 1)?, true).ok()?;
-            Some(Arc::new(RestFace::new(lips, [right, left])))
+            Some(Arc::new(RestFace::new(model, lips, [right, left])))
         })
         .clone()
 }

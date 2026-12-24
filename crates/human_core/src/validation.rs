@@ -336,6 +336,26 @@ impl HumanRecipe {
                 "at most 128 attachments are allowed",
             ));
         }
+        for (index, attachment) in self.attachments.iter().enumerate() {
+            let path = format!("/attachments/{index}/inputs");
+            for (name, dye) in attachment.inputs.dyes() {
+                if dye.is_some_and(|dye| parse_color(dye).is_none()) {
+                    return Err(error(
+                        Code::HumanRange,
+                        &format!("{path}/{name}"),
+                        "expected a colour as #rrggbb",
+                    ));
+                }
+            }
+            for (name, value) in [
+                ("wear", attachment.inputs.wear),
+                ("dirt", attachment.inputs.dirt),
+            ] {
+                if let Some(value) = value {
+                    range(&format!("{path}/{name}"), value, 0.0, 1.0)?;
+                }
+            }
+        }
         let mut assets = BTreeSet::new();
         for (index, attachment) in self
             .attachments
@@ -358,10 +378,7 @@ impl HumanRecipe {
                 ));
             }
         }
-        let jelly = self.physics.breasts;
-        range("/physics/breasts/stiffness", jelly.stiffness, 0.5, 2.)?;
-        range("/physics/breasts/damping", jelly.damping, 0.5, 2.)?;
-        if (jelly.enabled || self.physics.cloth.enabled) && self.rig.is_none() {
+        if self.physics.cloth.enabled && self.rig.is_none() {
             return Err(error(
                 Code::HumanRigRequired,
                 "/physics",
