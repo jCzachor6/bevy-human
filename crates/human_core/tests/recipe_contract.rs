@@ -1312,6 +1312,7 @@ fn the_cast_is_adult_dressed_and_keeps_the_head_of_the_model() {
         assert!(recipe.body.age >= 0.5, "{name}");
         assert!(recipe.attachments.iter().any(|part| part.enabled), "{name}");
         assert!(recipe.rig.is_some(), "{name}");
+        assert!(recipe.physics.cloth.enabled, "{name}");
         // The face has only the modifiers of MakeHuman. Those of the figure may shape the body.
         let figure = ["sculpt/belly", "sculpt/stoop", "sculpt/trapezius"];
         for modifier in recipe.modifiers.keys() {

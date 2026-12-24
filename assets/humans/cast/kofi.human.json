@@ -12,7 +12,7 @@
     },
     {
       "id": "human.wardrobe",
-      "revision": "generated-hm08-v3"
+      "revision": "sewn-hm08-v4"
     },
     {
       "id": "ual.core",
@@ -25,6 +25,7 @@
     "age": 0.56,
     "weight": 0.47,
     "muscle": 0.72,
+    "height": 0.539,
     "phenotype": {
       "african": 0.94,
       "asian": 0.02,
@@ -32,6 +33,22 @@
     }
   },
   "modifiers": {
+    "armslegs/l-lowerarm-fat-decr|incr": 0.06,
+    "armslegs/l-lowerarm-muscle-decr|incr": 0.33,
+    "armslegs/l-lowerleg-muscle-decr|incr": 0.1,
+    "armslegs/l-upperarm-fat-decr|incr": 0.06,
+    "armslegs/l-upperarm-muscle-decr|incr": 0.34,
+    "armslegs/l-upperarm-shoulder-muscle-decr|incr": 0.29,
+    "armslegs/l-upperleg-fat-decr|incr": 0.19,
+    "armslegs/l-upperleg-muscle-decr|incr": 0.38,
+    "armslegs/r-lowerarm-fat-decr|incr": 0.06,
+    "armslegs/r-lowerarm-muscle-decr|incr": 0.33,
+    "armslegs/r-lowerleg-muscle-decr|incr": 0.1,
+    "armslegs/r-upperarm-fat-decr|incr": 0.06,
+    "armslegs/r-upperarm-muscle-decr|incr": 0.34,
+    "armslegs/r-upperarm-shoulder-muscle-decr|incr": 0.29,
+    "armslegs/r-upperleg-fat-decr|incr": 0.19,
+    "armslegs/r-upperleg-muscle-decr|incr": 0.38,
     "cheek/l-cheek-bones-decr|incr": 0.175,
     "cheek/r-cheek-bones-decr|incr": 0.175,
     "chin/chin-bones-decr|incr": 0.1,
@@ -45,7 +62,21 @@
     "eyes/r-eye-eyefold-down|up": 0.3,
     "eyes/r-eye-height1-decr|incr": 0.3,
     "eyes/r-eye-height2-decr|incr": 0.3,
-    "head/head-fat-decr|incr": -0.1
+    "head/head-fat-decr|incr": -0.1,
+    "measure/measure-ankle-circ-decr|incr": 0.09,
+    "measure/measure-bust-circ-decr|incr": 0.36,
+    "measure/measure-hips-circ-decr|incr": 0.04,
+    "measure/measure-knee-circ-decr|incr": -0.1,
+    "measure/measure-lowerleg-height-decr|incr": -0.1,
+    "measure/measure-neck-circ-decr|incr": -0.03,
+    "measure/measure-shoulder-dist-decr|incr": 0.39,
+    "measure/measure-underbust-circ-decr|incr": 0.36,
+    "measure/measure-upperleg-height-decr|incr": -0.14,
+    "measure/measure-waist-circ-decr|incr": 0.25,
+    "measure/measure-wrist-circ-decr|incr": -0.04,
+    "sculpt/trapezius": 0.4,
+    "torso/torso-muscle-dorsi-decr|incr": 0.08,
+    "torso/torso-muscle-pectoral-decr|incr": 0.11
   },
   "face": {
     "seed": 606,
@@ -103,28 +134,84 @@
   "attachments": [
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/tunic"
+      "asset": "human.wardrobe/clothes/wool-trousers",
+      "inputs": {
+        "primary": "#3d3b38"
+      }
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/trousers"
+      "asset": "human.wardrobe/clothes/linen-shirt"
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/shoes"
+      "asset": "human.wardrobe/clothes/cuffed-boots",
+      "inputs": {
+        "primary": "#3f3026"
+      }
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/belt"
+      "asset": "human.wardrobe/clothes/quilted-coat",
+      "inputs": {
+        "primary": "#4c5c6e",
+        "secondary": "#43342a"
+      }
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/buckle"
+      "asset": "human.wardrobe/clothes/mail-skirt",
+      "inputs": {
+        "secondary": "#3e2f27"
+      }
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/leather-cuirass",
+      "inputs": {
+        "primary": "#3a2c25",
+        "trim": "#8a7a5e"
+      }
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/leather-bracers",
+      "inputs": {
+        "primary": "#3b2c25",
+        "trim": "#2b2320"
+      }
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/fur-mantle",
+      "inputs": {
+        "primary": "#3f3d3b",
+        "trim": "#a39d94"
+      }
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/crossed-straps",
+      "inputs": {
+        "primary": "#5a3e2a"
+      }
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/hunter-belt",
+      "inputs": {
+        "primary": "#563a28"
+      }
     }
   ],
   "rig": {
     "asset": "ual.core/rigs/ual1",
     "skinning": "cpu_full"
+  },
+  "physics": {
+    "cloth": {
+      "enabled": true
+    }
   },
   "pose": {
     "expression": {

@@ -12,7 +12,7 @@
     },
     {
       "id": "human.wardrobe",
-      "revision": "generated-hm08-v3"
+      "revision": "sewn-hm08-v4"
     },
     {
       "id": "ual.core",
@@ -25,6 +25,9 @@
     "age": 0.58,
     "weight": 0.46,
     "muscle": 0.5,
+    "height": 0.525,
+    "breast_size": 0.58,
+    "breast_firmness": 0.5,
     "phenotype": {
       "african": 0.2,
       "asian": 0.3,
@@ -32,6 +35,18 @@
     }
   },
   "modifiers": {
+    "armslegs/l-lowerarm-fat-decr|incr": 0.07,
+    "armslegs/l-lowerleg-fat-decr|incr": 0.16,
+    "armslegs/l-lowerleg-muscle-decr|incr": 0.05,
+    "armslegs/l-upperarm-fat-decr|incr": 0.2,
+    "armslegs/l-upperarm-shoulder-muscle-decr|incr": 0.04,
+    "armslegs/l-upperleg-fat-decr|incr": 0.28,
+    "armslegs/r-lowerarm-fat-decr|incr": 0.07,
+    "armslegs/r-lowerleg-fat-decr|incr": 0.16,
+    "armslegs/r-lowerleg-muscle-decr|incr": 0.05,
+    "armslegs/r-upperarm-fat-decr|incr": 0.2,
+    "armslegs/r-upperarm-shoulder-muscle-decr|incr": 0.04,
+    "armslegs/r-upperleg-fat-decr|incr": 0.28,
     "cheek/l-cheek-bones-decr|incr": 0.15,
     "cheek/r-cheek-bones-decr|incr": 0.15,
     "chin/chin-prominent-decr|incr": 0.1,
@@ -39,12 +54,23 @@
     "eyes/l-eye-eyefold-down|up": 0.2,
     "eyes/r-eye-eyefold-down|up": 0.2,
     "head/head-oval": 0.2,
+    "measure/measure-ankle-circ-decr|incr": 0.08,
+    "measure/measure-bust-circ-decr|incr": 0.11,
+    "measure/measure-hips-circ-decr|incr": 0.14,
+    "measure/measure-knee-circ-decr|incr": -0.05,
+    "measure/measure-lowerleg-height-decr|incr": 0.07,
+    "measure/measure-neck-circ-decr|incr": 0.14,
+    "measure/measure-underbust-circ-decr|incr": 0.2,
+    "measure/measure-upperleg-height-decr|incr": 0.06,
+    "measure/measure-waist-circ-decr|incr": 0.16,
+    "measure/measure-wrist-circ-decr|incr": -0.05,
     "mouth/mouth-angles-down|up": 0.1,
     "mouth/mouth-lowerlip-volume-decr|incr": 0.2,
     "mouth/mouth-upperlip-volume-decr|incr": 0.2,
     "nose/nose-hump-decr|incr": 0.12,
     "nose/nose-scale-horiz-decr|incr": -0.2,
-    "nose/nose-width2-decr|incr": -0.2
+    "nose/nose-width2-decr|incr": -0.2,
+    "sculpt/trapezius": -0.18
   },
   "face": {
     "seed": 1212,
@@ -95,6 +121,10 @@
       }
     }
   },
+  "makeup": {
+    "eyeliner": {},
+    "eyeshadow": {}
+  },
   "hair": {
     "style": "loose_waves",
     "tint": "#15100e",
@@ -103,28 +133,58 @@
   "attachments": [
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/tunic"
+      "asset": "human.wardrobe/clothes/linen-underdress",
+      "inputs": {
+        "trim": "#7a3a34"
+      }
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/trousers"
+      "asset": "human.wardrobe/clothes/wool-dress",
+      "inputs": {
+        "primary": "#5e2229",
+        "trim": "#c4a970"
+      }
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/shoes"
+      "asset": "human.wardrobe/clothes/leather-boots",
+      "inputs": {
+        "primary": "#3d2c21"
+      }
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/belt"
+      "asset": "human.wardrobe/clothes/satchel-belt",
+      "inputs": {
+        "primary": "#45301f"
+      }
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/buckle"
+      "asset": "human.wardrobe/clothes/hooded-cloak",
+      "inputs": {
+        "primary": "#4c4844",
+        "trim": "#a8926a"
+      }
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/silver-circlet"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/silver-necklace"
     }
   ],
   "rig": {
     "asset": "ual.core/rigs/ual1",
     "skinning": "cpu_full"
+  },
+  "physics": {
+    "cloth": {
+      "enabled": true
+    }
   },
   "pose": {
     "expression": {

@@ -12,7 +12,7 @@
     },
     {
       "id": "human.wardrobe",
-      "revision": "generated-hm08-v3"
+      "revision": "sewn-hm08-v4"
     },
     {
       "id": "ual.core",
@@ -25,6 +25,7 @@
     "age": 0.51,
     "weight": 0.4,
     "muscle": 0.6,
+    "height": 0.521,
     "phenotype": {
       "african": 0.0,
       "asian": 0.04,
@@ -32,6 +33,16 @@
     }
   },
   "modifiers": {
+    "armslegs/l-lowerleg-fat-decr|incr": -0.07,
+    "armslegs/l-lowerleg-muscle-decr|incr": -0.3,
+    "armslegs/l-upperarm-muscle-decr|incr": -0.07,
+    "armslegs/l-upperleg-fat-decr|incr": -0.24,
+    "armslegs/l-upperleg-muscle-decr|incr": -0.1,
+    "armslegs/r-lowerleg-fat-decr|incr": -0.07,
+    "armslegs/r-lowerleg-muscle-decr|incr": -0.3,
+    "armslegs/r-upperarm-muscle-decr|incr": -0.07,
+    "armslegs/r-upperleg-fat-decr|incr": -0.24,
+    "armslegs/r-upperleg-muscle-decr|incr": -0.1,
     "cheek/l-cheek-bones-decr|incr": 0.25,
     "cheek/r-cheek-bones-decr|incr": 0.25,
     "chin/chin-cleft-decr|incr": 0.25,
@@ -46,6 +57,13 @@
     "eyes/r-eye-height2-decr|incr": 0.2,
     "head/head-fat-decr|incr": -0.15,
     "head/head-oval": 0.15,
+    "measure/measure-bust-circ-decr|incr": -0.06,
+    "measure/measure-hips-circ-decr|incr": -0.11,
+    "measure/measure-lowerleg-height-decr|incr": 0.25,
+    "measure/measure-shoulder-dist-decr|incr": 0.19,
+    "measure/measure-underbust-circ-decr|incr": 0.04,
+    "measure/measure-upperleg-height-decr|incr": 0.11,
+    "measure/measure-waist-circ-decr|incr": 0.15,
     "mouth/mouth-angles-down|up": 0.1,
     "mouth/mouth-lowerlip-volume-decr|incr": 0.2,
     "nose/nose-scale-horiz-decr|incr": -0.1,
@@ -114,28 +132,41 @@
   "attachments": [
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/tunic"
+      "asset": "human.wardrobe/clothes/patched-trousers"
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/trousers"
+      "asset": "human.wardrobe/clothes/corded-gaiters"
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/shoes"
+      "asset": "human.wardrobe/clothes/low-boots"
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/belt"
+      "asset": "human.wardrobe/clothes/rolled-shirt"
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/buckle"
+      "asset": "human.wardrobe/clothes/torn-vest"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/rope-girdle"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/spoon-and-sack"
     }
   ],
   "rig": {
     "asset": "ual.core/rigs/ual1",
     "skinning": "cpu_full"
+  },
+  "physics": {
+    "cloth": {
+      "enabled": true
+    }
   },
   "pose": {
     "expression": {
