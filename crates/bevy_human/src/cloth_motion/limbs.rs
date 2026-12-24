@@ -88,26 +88,28 @@ const BENDS: [&[(&str, f32)]; 2] = [
 /// The most that a map grows for these folds, in meters.
 const FOLDS: f32 = 0.02;
 
-/// The skin matrices of all joints in a bend.
+/// The skin matrices of all joints in a bend. The joints that shape the skin follow the others.
 fn bent(rig: &FittedRig, bend: &[(&str, f32)]) -> Vec<Mat4> {
     let place = |joint: usize| rig.rest_globals[joint].transform_point3(Vec3::ZERO);
-    let mut matrices = Vec::<Mat4>::with_capacity(rig.bones.len());
-    // The bones come after their parents.
-    for (i, bone) in rig.bones.iter().enumerate() {
-        let mut matrix = bone.parent.map_or(Mat4::IDENTITY, |p| matrices[p as usize]);
+    let turned = rig.bones.iter().enumerate().map(|(i, bone)| {
+        let mut local = bone.rest_local;
         let child = rig.bones.iter().position(|b| b.parent == Some(i as _));
         if let Some((_, turn)) = bend.iter().find(|(name, _)| *name == bone.name)
             && let Some(child) = child
         {
-            let at = place(i);
-            let axis = (place(child) - at).cross(Vec3::Z).normalize_or(Vec3::NEG_X);
-            matrix *= Mat4::from_translation(at)
-                * Mat4::from_axis_angle(axis, turn.to_radians())
-                * Mat4::from_translation(-at);
+            let axis = (place(child) - place(i)).cross(Vec3::Z);
+            let turn = Quat::from_axis_angle(axis.normalize_or(Vec3::NEG_X), turn.to_radians());
+            let above = bone.parent.map(|p| rig.rest_globals[p as usize]);
+            let above = above.map_or(Quat::IDENTITY, |m| m.to_scale_rotation_translation().1);
+            local.rotation = (above.inverse() * turn * above * local.rotation).normalize();
         }
-        matrices.push(matrix);
-    }
-    matrices
+        local
+    });
+    let globals = rig.globals(&turned.collect::<Vec<_>>()).into_iter();
+    globals
+        .zip(&rig.inverse_binds)
+        .map(|(global, bind)| global * *bind)
+        .collect()
 }
 
 /// A surface in the rest pose, with the bone influences of its vertices.
@@ -130,10 +132,15 @@ pub(super) struct Limb {
 /// The parts of the body that a rig has.
 pub(super) struct Limbs {
     pub list: Vec<Limb>,
-    /// The part of each joint, or `u8::MAX`.
-    of_joint: Vec<u8>,
+    /// The share of each part in the skin of each joint.
+    of_joint: Vec<[f32; MOST_LIMBS]>,
     /// The skin matrices of the joints in some bends.
     bends: Vec<Vec<Mat4>>,
+}
+
+/// The shares of a joint that has the skin of one part.
+fn alone(limb: usize) -> [f32; MOST_LIMBS] {
+    std::array::from_fn(|k| if k == limb { 1.0 } else { 0.0 })
 }
 
 /// The surface of the parts for one garment: [`TURNS`] by [`ROWS`] distances for each part.
@@ -156,7 +163,7 @@ impl Limbs {
         let joint = |name: &str| rig.bones.iter().position(|bone| bone.name == name);
         let place = |joint: usize| rig.rest_globals[joint].transform_point3(Vec3::ZERO);
         let mut list = Vec::new();
-        let mut of_joint = vec![u8::MAX; rig.bones.len()];
+        let mut named = vec![None; rig.bones.len()];
         for part in &PARTS {
             let Some(from) = joint(part.from) else {
                 continue;
@@ -174,7 +181,7 @@ impl Limbs {
             }
             for name in part.also.iter().chain([&part.from]) {
                 if let Some(joint) = joint(name) {
-                    of_joint[joint] = list.len() as u8;
+                    named[joint] = Some(list.len());
                 }
             }
             list.push(Limb {
@@ -184,13 +191,22 @@ impl Limbs {
                 length,
             });
         }
-        // The bones come after their parents.
-        for i in 0..rig.bones.len() {
-            if of_joint[i] == u8::MAX
-                && let Some(parent) = rig.bones[i].parent
-            {
-                of_joint[i] = of_joint[parent as usize];
-            }
+        // A joint without a part goes with the joint above it. A helper lies between the bone above
+        // its joint and the one below it, and so does its skin. Both come before it in the list.
+        let helpers = rig.helpers();
+        let mut of_joint = Vec::<[f32; MOST_LIMBS]>::with_capacity(rig.bones.len());
+        for (i, (bone, named)) in rig.bones.iter().zip(&named).enumerate() {
+            let above = bone.parent.map(|p| of_joint[p as usize]);
+            let above = above.unwrap_or_default();
+            let helper = helpers.iter().find(|helper| helper.joint == i);
+            of_joint.push(match (named, helper) {
+                (Some(limb), _) => alone(*limb),
+                (None, Some(helper)) => {
+                    let below = of_joint[helper.driver];
+                    std::array::from_fn(|k| above[k] + (below[k] - above[k]) * helper.bend())
+                }
+                _ => above,
+            });
         }
         Self {
             list,
@@ -286,9 +302,9 @@ impl Limbs {
         let shares = skin.weights.iter().map(|weights| {
             let mut shares = [0.0f32; MOST_LIMBS];
             for w in weights {
-                let limb = self.of_joint.get(w.bone as usize);
-                if let Some(share) = limb.and_then(|limb| shares.get_mut(*limb as usize)) {
-                    *share += w.weight;
+                let own = self.of_joint.get(w.bone as usize).into_iter().flatten();
+                for (share, own) in shares.iter_mut().zip(own) {
+                    *share += own * w.weight;
                 }
             }
             shares
@@ -557,7 +573,7 @@ mod tests {
     fn shape(garment: &Column, under: &[&Column], over: &[&Column]) -> (Vec<f32>, f32) {
         let limbs = Limbs {
             list: vec![BONE],
-            of_joint: vec![0],
+            of_joint: vec![alone(0)],
             bends: Vec::new(),
         };
         let under = under.iter().map(|c| c.skin()).collect::<Vec<_>>();
@@ -655,7 +671,7 @@ mod tests {
         let out = |bends: Vec<Vec<Mat4>>| {
             let limbs = Limbs {
                 list: vec![bone(0, 0.0), bone(1, 0.4)],
-                of_joint: vec![0, 1],
+                of_joint: vec![alone(0), alone(1)],
                 bends,
             };
             let shape = limbs.shape(column.skin(), &[column.skin()], &[]);

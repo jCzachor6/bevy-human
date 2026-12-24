@@ -69,10 +69,10 @@ Brows and lashes belong to the hair and to the body of the human. Where the reci
 | `lashes` | `lower` | `0` to `1.5` | How much of the lower lashes there is: their number, length, and width. |
 | `eyebrows` | `tint` | Color | Color of the brow hairs. |
 | `eyebrows` | `gray` | `0` to `1` | Fraction of gray hairs. |
-| `eyebrows` | `thickness` | `0.5` to `1.5` | Scale of the height of the brow. `1` is the usual brow of the body: slim for a woman, and broader for a man. |
-| `eyebrows` | `arch` | `0` to `1.5` | Scale of the height of the arch. `0` is a straight brow, and `1` the usual one of the body. |
+| `eyebrows` | `thickness` | `0.25` to `1.5` | Scale of the height of the brow. `1` is the usual brow of the body: slim for a woman, and broader for a man. |
+| `eyebrows` | `arch` | `0` to `2` | Scale of the height of the arch. `0` is a straight brow, and `1` the usual one of the body. |
 | `eyebrows` | `height` | `-1` to `1` | How far the brow sits above its usual place. `1` is 3 mm. |
-| `eyebrows` | `fullness` | `0.5` to `1.5` | Scale of the usual number of hairs. |
+| `eyebrows` | `fullness` | `0.2` to `1.5` | Scale of the usual number of hairs. |
 | `teeth` | `tint` | Color | Color of the teeth. The gums keep their color. |
 | `tongue` | `tint` | Color | Color of the tongue. |
 

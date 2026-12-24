@@ -876,7 +876,7 @@ impl PoseExpression {
 
 /// Runtime face layer. It starts from the current body/rest base and only
 /// rewrites the supplementary bones named by face controls.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct FaceLayer {
     /// Face units with channels in the rest frame of each fitted bone.
     pub units: Vec<PoseUnit>,

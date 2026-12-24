@@ -14,9 +14,7 @@ use clap::Parser;
 use report::{Host, Report, Scene};
 use std::{
     path::PathBuf,
-    process::{Child, Command, Stdio},
-    sync::mpsc,
-    time::Duration,
+    process::{Command, Stdio},
 };
 
 /// Measure generated humans in named scenes.
@@ -100,30 +98,11 @@ fn apart(name: scene::Name, options: &Options) -> Result<Scene, Failure> {
         std::fs::create_dir_all(folder)?;
         command.arg("--pictures").arg(folder);
     }
-    let child = command.spawn()?;
-    let (stop, stopped) = mpsc::channel();
-    let id = child.id();
-    let watch = std::thread::spawn(move || peak(id, &stopped));
-    let output = Child::wait_with_output(child)?;
-    drop(stop);
-    let peak = watch.join().unwrap_or_default();
+    let output = command.stderr(Stdio::inherit()).output()?;
     if !output.status.success() {
         return Err(format!("the scene {} failed", name.text()).into());
     }
     let text = String::from_utf8(output.stdout)?;
     let last = text.lines().last().ok_or("a scene printed nothing")?;
-    let mut scene: Scene = serde_json::from_str(last)?;
-    scene.memory.peak_process = peak;
-    Ok(scene)
-}
-
-/// Watch the memory of a process until the channel closes, and give the most of it in bytes.
-fn peak(process: u32, stopped: &mpsc::Receiver<()>) -> Option<u64> {
-    let mut most = None;
-    while let Err(mpsc::RecvTimeoutError::Timeout) =
-        stopped.recv_timeout(Duration::from_millis(200))
-    {
-        most = most.max(report::process_memory(process));
-    }
-    most
+    Ok(serde_json::from_str(last)?)
 }

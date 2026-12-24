@@ -55,10 +55,10 @@ impl MaterialSource for ObservedClips<'_> {
     fn material(
         &self,
         human: &human_core::build::ResolvedHuman,
-        id: &human_core::AssetId,
+        mesh: &mut human_core::export::ExportMesh,
         surface: Option<&human_core::recipe::Surface>,
     ) -> ToolResult<human_assets::export::ResolvedMaterial> {
-        self.inner.material(human, id, surface)
+        self.inner.material(human, mesh, surface)
     }
     fn notices(&self) -> ToolResult<Vec<human_core::export::ExportNotice>> {
         self.inner.notices()

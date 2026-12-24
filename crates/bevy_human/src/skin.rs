@@ -250,7 +250,6 @@ pub(crate) fn update_cpu_skins(
     required: Query<(), With<crate::HumanMeshRequired>>,
     parents: Query<(Option<&Visibility>, Option<&ChildOf>)>,
     fitted: Query<&FittedTangents>,
-    #[cfg(feature = "tinynedo")] solvers: crate::cloth::SolverNeeds,
     joints: Query<Ref<GlobalTransform>>,
 ) {
     for (entity, skin, mesh_handle, transform, mut state, view, gpu, part) in &mut skins {
@@ -263,8 +262,6 @@ pub(crate) fn update_cpu_skins(
         };
         let needed =
             required.contains(entity) || required.contains(skin.skeleton) || (!gpu && seen());
-        #[cfg(feature = "tinynedo")]
-        let needed = needed || solvers.requires(skin.skeleton, entity);
         if !needed {
             if !state.skipped {
                 state.skipped = true;

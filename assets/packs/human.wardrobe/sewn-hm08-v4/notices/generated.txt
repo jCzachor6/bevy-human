@@ -1,0 +1,5 @@
+The garments in this revision were sewn by human_clothes from pattern programs of this project, on the hm08 base from human.core (CC0). Their fabrics and trims are painted by programs of this project too.
+
+The scales of the offsets follow MakeClothes of the makehumancommunity community plugins (https://github.com/makehumancommunity/community-plugins-makeclothes), MIT License, Copyright (c) 2019 makehumancommunity.
+
+The proxies/male-generic body proxy is carried over unchanged from the previous revision of this package. It is the male_generic proxy of the MakeHuman system assets (CC0).

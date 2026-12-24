@@ -150,11 +150,6 @@ pub(super) fn shoot(
         mesh_bytes: 3 << 30,
     })
     .add_plugins((HumanPlugin, HumanGamePlugin, backdrop::plugin));
-    #[cfg(feature = "tinynedo")]
-    app.add_plugins((
-        bevy_human::HumanClothPlugin,
-        bevy_human::HumanSoftBodyPlugin,
-    ));
     #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
     app.insert_resource(bevy_human::HumanWind(Vec3::from(script.wind)));
 

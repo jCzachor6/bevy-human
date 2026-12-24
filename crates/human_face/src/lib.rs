@@ -256,15 +256,13 @@ pub use human_core::face::program;
 /// Paint one face part for a recipe.
 pub fn paint(kind: FaceKind, face: &Face) -> HumanResult<FaceImage> {
     let pointer = format!("/face/{}", kind.name());
-    // The mesh takes the other inputs. With the usual shape of a body they can leave the range that
-    // a recipe has.
+    let mut inputs = typed_inputs(
+        &format!("{pointer}/inputs"),
+        kind.inputs(),
+        &kind.part(face).inputs,
+    )?;
     let painted = kind.painted_inputs();
-    let mut given = kind.part(face).inputs.clone();
-    given.retain(|name, _| {
-        let known = |table: &[(&str, InputKind)]| table.iter().any(|(known, _)| known == name);
-        known(painted) || !known(kind.inputs())
-    });
-    let inputs = typed_inputs(&format!("{pointer}/inputs"), painted, &given)?;
+    inputs.retain(|(name, _)| painted.iter().any(|(known, _)| known == name));
     let job = PaintJob {
         name: kind.name(),
         program: program(kind),

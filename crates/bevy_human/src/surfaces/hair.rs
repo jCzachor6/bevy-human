@@ -116,6 +116,7 @@ pub(super) fn paint(id: &AssetId, atlas: &FiberAtlas, blocks: Blocks) -> Paint {
         bytes: hair.bytes(),
         decode_cost: hair.atlas.bytes(),
         hair: Some(hair),
+        garment: None,
     }
 }
 
@@ -134,6 +135,7 @@ fn native(id: AssetId) -> NativeMaterial {
         occlusion_texture: None,
         alpha_cutoff: Some(bevy_human_hair::maps::CUTOFF),
         flip_normal_y: false,
+        garment: None,
         diagnostics: Vec::new(),
     }
 }

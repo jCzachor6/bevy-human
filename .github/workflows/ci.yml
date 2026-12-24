@@ -50,7 +50,7 @@ jobs:
           fi
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --locked --workspace
-      # The tests of the real packages read assets/packs. The GPU tests of tinynedo stay out.
+      # The tests of the real packages read assets/packs. Those that need a GPU stay out.
       - run: cargo test --locked --workspace -- --ignored
         env:
           HUMAN_TEST_PACKAGE_ROOT: ${{ github.workspace }}/assets/packs
@@ -58,9 +58,8 @@ jobs:
       - run: cargo test --locked -p bevy_human --no-default-features --test server -- --include-ignored
         env:
           HUMAN_TEST_PACKAGE_ROOT: ${{ github.workspace }}/assets/packs
-      - run: cargo test --locked -p bevy_human -p human_preview --features tinynedo --lib
-      # The moving hair without a GPU: its clock, its files, and the skinned fallback. The GPU
-      # tests of hair-motion stay out like those of tinynedo.
+      - run: cargo test --locked -p bevy_human --features hair-motion,cloth-motion --lib
+      # The moving hair without a GPU: its clock, its files, and the skinned fallback.
       - run: cargo test --locked -p bevy_human_hair --features ips,motion
       - run: cargo check --locked -p bevy_human --no-default-features --features hair-motion
       - run: cargo test --locked -p bevy_human --features hair-motion --test hair_motion -- --ignored an_app_without_a_renderer

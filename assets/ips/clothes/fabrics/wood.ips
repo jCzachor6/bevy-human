@@ -1,0 +1,67 @@
+// Smooth beech wood that hands have polished: long fibers with fine pores. The tile covers
+// 96 mm, and the fibers run along V.
+asset Wood {
+  size 512x512
+  output normal relief
+  output roughness finish
+  output list rect traits
+  output list rect worn
+  output list rect folds
+
+  draw {
+    traits = {96.0, 0.0, 0.0, 0.7}
+    folds = {0.0, 0.0, 0.0, 0.0}
+    worn = {206.0, 168.0, 118.0, -0.10}
+    layer tone(alpha = surface.source_over) { grain(0) }
+    surface.paint(tone)
+    layer height(alpha = surface.source_over) { grain(1) }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(1.6, 0.8)) }
+    relief = n
+    layer rough(alpha = surface.source_over) { grain(2) }
+    finish = rough
+  }
+
+  // Pass 0 paints the brightness, pass 1 the height and pass 2 the roughness. Every line wraps
+  // around the tile.
+  grain(pass: i32) {
+    ground = #c0c0c0
+    if (pass == 1) { ground = #a0a0a0 }
+    if (pass == 2) { ground = #7c7c7c }
+    rect(0, 0, 512, 512, ground)
+    for i in 0..150 {
+      stream.push(seed.initial().fork("fiber").fork(i))
+      x = 0.0 to 512.0
+      bow = 2.0 to 14.0
+      phase = 0.0 to 6.28
+      shade = -1.0 to 1.0
+      thick = 1.0 to 5.0
+      stream.pop()
+      v = int(172.0 + 58.0 * shade)
+      alpha = 58
+      if (pass == 1) { v = int(150.0 + 50.0 * shade); alpha = 70 }
+      if (pass == 2) { v = int(124.0 - 24.0 * shade); alpha = 60 }
+      for k in 0..16 {
+        a = float(k) * 32.0
+        b = a + 32.0
+        p = x + bow * sin(a * 0.0122718 + phase)
+        q = x + bow * sin(b * 0.0122718 + phase)
+        for w in 0..3 {
+          m = float(w - 1) * 512.0
+          line(p + m, a, q + m, b, int(thick), rgba(v, v, v, alpha))
+        }
+      }
+    }
+    for i in 0..620 {
+      stream.push(seed.initial().fork("pore").fork(i))
+      x = 0.0 to 512.0
+      y = 0.0 to 512.0
+      long = 5.0 to 20.0
+      stream.pop()
+      c = #5050508c
+      if (pass == 1) { c = #202020a0 }
+      if (pass == 2) { c = #b4b4b48c }
+      line(x, y, x, y + long, 1, c)
+      line(x, y - 512.0, x, y - 512.0 + long, 1, c)
+    }
+  }
+}

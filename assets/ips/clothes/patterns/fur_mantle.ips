@@ -1,0 +1,115 @@
+// A mantle of wolf fur around the neck and over both shoulders. All lengths are in millimeters.
+import ways from "ways.ips"
+
+asset FurMantle {
+  size 256x256
+  output list rect panels
+  output list rect traits
+  output list point sheet
+  output list circle place
+  output list circle fit
+  output list point motion
+  output list rect weaves
+  output list rect seams
+  output list rect spans
+  output list rect hems
+  output list rect finishes
+  output list point cut
+  output list point size
+  output list point limits
+  output list point whole
+  output list rect fabric
+  output list rect dyes
+  output list point used
+  output list rect piles
+  output list rect pile_looks
+  output list rect straps
+  output list rect strap_points
+  output list rect strap_fits
+  output list rect strap_ties
+  output normal relief
+
+  const i32 rows = 7
+  const i32 cols = 11
+
+  draw {
+    weaves = {1.8, 60.0, 160.0, 160.0}
+    cut = {13.0, 0.0}
+    size = {640.0, 640.0}
+    limits = {4000, 60.0}
+    whole = {1.0, 0.0}
+    fabric = {14.0, 2.0, 0.9, 0.6}
+    dyes = {60.0, 45.0, 34.0, 6.0}
+    dyes = {60.0, 45.0, 34.0, 6.0}
+    dyes = {150.0, 128.0, 104.0, 6.0}
+    used = {0.0, 0.10}
+    rect(0, 0, 256, 256, #a0a0a0)
+    layer n(encoding = surface.normal) { rect(0, 0, 256, 256, #8080ff) }
+    relief = n
+
+    panels = {rows, cols, 1, 0}
+    traits = {0.4, 0.0, 4.0, 40.0}
+    for r in 0..rows {
+      for c in 0..cols {
+        s = float(c) / float(cols - 1)
+        t = float(r) / float(rows - 1)
+        turn = 1.25 * (s - 0.5)
+        d = reach(s) * t
+        sheet = {250.0 + (250.0 + d) * sin(turn), 40.0 + (250.0 + d) * cos(turn) - 200.0}
+        p = lie(s, d)
+        place = {p.x, p.y, lie_z(s, d)}
+        fit = {8.0, 1.0, 1.0}
+        held = 0.0
+        if (r == 0) { held = 1.0 }
+        motion = {held, 0.0}
+      }
+    }
+    seams = {1, 1, 1, 0}
+    spans = {0, rows - 1, 0, rows - 1}
+    hems = {2, 0, cols - 1, 0}
+    finishes = {8.0, 20.0, 0.0, 0}
+    hems = {3, 0, rows - 1, 0}
+    finishes = {8.0, 20.0, 0.0, 0}
+    hems = {0, 0, cols - 1, 0}
+    finishes = {8.0, 16.0, 0.0, 0}
+    // Tufts: the spacing, the length and the width; the lift, the stray, the points, the trim.
+    piles = {0, 8.8, 50.0, 12.0}
+    pile_looks = {25.0, 30.0, 4, 7}
+    // The crossed straps lie on the mantle and press the fur down.
+    for k in 0..2 {
+      straps = {13, 300, 38.0, 3.6}
+      for i in 0..13 {
+        way = ways.Crossed(point = i)
+        strap_points = {way.x * (1.0 - 2.0 * float(k)), way.y, way.z, 1.0}
+      }
+      strap_fits = {3.0 + 4.4 * float(k), 160, 1.0, 1.0}
+      strap_ties = {0.0, 0.0, 0.0, 0.0}
+    }
+  }
+
+  // It is short in front, and long over the shoulders and on the back.
+  reach(s: f32) -> f32 { return lerp(lerp(96.0, 150.0, smoothstep(0.0, 0.35, s)), 168.0, smoothstep(0.5, 1.0, s)) }
+  heading(s: f32) -> f32 { return lerp(0.62, 3.1415927, s) }
+  neck_r(s: f32) -> f32 { return lerp(lerp(88.0, 78.0, smoothstep(0.0, 0.4, s)), 66.0, smoothstep(0.5, 1.0, s)) }
+  way_out(s: f32, d: f32) -> vec2 {
+    wide = lerp(lerp(96.0, 200.0, smoothstep(0.05, 0.42, s)), 110.0, smoothstep(0.55, 1.0, s))
+    x = 0.0
+    y = 0.0
+    step = d / 16.0
+    for i in 0..16 {
+      at = (float(i) + 0.5) * step
+      slope = min(exp(0.0 - at / (wide * 0.7)) * 1.5, 0.985)
+      x = x + step * slope
+      y = y + step * sqrt(1.0 - slope * slope)
+    }
+    return {x, y}
+  }
+  lie(s: f32, d: f32) -> vec2 {
+    w = way_out(s, d)
+    return {(neck_r(s) + w.x) * sin(heading(s)), lerp(604.0, 636.0, smoothstep(0.0, 0.4, s)) - w.y}
+  }
+  lie_z(s: f32, d: f32) -> f32 {
+    w = way_out(s, d)
+    return 14.0 + (neck_r(s) + w.x) * cos(heading(s))
+  }
+}

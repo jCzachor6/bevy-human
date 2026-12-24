@@ -846,6 +846,7 @@ impl Head {
                 } => self.lips(lip, ring, spread, along, Vec3::from(push), &mut sums),
             }
         }
+        self.hold_corners(&mut sums);
         sums.iter()
             .enumerate()
             .filter(|(_, d)| d.length_squared() > 1e-8)
@@ -854,6 +855,30 @@ impl Head {
                 delta: *d * 0.001,
             })
             .collect()
+    }
+
+    /// Move the skin right at a corner of the mouth in one piece. Some body shapes press its polygons
+    /// into less than a millimeter, and a stroke that moves one of them more than the next would
+    /// fold them.
+    fn hold_corners(&self, sums: &mut [Vec3]) {
+        /// The piece ends at the first distance, and the free skin begins at the second one.
+        const PIECE: [f32; 2] = [3., 7.];
+        let Some(ring) = self.mouth.get(1) else {
+            return;
+        };
+        for side in [-1., 1.] {
+            let out = |i: &&usize| side * self.points[**i].x;
+            let Some(&corner) = ring.iter().max_by(|a, b| out(a).total_cmp(&out(b))) else {
+                continue;
+            };
+            let whole = sums[corner];
+            for &(vertex, p) in &self.skin {
+                let distance = p.distance(self.points[corner]);
+                let free = super::face::smooth((distance - PIECE[0]) / (PIECE[1] - PIECE[0]));
+                let own = &mut sums[vertex as usize];
+                *own = whole.lerp(*own, free);
+            }
+        }
     }
 
     /// Apply a stroke on both sides. Near the middle of the face both add up, so the skin has no

@@ -79,10 +79,10 @@ const LASH_INPUTS: &[(&str, InputKind)] = &[
 const BROW_INPUTS: &[(&str, InputKind)] = &[
     ("tint", InputKind::Color),
     ("gray", number(0.0, 1.0)),
-    ("thickness", number(0.5, 1.5)),
-    ("arch", number(0.0, 1.5)),
+    ("thickness", number(0.25, 1.5)),
+    ("arch", number(0.0, 2.0)),
     ("height", number(-1.0, 1.0)),
-    ("fullness", number(0.5, 1.5)),
+    ("fullness", number(0.2, 1.5)),
 ];
 const TEETH_INPUTS: &[(&str, InputKind)] = &[("tint", InputKind::Color)];
 const TONGUE_INPUTS: &[(&str, InputKind)] = &[("tint", InputKind::Color)];
@@ -164,7 +164,10 @@ pub fn resolved(recipe: &HumanRecipe) -> Face {
             _ => own,
         };
         let value = if scale { usual * own } else { usual + own };
-        brows.insert(name.into(), FaceInput::Number(value));
+        let known = BROW_INPUTS.iter().find(|(known, _)| *known == name);
+        if let Some((_, InputKind::Number { min, max })) = known {
+            brows.insert(name.into(), FaceInput::Number(value.clamp(*min, *max)));
+        }
     };
     relative("thickness", between(0.55, 0.78), 1.0 + vary(0, 0.12), true);
     relative("arch", between(1.2, 0.5), 1.0 + vary(2, 0.2), true);

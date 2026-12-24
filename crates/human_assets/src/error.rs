@@ -1,4 +1,4 @@
-#[derive(Debug, thiserror::Error)]
+#[derive(Clone, Debug, thiserror::Error)]
 #[error("{code} {context}: {message}")]
 pub struct AssetError {
     pub code: &'static str,

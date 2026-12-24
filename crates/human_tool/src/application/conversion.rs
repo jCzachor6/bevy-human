@@ -154,6 +154,13 @@ fn convert(text: &str, line: &Line) -> ToolResult<(String, Vec<String>)> {
             object.remove("surface");
         }
     }
+    if let Some(physics) = document
+        .get_mut("physics")
+        .and_then(serde_json::Value::as_object_mut)
+        && physics.remove("breasts").is_some()
+    {
+        changes.push("/physics/breasts: removed; this release has no soft body".into());
+    }
     let mut renamed = Vec::new();
     if let Some(packages) = document
         .get_mut("packages")

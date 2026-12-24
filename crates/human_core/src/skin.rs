@@ -10,6 +10,7 @@
 mod atlas;
 mod decal;
 mod details;
+pub mod expression;
 mod eyes;
 mod lips;
 pub mod mesh;
