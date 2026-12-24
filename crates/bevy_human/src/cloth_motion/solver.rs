@@ -41,10 +41,15 @@ const PULLS: usize = 4;
 const MOST_STEPS: usize = 8;
 /// The steps in which a start carries the body from its rest pose into the pose of the frame.
 const START_STEPS: usize = 24;
-/// Then the body stands for so many steps, and the cloth comes to rest before a view shows it. It
-/// loses this part of its speed in a second meanwhile, so that it falls into its place and does not
-/// swing there. With less the panels of a cloak fall behind the arms.
-const REST_STEPS: usize = 120;
+/// Then the body stands, and the cloth comes to rest before a view shows it. In the first steps the
+/// air comes toward the body with this speed in meters per second, as if it had just walked up. It
+/// lays back the panels of a cloak, which else can stand on an edge and fall over in view. In the
+/// other steps the cloth hangs out.
+const AIR_STEPS: usize = 100;
+const AIR: f32 = 1.4;
+const REST_STEPS: usize = 60;
+/// The part of its speed that the cloth loses in a second meanwhile, beside the usual one, so that it
+/// falls into its place and does not swing there.
 const STILL: f32 = 6.0;
 /// The cloth starts again after a longer frame, in seconds. A start can make a long frame itself, so
 /// the next frames take no notice of it.
@@ -695,7 +700,7 @@ impl Actor {
         let part = Step::min_size().get().next_multiple_of(align);
         let uniforms = device.create_buffer(&BufferDescriptor {
             label: Some("cloth steps"),
-            size: (START_STEPS * PARTS + 3) as u64 * part,
+            size: (START_STEPS * PARTS + 5) as u64 * part,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1004,11 +1009,16 @@ impl Actor {
             for (i, now) in now.iter().enumerate() {
                 (stands.before[i], stands.after[i]) = (*now, *now);
             }
-            let [part, last] = [0, 1].map(|last| write(&Step { last, ..stands }));
-            for _ in 0..REST_STEPS {
-                offsets.extend((1..PARTS).map(|_| part).chain([last]));
+            // A human looks along its own Z axis.
+            let ahead = ride + root.turn * Vec3::Z * (AIR * unit);
+            for (steps, ride) in [(AIR_STEPS, ahead), (REST_STEPS, ride)] {
+                stands.ride = ride;
+                let [part, last] = [0, 1].map(|last| write(&Step { last, ..stands }));
+                for _ in 0..steps {
+                    offsets.extend((1..PARTS).map(|_| part).chain([last]));
+                }
+                count += steps;
             }
-            count += REST_STEPS;
             let leaves = Step {
                 last: 1,
                 leave: ride,
