@@ -103,14 +103,21 @@ struct Pool {
 
 impl Pool {
     fn trim(&mut self, limit: usize) {
-        self.entries.retain(|entry| {
-            if (!entry.cacheable || self.bytes > limit) && Arc::strong_count(&entry.owner) == 1 {
-                self.bytes -= entry.bytes;
-                false
-            } else {
-                true
+        // A paint holds the images that it shares with others. They are idle only after it is gone.
+        loop {
+            let count = self.entries.len();
+            self.entries.retain(|entry| {
+                let idle = Arc::strong_count(&entry.owner) == 1;
+                let goes = idle && (!entry.cacheable || self.bytes > limit);
+                if goes {
+                    self.bytes -= entry.bytes;
+                }
+                !goes
+            });
+            if self.entries.len() == count {
+                break;
             }
-        });
+        }
     }
 
     fn reserve(&mut self, requested: Vec<Allocation>, limit: usize, name: &str) -> HumanResult<()> {
@@ -834,4 +841,28 @@ fn own_image(
         _allocation: allocation,
     });
     Ok(handle)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shared_image_goes_with_the_last_paint_that_holds_it() {
+        let image = Arc::new("image");
+        let paint = Arc::new(image.clone());
+        let mut pool = Pool::default();
+        let list = vec![Allocation::shared(&image, 3), Allocation::shared(&paint, 4)];
+        pool.reserve(list, 10, "image").unwrap();
+        pool.committed(&image);
+        pool.committed(&paint);
+        drop(image);
+        pool.trim(0);
+        assert_eq!((pool.entries.len(), pool.bytes), (2, 7), "an actor uses it");
+        drop(paint);
+        pool.trim(10);
+        assert_eq!(pool.entries.len(), 2, "it stays for the next actor");
+        pool.trim(0);
+        assert_eq!((pool.entries.len(), pool.bytes), (0, 0));
+    }
 }
