@@ -119,15 +119,3 @@ The code has the [MIT license](LICENSE-MIT). The packages in `assets/packs` are 
 motions of this project, and the [Universal Animation Library](https://quaternius.com).
 See [the terms of the assets](assets/LICENSE-ASSETS.md). The feature `ips`, on by default, links the
 [Infinite Props](https://crates.io/crates/infinite_props) runtime, a separate work under the MPL-2.0.
-
-## Twelve people for your game
-
-![The twelve people of the cast in a courtyard at dusk](docs/images/cast.jpg)
-
-They are yours: take one as it is, or change a few lines and get somebody new. None of them is a real person.
-
-| | | | |
-| :---: | :---: | :---: | :---: |
-| ![Ilse](docs/images/ilse.jpg)<br>[Ilse](assets/humans/cast/ilse.human.json) | ![Mei](docs/images/mei.jpg)<br>[Mei](assets/humans/cast/mei.human.json) | ![Amara](docs/images/amara.jpg)<br>[Amara](assets/humans/cast/amara.human.json) | ![Leila](docs/images/leila.jpg)<br>[Leila](assets/humans/cast/leila.human.json) |
-| ![Runa](docs/images/runa.jpg)<br>[Runa](assets/humans/cast/runa.human.json) | ![Sybil](docs/images/sybil.jpg)<br>[Sybil](assets/humans/cast/sybil.human.json) | ![Rafael](docs/images/rafael.jpg)<br>[Rafael](assets/humans/cast/rafael.human.json) | ![Kofi](docs/images/kofi.jpg)<br>[Kofi](assets/humans/cast/kofi.human.json) |
-| ![Jiro](docs/images/jiro.jpg)<br>[Jiro](assets/humans/cast/jiro.human.json) | ![Osric](docs/images/osric.jpg)<br>[Osric](assets/humans/cast/osric.human.json) | ![Torben](docs/images/torben.jpg)<br>[Torben](assets/humans/cast/torben.human.json) | ![Emrys](docs/images/emrys.jpg)<br>[Emrys](assets/humans/cast/emrys.human.json) |
