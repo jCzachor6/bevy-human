@@ -239,6 +239,7 @@ with `HUMAN_UNKNOWN_CONTROL`. Inputs follow the rules of the face parts.
 | `dirt` | `amount` | `[0,1]`: from clean skin to thick grime |
 | `dirt` | `tint` | Color of the dirt |
 | `scalp` | `temples` | `[0,1]`: how far the outline of the hair goes back at the temples |
+| `scalp` | `bays` | `[0,1]`: how far the outline of the hair moves in and out; `1` for hair that is combed back |
 
 The layer `scalp` shows the roots of the hair. With a `hair` object, its seed and each input that the recipe
 does not set follow the hair. Without a `hair` object the layer is off, unless `skin.layers` names it: that is

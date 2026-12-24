@@ -11,7 +11,7 @@ rig, the hair follows the head and a beard follows the face, and with `hair.moti
 | `loose_waves` | 0.35 | A part beside the middle that falling hair closes at the crown. The hair stands one to two centimeters above the head and hangs in locks before and behind the shoulders. Thin locks frame the face. | `hair-loose-waves` |
 | `textured_crop` | 0.20 | A whorl near the crown. Many thin locks run to the front together; the sides, the sideburns and the nape are short. | `hair-textured-crop` |
 | `woven_braid` | 0.25 | A part, a fringe beside the brow, and three strands that cross in turn down to a band and a loose tuft. | `hair-woven-braid` |
-| `tied_tail` | 0.30 | Roots that point to a high tie. The tail opens below its band. Short hairs stay loose at the ears. | `hair-tied-tail` |
+| `tied_tail` | 0.30 | Roots that point to a high tie. The tail opens below its band. The hair begins softly at the forehead, and hairs stay loose at the temples, the ears and the nape. | `hair-tied-tail` |
 | `tight_coils` | 0.85 | Clusters of coils with their own radius, pitch, phase and length around a dense middle. | `hair-tight-coils` |
 | `low_knot` | 0.30 | A part beside the middle. The hair sweeps in loose arcs over the temples and the ears to a low tie at the nape, with a short full tail. Thin locks escape at the temples, the ears and the nape. | `hair-low-knot` |
 | `half_tail` | 0.35 | A part beside the middle. The hair of the upper head falls to the temples and goes back above the ears to a tie. The rest hangs loose before and behind the shoulders, and three full, softly waved locks on each side frame the face. | `hair-half-tail` |
@@ -181,16 +181,18 @@ programs and gets their seed. `human_core::hair::rooted_skin` fills in what the 
 set, so a new colour of the hair paints the skin again.
 
 Every style has the same outline, from tables in `layout.ips`: around the forehead, back at the temple, down
-before the ear, over the ear and down to the nape. Small bays make it uneven, and different on both sides. The
+before the ear, over the ear and down to the nape. Small bays make it uneven, and different on both sides. They
+are larger in `tied_tail`, which shows the whole outline, and there the painted roots end behind it. The
 body tells how far it goes back at the temples: a little on a woman, more on a man, and most on an old one. A
 man has a sideburn, which meets the beard before the ear.
 
 The hair has no line where it begins. [hairline.ips](../assets/ips/hair/hairline.ips) draws the first
 two centimeters of long hair: strips whose fibers leave the skin one after another, and single short
-hairs before them. It combs them as the style does: away from the part or to the tie. The crop draws
-its own, with the flow out of its whorl. At the forehead its hairs run side by side, and their tips lie evenly
-over the last centimeter, so the fringe has no teeth. The locks of every style begin one after another behind
-the outline, and narrow. The part wavers, and in places the hair crosses it.
+hairs before them. Beside a part and in front of tied hair these hairs have all lengths. It combs them
+as the style does: away from the part or to the tie. The crop draws its own, with the flow out of its
+whorl. At the forehead its hairs run side by side, and their tips lie evenly over the last centimeter,
+so the fringe has no teeth. The locks of every style begin one after another behind the outline, and
+narrow. The part wavers, and in places the hair crosses it.
 
 ## Fiber maps
 
