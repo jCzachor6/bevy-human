@@ -34,11 +34,17 @@ asset Hairline {
     stream.pop()
     first = 0
     // The strips. Those of the forehead stand closer, because everybody looks there.
-    for i in 0..176 {
+    // Hair that is combed back shows its whole outline: there the bays are larger, and more strips
+    // and single hairs begin in it.
+    wave = 0.035
+    strips = 176
+    fine = 96.0
+    if (mode == 2) { wave = 0.055; strips = 380; fine = 200.0 }
+    for i in 0..strips {
       stream.push(seed.initial().fork("soft").fork(i))
-      place = chart.Along(t = (float(i) + (0.0 to 1.0)) / 176.0 * 2.0 - 1.0)
+      place = chart.Along(t = (float(i) + (0.0 to 1.0)) / float(strips) * 2.0 - 1.0)
       a = place.angle
-      line = chart.Hairline(angle = a, temples = temples, bays = bays(a))
+      line = chart.Hairline(angle = a, temples = temples, bays = bays(a), wave = wave)
       stands = standing(a, front, mode)
       deep = 0.0 to 1.0
       b = line.limit + line.steep * (0.030 - 0.150 * deep)
@@ -53,17 +59,24 @@ asset Hairline {
         width = width * 0.62
         if (deep < 0.30) { tile = 11 }
       }
+      if (mode == 2) {
+        // It gets denser over the first centimeter: a few hairs, then narrow strips, then wide ones.
+        b = line.limit + line.steep * (0.018 - 0.170 * deep)
+        size = (0.10 + 0.15 * pow(0.0 to 1.0, 0.8)) * length
+        width = width * lerp(0.42, 1.10, smoothstep(0.15, 0.75, deep))
+        if (deep < 0.20) { tile = 11 }
+      }
       stream.pop()
       if (mode == 0) { tile = 3; size = size * 0.55 }
       grow(4194304 + i, 2, tile, first, a, b, size, width, front, temple, side, nape, 0.16, curl, part, mode)
       first = first + 1
     }
     // Single hairs before the outline. Every fourth is a few hairs together.
-    for i in 0..int(96.0 * fullness) {
+    for i in 0..int(fine * fullness) {
       stream.push(seed.initial().fork("fine").fork(i))
       place = chart.Along(t = -1.0 to 1.0)
       a = place.angle
-      line = chart.Hairline(angle = a, temples = temples, bays = bays(a))
+      line = chart.Hairline(angle = a, temples = temples, bays = bays(a), wave = wave)
       b = line.limit + line.steep * (0.065 - 0.100 * sqrt(0.0 to 1.0))
       size = 0.05 to 0.17
       stream.pop()
@@ -102,7 +115,20 @@ asset Hairline {
     stream.pop()
     goal = chart.Scalp(azimuth = 3.14159265 + tie.x, polar = tie.y)
     long = size
-    if (mode == 2) { long = size * 2.3; own = own * 0.35; bend = bend * 0.2; rise = rise * 0.16 }
+    if (mode == 2) {
+      // Most hair runs to the tie. Every third single hair is too short for it: it stands off a
+      // little and curls.
+      if (kind == 3 && id % 3 == 0) {
+        own = own * 1.4
+        bend = bend * 1.5
+        rise = rise * 0.6
+      } else {
+        long = size * 2.3
+        own = own * 0.5
+        bend = bend * 0.3
+        rise = rise * 0.2
+      }
+    }
     if (mode == 3) {
       close = smoothstep(0.7, 1.3, far)
       long = size * lerp(1.0, 1.7, close)

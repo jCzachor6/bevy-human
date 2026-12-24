@@ -334,6 +334,8 @@ pub fn rooted_skin(recipe: &HumanRecipe) -> Skin {
                     ("strength", number(0.62 + 0.3 * dense)),
                     ("part", number(f32::from(u8::from(parted)))),
                     ("temples", number(hair.temples)),
+                    // Hair that is combed back shows its outline.
+                    ("bays", number(f32::from(u8::from(style == HairStyle::TiedTail)))),
                 ];
                 (SCALP, own)
             }
@@ -669,5 +671,11 @@ mod tests {
             (Some(9), &FaceInput::Number(0.0))
         );
         assert_eq!(set.inputs["tint"], own.inputs["tint"]);
+        // Only hair that is combed back has the large bays of the outline.
+        for style in HairStyle::ALL {
+            let bays = f64::from(u8::from(style == HairStyle::TiedTail));
+            let own = recipe(&format!(r#","hair":{{"style":"{}"}}"#, style.name()));
+            assert_eq!(layer(&own).inputs["bays"], FaceInput::Number(bays));
+        }
     }
 }

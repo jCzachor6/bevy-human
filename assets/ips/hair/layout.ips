@@ -214,7 +214,9 @@ palette even = [0.000, 0.127, 0.254, 0.378, 0.504, 0.635, 0.761, 0.853, 0.917, 0
 // The outline of the hair as a root sees it: around the forehead, back at the temple, down before
 // the ear, over the ear and down to the nape. `temples` tells from 0 to 1 how far it goes back at
 // the temples: a little on a woman, up to two centimeters on an old man. `bays` moves it at this
-// azimuth, from -1 to 1, so that it is no even line and not the same on both sides.
+// azimuth, from -1 to 1, so that it is no even line and not the same on both sides. `wave` is the
+// size of the bays: about three millimeters below hair that falls over the outline, and five where
+// hair is combed back and shows it.
 //
 // The outline is steep at the temple, beside the sideburn and behind the ear: a step of one
 // across it is a step of `steep` away from the crown. `inside` is the distance of the root.
@@ -224,12 +226,13 @@ material Hairline {
   polar = 0.0
   temples = 0.3
   bays = 0.0
+  wave = 0.035
   at = abs(angle) / 1.6
   after = at + 0.0125
   before = at - 0.0125
   man = smoothstep(0.36, 0.50, temples)
   nape = clamp((abs(angle) - 1.78) / 0.54, 0.0, 1.0)
-  limit = ramp(rim, at) - temples * ramp(bay, at) + man * ramp(burn, at) + 0.56 * nape * nape * (3.0 - 2.0 * nape) + 0.11 * smoothstep(2.3, 3.14, abs(angle)) + 0.035 * bays
+  limit = ramp(rim, at) - temples * ramp(bay, at) + man * ramp(burn, at) + 0.56 * nape * nape * (3.0 - 2.0 * nape) + 0.11 * smoothstep(2.3, 3.14, abs(angle)) + wave * bays
   slope = (ramp(rim, after) - ramp(rim, before) - temples * (ramp(bay, after) - ramp(bay, before)) + man * (ramp(burn, after) - ramp(burn, before))) / 0.04 + 6.2 * nape * (1.0 - nape)
   steep = min(3.0, sqrt(1.0 + slope * slope))
   inside = (limit - polar) / steep
