@@ -1,0 +1,72 @@
+// A woven band of lozenges between two double lines, 34 mm wide.
+asset Lozenge {
+  size 1024x128
+  output normal relief
+  output ao shade
+  output transmission trim
+  output clearcoat wear
+  output subsurface dirt
+
+  draw {
+    layer strokes(alpha = surface.source_over) { motif() }
+    m = mask.from(strokes)
+    embroider(m)
+  }
+
+  motif() {
+    for y in 0..2 {
+      top = 14.0 + float(y) * 78.0
+      rect(0, top, 1024, 4, #ffffff)
+      rect(0, top + 7.0, 1024, 2, #ffffff)
+    }
+    for i in 0..17 {
+      x = float(i) * 64.0
+      // Two crossing zigzags leave lozenges.
+      line(x, 28.0, x + 32.0, 57.0, 4, #ffffff)
+      line(x + 32.0, 57.0, x, 86.0, 4, #ffffff)
+      line(x, 28.0, x - 32.0, 57.0, 4, #ffffff)
+      line(x - 32.0, 57.0, x, 86.0, 4, #ffffff)
+      poly(x, 44.0, x + 14.0, 57.0, x, 70.0, x - 14.0, 57.0, #ffffff)
+      poly(x + 32.0, 28.0, x + 41.0, 36.0, x + 32.0, 44.0, x + 23.0, 36.0, #ffffff)
+      poly(x + 32.0, 70.0, x + 41.0, 78.0, x + 32.0, 86.0, x + 23.0, 78.0, #ffffff)
+    }
+  }
+
+  // Raised thread on the cloth of the garment.
+  embroider(m: mask) {
+    rect(0, 0, 1024, 128, #d8d8d8)
+    surface.paint(m, #dedede, blend = surface.source_over)
+    clip(m) { stitches(#6e6e6e78) }
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #505050)
+      surface.paint(m.blur(1.0), #e0e0e0)
+      clip(m) { stitches(#80808096) }
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(2.6, 0.6)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #ffffff)
+      surface.paint(mask.expand(m, 2).blur(1.0), #a8a8a8)
+      surface.paint(m, #ffffff)
+    }
+    shade = dark
+    layer thread(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #000000)
+      surface.paint(m, #ffffff)
+    }
+    trim = thread
+    layer rub(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #000000)
+      for i in 0..14 { v = 235 - i * 17; rect(0, i, 1024, 1, rgb(v, v, v)) }
+      surface.paint(m, #505050)
+    }
+    wear = rub
+    layer soil(alpha = surface.source_over) {
+      for i in 0..128 { v = 230 - i; rect(0, i, 1024, 1, rgb(v, v, v)) }
+    }
+    dirt = soil
+  }
+  stitches(c: color) {
+    for i in 0..290 { line(float(i) * 4.0 - 128.0, 0.0, float(i) * 4.0, 128.0, 1, c) }
+  }
+}

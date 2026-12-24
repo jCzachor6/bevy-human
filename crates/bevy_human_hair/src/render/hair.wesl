@@ -20,7 +20,9 @@ import bevy_human_hair::render::common::{
     strand_share, sharpen, gray_share, rank_variance, NO_PLACE, NO_STRAND,
     VIEW_SHADED, VIEW_COLOR, VIEW_OPACITY, VIEW_TANGENT, VIEW_ROUGHNESS, VIEW_SHADOW,
 };
-import bevy_human_hair::render::fiber::{Fiber, scatter, volume, through_hair, LUMA};
+import bevy_human_hair::render::fiber::{
+    Fiber, scatter, volume, through_hair, seeped, grown, pigmented, LUMA,
+};
 import bevy_human_hair::render::light::{
     directional_shadow, spot_shadow, point_shadow, spot_direction, contact_shadow, surroundings,
 };
@@ -52,10 +54,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let flow = sample_flow(strand);
     // The gray rank of the fiber and its spread, or their means where a pixel holds several.
     // All single hairs show the same tile: the group value of its strip gives each one its rank,
-    // and below its tone.
+    // and below its tone. A hair thinner than a pixel stands for those beside it as well: both
+    // come near to the means of all hairs, so that fine hair does not glitter.
     let single = strand.layer == hair.strand_tile;
-    let own_rank = fract(strand.group * 39.55);
-    let ranks = select(vec2(fiber.b, flow.z), vec2(own_rank, 4.0 * own_rank * (1.0 - own_rank)), single);
+    let share = strand_share(strand, in.world_position.xyz);
+    let own = fract(strand.group * 39.55);
+    let of_many = mix(vec2(0.5, 2.0 / 3.0), vec2(own, 4.0 * own * (1.0 - own)), share);
+    let ranks = select(vec2(fiber.b, flow.z), of_many, single);
 @if(VERTEX_COLORS)
     let light = in.color.w;
 @if(!VERTEX_COLORS)
@@ -101,7 +106,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // than a pixel covers a share of the samples; with one sample per pixel, that share of
     // the strands stays, each as a whole line.
     let view_mode = hair.view;
-    let share = strand_share(strand, P);
     var cut = alpha < hair.cutoff;
 @if(HAIR_MULTISAMPLED)
     out.color.a = sharp * covered_samples(strand, share, flow.w);
@@ -129,17 +133,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // fibers and of their locks. The rank of a fiber decides whether it is gray, along its
     // whole length.
     let lock = lock_values(strand, flow.w);
-    let tone = select(1.0, mix(0.4, 1.6, fract(group * 48.31 + 0.2)), single);
+    let tone = select(1.0, 1.0 + 1.2 * share * (fract(group * 48.31 + 0.2) - 0.5), single);
     let lum = max(fiber.r * fiber.r, 1e-4) / max(hair.mean, 1e-4) * tone;
-    let gradient = mix(0.88, 1.0, smoothstep(0.0, 0.35, local.y))
-        * mix(1.0, 1.08, smoothstep(0.6, 1.0, local.y));
+    // Some locks grew lighter than the rest, and the small locks inside them differ a little.
+    let varied = mix(-0.55, 0.45, fract(group * 13.71 + 0.37)) + mix(-0.4, 0.4, lock.y);
+    let shade = exp2(varied * mix(0.35, 1.0, smoothstep(0.03, 0.12, strand.length)));
     let gray = gray_share(ranks, hair.gray.w);
-    // Some groups lie deeper in the hair or grew darker.
-    let shade = mix(0.90, 1.08, fract(group * 13.71 + 0.37)) * mix(0.90, 1.10, lock.y);
-    // Some hair is redder than the rest.
-    let warm = mix(vec3(0.93, 1.0, 1.07), vec3(1.10, 1.0, 0.90), fract(group * 36.47));
-    let dyed = hair.pigment.rgb * pow(lum, hair.pigment.w) * gradient * shade * warm;
-    let grayed = hair.gray.rgb * lum * mix(0.92, 1.0, local.y);
+    let dyed = pigmented(hair.pigment.rgb, pow(lum, hair.pigment.w) * grown(arc, strand.length) * shade);
+    let grayed = hair.gray.rgb * lum * mix(1.0, shade, 0.4) * mix(0.92, 1.0, local.y);
     // Light hair stays below the white point.
     let albedo = min(mix(dyed, grayed, gray), vec3(0.8));
 
@@ -167,7 +168,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     f.albedo = albedo;
     f.width = width;
     f.tilt = tilt;
-    f.gloss = mix(0.7, 1.3, lock.x) * mix(0.35, 1.65, fract(flow.y * 5.0 + lock.y)) * agrees;
+    f.gloss = mix(0.65, 1.35, fract(group * 23.17 + 0.61)) * mix(0.7, 1.3, lock.x)
+        * mix(0.6, 1.4, fract(flow.y * 5.0 + lock.y)) * agrees;
     f.T = T;
     f.N = N;
     f.shell = shell;
@@ -179,7 +181,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // the upper fibers of each lock.
     let root = mix(0.7, 1.0, smoothstep(0.0, 0.02, arc));
     let sunk = mix(1.0, fiber.g, 1.0 - 0.6 * strand.fine);
-    let occlusion = root * mix(sunk * sunk, 1.0, 0.25);
+    let occlusion = root * mix(sunk * sunk, 1.0, 0.2);
 
     let receives = (mesh[in.instance_index].flags & MESH_FLAGS_SHADOW_RECEIVER_BIT) != 0u;
     let view_z = dot(vec4<f32>(
@@ -225,7 +227,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let visible = shadow * volume(f, L);
         // The deviation of a disk is half of its radius.
         let spread = 0.5 * (*light).position_radius.w * inverseSqrt(distance_squared);
-        direct += E * scatter(f, L, V, min(spread, 0.6)) * visible;
+        direct += E * scatter(f, L, V, min(spread, 0.6)) * seeped(f, visible);
         reached += dot(E, LUMA) * visible;
         offered += dot(E, LUMA);
     }
@@ -243,7 +245,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
         let E = (*light).color.rgb;
         let visible = shadow * volume(f, L);
-        direct += E * scatter(f, L, V, 0.0) * visible;
+        direct += E * scatter(f, L, V, 0.0) * seeped(f, visible);
         reached += dot(E, LUMA) * visible;
         offered += dot(E, LUMA);
     }

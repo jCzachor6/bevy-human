@@ -219,12 +219,16 @@ and an optional root translation vector at value one.
 Channels name a fitted target bone and store a unit quaternion in XYZW order. The quaternion
 is the model-space rotation of that bone relative to its fitted parent bone.
 The runtime converts it with the rest rotation of the fitted bone.
+A channel of a face unit can also have a `translation`, the way of the bone in meters on a face of the usual size, and a `scale`
+along the axes of the model. The way grows with the size of the fitted face. A channel leaves out what it does not change.
+A body unit has rotations only, because the bones of the body keep their lengths.
 Each channel must have a bone name and a unit quaternion.
 The payload must match the catalog entry of its own pose-set ID: rig and unit ranges.
 Units target either canonical or supplementary bones.
 Face units may target only supplementary bones; the runtime face mask enforces this.
 Expression JSON contains its public ID, display name, description, and a map of face-unit IDs
-to finite weights. Catalog rig compatibility must include the selected fitted rig.
+to finite weights. The optional map `half` has the values at half of the weight, when they are not half of `units`.
+Catalog rig compatibility must include the selected fitted rig.
 Both payloads are bounded JSON and are validated during package loading.
 
 ## Manifest and identity

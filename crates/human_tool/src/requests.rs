@@ -73,6 +73,10 @@ pub enum ImportRequest {
     BuildWardrobe {
         package: PathBuf,
         source_wardrobe: Option<PathBuf>,
+        /// Sew only the garments with these names, unless it is empty.
+        only: Vec<String>,
+        /// A folder with compiled programs, in place of the built-in ones.
+        programs: Option<PathBuf>,
         output: PathBuf,
         revision: String,
     },

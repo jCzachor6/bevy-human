@@ -17,6 +17,8 @@ use human_face::{
 use std::{borrow::Cow, collections::BTreeSet, fs, io::Write, path::Path, sync::Arc};
 
 #[cfg(feature = "export")]
+pub mod garment;
+#[cfg(feature = "export")]
 pub mod glb;
 
 /// The image of one material texture.
@@ -261,6 +263,7 @@ pub fn hair_material(
             occlusion_texture: None,
             alpha_cutoff: Some(0.33),
             flip_normal_y: false,
+            garment: None,
             diagnostics: Vec::new(),
         },
         color: Some(color),
@@ -276,13 +279,13 @@ fn face_material(kind: FaceKind, face: &Face) -> AssetResult<ResolvedMaterial> {
         |error: human_core::HumanError| AssetError::data(kind.material(), error.to_string());
     let image = human_face::paint(kind, face).map_err(failed)?;
     let path = format!("face/{}.png", kind.name());
-    // Brows and lashes are blended. The teeth strips show both of their sides, and the transparent
-    // pixels between two crowns are cut out.
-    let (roughness, double_sided, alpha_blend, alpha_cutoff) = match kind {
-        FaceKind::Eyes => (0.12, false, false, None),
-        FaceKind::Lashes | FaceKind::Eyebrows => (0.7, true, true, None),
-        FaceKind::Teeth => (0.3, true, false, Some(0.5)),
-        FaceKind::Tongue => (0.5, false, false, None),
+    // The hairs of the brows and the lashes are blended ribbons with two sides.
+    let hairs = matches!(kind, FaceKind::Lashes | FaceKind::Eyebrows);
+    let roughness = match kind {
+        FaceKind::Eyes => 0.12,
+        FaceKind::Lashes | FaceKind::Eyebrows => 0.7,
+        FaceKind::Teeth => 0.3,
+        FaceKind::Tongue => 0.5,
     };
     let normal = image.normal.map(|pixels| MaterialTexture {
         path: format!("face/{}-normal.png", kind.name()),
@@ -298,13 +301,14 @@ fn face_material(kind: FaceKind, face: &Face) -> AssetResult<ResolvedMaterial> {
             color_srgba: [1.0; 4],
             roughness,
             metallic: 0.0,
-            double_sided,
-            alpha_blend,
+            double_sided: hairs,
+            alpha_blend: hairs,
             color_texture: Some(path.clone()),
             normal_texture: normal.as_ref().map(|texture| texture.path.clone()),
             occlusion_texture: None,
-            alpha_cutoff,
+            alpha_cutoff: None,
             flip_normal_y: false,
+            garment: None,
             diagnostics: Vec::new(),
         },
         color: Some(MaterialTexture {
@@ -364,6 +368,7 @@ fn skin_material(
         occlusion_texture: None,
         alpha_cutoff: None,
         flip_normal_y: false,
+        garment: None,
         diagnostics: Vec::new(),
     };
     let mut maps = PaintedMaps::new("skin/", skin::SIZE, skin::SIZE, &image.maps);
@@ -541,6 +546,7 @@ mod tests {
             occlusion_texture: None,
             alpha_cutoff: None,
             flip_normal_y: false,
+            garment: None,
             diagnostics: Vec::new(),
         };
         apply_surface(&mut material, &Surface::default());

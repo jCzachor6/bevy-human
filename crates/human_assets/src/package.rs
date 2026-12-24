@@ -835,21 +835,25 @@ impl ValidatedPackage {
                 | PayloadKind::UalRig => {}
                 PayloadKind::Attachment => {
                     let mut decoded = None;
+                    let mut reason = "there is no model".to_string();
                     for (digest, vertices) in &models {
-                        if let Ok(asset) = codec::attachment::decode_attachment(
+                        match codec::attachment::decode_attachment(
                             &bytes,
                             *digest,
                             *vertices,
                             &self.limits,
                         ) {
-                            decoded = Some(asset);
-                            break;
+                            Ok(asset) => {
+                                decoded = Some(asset);
+                                break;
+                            }
+                            Err(error) => reason = error.message,
                         }
                     }
                     let attachment = decoded.ok_or_else(|| {
                         AssetError::data(
                             &entry.path,
-                            "attachment is corrupt or has no compatible model",
+                            format!("attachment is corrupt or has no compatible model: {reason}"),
                         )
                     })?;
                     let location = self.manifest.assets.get(&attachment.id).ok_or_else(|| {
@@ -960,16 +964,16 @@ impl ValidatedPackage {
                     {
                         return Err(AssetError::data(&entry.path, "invalid alpha cutoff"));
                     }
-                    for texture in [
-                        material.color_texture,
-                        material.normal_texture,
-                        material.occlusion_texture,
-                    ]
-                    .into_iter()
-                    .flatten()
-                    {
-                        if self.kind(&texture) != Some(PayloadKind::Texture) {
-                            return Err(AssetError::data(&entry.path, "unresolved color texture"));
+                    if material.garment.as_ref().is_some_and(|garment| {
+                        !garment.is_valid()
+                            || material.color_texture.is_none()
+                            || material.normal_texture.is_none()
+                    }) {
+                        return Err(AssetError::data(&entry.path, "invalid garment material"));
+                    }
+                    for texture in material.textures() {
+                        if self.kind(texture) != Some(PayloadKind::Texture) {
+                            return Err(AssetError::data(&entry.path, "unresolved texture"));
                         }
                     }
                 }
@@ -1081,6 +1085,22 @@ fn check_pose_set(
         .all(|unit| unit.positive.iter().chain(&unit.reverse).all(valid))
     {
         return Err("pose channel has no bone name or no unit rotation");
+    }
+    let channels = |units: &[ImportedPoseUnit], allowed: fn(&ImportedPoseChannel) -> bool| {
+        units
+            .iter()
+            .all(|unit| unit.positive.iter().chain(&unit.reverse).all(allowed))
+    };
+    if !channels(&set.body, |channel| {
+        channel.translation == [0.0; 3] && channel.scale == [1.0; 3]
+    }) {
+        return Err("a body unit moves or stretches a bone");
+    }
+    if !channels(&set.face, |channel| {
+        channel.translation.iter().all(|way| way.abs() < 0.05)
+            && channel.scale.iter().all(|size| (0.2..5.0).contains(size))
+    }) {
+        return Err("a face unit moves or stretches a bone too far");
     }
     Ok(())
 }
@@ -1533,6 +1553,8 @@ mod tests {
             positive: vec![ImportedPoseChannel {
                 bone: "jaw".into(),
                 rotation,
+                translation: [0.0; 3],
+                scale: [1.0; 3],
             }],
             reverse: Vec::new(),
             translation: None,
@@ -1594,5 +1616,27 @@ mod tests {
         let mut invalid = set(rig, "Bend");
         invalid.body[0].positive[0].rotation[0] = f32::NAN;
         assert!(check_pose_set(&entry(rig, "Bend"), &invalid).is_err());
+    }
+
+    #[test]
+    fn only_a_face_unit_moves_a_bone_and_not_out_of_the_face() {
+        let rig = "test.core/rigs/a";
+        let mut moved = set(rig, "Bend");
+        moved.body[0].positive[0].translation = [0.0, 0.002, 0.0];
+        assert!(check_pose_set(&entry(rig, "Bend"), &moved).is_err());
+        let mut entry = entry(rig, "Bend");
+        entry.face_units = BTreeMap::from([("Lift".to_string(), range())]);
+        let mut set = set(rig, "Bend");
+        set.face = vec![unit("Lift", [0.0, 0.0, 0.0, 1.0])];
+        for (way, size, valid) in [
+            (0.002, 1.1, true),
+            (0.2, 1.0, false),
+            (f32::NAN, 1.0, false),
+            (0.0, 0.0, false),
+        ] {
+            set.face[0].positive[0].translation = [0.0, way, 0.0];
+            set.face[0].positive[0].scale = [1.0, size, 1.0];
+            assert_eq!(check_pose_set(&entry, &set).is_ok(), valid, "{way} {size}");
+        }
     }
 }

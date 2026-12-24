@@ -1,0 +1,137 @@
+// A belt of twisted rope with a knot in front. Its two ends hang down and are knotted against
+// fraying. All lengths are in millimeters.
+import body from "body.ips"
+
+asset RopeBelt {
+  size 64x64
+  // 1 winds the rope around the waist twice.
+  input f32 twice = 0.0
+  // Millimeters from the middle to the knot.
+  input f32 aside = 14.0
+  output list rect weaves
+  output list point cut
+  output list point size
+  output list point limits
+  output list point whole
+  output list rect fabric
+  output list rect dyes
+  output list point used
+  output list rect shapes
+  output list rect shape_looks
+  output list rect shape_points
+  output list rect straps
+  output list rect strap_points
+  output list rect strap_fits
+  output list rect strap_ties
+  output list rect fixtures
+  output list rect fixture_fits
+  output list rect fixture_ties
+  output normal relief
+
+  const f32 waist = 226.0
+  const f32 rope = 9.6
+
+  draw {
+    weaves = {1.0, 100.0, 400.0, 400.0}
+    cut = {10.0, 0.0}
+    size = {64.0, 64.0}
+    limits = {100, 0.0}
+    whole = {1.0, 0.0}
+    fabric = {9.0, 0.7, 0.95, 0.4}
+    dyes = {146.0, 118.0, 80.0, 2.0}
+    dyes = {146.0, 118.0, 80.0, 0.0}
+    used = {0.35, 0.50}
+    rect(0, 0, 64, 64, #d0d0d0)
+    layer n(encoding = surface.normal) { rect(0, 0, 64, 64, #8080ff) }
+    relief = n
+
+    // Straps 0 and 1 are the ends, so that the things that hang from them have fixed numbers.
+    hanging(aside, 1.0, 318.0)
+    hanging(aside, -1.0, 196.0)
+    loop(0.0)
+    if (twice > 0.5) { loop(1.0) }
+    knot()
+    tassel()
+    fixtures = {1, aside, waist - 3.0, 230.0}
+    fixture_fits = {12.0, 4.0, 1.0, 0.0}
+    fixture_ties = {0.0, 0.0, 0.0, 102.0}
+    for k in 0..2 {
+      side = 1.0 - 2.0 * float(k)
+      long = 318.0
+      if (k == 1) { long = 196.0 }
+      fixtures = {2, aside + end_x(side, 1.0), waist - long, 300.0}
+      fixture_fits = {-24.0 + 48.0 * float(k), 0.0, 1.0, 0.0}
+      fixture_ties = {0.0, 0.0, 0.0, 200.0 + float(k)}
+    }
+  }
+
+  // Around the whole waist. A rope sags where nothing holds it.
+  loop(second: f32) {
+    straps = {24, 5, rope, rope}
+    for i in 0..24 {
+      f = float(i) / 12.0
+      share = f
+      side = 1.0
+      if (f > 1.0) { share = 2.0 - f; side = 0.0 - 1.0 }
+      way = body.Torso(share = share, height = waist, out = 85.0)
+      sag = 5.0 * sin(f * 6.2831853 + 0.6) - second * (13.0 + 6.0 * sin(f * 3.1415927 + 2.0))
+      strap_points = {way.x * side, waist + sag, way.z, 1.0}
+    }
+    strap_fits = {0.6, 90, 1.0, 1.0}
+    strap_ties = {0.0, 0.0, 0.0, 0.0}
+  }
+  end_x(side: f32, f: f32) -> f32 { return side * (5.0 + 17.0 * f + 7.0 * sin(f * 4.2 + side)) }
+  hanging(first: f32, side: f32, long: f32) {
+    straps = {7, 5, rope, rope}
+    for i in 0..7 {
+      f = float(i) / 6.0
+      strap_points = {first + end_x(side, f), waist - 6.0 - long * f, 200.0 + 110.0 * f, 1.0}
+    }
+    strap_fits = {1.0, 20, 0.0, 1.0}
+    strap_ties = {2.0, 0.0, 0.05, 0.85}
+  }
+
+  // Shape 1: the rope goes over and under itself.
+  knot() {
+    shapes = {1, 1, 11, 5}
+    shape_looks = {7, 1.0, 0.0, 0.0}
+    for i in 0..11 {
+      f = float(i) / 10.0
+      a = -0.9 + f * 5.6
+      shape_points = {13.0 * cos(a), 10.5 * sin(a) + 1.0, 2.0 + 6.5 * sin(a * 1.5 + 0.4), rope * 0.5}
+    }
+    shapes = {1, 1, 9, 5}
+    shape_looks = {7, 1.0, 0.0, 0.0}
+    for i in 0..9 {
+      f = float(i) / 8.0
+      a = 2.2 - f * 4.6
+      shape_points = {-3.0 + 11.0 * cos(a), -3.0 + 12.5 * sin(a), 5.0 - 6.0 * cos(a * 1.3), rope * 0.5}
+    }
+  }
+  // Shape 2: the knot at an end, and the loose strands below it.
+  tassel() {
+    for k in 0..2 {
+      shapes = {2, 2, 10, 5}
+      shape_looks = {7, 1.0, 0.0, 0.0}
+      for i in 0..10 {
+        a = float(i) * 0.6283185
+        shape_points = {6.4 * cos(a), 4.0 - 7.0 * float(k) + 2.4 * sin(a + 1.5 * float(k)), 6.4 * sin(a), rope * 0.44}
+      }
+    }
+    for i in 0..13 {
+      stream.push(seed.initial().fork("strand").fork(i))
+      a = float(i) * 2.3999632
+      out = 2.0 to 4.4
+      long = 27.0 to 46.0
+      far = 4.0 to 10.0
+      lean = -4.0 to 4.0
+      stream.pop()
+      shapes = {2, 1, 4, 100}
+      shape_looks = {4, 1.0, 0.0, 0.0}
+      shape_points = {out * cos(a), -4.0, out * sin(a), 1.7}
+      shape_points = {(out + 1.6) * cos(a), -14.0, (out + 1.6) * sin(a), 1.7}
+      shape_points = {far * 0.8 * cos(a) + lean * 0.4, 0.0 - long * 0.7, far * 0.8 * sin(a), 1.4}
+      shape_points = {far * cos(a) + lean, 0.0 - long, far * sin(a), 0.5}
+    }
+  }
+}

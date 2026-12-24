@@ -792,7 +792,7 @@ fn face_motion_binds_a_neutral_rig_on_demand_and_preserves_a_wink() {
     assert!(rotation_changed(closed, open));
     let mut face = app.world_mut().get_mut::<HumanFacialPose>(root).unwrap();
     assert!(face.layer.values.is_empty());
-    face.layer.values.insert("LeftUpperLidClosed".into(), 0.45);
+    face.layer.values.insert("LeftUpperLidClosed".into(), 0.94);
     app.update();
     let wink = rotation(&app, left);
     assert!(same_rotation(closed, rotation(&app, right)));
@@ -813,4 +813,22 @@ fn face_motion_binds_a_neutral_rig_on_demand_and_preserves_a_wink() {
     app.update();
     assert!(same_rotation(open, rotation(&app, right)));
     assert!(same_rotation(wink, rotation(&app, left)));
+    // The wide eyes of a surprise blink too, and open wide again.
+    let mut face = app.world_mut().get_mut::<HumanFacialPose>(root).unwrap();
+    face.layer.values = [("LeftUpperLidClosed".into(), -0.5)].into();
+    app.update();
+    let wide = rotation(&app, left);
+    assert!(rotation_changed(wide, wink));
+    app.world_mut().entity_mut(root).insert(HumanFaceMotion {
+        seed: Some(0),
+        ..default()
+    });
+    app.update();
+    assert!(same_rotation(wink, rotation(&app, left)));
+    app.world_mut()
+        .get_mut::<HumanAnimation>(root)
+        .unwrap()
+        .seek(0.5);
+    app.update();
+    assert!(same_rotation(wide, rotation(&app, left)));
 }

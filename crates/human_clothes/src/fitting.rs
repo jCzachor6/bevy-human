@@ -43,7 +43,7 @@ enum VertexKind {
 /// Checks a clothing mesh against the rules of the fitting input.
 ///
 /// The positions must be nonempty and finite.
-/// The UV slice must hold one finite coordinate for each position.
+/// The UV coordinates must be nonempty and finite.
 /// Each polygon must have three or four corners with indices inside the mesh.
 /// Each vertex must belong to exactly one group.
 /// Each group name must exist in the reference body.
@@ -63,13 +63,11 @@ pub fn validate_clothing_mesh(reference: &BaseModel, clothing: &ClothingMesh) ->
             "clothing positions must be nonempty and finite",
         ));
     }
-    if clothing.uvs.len() != clothing.positions.len()
-        || clothing.uvs.iter().any(|uv| !uv.is_finite())
-    {
+    if clothing.uvs.is_empty() || clothing.uvs.iter().any(|uv| !uv.is_finite()) {
         return Err(HumanError::new(
             ErrorCode::HumanGeometry,
             "/clothing/uvs",
-            "clothing uv coordinates must match the position count and be finite",
+            "clothing uv coordinates must be nonempty and finite",
         ));
     }
     let mut referenced = vec![false; clothing.positions.len()];

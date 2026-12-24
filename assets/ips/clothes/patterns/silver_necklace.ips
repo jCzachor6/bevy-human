@@ -1,0 +1,65 @@
+// A fine silver chain with a drop of silver on the chest. All lengths are in millimeters.
+asset SilverNecklace {
+  size 64x64
+  output list rect weaves
+  output list point cut
+  output list point size
+  output list point limits
+  output list rect fabric
+  output list rect dyes
+  output list point used
+  output list rect shapes
+  output list rect shape_looks
+  output list rect shape_points
+  output list rect straps
+  output list rect strap_points
+  output list rect strap_fits
+  output list rect strap_ties
+  output list rect fixtures
+  output list rect fixture_fits
+  output list rect fixture_ties
+  output normal relief
+
+  draw {
+    weaves = {1.0, 100.0, 800.0, 800.0}
+    cut = {10.0, 0.0}
+    size = {64.0, 64.0}
+    limits = {100, 0.0}
+    fabric = {1.0, 6.0, 0.1, 0.1}
+    dyes = {204.0, 200.0, 192.0, 4.0}
+    used = {0.10, 0.35}
+    rect(0, 0, 64, 64, #d6d6d6)
+    layer n(encoding = surface.normal) { rect(0, 0, 64, 64, #8080ff) }
+    relief = n
+
+    // The chain: around the neck, and down to a point in front.
+    straps = {48, 5, 2.0, 2.0}
+    for i in 0..48 {
+      a = float(i) / 48.0 * 6.2831853
+      near = 3.1415927 - abs(3.1415927 - a)
+      drop = 74.0 * pow(max(cos(near * 0.5), 0.0), 7.0)
+      front = 20.0 + lerp(52.0, 95.0, pow(max(cos(near * 0.5), 0.0), 3.0)) * cos(a)
+      strap_points = {78.0 * sin(a), 600.0 - drop - 6.0 * (1.0 - cos(a)), front, 1.0}
+    }
+    strap_fits = {0.2, 6, 1.0, 1.0}
+    strap_ties = {3.0, 0.0, 0.0, 0.0}
+
+    // Shape 1: a ring and a drop.
+    shapes = {1, 2, 8, 100}
+    shape_looks = {6, 1.0, 0.0, 0.0}
+    for i in 0..8 {
+      a = float(i) * 0.7853982
+      shape_points = {1.9 * cos(a), 1.9 * sin(a) - 1.6, 1.0, 0.6}
+    }
+    shapes = {1, 5, 14, 100}
+    shape_looks = {50, 3.0, 0.0, 0.0}
+    for i in 0..14 {
+      a = float(i) / 14.0 * 6.2831853
+      wide = 5.6 * sin(a) * (0.62 - 0.38 * cos(a))
+      shape_points = {wide, -11.0 + 8.4 * cos(a), 2.6, 3.4}
+    }
+    fixtures = {1, 0.0, 512.0, 118.0}
+    fixture_fits = {0.0, 0.6, 1.0, 0.0}
+    fixture_ties = {3.0, 0.0, 0.0, 200.0}
+  }
+}

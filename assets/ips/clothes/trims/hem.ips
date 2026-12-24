@@ -1,0 +1,60 @@
+// A turned hem with a row of running stitches. The edge of the cloth is the upper side.
+asset Hem {
+  size 1024x128
+  output normal relief
+  output ao shade
+  output transmission trim
+  output clearcoat wear
+  output subsurface dirt
+
+  draw {
+    layer stitches(alpha = surface.source_over) { rows() }
+    m = mask.from(stitches)
+    rect(0, 0, 1024, 128, #d8d8d8)
+    // The inner fold shows as a soft line.
+    rect(0, 38, 1024, 3, #a8a8a890)
+    surface.paint(m, #ececec, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #707070)
+      rect(0, 0, 1024, 38, #a0a0a0)
+      rect(0, 32, 1024, 4, #8c8c8c)
+      dents()
+      surface.paint(m, #e8e8e8)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(3.0, 1.0)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #ffffff)
+      rect(0, 37, 1024, 5, #b4b4b4)
+      surface.paint(mask.expand(m, 2), #b0b0b0)
+      surface.paint(m, #ffffff)
+    }
+    shade = dark
+    layer thread(alpha = surface.source_over) { rect(0, 0, 1024, 128, #000000) }
+    trim = thread
+    layer rub(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #000000)
+      for i in 0..14 { v = 235 - i * 17; rect(0, i, 1024, 1, rgb(v, v, v)) }
+    }
+    wear = rub
+    layer soil(alpha = surface.source_over) {
+      for i in 0..128 { v = 230 - i; rect(0, i, 1024, 1, rgb(v, v, v)) }
+    }
+    dirt = soil
+  }
+
+  rows() {
+    for i in 0..64 {
+      x = float(i) * 16.0 + roll(seed.initial().fork(i), -1.0, 1.0)
+      y = 27.0 + roll(seed.initial().fork(i + 100), -0.8, 0.8)
+      curve({x + 1.0, y}, {x + 5.0, y - 0.6}, {x + 9.0, y}, 2.4, #ffffff)
+    }
+  }
+  dents() {
+    for i in 0..64 {
+      x = float(i) * 16.0
+      oval(x + 0.0, 27.0, 2.6, 2.6, #505050b4)
+      oval(x + 11.0, 27.0, 2.6, 2.6, #505050b4)
+    }
+  }
+}

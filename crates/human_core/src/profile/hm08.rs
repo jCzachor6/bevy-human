@@ -4,6 +4,8 @@ pub(crate) mod eyelids;
 pub(crate) mod face;
 pub mod figure;
 pub mod layout;
+pub(crate) mod mimic;
+mod mouth;
 pub mod sculpt;
 
 pub const MODEL: &str = "human.core/models/hm08";

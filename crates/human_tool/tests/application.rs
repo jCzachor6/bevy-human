@@ -101,14 +101,14 @@ impl MaterialSource for NoClips {
     fn material(
         &self,
         _human: &human_core::build::ResolvedHuman,
-        id: &AssetId,
+        mesh: &mut human_core::export::ExportMesh,
         surface: Option<&human_core::recipe::Surface>,
     ) -> ToolResult<human_assets::export::ResolvedMaterial> {
         // The single body surface receives the recipe surface values.
         assert!(surface.is_some());
         Ok(human_assets::export::ResolvedMaterial {
             material: human_assets::data::NativeMaterial {
-                id: id.clone(),
+                id: mesh.material.clone(),
                 color_srgba: [1.0; 4],
                 roughness: 0.5,
                 metallic: 0.0,
@@ -119,6 +119,7 @@ impl MaterialSource for NoClips {
                 occlusion_texture: None,
                 alpha_cutoff: None,
                 flip_normal_y: false,
+                garment: None,
                 diagnostics: Vec::new(),
             },
             color: None,

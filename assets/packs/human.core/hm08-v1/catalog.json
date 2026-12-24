@@ -2708,27 +2708,12 @@
         }
       },
       "face_units": {
-        "CheeksPump": {
+        "CheeksPuff": {
           "min": -1.0,
           "max": 1.0,
           "default": 0.0
         },
-        "CheeksSuck": {
-          "min": -1.0,
-          "max": 1.0,
-          "default": 0.0
-        },
-        "ChinDown": {
-          "min": -1.0,
-          "max": 1.0,
-          "default": 0.0
-        },
-        "ChinForward": {
-          "min": -1.0,
-          "max": 1.0,
-          "default": 0.0
-        },
-        "ChinRotate": {
+        "ChinUp": {
           "min": -1.0,
           "max": 1.0,
           "default": 0.0
@@ -2738,7 +2723,12 @@
           "max": 1.0,
           "default": 0.0
         },
-        "JawDropStretched": {
+        "JawForward": {
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        "JawSide": {
           "min": -1.0,
           "max": 1.0,
           "default": 0.0
@@ -2768,6 +2758,11 @@
           "max": 1.0,
           "default": 0.0
         },
+        "LeftLipStretch": {
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
         "LeftLowerLidUp": {
           "min": -1.0,
           "max": 1.0,
@@ -2778,57 +2773,52 @@
           "max": 1.0,
           "default": 0.0
         },
+        "LeftSmileCorner": {
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
         "LeftUpperLidClosed": {
           "min": -1.0,
           "max": 1.0,
           "default": 0.0
         },
-        "LipsKiss": {
+        "LeftUpperLipUp": {
           "min": -1.0,
           "max": 1.0,
           "default": 0.0
         },
-        "MouthLeftPlatysma": {
+        "LipsForward": {
           "min": -1.0,
           "max": 1.0,
           "default": 0.0
         },
-        "MouthLeftPullSide": {
+        "LipsPress": {
           "min": -1.0,
           "max": 1.0,
           "default": 0.0
         },
-        "MouthLeftPullVertical": {
+        "LowerLipDown": {
           "min": -1.0,
           "max": 1.0,
           "default": 0.0
         },
-        "MouthMove": {
+        "LowerLipOut": {
           "min": -1.0,
           "max": 1.0,
           "default": 0.0
         },
-        "MouthRightPlatysma": {
-          "min": -1.0,
-          "max": 1.0,
-          "default": 0.0
-        },
-        "MouthRightPullSide": {
-          "min": -1.0,
-          "max": 1.0,
-          "default": 0.0
-        },
-        "MouthRightPullVertical": {
-          "min": -1.0,
-          "max": 1.0,
-          "default": 0.0
-        },
-        "NasolabialDeepener": {
+        "MouthSide": {
           "min": -1.0,
           "max": 1.0,
           "default": 0.0
         },
         "NoseWrinkler": {
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        "NostrilFlare": {
           "min": -1.0,
           "max": 1.0,
           "default": 0.0
@@ -2858,6 +2848,11 @@
           "max": 1.0,
           "default": 0.0
         },
+        "RightLipStretch": {
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
         "RightLowerLidUp": {
           "min": -1.0,
           "max": 1.0,
@@ -2868,7 +2863,17 @@
           "max": 1.0,
           "default": 0.0
         },
+        "RightSmileCorner": {
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
         "RightUpperLidClosed": {
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        "RightUpperLipUp": {
           "min": -1.0,
           "max": 1.0,
           "default": 0.0
@@ -2894,31 +2899,6 @@
           "default": 0.0
         },
         "TongueVertical": {
-          "min": -1.0,
-          "max": 1.0,
-          "default": 0.0
-        },
-        "UpperLipDepth": {
-          "min": -1.0,
-          "max": 1.0,
-          "default": 0.0
-        },
-        "UpperLipStretched": {
-          "min": -1.0,
-          "max": 1.0,
-          "default": 0.0
-        },
-        "UpperLipUp": {
-          "min": -1.0,
-          "max": 1.0,
-          "default": 0.0
-        },
-        "lowerLipDepth": {
-          "min": -1.0,
-          "max": 1.0,
-          "default": 0.0
-        },
-        "lowerLipVertical": {
           "min": -1.0,
           "max": 1.0,
           "default": 0.0

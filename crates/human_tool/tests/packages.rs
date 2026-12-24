@@ -55,10 +55,10 @@ impl MaterialSource for ObservedClips<'_> {
     fn material(
         &self,
         human: &human_core::build::ResolvedHuman,
-        id: &human_core::AssetId,
+        mesh: &mut human_core::export::ExportMesh,
         surface: Option<&human_core::recipe::Surface>,
     ) -> ToolResult<human_assets::export::ResolvedMaterial> {
-        self.inner.material(human, id, surface)
+        self.inner.material(human, mesh, surface)
     }
     fn notices(&self) -> ToolResult<Vec<human_core::export::ExportNotice>> {
         self.inner.notices()
@@ -119,7 +119,7 @@ fn all_240_cases_stream_from_one_prepared_session() {
             .all(|variant| variant.cases == 120 && variant.min_duration > 0.0)
     );
     let pose = report.pose_units.unwrap();
-    assert_eq!((pose.body, pose.face), (57, 43));
+    assert_eq!((pose.body, pose.face), (57, 39));
 }
 
 #[test]
@@ -208,7 +208,7 @@ fn bake_and_glb_use_one_build_and_the_selected_clips() {
     let build = request("dressed-walk");
     let baked = application::bake(&build, &LocalRecipeReader, &packages).unwrap();
     let rig = baked.report.rig.as_ref().unwrap();
-    assert_eq!(rig.joints, 146);
+    assert_eq!(rig.joints, 129);
     assert!(rig.max_influences > 4);
     assert_eq!(baked.report.packages.len(), 4);
 
@@ -221,7 +221,7 @@ fn bake_and_glb_use_one_build_and_the_selected_clips() {
     let recipe_clip = application::export_glb(&export, &LocalRecipeReader, &packages).unwrap();
     assert_eq!(recipe_clip.report.build_key, baked.report.build_key);
     assert_eq!(recipe_clip.report.summary.animations, ["Walk_Loop"]);
-    assert_eq!(recipe_clip.report.summary.joints, 146);
+    assert_eq!(recipe_clip.report.summary.joints, 129);
     assert!(recipe_clip.report.summary.gpu4_max_discarded_weight > 0.0);
 
     // Listed clips replace the recipe clip. Each variant keeps its default root policy.

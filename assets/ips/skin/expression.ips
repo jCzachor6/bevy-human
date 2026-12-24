@@ -1,0 +1,177 @@
+// The lines that a face gets when it moves: across the forehead with raised brows, and at the
+// outer corner of the eye with a smile. The shader of the skin lays this image over the face as
+// deep as the expression is strong. All humans share it.
+//
+// The canvas is a window of the head canvas of 320 by 320 pixels, at 3.2 times its size: the
+// right side of the face is on the left, its centre line is in the middle, and the top is 200
+// pixels under the top of the head canvas. The places below are in pixels of the head canvas,
+// for the right side. Each side has lines of its own.
+//
+// Skin that is pushed together stands up between its lines. So each line is a narrow valley in a
+// wide soft one, and the skin beside it is higher.
+// Variety: low
+asset Expression {
+  size 1024x1024
+  output normal relief
+  output ao occluded
+
+  // The pixels of the canvas for each pixel of the head canvas, and the place of its corner.
+  const f32 K = 3.2
+  const vec2 CORNER = {529.0, 200.0}
+
+  draw {
+    wide = lines(9.0).blur(9.0)
+    valley = lines(5.0).blur(5.0)
+    groove = lines(2.4).blur(2.8)
+    core = lines(1.1).blur(1.5)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #8c8c8c)
+      // The skin between the lines, pushed up.
+      swell()
+      surface.paint(wide, color.set_a(#707070, 120))
+      surface.paint(valley, color.set_a(#565656, 150))
+      surface.paint(groove, color.set_a(#383838, 170))
+      surface.paint(core, color.set_a(#202020, 150))
+    }
+    layer directions(encoding = surface.normal) {
+      surface.paint(height.normal(17.0, 1.2))
+    }
+    relief = directions
+    // White is open skin, black the bottom of a line.
+    layer shade(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #ffffff)
+      surface.paint(valley, color.set_a(#c0c0c0, 130))
+      surface.paint(groove, color.set_a(#707070, 170))
+      surface.paint(core, color.set_a(#181818, 200))
+    }
+    occluded = shade
+    surface.paint(shade)
+  }
+
+  // The rolls of skin between the lines of the forehead, and the raised cheek under the eye.
+  swell() {
+    for half in 0..2 {
+      for k in 0..5 {
+        y = 268.0 + float(k) * 17.0
+        slope({660.0, y + 9.0}, {74.0, 9.0}, #b4b4b4, 0.42, half)
+      }
+      slope({566.0, 398.0}, {24.0, 16.0}, #b0b0b0, 0.40, half)
+      slope({620.0, 446.0}, {44.0, 10.0}, #b4b4b4, 0.50, half)
+    }
+  }
+
+  slope(at: vec2, radii: vec2, grey: color, strength: f32, half: i32) {
+    previous = 0.0
+    for step in 0..24 {
+      t = (float(step) + 1.0) / 24.0
+      coverage = strength * smoothstep(0.0, 1.0, t)
+      alpha = (coverage - previous) / (1.0 - previous)
+      oval(on(at, half), radii * K * lerp(1.0, 0.1, t), color.set_a(grey, int(255.0 * alpha + 0.5)))
+      previous = coverage
+    }
+  }
+
+  // The place of a point of the head canvas on this canvas, on the right or the left half.
+  on(at: vec2, half: i32) -> vec2 {
+    p = (at - CORNER) * K
+    if (half == 1) {
+      return {1024.0 - p.x, p.y}
+    }
+    return p
+  }
+
+  lines(width: f32) -> mask {
+    layer drawn(alpha = surface.source_over) {
+      for half in 0..2 {
+        forehead(width, half)
+        eye(width, half)
+      }
+    }
+    return mask.from(drawn)
+  }
+
+  // The lines across the forehead: level at the centre line, where both sides meet, higher over
+  // the brow, and down to the temple. Some of them stop before the centre line, and short ones
+  // lie between them.
+  forehead(width: f32, half: i32) {
+    key = seed.initial().fork("expression")
+    y = 337.0
+    for k in 0..5 {
+      stream.push(key.fork("forehead").fork(k))
+      deep = (0.70 to 1.0) * (1.0 - 0.08 * float(k))
+      gap = 13.0 to 21.0
+      middle = chance(0.7)
+      stream.pop()
+      stream.push(key.fork("forehead side").fork(k).fork(half))
+      rise = 1.0 to 11.0
+      reach = 552.0 to 604.0
+      fall = -2.0 to 15.0
+      if (middle) {
+        crease({689.0, y}, {662.0, y}, {620.0, y - 1.7 * rise}, {reach, y + fall}, width, deep, 0, half)
+      } else {
+        crease({664.0 to 683.0, y + (-1.0 to 4.0)}, {656.0, y - 0.4 * rise}, {618.0, y - 1.6 * rise}, {reach, y + fall}, width, deep * 0.9, 1, half)
+      }
+      for n in 0..2 {
+        start = 596.0 to 688.0
+        lift = (0.35 to 0.65) * gap
+        tail = 16.0 to 44.0
+        bow = -2.5 to 2.5
+        crease({start, y - lift}, {start - tail * 0.33, y - lift + bow}, {start - tail * 0.66, y - lift + bow}, {start - tail, y - lift + (-3.0 to 3.0)}, width * 0.7, deep * (0.20 to 0.60), 1, half)
+      }
+      stream.pop()
+      y = y - gap
+    }
+  }
+
+  // The rays beside the outer corner of the eye, the longest in the middle, with short ones
+  // between them, and two arcs under the lower lid, where a smile pushes the cheek up. The rays
+  // start close together and spread: the upper ones bend to the end of the brow, the lower ones
+  // to the cheekbone. A ray that starts over the eye looks like a scratch.
+  eye(width: f32, half: i32) {
+    stream.push(seed.initial().fork("expression").fork("eye").fork(half))
+    for k in 0..5 {
+      angle = -0.36 + float(k) * 0.22 + (-0.07 to 0.07)
+      span = (32.0 to 50.0) * (1.0 - 0.15 * abs(float(k) - 1.8))
+      root = {583.0 - (0.0 to 6.0) - 0.8 * float(k), 400.0 + float(k) * 4.4 + (-1.2 to 1.2)}
+      way = {0.0 - cos(angle), sin(angle)}
+      bend = {0.0 - cos(angle * 1.5), sin(angle * 1.5)}
+      crease(root, root + way * (span * 0.3), root + way * (span * 0.6), root + way * (span * 0.55) + bend * (span * 0.45), width * (0.6 to 0.95), 0.50 to 1.0, 1, half)
+      if (chance(0.75)) {
+        small = root + way * (span * (0.05 to 0.4)) + {0.0, 2.4 to 3.8}
+        far = 9.0 to 19.0
+        crease(small, small + way * (far * 0.33), small + way * (far * 0.66), small + bend * far, width * 0.6, 0.25 to 0.55, 1, half)
+      }
+    }
+    crease({652.0, 423.0}, {636.0, 436.0}, {612.0, 439.0 to 442.0}, {590.0, 424.0}, width * 0.8, 0.70, 1, half)
+    crease({642.0, 433.0}, {628.0, 445.0}, {606.0, 447.0 to 450.0}, {584.0, 431.0}, width * 0.7, 0.45, 1, half)
+    stream.pop()
+  }
+
+  // One smooth line in twelve parts with an uneven course. Each part ends half way between two
+  // knots, so the parts meet without a corner. Where a line is narrow, the blur makes it shallow:
+  // it runs out at its end, and at its start with `ends` 1.
+  crease(a: vec2, b: vec2, c: vec2, d: vec2, width: f32, intensity: f32, ends: i32, half: i32) {
+    span = d - a
+    across = vec2.normalize({0.0 - span.y, span.x}) * min(1.0, vec2.len(span) * 0.02)
+    full = width * (0.30 + 0.70 * intensity)
+    start = a
+    knot = along(a, b, c, d, 0.5 / 12.0)
+    for i in 0..12 {
+      t = (float(i) + 0.5) / 12.0
+      ahead = along(a, b, c, d, min((float(i) + 1.5) / 12.0, 1.0)) + across * (-1.0 to 1.0)
+      stop = (knot + ahead) * 0.5
+      part = (1.0 - smoothstep(0.55, 1.0, t)) * (0.78 to 1.0)
+      if (ends == 1) {
+        part = part * smoothstep(0.0, 0.35, t)
+      }
+      curve(on(start, half), on(knot, half), on(stop, half), full * (0.16 + 0.84 * part) * K, #ffffff)
+      start = stop
+      knot = ahead
+    }
+  }
+
+  along(a: vec2, b: vec2, c: vec2, d: vec2, t: f32) -> vec2 {
+    u = 1.0 - t
+    return a * (u * u * u) + b * (3.0 * u * u * t) + c * (3.0 * u * t * t) + d * (t * t * t)
+  }
+}

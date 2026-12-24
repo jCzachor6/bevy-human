@@ -45,13 +45,15 @@ for name in pupil lashes eyebrows teeth tongue; do
     echo "compiled $name.ips"
 done
 
-# The hairs of the brows and the lashes. These programs list them, and the geometry reads the
-# lists of the first four seeds without a runtime. One line is one hair: its row in `roots`,
-# then its row in `shapes`. A line with the name of a list and the seed starts each list.
+# The hairs of the brows and the lashes, and the crowns of the teeth. These programs list them, and the
+# geometry reads the lists of the first four seeds without a runtime. One line is one hair: its row in
+# `roots`, then its row in `shapes`. Any other list has its own rows. A line with the name of a
+# list and the seed starts each list.
 IPGEN="$(dirname "$(command -v "$IPC")")/ipgen"
 IMAGE="$(mktemp)"
 trap 'rm -f "$IMAGE"' EXIT
-for name in lashes eyebrows; do
+for table in lashes.hairs eyebrows.hairs teeth.shapes; do
+    name="${table%.*}"
     for seed in 0 1 2 3; do
         "$IPGEN" "$DEST/$name.iprop" --seed "$seed" -o "$IMAGE" | awk -v seed="$seed" '
             /"list":true/ {
@@ -79,7 +81,7 @@ for name in lashes eyebrows; do
                         print row_of[name, i] (paired ? " " row_of[shapes, i] : "")
                 }
             }'
-    done >"$DEST/$name.hairs"
+    done >"$DEST/$table"
 done
 
 mkdir -p "$DEST/skin"
@@ -96,6 +98,17 @@ cat "$SOURCES"/skin/*.ips "$SOURCES/hair/layout.ips" "$SOURCES/hair/face.ips" | 
 
 CLOTHES_DEST="$ROOT/crates/human_clothes/programs"
 mkdir -p "$CLOTHES_DEST"
+# The fabrics, the trims and the patterns of the garments. They get one hash of all sources.
+for part in fabrics trims patterns; do
+    mkdir -p "$CLOTHES_DEST/$part"
+    for source in "$SOURCES/clothes/$part"/*.ips; do
+        name="$(basename "$source" .ips)"
+        grep -q '^asset ' "$source" || continue
+        "$IPC" "$source" -o "$CLOTHES_DEST/$part/$name.iprop" >/dev/null
+        echo "compiled clothes/$part/$name.ips"
+    done
+done
+cat "$SOURCES"/clothes/{fabrics,trims,patterns}/*.ips | shasum -a 256 | cut -d ' ' -f 1 >"$CLOTHES_DEST/sources.sha256"
 for name in trousers shoes tunic belt; do
     "$IPC" "$SOURCES/clothes/$name.ips" -o "$CLOTHES_DEST/$name.iprop" >/dev/null
     shasum -a 256 "$SOURCES/clothes/$name.ips" | cut -d ' ' -f 1 >"$CLOTHES_DEST/$name.sha256"
