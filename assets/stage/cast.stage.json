@@ -2,7 +2,7 @@
   "look": "courtyard",
   "size": [2400, 1100],
   "settle": 5,
-  "lamps": [{"from": [1.5, 2.5, 6.5], "aim": [0.7, 1.45, -0.2], "lux": 620, "color": "#ffd9b0", "radius": 0.7}],
+  "lamps": [{"from": [1.5, 2.5, 6.5], "aim": [0.7, 1.45, -0.2], "lux": 430, "color": "#ffd9b0", "radius": 0.7}],
   "platform": {"at": [0.3, 0, -0.5], "size": [4.1, 0.18, 0.72]},
   "actors": [
     { "recipe": "../humans/cast/ilse.human.json", "at": [-1.37, 0, 0.3], "yaw": 14, "clip": "human.motion/animations/in_place/Stand_Belt_F_Loop", "time": 0.5, "gaze": "camera" },
