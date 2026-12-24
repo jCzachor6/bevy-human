@@ -6,6 +6,7 @@
 //! flare of a skirt. So a standing human wears the garment as its maker shaped it, and nothing
 //! sags. What the body carries at rest gets no load: a cloak falls when the arms go down.
 use super::{
+    each,
     limbs::{Below, Limb, Limbs, Shape, Skin},
     sheet::{Cells, LINKS, NONE, PINNED, Sheet, Surface},
 };
@@ -203,58 +204,60 @@ impl ClothRig {
     /// where no garment has cloth that can move.
     pub fn new(body: BodySkin, wears: &[Wear], rig: &FittedRig) -> Result<Option<Self>, String> {
         let limbs = Limbs::new(rig);
-        let mut order = wears.iter().collect::<Vec<_>>();
-        order.sort_by_key(|wear| wear.depth);
-        let surfaces = order
-            .into_iter()
-            .filter_map(|wear| {
-                let moving = wear.moving.as_ref()?;
-                let surface = Surface::new(&wear.part.geometry, &wear.indices, &moving.free);
-                Some((wear, moving, surface))
-            })
-            .collect::<Vec<_>>();
-        let area = surfaces
-            .iter()
-            .map(|(_, _, s)| s.moving_area())
-            .sum::<f32>();
+        let moving = wears.iter().filter(|wear| wear.moving.is_some());
+        let mut moving = moving.collect::<Vec<_>>();
+        moving.sort_by_key(|wear| wear.depth);
+        let area = moving.iter().map(|wear| moving_area(wear)).sum::<f32>();
         // A particle holds a hexagon.
         let spacing = (area / (0.87 * PARTICLES)).sqrt().clamp(NEAREST, FARTHEST);
+        // What the garments touch: the body, and the other clothes where they follow the skin. Then
+        // each moving garment as a whole.
         let still = wears.iter().map(still_triangles).collect::<Vec<_>>();
-        let mut drafts = Vec::new();
-        let mut first = 0;
-        for (wear, moving, mut surface) in surfaces {
+        let body = Skin {
+            places: body.places,
+            weights: body.weights,
+            indices: body.indices,
+        };
+        let mut skins = vec![(body, true)];
+        let others = wears.iter().zip(&still);
+        skins.extend(others.map(|(wear, still)| (skin_of(wear, still), true)));
+        let whole = moving.iter().map(|wear| skin_of(wear, &wear.indices));
+        skins.extend(whole.map(|skin| (skin, false)));
+        let points = beside(&skins, |(skin, bends)| limbs.points(*skin, *bends));
+        let (points, whole) = points.split_at(1 + wears.len());
+        let moving = moving.into_iter().zip(whole).collect::<Vec<_>>();
+        let drafts = beside(&moving, |(wear, whole)| {
+            let moving = wear.moving.as_ref()?;
+            let mut surface = Surface::new(&wear.part.geometry, &wear.indices, &moving.free);
             let sheet = Sheet::new(&mut surface, spacing, |place| place - limbs.axis(place));
             if sheet.vertices.is_empty() {
-                continue;
+                return None;
             }
-            // The body, and the other clothes where they follow the skin.
-            let mut under = vec![Skin {
-                places: body.places,
-                weights: body.weights,
-                indices: body.indices,
-            }];
-            let mut over = Vec::new();
-            for (other, indices) in wears.iter().zip(&still) {
-                if std::ptr::eq(other, wear) {
-                    continue;
-                }
+            let others = wears.iter().zip(&points[1..]);
+            let others = others.filter(|(other, _)| !std::ptr::eq(*other, *wear));
+            let (mut under, mut over) = (vec![&points[0]], Vec::new());
+            for (other, points) in others {
                 let layer = if other.depth < wear.depth {
                     &mut under
                 } else {
                     &mut over
                 };
-                layer.push(skin_of(other, indices));
+                layer.push(points);
             }
-            let count = sheet.vertices.len() as u32;
-            drafts.push(Draft {
+            Some(Draft {
                 part: wear.part,
                 moving,
                 surface,
                 sheet,
-                first,
-                shape: limbs.shape(skin_of(wear, &wear.indices), &under, &over),
-            });
-            first += count;
+                first: 0,
+                shape: limbs.shape(whole, &under, &over),
+            })
+        });
+        let mut drafts = drafts.into_iter().flatten().collect::<Vec<_>>();
+        let mut first = 0;
+        for draft in &mut drafts {
+            draft.first = first;
+            first += draft.sheet.vertices.len() as u32;
         }
         if drafts.is_empty() {
             return Ok(None);
@@ -277,12 +280,13 @@ impl ClothRig {
         for draft in &drafts {
             result.weave(draft, spacing)?;
         }
-        for draft in &drafts {
-            result.lay_over(draft, &drafts);
+        let below = beside(&drafts, |draft| result.below(draft, &drafts));
+        let below = below.into_iter().flatten();
+        for (particle, (below, apart)) in result.particles.iter_mut().zip(below) {
+            (particle.below, particle.apart) = (below, apart);
         }
-        for draft in &drafts {
-            result.garments.push(result.dress(draft, spacing)?);
-        }
+        let garments = beside(&drafts, |draft| result.dress(draft, spacing));
+        result.garments = garments.into_iter().collect::<Result<_, _>>()?;
         result.boxes = result.boxes();
         Ok(Some(result))
     }
@@ -390,12 +394,13 @@ impl ClothRig {
         near.min_by(|a, b| a.height.total_cmp(&b.height))
     }
 
-    /// Find the garments below each particle of a garment.
-    fn lay_over(&mut self, draft: &Draft, drafts: &[Draft]) {
+    /// The garments below each particle of a garment: a near particle of up to two of them, and the
+    /// least distances from them.
+    fn below(&self, draft: &Draft, drafts: &[Draft]) -> Vec<(UVec2, Vec2)> {
         let mine = self.particles[draft.first as usize].garment as usize;
         let range = draft.first as usize..draft.first as usize + draft.sheet.vertices.len();
-        for i in range {
-            let place = self.particles[i].place;
+        let below = self.particles[range].iter().map(|particle| {
+            let place = particle.place;
             let mut found = Vec::new();
             for other in &drafts[..mine] {
                 let range = other.first..other.first + other.sheet.vertices.len() as u32;
@@ -415,12 +420,13 @@ impl ClothRig {
                 let high = self.over(near, place).unwrap_or(thick);
                 (high > -TUCKED).then(|| (near, high.clamp(LAYER.min(thick), thick)))
             });
-            let over = over.take(2).collect::<Vec<_>>();
-            for (slot, (near, gap)) in over.into_iter().enumerate() {
-                self.particles[i].below[slot] = near;
-                self.particles[i].apart[slot] = gap;
+            let (mut below, mut apart) = (UVec2::splat(NONE), Vec2::ZERO);
+            for (slot, (near, gap)) in over.take(2).enumerate() {
+                (below[slot], apart[slot]) = (near, gap);
             }
-        }
+            (below, apart)
+        });
+        below.collect()
     }
 
     /// How far a place is above the sheet of a garment near one of its particles. The shader has
@@ -658,6 +664,11 @@ impl ClothRig {
     }
 }
 
+/// Work on some threads. The results have the order of the items.
+fn beside<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    each(items, |item| Ok(work(item))).expect("this work cannot fail")
+}
+
 /// How deep flat cloth of this width cuts into the narrowest round part of the body.
 fn cut(wide: f32) -> f32 {
     wide * wide / (8.0 * ROUND)
@@ -677,6 +688,22 @@ fn skin_of<'a>(wear: &'a Wear, indices: &'a [u32]) -> Skin<'a> {
         weights: &wear.part.skin_weights,
         indices,
     }
+}
+
+/// The area of the cloth of a garment that moves, in square meters.
+fn moving_area(wear: &Wear) -> f32 {
+    let places = &wear.part.geometry.positions;
+    let free = |i: &u32| {
+        let moving = wear.moving.as_ref();
+        moving.is_some_and(|moving| moving.free[*i as usize] > PINNED)
+    };
+    let triangles = wear.indices.as_chunks::<3>().0.iter();
+    let triangles = triangles.filter(|t| t.iter().any(free));
+    let areas = triangles.map(|t| {
+        let [a, b, c] = t.map(|i| places[i as usize]);
+        (b - a).cross(c - a).length() * 0.5
+    });
+    areas.sum()
 }
 
 /// The triangles of a garment that follow the skin.

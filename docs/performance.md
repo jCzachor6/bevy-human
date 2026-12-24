@@ -47,6 +47,61 @@ How the values come about:
 - `draws` counts different meshes. Bevy draws all surfaces with the same mesh and material in one call for each pass.
 - `memory` gives the images and meshes that the humans added on the GPU, and the memory of the whole process.
 
+### How humans appear
+
+Measured on 2026-12-24 with the work on release 1.0.0 and Infinite Props 2.2.0 on a machine that did nothing else: Apple M5
+with ten threads, macOS 26.6.2, Metal, release profile, `human_bench --start`. One human is the noblewoman of the wardrobe
+(`assets/humans/study/clothes-noblewoman.human.json`).
+
+| | First picture | Picture of all | Complete | Longest frame |
+| --- | ---: | ---: | ---: | ---: |
+| One human, the first of the app | 0.37 s | 0.37 s | 2.8 s | 146 ms |
+| One more with another look | 0.12 s | 0.12 s | 1.6 s | 31 ms |
+| Eight humans | 0.42 s | 0.57 s | 4.5 s | 590 ms |
+| A hundred characters in twelve looks | 0.41 s | 1.4 s | 17.7 s | 1.5 s |
+| One human with `--complete` | 2.6 s | 2.6 s | 2.6 s | 147 ms |
+| Eight humans with `--complete` | 3.4 s | 3.8 s | 3.8 s | 165 ms |
+| One human that an earlier run painted, with `--disk` | 0.69 s | 0.69 s | 0.69 s | 146 ms |
+| One more from the disk | 0.25 s | 0.25 s | 0.25 s | 17 ms |
+
+- The first picture shows the [simple form](integration.md#a-human-appears-at-once). To paint the images is most of the rest:
+  1.7 s of the 2.8 s of the first human, 2.1 s of processor time in 47 programs.
+- [From the disk](integration.md#keep-painted-humans-on-the-disk) nearly no program runs. The process takes 1.1 GB at most then,
+  and 2.1 GB when it paints. The images of two heroes take 126 MB on the disk.
+- The longest frame is the one that first draws the complete human. On macOS Bevy compiles the shaders in this frame. The system
+  keeps them for the next start. The very first start of a new program took 2.8 s for this frame. A game that shows its
+  first human behind a loading screen, until `HumanComplete`, hides it. On Windows and Linux Bevy compiles beside the frames.
+
+### What a frame costs
+
+The same machine and build, 1920 x 1080 pixels with four samples each, one light with shadow maps. Hair and garments move.
+The first three rows are whole frames. The others are what a part adds, the median of the difference.
+
+| GPU time | `close-up` | `hero` | `crowd` |
+| --- | ---: | ---: | ---: |
+| The whole frame | 5.9 ms | 7.1 ms | 28.1 ms |
+| The scene without humans | 2.1 ms | 1.7 ms | 1.3 ms |
+| App and renderer on the CPU, whole frame | 2.3 ms | 2.5 ms | 10.5 ms |
+| Body and face | 2.3 ms | 2.7 ms | 10.6 ms |
+| Clothes | less than the noise | 0.6 ms | 5.6 ms |
+| Hair | 1.5 ms | 1.2 ms | 8.7 ms |
+| Motion of the garments | 0.4 ms | 0.3 ms | 1.1 ms for three humans |
+| Motion of the hair | 0.3 ms | 1.0 ms | 1.3 ms for three humans |
+| Shadows, which the parts above hold too | 0.3 ms | 2.3 ms | 12.9 ms |
+
+The camera draws 262,000 triangles of the hero in 15 draw calls, and the shadow maps 965,000. Its images and meshes take 70 MB
+and 37 MB on the GPU.
+
+### What a crowd costs
+
+- The hundred characters stand at the detail that the plugin chooses: 15 at L0, 35 at L1 and 50 at L2 here. They draw 4.7 million
+  triangles, and their images and meshes take 417 MB and 252 MB on the GPU.
+- All of them stand on the screen after 1.4 s. **A distant character is painted like a near one**, so the crowd is complete only
+  after 17.7 s, of which the machine is busy with 31 s of processor time in the programs, and the process grows to 5.3 GB.
+- What a crowd costs depends on its different looks, not on its size: characters with the same recipe share the build, the images and the
+  meshes. Give a crowd some tens of looks, and bring more of them with `HumanDiskCache`: then no program runs again.
+- `max_active_builds` in `HumanResourceLimits` is two by default. More of them fill a crowd faster and take more memory for the moment.
+
 ## Measure a build without a renderer
 
 ```sh
@@ -168,7 +223,8 @@ pixels of the skin and with the lamps that reach them.
 
 Each value is the best of three builds, each in a new app, so nothing came from a cache. The programs ran in at most four threads. The rest of
 the time went to the composition of the images, their smaller levels, the compression, and the geometry. The man of this build had no layer
-for a shaved beard yet, which a man without a beard has now. The plugin keeps a painted skin for later builds.
+for a shaved beard yet, which a man without a beard has now. The plugin keeps a painted skin for later builds. These builds ran
+beside other jobs: on a free machine a hero is complete after [2.8 s](#how-humans-appear).
 
 ## Comparison with the engineering targets
 
@@ -186,10 +242,11 @@ The plugin keeps resolved packages, so a recipe change does not do this work aga
 
 ## Not measured
 
-- The Bevy main-world installation time for each frame, mesh upload, and frame rate at `1080p`.
+- The time that the main world of Bevy needs to install a human, and the upload of its meshes, each by itself.
 - Memory of the plugin caches against the `256 MiB` budget. The cache of painted skins alone can hold 320 MiB (four skins),
   more than that budget.
 - The CPU time of a painted skin with one thread.
+- Windows and Linux: how long a human waits for its shaders there.
 - Other machines, operating systems, and graphics backends.
 - Clips longer than `Walk_Loop`.
 

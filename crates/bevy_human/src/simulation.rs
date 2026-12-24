@@ -97,6 +97,8 @@ pub(crate) struct SimulationEpoch {
     pub count: u64,
     /// The place and the turn of the root in the last frame.
     last: Option<(Vec3, Quat)>,
+    /// The velocity of the root in meters per second, as a mean of the last frames.
+    pub speed: Vec3,
 }
 
 impl SimulationEpoch {
@@ -146,15 +148,24 @@ type Root<'a> = (
 
 type Watched = Or<(With<SimulationEpoch>, With<HumanSimulationReset>)>;
 
-pub(crate) fn watch(mut commands: Commands, mut roots: Query<Root, Watched>) {
+pub(crate) fn watch(mut commands: Commands, time: Res<Time>, mut roots: Query<Root, Watched>) {
+    let delta = time.delta_secs();
     for (entity, transform, epoch, reset) in &mut roots {
         if let Some(mut epoch) = epoch {
             let (at, turn) = (transform.translation(), transform.rotation());
-            let jumped = epoch.last.replace((at, turn)).is_some_and(|(place, last)| {
+            let last = epoch.last.replace((at, turn));
+            let jumped = last.is_some_and(|(place, last)| {
                 at.distance(place) > FARTHEST || turn.angle_between(last) > WIDEST
             });
             if reset || jumped {
                 epoch.next();
+            } else if let Some((place, _)) = last
+                && delta > 0.0
+            {
+                // A host can move a root in steps of its own.
+                let speed = (at - place) / delta;
+                let share = (delta * 10.0).min(1.0);
+                epoch.speed = epoch.speed.lerp(speed, share);
             }
         }
         if reset {
