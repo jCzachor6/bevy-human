@@ -9,8 +9,8 @@
 //!
 //! The displacements are evaluated once, when the targets of the model are loaded. From there on a
 //! modifier is an ordinary pair of targets: it has a range from -1 to 1 and a default, and it is
-//! part of the catalog, of the validation and of the digests. Some defaults are not 0: the raw base
-//! head is smoother than any real face.
+//! part of the catalog, of the validation and of the digests. The default is always 0, so a recipe
+//! without them has the face of hm08.
 use super::{BODY, MODEL, SIDES};
 use crate::{
     AssetId, Vec2, Vec3,
@@ -21,14 +21,10 @@ use std::collections::BTreeSet;
 
 /// The namespace of these modifiers in a recipe.
 pub const NAMESPACE: &str = "sculpt/";
-/// The crease of the upper lid. The fit of the lids applies it, so it has no strokes.
-pub(super) const LID_CREASE: &str = "sculpt/lid-crease";
 
 /// One modifier.
 pub struct Control {
     pub id: &'static str,
-    /// The value of a recipe that does not name the modifier.
-    pub default: f64,
     /// The displacement at the value 1.
     more: &'static [Stroke],
     less: Less,
@@ -78,13 +74,8 @@ use Less::{Opposite, Own};
 use Lip::{Both, Lower, Upper};
 use Stroke::{Gather, Lip as OnLip, Push};
 
-const fn control(id: &'static str, default: f64, more: &'static [Stroke], less: Less) -> Control {
-    Control {
-        id,
-        default,
-        more,
-        less,
-    }
+const fn control(id: &'static str, more: &'static [Stroke], less: Less) -> Control {
+    Control { id, more, less }
 }
 
 /// The lower edge of the jaw from the angle below the ear to the chin.
@@ -114,7 +105,6 @@ pub const CONTROLS: &[Control] = &[
     // The temple: full, or hollow behind the brow bone.
     control(
         "sculpt/temple",
-        0.,
         &[Push {
             path: &[[61., 32., -20., 0.7], [60., 18., -14., 1.]],
             reach: 34.,
@@ -125,7 +115,6 @@ pub const CONTROLS: &[Control] = &[
     // The bone over the eyes, with a slight groove above it.
     control(
         "sculpt/brow-ridge",
-        0.,
         &[
             Push {
                 path: &[
@@ -146,11 +135,9 @@ pub const CONTROLS: &[Control] = &[
         ],
         Opposite(0.75),
     ),
-    // The height of the brow over the eye. A low brow reads as anger, so the brows of a calm face
-    // rest a little higher than those of hm08.
+    // The height of the brow over the eye. A low brow reads as anger.
     control(
         "sculpt/brow-lift",
-        0.3,
         &[Push {
             path: &[
                 [5., 17., 29., 0.85],
@@ -167,7 +154,6 @@ pub const CONTROLS: &[Control] = &[
     // How deep the eyes lie: the hollow between the brow and the lid, and beside the nose.
     control(
         "sculpt/socket-depth",
-        0.,
         &[
             Push {
                 path: &[
@@ -190,7 +176,6 @@ pub const CONTROLS: &[Control] = &[
     // The skin that hangs over the crease of the upper lid, most at the temple.
     control(
         "sculpt/lid-hood",
-        0.,
         &[Push {
             path: &[
                 [21., 11., 17., 0.45],
@@ -202,12 +187,9 @@ pub const CONTROLS: &[Control] = &[
         }],
         Opposite(0.8),
     ),
-    // The crease of the upper lid: high, or none at all.
-    control(LID_CREASE, 0., &[], Own(&[])),
     // The groove from the inner corner of the eye toward the cheek.
     control(
         "sculpt/tear-trough",
-        0.,
         &[Push {
             path: &[
                 [15., -9., 15., 0.8],
@@ -222,7 +204,6 @@ pub const CONTROLS: &[Control] = &[
     // The back of the nose: high with clear sides, or low and broad.
     control(
         "sculpt/nose-bridge",
-        0.,
         &[
             Push {
                 path: &[
@@ -248,7 +229,6 @@ pub const CONTROLS: &[Control] = &[
     // The tip of the nose: cut in planes, or round and soft.
     control(
         "sculpt/nose-tip",
-        0.,
         &[
             Push {
                 path: &[[9., -29., 28., 1.]],
@@ -271,7 +251,6 @@ pub const CONTROLS: &[Control] = &[
     // The wing of the nose and the crease that sets it off from the cheek.
     control(
         "sculpt/nose-wing",
-        0.35,
         &[
             Push {
                 path: &[[15.5, -38., 21., 1.]],
@@ -293,7 +272,6 @@ pub const CONTROLS: &[Control] = &[
     // The cheekbone, from below the eye to the front of the ear.
     control(
         "sculpt/cheekbone",
-        0.2,
         &[Push {
             path: &[
                 [31., -21., 15., 0.55],
@@ -309,7 +287,6 @@ pub const CONTROLS: &[Control] = &[
     // The front of the cheek below the eye: round and full, or flat.
     control(
         "sculpt/cheek-front",
-        0.,
         &[Push {
             path: &[
                 [23., -25., 19., 0.6],
@@ -325,7 +302,6 @@ pub const CONTROLS: &[Control] = &[
     // The hollow below the cheekbone, or a full cheek.
     control(
         "sculpt/cheek-hollow",
-        0.15,
         &[Push {
             path: &[
                 [37., -43., 9., 0.7],
@@ -340,7 +316,6 @@ pub const CONTROLS: &[Control] = &[
     // The fold from the wing of the nose past the corner of the mouth.
     control(
         "sculpt/nasolabial-fold",
-        0.08,
         &[
             Push {
                 path: &[
@@ -367,7 +342,6 @@ pub const CONTROLS: &[Control] = &[
     // The groove under the nose and the ridges beside it.
     control(
         "sculpt/philtrum",
-        0.35,
         &[
             Push {
                 path: &[[0., -51., 29., 0.8], [0., -57., 32., 1.]],
@@ -397,7 +371,6 @@ pub const CONTROLS: &[Control] = &[
     // The rise of the skin along the edge of the red.
     control(
         "sculpt/lip-border",
-        0.25,
         &[
             OnLip {
                 lip: Both,
@@ -419,7 +392,6 @@ pub const CONTROLS: &[Control] = &[
     // The two peaks of the upper lip and the dip between them.
     control(
         "sculpt/cupids-bow",
-        0.35,
         &[
             OnLip {
                 lip: Upper,
@@ -462,7 +434,6 @@ pub const CONTROLS: &[Control] = &[
     ),
     control(
         "sculpt/upper-lip",
-        0.1,
         &[
             OnLip {
                 lip: Upper,
@@ -499,7 +470,6 @@ pub const CONTROLS: &[Control] = &[
     ),
     control(
         "sculpt/lower-lip",
-        0.1,
         &[
             OnLip {
                 lip: Lower,
@@ -521,7 +491,6 @@ pub const CONTROLS: &[Control] = &[
     // The width of the mouth. A wide mouth wraps around the teeth.
     control(
         "sculpt/mouth-width",
-        0.45,
         &[Gather {
             path: &[[0., -54., 30., 1.], [0., -78., 26., 1.]],
             reach: 60.,
@@ -532,7 +501,6 @@ pub const CONTROLS: &[Control] = &[
     // The rest of the mouth. The corners of a calm, friendly mouth lie a little above its middle.
     control(
         "sculpt/mouth-rise",
-        0.35,
         &[Push {
             path: &[[25., -66., 13., 1.], [31., -65., 9., 0.8]],
             reach: 15.,
@@ -543,7 +511,6 @@ pub const CONTROLS: &[Control] = &[
     // The corner of the mouth sinks between the muscles that meet beside it.
     control(
         "sculpt/mouth-corner",
-        0.15,
         &[
             Push {
                 path: &[[27., -66.5, 13., 1.]],
@@ -561,7 +528,6 @@ pub const CONTROLS: &[Control] = &[
     // The fold between the lower lip and the chin.
     control(
         "sculpt/chin-fold",
-        0.2,
         &[Push {
             path: &[[0., -82., 23., 1.], [13., -82., 20., 0.7]],
             reach: 8.5,
@@ -572,7 +538,6 @@ pub const CONTROLS: &[Control] = &[
     // The front of the chin: broad with two corners, or narrow and pointed.
     control(
         "sculpt/chin",
-        0.,
         &[
             Push {
                 path: &[[15., -98., 14., 1.]],
@@ -601,7 +566,6 @@ pub const CONTROLS: &[Control] = &[
     // The angle of the jaw below the ear.
     control(
         "sculpt/jaw-angle",
-        0.,
         &[Push {
             path: &[[60., -50., -52., 1.], [57., -63., -42., 1.]],
             reach: 22.,
@@ -612,7 +576,6 @@ pub const CONTROLS: &[Control] = &[
     // The edge between the face and the neck: clear, or soft.
     control(
         "sculpt/jaw-line",
-        0.3,
         &[
             Gather {
                 path: JAW,
@@ -640,7 +603,6 @@ pub const CONTROLS: &[Control] = &[
     // The muscles that run from behind the ear to the breastbone, and the hollows beside them.
     control(
         "sculpt/neck-muscles",
-        0.25,
         &[
             Push {
                 path: NECK_MUSCLE,
@@ -671,7 +633,6 @@ pub const CONTROLS: &[Control] = &[
     // The larynx.
     control(
         "sculpt/adams-apple",
-        0.,
         &[Push {
             path: &[[0., -121., -50., 1.], [0., -135., -53.5, 0.35]],
             reach: 11.,
@@ -682,7 +643,6 @@ pub const CONTROLS: &[Control] = &[
     // The collar bones with the hollows above them and the notch between them.
     control(
         "sculpt/collar-bones",
-        0.35,
         &[
             Push {
                 path: &[
@@ -729,14 +689,14 @@ pub fn target_names(control: &Control) -> [String; 2] {
     ]
 }
 
-/// The entry of a modifier in the catalog.
-pub fn spec(control: &Control) -> ControlSpec {
+/// The entry of each modifier in the catalog.
+pub fn spec() -> ControlSpec {
     ControlSpec {
         kind: ControlKind::Paired,
         range: NumericRange {
             min: -1.,
             max: 1.,
-            default: control.default,
+            default: 0.,
         },
     }
 }
@@ -973,13 +933,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_modifiers_have_their_own_namespace_and_a_default_in_their_range() {
+    fn each_modifier_has_a_name_of_its_own_in_the_namespace() {
         let ids: BTreeSet<&str> = CONTROLS.iter().map(|c| c.id).collect();
         assert_eq!(ids.len(), CONTROLS.len());
         for control in CONTROLS {
             assert!(control.id.starts_with(NAMESPACE), "{}", control.id);
-            let range = spec(control).range;
-            assert!(range.contains(range.default));
         }
     }
 

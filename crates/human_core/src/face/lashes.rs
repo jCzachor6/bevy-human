@@ -47,7 +47,7 @@ const TEARS_V: [f32; 2] = [0.45, 0.49];
 /// The share of the listed hairs that a lid of the fullness 1 has.
 const USUAL: f32 = 0.74;
 /// The length of the longest upper and lower lashes in radii of the eye.
-const REACH: [f32; 2] = [0.66, 0.36];
+const REACH: [f32; 2] = [0.55, 0.30];
 /// The strips on the eye keep above the cornea, which passes below them when the eye turns.
 const OVER_CORNEA: f32 = 1.0 + super::CORNEA_HEIGHT + 0.008;
 

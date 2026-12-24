@@ -1215,7 +1215,7 @@ pub fn merge_catalogs(packages: &[ValidatedPackage]) -> AssetResult<HumanCatalog
     }
     for (id, model) in &mut result.models {
         if sculpt::supports(id) {
-            let face = sculpt::CONTROLS.iter().map(|c| (c.id, sculpt::spec(c)));
+            let face = sculpt::CONTROLS.iter().map(|c| (c.id, sculpt::spec()));
             let figure = figure::CONTROLS.iter().map(|c| (c.id, figure::spec()));
             let controls = face.chain(figure);
             model

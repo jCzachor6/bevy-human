@@ -27,14 +27,14 @@ pub const PACKAGE: &str = "human.face";
 /// Iris radius in the eye image, as a part of the image width. `pupil.ips` draws an
 /// iris of 256 pixels on a canvas of 1024.
 pub const IRIS_UV_RADIUS: f32 = 256.0 / 1024.0;
-/// Angle from the gaze axis that the iris covers on the eyeball, in radians: an iris of 11.7 mm
-/// on a ball of 26.6 mm.
-pub const IRIS_ANGLE: f32 = 0.455;
+/// Angle from the gaze axis that the iris covers on the eyeball, in radians: an iris of 11.8 mm
+/// on the ball of an adult, which has 31.8 mm in hm08.
+pub const IRIS_ANGLE: f32 = 0.38;
 /// Angle from the gaze axis at the border of the eye image. The back of the eyeball shows it.
 pub const EYE_IMAGE_ANGLE: f32 = 1.7;
 /// How far the middle of the cornea stands out of the eyeball, in radii. The lids are thicker,
 /// so a closed lid covers it.
-pub const CORNEA_HEIGHT: f32 = 0.07;
+pub const CORNEA_HEIGHT: f32 = 0.05;
 /// The gum row and the row of the biting edge of the upper arch in the teeth image, as
 /// a part of the image height. `teeth.ips` ends each upper crown at the row 60 of 128;
 /// the edge is one row before that, where each crown is opaque. The lower arch is the

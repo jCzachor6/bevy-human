@@ -1,59 +1,27 @@
 //! Rest corrections for the polygon rings of the hm08 lip and eyelid islands.
 //! The first row turns inward to the mouth or socket.
 //! No fitting depends on the paint seed, the camera or the actor's current pose.
-use super::{
-    SIDES,
-    eyelids::{LidShape, fit_lids},
-    layout::lips,
-};
+use super::{SIDES, eyelids::fit_lids, layout::lips};
 use crate::{
     HumanRecipe, Vec3,
     geometry::{BaseModel, Corner},
 };
-use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RestFace {
     mouth: Vec<Vec<usize>>,
-    /// The skin beside the right and the left corner of the mouth.
-    corners: [MouthCorner; 2],
     pub(super) lids: [Vec<Vec<usize>>; 2],
 }
 
-/// The skin around one corner of the mouth.
-#[derive(Clone, Debug, Default, PartialEq)]
-struct MouthCorner {
-    vertex: usize,
-    relaxed: Vec<Relaxed>,
-    /// The small pit in which the line of the mouth ends: vertices, and their share of its depth.
-    pit: Vec<(usize, f32)>,
-}
-
-/// A vertex that moves toward the mean of its neighbours in the mesh.
-#[derive(Clone, Debug, PartialEq)]
-struct Relaxed {
-    vertex: usize,
-    strength: f32,
-    /// The weights fall with the length of the edge in the base model, so a relaxed patch keeps
-    /// the proportions of its polygons and the paint on them.
-    neighbours: Vec<(usize, f32)>,
-}
-
 impl RestFace {
-    pub(crate) fn new(
-        model: &BaseModel,
-        mouth: Vec<Vec<Corner>>,
-        lids: [Vec<Vec<Corner>>; 2],
-    ) -> Self {
+    pub(crate) fn new(mouth: Vec<Vec<Corner>>, lids: [Vec<Vec<Corner>>; 2]) -> Self {
         let logical = |grid: Vec<Vec<Corner>>| {
             grid.into_iter()
                 .map(|row| row.into_iter().map(|v| v.logical_vertex as usize).collect())
                 .collect()
         };
-        let mouth: Vec<Vec<usize>> = logical(mouth);
         Self {
-            corners: [-1., 1.].map(|side| MouthCorner::new(model, &mouth, side)),
-            mouth,
+            mouth: logical(mouth),
             lids: lids.map(logical),
         }
     }
@@ -74,33 +42,12 @@ impl RestFace {
             || control("mouth/mouth-lowerlip-ext-down|up") < 0.;
         if !open {
             close_mouth(points, &self.mouth);
-        }
-        for corner in &self.corners {
-            corner.fit(points);
-        }
-        if !open {
             fit_mouth_interior(points, model, &self.mouth[1]);
         }
-        let Some([left, right]) = crate::face::eye_anchors(model, points) else {
-            return;
-        };
-        let lid = LidShape::new(
-            recipe.body.phenotype.asian as f32,
-            1. - recipe.body.gender as f32,
-            control(super::sculpt::LID_CREASE),
-        );
-        for (i, (name, _)) in SIDES.iter().enumerate() {
-            let helper = &model.groups[*name];
-            let raw = crate::face::globe(points, helper);
-            fit_lids(
-                points,
-                &self.lids[i],
-                model,
-                helper,
-                raw,
-                left.distance(right),
-                lid,
-            );
+        for (rings, (name, _)) in self.lids.iter().zip(SIDES) {
+            if let Some(helper) = model.groups.get(name).filter(|v| !v.is_empty()) {
+                fit_lids(points, rings, helper);
+            }
         }
     }
 }
@@ -162,7 +109,11 @@ fn at_x(curve: &[Vec3], x: f32) -> Vec3 {
     curve[curve.len() - 1]
 }
 
+/// Close the gap that some shapes leave between the lips. Each lip goes half of the way to the other
+/// one, and the red follows less and less. Lips that touch stay as they are.
 fn close_mouth(points: &mut [Vec3], rings: &[Vec<usize>]) {
+    /// How far the lips overlap, so no light shows between them.
+    const OVERLAP: f32 = 0.0008;
     // Read the complete contact line before moving either half. The two
     // midline vertices are shared by the left and right halves.
     let seam = &rings[1];
@@ -185,133 +136,17 @@ fn close_mouth(points: &mut [Vec3], rings: &[Vec<usize>]) {
         }
         let mut lower = half;
         lower[corner..].reverse();
-        // The line of a mouth at rest: lowest under the cupid's bow, and otherwise nearly straight
-        // to the corners. The raw corners hang a little: raise them to the height of the middle.
-        let middle = half[0].lerp(half[lips::HALF], 0.46).y;
-        let droop = half[corner].y - middle + 0.045 * width;
-        let calm = |u: f32| {
-            let bow = smooth(u / 0.30) * (1. - smooth((u - 0.30) / 0.60));
-            middle + droop * smooth(u / 0.9) + 0.022 * width * bow
-        };
         for (i, p) in half.iter().enumerate() {
             if mirror && (i == 0 || i == lips::HALF) {
                 continue;
             }
             let x = p.x.abs();
-            let u = (x / width).min(1.);
-            let upper = at_x(&half[..=corner], x);
-            let bottom = at_x(&lower[corner..], x);
-            let mut contact = upper.lerp(bottom, 0.46);
-            contact.y += 0.8 * (calm(u) - contact.y);
-            let side = if i < corner { 1. } else { -1. };
-            let edge = 1. - smooth((u - 0.98) / 0.02);
-            // Keep a narrow, curved contact line with a small overhang. Both
-            // lips retain their own vertices, UVs and jaw influences.
-            let dy =
-                (contact.y - p.y - side * width * 0.013 * edge).clamp(-0.16 * width, 0.16 * width);
-            let dz =
-                (contact.z - p.z + side * width * 0.011).clamp(-width * 0.12, width * 0.12) * edge;
+            let gap = at_x(&half[..=corner], x).y - at_x(&lower[corner..], x).y;
+            let side = if i < corner { -1. } else { 1. };
+            let way = side * 0.5 * (gap + OVERLAP).max(0.) * smooth((1. - x / width) / 0.02);
             for (k, ring) in rings.iter().enumerate() {
-                let v = &mut points[ring[place(i)]];
-                let weight = if k == 0 {
-                    0.55
-                } else {
-                    1. - smooth((k as f32 - 1.) / 5.)
-                };
-                v.y += dy * weight;
-                v.z += dz * weight;
+                points[ring[place(i)]].y += way * (1. - smooth((k as f32 - 1.) / 5.));
             }
-        }
-    }
-}
-
-impl MouthCorner {
-    /// Find the skin around one corner, outside the contact line. The macro shapes of hm08 give it
-    /// a sharp fold that continues the line of the mouth into the cheek.
-    fn new(model: &BaseModel, rings: &[Vec<usize>], side: f32) -> Self {
-        let rest = &model.logical_positions;
-        let vertex = *rings[1]
-            .iter()
-            .max_by(|a, b| (side * rest[**a].x).total_cmp(&(side * rest[**b].x)))
-            .expect("a ring of the mouth");
-        let corner = rest[vertex];
-        let width = side * corner.x;
-        if width < 1e-5 {
-            return Self::default();
-        }
-        let mut neighbours: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
-        for polygon in model.polygons.iter().filter(|p| p.group == super::BODY) {
-            let count = polygon.corners.len();
-            for k in 0..count {
-                let [a, b] =
-                    [k, (k + 1) % count].map(|k| polygon.corners[k].logical_vertex as usize);
-                if rest[a].distance(corner) < width && rest[b].distance(corner) < width {
-                    neighbours.entry(a).or_default().insert(b);
-                    neighbours.entry(b).or_default().insert(a);
-                }
-            }
-        }
-        // Do not walk through the contact line into the mouth.
-        let mut seen: BTreeSet<usize> = rings[0].iter().chain(&rings[1]).copied().collect();
-        let mut open: Vec<usize> = rings[2].clone();
-        let mut outside = BTreeSet::new();
-        while let Some(vertex) = open.pop() {
-            if seen.insert(vertex)
-                && let Some(around) = neighbours.get(&vertex)
-            {
-                outside.insert(vertex);
-                open.extend(around.iter().filter(|v| !seen.contains(v)));
-            }
-        }
-        let mut relaxed = Vec::new();
-        for &vertex in &outside {
-            let p = rest[vertex];
-            // The body of the lips keeps its volume.
-            let strength = (1. - smooth((p.distance(corner) / width - 0.22) / 0.56))
-                * smooth((side * p.x / width - 0.52) / 0.34);
-            if strength > 0. {
-                let around = &neighbours[&vertex];
-                let weight = |v: usize| 1. / rest[v].distance(p).max(1e-4);
-                let sum: f32 = around.iter().map(|v| weight(*v)).sum();
-                relaxed.push(Relaxed {
-                    vertex,
-                    strength,
-                    neighbours: around.iter().map(|v| (*v, weight(*v) / sum)).collect(),
-                });
-            }
-        }
-        let lips: BTreeSet<usize> = rings[0].iter().chain(&rings[1]).copied().collect();
-        let pit = lips
-            .union(&outside)
-            .filter_map(|&vertex| {
-                let distance = rest[vertex].distance(corner) / width;
-                let share = (-(distance / 0.23).powi(2)).exp();
-                (share > 0.01).then_some((vertex, share))
-            })
-            .collect();
-        Self {
-            vertex,
-            relaxed,
-            pit,
-        }
-    }
-
-    fn fit(&self, points: &mut [Vec3]) {
-        const STEPS: usize = 28;
-        const DEPTH: f32 = 0.034;
-        let mut next = vec![Vec3::ZERO; self.relaxed.len()];
-        for _ in 0..STEPS {
-            for (v, next) in self.relaxed.iter().zip(&mut next) {
-                let mean: Vec3 = v.neighbours.iter().map(|(i, w)| points[*i] * *w).sum();
-                *next = points[v.vertex].lerp(mean, 0.9 * v.strength);
-            }
-            for (v, next) in self.relaxed.iter().zip(&next) {
-                points[v.vertex] = *next;
-            }
-        }
-        let depth = DEPTH * points[self.vertex].x.abs();
-        for &(vertex, share) in &self.pit {
-            points[vertex].z -= depth * share;
         }
     }
 }
