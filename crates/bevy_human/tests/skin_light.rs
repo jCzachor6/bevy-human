@@ -289,8 +289,9 @@ fn the_edge_of_a_shadow_on_skin_is_soft_and_red_without_grain() {
             // pixels here. A shadow with the width of blue for all colors is off by 0.37 in red.
             let limit = [0.10, 0.18, 0.22][channel];
             // One pixel may differ from its column by the noise of the samples: the most in blue,
-            // which has few of them. It may not have the whole light, as a pixel has that misses
-            // the bar and shines in the middle of the shadow.
+            // which has few of them, 0.35 at present. It may not have the whole light, as a pixel
+            // has that misses the bar and shines in the middle of the shadow. Such pixels were off
+            // by 0.88.
             if most > limit || grain > 0.45 {
                 wrong.push((lamp, channel, most, grain));
             }
