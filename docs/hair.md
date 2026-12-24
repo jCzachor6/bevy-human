@@ -397,3 +397,10 @@ and for each row of the surface the point of the curve that it follows. The buil
 surface. The motion, the detail levels and the inspection read both.
 The preview, GLB and bake use one batched mesh. The GPU path derives four
 normalized weights per vertex. A baked rest mesh omits the live guide inspector.
+
+## Known limits
+
+- Long hair that fills the picture costs about 2 ms of GPU time at rest and 1 to 1.8 ms more in motion on an Apple M5, see the
+  [times](performance.md#hair-and-beards). Farther away the detail levels take over.
+- A beard shimmers a little when the camera creeps past it with four samples per pixel or fewer.
+- The textured crop has a few stiff hairs at its whorl.
