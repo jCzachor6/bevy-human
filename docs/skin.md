@@ -45,7 +45,7 @@ and all layers on.
 | --- | --- | --- |
 | `skin.seed` | `face.seed` | The seed of the skin, and of each layer that has no seed of its own. One seed thus gives a full look: the face parts and the skin. |
 | `skin.inputs.tone` | Rolled | The skin tone, as `#rrggbb`. Without it the seed rolls a tone from very light to very dark skin, with the same probability for each part of that range. |
-| `skin.inputs.lips` | Rolled | The color of the lips. Without it the lips have a color of the tone, with a small change from the seed. The inside of the mouth follows the lips. |
+| `skin.inputs.lips` | Rolled | The color of the lips. Without it the lips have a color of the tone, with a small change from the seed. The red of a man is closer to his skin than that of a woman. The inside of the mouth follows the lips. |
 | `skin.inputs.lip_fullness` | Rolled | How far the red of the lips goes, from `0` to `1`. With `0.5` it ends where the lip of the body turns. |
 | `skin.inputs.lip_gloss` | Rolled | How wet the lips are, from `0` (dry) to `1` (a full wet coat). |
 | `skin.inputs.lid_shade` | Rolled | How dark and brown the upper eyelids are up to their fold, from `0` to `1`. |
@@ -188,6 +188,10 @@ row of soft cushions, which break up the reflection. The wet coat is strongest o
 the lower lip. The line where the lips meet is dark and has no reflection. Use `lip_gloss`
 at 0 and 1 with `material-maps` to compare the dry and wet surfaces. To inspect the contact
 line separately, disable `face.teeth.enabled` and use `--view lips`.
+
+With `body.gender` the red changes from that of a woman to that of a man. It takes 16% of the tone of the skin for a woman and
+45% for a man, and his lips are drier, with a softer border. The skin beside the corner of the mouth has a small rim in the body
+mesh. The occlusion map closes it for a lamp from the side, which would leave a bright dot there.
 
 On the head island the mouth of `hm08` is about 66 pixels wide. That is too few pixels for a close view,
 so the lips have an island of their own. The polygons around the mouth opening are a grid: rings of
