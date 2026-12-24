@@ -8,6 +8,7 @@
 
 pub mod eyebrows;
 pub mod lashes;
+mod lids;
 pub mod strands;
 
 use crate::{
@@ -153,8 +154,10 @@ pub fn resolved(recipe: &HumanRecipe) -> Face {
     // Brows and lashes are darker than light hair. Beside dark hair the eye sees no difference.
     let [r, g, b] = tint.map(|c| f64::from(c) / 255.0);
     let light = ((0.3 * r + 0.59 * g + 0.11 * b - 0.2) / 0.45).clamp(0.0, 1.0);
-    let darker = |share: f64| {
-        let [r, g, b] = [r, g, b].map(|c| (c * share * 255.0).round() as u8);
+    let darker = |share: f64, black: f64| {
+        let ink = [0.082, 0.055, 0.050];
+        let [r, g, b] = [(r, 0), (g, 1), (b, 2)]
+            .map(|(c, i)| ((c * share * (1.0 - black) + ink[i] * black) * 255.0).round() as u8);
         FaceInput::Color(format!("#{r:02x}{g:02x}{b:02x}"))
     };
     let male = recipe.body.gender;
@@ -166,7 +169,7 @@ pub fn resolved(recipe: &HumanRecipe) -> Face {
     // The brows turn gray later than the hair.
     let gray = hair.map_or(0.0, |hair| 0.7 * hair.gray.powf(1.5));
     for (name, value) in [
-        ("tint", darker(1.0 - 0.36 * light)),
+        ("tint", darker(1.0 - 0.36 * light, 0.0)),
         ("gray", FaceInput::Number(gray)),
     ] {
         brows.entry(name.into()).or_insert(value);
@@ -185,11 +188,14 @@ pub fn resolved(recipe: &HumanRecipe) -> Face {
     relative("arch", between(1.2, 0.5), 1.0 + vary(2, 0.2), true);
     relative("fullness", between(0.5, 0.85), 1.0 + vary(4, 0.1), true);
     relative("height", between(0.6, -0.15), vary(6, 0.2), false);
+    // The lashes of a woman are long, dense and nearly black beside hair of any colour: from the
+    // distance of a portrait they are the line that gives the eye its shape.
+    let lash = darker(0.72 - 0.3 * light, 0.66 * (1.0 - male));
     for (name, value) in [
-        ("tint", darker(0.72 - 0.3 * light)),
-        ("length", FaceInput::Number(between(1.0, 0.78))),
-        ("fullness", FaceInput::Number(between(1.0, 0.85))),
-        ("lower", FaceInput::Number(between(0.75, 0.35))),
+        ("tint", lash),
+        ("length", FaceInput::Number(between(1.1, 0.78))),
+        ("fullness", FaceInput::Number(between(1.2, 0.8))),
+        ("lower", FaceInput::Number(between(0.8, 0.35))),
     ] {
         face.lashes.inputs.entry(name.into()).or_insert(value);
     }

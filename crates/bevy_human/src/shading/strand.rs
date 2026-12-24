@@ -55,9 +55,10 @@ impl StrandValues {
         film: 1.0,
     };
     pub const LASHES: Self = Self {
-        fibre: Vec3::new(0.5, 0.75, 0.12),
+        fibre: Vec3::new(0.5, 0.75, 0.08),
         round: 0.6,
-        light: Vec2::new(0.6, 1.0),
+        // The roots stand in the shade of the lid and of each other.
+        light: Vec2::new(0.25, 0.95),
         bed: 1.0,
         tears: 0.4375,
         film: 0.07,
