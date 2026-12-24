@@ -58,6 +58,8 @@ pub struct CaptureReport {
     pub hair_view: String,
     /// The hair of the recipe as it is built and drawn. `null` for a bare scalp.
     pub hair: Value,
+    /// The beard of the recipe as it is built and drawn. `null` for a clean shaven face.
+    pub beard: Value,
     pub gaze_target: Option<[f32; 3]>,
     pub blink_seed: Option<u32>,
     pub mode: String,

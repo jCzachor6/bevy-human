@@ -6,11 +6,11 @@ in the texture layout of the MakeHuman II `hm08` body. No package holds this ski
 not an NPC gets a color image of 4096 by 4096 pixels (see [sharpness](#sharpness)). Two small tiles
 that repeat over the skin add the pores and the fine lines (see [fine relief](#fine-relief)).
 
-The skin has a base and five layers. The base gives the tone and the features of each part
+The skin has a base and eight layers. The base gives the tone and the features of each part
 of the body: lips, eyelids, nose, ears, nails, palms and soles, areolas, the inside of the mouth and
 of the eyelids, and lines on the lips and the knuckles. It also gives the skin its zones: more blood in the
 cheeks, the nose, the ears and the knuckles, thin skin at the temples and under the eyes, and a browner face,
-neck and hand from the sun. The layers add fine facial detail, blush, age marks, freckles, and moles. Each layer has its own seed, inputs, and switch.
+neck and hand from the sun. The layers add fine facial detail, blush, age marks, freckles, moles, a shaved beard, the roots of the hair, and dirt. Each layer has its own seed, inputs, and switch.
 
 ## Recipe
 
@@ -31,7 +31,9 @@ neck and hand from the sun. The layers add fine facial detail, blush, age marks,
     },
     "freckles": { "seed": 3, "inputs": { "amount": 0.8 } },
     "moles": { "enabled": false },
-    "age": { "inputs": { "strength": 0.6 } }
+    "age": { "inputs": { "strength": 0.6 } },
+    "stubble": { "inputs": { "amount": 0.7, "length": 0.5 } },
+    "dirt": { "inputs": { "amount": 0.4 } }
   }
 }
 ```
@@ -61,12 +63,16 @@ and all layers on.
 | `age` | `strength` (`0` to `1`) | Each side | Wrinkles as relief (forehead, between the brows, the corners of the eyes, under the eyes, from the nose to the mouth, from the mouth down, over the upper lip, the neck, the knuckles) and brown age spots on the face and the back of the hands. Without `strength`, the strength follows `body.age`: nothing for a `body.age` of `0.5` (a young adult), the full strength from `0.9`. |
 | `freckles` | `amount` (`0` to `1`), `tint` (color) | Each side | Freckles on the nose and the cheeks, the forehead, the arms, the shoulders, the upper back and chest, the backs of the hands, and the shins. Without `amount`, about half of the seeds have no freckles. |
 | `moles` | `amount` (`0` to `1`) | Each side | Small dark moles on the head and the body, most of them a little raised, and for about one seed in eight a birthmark on one side. |
+| `stubble` | `amount`, `lip`, `chin`, `length`, `gray` (`0` to `1`), `tint` (color) | The whole beard | A shaved beard on the chin, the jaw, the upper lip and the throat: the hair in the skin as a soft shade, a dot for each root, and short tips. `amount` sets how dense and how dark it is. `lip` and `chin` give the moustache and the goatee an amount of their own, for example `"amount": 0.3, "lip": 1` for the ground of a moustache in a shaved face. `length` goes from a point (`0`, shaved in the morning) to about 1 mm (`1`, three days). Up to an `amount` of `0.7` dark hair under light skin looks blue-gray. From there to `1` the shade takes the color of the hair, closes the skin and fades out over one to two centimeters: the ground of a grown beard. The denser the beard, the duller the skin in it. A `beard` in the recipe sets the layer, and a man without a beard has a faint one. For a woman it is off unless the recipe names it. |
 | `scalp` | `strength`, `gray`, `part`, `bald`, `temples` (`0` to `1`), `tint` (color) | The whole scalp | The roots of the hair in its color: a soft shade, a dot for each hair and short stubs at the outline, with the part as a thin line of skin. The [hair](hair.md#roots) sets the seed and the inputs that the recipe does not. Without hair the layer is off, unless the recipe names it: that is a shaved head. |
+| `dirt` | `amount` (`0` to `1`), `tint` (color) | Each side | Grime: a dull film on the face, dense on the neck, the forearms and the hands, the smears of dirty fingers, and dark lines in the folds of the face, the neck and the hands and under the nails. On dark skin it is a lighter dust. It takes the shine away. `tint` is the color of the dirt, a brown soot without it. The layer is off unless the recipe names it. |
 
 A layer that is painted for each side has a second run for the left side, with other places
 for its marks. The number of the marks and their color are the same on both sides.
 A layer that is the same on both sides is painted one time, and the left side shows its mirror image.
 The scalp has one run through a [chart](hair.md#chart-1) that covers both sides, so it goes on over the seam at the back of the head.
+The stubble has one run through the chart of the beards, `human_core::hair::BeardChart`. It is the lower face and the neck,
+unrolled flat, and a grown beard has the same borders.
 
 The skin replaces nothing that a recipe names. A recipe that names `surface.material` gets that package material
 on the body and no painted skin. `surface.tint_srgba`, `surface.roughness`, and `surface.metallic` apply to
@@ -86,11 +92,23 @@ The `skin` section changes only the images. It is not part of the geometry diges
 one content digest of all skin programs, as it contains the content digest of each package: a changed
 program thus gives a new build key.
 
+## Men and women
+
+`body.gender` goes from `0` (a woman) to `1` (a man), and the skin follows it when the recipe does not say otherwise:
+
+| What | A woman | A man | Set it with |
+| --- | --- | --- | --- |
+| Tone, when the seed rolls it | As rolled | A little darker and redder | `skin.inputs.tone` |
+| Pores | Fine | Coarse, and low bumps of 4 to 8 mm between them | `complexion`: `pores` |
+| Blood and pigment | Even | More of it, in patches | `complexion`: `capillaries`, `pigmentation` |
+| Beard | None | The shade of a shaved one, darker for dark hair, unless the recipe has a `beard` | `stubble`: `amount`, or `"enabled": false` |
+
 ## Face detail
 
 Existing recipes get the new detail automatically. Use `skin.layers.complexion.inputs` to
 set any of these values from `0` to `1`. The seed sets the other values. The default relief,
-oil film, pigment, vessels and fine wrinkles also follow `body.age` from `0.5` (a young adult) on. The placement of each
+oil film, pigment, vessels and fine wrinkles also follow `body.age` from `0.5` (a young adult) on, and `body.gender` (see
+[men and women](#men-and-women)). The placement of each
 type of mark has a separate random stream. A change to the oil film keeps the same pores.
 
 | Input | Effect |
@@ -313,7 +331,8 @@ and where light goes through the skin.
 `tone.ips` gives the roughness and the specular reflection of plain skin. A pixel that no region owns
 gets these values, and the neutral value of each other map. The base paints its maps through its mesh, as it
 paints its colors. A layer changes the maps under it. Where the neutral value of a map is 255 (roughness,
-specular reflection, ambient occlusion, the roughness of the coat, and thickness), the layer multiplies the map.
+specular reflection, ambient occlusion, the roughness of the coat, and thickness), the layer multiplies the map. A layer
+that lies on the skin, as dirt and the roots of a beard do, multiplies one minus the roughness instead: it makes the skin duller.
 Where the neutral value is 0 (clear coat, subsurface scattering, pores and fine lines), the larger value stays.
 A layer goes to its neutral values at the border of its island, as its colors go to transparent.
 At each seam the maps of both sides go to their mean, as the colors do.
@@ -386,7 +405,7 @@ human in its `SkinMaterial` asset.
 ## Run time
 
 The plugin and the tools paint the skin while they build the human. A run of the programs paints the tone first;
-each other program gets that tone as the input `tone`, the side (`0` right, `1` left) as `side`, and `body.age` as `age`.
+each other program gets that tone as the input `tone`, the side (`0` right, `1` left) as `side`, `body.age` as `age`, and `body.gender` as `gender`.
 At most four programs run at the same time. The images do not depend on the number of threads, and the
 same recipe gives the same bytes on each platform.
 
@@ -418,12 +437,14 @@ The library `tissue.ips` supplies the path and transmission profile for the thre
 | `age_head.ips`, `age_head_maps.ips`, `age_hand.ips` | `age` | Head, hand |
 | `freckles_head.ips`, `freckles_body.ips`, `freckles_hand.ips` | `freckles` | Head, body, hand |
 | `moles_head.ips`, `moles_body.ips` | `moles` | Head, body |
+| `stubble.ips`, `stubble_maps.ips` | `stubble` | The chart of the beards, on the head, the lips and the body |
 | `pores.ips`, `furrows.ips`, `swell.ips` | (tiles) | 1024 by 1024: 40 mm of fine relief |
 | `scalp.ips` | `scalp` | The scalp chart, on the head |
+| `dirt_head.ips`, `dirt_head_maps.ips`, `dirt_body.ips`, `dirt_hand.ips`, `dirt_hand_maps.ips` | `dirt` | Head, body, hand with the nails |
 
 Rules for a program of the skin:
 
-- It declares the inputs `tone` (color), `side`, and `age` (numbers), and the inputs of its layer.
+- It declares the inputs `tone` (color), `side`, `age`, and `gender` (numbers), and the inputs of its layer.
   Each base program also declares `lips` and the inputs from `Region::inputs`. A test compares
   these names with the compiled program.
 - It paints the canvas of its region in `draw(chart, width = ..., height = ...)`. The base is opaque. A program

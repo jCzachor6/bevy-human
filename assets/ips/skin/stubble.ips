@@ -1,0 +1,214 @@
+// The skin of a beard: the shade of the hair in it, a dot where each hair leaves it, and short
+// tips, which lie along the growth of a beard. Alone it is a shaved beard, one to three days old.
+// With the full `amount` it is the ground of a grown beard: the shade then has the warm colour
+// of the hair and closes the skin between the hairs above it. It fades out over one to two
+// centimetres at the cheek and the neck.
+//
+// The region `beard` is the chart of the beards, from the same library as the hairs above it: x
+// runs to the left of the human and y from the nose over the chin to the neck, 900 pixels for
+// one width of the head, which is about 6 for each millimetre. So the shade and the hairs of a
+// beard have the same borders.
+//
+// Inputs: `amount` from 0 to 1 (how dense and how dark), `lip` and `chin` (the same for the
+// moustache and for the goatee; -1: as `amount`), `length` from 0 (shaved this morning) to 1
+// (three days), `tint` (the colour of the hair), `gray` (the share of gray hair).
+// Variety: medium
+enable mesh_regions
+import skin from "skin.ips"
+import face from "../hair/face.ips"
+
+asset Stubble {
+  size 1380x1460
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input f32 gender = 0.5
+  input f32 amount = 0.6
+  input f32 lip = -1.0
+  input f32 chin = -1.0
+  input f32 length = 0.45
+  input color tint = #00000000
+  input f32 gray = 0.0
+  input mesh {
+    region chart optional
+    region beard optional
+  }
+
+  // The pixels of the canvas for one width of the head, and for one cell of the coarse masks.
+  const f32 UNIT = 900.0
+  const i32 CELL = 15
+  // How far the beard goes down the neck past the edge of the jaw, in widths of the head.
+  const f32 REACH = 0.54
+
+  draw(beard, width = 2160, height = 1170, blend = surface.source_over) {
+    base = #c89d85
+    if (tone.a != 0) { base = color.set_a(tone, 255) }
+    m = skin.Skin(base = base)
+    hair = #2a1c14
+    if (tint.a != 0) { hair = color.set_a(tint, 255) }
+    level = clamp(amount, 0.0, 1.0)
+    on_lip = own(lip, level)
+    on_chin = own(chin, level)
+    // From a shaved beard to the ground of a grown one.
+    ground = smoothstep(0.70, 1.0, max(level, max(on_lip, on_chin)))
+
+    // Dark hair under pale skin looks blue and grey, as a vein does. Fair hair hardly shows.
+    dark = 1.0 - clamp(brightness(hair) * 1.7, 0.0, 1.0)
+    under = color.mul(m.base, color.mix(#f7f0e6, color.mix(#a9a5a6, #a3adb3, smoothstep(0.3, 0.7, m.light)), dark))
+    surface.paint(soft(1, level, on_lip, on_chin, 12.0), color.set_a(under, 205), blend = surface.source_over)
+    // The ground is the inside of the beard, which ends softly before the border.
+    if (ground > 0.0) {
+      shade = color.mix(color.mul(m.base, #8a6656), color.mix(hair, color.scale(#9c9890, 0.7), 0.6 * gray), 0.62)
+      surface.paint(soft(2, level, on_lip, on_chin, 16.0), color.set_a(shade, 214), blend = surface.source_over)
+    }
+
+    ink = color.mix(color.scale(hair, 0.82), color.mul(m.base, #7c6a60), 0.22)
+    layer tips(alpha = surface.source_over) {
+      hairs(ink, level, on_lip, on_chin, length, gray, 0)
+      if (ground > 0.0) {
+        hairs(ink, level, on_lip, on_chin, length, gray, 1)
+      }
+    }
+    clip(soft(0, level, on_lip, on_chin, 12.0)) {
+      surface.paint(tips, blend = surface.source_over)
+    }
+  }
+
+  // A coarse mask, smoothed: `part` 0 for the place of the beard, 1 for its strength, 2 for the
+  // ground. The skin over the lip is low, so it has a finer grid.
+  soft(part: i32, level: f32, on_lip: f32, on_chin: f32, blur: f32) -> mask {
+    layer whole(alpha = surface.source_over) { cells(part, level, on_lip, on_chin) }
+    layer over_lip(alpha = surface.source_over) { lip_cells(part, level, on_lip, on_chin) }
+    return mask.union(mask.from(whole).blur(blur), mask.from(over_lip).blur(4.0))
+  }
+
+  own(chosen: f32, level: f32) -> f32 {
+    if (chosen >= 0.0) {
+      return min(chosen, 1.0)
+    }
+    return level
+  }
+
+  // The amount at a place. The lip has the moustache with the line around the corner of the mouth,
+  // the chin has the goatee. The styles of ../hair/beard.ips have the same borders.
+  amount_at(f: face.Face, y: f32, level: f32, on_lip: f32, on_chin: f32) -> f32 {
+    line = f.side * f.over * (1.0 - smoothstep(0.295, 0.350, f.ax))
+    moustache = max(f.lip, line * (1.0 - smoothstep(0.03, 0.10, y)))
+    return lerp(lerp(level, on_chin, f.around), on_lip, moustache)
+  }
+
+  // The coarse mask without the moustache.
+  cells(part: i32, level: f32, on_lip: f32, on_chin: f32) {
+    border = seed.initial().fork("border")
+    thin = seed.initial().fork("patches")
+    for row in 0..68 {
+      for column in 0..144 {
+        x = (float(column) + 0.5) * float(CELL) / UNIT - 1.2
+        y = (float(row) + 0.5) * float(CELL) / UNIT - 0.2
+        rough = face.Face(x = x, y = y, reach = REACH + 0.05)
+        if (rough.below > 0.002) {
+          bays = noise.fbm({x * 8.0, y * 8.0}, 2, border)
+          patches = noise.fbm({x * 6.0 + 9.0, y * 6.0}, 2, thin)
+          f = face.Face(x = x, y = y, bays = bays, reach = REACH)
+          // Thinner on the cheek, before the ear and down the neck than on the chin.
+          c = f.below * lerp(1.0, 0.70, smoothstep(0.16, 0.70, f.ax)) * (0.80 + 0.42 * patches)
+          strong = amount_at(f, y, level, on_lip, on_chin)
+          if (part == 1) { c = c * strong }
+          if (part == 2) {
+            cheek = lerp(1.0, smoothstep(f.upper - 0.01, f.upper + 0.12, y), smoothstep(0.27, 0.38, f.ax))
+            throat = 1.0 - smoothstep(f.edge + 0.06, f.low - 0.03, y)
+            c = f.below * (0.92 + 0.10 * patches) * cheek * throat * smoothstep(0.70, 1.0, strong)
+          }
+          if (c > 0.004) { rect(column * CELL, row * CELL, CELL, CELL, color.set_a(#ffffff, int(255.0 * clamp(c, 0.0, 1.0)))) }
+        }
+      }
+    }
+  }
+
+  // The moustache. The chart ends under the nose and at the rim of the lip, so the skin of the
+  // beard fades out just before.
+  lip_cells(part: i32, level: f32, on_lip: f32, on_chin: f32) {
+    thin = seed.initial().fork("patches")
+    for row in 0..34 {
+      for column in 0..112 {
+        x = (float(column) + 0.5) * 6.0 / UNIT - 0.3733
+        y = (float(row) + 0.5) * 6.0 / UNIT - 0.1267
+        f = face.Face(x = x, y = y)
+        if (f.lip > 0.002) {
+          nose = max(smoothstep(0.24, 0.30, f.ax), smoothstep(-0.092, -0.076, y))
+          low = max(smoothstep(0.238, 0.258, f.ax), 1.0 - smoothstep(-0.017, -0.007, y - f.rim))
+          c = f.lip * nose * low * (0.86 + 0.30 * noise.fbm({x * 6.0 + 9.0, y * 6.0}, 2, thin))
+          strong = amount_at(f, y, level, on_lip, on_chin)
+          if (part == 1) { c = c * strong }
+          if (part == 2) { c = c * smoothstep(0.70, 1.0, strong) }
+          rect(int((x + 1.2) * UNIT - 3.0), int((y + 0.2) * UNIT - 3.0), 6, 6, color.set_a(#ffffff, int(255.0 * clamp(c, 0.0, 1.0))))
+        }
+      }
+    }
+  }
+
+  // The hairs. Each cell of a grid has room for four, so they do not lie in heaps. The lip and
+  // the chin have about twice as many as the cheek and the neck. A root shows as a dot under the
+  // skin, and most roots have a tip: after a shave a faint one. The second run (`turn_of` 1) has
+  // the tips of the ground.
+  hairs(ink: color, level: f32, on_lip: f32, on_chin: f32, length: f32, gray: f32, turn_of: i32) {
+    stream.push(seed.initial().fork("tips").fork(turn_of))
+    for row in 0..64 {
+      for column in 0..138 {
+        x = float(column) * 0.016 - 1.104
+        y = float(row) * 0.016 - 0.135
+        f = face.Face(x = x + 0.008, y = y + 0.008, reach = REACH)
+        if (f.cover > 0.004) {
+          dense = f.cover * lerp(0.52, 1.0, max(f.lip, 1.0 - smoothstep(0.12, 0.42, f.ax)))
+          strong = amount_at(f, y, level, on_lip, on_chin)
+          share = dense * min(2.4 * strong, 1.0)
+          if (turn_of == 1) { share = dense * smoothstep(0.70, 1.0, strong) }
+          outside = 1.0
+          if (x < 0.0) { outside = -1.0 }
+          along = outside * way(f.ax, y, f.lip)
+          // A shaved tip lies in the skin, and lets some of it through.
+          shows = lerp(0.40, 1.0, smoothstep(0.20, 0.75, strong))
+          for i in 0..4 {
+            right = float(i % 2) + (0.0 to 1.0)
+            down = float(i / 2) + (0.0 to 1.0)
+            keep = 0.0 to 1.0
+            wild = -1.0 to 1.0
+            long = 0.0 to 1.0
+            shade = 0.0 to 1.0
+            old = 0.0 to 1.0
+            at = {(x + 0.008 * right + 1.2) * UNIT, (y + 0.008 * down + 0.2) * UNIT}
+            if (turn_of == 0 && keep < dense) {
+              oval(at, {0.9 + 0.4 * long, 0.9 + 0.4 * shade}, color.set_a(ink, int(125.0 * strong)))
+            }
+            if (keep < share) {
+              turn = along + wild * 0.42
+              // From a point to about one millimetre.
+              reach = lerp(1.0, 6.6, length) * (0.55 + 0.75 * long)
+              tone_of_hair = ink
+              if (old < gray) { tone_of_hair = color.mix(#b9b4ac, ink, 0.12) }
+              bend = turn + 0.3 * wild
+              curve(at, at + {sin(turn), cos(turn)} * (reach * 0.5), at + {sin(bend), cos(bend)} * reach, 0.85 to 1.4, color.set_a(tone_of_hair, int(255.0 * shows * lerp(0.42, 0.95, shade))))
+            }
+          }
+        }
+      }
+    }
+    stream.pop()
+  }
+
+  // The way of a hair on the chart, as in ../hair/beard.ips: the angle from the y axis to the
+  // outside. Straight down on the head is not straight down on the chart.
+  way(ax: f32, y: f32, lip: f32) -> f32 {
+    down = -0.92 * (1.0 - exp(-ax / 0.22))
+    out = lerp(0.42 * ax / 0.25, 0.34, smoothstep(0.2, 0.5, ax))
+    if (lip > 0.05 && y < 0.0) {
+      out = lerp(0.20, 1.34, smoothstep(0.0, 0.17, ax)) - 0.55 * smoothstep(0.21, 0.29, ax)
+    }
+    if (ax > 0.8) { out = 0.18 }
+    return down + out
+  }
+
+  brightness(c: color) -> f32 {
+    return (float(c.r) * 0.299 + float(c.g) * 0.587 + float(c.b) * 0.114) / 255.0
+  }
+}

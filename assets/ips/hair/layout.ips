@@ -117,6 +117,21 @@ material Sweep {
   z = az * a + bz * b
 }
 
+// Hair that leaves the head in a direction (tx, ty, tz) and turns down: the way from there after
+// a length `d`. It has turned most of the way after a length `bend`.
+material Fall {
+  base = #ffffff
+  tx = 0.0
+  ty = -1.0
+  tz = 0.0
+  bend = 0.16
+  d = 0.0
+  on = bend * (1.0 - exp(-d / bend))
+  x = tx * on
+  y = (1.0 + ty) * on - d
+  z = tz * on
+}
+
 // The part: a line from the crown to the forehead, `at` beside the middle, that wavers. `x` is
 // its place in the direction of +X at an angle from the crown. `open` tells from 0 to 1 how far
 // the hair leaves the skin free there: hair crosses the line in places, and most at the crown.
@@ -148,14 +163,44 @@ material Side {
   sign = clamp((sx * down - line) * 1000000.0, -1.0, 1.0)
 }
 
-// The outline of the hair: a soft peak on the forehead, the temple, the sideburn, a short
-// turn over the ear and the nape. `temples` tells from 0 to 1 how far the outline goes back
-// between the peak and the temple: a little on a woman, up to two centimeters on an old man.
+// The outline of the hair at azimuths from 0 (the middle of the forehead) to 1.6 (above the ear):
+// its angle from the crown on a woman, how far it goes back with `temples`, and the sideburn of a
+// man. The last table has the azimuths of 33 places at even distances along the outline, from the
+// forehead to the nape.
+palette rim = [1.165, 1.164, 1.162, 1.160, 1.157, 1.152, 1.147, 1.141, 1.136, 1.133, 1.133, 1.133, 1.133, 1.138, 1.149, 1.167, 1.200, 1.251, 1.319, 1.400, 1.472, 1.523, 1.560, 1.591, 1.624, 1.664, 1.710, 1.749, 1.780, 1.781, 1.746, 1.687, 1.665]
+palette bay = [0.050, 0.050, 0.050, 0.050, 0.051, 0.057, 0.070, 0.087, 0.108, 0.130, 0.153, 0.175, 0.193, 0.208, 0.218, 0.220, 0.220, 0.220, 0.220, 0.179, 0.092, 0.016, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000]
+palette burn = [0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.015, 0.125, 0.200, 0.200, 0.200, 0.200, 0.200, 0.121, 0.000, 0.000]
+palette even = [0.000, 0.127, 0.254, 0.378, 0.504, 0.635, 0.761, 0.853, 0.917, 0.968, 1.019, 1.091, 1.166, 1.215, 1.282, 1.376, 1.470, 1.518, 1.566, 1.679, 1.795, 1.892, 1.965, 2.031, 2.095, 2.164, 2.253, 2.390, 2.535, 2.681, 2.829, 2.983, 3.142]
+
+// The outline of the hair as a root sees it: around the forehead, back at the temple, down before
+// the ear, over the ear and down to the nape. `temples` tells from 0 to 1 how far it goes back at
+// the temples: a little on a woman, up to two centimeters on an old man. `bays` moves it at this
+// azimuth, from -1 to 1, so that it is no even line and not the same on both sides.
+//
+// The outline is steep at the temple, beside the sideburn and behind the ear: a step of one
+// across it is a step of `steep` away from the crown. `inside` is the distance of the root.
 material Hairline {
   base = #ffffff
   angle = 0.0
+  polar = 0.0
   temples = 0.3
-  peak = 0.035 * temples * (1.0 - smoothstep(0.0, 0.26, angle))
-  back = 0.25 * temples * smoothstep(0.12, 0.50, angle) * (1.0 - smoothstep(0.60, 1.02, angle))
-  limit = 1.18 + peak - back - 0.04 * smoothstep(0.0, 0.42, angle) + 0.20 * smoothstep(0.46, 1.0, angle) + 0.27 * smoothstep(0.96, 1.30, angle) + 0.08 * smoothstep(1.35, 1.46, angle) + 0.56 * smoothstep(1.76, 2.32, angle) + 0.13 * smoothstep(2.3, 3.14, angle)
+  bays = 0.0
+  at = abs(angle) / 1.6
+  after = at + 0.0125
+  before = at - 0.0125
+  man = smoothstep(0.36, 0.50, temples)
+  nape = clamp((abs(angle) - 1.78) / 0.54, 0.0, 1.0)
+  limit = ramp(rim, at) - temples * ramp(bay, at) + man * ramp(burn, at) + 0.56 * nape * nape * (3.0 - 2.0 * nape) + 0.11 * smoothstep(2.3, 3.14, abs(angle)) + 0.035 * bays
+  slope = (ramp(rim, after) - ramp(rim, before) - temples * (ramp(bay, after) - ramp(bay, before)) + man * (ramp(burn, after) - ramp(burn, before))) / 0.04 + 6.2 * nape * (1.0 - nape)
+  steep = min(3.0, sqrt(1.0 + slope * slope))
+  inside = (limit - polar) / steep
+}
+
+// The azimuth of a place along the outline: `t` runs from -1 at the nape over the forehead to 1
+// at the nape on the other side. The places stand closer on the forehead.
+material Along {
+  base = #ffffff
+  t = 0.0
+  far = abs(t)
+  angle = ramp(even, 0.72 * far + 0.28 * far * far) * clamp(t * 1000000.0, -1.0, 1.0)
 }

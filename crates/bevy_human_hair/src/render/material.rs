@@ -27,7 +27,7 @@ const MAX_TILES: usize = 16;
 /// How fine each tile of the fiber atlas is, in the order of [`tile`]. Fine fibers let
 /// more light through and take softer shadows.
 const TILE_FINENESS: [f32; tile::COUNT as usize] =
-    [0.0, 0.35, 1.0, 0.3, 1.0, 0.0, 0.1, 0.15, 0.7, 0.3, 1.0, 1.0];
+    [0.0, 0.35, 1.0, 0.3, 1.0, 0.0, 0.1, 0.15, 0.7, 0.9, 0.9, 1.0];
 
 /// What the hair material shows. Every view other than [`HairView::Shaded`] is for
 /// inspection and keeps the coverage of the shaded hair.
@@ -134,6 +134,8 @@ pub struct HairUniform {
     cutoff: f32,
     mean: f32,
     strand_tile: u32,
+    /// The width of a single hair in meters.
+    strand_width: f32,
 }
 
 impl AsBindGroupShaderType<HairUniform> for HairMaterial {
@@ -150,6 +152,7 @@ impl AsBindGroupShaderType<HairUniform> for HairMaterial {
             mean: self.mean.max(1e-3),
             // The renderer keeps the strips of single strands a pixel wide or more.
             strand_tile: tile::STRAND,
+            strand_width: self.look.strand,
             ..default()
         };
         for (i, place) in self.places.iter().enumerate() {

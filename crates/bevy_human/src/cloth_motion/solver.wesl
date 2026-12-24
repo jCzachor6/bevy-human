@@ -6,7 +6,8 @@
 // A start lays the cloth out in its rest shape around the body in its rest pose, and carries the
 // body into its pose in the steps of the first frame. A leg that is raised then is under the
 // skirt, and an arm is on the side of the cloak where its maker put it. The passes of a frame:
-//   skin    carries all particles with the skin: where the cloth is held, and from where
+//   skin    carries all particles with the skin: where the cloth is held, and from where. It also
+//           brings the last places into this frame, which counts from the place of the root now
 //   begin   lays the cloth out in its rest shape, in the first frame of a start
 //   track   looks for the nearest particle of the garments below
 // then for each part of a step
@@ -56,7 +57,7 @@ const DULL: f32 = 1.5;
 // pushed together folds as narrow as its particles stand, and this takes the teeth out of it.
 const SOFT: f32 = 0.5;
 // How deep a vertex may be in the body or in a garment below and still be lifted out of it.
-const DEEP: f32 = 0.01;
+const DEEP: f32 = 0.014;
 // How far beside a particle of a garment below its plane still counts.
 const NEAR: f32 = 0.055;
 // How far a contact lifts cloth that is already under the surface in one part of a step.
@@ -300,6 +301,7 @@ fn skin(@builtin(global_invocation_id) id: vec3<u32>) {
     } else {
         goal.before = mix(old.before, old.now, clock.reached) + vec4(clock.shift, 0.0);
         goal.before_turn = between(old.before_turn, old.now_turn, clock.reached);
+        state[i].place += vec4(clock.shift, 0.0);
     }
     goals[i] = goal;
 }
@@ -878,6 +880,11 @@ fn dress(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 }
 
+// 1 for a vertex that is hardly under a surface, and 0 for one that is far under it.
+fn shallow(depth: f32) -> f32 {
+    return 1.0 - smoothstep(DEEP, 2.5 * DEEP, depth);
+}
+
 // Take a vertex out of the garments below. The particles of its cloth know their nearest particles
 // there, and the planes of these stand for the surface.
 fn above(place: vec3<f32>, ids: vec4<u32>, shares: vec4<f32>, share: f32) -> vec3<f32> {
@@ -905,7 +912,7 @@ fn above(place: vec3<f32>, ids: vec4<u32>, shares: vec4<f32>, share: f32) -> vec
         // Where the lower garment ends, the upper one is free.
         if sum > 0.2 {
             let miss = max((gap - high) / sum, 0.0);
-            let fade = smoothstep(0.2, 0.5, sum) * (1.0 - smoothstep(DEEP, 2.5 * DEEP, miss));
+            let fade = smoothstep(0.2, 0.5, sum) * shallow(-high / sum);
             p += unit_or(out, vec3(0.0)) * (miss * fade * share);
         }
     }
@@ -929,7 +936,7 @@ fn lift(place: vec3<f32>, least: f32, share: f32) -> vec3<f32> {
             // This is for the last millimeters. Cloth that is deeper in a limb goes through it,
             // and lifting its vertices to both sides would tear it.
             let miss = max(least - below.height, 0.0);
-            p += below.normal * (miss * share * (1.0 - smoothstep(DEEP, 2.5 * DEEP, miss)));
+            p += below.normal * (miss * share * shallow(-below.height));
         }
     }
     return p;

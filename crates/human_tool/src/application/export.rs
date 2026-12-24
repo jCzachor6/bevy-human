@@ -38,12 +38,7 @@ pub fn bake(
 ) -> ToolResult<Artifact<BakeReport>> {
     let prepared = super::prepare(request, recipes, resolver)?;
     let (built, human) = build_export(&prepared)?;
-    let bytes = encode_prebuilt(
-        &prepared.human,
-        &built.generated,
-        built.hair.as_deref(),
-        &human,
-    )?;
+    let bytes = encode_prebuilt(&prepared.human, &built.generated, &built.hair, &human)?;
     let lists = || human.meshes.iter().flat_map(|mesh| &mesh.weights);
     let report = BakeReport {
         recipe: request.recipe.clone(),

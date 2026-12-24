@@ -183,11 +183,13 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         assert!(left[strips..].iter().all(is_hair));
         // A strip runs from the nose to the temple on both sides.
         for index in 0..strips {
-            let twin = (0..strips)
-                .find(|i| left[*i].distance(right[index]) < 1e-5)
-                .unwrap();
-            let [a, b] = [part.positions[index] * reflect, part.positions[half + twin]];
-            assert!(a.distance(b) < tolerance, "{index}: {a} {b}");
+            // Two rows of a shade can have one row of the image, so take the nearest twin.
+            let mirrored = part.positions[index] * reflect;
+            let apart = (0..strips)
+                .filter(|i| left[*i].distance(right[index]) < 1e-5)
+                .map(|i| part.positions[half + i].distance(mirrored))
+                .fold(f32::MAX, f32::min);
+            assert!(apart < tolerance, "{index}: {mirrored} {apart}");
         }
         let apart = |i: usize| (part.positions[i] * reflect).distance(part.positions[half + i]);
         assert!((strips..half).any(|i| apart(i) > 2e-3));
@@ -208,7 +210,9 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         let center = anchors[usize::from(index < half)];
         let height = point.distance(center) / radius;
         assert!(height > 1.0, "{index}: {height}");
-        if !is_hair(uv) && (uv.y - 0.12).abs() < 0.06 {
+        // Beside the corners a mound of skin fills the opening, and the strips end on the lid.
+        let over_eye = (0.25..0.75).contains(&uv.x);
+        if !is_hair(uv) && (uv.y - 0.12).abs() < 0.06 && over_eye {
             assert!(height > 1.0 + CORNEA_HEIGHT, "{index}: {height}");
         }
     }
@@ -218,7 +222,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         .step_by(2)
         .filter(|i| is_hair(&lashes.uvs[*i]) && lashes.uvs[*i].x == 0.0)
         .collect();
-    assert!((120..260).contains(&roots.len()), "{} lashes", roots.len());
+    assert!((160..360).contains(&roots.len()), "{} lashes", roots.len());
     let mut temple = 0;
     for &root in &roots {
         let tip = root + 12;

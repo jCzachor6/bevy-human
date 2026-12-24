@@ -221,6 +221,23 @@ impl Contact {
     /// Keep a lock behind the neck or in front of it as it crosses the shoulder line.
     /// Average clearance just below the point to lead the slope of the shoulder.
     pub fn drape(&self, point: Vec3, side: Side) -> Vec3 {
+        // Keep neighboring locks at different depths. A hard clamp to the same plane
+        // produces coincident cards.
+        self.clear(point, side, |clearance, out| {
+            let d = out - clearance;
+            clearance + 0.5 * (d + (d * d + 0.018).sqrt()) + 0.12 * out.max(0.)
+        })
+    }
+
+    /// Push a point of a lock out of the body where it lies too deep, and leave every other one.
+    /// Unlike [`drape`](Self::drape), it can run on a draped point again.
+    pub fn outside(&self, point: Vec3, side: Side) -> Vec3 {
+        self.clear(point, side, f32::max)
+    }
+
+    /// Move a point along the depth of its side. `place` gives its new depth from the least one
+    /// and its own.
+    fn clear(&self, point: Vec3, side: Side, place: impl Fn(f32, f32) -> f32) -> Vec3 {
         let p = (point - self.center) / self.width;
         if p.y > -0.27 {
             return point;
@@ -238,12 +255,8 @@ impl Contact {
         let mut result = point;
         if depth > 0.0 {
             let t = ((-p.y - 0.27) / 0.81).clamp(0., 1.);
-            // Keep neighboring locks at different depths. A hard clamp to the same plane
-            // produces coincident cards.
-            let (clearance, out) = (depth + gap, side.out(p.z));
-            let d = out - clearance;
-            let separation = 0.5 * (d + (d * d + 0.018).sqrt()) + 0.12 * out.max(0.);
-            let target = clearance + separation;
+            let out = side.out(p.z);
+            let target = place(depth + gap, out);
             result.z += side.out((target - out) * t * t * (3. - 2. * t)) * self.width;
         }
         result

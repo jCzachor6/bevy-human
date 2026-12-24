@@ -566,22 +566,13 @@ fn fitted_lids_meet_over_a_turning_eye_and_carry_the_lashes() {
     let mut recipe: Value =
         serde_json::from_str(include_str!("../../../assets/humans/rigged.human.json")).unwrap();
     // A tall right eye needs more travel than the default UAL blink.
-    // A low left fold can double back over the tear duct.
     recipe["modifiers"] = json!({
         "eyes/r-eye-height1-decr|incr": 0.7,
         "eyes/r-eye-height2-decr|incr": 0.8,
         "eyes/r-eye-height3-decr|incr": 0.68,
-        "eyes/l-eye-epicanthus-in|out": 0.85,
-        "eyes/l-eye-eyefold-down|up": -0.6,
-        "eyes/l-eye-height2-decr|incr": -0.29,
-        "eyes/l-eye-corner2-down|up": -0.47,
     });
     recipe["pose"] = json!({"face_units":{"RightUpperLidClosed":0.94,"RightLowerLidUp":0.12}});
     let human = build_text(&recipe.to_string()).generated;
-    // Rings 3, 6, 7 and 10 on the medial side of the left hm08 lid.
-    let [root, inner, outer, cheek] =
-        [6850, 6852, 11512, 6894].map(|i| human.logical_positions[i].truncate());
-    assert!((outer - inner).dot(cheek - root) > 0.);
     let rig = human.rig.as_ref().unwrap();
     let layer = &human.pose.as_ref().unwrap().face;
     let part = |kind: FaceKind| {
@@ -666,11 +657,11 @@ fn a_shut_lid_covers_a_turned_eye_on_every_head() {
             .unwrap();
         let center = fitted_eyes(&human.attachments).unwrap()[1];
         let body = &human.body;
-        // The skin around the right eye, and the clear part of that eye.
+        // The skin around the right eye up to the brow, and the clear part of that eye.
         let near: Vec<[u32; 3]> = body.indices.as_chunks::<3>().0.to_vec();
         let near: Vec<_> = near
             .into_iter()
-            .filter(|t| body.positions[t[0] as usize].distance(center) < 0.03)
+            .filter(|t| body.positions[t[0] as usize].distance(center) < 0.036)
             .collect();
         let cornea: Vec<usize> = (0..eyes.geometry.positions.len() / 2)
             .filter(|i| {

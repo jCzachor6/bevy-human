@@ -304,10 +304,10 @@ impl Uploads {
             ));
         }
         // The hair keeps its strips and the pixels of its atlas for the other levels.
-        if let Some(build) = &body.variant.products.hair {
+        for build in body.variant.products.hair.values() {
             meshes.push(Allocation::shared(build, build.bytes()));
         }
-        if let Some(fibers) = prepared.fibers() {
+        for fibers in prepared.fibers() {
             images.push(Allocation::shared(fibers, fibers.bytes()));
         }
         for surface in &prepared.surfaces {

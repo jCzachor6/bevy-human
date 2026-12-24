@@ -198,6 +198,7 @@ fn setup(
         pigment: [GRAY; 3],
         gray_pigment: [0.6; 3],
         gray: 0.0,
+        strand: 0.00024,
     };
     let material = HairMaterial::new(look, &fibers, layers(&fibers.fibers), layers(&fibers.flow));
     commands.spawn((

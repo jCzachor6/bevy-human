@@ -27,6 +27,7 @@ use human_core::{
     build::GenerationProducts,
     face::{FaceKind, strands::Strands},
     geometry::RenderGeometry,
+    hair::HairKind,
     recipe::{Skinning, Surface},
     rig::{Influence, gpu4_weights},
 };
@@ -295,19 +296,16 @@ pub(crate) fn prepare(
                     FaceKind::from_material(&part.material)
                         .and_then(|kind| keys.face.get(&kind).copied())
                 })
-                .or_else(|| {
-                    (part.asset == bevy_human_hair::asset())
-                        .then_some(keys.hair)
-                        .flatten()
-                })
+                .or_else(|| keys.hair.get(&HairKind::of_part(&part.asset)?).copied())
                 .ok_or_else(|| error("missing fitted surface identity").with_asset(&part.asset))?;
             (&part.material, &part.geometry, &part.skin_weights, fit)
         };
         let body = index == 0;
-        let hair = *id == bevy_human_hair::material();
+        let hair = HairKind::of_material(id);
         // The images of the hair depend only on its atlas. A recolour shares them.
-        let hair_atlas = hair.then(|| hair::atlas(materials)).transpose()?;
-        let look = hair.then(|| hair::look(materials)).transpose()?;
+        let hair_spec = hair.map(|kind| hair::spec(materials, kind)).transpose()?;
+        let hair_atlas = hair_spec.as_ref().map(hair::atlas).transpose()?;
+        let look = hair_spec.as_ref().map(bevy_human_hair::HairLook::new);
         let source = if let Some(atlas) = &hair_atlas {
             atlas.key()
         } else if let Some(kind) = FaceKind::from_material(id) {
@@ -320,6 +318,7 @@ pub(crate) fn prepare(
                 &skin,
                 recipe.face.seed,
                 recipe.body.age,
+                recipe.body.gender,
                 layout,
                 materials.fine_skin,
             )?
@@ -341,13 +340,15 @@ pub(crate) fn prepare(
             blocks: cache.blocks,
         };
         let build_paint = |times: &mut HumanBuildTimes| match &hair_atlas {
-            Some(atlas) => Ok(timed(&mut times.paint, || hair::paint(atlas, cache.blocks))),
+            Some(atlas) => Ok(timed(&mut times.paint, || {
+                hair::paint(id, atlas, cache.blocks)
+            })),
             None => paint(materials, id, body, cache.blocks, budget, times),
         };
         let part = if body {
             HumanPart::Body
-        } else if hair {
-            HumanPart::Hair
+        } else if let Some(kind) = hair {
+            kind.into()
         } else {
             HumanPart::Attachment(generated.attachments[index - 1].asset.clone())
         };

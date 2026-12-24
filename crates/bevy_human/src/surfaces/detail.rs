@@ -78,7 +78,7 @@ impl Input {
                 SurfaceKind::Hm08Body
             }
             HumanPart::Body => SurfaceKind::Body,
-            HumanPart::Hair => SurfaceKind::Garment,
+            HumanPart::Hair | HumanPart::Beard => SurfaceKind::Garment,
             HumanPart::Attachment(_) => match FaceKind::from_material(&paint.id) {
                 Some(kind) => SurfaceKind::Face(kind),
                 None => SurfaceKind::Garment,
@@ -122,16 +122,16 @@ impl RenderCache {
 }
 
 impl Prepared {
-    /// The pixels of the fiber atlas in the main memory, from which every level takes its
-    /// images.
-    pub(super) fn fibers(&self) -> Option<&Arc<bevy_human_hair::FiberImages>> {
+    /// The pixels of each fiber atlas in the main memory, from which every level takes its
+    /// images. The hair and the beard can share one.
+    pub(super) fn fibers(&self) -> Vec<&Arc<bevy_human_hair::FiberImages>> {
         let inputs = self.source.iter().flat_map(|source| &source.0);
-        let archived = inputs.filter_map(|input| input.archive.fibers()).next();
-        let painted = || {
-            let hair = self.surfaces.iter().filter_map(|s| s.paint.hair.as_ref());
-            hair.map(|hair| hair.atlas()).next()
-        };
-        archived.or_else(painted)
+        let archived = inputs.filter_map(|input| input.archive.fibers());
+        let hair = self.surfaces.iter().filter_map(|s| s.paint.hair.as_ref());
+        let mut all: Vec<_> = archived.chain(hair.map(|hair| hair.atlas())).collect();
+        all.sort_by_key(|atlas| Arc::as_ptr(atlas));
+        all.dedup_by(|a, b| Arc::ptr_eq(a, b));
+        all
     }
 
     pub fn has_source(&self) -> bool {
@@ -169,8 +169,8 @@ impl Prepared {
 struct Builder<'a> {
     inputs: &'a [Input],
     generated: &'a GeneratedHuman,
-    /// The guides and the strips of a live build. A baked one has none.
-    hair: Option<&'a bevy_human_hair::HairBuild>,
+    /// The guides and the strips of the hair and the beard.
+    hair: &'a human_assets::generate::HairBuilds,
     cache: &'a RenderCache,
     skinning: Option<Skinning>,
     spec: &'a Spec,
@@ -188,7 +188,7 @@ impl Builder<'_> {
 
     fn reduced(&self, i: usize) -> HumanResult<ReducedSurface> {
         let (g, w) = self.original(i);
-        if self.inputs[i].part == HumanPart::Hair {
+        if self.inputs[i].part.hair().is_some() {
             // The garment reducer collapses the tips of the strips and cuts their tiles.
             return match self.strips(i, self.spec.level) {
                 Some(strips) => Ok(strips),
@@ -200,9 +200,10 @@ impl Builder<'_> {
 
     /// The hair at a detail level, with the locks in their places.
     fn strips(&self, i: usize, level: Level) -> Option<ReducedSurface> {
+        let build = self.hair.get(&self.inputs[i].part.hair()?)?;
         let atlas = self.inputs[i].archive.fibers()?;
         let surface = &self.generated.attachments[i - 1];
-        Some(bevy_human_hair::levels::reduce(self.hair?, surface, atlas, level).surface)
+        Some(bevy_human_hair::levels::reduce(build, surface, atlas, level).surface)
     }
 
     fn groups(&self) -> Vec<Vec<usize>> {
@@ -248,9 +249,9 @@ impl Builder<'_> {
         bytes.extend([self.spec.level as u8, atlas as u8]);
         for &i in group {
             let input = &self.inputs[i];
-            if input.part == HumanPart::Hair {
+            if let Some(kind) = input.part.hair() {
                 bytes.extend(bevy_human_hair::levels::REDUCTION_VERSION.to_le_bytes());
-                bytes.push(self.hair.is_some() as u8);
+                bytes.push(self.hair.contains_key(&kind) as u8);
             }
             bytes.extend(input.fit.0);
             bytes.extend(input.indices.0);
@@ -354,14 +355,14 @@ impl Builder<'_> {
     /// bone, so the proxy uses the active skeleton without a second solver.
     fn shadow(&self, group: &[usize]) -> ReducedSurface {
         let mut boxes = std::collections::BTreeMap::<u32, Bounds>::new();
-        let mut hair = None;
+        let mut hair = Vec::new();
         for &i in group {
             // Long hair fills little of its box. Its own closed outline casts the shadow.
-            if self.inputs[i].part == HumanPart::Hair {
-                hair = self.strips(i, Level::L3);
-                if hair.is_some() {
-                    continue;
-                }
+            if self.inputs[i].part.hair().is_some()
+                && let Some(strips) = self.strips(i, Level::L3)
+            {
+                hair.push(strips);
+                continue;
             }
             let (g, w) = self.original(i);
             for &id in &g.indices {
@@ -403,7 +404,7 @@ impl Builder<'_> {
                 g.indices.extend([a, b, c, a, c, d].map(|i| first + i));
             }
         }
-        if let Some(hair) = hair {
+        for hair in hair {
             out.append(hair);
         }
         out
@@ -423,7 +424,7 @@ pub(crate) fn prepare_level(
     let builder = Builder {
         inputs: &source.0,
         generated: &body.variant.products.generated,
-        hair: body.variant.products.hair.as_deref(),
+        hair: &body.variant.products.hair,
         cache,
         skinning: body.skinning,
         spec: &spec,

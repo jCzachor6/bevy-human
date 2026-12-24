@@ -7,6 +7,7 @@ use crate::{AssetError, AssetResult};
 use human_core::{
     ContentDigest, Vec3,
     export::{BakedClip, ExportHuman, ExportMesh, ExportRig},
+    hair::HairKind,
     rig::{LocalTransform, gpu4_weights, validate_gpu_capacity},
 };
 use human_face::MapKind;
@@ -452,7 +453,7 @@ fn mesh_json(
             false,
         ),
     });
-    if mesh.material == bevy_human_hair::material() {
+    if HairKind::of_material(&mesh.material).is_some() {
         // The highlights follow the fibers. Every viewer gets the same frame for them.
         let geometry = human_core::geometry::RenderGeometry {
             positions: mesh.positions.clone(),

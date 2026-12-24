@@ -513,6 +513,34 @@ fn a_spin_lifts_the_hem_and_it_settles_again() {
 
 #[test]
 #[ignore = "needs a GPU and the packages"]
+fn cloth_stays_with_a_root_that_walks_and_hangs_a_little_behind_it() {
+    let human = Player::new(None).human();
+    let mut skirt = Skirt::new(&human);
+    let mut hems = Vec::new();
+    for rate in [30.0f32, 144.0] {
+        skirt.frame.root = Mat4::IDENTITY;
+        skirt.frame.start += 1;
+        skirt.start();
+        let still = skirt.hem(&skirt.places());
+        // Two meters per second along a line that is not an axis, far from the origin.
+        let way = Vec3::new(0.6, 0.0, 0.8);
+        for k in 0..(2.0 * rate) as usize {
+            let place = way * (2.0 * (k + 1) as f32 / rate);
+            skirt.frame.root = Mat4::from_translation(place);
+            skirt.step(1.0 / rate);
+        }
+        let ahead = (skirt.hem(&skirt.places()) - still).dot(way);
+        let fit = skirt.fit();
+        println!("{rate} frames per second: the hem is {ahead:.3} m ahead, {fit:?}");
+        assert!((-0.2..-0.005).contains(&ahead), "{ahead}");
+        assert!(fit.out < 0.03, "{fit:?}");
+        hems.push(ahead);
+    }
+    assert!((hems[0] - hems[1]).abs() < 0.03, "{hems:?}");
+}
+
+#[test]
+#[ignore = "needs a GPU and the packages"]
 fn every_frame_rate_gives_the_same_cloth() {
     let human = Player::new(None).human();
     let mut last = Vec::new();

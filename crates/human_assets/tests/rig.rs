@@ -369,7 +369,7 @@ fn hair_roots_follow_a_head_turn_on_the_logical_body_and_proxy() {
         let resolved = resolve(&recipe.to_string(), &capabilities());
         let build = assemble(&resolved, None).unwrap();
         let rig = build.generated.rig.as_ref().unwrap();
-        let hair = build.hair.as_ref().unwrap();
+        let hair = &build.hair[&bevy_human_hair::HairKind::Scalp];
         let head = rig.bones.iter().position(|b| b.name == "Head").unwrap();
         let pose = pose_with_joint_rotation(rig, head, Quat::from_rotation_y(0.55));
         let matrices = rig.joint_matrices(&pose).unwrap();
@@ -386,21 +386,99 @@ fn hair_roots_follow_a_head_turn_on_the_logical_body_and_proxy() {
                 .iter()
                 .all(|w| (weight_sum(w) - 1.).abs() < 1e-5)
         );
-        let rows = hair.rows().map(|row| hair.strips[row.strip].guide);
-        let rows = rows.collect::<Vec<_>>();
-        for (binding, guide) in hair.bindings.iter().zip(&hair.guides) {
-            let first = rows.iter().position(|&id| id == guide.id).unwrap();
-            let weights = &part.skin_weights[2 * first];
-            let root = skin_position(guide.knots[0], weights, &matrices).unwrap();
-            let mut attached = Vec3::ZERO;
-            let mut rest = Vec3::ZERO;
-            for (id, w) in binding.vertices.into_iter().zip(binding.barycentric) {
-                let v = build.generated.logical_positions[id as usize];
-                rest += v * w;
-                attached += skin_position(v, &rig.weights[id as usize], &matrices).unwrap() * w;
+        for (id, _, drift) in moved_roots(&build.generated, hair, part, &matrices) {
+            assert!(drift < 0.003, "guide {id} drifted by {drift} m");
+        }
+    }
+}
+
+/// Each guide of a hair in a pose: its ID, how far its root moved, and how much its distance to
+/// the skin below it changed.
+#[cfg(feature = "ips")]
+fn moved_roots(
+    human: &GeneratedHuman,
+    hair: &bevy_human_hair::HairBuild,
+    part: &human_core::build::GeneratedPart,
+    matrices: &[Mat4],
+) -> Vec<(u32, f32, f32)> {
+    let rig = human.rig.as_ref().unwrap();
+    let rows = hair.rows().map(|row| hair.strips[row.strip].guide);
+    let rows = rows.collect::<Vec<_>>();
+    let guides = hair.bindings.iter().zip(&hair.guides);
+    let guides = guides.map(|(binding, guide)| {
+        let first = rows.iter().position(|&id| id == guide.id).unwrap();
+        let weights = &part.skin_weights[2 * first];
+        let root = skin_position(guide.knots[0], weights, matrices).unwrap();
+        let mut attached = Vec3::ZERO;
+        let mut rest = Vec3::ZERO;
+        for (id, w) in binding.vertices.into_iter().zip(binding.barycentric) {
+            let v = human.logical_positions[id as usize];
+            rest += v * w;
+            attached += skin_position(v, &rig.weights[id as usize], matrices).unwrap() * w;
+        }
+        let drift = (root.distance(attached) - guide.knots[0].distance(rest)).abs();
+        (guide.id, root.distance(guide.knots[0]), drift)
+    });
+    guides.collect()
+}
+
+#[cfg(feature = "ips")]
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with hm08 and ual.core"]
+fn every_beard_follows_the_face_and_leaves_the_mouth_free() {
+    use bevy_human_hair::{BeardStyle, HairKind};
+    use human_assets::generate::assemble;
+    use human_core::hair::BeardChart;
+    use serde_json::json;
+    for style in BeardStyle::ALL {
+        let mut recipe: serde_json::Value = serde_json::from_str(default_recipe()).unwrap();
+        recipe["body"] = json!({"gender": 1.0, "age": 0.7});
+        recipe["beard"] = json!({"style": style.name(), "seed": 11});
+        let build = assemble(&resolve(&recipe.to_string(), &capabilities()), None).unwrap();
+        let rig = build.generated.rig.as_ref().unwrap();
+        let beard = &build.hair[&HairKind::Beard];
+        let mut parts = build.generated.attachments.iter();
+        let part = parts.find(|p| p.asset == HairKind::Beard.part()).unwrap();
+        // The hair over the lip ends at its red edge. A full beard lies over that edge.
+        let chart = BeardChart::hm08();
+        let positions = build.generated.logical_positions.iter();
+        let edge = (0..).zip(positions).filter_map(|(id, p)| {
+            let at = chart.place(id)?;
+            (at.x.abs() < 0.03 && (-0.045..-0.03).contains(&at.y)).then_some(p.y)
+        });
+        let edge = edge.fold(f32::MAX, f32::min);
+        let trimmed = !matches!(style, BeardStyle::FullBeard | BeardStyle::LongBeard);
+        let least = edge - if trimmed { 0.004 } else { 0.006 };
+        for guide in &beard.guides {
+            let at = BeardChart::from_unit(guide.uv.into());
+            if at.x.abs() < 0.10 && at.y < -0.04 {
+                let low = guide.knots.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+                let what = format!("{} guide {} at {at}", style.name(), guide.id);
+                assert!(low > least, "{what}: {low} below {least}");
             }
-            let drift = (root.distance(attached) - guide.knots[0].distance(rest)).abs();
-            assert!(drift < 0.003, "guide {} drifted by {drift} m", guide.id);
+        }
+        for (joint, turn) in [
+            ("jaw", Quat::from_rotation_x(0.35)),
+            ("Head", Quat::from_rotation_y(0.55)),
+        ] {
+            let bone = rig.bones.iter().position(|b| b.name == joint).unwrap();
+            let pose = pose_with_joint_rotation(rig, bone, turn);
+            let roots = moved_roots(
+                &build.generated,
+                beard,
+                part,
+                &rig.joint_matrices(&pose).unwrap(),
+            );
+            let most = |values: &mut dyn Iterator<Item = f32>| values.fold(0.0, f32::max);
+            let (moved, drift) = (
+                most(&mut roots.iter().map(|r| r.1)),
+                most(&mut roots.iter().map(|r| r.2)),
+            );
+            let what = format!("{} {joint}: moved {moved}, drift {drift}", style.name());
+            // The weights change inside a triangle of the skin, so a root moves a little.
+            assert!(drift < 0.001, "{what}");
+            let still = style == BeardStyle::Moustache && joint == "jaw";
+            assert!(still || moved > 0.01, "{what}");
         }
     }
 }

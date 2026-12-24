@@ -1,20 +1,20 @@
 //! The fitted hair of one shape on one head. One build serves every actor with the same
 //! hair product key; each actor keeps its own motion state.
 use crate::{
-    FiberAtlas, GuideLayout, HairSpec, ScalpInput, chart::Chart, contact::Contact, error,
-    layout::FIRST_AXIS, paths::paths, ribbons,
+    FiberAtlas, GuideLayout, HairKind, HairSpec, ScalpInput, beard::Jaw, chart::Chart,
+    contact::Contact, error, layout::FIRST_AXIS, levels, look::strand_width, of_kind, paths::paths,
+    ribbons,
 };
 use human_core::{
-    AssetId, ContentDigest, ErrorCode, HumanResult, Vec3,
+    ContentDigest, ErrorCode, HumanResult, Vec3,
     build::GeneratedPart,
     geometry::{Bounds, RenderGeometry},
-    hair::PACKAGE,
     lod::ReducedSurface,
     rig::Influence,
 };
 use std::collections::HashMap;
 
-/// Where a guide grows: a triangle of the scalp and barycentric weights in it.
+/// Where a guide grows: a triangle of the skin and barycentric weights in it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GuideBinding {
     /// The ID of the guide in its layout.
@@ -57,6 +57,7 @@ pub struct HairStrip {
 /// and the inspection need to know about each vertex of [`HairSurface`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct HairBuild {
+    pub kind: HairKind,
     /// The hair product key of the build.
     pub key: ContentDigest,
     pub bindings: Vec<GuideBinding>,
@@ -113,15 +114,6 @@ pub struct HairBundle {
     pub radii: Vec<f32>,
 }
 
-/// The part and material are generated. Neither ID is a package dependency.
-pub fn asset() -> AssetId {
-    AssetId::new(format!("{PACKAGE}/parts/scalp")).expect("constant hair identifier")
-}
-
-pub fn material() -> AssetId {
-    AssetId::new(format!("{PACKAGE}/materials/fibers")).expect("constant hair identifier")
-}
-
 /// Paint is shared separately from the shape of the fitted hair.
 pub fn image_key(spec: &HairSpec) -> ContentDigest {
     let mut bytes = crate::generator().0.to_vec();
@@ -131,14 +123,22 @@ pub fn image_key(spec: &HairSpec) -> ContentDigest {
     ContentDigest::of(&bytes)
 }
 
-/// The most triangles of a whole hair at full detail.
-pub const MOST_TRIANGLES: usize = 55_000;
-
-/// Fit checked data from either the embedded programs or the host. Use the
-/// original model for the chart, the fitted logical head for growth and the
-/// actual body (including a proxy, when selected) for final contact.
+/// Fit checked data from either the embedded programs or the host: a hair or a beard, with
+/// its product key. Use the original model for the chart, the fitted logical head for growth
+/// and the actual body (including a proxy, when selected) for final contact.
 pub fn fit(
-    key: ContentDigest,
+    of: (HairKind, ContentDigest),
+    reference: &[Vec3],
+    input: ScalpInput<'_>,
+    visible: &RenderGeometry,
+    layout: &GuideLayout,
+    atlas: &FiberAtlas,
+) -> HumanResult<(HairBuild, HairSurface)> {
+    grow(of, reference, input, visible, layout, atlas).map_err(of_kind(of.0))
+}
+
+fn grow(
+    (kind, key): (HairKind, ContentDigest),
     reference: &[Vec3],
     input: ScalpInput<'_>,
     visible: &RenderGeometry,
@@ -157,14 +157,24 @@ pub fn fit(
             format!("guide {} is missing tile {}", guide.id, guide.tile),
         ));
     }
-    let chart = Chart::new(reference, input)?;
     let contact = Contact::new(input.landmarks, visible)?;
-    let roots = layout
-        .guides()
-        .iter()
-        .map(|guide| chart.bind(guide))
-        .collect::<HumanResult<Vec<_>>>()?;
-    let (paths, bundles) = paths(layout, &roots, &chart.carry, &contact)?;
+    let guides = layout.guides().iter();
+    let (roots, (paths, bundles)) = match kind {
+        HairKind::Scalp => {
+            let chart = Chart::new(reference, input)?;
+            let roots = guides.map(|guide| chart.bind(guide));
+            let roots = roots.collect::<HumanResult<Vec<_>>>()?;
+            let grown = paths(layout, &roots, &chart.carry, &contact)?;
+            (roots, grown)
+        }
+        HairKind::Beard => {
+            let jaw = Jaw::new(input)?;
+            let roots = guides.map(|guide| jaw.bind(guide));
+            let roots = roots.collect::<HumanResult<Vec<_>>>()?;
+            (roots, (jaw.paths(layout, &contact)?, Vec::new()))
+        }
+    };
+    let most = levels::budgets(kind)[0];
     let bundle = |id: u32| bundles.iter().find(|b| b.id == FIRST_AXIS + id);
     // The curves are those of the guides, in their order.
     type Curves = Vec<Vec<(Vec3, f32)>>;
@@ -176,7 +186,14 @@ pub fn fit(
             let coarse = if guide.layer == 0 { 1.8 } else { 1.0 };
             let line = (path, layout.knots(guide), apart * coarse);
             let from = (root, guide.tie.and_then(|tie| bundle(tie.bundle)));
-            let curve = ribbons::emit(&mut sheets, guide, line, from, &contact, atlas)?;
+            // The strips of a beard are narrow, and their middle keeps clear of the skin.
+            let clear = |point| match kind {
+                HairKind::Scalp => contact.over(point, 0.0025, root.point),
+                HairKind::Beard => point,
+            };
+            let single = strand_width(kind);
+            let skin = (contact.width, single, &clear as &dyn Fn(Vec3) -> Vec3);
+            let curve = ribbons::emit(&mut sheets, guide, line, from, skin, atlas)?;
             curves.push(curve);
         }
         for band in layout.bands() {
@@ -193,10 +210,10 @@ pub fn fit(
         let drawn = draw(apart)?;
         let count = drawn.0.iter().map(|s| s.geometry.indices.len() / 3);
         let count = count.sum::<usize>();
-        if count <= MOST_TRIANGLES || apart > 5.0 {
+        if count <= most || apart > 5.0 {
             break drawn;
         }
-        apart *= (count as f32 / MOST_TRIANGLES as f32).max(1.04);
+        apart *= (count as f32 / most as f32).max(1.04);
     };
     let guides = layout.guides().iter().zip(&roots).zip(paths).zip(curves);
     let guides = guides
@@ -240,6 +257,7 @@ pub fn fit(
     }
     geometry.render_to_logical = (0..geometry.positions.len() as u32).collect();
     let build = HairBuild {
+        kind,
         key,
         bindings,
         guides,
@@ -250,8 +268,8 @@ pub fn fit(
         atlas: atlas.key(),
     };
     let surface = GeneratedPart {
-        asset: asset(),
-        material: material(),
+        asset: kind.part(),
+        material: kind.material(),
         geometry,
         skin_weights: weights,
     };

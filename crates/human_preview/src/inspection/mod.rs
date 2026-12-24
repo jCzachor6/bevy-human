@@ -179,14 +179,14 @@ pub fn controls(
     for (part, mut visibility) in &mut parts {
         let hide = match part {
             HumanPart::Body => settings.isolate,
-            HumanPart::Hair => {
+            HumanPart::Hair | HumanPart::Beard => {
+                let own = part.hair().map(|kind| kind.part());
+                let own = own.as_ref().map(|id| id.as_str());
                 settings.hide_attachments
                     || strategy.hides_attachments()
                     || (settings.isolate
-                        && settings
-                            .selected
-                            .as_deref()
-                            .is_some_and(|id| id != bevy_human::bevy_human_hair::asset().as_str()))
+                        && settings.selected.is_some()
+                        && settings.selected.as_deref() != own)
             }
             HumanPart::Attachment(id) => {
                 settings.hide_attachments

@@ -16,12 +16,13 @@
 //! The times are those of the opaque pass. The difference to the empty pass is the cost of the
 //! skin. `--picture` writes the last picture with the skin, to check what was measured.
 use bevy::{
-    app::ScheduleRunnerPlugin,
+    app::{PluginsState, ScheduleRunnerPlugin},
     camera::{Hdr, RenderTarget},
-    core_pipeline::{Core3d, core_3d::main_opaque_pass_3d},
+    core_pipeline::{Core3d, core_3d::main_opaque_pass_3d, tonemapping::Tonemapping},
     prelude::*,
     render::{
         Render, RenderApp, RenderSystems,
+        pipelined_rendering::PipelinedRenderingPlugin,
         render_resource::{MapMode, PollType, TextureFormat, TextureUsages},
         renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery},
         view::{
@@ -99,7 +100,9 @@ fn time_in_programs() -> (Duration, Duration) {
 struct Clock {
     queries: wgpu::QuerySet,
     resolved: wgpu::Buffer,
-    readback: Option<wgpu::Buffer>,
+    readback: wgpu::Buffer,
+    /// The frame has both timestamps.
+    full: bool,
     send: Sender<u64>,
 }
 
@@ -126,41 +129,34 @@ fn begin(clock: Res<Clock>, target: ViewQuery<&ViewTarget>, mut context: RenderC
     stamp(&clock, target.into_inner(), &mut context, 0);
 }
 
-fn end(
-    mut clock: ResMut<Clock>,
-    target: ViewQuery<&ViewTarget>,
-    device: Res<RenderDevice>,
-    mut context: RenderContext,
-) {
+fn end(mut clock: ResMut<Clock>, target: ViewQuery<&ViewTarget>, mut context: RenderContext) {
     stamp(&clock, target.into_inner(), &mut context, 1);
-    let readback = device.wgpu_device().create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: 16,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let encoder = context.command_encoder();
-    encoder.resolve_query_set(&clock.queries, 0..2, &clock.resolved, 0);
-    encoder.copy_buffer_to_buffer(&clock.resolved, 0, &readback, 0, 16);
-    clock.readback = Some(readback);
+    clock.full = true;
 }
 
-/// Wait for the frame: a queue of frames would share the GPU between them.
-fn read(mut clock: ResMut<Clock>, device: Res<RenderDevice>) {
-    let Some(readback) = clock.readback.take() else {
+/// Wait for the frame: a queue of frames would share the GPU between them. The timestamps come
+/// back in a submission of their own. In the one of the frame, the GPU can copy them before the
+/// pass that writes the second one has ended.
+fn read(mut clock: ResMut<Clock>, device: Res<RenderDevice>, queue: Res<RenderQueue>) {
+    if !std::mem::take(&mut clock.full) {
         return;
-    };
-    let send = clock.send.clone();
-    let buffer = readback.clone();
-    readback.slice(..).map_async(MapMode::Read, move |mapped| {
-        if mapped.is_ok()
-            && let Ok(bytes) = buffer.slice(..).get_mapped_range()
-        {
-            let time = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
-            let _ = send.send(time(8).saturating_sub(time(0)));
-        }
-    });
-    let _ = device.wgpu_device().poll(PollType::wait_indefinitely());
+    }
+    let device = device.wgpu_device();
+    let wait = || device.poll(PollType::wait_indefinitely()).is_ok();
+    wait();
+    let mut encoder = device.create_command_encoder(&default());
+    encoder.resolve_query_set(&clock.queries, 0..2, &clock.resolved, 0);
+    encoder.copy_buffer_to_buffer(&clock.resolved, 0, &clock.readback, 0, 16);
+    queue.submit([encoder.finish()]);
+    let bytes = clock.readback.slice(..);
+    bytes.map_async(MapMode::Read, |_| ());
+    if wait()
+        && let Ok(bytes) = bytes.get_mapped_range()
+    {
+        let time = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+        let _ = clock.send.send(time(8).saturating_sub(time(0)));
+    }
+    clock.readback.unmap();
 }
 
 fn manifests(root: &PathBuf) -> std::io::Result<Vec<PathBuf>> {
@@ -266,6 +262,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Camera3d::default(),
         Hdr,
         Msaa::Off,
+        Tonemapping::AcesFitted,
         RenderTarget::Image(target.clone().into()),
         Projection::Perspective(PerspectiveProjection {
             fov,
@@ -361,6 +358,8 @@ fn app(manifests: &[PathBuf]) -> Result<App, Box<dyn std::error::Error>> {
                 level: bevy::log::Level::ERROR,
                 ..default()
             })
+            // The render world stays in the app, where the timer reaches it.
+            .disable::<PipelinedRenderingPlugin>()
             .disable::<WinitPlugin>(),
     )
     .add_plugins(ScheduleRunnerPlugin::default())
@@ -371,6 +370,9 @@ fn app(manifests: &[PathBuf]) -> Result<App, Box<dyn std::error::Error>> {
         ..default()
     })
     .add_plugins(HumanPlugin);
+    while app.plugins_state() == PluginsState::Adding {
+        std::thread::sleep(Duration::from_millis(1));
+    }
     app.finish();
     app.cleanup();
     Ok(app)
@@ -419,11 +421,18 @@ fn time_the_opaque_pass(app: &mut App) -> Result<Receiver<u64>, Box<dyn std::err
         usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
         mapped_at_creation: false,
     });
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: 16,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
     render
         .insert_resource(Clock {
             queries,
             resolved,
-            readback: None,
+            readback,
+            full: false,
             send,
         })
         .add_systems(

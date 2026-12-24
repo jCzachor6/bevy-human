@@ -68,6 +68,8 @@ pub struct SkinRequest<'a> {
     pub face_seed: u32,
     /// The age of the body, from 0 to 1.
     pub age: f64,
+    /// The gender of the body, from 0 for a woman to 1 for a man.
+    pub gender: f64,
     pub layout: &'a Layout,
     /// Paint the colour with twice the pixels along each edge, for a human near the camera.
     pub fine: bool,
@@ -80,7 +82,14 @@ impl SkinRequest<'_> {
     /// The identity of the images of this request: the programs, the layout, and each
     /// value that a program gets. The number of threads is not a part of it.
     pub fn key(&self) -> HumanResult<ContentDigest> {
-        image_key(self.skin, self.face_seed, self.age, self.layout, self.fine)
+        image_key(
+            self.skin,
+            self.face_seed,
+            self.age,
+            self.gender,
+            self.layout,
+            self.fine,
+        )
     }
 }
 
@@ -125,6 +134,8 @@ struct Run<'a> {
     paints: Paints,
     /// See `Layer::over_seams`.
     over_seams: bool,
+    /// See `Layer::dulls`.
+    dulls: bool,
     painted: Painted,
 }
 
@@ -181,10 +192,12 @@ fn paint_with(
     let skin_inputs = typed_inputs("/skin/inputs", INPUTS, &request.skin.inputs)?;
 
     // The tone comes first: each other program gets it.
+    let gender = ("gender", PaintInput::Number(request.gender as f32));
     let tone_inputs: Vec<_> = skin_inputs
         .iter()
         .copied()
         .filter(|(name, _)| *name == "tone")
+        .chain([gender])
         .collect();
     let painted_tone = runner(&PaintJob {
         name: "skin/tone",
@@ -211,6 +224,7 @@ fn paint_with(
     let common = [
         ("tone", PaintInput::Color([tone[0], tone[1], tone[2], 255])),
         ("age", PaintInput::Number(request.age as f32)),
+        gender,
     ];
     let no_inputs = BTreeMap::<String, FaceInput>::new();
     let mut tasks = Vec::new();
@@ -290,6 +304,7 @@ fn paint_with(
             paint,
             paints: task.program.paints,
             over_seams: layers[task.layer].over_seams,
+            dulls: layers[task.layer].dulls,
             painted,
         });
     }
@@ -454,16 +469,53 @@ impl Grid<'_> {
 
     /// Call `change` for each pixel that a run of a layer over the base reaches: the pixel of
     /// the image, the pixel of the run, and how much of the layer shows there, from 1 to `FADE`.
-    /// A pixel of the margin has the layer of the pixel that lent it its paint.
-    fn over(self, run: &Run<'_>, margin: &[(u32, u32)], mut change: impl FnMut(usize, usize, u32)) {
+    /// A pixel of the margin has the layer of the pixel that lent it its paint. `shows` tells
+    /// whether the run has paint at a pixel of its own.
+    fn over(
+        self,
+        run: &Run<'_>,
+        margin: &[(u32, u32)],
+        shows: impl Fn(usize) -> bool,
+        mut change: impl FnMut(usize, usize, u32),
+    ) {
         let fade = self.layout.fade();
         let paint = run.paint;
+        // The base has a pixel more than a fine program at some borders of an island, because it
+        // can have pixels of twice the size there. Such a pixel, and the margin beside it, has the
+        // paint of the next pixel inside. A layer that fades at the border needs none.
+        let mut inside = BTreeMap::new();
+        for (pixel, source) in margin.iter().filter(|_| run.over_seams) {
+            let size = self.size() as i64;
+            let at = |pixel: u32| (i64::from(pixel) % size, i64::from(pixel) / size);
+            let ((x, y), (px, py)) = (at(*source), at(*pixel));
+            let (dx, dy) = (x - px, y - py);
+            let empty = |index: usize| !shows(index);
+            if dx.abs().max(dy.abs()) > 1
+                || inside.contains_key(source)
+                || !self.index_of(paint, *source as usize).is_some_and(empty)
+            {
+                continue;
+            }
+            let next = (1..=2)
+                .map(|step| (x + dx * step, y + dy * step))
+                .filter(|(x, y)| (0..size).contains(x) && (0..size).contains(y))
+                .filter_map(|(x, y)| self.index_of(paint, (y * size + x) as usize))
+                .find(|index| shows(*index));
+            if let Some(index) = next {
+                inside.insert(*source, index);
+            }
+        }
         let count = paint.size.0 as usize * paint.size.1 as usize * self.scale * self.scale;
         let own = (0..count).map(|index| (self.pixel_of(paint, index), index));
+        let border = inside
+            .iter()
+            .map(|(pixel, index)| (*pixel as usize, *index));
         let lent = margin.iter().filter_map(|(pixel, source)| {
-            Some((*pixel as usize, self.index_of(paint, *source as usize)?))
+            let index = inside.get(source).copied();
+            let index = index.or_else(|| self.index_of(paint, *source as usize))?;
+            Some((*pixel as usize, index))
         });
-        for (pixel, index) in own.chain(lent) {
+        for (pixel, index) in own.chain(border).chain(lent) {
             let near = if run.over_seams {
                 FADE
             } else {
@@ -675,7 +727,8 @@ fn compose_color(layout: &Layout, scale: usize, tone: [u8; 3], runs: &[Vec<Run<'
     let fade = u32::from(FADE);
     for run in runs[1..].iter().flatten().filter(colored) {
         let source = run.painted.rgba.as_chunks::<4>().0;
-        grid.over(run, &margin, |pixel, index, near| {
+        let shows = |index: usize| source[index][3] > 0;
+        grid.over(run, &margin, shows, |pixel, index, near| {
             let source = source[index];
             let alpha = (u32::from(source[3]) * near + fade / 2) / fade;
             if alpha == 0 {
@@ -758,7 +811,8 @@ fn doubled(image: &[u8], width: usize) -> Vec<u8> {
 /// `compose_color` does with the colours. The relief of the base goes to flat at a seam.
 ///
 /// A layer moves a map toward its own value: it multiplies a map whose neutral value is 255,
-/// and keeps the larger value of a map whose neutral value is 0. Where it paints nothing, it
+/// and keeps the larger value of a map whose neutral value is 0. A layer that lies on the skin
+/// makes it rougher: see `Layer::dulls`. Where it paints nothing, it
 /// changes nothing.
 fn compose_maps(layout: &Layout, plain: &Plain, runs: &[Vec<Run<'_>>]) -> (Vec<u8>, MaterialMaps) {
     let grid = Grid { layout, scale: 1 };
@@ -885,36 +939,46 @@ fn compose_maps(layout: &Layout, plain: &Plain, runs: &[Vec<Run<'_>>]) -> (Vec<u
     }
     let fade = u32::from(FADE);
     for run in runs[1..].iter().flatten().filter(mapped) {
-        grid.over(run, &margin, |pixel, index, near| {
-            let (at, target) = (index * 4, pixel * 4);
-            if let Some(normal) = &run.painted.normal {
-                let own: [u8; 3] = normal[at..at + 3].try_into().expect("three bytes");
-                if normal[at + 3] != 0 && own != FLAT {
-                    let faded: [u8; 3] = std::array::from_fn(|channel| {
-                        let mixed = u32::from(own[channel]) * near
-                            + u32::from(FLAT[channel]) * (fade - near);
-                        ((mixed + fade / 2) / fade) as u8
-                    });
-                    let under: [u8; 3] = direction[target..target + 3]
-                        .try_into()
-                        .expect("three bytes");
-                    direction[target..target + 3].copy_from_slice(&add_relief(under, faded));
+        // At the scale of the layout, all programs have the same pixels.
+        grid.over(
+            run,
+            &margin,
+            |_| true,
+            |pixel, index, near| {
+                let (at, target) = (index * 4, pixel * 4);
+                if let Some(normal) = &run.painted.normal {
+                    let own: [u8; 3] = normal[at..at + 3].try_into().expect("three bytes");
+                    if normal[at + 3] != 0 && own != FLAT {
+                        let faded: [u8; 3] = std::array::from_fn(|channel| {
+                            let mixed = u32::from(own[channel]) * near
+                                + u32::from(FLAT[channel]) * (fade - near);
+                            ((mixed + fade / 2) / fade) as u8
+                        });
+                        let under: [u8; 3] = direction[target..target + 3]
+                            .try_into()
+                            .expect("three bytes");
+                        direction[target..target + 3].copy_from_slice(&add_relief(under, faded));
+                    }
                 }
-            }
-            for (kind, map) in run.painted.maps.iter().filter(|(_, map)| map[at + 3] != 0) {
-                let Some((image, channel)) = places.get(kind) else {
-                    continue;
-                };
-                let neutral = u32::from(kind.neutral()[0]);
-                let value = (u32::from(map[at]) * near + neutral * (fade - near) + fade / 2) / fade;
-                let out = &mut packed[*image].1[target + channel];
-                *out = if neutral == 255 {
-                    ((u32::from(*out) * value + 127) / 255) as u8
-                } else {
-                    (*out).max(value as u8)
-                };
-            }
-        });
+                for (kind, map) in run.painted.maps.iter().filter(|(_, map)| map[at + 3] != 0) {
+                    let Some((image, channel)) = places.get(kind) else {
+                        continue;
+                    };
+                    let neutral = u32::from(kind.neutral()[0]);
+                    let value =
+                        (u32::from(map[at]) * near + neutral * (fade - near) + fade / 2) / fade;
+                    let out = &mut packed[*image].1[target + channel];
+                    let part = |of: u8| ((u32::from(of) * value + 127) / 255) as u8;
+                    *out = if neutral != 255 {
+                        (*out).max(value as u8)
+                    } else if run.dulls && *kind == MapKind::Roughness {
+                        255 - part(255 - *out)
+                    } else {
+                        part(*out)
+                    };
+                }
+            },
+        );
     }
     if runs
         .iter()
