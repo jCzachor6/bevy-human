@@ -30,6 +30,9 @@ pub struct Script {
     /// The velocity of the air in meters per second. It moves the hair.
     #[serde(default)]
     pub wind: [f32; 3],
+    /// Lamps beside those of the look.
+    #[serde(default)]
+    pub lamps: Vec<Lamp>,
     pub actors: Vec<Actor>,
     /// The camera at given times. Between two shots it moves smoothly.
     pub camera: Vec<Shot>,
@@ -90,6 +93,24 @@ pub struct Actor {
     /// changes smoothly.
     #[serde(default)]
     pub faces: Vec<Expression>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lamp {
+    /// The place of the lamp and the point that it shines at, in meters.
+    pub from: [f32; 3],
+    pub aim: [f32; 3],
+    /// The light at that point.
+    pub lux: f32,
+    /// As `#rrggbb`.
+    #[serde(default = "white")]
+    pub color: String,
+    /// The radius of its front in meters. A larger lamp has softer shadows.
+    #[serde(default = "radius")]
+    pub radius: f32,
+    #[serde(default)]
+    pub shadows: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -189,6 +210,12 @@ fn one() -> f32 {
 fn lens() -> f32 {
     24.0
 }
+fn white() -> String {
+    "#ffffff".into()
+}
+fn radius() -> f32 {
+    0.4
+}
 
 impl Actor {
     pub fn new(recipe: &Path) -> Self {
@@ -264,6 +291,7 @@ impl Script {
             seconds: 0.0,
             settle: settle(),
             wind: [0.0; 3],
+            lamps: Vec::new(),
             actors,
             camera: vec![shot],
         }
@@ -359,6 +387,9 @@ impl Script {
         if !shots || !gazes {
             return Err("the script names an actor that it does not have".into());
         }
+        if self.lamps.iter().any(|lamp| lamp.from == lamp.aim) {
+            return Err("a lamp shines at its own place".into());
+        }
         Ok(())
     }
 }
@@ -401,6 +432,22 @@ mod tests {
         assert_eq!(actor.place(1.0), (Vec3::new(0.5, 0.0, 0.0), 45.0));
         assert_eq!(actor.place(2.5), (Vec3::X, 135.0));
         assert_eq!(actor.place(9.0), (Vec3::X, 180.0));
+    }
+
+    #[test]
+    fn the_scripts_of_the_project_load_and_name_recipes_that_exist() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/stage");
+        let mut scripts = 0;
+        for file in std::fs::read_dir(folder).unwrap() {
+            let path = file.unwrap().path();
+            let script = Script::load(&path).unwrap();
+            for actor in &script.actors {
+                let recipe = actor.recipe.display();
+                assert!(actor.recipe.is_file(), "{}: {recipe}", path.display());
+            }
+            scripts += 1;
+        }
+        assert!(scripts > 0);
     }
 
     #[test]

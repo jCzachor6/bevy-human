@@ -1,0 +1,11 @@
+{
+  "look": "tavern",
+  "size": [1080, 1350],
+  "settle": 5,
+  "actors": [
+    { "recipe": "../humans/cast/torben.human.json", "time": 2.4, "gaze": "camera" }
+  ],
+  "camera": [
+    { "view": { "head": { "actor": 0, "yaw": -14, "height": 0.52, "drop": 0.085 } }, "fov": 12 }
+  ]
+}
