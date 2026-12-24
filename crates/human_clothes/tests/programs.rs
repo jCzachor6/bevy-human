@@ -80,7 +80,7 @@ fn each_garment_program_writes_a_valid_pattern() {
         wardrobe::{FABRICS, GARMENTS},
     };
     for garment in GARMENTS {
-        let generated = program::run(garment.program, 1).expect(garment.name);
+        let generated = program::run(garment.program, garment.inputs).expect(garment.name);
         let lists = program::lists(&generated).expect(garment.name);
         let pattern =
             Pattern::from_lists(&lists).unwrap_or_else(|error| panic!("{}: {error}", garment.name));

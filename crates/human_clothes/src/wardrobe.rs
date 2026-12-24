@@ -21,13 +21,12 @@ macro_rules! programs {
 }
 
 /// The tiling fabrics. A pattern program names them by their place in this list.
-pub const FABRICS: &[Program] =
-    programs!["fabrics": "linen", "wool", "thread", "leather", "iron", "mail", "fur", "glass"];
+pub const FABRICS: &[Program] = programs!["fabrics": "linen", "wool", "thread", "leather", "iron", "mail", "fur", "glass", "wood"];
 
 /// The trims, in the order of their strips. `finishes` in a pattern program names them by
 /// their place in this list.
 pub const TRIMS: &[Program] = programs![
-    "trims": "hem", "lozenge", "scroll", "binding", "strap", "cord", "sole", "fur", "vine",
+    "trims": "hem", "lozenge", "scroll", "binding", "strap", "cord", "sole", "fur", "vine", "braid",
 ];
 
 /// The tile that breaks up wear and dirt.
@@ -69,9 +68,14 @@ impl FormKind {
 /// A garment of the wardrobe.
 #[derive(Clone, Copy, Debug)]
 pub struct Garment {
-    /// The last part of its asset ID. The file of its program has underscores for the dashes.
+    /// The last part of its asset ID.
     pub name: &'static str,
+    /// The name of its program, without the folder and the extension.
+    pub file: &'static str,
     pub program: &'static [u8],
+    /// The inputs of the program that make this garment. Two garments can share a program: a
+    /// bodice of wool and one of leather.
+    pub inputs: &'static [(&'static str, f32)],
     pub form: FormKind,
     /// The body part that scales the distances to the body: see `dimension_scales`.
     pub dimension: &'static str,
@@ -82,10 +86,12 @@ pub struct Garment {
 }
 
 macro_rules! garments {
-    ($($name:literal $file:literal $form:ident $dimension:literal $depth:literal [$($over:literal),*];)*) => {
+    ($($name:literal $file:literal $({$($input:literal = $value:literal),*})? $form:ident $dimension:literal $depth:literal [$($over:literal),*];)*) => {
         &[$(Garment {
             name: $name,
+            file: $file,
             program: include_bytes!(concat!("../programs/patterns/", $file, ".iprop")),
+            inputs: &[$($(($input, $value)),*)?],
             form: FormKind::$form,
             dimension: $dimension,
             z_depth: $depth,
@@ -94,8 +100,8 @@ macro_rules! garments {
     };
 }
 
-/// All garments that are sewn from patterns: the name, the program, the form, the dimension,
-/// the depth, and the garments under it. A garment comes after those that it lies over.
+/// All garments that are sewn from patterns: the name, the program with its inputs, the form, the
+/// dimension, the depth, and the garments under it. A garment comes after those that it lies over.
 pub const GARMENTS: &[Garment] = garments![
     "leather-boots" "leather_boots" Woman "Foot" 150 [];
     "linen-underdress" "linen_underdress" Woman "Torso" 160 ["leather-boots"];
@@ -104,8 +110,29 @@ pub const GARMENTS: &[Garment] = garments![
     "hooded-cloak" "hooded_cloak" Woman "Torso" 500 ["wool-dress"];
     "silver-circlet" "silver_circlet" Woman "Head" 600 [];
     "silver-necklace" "silver_necklace" Woman "Torso" 80 [];
+    "leg-wraps" "leg_wraps" Woman "Leg" 120 [];
+    "ankle-boots" "leather_boots" {"ankle" = 1.0} Woman "Foot" 150 [];
+    "linen-blouse" "linen_blouse" Woman "Torso" 90 [];
+    "rolled-blouse" "linen_blouse" {"rolled" = 1.0} Woman "Torso" 90 [];
+    "gathered-skirt" "gathered_skirt" Woman "Torso" 170 ["ankle-boots", "leg-wraps"];
+    "laced-bodice" "laced_bodice" Woman "Torso" 200 ["gathered-skirt"];
+    "leather-bodice" "laced_bodice" {"leather" = 1.0} Woman "Torso" 200 ["gathered-skirt"];
+    "patched-apron" "patched_apron" Woman "Torso" 230 ["gathered-skirt", "laced-bodice"];
+    "rope-belt" "rope_belt" Woman "Torso" 400 ["gathered-skirt", "laced-bodice", "patched-apron"];
+    "sack-and-comb" "belt_things" {"sack" = -34.0, "comb" = 33.0} Woman "Torso" 410 ["gathered-skirt", "laced-bodice", "patched-apron"];
+    "herb-bundle" "belt_things" {"herbs" = 44.0} Woman "Torso" 410 ["gathered-skirt", "laced-bodice", "patched-apron"];
+    "shears" "belt_things" {"shears" = 25.0} Woman "Torso" 410 ["gathered-skirt", "laced-bodice", "patched-apron"];
     "linen-shirt" "linen_shirt" Man "Torso" 90 [];
     "wool-trousers" "wool_trousers" Man "Leg" 100 [];
+    "patched-trousers" "wool_trousers" {"patched" = 1.0} Man "Leg" 100 [];
+    "loose-shirt" "loose_shirt" Man "Torso" 110 ["wool-trousers"];
+    "rolled-shirt" "loose_shirt" {"rolled" = 1.0} Man "Torso" 110 ["wool-trousers"];
+    "low-boots" "leather_boots" {"ankle" = 1.0} Man "Foot" 150 [];
+    "corded-gaiters" "leg_wraps" {"corded" = 1.0} Man "Leg" 140 [];
+    "torn-vest" "open_vest" Man "Torso" 210 ["loose-shirt"];
+    "stitched-cuirass" "stitched_cuirass" Man "Torso" 300 [];
+    "rope-girdle" "rope_belt" {"aside" = 56.0} Man "Torso" 400 ["loose-shirt", "torn-vest"];
+    "spoon-and-sack" "belt_things" {"spoon" = -30.0, "sack" = 52.0} Man "Torso" 410 ["loose-shirt", "torn-vest"];
     "cuffed-boots" "cuffed_boots" Man "Foot" 150 [];
     "quilted-coat" "quilted_coat" Man "Torso" 200 [];
     "mail-skirt" "mail_skirt" Man "Torso" 250 ["quilted-coat"];
@@ -116,7 +143,7 @@ pub const GARMENTS: &[Garment] = garments![
     "hunter-belt" "hunter_belt" Man "Torso" 400 ["quilted-coat", "mail-skirt"];
 ];
 
-/// All programs of the wardrobe with their folders.
+/// All programs of the wardrobe with their folders and names, each of them once.
 pub fn programs() -> impl Iterator<Item = (&'static str, &'static str, &'static [u8])> {
     let list = |folder, programs: &'static [Program]| {
         programs.iter().map(move |p| (folder, p.name, p.bytes))
@@ -124,5 +151,11 @@ pub fn programs() -> impl Iterator<Item = (&'static str, &'static str, &'static 
     list("fabrics", FABRICS)
         .chain([GRIME, CRUMPLE].map(|p| ("fabrics", p.name, p.bytes)))
         .chain(list("trims", TRIMS))
-        .chain(GARMENTS.iter().map(|g| ("patterns", g.name, g.program)))
+        .chain(
+            GARMENTS
+                .iter()
+                .enumerate()
+                .filter(|(i, g)| GARMENTS[..*i].iter().all(|other| other.file != g.file))
+                .map(|(_, g)| ("patterns", g.file, g.program)),
+        )
 }

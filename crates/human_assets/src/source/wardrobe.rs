@@ -21,8 +21,6 @@ use std::{
     sync::{Mutex, OnceLock},
 };
 
-/// The seed of every program of the wardrobe.
-const SEED: u32 = 1;
 /// The roughness of a garment material that has no garment images, far away.
 const ROUGHNESS: f32 = 0.85;
 
@@ -51,15 +49,14 @@ impl Sewing<'_> {
         let Some(root) = self.programs else {
             return Ok(Cow::Borrowed(built_in));
         };
-        let file = format!("{}.iprop", name.replace('-', "_"));
-        let path = root.join(folder).join(file);
+        let path = root.join(folder).join(format!("{name}.iprop"));
         std::fs::read(&path)
             .map(Cow::Owned)
             .map_err(|error| AssetError::new("HUMAN_ASSET_IO", path.display(), error))
     }
 
     fn pattern(&self, garment: &Garment) -> AssetResult<Cow<'static, [u8]>> {
-        self.program("patterns", garment.name, garment.program)
+        self.program("patterns", garment.file, garment.program)
     }
 }
 
@@ -132,8 +129,7 @@ struct Shared {
 
 fn shared(sewing: &Sewing<'_>, textures: &mut Textures) -> AssetResult<Shared> {
     let run = |folder: &str, program: &wardrobe::Program| {
-        program::run(&sewing.program(folder, program.name, program.bytes)?, SEED)
-            .map_err(from_human)
+        program::run(&sewing.program(folder, program.name, program.bytes)?, &[]).map_err(from_human)
     };
     let mut keep = |picture: &images::Picture| -> AssetResult<String> {
         let (path, bytes) = png(picture)?;
@@ -235,7 +231,7 @@ pub(super) fn sew(
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 let generated =
-                    program::run(&sewing.pattern(garment)?, SEED).map_err(from_human)?;
+                    program::run(&sewing.pattern(garment)?, garment.inputs).map_err(from_human)?;
                 let lists = program::lists(&generated).map_err(from_human)?;
                 let pattern = Pattern::from_lists(&lists).map_err(from_human)?;
                 let hanging: Vec<_> = under
@@ -314,7 +310,7 @@ fn prepare(
     package: &str,
     shared: &Shared,
 ) -> AssetResult<Dressed> {
-    let generated = program::run(program, SEED).map_err(from_human)?;
+    let generated = program::run(program, garment.inputs).map_err(from_human)?;
     let [color, relief] = images::sheet(&generated).map_err(from_human)?;
     let (color_path, color) = png(&color)?;
     let (relief_path, relief) = png(&relief)?;

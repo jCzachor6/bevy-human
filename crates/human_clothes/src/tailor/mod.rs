@@ -9,6 +9,7 @@ mod cut;
 mod field;
 mod finish;
 mod form;
+mod fray;
 #[cfg(feature = "ips")]
 pub mod images;
 mod mesh;
@@ -29,7 +30,7 @@ pub use pattern::{Lists, Pattern};
 use cut::Finder;
 use field::{Field, Solid};
 use human_core::{HumanResult, Vec2, Vec3};
-use pattern::error;
+use pattern::{Bind, error};
 use settle::{Cinch, Cloth, Schedule};
 use sew::Sewn;
 use std::collections::BTreeMap;
@@ -123,7 +124,7 @@ fn lay(pattern: &Pattern, sewn: &Sewn, form: &Form, field: &Field, spacing: f32)
             if piece.mirrored {
                 place.x = -place.x;
             }
-            let start = form.carry(place);
+            let start = form.carry(place, panel.bind);
             let on = field.settle(start, node.clearance);
             let mut p = start.lerp(on, panel.cling);
             if field.sample(p).0 < node.clearance {
@@ -288,7 +289,7 @@ pub fn settle(pattern: &Pattern, form: &Form, under: &[Under<'_>]) -> HumanResul
         form.posed(&pattern.stays)
     };
     for cloth in under {
-        field.add_cloth(
+        field.add_layer(
             &Solid {
                 positions: cloth.points,
                 triangles: if pattern.whole {
@@ -301,7 +302,8 @@ pub fn settle(pattern: &Pattern, form: &Form, under: &[Under<'_>]) -> HumanResul
         );
     }
     let ground = |field| {
-        let used = !pattern.straps.is_empty() || !pattern.fixtures.is_empty();
+        let straps = [&pattern.straps, &pattern.presses];
+        let used = straps.iter().any(|s| !s.is_empty()) || !pattern.fixtures.is_empty();
         used.then_some(field)
     };
     if pattern.panels.is_empty() {
@@ -382,7 +384,7 @@ pub fn settle(pattern: &Pattern, form: &Form, under: &[Under<'_>]) -> HumanResul
                 .belts
                 .iter()
                 .map(|b| Cinch {
-                    height: form.carry(Vec3::new(0., b.height, 0.12)).y,
+                    height: form.carry(Vec3::new(0., b.height, 0.12), Bind::Tights).y,
                     half_width: b.half_width,
                     distance: b.distance,
                 })

@@ -1,13 +1,22 @@
 //! Runs a pattern program with the embedded Infinite Props runtime.
 use super::pattern::{Lists, error};
 use human_core::HumanResult;
-use infinite_props::{Generated, OutputKind, Program, Request};
+use infinite_props::{Generated, InputValue, OutputKind, Program, Request};
 
-/// The lists and the images of a pattern program for this seed.
-pub fn run(program: &[u8], seed: u32) -> HumanResult<Generated> {
+/// The seed of every program of the wardrobe.
+const SEED: u32 = 1;
+
+/// The lists and the images that a program writes for these inputs. The others keep their
+/// defaults.
+pub fn run(program: &[u8], inputs: &[(&str, f32)]) -> HumanResult<Generated> {
+    let request = inputs
+        .iter()
+        .fold(Request::seed(SEED), |request, (name, value)| {
+            request.input(*name, InputValue::F32(*value))
+        });
     Program::load(program)
         .map_err(|e| error(format!("the pattern program could not load: {e}")))?
-        .generate(&Request::seed(seed))
+        .generate(&request)
         .map_err(|e| error(format!("the pattern program could not run: {e}")))
 }
 

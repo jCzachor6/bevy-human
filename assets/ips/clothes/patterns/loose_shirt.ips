@@ -1,0 +1,425 @@
+// A loose linen shirt that hangs over the trousers. It has a slit at the neck, and its sleeves
+// go to the wrist or are rolled up. Hard work tore its hem. All lengths are in millimeters.
+import body from "body.ips"
+
+asset LooseShirt {
+  size 1024x1024
+  // 1 rolls the sleeves up to the elbow.
+  input f32 rolled = 0.0
+  // 1 keeps the hem whole, and sews a braid on the neck, the cuffs and the hem.
+  input f32 fine = 0.0
+  output list rect panels
+  output list rect traits
+  output list point sheet
+  output list circle place
+  output list circle fit
+  output list point motion
+  output list circle creases
+  output list rect weaves
+  output list rect seams
+  output list rect spans
+  output list rect hems
+  output list rect finishes
+  output list rect frays
+  output list rect fray_looks
+  output list circle belts
+  output list point cut
+  output list point size
+  output list point limits
+  output list point whole
+  output list rect fabric
+  output list rect dyes
+  output list point used
+  output list rect cords
+  output list rect cord_points
+  output normal relief
+  output ao shade
+  output clearcoat wear
+  output subsurface dirt
+
+  // Pixels for a millimeter of the sheet.
+  const f32 scale = 0.930909
+  const f32 wide_size = 1100.0
+  const f32 waist = 218.0
+  const f32 long = 318.0
+  const i32 arm_rows = 13
+  const i32 low_rows = 8
+  const i32 low_cols = 25
+
+  // Front: the edge at the neck and along the slit, and the edge at the arm.
+  palette neck_x = [68.0, 67.0, 58.0, 34.0, 9.0, 0.019, 0.006, 0.0, 0.0]
+  palette neck_t = [88.0, 73.0, 57.0, 44.0, 38.0, 0.0, 0.0, 0.0, 0.0]
+  palette arm_edge_x = [175.0, 168.0, 158.0, 152.0, 153.0, 0.5, 0.5, 0.5, 0.5]
+  palette arm_edge_t = [88.0, 66.0, 46.0, 28.0, 12.0, 0.0, 0.0, 0.0, 0.0]
+  palette nape_x = [68.0, 62.0, 35.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]
+  palette nape_t = [88.0, 99.0, 110.0, 114.0, 134.0, 0.0, 0.0, 0.0, 0.0]
+  palette back_edge_x = [175.0, 170.0, 163.0, 158.0, 157.0, 0.5, 0.5, 0.5, 0.5]
+  palette back_edge_t = [88.0, 108.0, 126.0, 144.0, 162.0, 0.0, 0.0, 0.0, 0.0]
+  palette levels = [0.0, 0.0, 0.0, 0.0, 0.0, 432.0, 388.0, 304.0, 218.0]
+
+  draw {
+    up = int(rolled + 0.5)
+    good = int(fine + 0.5)
+    weaves = {0.24, 0.9, 26.0, 32.0}
+    cut = {8.5, 4.5}
+    size = {wide_size, wide_size}
+    limits = {17000, 60.0}
+    whole = {1.0, 0.0}
+    fabric = {3.5, 0.26, 0.9, 0.12}
+    dyes = {168.0, 150.0, 118.0, 0.0}
+    dyes = {168.0, 150.0, 118.0, 0.0}
+    if (good == 1) { dyes = {122.0, 36.0, 32.0, 2.0} } else { dyes = {112.0, 88.0, 58.0, 2.0} }
+    used = {0.40, 0.60}
+    for side in 0..2 {
+      panels = {9, 6, 1, 0}
+      traits = {1.0, 34.0, 0.0, 26.0}
+      for r in 0..9 {
+        for c in 0..6 {
+          s = float(c) / 5.0
+          p = bodice(side, r, s)
+          sheet = bodice_sheet(side, r, c)
+          place = {p.x, p.y, bodice_z(side, r, s).x}
+          // The body is wide, and longer than the trunk: it hangs over the belt.
+          f = float(r) / 8.0
+          fit = {lerp(2.5, 7.0, min(float(r) / 4.0, 1.0)), lerp(1.05, 1.20, smoothstep(0.3, 0.9, f)), 1.0 + 0.09 * smoothstep(0.5, 0.9, f)}
+          held = 0.0
+          if (r == 0) { held = 1.0 }
+          if (c == 0 && r < 5) { held = 0.6 }
+          motion = {held, 0.0}
+        }
+      }
+    }
+    creases = {0, 0, 4}
+    creases = {1, 0, 3}
+    creases = {1, 0, 5}
+    // The sleeve, from the armhole to the wrist or to the roll.
+    last = 326.0
+    if (up == 1) { last = 178.0 }
+    panels = {arm_rows, 17, 1, 0}
+    traits = {1.0, 0.0, 0.0, 26.0}
+    for r in 0..arm_rows {
+      for c in 0..17 {
+        a = float(c) / 16.0
+        along = sleeve_along(r, last)
+        f = clamp(along / last, 0.0, 1.0)
+        p = sleeve(r, a, last)
+        bag = 7.0 * sin(3.1415927 * f)
+        sheet = sleeve_sheet(a, along)
+        place = {p.x, p.y, sleeve_z(r, a, last).x}
+        // It is wide at the elbow and longer than the arm, so it breaks into folds above the hand.
+        out = 5.0 + bag
+        across = 1.10 + 0.20 * smoothstep(-0.05, 0.4, f)
+        down = 1.0 + 0.13 * smoothstep(0.0, 0.2, f)
+        held = 0.0
+        if (r == arm_rows - 1) { held = 1.0; out = 3.5; across = 1.24; down = 1.0 }
+        fit = {out, across, down}
+        motion = {held, 0.0}
+      }
+    }
+    // Below the waist: a quarter of the cloth in front and one on the back.
+    for side in 0..2 {
+      panels = {low_rows, low_cols, 1, 0}
+      traits = {0.0, 0.0, 2.0, 60.0}
+      for r in 0..low_rows {
+        for c in 0..low_cols {
+          t = float(r) / float(low_rows - 1)
+          s = float(c) / float(low_cols - 1)
+          down = 0.0
+          if (r == low_rows - 1 && good == 0) { down = torn(side, c) }
+          p = tail(side, s, t)
+          sheet = tail_at(side, s, t) + {0.0, down}
+          place = {p.x, p.y - down, tail_z(side, s, t).x}
+          fit = {8.0, 0.0, 0.0}
+          motion = {0.0, 0.75 * smoothstep(0.05, 0.6, t)}
+        }
+      }
+    }
+    belts = {waist, 22.0, 9.0}
+
+    // The middle of the front below the slit, and the middle of the back.
+    seams = {3, 3, 1, 0}
+    spans = {7, 8, 7, 8}
+    seams = {7, 7, 1, 0}
+    spans = {3, 8, 3, 8}
+    seams = {0, 4, 0, 0}
+    spans = {0, 5, 0, 5}
+    seams = {1, 5, 0, 0}
+    spans = {5, 8, 5, 8}
+    seams = {8, 1, 0, 0}
+    spans = {0, 8, 5, 0}
+    seams = {8, 5, 0, 0}
+    spans = {8, 16, 0, 5}
+    seams = {11, 9, 0, 0}
+    spans = {0, arm_rows - 1, 0, arm_rows - 1}
+    // The waist, the middle of the front and of the back. The sides stay open at the hem.
+    seams = {2, 12, 0, 0}
+    spans = {0, 5, 0, low_cols - 1}
+    seams = {6, 16, 0, 0}
+    spans = {0, 5, 0, low_cols - 1}
+    seams = {15, 15, 1, 0}
+    spans = {0, low_rows - 1, 0, low_rows - 1}
+    seams = {19, 19, 1, 0}
+    spans = {0, low_rows - 1, 0, low_rows - 1}
+    seams = {13, 17, 0, 0}
+    spans = {0, low_rows - 3, 0, low_rows - 3}
+    band = 0.0
+    if (good == 1) { band = 14.0 }
+    hems = {3, 0, 4, 0}
+    finishes = {2.4, 8.0, max(band, 9.0), 9 * good}
+    hems = {3, 4, 7, 0}
+    finishes = {2.2, 8.0, max(band, 9.0), 9 * good}
+    hems = {7, 0, 3, 0}
+    finishes = {2.4, 8.0, max(band, 9.0), 9 * good}
+    hems = {13, low_rows - 3, low_rows - 1, 0}
+    finishes = {1.8, 8.0, 0.0, 0}
+    hems = {17, low_rows - 3, low_rows - 1, 0}
+    finishes = {1.8, 8.0, 0.0, 0}
+    for side in 0..2 {
+      hems = {14 + 4 * side, 0, low_cols - 1, 0}
+      if (good == 1) {
+        finishes = {2.0, 11.0, 14.0, 9}
+      } else {
+        finishes = {1.2, 3.5, 0.0, 0}
+        frays = {14 + 4 * side, 0, low_cols - 1, 2.4}
+        fray_looks = {17.0, 1.4, 46.0, 100.0}
+      }
+    }
+    if (up == 1) {
+      // The roll lies outside of the sleeve.
+      panels = {6, 17, 1, 0}
+      traits = {0.0, 0.0, 0.0, 14.0}
+      for r in 0..6 {
+        for c in 0..17 {
+          a = float(c) / 16.0
+          f = float(r) / 5.0
+          turn = 6.2831853 * a
+          out = 5.0 + 11.0 * sin(2.4 * min(f * 1.6, 1.0)) + 2.5 * sin(turn * 2.0 + 1.0) * f
+          arm = body.Arm(along = last - (46.0 + 6.0 * sin(turn + 2.0)) * f, turn = 0.5 - a, out = out)
+          sheet = {770.0 + (a - 0.5) * 420.0, 575.0 + 12.0 * float(r)}
+          place = {arm.x, arm.y, arm.z}
+          fit = {out - 1.0, 1.0, 1.0}
+          motion = {1.0, 0.0}
+        }
+      }
+      seams = {10, 20, 0, 0}
+      spans = {0, 16, 0, 16}
+      seams = {23, 21, 0, 0}
+      spans = {0, 5, 0, 5}
+      hems = {22, 0, 16, 0}
+      finishes = {3.4, 6.0, 0.0, 0}
+    } else {
+      hems = {10, 0, 16, 0}
+      finishes = {2.0, 10.0, max(band, 13.0), 9 * good}
+    }
+    thong(good)
+    paint()
+  }
+
+  // The hem is torn: long waves, and a few deep notches.
+  torn(side: i32, c: i32) -> f32 {
+    n = seed.initial().fork("hem").fork(side).fork(c)
+    if (c == 0 || c == low_cols - 1) { return -4.0 }
+    cut_in = roll(n, 0.0, 1.0)
+    if (cut_in < 0.18) { return -20.0 }
+    return roll(n.fork("wave"), -9.0, 9.0)
+  }
+  // A string laces the slit, and its ends hang down.
+  thong(good: i32) {
+    for i in 0..2 {
+      for way in 0..2 {
+        left = float((i + way) % 2)
+        p = bodice_at(0, 0.0, 0.555 + 0.125 * float(i)) + {5.0, 0.0}
+        q = bodice_at(0, 0.0, 0.680 + 0.125 * float(i)) + {5.0, 0.0}
+        cords = {4, 102, 5, 5}
+        cord_points = {p.x + left * wide_size, p.y, -1.0, 1.3}
+        cord_points = {p.x - 4.0 + left * wide_size, p.y + 2.0, 2.0 + float(way), 1.3}
+        cord_points = {q.x - 4.0 + (1.0 - left) * wide_size, q.y - 2.0, 2.0 + float(way), 1.3}
+        cord_points = {q.x + (1.0 - left) * wide_size, q.y, -1.0, 1.3}
+      }
+    }
+    for half in 0..2 {
+      p = bodice_at(0, 0.0, 0.555) + {5.0 + float(half) * wide_size, 0.0}
+      cords = {5, 102, 5, 5}
+      for i in 0..5 {
+        f = float(i) / 4.0
+        cord_points = {p.x + 8.0 * sin(f * 3.0) + 5.0 * f, p.y + f * (76.0 + 21.0 * float(half)), 1.6 + 2.6 * sin(f * 2.4), 1.3}
+      }
+    }
+  }
+
+  paint() {
+    s = seed.initial()
+    cloud = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.008, 0.008}, 0.0, s.fork("cloud"), 5, 0.8, noise.above, 0.2)
+    fade = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.018, 0.012}, 0.08, s.fork("fade"), 4, 0.4, noise.above, 0.2)
+    spot = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.016, 0.018}, 0.13, s.fork("spot"), 6, 0.18, noise.above, 0.3)
+    layer lines(alpha = surface.source_over) { seam_lines() }
+    seam = mask.from(lines)
+    rect(0, 0, 1024, 1024, #d2d2d2)
+    surface.paint(cloud, #e8e8e878, blend = surface.source_over)
+    surface.paint(fade, #a4a4a46e, blend = surface.source_over)
+    surface.paint(spot, #8c8c8c6e, blend = surface.source_over)
+    surface.paint(seam.blur(2.0), #8c8c8c96, blend = surface.source_over)
+    surface.paint(seam, #7c7c7c82, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #505050)
+      surface.paint(mask.expand(seam, 3).blur(1.4), #b4b4b4c8)
+      surface.paint(seam, #202020)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(4.2, 1.3)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #ffffff)
+      surface.paint(seam.blur(2.5), #787878)
+    }
+    shade = dark
+    layer rub(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #202020)
+      surface.paint(fade, #64646496)
+    }
+    wear = rub
+    layer soil(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #3c3c3c)
+      // The sleeve gets dirtier toward the hand, and the tails toward the hem.
+      for i in 0..46 {
+        v = 60 + i * 4
+        rect(520, 120 + i * 11, 504, 11, rgb(v, v, v))
+        rect(0, 700 + i * 7, 1024, 7, rgb(v, v, v))
+      }
+      surface.paint(spot, #e6e6e6b4)
+    }
+    dirt = soil
+  }
+  seam_lines() {
+    for k in 0..24 {
+      f = float(k) / 24.0
+      g = float(k + 1) / 24.0
+      for side in 0..2 {
+        line(bodice_at(side, 1.0, f) * scale, bodice_at(side, 1.0, g) * scale, 2, #ffffff)
+        line(bodice_at(side, f, 0.0) * scale, bodice_at(side, g, 0.0) * scale, 2, #ffffff)
+        line(tail_at(side, 0.0, f) * scale, tail_at(side, 0.0, g) * scale, 2, #ffffff)
+        line(tail_at(side, 1.0, f) * scale, tail_at(side, 1.0, g) * scale, 2, #ffffff)
+      }
+      line(sleeve_sheet(f, -118.0) * scale, sleeve_sheet(g, -118.0) * scale, 2, #ffffff)
+    }
+  }
+
+  // The tails: they start as a cone around the hips, with room for the trousers.
+  tail_turn(side: i32, s: f32) -> f32 {
+    if (side == 1) { return 3.1415927 - 1.5707963 * s }
+    return 1.5707963 * s
+  }
+  tail(side: i32, s: f32, t: f32) -> vec2 {
+    share = 0.5 * s
+    if (side == 1) { share = 1.0 - 0.5 * s }
+    y = waist - long * t * 0.98
+    w = body.Torso(share = share, height = max(y, -28.0), out = 8.0 + 22.0 * t + (4.0 + 8.0 * t) * (1.0 + cos(s * 18.849556 + 1.1 * sin(s * 6.2831853))) * 0.5)
+    return {w.x, y}
+  }
+  tail_z(side: i32, s: f32, t: f32) -> vec2 {
+    share = 0.5 * s
+    if (side == 1) { share = 1.0 - 0.5 * s }
+    y = waist - long * t * 0.98
+    w = body.Torso(share = share, height = max(y, -28.0), out = 8.0 + 22.0 * t + (4.0 + 8.0 * t) * (1.0 + cos(s * 18.849556 + 1.1 * sin(s * 6.2831853))) * 0.5)
+    return {w.z, 0.0}
+  }
+  tail_at(side: i32, s: f32, t: f32) -> vec2 {
+    return {24.0 + 380.0 * float(side) + s * lerp(268.0, 336.0, t), 660.0 + long * t}
+  }
+
+  // A node on the body: rows 0 to 4 over the shoulder, and the others around the trunk.
+  share_of(side: i32, s: f32, r: i32) -> f32 {
+    if (side == 0) { return lerp(neck_x[r], arm_edge_x[r], s) }
+    return lerp(nape_x[r], back_edge_x[r], s)
+  }
+  yoke(side: i32, r: i32, s: f32) -> vec2 {
+    if (side == 0) { return {lerp(neck_x[r], arm_edge_x[r], s), lerp(neck_t[r], arm_edge_t[r], s)} }
+    return {lerp(nape_x[r], back_edge_x[r], s), lerp(nape_t[r], back_edge_t[r], s)}
+  }
+  bodice(side: i32, r: i32, s: f32) -> vec2 {
+    if (r >= 5) {
+      t = body.Torso(share = share_of(side, s, r), height = levels[r], out = 7.0)
+      return {t.x, t.y}
+    }
+    y = yoke(side, r, s)
+    p = body.Yoke(beside = y.x, turn = y.y, out = 3.0)
+    return {p.x, p.y}
+  }
+  bodice_z(side: i32, r: i32, s: f32) -> vec2 {
+    if (r >= 5) {
+      t = body.Torso(share = share_of(side, s, r), height = levels[r], out = 7.0)
+      return {t.z, 0.0}
+    }
+    y = yoke(side, r, s)
+    p = body.Yoke(beside = y.x, turn = y.y, out = 3.0)
+    return {p.z, 0.0}
+  }
+  distance(side: i32, r0: i32, s0: f32, r1: i32, s1: f32) -> f32 {
+    a = bodice(side, r0, s0)
+    b = bodice(side, r1, s1)
+    c = bodice_z(side, r0, s0)
+    d = bodice_z(side, r1, s1)
+    return sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (c.x - d.x) * (c.x - d.x))
+  }
+  // The place on the sheet: the way along the row from the middle, and the way down to the waist.
+  bodice_sheet(side: i32, r: i32, c: i32) -> vec2 {
+    x = neck_x[r]
+    if (side == 1) { x = nape_x[r] }
+    if (r >= 5) {
+      if (side == 0) { x = neck_x[r] * 430.0 } else { x = 0.0 }
+    }
+    for k in 0..c { x = x + distance(side, r, float(k) / 5.0, r, float(k + 1) / 5.0) }
+    y = 440.0
+    s = float(c) / 5.0
+    for k in r..8 { y = y - distance(side, k, s, k + 1, s) }
+    return {14.0 + 254.0 * float(side) + x, y}
+  }
+  bodice_at(side: i32, s: f32, t: f32) -> vec2 {
+    r = min(int(t * 8.0), 7)
+    c = min(int(s * 5.0), 4)
+    u = s * 5.0 - float(c)
+    v = t * 8.0 - float(r)
+    return lerp(lerp(bodice_sheet(side, r, c), bodice_sheet(side, r, c + 1), u), lerp(bodice_sheet(side, r + 1, c), bodice_sheet(side, r + 1, c + 1), u), v)
+  }
+
+  sleeve_along(r: i32, last: f32) -> f32 {
+    if (r == 0) { return 0.0 - 118.0 }
+    if (r == 1) { return 0.0 - 36.0 }
+    return last * float(r - 2) / float(arm_rows - 3)
+  }
+  sleeve_sheet(a: f32, along: f32) -> vec2 {
+    cap = 56.0 * (1.0 + cos(a * 6.2831853)) * smoothstep(110.0, -118.0, along)
+    return {792.0 + (a - 0.5) * lerp(440.0, 330.0, smoothstep(-118.0, 320.0, along)), 20.0 + 118.0 + along * 1.1 + cap}
+  }
+  // The armhole goes from the side (a = 0) over the front to the shoulder (0.5) and down the back.
+  hole(a: f32) -> vec2 {
+    f = 5.0 * (1.0 - 2.0 * a)
+    side = 0
+    if (a > 0.5) { f = 5.0 * (2.0 * a - 1.0); side = 1 }
+    i = int(min(f, 4.999))
+    return {float(i + side * 100), f - float(i)}
+  }
+  sleeve(r: i32, a: f32, last: f32) -> vec2 {
+    h = hole(a)
+    i = int(h.x)
+    side = i / 100
+    i = i % 100
+    edge = lerp(bodice(side, i, 1.0), bodice(side, i + 1, 1.0), h.y)
+    if (r == 0) { return edge }
+    arm = body.Arm(along = max(sleeve_along(r, last), 0.0), turn = 0.5 - a, out = 9.0)
+    if (r == 1) { return lerp(edge, {arm.x, arm.y}, 0.5) }
+    return {arm.x, arm.y}
+  }
+  sleeve_z(r: i32, a: f32, last: f32) -> vec2 {
+    h = hole(a)
+    i = int(h.x)
+    side = i / 100
+    i = i % 100
+    p = bodice_z(side, i, 1.0)
+    q = bodice_z(side, i + 1, 1.0)
+    edge = lerp(p.x, q.x, h.y)
+    if (r == 0) { return {edge, 0.0} }
+    arm = body.Arm(along = max(sleeve_along(r, last), 0.0), turn = 0.5 - a, out = 9.0)
+    if (r == 1) { return {lerp(edge, arm.z, 0.5), 0.0} }
+    return {arm.z, 0.0}
+  }
+}

@@ -1,4 +1,6 @@
 // A mantle of wolf fur around the neck and over both shoulders. All lengths are in millimeters.
+import ways from "ways.ips"
+
 asset FurMantle {
   size 256x256
   output list rect panels
@@ -21,7 +23,10 @@ asset FurMantle {
   output list point used
   output list rect piles
   output list rect pile_looks
-  output list circle partings
+  output list rect straps
+  output list rect strap_points
+  output list rect strap_fits
+  output list rect strap_ties
   output normal relief
 
   const i32 rows = 7
@@ -69,13 +74,15 @@ asset FurMantle {
     // Tufts: the spacing, the length and the width; the lift, the stray, the points, the trim.
     piles = {0, 8.8, 50.0, 12.0}
     pile_looks = {25.0, 30.0, 4, 7}
-    // Where straps cross the shoulders, they press the fur down.
-    for i in 0..10 {
-      s = 0.04 + 0.10 * float(i)
-      d = lerp(44.0, 88.0, smoothstep(0.3, 0.9, s))
-      for half in 0..2 {
-        partings = {250.0 + (250.0 + d) * sin(1.25 * (s - 0.5)) + 640.0 * float(half), 40.0 + (250.0 + d) * cos(1.25 * (s - 0.5)) - 200.0, 23.0}
+    // The crossed straps lie on the mantle and press the fur down.
+    for k in 0..2 {
+      straps = {13, 300, 38.0, 3.6}
+      for i in 0..13 {
+        way = ways.Crossed(point = i)
+        strap_points = {way.x * (1.0 - 2.0 * float(k)), way.y, way.z, 1.0}
       }
+      strap_fits = {3.0 + 4.4 * float(k), 160, 1.0, 1.0}
+      strap_ties = {0.0, 0.0, 0.0, 0.0}
     }
   }
 

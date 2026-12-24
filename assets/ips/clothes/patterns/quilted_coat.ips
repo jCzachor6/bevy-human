@@ -94,7 +94,8 @@ asset QuiltedCoat {
     // The skirt: a front and a back quarter, open in front, at the side and at the back.
     for side in 0..2 {
       panels = {7, 6, 1, 0}
-      traits = {0.0, 0.0, 1.0, 90.0}
+      // The skirt is short and split: each part follows its own thigh.
+      traits = {0.0, 0.0, 0.0, 90.0}
       for r in 0..7 {
         for c in 0..6 {
           t = float(r) / 6.0

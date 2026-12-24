@@ -2,10 +2,13 @@
 //! panel on the body with its gradient.
 use human_core::Vec3;
 
-/// Exact distances reach this far from a surface. Farther cells take the distance of a
-/// neighbor and one more step.
+/// Exact distances reach this far from a surface. Farther cells take theirs from their neighbors.
 const BAND: f32 = 0.030;
 const FAR: f32 = 1.0e3;
+
+/// Beside the open edge of a sheet nothing is behind it: there the way to the sheet leans against
+/// its normal by less than this.
+const EDGE: f32 = 0.35;
 
 /// A signed distance in meters: negative inside the body.
 #[derive(Clone)]
@@ -75,6 +78,24 @@ pub(super) fn normals(positions: &[Vec3], triangles: &[[u32; 3]]) -> Vec<Vec3> {
     sums.into_iter().map(Vec3::normalize_or_zero).collect()
 }
 
+/// The distance of a cell whose neighbors on the three axes have these distances, when the
+/// distance grows by `step` from cell to cell.
+fn beyond(mut near: [f32; 3], step: f32) -> f32 {
+    near.sort_by(f32::total_cmp);
+    let [a, b, c] = near;
+    let one = a + step;
+    if one <= b {
+        return one;
+    }
+    let two = (a + b + (2. * step * step - (a - b).powi(2)).max(0.).sqrt()) / 2.;
+    if two <= c {
+        return two;
+    }
+    let sum = a + b + c;
+    let rest = sum * sum - 3. * (a * a + b * b + c * c - step * step);
+    (sum + rest.max(0.).sqrt()) / 3.
+}
+
 impl Field {
     /// The union of closed surfaces, with this much room around them.
     pub fn new(solids: &[Solid<'_>], cell: f32, room: f32) -> Self {
@@ -100,7 +121,7 @@ impl Field {
             values: Vec::new(),
         };
         for solid in solids {
-            let mut distances = field.band(solid, true);
+            let mut distances = field.band(solid, Some(0.));
             field.spread(&mut distances);
             if field.values.is_empty() {
                 field.values = distances;
@@ -134,7 +155,17 @@ impl Field {
 
     /// Add an open sheet of cloth with a thickness: other cloth stays off both its sides.
     pub fn add_cloth(&mut self, cloth: &Solid<'_>, thickness: f32) {
-        let distances = self.band(cloth, false);
+        self.add(cloth, thickness, None);
+    }
+
+    /// Add a garment that other cloth lies over. What is behind the sheet counts as inside, so
+    /// cloth that starts between two of its folds comes out in front of them.
+    pub fn add_layer(&mut self, cloth: &Solid<'_>, thickness: f32) {
+        self.add(cloth, thickness, Some(EDGE));
+    }
+
+    fn add(&mut self, cloth: &Solid<'_>, thickness: f32, inside: Option<f32>) {
+        let distances = self.band(cloth, inside);
         for (v, d) in self.values.iter_mut().zip(distances) {
             *v = v.min(d - thickness);
         }
@@ -158,9 +189,10 @@ impl Field {
         }
     }
 
-    /// Exact distances near the surface, and `FAR` elsewhere. The slabs of the grid are
+    /// Exact distances near the surface, and `FAR` elsewhere. They are negative behind it, when
+    /// the way there leans against its normal by more than `inside`. The slabs of the grid are
     /// independent, so the number of threads does not change a value.
-    fn band(&self, solid: &Solid<'_>, signed: bool) -> Vec<f32> {
+    fn band(&self, solid: &Solid<'_>, inside: Option<f32>) -> Vec<f32> {
         let [nx, ny, nz] = self.size;
         let smooth = normals(solid.positions, solid.triangles);
         let mut values = vec![FAR; nx * ny * nz];
@@ -199,15 +231,15 @@ impl Field {
                                     if d >= v.abs() || d > BAND {
                                         continue;
                                     }
-                                    let inside = signed && {
+                                    let behind = inside.is_some_and(|least| {
                                         let n: Vec3 = t
                                             .iter()
                                             .zip(w)
                                             .map(|(i, w)| smooth[*i as usize] * w)
                                             .sum();
-                                        (p - q).dot(n) < 0.
-                                    };
-                                    *v = if inside { -d } else { d };
+                                        (p - q).dot(n) < -least * d
+                                    });
+                                    *v = if behind { -d } else { d };
                                 }
                             }
                         }
@@ -218,45 +250,37 @@ impl Field {
         values
     }
 
-    /// Give the cells beyond the band the distance of their nearest known neighbor.
+    /// Carry the distance on to the cells beyond the band. The slope of a distance is one
+    /// everywhere, so three neighbors give the distance of a cell. Eight sweeps in different
+    /// orders reach each cell from the side of its nearest surface.
     fn spread(&self, values: &mut [f32]) {
         let [nx, ny, nz] = self.size;
-        let index = |x: usize, y: usize, z: usize| (y * nz + z) * nx + x;
         let step = self.cell;
-        for _ in 0..2 {
-            for pass in 0..8 {
-                let order = |n: usize, back: bool, i: usize| if back { n - 1 - i } else { i };
-                let (bx, by, bz) = (pass & 1 != 0, pass & 2 != 0, pass & 4 != 0);
-                for iy in 0..ny {
-                    let y = order(ny, by, iy);
-                    for iz in 0..nz {
-                        let z = order(nz, bz, iz);
-                        for ix in 0..nx {
-                            let x = order(nx, bx, ix);
-                            let i = index(x, y, z);
-                            if values[i].abs() <= BAND {
-                                continue;
-                            }
-                            let mut best = values[i];
-                            let mut look = |j: usize| {
-                                let v = values[j];
-                                if v.abs() < FAR {
-                                    let next = v + step.copysign(v);
-                                    if next.abs() < best.abs() {
-                                        best = next;
-                                    }
-                                }
-                            };
-                            if ix > 0 {
-                                look(index(if bx { x + 1 } else { x - 1 }, y, z));
-                            }
-                            if iy > 0 {
-                                look(index(x, if by { y + 1 } else { y - 1 }, z));
-                            }
-                            if iz > 0 {
-                                look(index(x, y, if bz { z + 1 } else { z - 1 }));
-                            }
-                            values[i] = best;
+        for pass in 0..8 {
+            let order = |n: usize, back: bool, i: usize| if back { n - 1 - i } else { i };
+            for iy in 0..ny {
+                let y = order(ny, pass & 2 != 0, iy);
+                for iz in 0..nz {
+                    let z = order(nz, pass & 4 != 0, iz);
+                    for ix in 0..nx {
+                        let x = order(nx, pass & 1 != 0, ix);
+                        let i = (y * nz + z) * nx + x;
+                        if values[i].abs() <= BAND {
+                            continue;
+                        }
+                        // The nearer neighbor on each axis.
+                        let near = |at: usize, n: usize, stride: usize| {
+                            let low = if at > 0 { values[i - stride] } else { FAR };
+                            let high = if at + 1 < n { values[i + stride] } else { FAR };
+                            if low.abs() <= high.abs() { low } else { high }
+                        };
+                        let sides = [near(x, nx, 1), near(z, nz, nx), near(y, ny, nx * nz)];
+                        let first = sides
+                            .into_iter()
+                            .fold(FAR, |a, b| if b.abs() < a.abs() { b } else { a });
+                        let next = beyond(sides.map(f32::abs), step);
+                        if next < values[i].abs() {
+                            values[i] = next.copysign(first);
                         }
                     }
                 }
@@ -356,6 +380,42 @@ mod tests {
             assert!((p.x - 0.112).abs() < 1e-3, "{p}");
         }
         assert_eq!(field.sample(Vec3::splat(9.0)), (FAR, Vec3::ZERO));
+    }
+
+    #[test]
+    fn a_far_point_knows_its_distance_and_the_way_to_the_surface() {
+        let (positions, triangles) = cube();
+        let solid = Solid {
+            positions: &positions,
+            triangles: &triangles,
+        };
+        let field = Field::new(&[solid], 0.01, 0.1);
+        // Beside an edge of the box, far beyond the exact band.
+        let (distance, away) = field.sample(Vec3::new(0.16, 0.16, 0.003));
+        assert!((distance - 0.06 * 2f32.sqrt()).abs() < 6e-3, "{distance}");
+        assert!(away.dot(Vec3::new(1., 1., 0.).normalize()) > 0.99, "{away}");
+    }
+
+    #[test]
+    fn what_is_behind_a_layer_comes_out_in_front_of_it() {
+        let (positions, triangles) = cube();
+        let solid = Solid {
+            positions: &positions,
+            triangles: &triangles,
+        };
+        let mut field = Field::new(&[solid], 0.01, 0.1);
+        // A sheet in front of the box that looks along X. It ends at a height of 0.05 m.
+        let sheet = [(-0.1, -0.1), (0.05, -0.1), (0.05, 0.1), (-0.1, 0.1)];
+        let sheet = sheet.map(|(y, z)| Vec3::new(0.14, y, z));
+        let layer = Solid {
+            positions: &sheet,
+            triangles: &[[0, 1, 2], [0, 2, 3]],
+        };
+        field.add_layer(&layer, 0.004);
+        let p = field.settle(Vec3::new(0.125, -0.02, 0.), 0.006);
+        assert!((p.x - 0.15).abs() < 1e-3, "{p}");
+        // Above the edge the way to the box is open.
+        assert!(field.sample(Vec3::new(0.14, 0.075, 0.)).0 > 0.015);
     }
 
     #[test]

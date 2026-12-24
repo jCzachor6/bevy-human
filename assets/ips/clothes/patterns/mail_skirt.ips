@@ -48,7 +48,8 @@ asset MailSkirt {
     used = {0.30, 0.50}
     for side in 0..2 {
       panels = {7, 6, 1, 0}
-      traits = {0.0, 0.0, 1.0, 60.0}
+      // In front each half follows its own thigh. The back is whole, so it follows the skirt.
+      traits = {0.0, 0.0, float(side), 60.0}
       for r in 0..7 {
         for c in 0..6 {
           t = float(r) / 6.0

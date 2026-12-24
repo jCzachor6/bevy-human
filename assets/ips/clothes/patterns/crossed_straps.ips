@@ -1,5 +1,7 @@
 // Two wide straps that cross on the chest and on the back, each with a buckle. All lengths are
 // in millimeters.
+import ways from "ways.ips"
+
 asset CrossedStraps {
   size 64x64
   output list rect weaves
@@ -22,12 +24,6 @@ asset CrossedStraps {
   output list rect fixture_ties
   output normal relief
 
-  // The way of a strap: over the left shoulder, across the chest to the right side, and up the
-  // back.
-  palette way_x = [134.0, 128.0, 88.0, 34.0, -28.0, -92.0, -150.0, -178.0, -150.0, -90.0, -20.0, 56.0, 118.0]
-  palette way_y = [645.0, 622.0, 530.0, 440.0, 384.0, 336.0, 300.0, 290.0, 306.0, 352.0, 424.0, 530.0, 626.0]
-  palette way_z = [10.0, 110.0, 190.0, 220.0, 220.0, 200.0, 130.0, 30.0, -80.0, -150.0, -170.0, -150.0, -80.0]
-
   draw {
     weaves = {1.5, 200.0, 800.0, 800.0}
     cut = {10.0, 0.0}
@@ -46,7 +42,10 @@ asset CrossedStraps {
     for k in 0..2 {
       side = 1.0 - 2.0 * float(k)
       straps = {13, 4, 36.0, 3.6}
-      for i in 0..13 { strap_points = {way_x[i] * side, way_y[i], way_z[i], 1.0} }
+      for i in 0..13 {
+        p = ways.Crossed(point = i)
+        strap_points = {p.x * side, p.y, p.z, 1.0}
+      }
       // The second strap lies over the first one.
       strap_fits = {3.0 + 4.4 * float(k), 160, 1.0, 1.0}
       strap_ties = {0.0, 0.0, 0.0, 0.0}

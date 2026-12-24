@@ -14,7 +14,8 @@ Only a package build does this. A game loads the finished garment and evaluates 
    The solver keeps the lengths of the weave, collides with the form, and keeps the layers of the cloth apart.
 5. The tailor removes vertices where the cloth is flat, turns the open edges to the inside, and maps the trims.
 6. It adds straps, cords, buckles, soles, fur and gloves.
-7. It finds the skin and the cloth that the garment covers. They are not drawn.
+7. It finds the skin and the cloth that the held parts of the garment cover. They are not drawn.
+   Under cloth that moves everything stays visible, because a turn lifts it.
 
 The same program gives the same bytes on each platform and with any number of threads.
 
@@ -30,6 +31,7 @@ but it does not need them: any combination can be worn.
 | `trims` | Strips of 320 by 40 mm: hems, embroidered borders, straps, cords, the side of a sole, and hair of fur |
 
 `crates/human_clothes/src/wardrobe.rs` lists them. Run `scripts/build-ips.sh` after a change.
+Two garments can share a program: the list gives each of them its own inputs. A bodice of wool and one of leather do that.
 The compiled programs are in `crates/human_clothes/programs`, so a build needs no compiler for them.
 
 To see a garment as clay without a GPU, draw it with an example of `human_assets`.
@@ -38,8 +40,7 @@ The views are the yaw, the pitch, a point to look at, and the height of the pict
 ```sh
 cargo run --release -p human_assets --features source-import,ips,export --example clay -- \
   clay.png --keep target/clay --view 0,0,0,0,0.05,1.75 --view 90,0,0,0,0.05,1.75 \
-  crates/human_clothes/programs/patterns/linen_underdress.iprop \
-  crates/human_clothes/programs/patterns/wool_dress.iprop
+  linen-underdress wool-dress
 ```
 
 To build a wardrobe with changed garments, name them. The others come from the source wardrobe:
@@ -61,7 +62,7 @@ A `rect` has four numbers, a `circle` three and a `point` two.
 | List | Row | Meaning |
 | --- | --- | --- |
 | `panels` | rect | The rows and the columns of nodes, 1 if the panel is cut for both sides, and its weave |
-| `traits` | rect | Cling: 1 lays the panel on the body, 0 leaves it in its place. The length over which it spans hollows. The surface that carries it: 0 the tights, 1 the skirt, 2 the tights above the hips and the skirt below, 3 the skin, 4 the trunk without the arms. How much of what is under it stays visible near an open edge |
+| `traits` | rect | Cling: 1 lays the panel on the body, 0 leaves it in its place. The length over which it spans hollows. The surface that carries it: 0 the tights, 1 the skirt, 2 the tights above the hips and the skirt below, 3 the skin, 4 the middle of the back for a cloak, which no arm and no single leg moves, 5 the upper arm for a sleeve that hangs open at the elbow. How much of what is under it stays visible near an open edge |
 | `sheet` | point | For each node its place on the sheet |
 | `place` | circle | For each node its place on the standard body |
 | `fit` | circle | For each node the distance from the body, and the size of the cloth beside the body across and along. 0 cuts the cloth as it is on the sheet |
@@ -85,6 +86,7 @@ The sides of panel *n* have the numbers 4*n* for the top, then the right side, t
 ### Straps and small parts
 
 A skin is the number of a trim, 100 to 102 for a fabric of the garment, or 200 for the sheet.
+A strap with the skin 300 belongs to another garment: it is not drawn, but it presses down the fur of this one.
 
 | List | Row | Meaning |
 | --- | --- | --- |
@@ -103,15 +105,15 @@ The kinds of a shape are 0 for a profile that turns around an axis, 1 for a wire
 A fixture sits on the layer under it (0), on that layer but upright (1), on strap *k* (100 + *k*),
 or it hangs from strap *k* (200 + *k*).
 
-### Soles, fur and gloves
+### Soles, fur, frayed edges and gloves
 
 | List | Row | Meaning |
 | --- | --- | --- |
 | `soles`, `sole_fits` | rect, point | The closed edge above the sole, the trim of its side, the fabric of its bottom and the welt; then the height of the arch and the front of the heel |
 | `piles`, `pile_looks` | rect | Fur on a panel: the spacing, length and width of a tuft; then its lift and stray in degrees, its points, and the trim |
-| `partings` | circle | A place on the sheet and a radius where a strap presses the fur down |
+| `frays`, `fray_looks` | rect | Loose threads along an open edge: the side, its first and last node, and the distance between the threads; then their length, width, stray in degrees and skin |
 | `wraps`, `wrap_looks` | rect, circle | Leather on the skin around a point: the point and the reach; then the skin, the lift, and 1 for both sides |
-| `bares` | rect | Points and distances where wraps leave the skin bare, such as the tips of the fingers |
+| `bares` | rect | Points and distances where wraps leave the skin bare, such as the tips of the fingers. Each border of a wrap gets a hem |
 
 ### The whole garment
 

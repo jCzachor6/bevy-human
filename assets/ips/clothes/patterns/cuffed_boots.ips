@@ -1,5 +1,5 @@
-// Riding boots up to the knee with a wide turned cuff, a strap at the ankle, and three small
-// straps on the outside. All lengths are in millimeters.
+// Riding boots that end below the knee, with a wide turned cuff, a strap at the ankle, and two
+// buckled straps on the outside. All lengths are in millimeters.
 import body from "body.ips"
 
 asset CuffedBoots {
@@ -38,24 +38,27 @@ asset CuffedBoots {
 
   // Pixels for a millimeter of the sheet.
   const f32 scale = 1.2
-  const i32 rows = 10
+  const i32 rows = 23
   const i32 cuff_rows = 5
   const i32 foot_rows = 8
-  palette along = [312.0, 350.0, 390.0, 430.0, 470.0, 510.0, 546.0, 576.0, 602.0, 0.0]
-  palette loose = [12.0, 11.0, 10.0, 10.0, 10.0, 11.0, 12.0, 13.0, 12.0, 9.0]
+  // The place of the slit in the cuff on the way around the leg.
+  const f32 slit = 0.27
+  // The shaft: how far down the leg its first row and its last one are.
+  const f32 top = 370.0
+  const f32 ankle = 634.0
   // The cuff hangs outside, from the upper edge of the shaft down.
-  palette cuff_along = [306.0, 334.0, 368.0, 402.0, 434.0]
-  palette cuff_loose = [15.0, 21.0, 24.0, 27.0, 32.0]
+  palette cuff_along = [364.0, 392.0, 426.0, 460.0, 492.0]
+  palette cuff_loose = [16.0, 22.0, 25.0, 28.0, 33.0]
   // How far down on the last each row of the foot lies.
   palette down = [0.12, 0.25, 0.38, 0.5, 0.625, 0.77, 0.9, 1.0]
 
   draw {
     // Soft cowhide: it bends, but it does not stretch.
-    weaves = {1.1, 26.0, 260.0, 220.0}
+    weaves = {1.1, 18.0, 260.0, 220.0}
     weaves = {1.2, 120.0, 420.0, 420.0}
     cut = {5.5, 2.5}
     size = {853.333, 853.333}
-    limits = {8500, 60.0}
+    limits = {9500, 60.0}
     fabric = {2.5, 1.2, 0.95, 0.9}
     dyes = {66.0, 52.0, 41.0, 3.0}
     dyes = {150.0, 142.0, 130.0, 4.0}
@@ -64,23 +67,21 @@ asset CuffedBoots {
 
     // The shaft, from the seam at the back around the outside.
     panels = {rows, 17, 1, 0}
-    traits = {0.0, 0.0, 0.0, 12.0}
+    traits = {1.0, 12.0, 0.0, 12.0}
     for r in 0..rows {
       for c in 0..17 {
         a = float(c) / 16.0
-        sheet = shaft_at(a, float(r) / float(rows - 1))
+        at = way(r)
+        sheet = shaft_at(a, (at - top) / (ankle - top))
+        out = loose(a, at)
         if (r < rows - 1) {
-          // The leg leans: move each place along it until the upper edge is level.
-          lean = (17.0 * sin(a * 6.2831853) + 15.0 * cos(a * 6.2831853)) * smoothstep(4.0, 0.0, float(r))
-          leg = body.Leg(along = along[r] + lean, turn = 0.5 + a, out = loose[r])
+          leg = body.Leg(along = at + lean(a) * smoothstep(480.0, top, at), turn = 0.5 + a, out = out)
           place = {leg.x, leg.y, leg.z}
         } else {
-          foot = body.Foot(down = down[0], around = a, out = loose[r])
+          foot = body.Foot(down = down[0], around = a, out = out)
           place = {foot.x, foot.y, foot.z}
         }
-        // The shaft is longer than the leg, so it sinks into folds above the ankle.
-        long = 1.0 + 0.13 * smoothstep(3.0, 6.0, float(r))
-        fit = {loose[r] - 3.0, 1.03, long}
+        fit = {out - 2.0, 1.02, 1.0}
         held = 0.0
         if (r == 0) { held = 1.0 }
         motion = {held, 0.0}
@@ -106,21 +107,22 @@ asset CuffedBoots {
         motion = {held, 0.0}
       }
     }
-    // The cuff. It stays open at the back.
+    // The cuff. Its slit is on the outside of the leg.
     panels = {cuff_rows, 17, 1, 1}
-    traits = {0.0, 0.0, 0.0, 12.0}
+    traits = {0.0, 45.0, 0.0, 12.0}
     for r in 0..cuff_rows {
       for c in 0..17 {
         a = float(c) / 16.0
-        lean = 17.0 * sin(a * 6.2831853) + 15.0 * cos(a * 6.2831853)
-        // The slit gets wider toward its end.
-        b = 0.5 + (a - 0.5) * (1.0 - 0.15 * float(r) / 4.0)
+        // The slit begins below the edge and gets wider toward its end.
+        b = slit + 0.5 + (a - 0.5) * (1.0 - 0.055 * float(max(r - 1, 0)) / 3.0)
+        // The upper edge is level, and the lower one lies square to the leg.
+        level = lean(b) * (1.0 - 0.2 * float(r))
         sheet = cuff_at(a, float(r) / float(cuff_rows - 1))
-        leg = body.Leg(along = cuff_along[r] + lean, turn = 0.5 + b, out = cuff_loose[r])
-        if (r == 0) { leg = body.Leg(along = along[0] + lean, turn = 0.5 + a, out = loose[0]) }
+        leg = body.Leg(along = cuff_along[r] + level, turn = 0.5 + b, out = cuff_loose[r])
+        if (r == 0) { leg = body.Leg(along = top + level, turn = 0.5 + b, out = loose(b, top)) }
         place = {leg.x, leg.y, leg.z}
         fit = {cuff_loose[r] - 2.0, 1.0, 1.0}
-        held = 0.35
+        held = 0.30
         if (r == 0) { held = 1.0 }
         motion = {held, 0.0}
       }
@@ -132,47 +134,82 @@ asset CuffedBoots {
     spans = {0, foot_rows - 1, 0, foot_rows - 1}
     seams = {2, 4, 0, 0}
     spans = {0, 16, 0, 16}
+    seams = {11, 9, 0, 0}
+    spans = {0, 1, 0, 1}
     seams = {0, 8, 0, 0}
-    spans = {0, 16, 0, 16}
+    spans = {4, 16, 0, 12}
+    seams = {0, 8, 0, 0}
+    spans = {0, 4, 12, 16}
     hems = {10, 0, 16, 0}
     finishes = {4.2, 14.0, 0.0, 0}
-    hems = {9, 0, cuff_rows - 1, 0}
+    hems = {9, 1, cuff_rows - 1, 0}
     finishes = {4.2, 10.0, 0.0, 0}
-    hems = {11, 0, cuff_rows - 1, 0}
+    hems = {11, 1, cuff_rows - 1, 0}
     finishes = {4.2, 10.0, 0.0, 0}
-    openings = {0, 0, 16, 75.0}
+    openings = {0, 0, 16, 40.0}
     // The sole: the trim on its side, the fabric below, the welt, the arch and the heel.
-    soles = {6, 6, 0, 4.0}
-    sole_fits = {8.0, 6.0}
+    soles = {6, 6, 0, 5.5}
+    sole_fits = {13.0, 4.0}
     straps()
     paint()
   }
 
-  // A strap around the ankle, and three short ones on the outside of the shaft.
+  // The rows of the shaft lie close together where it folds.
+  way(r: i32) -> f32 {
+    if (r < 4) { return top + 35.0 * float(r) }
+    return lerp(505.0, ankle, float(r - 4) / float(rows - 5))
+  }
+  // The leg leans: a level edge lies at another place along it on each side.
+  lean(a: f32) -> f32 { return 17.0 * sin(a * 6.2831853) + 15.0 * cos(a * 6.2831853) }
+  // The distance of the shaft from the leg. It sinks into folds above the ankle, which run around
+  // the leg at a slant and end in each other.
+  loose(a: f32, at: f32) -> f32 {
+    turn = a * 6.2831853
+    phase = (at - 505.0) / 33.0 + 0.42 * sin(turn + 0.7) + 0.22 * sin(turn * 2.0 + 2.1)
+    deep = 3.9 * smoothstep(500.0, 528.0, at) * smoothstep(ankle, ankle - 24.0, at) * (0.72 + 0.28 * cos(turn * 2.0 + 0.6))
+    return lerp(13.0, 11.0, smoothstep(top, 440.0, at)) + 1.5 * smoothstep(470.0, 540.0, at) * smoothstep(ankle, 600.0, at) + deep * sin(phase * 6.2831853)
+  }
+
+  // A strap around the ankle, two short ones on the outside of the shaft, and a strip over the
+  // seam at the back.
   straps() {
+    buckle()
+    // The right boot lies one sheet further.
+    for half in 0..2 { straps_of(853.333 * float(half)) }
+  }
+  straps_of(far: f32) {
+    ribbons = {9, 4, 17.0, 2.0}
+    for i in 0..9 {
+      p = shaft_at(0.0, 0.05 + 0.95 * float(i) / 8.0)
+      ribbon_points = {p.x + far, p.y, 0.6, 1.0}
+    }
+    ribbons = {4, 4, 17.0, 2.0}
+    for i in 0..4 {
+      p = foot_line(0.0, 0.02 + 0.80 * float(i) / 3.0)
+      ribbon_points = {p.x + far, p.y, 0.6, 1.0 + 0.35 * float(i) / 3.0}
+    }
     ribbons = {15, 4, 19.0, 2.8}
     for i in 0..15 {
       a = float(i) / 14.0
       // Low at the heel and high over the instep.
       p = foot_line(a, 0.12 + 0.14 * cos(a * 6.2831853))
-      ribbon_points = {p.x, p.y, 0.8, 1.0}
+      ribbon_points = {p.x + far, p.y, 0.8, 1.0}
     }
-    buckle()
     p = foot_line(0.30, 0.12 + 0.14 * cos(0.30 * 6.2831853))
-    parts = {1, p.x, p.y, -12.0}
+    parts = {1, p.x + far, p.y, -12.0}
     part_fits = {3.8, 1.0, 0.0}
-    for k in 0..3 {
-      t = 0.50 + 0.17 * float(k)
-      ribbons = {5, 4, 15.0, 2.6}
-      for i in 0..5 {
-        p = shaft_at(0.12 + 0.08 * float(i), t)
+    for k in 0..2 {
+      t = 0.56 + 0.20 * float(k)
+      ribbons = {6, 4, 18.0, 2.8}
+      for i in 0..6 {
+        p = shaft_at(0.08 + 0.076 * float(i), t)
         wide = 1.0
-        if (i == 4) { wide = 0.7 }
-        ribbon_points = {p.x, p.y, 0.8, wide}
+        if (i == 5) { wide = 0.62 }
+        ribbon_points = {p.x + far, p.y, 0.8, wide}
       }
       p = shaft_at(0.25, t)
-      parts = {1, p.x, p.y, 0.0}
-      part_fits = {3.6, 0.82, 0.0}
+      parts = {1, p.x + far, p.y, 0.0}
+      part_fits = {3.8, 0.95, 0.0}
     }
   }
   // Shape 1: a frame with round corners, its tongue, and the loop that holds the end.
@@ -216,18 +253,28 @@ asset CuffedBoots {
     seam = mask.from(lines)
     layer runs(alpha = surface.source_over) { stitch_lines() }
     stitch = mask.from(runs)
-    layer bends(alpha = surface.source_over) { toe_creases() }
+    layer bends(alpha = surface.source_over) { toe_creases() ankle_creases() }
     bend = mask.from(bends).blur(1.2)
+    // The ridges between the creases catch the light and lose their color.
+    ridge = mask.subtract(mask.expand(mask.from(bends), 4).blur(1.6), bend)
+    layer turned(alpha = surface.source_over) { cuff_area() }
+    cuff = mask.from(turned)
     layer low(alpha = surface.source_over) { lower_edge() }
     edge = mask.from(low).blur(16.0)
     layer cap(alpha = surface.source_over) { toe_cap() }
-    toe = mask.from(cap).blur(6.0)
-    rect(0, 0, 1024, 1024, #cccccc)
+    toe = mask.from(cap).blur(7.0)
+    scuff = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.05, 0.035}, 0.06, s.fork("scuff"), 5, 0.25, noise.above, 0.3)
+    bare = mask.intersect(toe, scuff)
+    rect(0, 0, 1024, 1024, #c4c4c4)
+    // The cuff shows the other side of the leather: lighter, and rough.
+    surface.paint(cuff, #dedede, blend = surface.source_over)
     surface.paint(cloud, #ececec8c, blend = surface.source_over)
     surface.paint(stain, #8c8c8c8c, blend = surface.source_over)
     surface.paint(edge, #6e6e6ebe, blend = surface.source_over)
     surface.paint(crease, #7878786e, blend = surface.source_over)
-    surface.paint(bend, #6e6e6ea0, blend = surface.source_over)
+    surface.paint(ridge, #ececec5a, blend = surface.source_over)
+    surface.paint(bend, #5a5a5ab4, blend = surface.source_over)
+    surface.paint(bare, #f4f4f496, blend = surface.source_over)
     surface.paint(seam.blur(3.0), #6464648c, blend = surface.source_over)
     surface.paint(seam, #464646b4, blend = surface.source_over)
     surface.paint(stitch, #e6e6e6c8, blend = surface.source_over)
@@ -235,7 +282,8 @@ asset CuffedBoots {
       rect(0, 0, 1024, 1024, #909090)
       surface.paint(mask.expand(seam, 7).blur(3.0), #b4b4b4dc)
       surface.paint(crease.blur(1.5), #50505096)
-      surface.paint(bend, #303030dc)
+      surface.paint(ridge, #b8b8b8c8)
+      surface.paint(bend, #202020f0)
       surface.paint(seam.blur(0.8), #181818)
       surface.paint(mask.expand(stitch, 1).blur(0.8), #686868b4)
       surface.paint(stitch.blur(0.5), #c8c8c8c8)
@@ -250,24 +298,42 @@ asset CuffedBoots {
     shade = dark
     layer rub(alpha = surface.source_over) {
       rect(0, 0, 1024, 1024, #404040)
+      surface.paint(cuff, #6e6e6e)
       surface.paint(crease, #8c8c8c96)
+      surface.paint(ridge, #c8c8c8b4)
       surface.paint(mask.expand(seam, 5).blur(2.5), #aaaaaa)
       surface.paint(edge, #d2d2d2c8)
-      surface.paint(toe, #dcdcdcc8)
+      surface.paint(toe, #d8d8d8c8)
+      surface.paint(bare, #ffffff)
     }
     wear = rub
     layer soil(alpha = surface.source_over) {
       rect(0, 0, 1024, 1024, #505050)
-      surface.paint(edge, #e6e6e6)
+      surface.paint(bend, #b4b4b4b4)
+      surface.paint(edge, #f0f0f0)
     }
     dirt = soil
   }
-  // The front of the toes, where the leather is rubbed bare.
+  // The front of the toes and the heel, where the leather is rubbed bare.
   toe_cap() {
-    for i in 0..12 {
-      p = foot_line(0.40 + 0.20 * float(i) / 11.0, 0.80) * scale
-      oval(p.x, p.y, 22.0, 20.0, #ffffff30)
+    for i in 0..14 {
+      f = float(i) / 13.0
+      p = foot_line(0.38 + 0.24 * f, 0.82 - 0.10 * sin(f * 3.1415927)) * scale
+      oval(p.x, p.y, 26.0, 24.0, #ffffff40)
     }
+    for i in 0..5 {
+      for side in 0..2 {
+        a = 0.004 + 0.05 * float(i) / 4.0
+        if (side == 1) { a = 1.0 - a }
+        p = foot_line(a, 0.78) * scale
+        oval(p.x, p.y, 18.0, 16.0, #ffffff30)
+      }
+    }
+  }
+  cuff_area() {
+    p = cuff_at(0.0, 0.0) * scale
+    q = cuff_at(1.0, 1.0) * scale
+    rect(int(p.x) - 6, int(p.y) - 6, int(q.x - p.x) + 26, int(q.y - p.y) + 12, #ffffff)
   }
   lower_edge() {
     for i in 0..60 {
@@ -337,9 +403,54 @@ asset CuffedBoots {
     }
   }
 
+  // The leather around the ankle breaks into creases: long ones in front, short ones behind.
+  ankle_creases() {
+    for i in 0..26 {
+      stream.push(seed.initial().fork("ankle").fork(i))
+      t = 0.50 + 0.49 * float(i) / 25.0 + (-0.012 to 0.012)
+      mid = 0.5 + (-0.20 to 0.20)
+      half = 0.07 to 0.26
+      bow = -0.030 to 0.036
+      wave = 0.0 to 6.0
+      thick = 1.0 to 3.4
+      stream.pop()
+      if (i % 3 == 2) {
+        // Behind the ankle a crease ends beside the seam.
+        half = half * 0.45
+        mid = 0.06 + half
+        if (i % 2 == 0) { mid = 1.0 - mid }
+      }
+      for k in 0..16 {
+        f = float(k) / 16.0
+        g = float(k + 1) / 16.0
+        p = shaft_at(mid + half * (2.0 * f - 1.0), t + bow * (1.0 - 4.0 * (f - 0.5) * (f - 0.5)) + 0.006 * sin(f * 9.0 + wave))
+        q = shaft_at(mid + half * (2.0 * g - 1.0), t + bow * (1.0 - 4.0 * (g - 0.5) * (g - 0.5)) + 0.006 * sin(g * 9.0 + wave))
+        // A crease is deepest in its middle.
+        fine = max(int(thick * (1.0 - abs(2.0 * f - 1.0)) + 0.5), 1)
+        line(p * scale, q * scale, fine, #ffffff)
+      }
+    }
+    // Over the instep.
+    for i in 0..7 {
+      stream.push(seed.initial().fork("instep").fork(i))
+      d = 0.03 + 0.30 * float(i) / 6.0 + (-0.015 to 0.015)
+      half = 0.10 to 0.17
+      mid = 0.5 + (-0.05 to 0.05)
+      bow = 0.02 to 0.07
+      stream.pop()
+      for k in 0..12 {
+        f = float(k) / 12.0
+        g = float(k + 1) / 12.0
+        p = foot_line(mid + half * (2.0 * f - 1.0), d + bow * (1.0 - 4.0 * (f - 0.5) * (f - 0.5)))
+        q = foot_line(mid + half * (2.0 * g - 1.0), d + bow * (1.0 - 4.0 * (g - 0.5) * (g - 0.5)))
+        line(p * scale, q * scale, 2, #ffffff)
+      }
+    }
+  }
+
   shaft_at(a: f32, t: f32) -> vec2 {
-    wide = lerp(400.0, 272.0, smoothstep(0.0, 0.9, t))
-    return {212.0 + (a - 0.5) * wide, 20.0 + 352.0 * t}
+    wide = lerp(410.0, 278.0, smoothstep(0.0, 0.9, t))
+    return {212.0 + (a - 0.5) * wide, 20.0 + 312.0 * t}
   }
   cuff_at(a: f32, t: f32) -> vec2 {
     return {642.0 + (a - 0.5) * (400.0 - 16.0 * t), 24.0 + 132.0 * t}
@@ -350,7 +461,7 @@ asset CuffedBoots {
     y = f.y
     if (r == foot_rows - 1) {
       // The edge lies higher at the heel.
-      y = lerp(-796.0, -807.0, smoothstep(-20.0, 60.0, f.z))
+      y = lerp(-790.0, -804.0, smoothstep(-20.0, 70.0, f.z))
     }
     return {f.x, y}
   }

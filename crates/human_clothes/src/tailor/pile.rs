@@ -2,16 +2,16 @@
 //! the fur has a soft outline without transparent images.
 use super::{
     finish::Shell,
-    parts::{Cloth, Spot},
-    pattern::{Parting, Pile},
+    parts::{Cloth, Press, Spot},
+    pattern::Pile,
 };
 use human_core::{
     Vec2, Vec3,
     garment::{TRIM_LENGTH, TRIM_WIDTH, Tile},
 };
 
-/// A repeatable value from 0 to 1 for a tuft.
-fn chance(seed: u32, key: u32) -> f32 {
+/// A repeatable value from 0 to 1 for a tuft or a thread.
+pub(super) fn chance(seed: u32, key: u32) -> f32 {
     let mut x = seed
         .wrapping_mul(0x9e37_79b9)
         .wrapping_add(key.wrapping_mul(0x85eb_ca6b));
@@ -26,8 +26,14 @@ fn chance(seed: u32, key: u32) -> f32 {
 /// Where a tuft splits into its points, as a part of its length.
 const WAIST: f32 = 0.38;
 
+/// The steps along a tuft in which it looks for a strap, in meters.
+const STEP: f32 = 0.003;
+
+/// Hair that starts this near to an edge of a strap is short, in meters.
+const NEAR: f32 = 0.012;
+
 /// Cover a panel with fur.
-pub(super) fn grow(pile: &Pile, partings: &[Parting], cloth: &Cloth<'_>, shell: &mut Shell) {
+pub(super) fn grow(pile: &Pile, presses: &[Press], cloth: &Cloth<'_>, shell: &mut Shell) {
     let mut seed = 0u32;
     for (low, high, further) in cloth.areas(pile.panel) {
         let size = (high - low) / pile.spacing;
@@ -39,30 +45,49 @@ pub(super) fn grow(pile: &Pile, partings: &[Parting], cloth: &Cloth<'_>, shell: 
                 let q = Vec2::new(col as f32 + shift, row as f32 * 0.866) + jitter * 0.9;
                 let q = low + q * pile.spacing;
                 if let Some(spot) = cloth.inside(pile.panel, q, further) {
-                    let at = q + Vec2::X * further;
-                    let pressed = partings.iter().any(|p| p.at.distance(at) < p.radius);
-                    tuft(pile, &spot, seed, pressed, shell);
+                    tuft(pile, &spot, seed, presses, shell);
                 }
             }
         }
     }
 }
 
-fn tuft(pile: &Pile, spot: &Spot, seed: u32, pressed: bool, shell: &mut Shell) {
+fn tuft(pile: &Pile, spot: &Spot, seed: u32, presses: &[Press], shell: &mut Shell) {
     let dice = |key: u32| chance(seed, key);
     // Hair grows down the sheet, away from the cloth, and turns a little to each side.
     let (sin, cos) = ((dice(3) - 0.5) * 2. * pile.stray).to_radians().sin_cos();
     let down = spot.down * cos + spot.right * sin;
     let side = spot.right * cos - spot.down * sin;
-    let lift = pile.lift + (dice(4) - 0.5) * 16.;
-    let (lift, short) = if pressed {
-        (lift * 0.15, 0.6)
-    } else {
-        (lift, 1.)
+    let mut lift = pile.lift + (dice(4) - 0.5) * 16.;
+    let mut long = pile.length * (0.72 + 0.56 * dice(5));
+    let under = |d: f32| {
+        let p = spot.at + down * d;
+        presses.iter().any(|press| press.over(p, spot.out))
     };
+    let steps = (long / STEP) as u32;
+    let mut places = (0..=steps).map(|i| i as f32 * STEP);
+    if let Some(d) = places.find(|d| under(*d)) {
+        if d == 0. {
+            // The strap holds this hair. Only what starts beside its other edge comes out.
+            if places.find(|d| !under(*d)).is_none_or(|d| d > NEAR) {
+                return;
+            }
+            lift *= 0.5;
+        } else if d < NEAR {
+            long = NEAR;
+            lift += 20.;
+        } else if dice(9) < 0.4 {
+            // Some hair falls over the edge of the strap.
+            long = long.min(d + 0.012);
+            lift = lift.max((0.017 / d).atan().to_degrees());
+        } else {
+            // The rest stands against it.
+            long = d * 1.1;
+            lift += 12.;
+        }
+    }
     let (rise, run) = lift.to_radians().sin_cos();
     let first = down * run + spot.out * rise;
-    let long = pile.length * (0.72 + 0.56 * dice(5)) * short;
     let half = pile.width * 0.5 * (0.8 + 0.4 * dice(6));
     // The tips bend down to the cloth and with their weight.
     let last = (first * 0.62 + down * 0.45 - Vec3::Y * 0.28).normalize_or(first);

@@ -23,6 +23,9 @@ use std::f32::consts::TAU;
 /// The largest distance between the stations of a strap, in meters.
 const STATION: f32 = 0.008;
 
+/// A strap comes from this far outside of its place, in meters.
+const FAR: f32 = 0.08;
+
 /// Finds places of the sheet on the settled cloth.
 pub(super) struct Cloth<'a> {
     settled: &'a Settled,
@@ -637,6 +640,44 @@ impl Shape {
     }
 }
 
+impl Strap {
+    /// A strap that is as thick as wide is a cord.
+    fn round(&self) -> bool {
+        self.thickness >= self.width
+    }
+
+    /// The height of its middle line above the layer under it.
+    fn height(&self) -> f32 {
+        self.lift + if self.round() { self.width * 0.5 } else { 0. }
+    }
+}
+
+/// A strap that presses down what is under it.
+pub(super) struct Press {
+    path: Vec<Vec3>,
+    /// Half of the width.
+    half: f32,
+    closed: bool,
+}
+
+impl Press {
+    /// Whether the strap lies over a place of the cloth, seen along the direction `out`.
+    pub fn over(&self, p: Vec3, out: Vec3) -> bool {
+        let flat = |v: Vec3| v - out * v.dot(out);
+        let n = self.path.len();
+        (0..if self.closed { n } else { n - 1 }).any(|i| {
+            let (a, b) = (self.path[i], self.path[(i + 1) % n]);
+            // The strap on the other side of the body is not over this place.
+            if a.distance_squared(p) > (self.half + 0.04).powi(2) {
+                return false;
+            }
+            let (along, to) = (flat(b - a), flat(p - a));
+            let f = (to.dot(along) / along.length_squared().max(1e-12)).clamp(0., 1.);
+            to.distance(along * f) < self.half
+        })
+    }
+}
+
 /// The layers that a garment is worn over: the body and the cloth under it.
 pub(super) struct Ground<'a> {
     pub form: &'a Form,
@@ -649,19 +690,35 @@ impl Ground<'_> {
         Anchor { bind, at: near.2 }
     }
 
-    /// A strap beside the body: pull it tight, and keep it off everything under it.
-    fn strap(&self, shell: &mut Shell, strap: &Strap, mirrored: bool) -> Vec<Station> {
+    /// Bring a point from outside to this distance from the outermost layer under it. The layers
+    /// are open sheets, so a point that starts between two of them would stay there.
+    fn land(&self, p: Vec3, distance: f32) -> Vec3 {
+        let (_, away) = self.form.field.sample(p);
+        let away = away.normalize_or(Vec3::new(p.x, 0., p.z).normalize_or(Vec3::Z));
+        let mut d = FAR;
+        loop {
+            let q = p + away * d;
+            let near = self.field.sample(q).0;
+            if near < distance + 0.0005 || d < -FAR {
+                return self.field.settle(q, distance);
+            }
+            d -= (near - distance).clamp(0.0005, 0.01);
+        }
+    }
+
+    /// The way of a strap beside the body: pull it tight, and keep it off everything under it.
+    fn pull(&self, strap: &Strap, mirrored: bool) -> Vec<Station> {
         let points: Vec<(Vec3, f32)> = strap
             .points
             .iter()
             .map(|p| {
                 let x = if mirrored { -p[0] } else { p[0] };
-                let at = self.form.carry(Vec3::new(x, p[1], p[2]) * 0.001);
+                let at = Vec3::new(x, p[1], p[2]) * 0.001;
+                let at = self.form.carry(at, strap.bind);
                 (at, p[3])
             })
             .collect();
-        let round = strap.thickness >= strap.width;
-        let lift = strap.lift + if round { strap.width * 0.5 } else { 0. };
+        let lift = strap.height();
         let mut line: Vec<(Vec3, f32, f32)> = smooth(&points, 16, strap.closed);
         let even = |line: &[(Vec3, f32, f32)]| -> Vec<(Vec3, f32, f32)> {
             // Stations at equal distances.
@@ -703,7 +760,7 @@ impl Ground<'_> {
         };
         for p in &mut line {
             p.0 = if strap.cling {
-                self.field.settle(p.0, lift)
+                self.land(p.0, lift)
             } else {
                 clear(p.0)
             };
@@ -742,8 +799,7 @@ impl Ground<'_> {
             }
         }
         let places: Vec<Vec3> = line.iter().map(|p| p.0).collect();
-        let path: Vec<Station> = line
-            .iter()
+        line.iter()
             .enumerate()
             .map(|(i, &(at, scale, _))| {
                 let d = direction(&places, i, strap.closed);
@@ -756,19 +812,79 @@ impl Ground<'_> {
                     swing: strap.swing[0] + (strap.swing[1] - strap.swing[0]) * f,
                 }
             })
+            .collect()
+    }
+
+    /// How far the left edge, the middle and the right edge of a strap lie above its path, so that
+    /// the strap stays off the layer under it. The strap is stiff: it changes slowly along its way.
+    fn rise(&self, path: &[Station], closed: bool, lift: f32) -> Vec<[f32; 3]> {
+        let line: Vec<Vec3> = path.iter().map(|s| s.at).collect();
+        let mut rise: Vec<[f32; 3]> = path
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let side = direction(&line, i, closed)
+                    .cross(s.out)
+                    .normalize_or(Vec3::X);
+                [-s.half, 0., s.half].map(|x| {
+                    let d = self.field.sample(s.at + side * x).0;
+                    (lift - d).clamp(0., 0.012)
+                })
+            })
             .collect();
-        if round {
+        let n = rise.len();
+        let near = |i: usize, step: isize| -> usize {
+            let k = i as isize + step;
+            if closed {
+                k.rem_euclid(n as isize) as usize
+            } else {
+                k.clamp(0, n as isize - 1) as usize
+            }
+        };
+        // The highest place nearby, and then the mean.
+        for round in 0..4 {
+            let old = rise.clone();
+            for i in 0..n {
+                rise[i] = std::array::from_fn(|k| {
+                    let values = [-1, 0, 1].map(|step| old[near(i, step)][k]);
+                    if round < 2 {
+                        values.into_iter().fold(0., f32::max)
+                    } else {
+                        values.iter().sum::<f32>() / 3.
+                    }
+                });
+            }
+        }
+        rise
+    }
+
+    /// Add a strap beside the body.
+    fn strap(&self, shell: &mut Shell, strap: &Strap, mirrored: bool) -> Vec<Station> {
+        let path = self.pull(strap, mirrored);
+        let lift = strap.height();
+        if strap.round() {
             tube(shell, &path, strap.closed, strap.sides, None, strap.skin);
         } else {
-            let lay = |i: usize, _: f32, p: Vec3| {
-                let d = self.field.sample(p).0;
-                // A strap bends across its width, but not into each fold.
-                p + path[i].out * (lift - d).clamp(0., 0.012)
+            let rise = self.rise(&path, strap.closed, lift);
+            let lay = |i: usize, x: f32, p: Vec3| {
+                let [left, middle, right] = rise[i];
+                let f = x / path[i].half.max(1e-6);
+                let side = if f < 0. { left } else { right };
+                p + path[i].out * (middle + (side - middle) * f.abs())
             };
             let uv = |along, x, share| skin(strap.skin, along, x, share);
             strip(shell, &path, strap.closed, strap.thickness, &uv, &lay);
         }
         path
+    }
+
+    /// The way of a strap that belongs to another garment and lies on this one.
+    pub fn press(&self, strap: &Strap, mirrored: bool) -> Press {
+        Press {
+            path: self.pull(strap, mirrored).iter().map(|s| s.at).collect(),
+            half: strap.width * 0.5,
+            closed: strap.closed,
+        }
     }
 
     /// The place of a fixture, from its point beside the standard body.
@@ -777,7 +893,7 @@ impl Ground<'_> {
         if mirrored {
             place.x = -place.x;
         }
-        let start = self.form.carry(place);
+        let start = self.form.carry(place, fixture.bind);
         let level = |out: Vec3| Vec3::new(out.x, 0., out.z).normalize_or(Vec3::Z);
         let mut swing = fixture.swing;
         let mut along = None;

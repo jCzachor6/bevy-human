@@ -73,14 +73,15 @@ asset LeatherBracers {
     }
     straps()
     rivets()
-    // The glove: from the forearm to the middle of the fingers.
+    // The glove: from the forearm to the first joint of each finger. A ball around the tip of a
+    // finger leaves the rest of it bare: the thumb first, then from the index to the little one.
     wraps = {446.0, 208.0, 214.0, 122.0}
     wrap_looks = {102, 2.4, 1.0}
-    bares = {482.0, 131.0, 299.0, 45.0}
-    bares = {496.0, 124.0, 270.0, 47.0}
-    bares = {490.0, 129.0, 233.0, 43.0}
-    bares = {481.0, 176.0, 212.0, 30.0}
-    bares = {458.0, 160.0, 318.0, 27.0}
+    bares = {392.0, 200.0, 288.0, 37.0}
+    bares = {453.0, 159.0, 319.0, 51.0}
+    bares = {478.0, 130.0, 301.0, 56.0}
+    bares = {492.0, 122.0, 272.0, 55.0}
+    bares = {486.0, 129.0, 235.0, 37.0}
     paint()
   }
 

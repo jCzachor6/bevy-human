@@ -1,0 +1,396 @@
+// A vest of thick leather, mended many times. Its pieces are joined with crude stitches of
+// thong, and straps close it at the sides. All lengths are in millimeters.
+import body from "body.ips"
+
+asset StitchedCuirass {
+  size 1024x1024
+  output list rect panels
+  output list rect traits
+  output list point sheet
+  output list circle place
+  output list circle fit
+  output list point motion
+  output list circle creases
+  output list rect weaves
+  output list rect seams
+  output list rect spans
+  output list rect hems
+  output list rect finishes
+  output list point cut
+  output list point size
+  output list point limits
+  output list rect fabric
+  output list rect dyes
+  output list point used
+  output list rect cords
+  output list rect cord_points
+  output list rect ribbons
+  output list rect ribbon_points
+  output list rect shapes
+  output list rect shape_looks
+  output list rect shape_points
+  output list rect parts
+  output list circle part_fits
+  output list rect piles
+  output list rect pile_looks
+  output normal relief
+  output ao shade
+  output clearcoat wear
+  output subsurface dirt
+
+  // Pixels for a millimeter of the sheet.
+  const f32 scale = 1.137778
+  const f32 wide_size = 900.0
+  const f32 out = 22.0
+  const i32 rows = 11
+
+  // Rows 0 to 4 go over the shoulder: the edge at the neck and the edge at the arm, each as the
+  // distance from the middle and a turn. Below them a row is a part of the half girth.
+  palette neck_x = [80.0, 80.0, 73.0, 48.0, 13.0]
+  palette neck_t = [88.0, 70.0, 50.0, 33.0, 22.0]
+  palette arm_edge_x = [152.0, 147.0, 140.0, 139.0, 148.0]
+  palette arm_edge_t = [88.0, 66.0, 46.0, 27.0, 10.0]
+  palette nape_x = [80.0, 74.0, 46.0, 0.0, 0.0]
+  palette nape_t = [88.0, 102.0, 116.0, 122.0, 140.0]
+  palette back_edge_x = [152.0, 149.0, 145.0, 146.0, 152.0]
+  palette back_edge_t = [88.0, 108.0, 126.0, 146.0, 164.0]
+  palette levels = [434.0, 384.0, 330.0, 280.0, 236.0, 204.0]
+
+  draw {
+    weaves = {3.0, 300.0, 900.0, 900.0}
+    weaves = {1.6, 60.0, 200.0, 200.0}
+    cut = {10.0, 0.0}
+    size = {wide_size, wide_size}
+    limits = {11000, 34.0}
+    fabric = {5.0, 2.6, 0.97, 0.9}
+    dyes = {88.0, 52.0, 34.0, 3.0}
+    dyes = {146.0, 134.0, 116.0, 4.0}
+    dyes = {120.0, 96.0, 70.0, 6.0}
+    used = {0.55, 0.50}
+    // Front left, back left, front right, back right: each piece has its own scars.
+    for k in 0..4 {
+      side = k % 2
+      flip = 1.0 - 2.0 * float(k / 2)
+      panels = {rows, 7, 0, 0}
+      traits = {1.0, 80.0, 0.0, 13.0}
+      for r in 0..rows {
+        for c in 0..7 {
+          s = float(c) / 6.0
+          p = plate(side, r, s)
+          low = 0.0
+          if (r == rows - 1) { low = roll(seed.initial().fork("edge").fork(k).fork(c), -4.0, 4.0) }
+          sheet = plate_at(k, r, s) + {0.0, low}
+          place = {p.x * flip, p.y - low, plate_z(side, r, s).x}
+          fit = {out, 1.0, 1.0}
+          motion = {1.0, 0.0}
+        }
+      }
+      creases = {k, 0, 4 - side}
+      creases = {k, 0, 5}
+    }
+    // The middle of the front below the slit, the middle of the back, the shoulders and sides.
+    seams = {3, 11, 0, 0}
+    spans = {6, rows - 1, 6, rows - 1}
+    seams = {7, 15, 0, 0}
+    spans = {3, rows - 1, 3, rows - 1}
+    for k in 0..2 {
+      seams = {8 * k, 8 * k + 4, 0, 0}
+      spans = {0, 6, 0, 6}
+      seams = {8 * k + 1, 8 * k + 5, 0, 0}
+      spans = {5, rows - 1, 5, rows - 1}
+    }
+    for k in 0..4 {
+      e = 4 * k
+      last = 6
+      if (k % 2 == 1) { last = 3 }
+      hems = {e + 3, 0, last, 0}
+      finishes = {5.0, 12.0, 0.0, 0}
+      hems = {e + 1, 0, 5, 0}
+      finishes = {5.0, 12.0, 0.0, 0}
+      hems = {e + 2, 0, 6, 0}
+      finishes = {5.0, 12.0, 0.0, 0}
+    }
+    // A strip of worn fur looks out below the lower edge.
+    panels = {3, 25, 1, 1}
+    traits = {0.6, 0.0, 0.0, 10.0}
+    for r in 0..3 {
+      for c in 0..25 {
+        s = float(c) / 24.0
+        t = float(r) / 2.0
+        y = 214.0 - 19.0 * t
+        w = body.Torso(share = s, height = y, out = 15.0 + 3.0 * t)
+        sheet = {40.0 + 440.0 * s, 850.0 + 20.0 * t}
+        place = {w.x, y, w.z}
+        fit = {15.0 + 3.0 * t, 1.0, 1.0}
+        motion = {1.0, 0.0}
+      }
+    }
+    seams = {19, 19, 1, 0}
+    spans = {0, 2, 0, 2}
+    seams = {17, 17, 1, 0}
+    spans = {0, 2, 0, 2}
+    piles = {4, 7.0, 17.0, 9.0}
+    pile_looks = {22.0, 26.0, 3, 7}
+
+    stitches()
+    side_straps()
+    rivets()
+    paint()
+  }
+
+  // Thick thong over the seams and the cracks: each stitch is a short piece of cord.
+  stitches() {
+    for i in 0..15 {
+      // The seam in the middle of the front, from the slit down, with a crooked rhythm.
+      f = 6.1 + 3.7 * float(i) / 14.0
+      over_seam(0, 2, f, 7.0, 2.6 * sin(float(i) * 1.9), i)
+    }
+    for i in 0..24 {
+      f = 3.2 + 6.6 * float(i) / 23.0
+      over_seam(1, 3, f, 6.5, 2.4 * sin(float(i) * 2.3 + 1.0), i + 20)
+    }
+    for i in 0..12 { over_crack(scar(0, (float(i) + 0.5) / 12.0), scar(0, (float(i) + 1.1) / 12.0), i + 60) }
+    for i in 0..10 { over_crack(scar(1, (float(i) + 0.5) / 10.0), scar(1, (float(i) + 1.1) / 10.0), i + 80) }
+    for i in 0..9 { over_crack(scar(2, (float(i) + 0.5) / 9.0), scar(2, (float(i) + 1.1) / 9.0), i + 100) }
+    for i in 0..8 { over_crack(scar(3, (float(i) + 0.5) / 8.0), scar(3, (float(i) + 1.1) / 8.0), i + 120) }
+  }
+  // A stitch over the seam between two pieces. Both begin at their left edge on the sheet.
+  over_seam(a: i32, b: i32, f: f32, wide: f32, lean: f32, name: i32) {
+    r = min(int(f), rows - 2)
+    p = lerp(plate_at(a, r, 0.0), plate_at(a, r + 1, 0.0), f - float(r))
+    q = lerp(plate_at(b, r, 0.0), plate_at(b, r + 1, 0.0), f - float(r))
+    w = wide * roll(seed.initial().fork("wide").fork(name), 0.8, 1.3)
+    cords = {4, 100, 5, 3}
+    cord_points = {p.x + w, p.y - lean, -1.2, 1.5}
+    cord_points = {p.x + w * 0.5, p.y - lean * 0.5, 2.0, 1.7}
+    cord_points = {q.x + w * 0.5, q.y + lean * 0.5, 2.0, 1.7}
+    cord_points = {q.x + w, q.y + lean, -1.2, 1.5}
+  }
+  far(d: vec2) -> f32 { return sqrt(d.x * d.x + d.y * d.y) + 0.001 }
+  over_crack(p: vec2, next: vec2, name: i32) {
+    d = next - p
+    n = {0.0 - d.y, d.x} / far(d)
+    w = 6.4 * roll(seed.initial().fork("wide").fork(name), 0.8, 1.35)
+    lean = roll(seed.initial().fork("lean").fork(name), -0.35, 0.35)
+    m = n + d / far(d) * lean
+    cords = {3, 100, 5, 4}
+    a = p + m * w
+    b = p - m * w
+    cord_points = {a.x, a.y, -1.2, 1.5}
+    cord_points = {p.x, p.y, 2.2, 1.8}
+    cord_points = {b.x, b.y, -1.2, 1.5}
+  }
+  // The cracks: over the chest on both sides, over the belly, and on the back.
+  scar(k: i32, f: f32) -> vec2 {
+    a = plate_at(0, 5, 0.10)
+    b = plate_at(0, 7, 0.78)
+    bow = 12.0
+    if (k == 1) { a = plate_at(2, 7, 0.06); b = plate_at(2, 9, 0.72); bow = -9.0 }
+    if (k == 2) { a = plate_at(2, 3, 0.74); b = plate_at(2, 6, 0.36); bow = 8.0 }
+    if (k == 3) { a = plate_at(1, 5, 0.34); b = plate_at(1, 7, 0.62); bow = 7.0 }
+    d = b - a
+    n = {0.0 - d.y, d.x} / far(d)
+    return a + d * f + n * (bow * sin(f * 3.1415927) + 2.4 * sin(f * 17.0))
+  }
+
+  // Two straps with buckles close each side.
+  side_straps() {
+    buckle()
+    for k in 0..2 {
+      for i in 0..2 {
+        r = 7 + 2 * i
+        ribbons = {5, 4, 19.0, 3.2}
+        for j in 0..5 {
+          p = plate_at(2 * k, r, 0.66 + 0.085 * float(j))
+          wide = 1.0
+          if (j == 0) { wide = 0.7 }
+          ribbon_points = {p.x, p.y + 6.0, 0.8, wide}
+        }
+        ribbons = {4, 4, 19.0, 3.2}
+        for j in 0..4 {
+          p = plate_at(2 * k + 1, r, 1.0 - 0.09 * float(j))
+          ribbon_points = {p.x, p.y + 6.0, 0.8, 1.0}
+        }
+        p = plate_at(2 * k, r, 0.86)
+        parts = {2, p.x, p.y + 6.0, 180.0}
+        part_fits = {4.2, 1.0, 0.0}
+      }
+    }
+  }
+  buckle() {
+    shapes = {2, 2, 16, 101}
+    shape_looks = {6, 0.8, 0.0, 0.0}
+    for i in 0..16 {
+      side = i / 4
+      t = (float(side) + float(i % 4) / 3.0) * 1.5707963
+      cx = 7.0
+      cy = 8.5
+      if (side == 1 || side == 2) { cx = 0.0 - cx }
+      if (side >= 2) { cy = 0.0 - cy }
+      shape_points = {cx + 4.0 * cos(t), cy + 4.0 * sin(t), 0.8, 1.7}
+    }
+    shapes = {2, 1, 4, 101}
+    shape_looks = {6, 0.8, 0.0, 0.0}
+    shape_points = {-11.0, 0.0, 1.6, 1.7}
+    shape_points = {-3.0, 0.0, 3.4, 1.5}
+    shape_points = {6.0, 0.0, 3.2, 1.3}
+    shape_points = {13.0, 0.0, 1.8, 0.9}
+  }
+  rivets() {
+    shapes = {1, 0, 4, 101}
+    shape_looks = {7, 0.0, 0.0, 0.0}
+    shape_points = {0.0, 2.4, 0.0, 0.0}
+    shape_points = {2.5, 1.9, 0.0, 0.0}
+    shape_points = {4.1, 0.2, 0.0, 0.0}
+    shape_points = {4.1, -1.0, 0.0, 0.0}
+    for k in 0..4 {
+      for i in 0..4 {
+        p = plate_at(k, 0, 0.16 + 0.22 * float(i)) + {0.0, 14.0}
+        parts = {1, p.x, p.y, 0.0}
+        part_fits = {0.0, 1.0, 0.0}
+      }
+    }
+  }
+
+  // The sheet: old leather with cracks, burns, scratches and the holes of the stitches.
+  paint() {
+    s = seed.initial()
+    cloud = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.007, 0.007}, 0.0, s.fork("cloud"), 5, 0.8, noise.above, 0.2)
+    burn = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.012, 0.012}, 0.12, s.fork("burn"), 5, 0.25, noise.above, 0.3)
+    crack = noise.mask({0, 0}, {1024, 1024}, noise.mode_ridge, {0.013, 0.016}, 0.88, s.fork("crack"), 4, 0.08, noise.above, 0.5)
+    layer cuts(alpha = surface.source_over) { scars() }
+    cut_line = mask.from(cuts)
+    layer marks(alpha = surface.source_over) { scratches() }
+    scratch = mask.from(marks)
+    layer lines(alpha = surface.source_over) { edges() }
+    edge = mask.from(lines)
+    rect(0, 0, 1024, 1024, #c6c6c6)
+    surface.paint(cloud, #ececec96, blend = surface.source_over)
+    surface.paint(burn, #6a6a6ab4, blend = surface.source_over)
+    surface.paint(crack, #505050a0, blend = surface.source_over)
+    surface.paint(cut_line.blur(4.0), #6464648c, blend = surface.source_over)
+    surface.paint(cut_line, #2c2c2cdc, blend = surface.source_over)
+    surface.paint(edge.blur(3.0), #7070708c, blend = surface.source_over)
+    surface.paint(edge, #4c4c4cb4, blend = surface.source_over)
+    surface.paint(scratch, #f0f0f0a0, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #a0a0a0)
+      surface.paint(cloud.blur(6.0), #c0c0c096)
+      surface.paint(crack.blur(0.7), #303030dc)
+      surface.paint(mask.expand(cut_line, 7).blur(3.0), #c8c8c8c8)
+      surface.paint(cut_line.blur(1.0), #101010)
+      surface.paint(edge.blur(1.2), #282828)
+      surface.paint(scratch, #505050c8)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(6.0, 1.1)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #ffffff)
+      surface.paint(cut_line.blur(2.5), #5a5a5a)
+      surface.paint(edge.blur(2.0), #7c7c7c)
+    }
+    shade = dark
+    layer rub(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #545454)
+      surface.paint(cloud, #90909096)
+      surface.paint(mask.expand(cut_line, 6).blur(3.0), #c8c8c8)
+      surface.paint(scratch, #ffffff)
+    }
+    wear = rub
+    layer soil(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #606060)
+      surface.paint(burn, #dcdcdc)
+    }
+    dirt = soil
+  }
+  scars() {
+    for k in 0..4 {
+      for i in 0..40 {
+        line(scar(k, float(i) / 40.0) * scale, scar(k, float(i + 1) / 40.0) * scale, 2, #ffffff)
+      }
+    }
+    for k in 0..4 {
+      for r in 0..rows - 1 {
+        first = 6
+        if (k % 2 == 1) { first = 3 }
+        if (r >= first) { line(plate_at(k, r, 0.0) * scale, plate_at(k, r + 1, 0.0) * scale, 3, #ffffff) }
+        if (r >= 5) { line(plate_at(k, r, 1.0) * scale, plate_at(k, r + 1, 1.0) * scale, 3, #ffffff) }
+      }
+    }
+  }
+  // A tooled line inside the armholes and the lower edge.
+  edges() {
+    for k in 0..4 {
+      for i in 0..40 {
+        f = float(i) / 40.0
+        g = float(i + 1) / 40.0
+        line(along_edge(k, f) * scale, along_edge(k, g) * scale, 2, #ffffff)
+        line(lerp(plate_at(k, rows - 2, f), plate_at(k, rows - 1, f), 0.45) * scale, lerp(plate_at(k, rows - 2, g), plate_at(k, rows - 1, g), 0.45) * scale, 2, #ffffff)
+      }
+    }
+  }
+  along_edge(k: i32, f: f32) -> vec2 {
+    r = min(int(f * 5.0), 4)
+    return lerp(plate_at(k, r, 0.84), plate_at(k, r + 1, 0.84), f * 5.0 - float(r))
+  }
+  scratches() {
+    for i in 0..190 {
+      stream.push(seed.initial().fork("scratch").fork(i))
+      p = {0.0 to 1024.0, 0.0 to 1024.0}
+      a = 0.0 to 3.14159
+      long = 8.0 to 52.0
+      stream.pop()
+      line(p, p + {long * cos(a), long * sin(a)}, 1, #ffffff)
+    }
+  }
+
+  share_of(side: i32, r: i32, s: f32) -> f32 {
+    if (side == 1) { return lerp(1.0, 0.5, s) }
+    first = 0.0
+    if (r == 5) { first = 0.018 }
+    return lerp(first, 0.5, s)
+  }
+  plate(side: i32, r: i32, s: f32) -> vec2 {
+    if (r >= 5) {
+      t = body.Torso(share = share_of(side, r, s), height = levels[r - 5], out = out)
+      return {t.x, t.y}
+    }
+    if (side == 0) {
+      p = body.Yoke(beside = lerp(neck_x[r], arm_edge_x[r], s), turn = lerp(neck_t[r], arm_edge_t[r], s), out = out)
+      return {p.x, p.y}
+    }
+    q = body.Yoke(beside = lerp(nape_x[r], back_edge_x[r], s), turn = lerp(nape_t[r], back_edge_t[r], s), out = out)
+    return {q.x, q.y}
+  }
+  plate_z(side: i32, r: i32, s: f32) -> vec2 {
+    if (r >= 5) {
+      t = body.Torso(share = share_of(side, r, s), height = levels[r - 5], out = out)
+      return {t.z, 0.0}
+    }
+    if (side == 0) {
+      p = body.Yoke(beside = lerp(neck_x[r], arm_edge_x[r], s), turn = lerp(neck_t[r], arm_edge_t[r], s), out = out)
+      return {p.z, 0.0}
+    }
+    q = body.Yoke(beside = lerp(nape_x[r], back_edge_x[r], s), turn = lerp(nape_t[r], back_edge_t[r], s), out = out)
+    return {q.z, 0.0}
+  }
+  distance(side: i32, r0: i32, s0: f32, r1: i32, s1: f32) -> f32 {
+    a = plate(side, r0, s0)
+    b = plate(side, r1, s1)
+    c = plate_z(side, r0, s0)
+    d = plate_z(side, r1, s1)
+    return sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (c.x - d.x) * (c.x - d.x))
+  }
+  // The place on the sheet: the way along the row and the way down from the shoulder.
+  plate_at(k: i32, r: i32, s: f32) -> vec2 {
+    side = k % 2
+    x = 0.0
+    if (r < 5) {
+      if (side == 0) { x = neck_x[r] } else { x = nape_x[r] }
+    }
+    x = x + distance(side, r, 0.0, r, s * 0.5) + distance(side, r, s * 0.5, r, s)
+    y = 0.0
+    for i in 0..r { y = y + distance(side, i, s, i + 1, s) }
+    return {14.0 + 218.0 * float(k) + x * 0.84, 24.0 + y}
+  }
+}

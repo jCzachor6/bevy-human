@@ -1,6 +1,9 @@
 //! The dress form: the body that a garment is sewn on, and the surfaces that carry the
 //! garment to every other body.
-use super::field::{Field, Solid, closest, normals};
+use super::{
+    field::{Field, Solid, closest, normals},
+    pattern::Bind,
+};
 use crate::mesh::FittedVertex;
 use human_core::{HumanResult, Vec3, geometry::BaseModel};
 use std::collections::HashMap;
@@ -25,6 +28,16 @@ pub(super) struct Surface {
 /// A vertex of the arms, by its place on the reference body.
 fn arm(p: Vec3) -> bool {
     p.x.abs() > 0.185 && p.y > 0.12
+}
+
+/// A vertex between the shoulder and the elbow, away from both, by its place on the reference
+/// body.
+fn upper_arm(p: Vec3) -> bool {
+    let shoulder = Vec3::new(0.168, 0.525, 0.015);
+    let way = Vec3::new(0.313, 0.349, 0.013) - shoulder;
+    let to = Vec3::new(p.x.abs(), p.y, p.z) - shoulder;
+    let f = to.dot(way) / way.length_squared();
+    arm(p) && (0.2..0.86).contains(&f)
 }
 
 impl Surface {
@@ -97,11 +110,17 @@ pub struct Form {
     pub(super) body: Surface,
     /// The middle of the tights above the hips. No arm moves it.
     pub(super) trunk: Surface,
+    /// The middle of the skirt behind the legs. Both legs move it by half, so it stays straight
+    /// behind the body in a wide stand.
+    pub(super) back: Surface,
+    /// The upper arms, for cloth that hangs at the elbow. A bent elbow does not move it.
+    pub(super) sleeve: Surface,
     /// The tights without the arms, to lay a cloak on.
     torso: Vec<[u32; 3]>,
     pub(super) field: Field,
-    /// The vertices that carry a point of the standard body to this one, by cell.
-    cells: HashMap<Key, Vec<u32>>,
+    /// The vertices that carry a point of the standard body to this one, by cell: those of the
+    /// body and the tights, and the same with the skirt.
+    cells: [HashMap<Key, Vec<u32>>; 2],
 }
 
 impl Form {
@@ -141,25 +160,36 @@ impl Form {
             0.09,
         );
         let reference = model.logical_positions.clone();
-        let part = |keep: &dyn Fn(Vec3) -> bool| -> Vec<[u32; 3]> {
+        let part = |surface: &Surface, keep: &dyn Fn(Vec3) -> bool| -> Vec<[u32; 3]> {
             let all = |t: &&[u32; 3]| t.iter().all(|i| keep(reference[*i as usize]));
-            tights.triangles.iter().filter(all).copied().collect()
+            surface.triangles.iter().filter(all).copied().collect()
         };
-        let torso = part(&|p| !arm(p));
-        let trunk = Surface::over(part(&|p| p.y < 0.12 || p.x.abs() < 0.14), positions);
-        let mut cells: HashMap<Key, Vec<u32>> = HashMap::new();
-        let mut carriers: Vec<u32> = ["helper-tights", "helper-skirt", "body"]
-            .iter()
-            .flat_map(|g| model.groups[*g].iter().copied())
-            .collect();
-        carriers.sort_unstable();
-        carriers.dedup();
-        for id in carriers {
+        let torso = part(&tights, &|p| !arm(p));
+        let trunk = part(&tights, &|p| p.y < 0.12 || p.x.abs() < 0.14);
+        let trunk = Surface::over(trunk, positions);
+        let back = part(&skirt, &|p| p.z < 0. && p.x.abs() < 0.045);
+        let back = Surface::over(back, positions);
+        let sleeve = Surface::over(part(&tights, &upper_arm), positions);
+        let carriers = |groups: &[&str]| -> HashMap<Key, Vec<u32>> {
+            let mut all: Vec<u32> = groups
+                .iter()
+                .flat_map(|g| model.groups[*g].iter().copied())
+                .collect();
+            all.sort_unstable();
+            all.dedup();
+            let mut cells: HashMap<Key, Vec<u32>> = HashMap::new();
+            for id in all {
+                cells
+                    .entry(key(reference[id as usize]))
+                    .or_default()
+                    .push(id);
+            }
             cells
-                .entry(key(reference[id as usize]))
-                .or_default()
-                .push(id);
-        }
+        };
+        let cells = [
+            carriers(&["helper-tights", "body"]),
+            carriers(&["helper-tights", "body", "helper-skirt"]),
+        ];
         Ok(Self {
             reference,
             positions: positions.to_vec(),
@@ -167,6 +197,8 @@ impl Form {
             skirt,
             body,
             trunk,
+            back,
+            sleeve,
             torso,
             field,
             cells,
@@ -178,8 +210,12 @@ impl Form {
         &self.positions
     }
 
-    /// Carry a point beside the standard body to the same place beside this body.
-    pub(super) fn carry(&self, p: Vec3) -> Vec3 {
+    /// Carry a point beside the standard body to the same place beside this body. Only cloth
+    /// that follows the skirt looks at the skirt: it passes close behind the calves, and the edge
+    /// of a boot would follow it there.
+    pub(super) fn carry(&self, p: Vec3, bind: Bind) -> Vec3 {
+        let skirt = matches!(bind, Bind::Skirt | Bind::Fall | Bind::Trunk);
+        let cells = &self.cells[usize::from(skirt)];
         let middle = key(p);
         let mut sum = Vec3::ZERO;
         let mut total = 0f64;
@@ -191,7 +227,7 @@ impl Form {
                             continue;
                         }
                         let cell = [middle[0] + x, middle[1] + y, middle[2] + z];
-                        for &id in self.cells.get(&cell).into_iter().flatten() {
+                        for &id in cells.get(&cell).into_iter().flatten() {
                             let from = self.reference[id as usize];
                             let d = f64::from(from.distance_squared(p)) + 0.02f64.powi(2);
                             let w = 1. / (d * d * d);
@@ -227,7 +263,7 @@ impl Form {
         for side in [1., -1.] {
             let balls: Vec<(Vec3, f32)> = arms
                 .iter()
-                .map(|[x, y, z, r]| (self.carry(Vec3::new(x * side, *y, *z)), *r))
+                .map(|[x, y, z, r]| (self.carry(Vec3::new(x * side, *y, *z), Bind::Tights), *r))
                 .collect();
             for pair in balls.windows(2) {
                 field.add_limb(pair[0], pair[1]);

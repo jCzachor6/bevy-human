@@ -10,6 +10,9 @@ use std::collections::BTreeMap;
 /// rectangle.
 pub type Lists = BTreeMap<String, Vec<Vec<f32>>>;
 
+/// The skin of a strap that belongs to another garment.
+const PRESS: f32 = 300.;
+
 pub(super) fn error(message: impl Into<String>) -> HumanError {
     HumanError::new(ErrorCode::HumanStructure, "/pattern", message)
 }
@@ -89,8 +92,11 @@ pub(super) enum Bind {
     /// The skirt below the hips, and the tights above.
     Fall,
     Body,
-    /// The middle of the tights, and the skirt below the hips: for a cloak, which no arm moves.
+    /// The middle of the tights, and below the hips the middle of the back of the skirt: for a
+    /// cloak, which no arm and no single leg moves.
     Trunk,
+    /// The upper arm: for a sleeve that hangs open at the elbow.
+    Sleeve,
 }
 
 /// A part of a side, from node to node.
@@ -263,11 +269,16 @@ pub(super) struct Pile {
     pub strip: u32,
 }
 
-/// A place on the sheet where something presses the fur down.
+/// Loose threads along an open edge. Lengths are in meters, but for the spacing on the sheet.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Parting {
-    pub at: Vec2,
-    pub radius: f32,
+pub(super) struct Fray {
+    pub span: Span,
+    pub spacing: f32,
+    pub length: f32,
+    pub width: f32,
+    /// Degrees that a thread turns to each side.
+    pub stray: f32,
+    pub skin: Skin,
 }
 
 /// Leather that lies on the skin: the surface of the body around a point.
@@ -356,10 +367,12 @@ pub struct Pattern {
     pub(super) shapes: Vec<Shape>,
     pub(super) parts: Vec<Part>,
     pub(super) straps: Vec<Strap>,
+    /// Straps of other garments that lie on this one. They press its fur down.
+    pub(super) presses: Vec<Strap>,
     pub(super) fixtures: Vec<Fixture>,
     pub(super) soles: Vec<Sole>,
     pub(super) piles: Vec<Pile>,
-    pub(super) partings: Vec<Parting>,
+    pub(super) frays: Vec<Fray>,
     pub(super) wraps: Vec<Wrap>,
     /// The garment lies over the whole cloth of the garments under it, not only over the parts
     /// that swing.
@@ -440,6 +453,7 @@ impl Pattern {
                 2 => Bind::Fall,
                 3 => Bind::Body,
                 4 => Bind::Trunk,
+                5 => Bind::Sleeve,
                 _ => return Err(error("an unknown surface of the body")),
             })
         };
@@ -702,6 +716,7 @@ impl Pattern {
             });
         }
         let mut straps = Vec::new();
+        let mut presses = Vec::new();
         let points = read.rows("strap_points", 4)?;
         let heads = read.rows("straps", 4)?;
         let fits = read.need("strap_fits", 4, heads.len())?;
@@ -714,9 +729,14 @@ impl Pattern {
                 .filter(|p| p.len() >= 2)
                 .ok_or_else(|| error("a strap needs its points in `strap_points`"))?;
             next += count;
-            straps.push(Strap {
+            let (list, skin) = if row[1] == PRESS {
+                (&mut presses, Skin::Plain(0))
+            } else {
+                (&mut straps, skin(row[1])?)
+            };
+            list.push(Strap {
                 points: own.iter().map(|p| [p[0], p[1], p[2], p[3]]).collect(),
-                skin: skin(row[1])?,
+                skin,
                 width: row[2] * 0.001,
                 thickness: row[3] * 0.001,
                 sides: 6,
@@ -794,6 +814,24 @@ impl Pattern {
                 strip: whole(look[3], "pile_looks")? as u32,
             });
         }
+        let rows = read.rows("frays", 4)?;
+        let looks = read.need("fray_looks", 4, rows.len())?;
+        let mut frays = Vec::new();
+        for (row, look) in rows.iter().zip(looks) {
+            if row[3] < 0.5 {
+                return Err(error(
+                    "the threads of a frayed edge are 0.5 mm apart or more",
+                ));
+            }
+            frays.push(Fray {
+                span: span(row[0], row[1], row[2])?,
+                spacing: row[3],
+                length: look[0] * 0.001,
+                width: look[1] * 0.001,
+                stray: look[2],
+                skin: skin(look[3])?,
+            });
+        }
         let place = |row: &[f32]| Vec3::new(row[0], row[1], row[2]) * 0.001;
         let bares: Vec<(Vec3, f32)> = read
             .rows("bares", 4)?
@@ -844,17 +882,11 @@ impl Pattern {
             shapes,
             parts,
             straps,
+            presses,
             fixtures,
             soles,
             piles,
-            partings: read
-                .rows("partings", 3)?
-                .iter()
-                .map(|row| Parting {
-                    at: Vec2::new(row[0], row[1]),
-                    radius: row[2],
-                })
-                .collect(),
+            frays,
             wraps,
             stays: read
                 .rows("stays", 4)?

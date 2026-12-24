@@ -67,7 +67,7 @@ asset LeatherCuirass {
 
     for side in 0..2 {
       panels = {rows, 7, 1, 0}
-      traits = {1.0, 90.0, 0.0, 24.0}
+      traits = {1.0, 90.0, 0.0, 13.0}
       for r in 0..rows {
         for c in 0..7 {
           s = float(c) / 6.0

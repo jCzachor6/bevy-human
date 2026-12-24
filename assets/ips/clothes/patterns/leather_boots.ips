@@ -4,6 +4,8 @@ import body from "body.ips"
 
 asset LeatherBoots {
   size 1024x1024
+  // 1 cuts the shaft off above the ankle.
+  input f32 ankle = 0.0
   output list rect panels
   output list rect traits
   output list point sheet
@@ -39,6 +41,8 @@ asset LeatherBoots {
   const f32 scale = 1.28
   const i32 rows = 8
   const i32 foot_rows = 8
+  palette ankle_along = [534.0, 549.0, 564.0, 578.0, 590.0, 602.0, 613.0, 0.0]
+  palette ankle_loose = [20.0, 17.0, 15.0, 14.0, 13.0, 13.0, 12.0, 9.0]
   palette along = [418.0, 452.0, 486.0, 520.0, 550.0, 578.0, 602.0, 0.0]
   palette loose = [13.0, 12.0, 11.0, 12.0, 14.0, 14.0, 12.0, 9.0]
   // How far down on the last each row of the foot lies.
@@ -58,24 +62,30 @@ asset LeatherBoots {
     used = {0.45, 0.45}
 
     // The shaft, from the seam at the back around the outside.
+    short = int(ankle + 0.5)
     panels = {rows, 17, 1, 0}
-    traits = {0.0, 0.0, 0.0, 60.0}
+    traits = {0.0, 0.0, 0.0, 60.0 - 36.0 * float(short)}
     for r in 0..rows {
+      at = along[r]
+      out_of = loose[r]
+      if (short == 1) { at = ankle_along[r]; out_of = ankle_loose[r] }
       for c in 0..17 {
         a = float(c) / 16.0
         sheet = shaft_at(a, float(r) / float(rows - 1))
         if (r < rows - 1) {
           // The leg leans: move each place along it until the upper edge is level.
           lean = (17.0 * sin(a * 6.2831853) + 15.0 * cos(a * 6.2831853)) * smoothstep(4.0, 0.0, float(r))
-          leg = body.Leg(along = along[r] + lean, turn = 0.5 + a, out = loose[r])
+          // The edge of a low boot dips behind the ankle.
+          if (short == 1) { lean = 9.0 * cos(a * 6.2831853) * smoothstep(4.0, 0.0, float(r)) }
+          leg = body.Leg(along = at + lean, turn = 0.5 + a, out = out_of)
           place = {leg.x, leg.y, leg.z}
         } else {
-          foot = body.Foot(down = down[0], around = a, out = loose[r])
+          foot = body.Foot(down = down[0], around = a, out = out_of)
           place = {foot.x, foot.y, foot.z}
         }
         // The shaft is longer than the leg, so it sinks into folds above the ankle.
-        long = 1.0 + 0.32 * smoothstep(1.0, 4.0, float(r))
-        fit = {loose[r] - 3.0, 1.03, long}
+        long = 1.0 + (0.32 - 0.20 * float(short)) * smoothstep(1.0, 4.0, float(r))
+        fit = {out_of - 3.0, 1.03, long}
         held = 0.0
         if (r == 0) { held = 1.0 }
         motion = {held, 0.0}
@@ -113,32 +123,38 @@ asset LeatherBoots {
     // The sole: the trim on its side, the fabric below, the welt, the arch and the heel.
     soles = {6, 6, 0, 4.0}
     sole_fits = {8.0, 6.0}
-    straps()
+    straps(short)
     paint()
   }
 
   // Two straps with buckles: around the ankle, and around the shaft.
-  straps() {
+  straps(short: i32) {
+    buckle()
+    // The right boot lies one sheet further.
+    for half in 0..2 { straps_of(800.0 * float(half), short) }
+  }
+  straps_of(far: f32, short: i32) {
     ribbons = {15, 4, 17.0, 2.6}
     for i in 0..15 {
       a = float(i) / 14.0
       // Low at the heel and high over the instep.
       p = foot_line(a, 0.10 + 0.13 * cos(a * 6.2831853))
-      ribbon_points = {p.x, p.y, 0.8, 1.0}
+      ribbon_points = {p.x + far, p.y, 0.8, 1.0}
     }
-    ribbons = {13, 4, 15.0, 2.4}
-    for i in 0..13 {
-      a = float(i) / 12.0
-      p = shaft_at(a, 0.60 + 0.03 * cos(a * 6.2831853))
-      ribbon_points = {p.x, p.y, 0.8, 1.0}
+    if (short == 0) {
+      ribbons = {13, 4, 15.0, 2.4}
+      for i in 0..13 {
+        a = float(i) / 12.0
+        p = shaft_at(a, 0.60 + 0.03 * cos(a * 6.2831853))
+        ribbon_points = {p.x + far, p.y, 0.8, 1.0}
+      }
+      p = shaft_at(0.27, 0.60)
+      parts = {1, p.x + far, p.y, 0.0}
+      part_fits = {3.4, 0.82, 0.0}
     }
-    buckle()
     p = foot_line(0.30, 0.10 + 0.13 * cos(0.30 * 6.2831853))
-    parts = {1, p.x, p.y, -12.0}
+    parts = {1, p.x + far, p.y, -12.0}
     part_fits = {3.6, 0.92, 0.0}
-    p = shaft_at(0.27, 0.60)
-    parts = {1, p.x, p.y, 0.0}
-    part_fits = {3.4, 0.82, 0.0}
   }
   // Shape 1: a frame with round corners, its tongue, and the loop that holds the end.
   buckle() {

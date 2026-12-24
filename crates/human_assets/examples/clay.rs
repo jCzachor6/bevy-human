@@ -1,17 +1,17 @@
 //! Sews garments on their forms and draws them as clay, without a GPU. For authors of patterns.
 //!
-//! `clay OUT.png [--body RECIPE] [--keep DIR] [--wire] [--view YAW,PITCH,CX,CY,CZ,HEIGHT]... PROGRAM.iprop...`
+//! `clay OUT.png [--body RECIPE] [--programs DIR] [--keep DIR] [--wire] [--view YAW,PITCH,CX,CY,CZ,HEIGHT]... GARMENT...`
 //!
-//! The programs come in the order of their layers. A garment of the wardrobe is sewn over the
-//! same garments as in the package; another one is sewn over all garments before it. `--keep`
-//! stores the garments, so that the next run sews only those that changed.
+//! A garment is sewn over the same garments as in the wardrobe, but only the named ones are
+//! drawn. `--programs` takes changed programs from another folder. `--keep` stores the garments,
+//! so that the next run sews only those that changed.
 use human_assets::{
     PackageLimits, ValidatedPackage, body_assets, export::encode_png, package::merge_catalogs,
     source::dress_form,
 };
 use human_clothes::{
     tailor::{Form, Pattern, Under, finish, program, settle},
-    wardrobe::{FormKind, GARMENTS},
+    wardrobe::{FormKind, GARMENTS, Garment},
 };
 use human_core::{AssetId, ContentDigest, HumanRecipe, Vec2, Vec3, deform::deform_recipe};
 use std::{
@@ -193,7 +193,7 @@ struct Room {
     /// One body for all garments, in place of their forms.
     body: Option<Vec<Vec3>>,
     forms: [OnceLock<Result<Form, String>>; 2],
-    programs: Vec<(String, Vec<u8>)>,
+    garments: Vec<(&'static Garment, Vec<u8>)>,
     made: Vec<OnceLock<Result<Made, String>>>,
     keep: Option<PathBuf>,
     /// Part of each digest: the tailor itself and the body.
@@ -201,14 +201,6 @@ struct Room {
 }
 
 impl Room {
-    fn kind(&self, k: usize) -> FormKind {
-        let name = &self.programs[k].0;
-        GARMENTS
-            .iter()
-            .find(|g| g.name == name)
-            .map_or(FormKind::Woman, |g| g.form)
-    }
-
     fn form(&self, kind: FormKind) -> Result<&Form, String> {
         self.forms[kind as usize]
             .get_or_init(|| match &self.body {
@@ -221,9 +213,9 @@ impl Room {
 
     /// The garments under this one, by their place in the list.
     fn under(&self, k: usize) -> Vec<usize> {
-        let garment = GARMENTS.iter().find(|g| g.name == self.programs[k].0);
-        (0..k)
-            .filter(|&i| garment.is_none_or(|g| g.over.contains(&self.programs[i].0.as_str())))
+        let garment = self.garments[k].0;
+        (0..self.garments.len())
+            .filter(|&i| garment.over.contains(&self.garments[i].0.name))
             .collect()
     }
 
@@ -231,7 +223,7 @@ impl Room {
         self.made[k]
             .get_or_init(|| {
                 self.sew(k)
-                    .map_err(|e| format!("{}: {e}", self.programs[k].0))
+                    .map_err(|e| format!("{}: {e}", self.garments[k].0.name))
             })
             .as_ref()
             .map_err(Clone::clone)
@@ -239,7 +231,8 @@ impl Room {
 
     fn sew(&self, k: usize) -> Result<Made, Failure> {
         let start = std::time::Instant::now();
-        let (name, bytes) = &self.programs[k];
+        let (garment, bytes) = &self.garments[k];
+        let name = garment.name;
         let below = self
             .under(k)
             .into_iter()
@@ -247,6 +240,10 @@ impl Room {
             .collect::<Result<Vec<_>, _>>()?;
         let mut all = self.base.clone();
         all.extend(bytes);
+        for (input, value) in garment.inputs {
+            all.extend(input.as_bytes());
+            all.extend(value.to_le_bytes());
+        }
         for other in &below {
             all.extend(other.digest.as_bytes());
         }
@@ -258,9 +255,9 @@ impl Room {
         if let Some(made) = path.as_ref().and_then(|p| Made::load(p, digest.clone())) {
             return Ok(made);
         }
-        let generated = program::run(bytes, 1)?;
+        let generated = program::run(bytes, garment.inputs)?;
         let pattern = Pattern::from_lists(&program::lists(&generated)?)?;
-        let form = self.form(self.kind(k))?;
+        let form = self.form(garment.form)?;
         let under: Vec<Under<'_>> = below
             .iter()
             .map(|m| Under {
@@ -301,7 +298,8 @@ impl Room {
 fn main() -> Result<(), Failure> {
     let mut args = std::env::args().skip(1);
     let output = args.next().ok_or("no output")?;
-    let mut programs = Vec::new();
+    let mut names = Vec::new();
+    let mut folder = PathBuf::from("crates/human_clothes/programs");
     let mut views = Vec::new();
     let mut body = None;
     let mut keep = None;
@@ -324,17 +322,30 @@ fn main() -> Result<(), Failure> {
             }
             "--body" => body = args.next(),
             "--keep" => keep = args.next().map(PathBuf::from),
+            "--programs" => folder = args.next().ok_or("no folder")?.into(),
             "--wire" => wire = true,
-            path => {
-                let name = Path::new(path)
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .ok_or("a program needs a name")?
-                    .replace('_', "-");
-                programs.push((name, std::fs::read(path)?));
-            }
+            name => names.push(name.to_string()),
         }
     }
+    if let Some(name) = names.iter().find(|n| GARMENTS.iter().all(|g| g.name != *n)) {
+        return Err(format!("the wardrobe has no garment {name}").into());
+    }
+    let drawn = |g: &Garment| names.iter().any(|name| name == g.name);
+    // A garment is sewn over the same garments as in the wardrobe, whether they are drawn or not.
+    let mut needed: Vec<&str> = names.iter().map(String::as_str).collect();
+    for garment in GARMENTS.iter().rev() {
+        if needed.contains(&garment.name) {
+            needed.extend(garment.over);
+        }
+    }
+    let garments = GARMENTS
+        .iter()
+        .filter(|g| needed.contains(&g.name))
+        .map(|g| {
+            let path = folder.join("patterns").join(format!("{}.iprop", g.file));
+            Ok((g, std::fs::read(path)?))
+        })
+        .collect::<std::io::Result<Vec<_>>>()?;
     if views.is_empty() {
         for yaw in [0., 90., 180.] {
             views.push(View {
@@ -376,23 +387,23 @@ fn main() -> Result<(), Failure> {
         base.extend(p.to_array().iter().flat_map(|v| v.to_le_bytes()));
     }
     let room = Room {
-        made: programs.iter().map(|_| OnceLock::new()).collect(),
+        made: garments.iter().map(|_| OnceLock::new()).collect(),
         base: ContentDigest::of(&base).0.to_vec(),
         forms: Default::default(),
-        programs,
+        garments,
         model,
         core,
         body,
         keep,
     };
     std::thread::scope(|scope| {
-        for k in 0..room.programs.len() {
+        for k in 0..room.garments.len() {
             let room = &room;
             scope.spawn(move || room.made(k).map(|_| ()));
         }
     });
     // A garment hides the parts of the body and of the garments that it covers.
-    let kind = room.kind(0);
+    let kind = room.garments.first().ok_or("name a garment")?.0.form;
     let positions = room.form(kind)?.positions().to_vec();
     let mut masked = vec![false; positions.len()];
     let colors = [
@@ -404,7 +415,11 @@ fn main() -> Result<(), Failure> {
         Vec3::new(0.72, 0.55, 0.42),
     ];
     let mut visible: Vec<Layer<'_>> = Vec::new();
-    for k in (0..room.programs.len()).rev() {
+    let mut layers: Vec<usize> = (0..room.garments.len())
+        .filter(|k| drawn(room.garments[*k].0))
+        .collect();
+    layers.sort_by_key(|k| std::cmp::Reverse(room.garments[*k].0.z_depth));
+    for k in layers {
         let made = room.made(k)?;
         let covered: Vec<bool> = made
             .bound
