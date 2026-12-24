@@ -5,6 +5,7 @@ mod garment;
 mod hair;
 pub(crate) mod leaving;
 pub(crate) mod simple;
+mod stored;
 mod uploads;
 use crate::cache::Cache;
 use crate::{
@@ -21,13 +22,16 @@ use bevy::{
 };
 use blocks::{Blocks, Content};
 pub(crate) use detail::{Spec, prepare_level};
+#[cfg(feature = "ips")]
+pub(crate) use hair::recall;
 use human_assets::{
     data::NativeMaterial,
     export::{MaterialTexture, Materials, TextureImage, body_material},
 };
 use human_core::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult,
-    build::GenerationProducts,
+    attachment::AttachmentDefinition,
+    build::{GenerationProducts, ProductKeys},
     face::{FaceKind, strands::Strands},
     garment::GarmentLook,
     geometry::RenderGeometry,
@@ -36,7 +40,10 @@ use human_core::{
     rig::{Influence, gpu4_weights},
 };
 use human_face::MapKind;
+use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, sync::Arc};
+pub use stored::HumanDiskCache;
+pub(crate) use stored::kept;
 #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
 pub(crate) use uploads::Lease;
 use uploads::Upload;
@@ -63,6 +70,8 @@ pub(crate) struct RenderCache {
     pub fine_skin: bool,
     /// The block formats of the device.
     blocks: Blocks,
+    /// The painted images of earlier runs.
+    pub disk: Option<HumanDiskCache>,
 }
 
 impl Default for RenderCache {
@@ -77,6 +86,7 @@ impl Default for RenderCache {
             binds: Arc::new(Cache::new(0)),
             fine_skin: false,
             blocks: Blocks::None,
+            disk: None,
         }
     }
 }
@@ -86,6 +96,7 @@ impl RenderCache {
     pub fn of(world: &World) -> Self {
         Self {
             blocks: Blocks::of_device(world),
+            disk: world.get_resource::<HumanDiskCache>().cloned(),
             ..world.resource::<Self>().clone()
         }
     }
@@ -102,6 +113,34 @@ struct PaintKey {
     body: bool,
     blocks: Blocks,
     stage: HumanStage,
+}
+
+impl PaintKey {
+    fn new(id: &AssetId, source: ContentDigest, body: bool, cache: &RenderCache) -> Self {
+        Self {
+            version: human_core::build::PAINT_CACHE_VERSION,
+            level: Level::L0,
+            id: id.clone(),
+            source,
+            body,
+            blocks: cache.blocks,
+            stage: HumanStage::Complete,
+        }
+    }
+
+    /// What the images on the disk depend on.
+    fn parts(&self) -> impl Serialize + use<> {
+        let maps = cfg!(feature = "material-maps");
+        let device = (self.blocks as u8, maps);
+        (
+            "paint",
+            self.version,
+            self.id.clone(),
+            self.source,
+            self.body,
+            device,
+        )
+    }
 }
 
 /// What the images of a paint hold: colour, normal, occlusion, surface, coat, thickness and
@@ -347,45 +386,16 @@ pub(crate) fn prepare(
         let hair_spec = hair.map(|kind| hair::spec(materials, kind)).transpose()?;
         let hair_atlas = hair_spec.as_ref().map(hair::atlas).transpose()?;
         let look = hair_spec.as_ref().map(bevy_human_hair::HairLook::new);
-        let source = if let Some(atlas) = &hair_atlas {
-            atlas.key()
-        } else if let Some(kind) = FaceKind::from_material(id) {
-            human_core::face::image_key(kind, &resolved)?
-        } else if *id == human_core::skin::material() {
-            let layout = human_core::skin::layout(&materials.human.model);
-            let layout = layout.as_ref().as_ref().map_err(|why| error(why.clone()))?;
-            let skin = human_core::hair::rooted_skin(recipe);
-            human_core::skin::image_key(
-                &skin,
-                recipe.face.seed,
-                recipe.body.age,
-                recipe.body.gender,
-                layout,
-                materials.fine_skin,
-            )?
-        } else {
-            materials
-                .packages
-                .iter()
-                .find(|p| p.catalog.materials.contains(id))
-                .ok_or_else(|| error("material package is absent").with_asset(id))?
-                .manifest
-                .content_digest
+        let source = match &hair_atlas {
+            Some(atlas) => atlas.key(),
+            None => source(materials, id, &resolved)?,
         };
-        let key = PaintKey {
-            version: human_core::build::PAINT_CACHE_VERSION,
-            level: Level::L0,
-            id: id.clone(),
-            source,
-            body,
-            blocks: cache.blocks,
-            stage: HumanStage::Complete,
-        };
+        let key = PaintKey::new(id, source, body, cache);
         let build_paint = |times: &mut HumanBuildTimes| match &hair_atlas {
             Some(atlas) => Ok(timed(&mut times.paint, || {
                 hair::paint(id, atlas, cache.blocks)
             })),
-            None => paint(materials, id, body, budget, cache, times),
+            None => paint(materials, &key, budget, cache, times),
         };
         // The values of the recipe for this garment.
         let inputs = match (index, recipe.attachments.as_slice()) {
@@ -420,7 +430,9 @@ pub(crate) fn prepare(
             ));
             continue;
         }
-        let paint = cache.paints.get_or_build(key, || build_paint(&mut times))?;
+        let paint = cache
+            .paints
+            .get_or_build(key.clone(), || build_paint(&mut times))?;
         budget = budget
             .checked_sub(paint.decode_cost)
             .ok_or_else(over_budget)?;
@@ -476,6 +488,69 @@ pub(crate) fn prepare(
     })
 }
 
+/// What the images of a surface depend on. Those of a hair depend on its atlas.
+fn source(
+    materials: &Materials<'_>,
+    id: &AssetId,
+    face: &human_core::recipe::Face,
+) -> HumanResult<ContentDigest> {
+    if let Some(kind) = FaceKind::from_material(id) {
+        return human_core::face::image_key(kind, face);
+    }
+    if *id == human_core::skin::material() {
+        let recipe = materials.human.recipe.recipe();
+        let layout = human_core::skin::layout(&materials.human.model);
+        let layout = layout.as_ref().as_ref().map_err(|why| error(why.clone()))?;
+        return human_core::skin::image_key(
+            &human_core::hair::rooted_skin(recipe),
+            recipe.face.seed,
+            recipe.body.age,
+            recipe.body.gender,
+            layout,
+            materials.fine_skin,
+        );
+    }
+    let mut packages = materials.packages.iter();
+    let package = packages.find(|package| package.catalog.materials.contains(id));
+    let package = package.ok_or_else(|| error("material package is absent").with_asset(id))?;
+    Ok(package.manifest.content_digest)
+}
+
+/// Whether no program has to paint for a human in these clothes: all images are in the memory or
+/// on the disk. Such a human needs no simple form.
+pub(crate) fn at_hand(
+    materials: &Materials<'_>,
+    worn: &[Arc<AttachmentDefinition>],
+    keys: &ProductKeys,
+    cache: &RenderCache,
+) -> bool {
+    let Some(disk) = &cache.disk else {
+        return false;
+    };
+    let face = human_core::face::resolved(materials.human.recipe.recipe());
+    let has = |id: &AssetId, body: bool| {
+        let Ok(source) = source(materials, id, &face) else {
+            return false;
+        };
+        let key = PaintKey::new(id, source, body, cache);
+        cache.paints.contains(&key)
+            || cache
+                .archives
+                .as_ref()
+                .is_some_and(|all| all.contains(&key))
+            || HumanDiskCache::key(&key.parts()).is_ok_and(|key| disk.has(key))
+    };
+    let hairs = keys.hair.keys();
+    let mut hairs = hairs.filter_map(|kind| materials.human.recipe.hair_of(*kind));
+    // A proxy has the images of the body.
+    let proxy = materials.human.recipe.recipe().geometry.proxy.as_ref();
+    let mut worn = worn.iter().filter(|part| Some(&part.id) != proxy);
+    has(&body_material(materials.human), true)
+        && worn.all(|part| has(&part.material, false))
+        && keys.face.keys().all(|kind| has(&kind.material(), false))
+        && hairs.all(|spec| hair::at_hand(disk, &spec))
+}
+
 /// Whether the shader of the skin draws this material.
 fn is_tissue(id: &AssetId) -> bool {
     *id == human_core::skin::material()
@@ -493,21 +568,77 @@ fn over_budget() -> HumanError {
     )
 }
 
+/// A paint without its images, as the disk keeps it.
+#[derive(Serialize, Deserialize)]
+struct PaintNote {
+    material: NativeMaterial,
+    kinds: Vec<usize>,
+    /// Where each image belongs in [`Paint::images`].
+    slots: Vec<usize>,
+    decode_cost: usize,
+}
+
 fn paint(
+    materials: &Materials<'_>,
+    key: &PaintKey,
+    budget: usize,
+    cache: &RenderCache,
+    times: &mut HumanBuildTimes,
+) -> HumanResult<Paint> {
+    if key.id == human_core::skin::material() {
+        // The first skin of the process paints the tiles that its shader needs, on this thread.
+        timed(&mut times.paint, || {
+            crate::shading::prepare_relief(cache.blocks, cache.disk.as_ref())
+        });
+    }
+    let mut drawn = false;
+    let mut reading = std::time::Duration::ZERO;
+    let (note, list) = timed(&mut reading, || {
+        kept(cache.disk.as_ref(), &key.parts(), || {
+            drawn = true;
+            draw(materials, &key.id, key.body, budget, cache, times)
+        })
+    })?;
+    if !drawn {
+        times.data += reading;
+    }
+    let garment = note.material.garment.as_ref().map(|data| {
+        let paint = || garment::GarmentPaint::new(materials, &key.id, data, cache);
+        timed(&mut times.paint, paint).map(Arc::new)
+    });
+    let garment = garment.transpose()?;
+    let mut images = [const { None }; 7];
+    let mut bytes = 0;
+    for (slot, mut image) in note.slots.into_iter().zip(list) {
+        image.sampler = match garment {
+            Some(_) => garment::sheet_sampler(),
+            None => ImageSampler::linear(),
+        };
+        bytes += image.data.as_ref().map_or(0, Vec::len);
+        let place = images.get_mut(slot);
+        *place.ok_or_else(|| error("a kept image has no place"))? = Some(Upload::new(image));
+    }
+    let kinds = note.kinds.iter().filter_map(|kind| MapKind::ALL.get(*kind));
+    Ok(Paint {
+        material: note.material,
+        kinds: kinds.copied().collect(),
+        images,
+        bytes,
+        decode_cost: note.decode_cost,
+        hair: None,
+        garment,
+    })
+}
+
+fn draw(
     materials: &Materials<'_>,
     id: &AssetId,
     body: bool,
     initial_budget: usize,
     cache: &RenderCache,
     times: &mut HumanBuildTimes,
-) -> HumanResult<Paint> {
+) -> HumanResult<(PaintNote, Vec<Image>)> {
     let mut remaining = initial_budget;
-    if *id == human_core::skin::material() {
-        // The first skin of the process paints the tiles that its shader needs, on this thread.
-        timed(&mut times.paint, || {
-            crate::shading::prepare_relief(cache.blocks)
-        });
-    }
     let mut resolved = timed(&mut times.paint, || {
         human_assets::export::resolve_material(materials, id, body.then_some(&Surface::default()))
     })
@@ -521,16 +652,9 @@ fn paint(
         resolved.maps.coat = None;
     }
     let material = resolved.material;
-    let kinds = resolved.maps.kinds;
-    let garment = material
-        .garment
-        .as_ref()
-        .map(|data| {
-            let paint = || garment::GarmentPaint::new(materials, id, data, cache);
-            timed(&mut times.paint, paint).map(Arc::new)
-        })
-        .transpose()?;
-    let mut images = [const { None }; 7];
+    let kinds = resolved.maps.kinds.iter();
+    let kinds = kinds.filter_map(|kind| MapKind::ALL.iter().position(|known| known == kind));
+    let kinds = kinds.collect();
     let textures = [
         resolved.color,
         resolved.normal,
@@ -543,37 +667,32 @@ fn paint(
         resolved.maps.anisotropy,
     ];
     let threads = blocks::threads();
-    let mut bytes = 0;
-    for (k, (texture, slot)) in textures.into_iter().zip(&mut images).enumerate() {
+    let (mut slots, mut images) = (Vec::new(), Vec::new());
+    for (slot, texture) in textures.into_iter().enumerate() {
         let Some(texture) = texture else {
             continue;
         };
-        let content = content(k, garment.is_some());
+        let content = content(slot, material.garment.is_some());
         let mut image = timed(&mut times.paint, || {
             pixels(texture, content, &mut remaining)
         })?;
-        if garment.is_some() {
-            image.sampler = garment::sheet_sampler();
-        }
         timed(&mut times.blocks, || {
             blocks::add_levels(&mut image, content, threads);
             blocks::compress(&mut image, content, cache.blocks, threads);
         });
         if let Some(data) = &mut image.data {
             data.shrink_to_fit();
-            bytes += data.len();
         }
-        *slot = Some(Upload::new(image));
+        slots.push(slot);
+        images.push(image);
     }
-    Ok(Paint {
+    let note = PaintNote {
         material,
         kinds,
-        images,
-        bytes,
+        slots,
         decode_cost: initial_budget - remaining,
-        hair: None,
-        garment,
-    })
+    };
+    Ok((note, images))
 }
 
 /// The first level of a texture as RGBA8. Its memory comes out of the budget of the build.

@@ -1,7 +1,11 @@
 //! The material of the painted skin of the body, and of the teeth and the tongue.
 use crate::{
     HumanCharacter, HumanCharacterKind,
-    surfaces::blocks::{Blocks, Content, compress, threads},
+    surfaces::{
+        HumanDiskCache,
+        blocks::{Blocks, Content, compress, threads},
+        kept,
+    },
 };
 use bevy::{
     asset::{AssetPath, RenderAssetUsages, embedded_asset, embedded_path},
@@ -18,8 +22,13 @@ use bevy::{
 };
 use human_assets::export::{COAT_ROUGHNESS, MaterialTexture, PaintedMaps, TextureImage};
 use human_core::{
+    ContentDigest,
+    build::PAINT_CACHE_VERSION,
     geometry::RenderGeometry,
-    skin::{RELIEF_EDGE, expression::windows},
+    skin::{
+        RELIEF, RELIEF_EDGE,
+        expression::{EXPRESSION, windows},
+    },
 };
 use human_face::{MapKind, skin::ReliefTile};
 use std::{
@@ -84,17 +93,29 @@ pub(crate) fn has_fine_skin(world: &World, root: Entity) -> bool {
 }
 
 /// The shared relief as images, for each set of formats of a device.
-static RELIEF: Mutex<BTreeMap<Blocks, [Image; 3]>> = Mutex::new(BTreeMap::new());
+static TILES: Mutex<BTreeMap<Blocks, [Image; 3]>> = Mutex::new(BTreeMap::new());
 
-/// Paint and compress the shared relief, unless an earlier call did. It takes about a
-/// second, so a worker calls it. A host that brings painted skins and no painter gets no tiles:
-/// its skin is smooth.
-pub(crate) fn prepare_relief(blocks: Blocks) {
-    let mut images = RELIEF.lock().unwrap_or_else(|e| e.into_inner());
-    if !images.contains_key(&blocks)
-        && let Ok(tiles) = human_face::skin::relief()
+/// Paint and compress the shared relief, unless an earlier call or an earlier run did. It takes
+/// about a second, so a worker calls it. A host that brings painted skins and no painter gets no
+/// tiles: its skin is smooth.
+pub(crate) fn prepare_relief(blocks: Blocks, disk: Option<&HumanDiskCache>) {
+    let mut images = TILES.lock().unwrap_or_else(|e| e.into_inner());
+    if images.contains_key(&blocks) {
+        return;
+    }
+    let programs = RELIEF.iter().chain([&EXPRESSION]);
+    let programs = programs.map(|(_, program)| ContentDigest::of(program));
+    let programs = programs.collect::<Vec<_>>();
+    let parts = ("relief", PAINT_CACHE_VERSION, programs, blocks as u8);
+    let tiles = kept(disk, &parts, || {
+        let tiles = human_face::skin::relief()?;
+        let images = tiles.iter().map(|tile| relief_image(tile, blocks));
+        Ok(((), images.collect()))
+    });
+    if let Ok(((), list)) = tiles
+        && let Ok(tiles) = <[Image; 3]>::try_from(list)
     {
-        images.insert(blocks, [0, 1, 2].map(|i| relief_image(&tiles[i], blocks)));
+        images.insert(blocks, tiles.map(repeated));
     }
 }
 
@@ -110,7 +131,7 @@ impl SkinShading {
             ..default()
         };
         if !world.contains_resource::<ReliefImages>()
-            && let Ok(tiles) = RELIEF.try_lock()
+            && let Ok(tiles) = TILES.try_lock()
             && let Some(tiles) = tiles.get(&Blocks::of_device(world))
             && let Some(mut images) = world.get_resource_mut::<Assets<Image>>()
         {
@@ -156,6 +177,13 @@ fn relief_image(tile: &ReliefTile, blocks: Blocks) -> Image {
     );
     image.data = Some(tile.pixels.clone());
     image.texture_descriptor.mip_level_count = tile.levels;
+    compress(&mut image, Content::Data, blocks, threads());
+    image
+}
+
+/// A tile that covers the skin again and again.
+fn repeated(mut image: Image) -> Image {
+    image.asset_usage = RenderAssetUsages::RENDER_WORLD;
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::Repeat,
         address_mode_v: ImageAddressMode::Repeat,
@@ -166,7 +194,6 @@ fn relief_image(tile: &ReliefTile, blocks: Blocks) -> Image {
         anisotropy_clamp: 4,
         ..default()
     });
-    compress(&mut image, Content::Data, blocks, threads());
     image
 }
 

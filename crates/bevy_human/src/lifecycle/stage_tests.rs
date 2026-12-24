@@ -1,8 +1,8 @@
 //! A human that appears in a simple form and gets its details later.
 use super::*;
 use crate::{
-    HumanInspection, HumanOwned, HumanPart, HumanPlugin, HumanSkeleton, shading::SurfaceMaterial,
-    surfaces::Draws,
+    HumanDiskCache, HumanInspection, HumanOwned, HumanPart, HumanPlugin, HumanSkeleton,
+    shading::SurfaceMaterial, surfaces::Draws,
 };
 use std::{
     collections::BTreeMap,
@@ -123,6 +123,30 @@ fn a_human_appears_simple_and_becomes_what_it_is_without_stages() {
     let world = whole.world_mut();
     assert_eq!(stage(world, root), Some(HumanStage::Complete));
     assert!(looks(world, root) == complete, "the stages left a trace");
+}
+
+#[test]
+#[ignore = "needs the packages and the painter"]
+fn a_human_of_an_earlier_run_appears_complete_and_is_the_same() {
+    let name = format!("bevy-human-stages-{}", std::process::id());
+    let folder = std::env::temp_dir().join(name);
+    let _ = std::fs::remove_dir_all(&folder);
+    let mut looked = Vec::new();
+    for first in [HumanStage::Simple, HumanStage::Complete] {
+        // Each app has its own registry and its own caches, as after a new start.
+        let mut app = app(true);
+        app.insert_resource(HumanDiskCache::new(&folder, u64::MAX));
+        let request = HumanRequest::from_recipe(recipe());
+        let root = app.world_mut().spawn(request).id();
+        run(&mut app, |world| stage(world, root).is_some());
+        assert_eq!(stage(app.world(), root), Some(first));
+        run(&mut app, |world| {
+            stage(world, root) == Some(HumanStage::Complete)
+        });
+        looked.push(looks(app.world_mut(), root));
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+    assert!(looked[0] == looked[1], "the disk changed the human");
 }
 
 #[test]

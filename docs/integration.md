@@ -265,7 +265,28 @@ renderer it appears in a simple form as soon as its shape is known, and gets its
 - A human that is complete never gets simple again. It keeps its look until all of a new recipe is ready.
 - The complete human has the same bytes with and without the simple form.
 - A human that shows nothing yet is built before the details of others, and among equals the nearest one comes first.
+- A human that an earlier run painted has no simple form when the app [keeps its images](#keep-painted-humans-on-the-disk).
 - Insert `HumanProgressive(false)` as a resource to show only complete humans. An app without a renderer has no simple form.
+
+### Keep painted humans on the disk
+
+To paint the images of a human takes seconds, and to read them takes milliseconds. With a `HumanDiskCache` an app
+paints a human once, and each later start reads it:
+
+```rust,ignore
+app.insert_resource(HumanDiskCache::new("cache/humans", 2 << 30));
+```
+
+- Insert it before the first request. The folder comes into being with the first human.
+- A human whose images are all there appears complete, without the simple form.
+- A file has the images of one surface as the device reads them. Its name is the digest of all that they depend on: the
+  programs and their inputs, the packages, the version of this crate and of the Infinite Props runtime, and the block formats of
+  the device. So an old image never shows after a change, and nothing has to be cleaned.
+- When the files take more than the limit in bytes, those that no human needed for the longest time go. The cache does not touch
+  other files in its folder. It paints a damaged file again, and an app goes on without the disk where it cannot write.
+- A game can bring the folder with the images of its heroes. Fill it with the release build on each platform: devices
+  read different formats.
+- A host with its own painter takes another folder for each version of it.
 
 ### Resource reuse and limits
 
