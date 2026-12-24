@@ -68,11 +68,17 @@ cargo run --locked --release -p human_tool -- build-motion \
   --revision people-v1 --output assets/packs/human.motion/people-v1
 ```
 
-`human.motion` holds loops of people who stand at ease. They come from code, `human_tool/src/motion`:
+`human.motion` holds loops of people who stand at ease, and a folk dance for a couple. They come from code, `human_tool/src/motion`:
 `body.rs` turns a pose in the words of an animator (the weight on a leg, the turn of the hips, the place of a hand) into the
 joints of the UAL skeleton, and `clips.rs` has the poses of each clip and what moves between them. Every wave has a whole
 number of turns in the loop, so no loop has a seam. The package has no rig: it locks `ual.core` and moves its joints.
 A recipe that plays a clip of it pins both packages.
+
+`dance.rs` is the dance: 48 beats at 110 per minute, in figures of eight beats. The couple balances with both hands, claps, turns in a
+right hand star, walks hand in hand to the front and back, she turns under his arm, and they bow to each other. A dancer is a path on the
+floor, the beats on which the feet land, and keys for the arms and the trunk. The feet, the weight and the bounce follow from them, so a
+change of the steps needs no other change. Both clips have the times in which [the hands hold each
+other](poses-and-animation.md#two-humans-who-hold-hands).
 
 A new or changed motion needs a new revision of the package, and each pin moves to it.
 

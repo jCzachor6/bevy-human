@@ -98,18 +98,18 @@ fn tailored(base: &str, variant: &str, pose: Option<Value>) -> String {
     serde_json::to_string(&value).unwrap()
 }
 
-/// The ankles of the source and of the body at one time: `[side][source, body]`.
-type Ankles = [[Vec3; 2]; 2];
+/// The balls of the feet of the source and of the body at one time: `[side][source, body]`.
+type Balls = [[Vec3; 2]; 2];
 
-/// Check the pose of a body against the source clip. The result has the ankles relative to the
-/// root, for [`assert_feet_follow`].
+/// Check the pose of a body against the source clip. The result has the balls of the feet relative to
+/// the root, for [`assert_feet_follow`].
 fn assert_limb_directions(
     profile: &Ual1Profile,
     clip: &SourceClip,
     fitted: &FittedRig,
     local: &[human_core::rig::LocalTransform],
     time: f32,
-) -> Ankles {
+) -> Balls {
     let mut rotations = profile
         .source_rest_local
         .iter()
@@ -248,21 +248,37 @@ fn assert_limb_directions(
         );
     }
     let root = Quat::from_mat4(&globals[0]).normalize();
+    // The point of the sole below the ball of the foot. The next joint after an ankle is the ball.
+    let ball = |rest: &[Mat4], ankle: usize, place: Vec3, now: Quat| {
+        let at = |joint: usize| rest[joint].w_axis.truncate();
+        let sole = (at(ankle + 1) - at(ankle)).with_y(-at(ankle).y);
+        place + now * (Quat::from_mat4(&rest[ankle]).normalize().inverse() * sole)
+    };
     [57, 62].map(|ankle| {
-        [
-            rotations[0].inverse() * (places[ankle] - places[0]),
-            root.inverse() * (globals[ankle].w_axis - globals[0].w_axis).truncate(),
-        ]
+        let source = ball(
+            &profile.source_rest_global,
+            ankle,
+            places[ankle] - places[0],
+            rotations[ankle],
+        );
+        let own = ball(
+            &fitted.rest_globals,
+            ankle,
+            (globals[ankle].w_axis - globals[0].w_axis).truncate(),
+            Quat::from_mat4(&globals[ankle]).normalize(),
+        );
+        [rotations[0].inverse() * source, root.inverse() * own]
     })
 }
 
-/// A foot covers the way of the source foot in units of the leg length, so it stands still
-/// when the source foot does. Its sole is on the ground when the source sole is.
+/// The ball of a foot covers the way of that of the source in units of the leg length. So it stands
+/// still when that of the source does, also while the foot rolls or turns on it, and it is on the
+/// ground when that of the source is.
 fn assert_feet_follow(
     profile: &Ual1Profile,
     fitted: &FittedRig,
     id: &human_core::AssetId,
-    poses: &[Ankles],
+    poses: &[Balls],
 ) {
     let length = |rest: &[Mat4], joints: [usize; 3]| -> f32 {
         let place = |joint: usize| rest[joint].w_axis.truncate();
@@ -282,9 +298,7 @@ fn assert_feet_follow(
                 way(1),
                 way(0) * scale
             );
-            let height = |i: usize, rest: &[Mat4]| pose[side][i].dot(up) - rest[ankle].w_axis.y;
-            let source = height(0, &profile.source_rest_global);
-            let own = height(1, &fitted.rest_globals);
+            let [source, own] = pose[side].map(|ball| ball.dot(up));
             assert!(
                 (own - source * scale).abs() < 0.012,
                 "{id}: the foot {ankle} is {own} m above the ground, the source {source} m"
@@ -335,10 +349,10 @@ fn all_240_supplied_clip_variants_adapt_and_sample_with_fitted_lengths() {
             assert_eq!(adapted.id, source.id);
             assert!((adapted.duration - source.duration).abs() < 1e-6);
             // Most of these moments lie between two samples.
-            let mut ankles = Vec::new();
+            let mut balls = Vec::new();
             for time in (0..=32).map(|part| source.duration * part as f32 / 32.0) {
                 let sample = adapted.sample(time);
-                ankles.push(assert_limb_directions(
+                balls.push(assert_limb_directions(
                     profile,
                     &source,
                     fitted,
@@ -378,7 +392,7 @@ fn all_240_supplied_clip_variants_adapt_and_sample_with_fitted_lengths() {
                     assert!((height - rest_height).abs() > 1e-4 || move_of_pelvis.length() < 1e-4);
                 }
             }
-            assert_feet_follow(profile, fitted, &source.id, &ankles);
+            assert_feet_follow(profile, fitted, &source.id, &balls);
             if lowered.iter().any(|(name, _)| *name == source.source_name) {
                 lowered_cases += 1;
             }

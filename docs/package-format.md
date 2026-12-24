@@ -204,6 +204,9 @@ Rotations must be finite unit quaternions within `1e-3` squared-length tolerance
 Scale samples must be nonsingular. Duration is the maximum final key time.
 The native decoder validates every clip. S7 adapts it in the fitted-rig adapter.
 
+The metadata of a clip for two humans has `holds`, up to 256 of them: `own` and `other` name a hand (`left` or `right`) of the human who
+plays the clip and of the partner, `grip` is `palms` or `fingers`, and `from`, `to` and `fade` are seconds. A hold lies inside the clip.
+
 A package can hold clips without a rig, such as `human.motion`. Its manifest locks the package that has the rig,
 and its catalog names the rig of each clip. A clip then keeps the source digest of that rig.
 When the package is opened alone, its clips pass every check that needs no rig. The node IDs of the channels

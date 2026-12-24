@@ -31,7 +31,7 @@ use bevy::{
 use bevy_human::{
     HumanAnimation, HumanBuildState, HumanCharacter, HumanDiagnostics, HumanDimensions,
     HumanFaceMotion, HumanFacialPose, HumanGamePlugin, HumanInspection, HumanLocomotion, HumanLod,
-    HumanLodLevel, HumanLodState, HumanMotion, HumanMotionSet, HumanPackageRegistry,
+    HumanLodLevel, HumanLodState, HumanMotion, HumanMotionSet, HumanPackageRegistry, HumanPartner,
     HumanPlaybackSet, HumanPlugin, HumanRecipe, HumanRequest, HumanResourceLimits, HumanSet,
     HumanSkeleton,
     human_core::{
@@ -319,6 +319,15 @@ impl Film {
                     .insert(HumanLod::Fixed(*level));
             }
             self.actors.push(entity.id());
+        }
+        for (actor, entity) in self.script.actors.iter().zip(&self.actors) {
+            if let Some(partner) = actor.partner {
+                let partner = self
+                    .actors
+                    .get(partner)
+                    .ok_or("a partner is not in the script")?;
+                world.entity_mut(*entity).insert(HumanPartner(*partner));
+            }
         }
         Ok(())
     }

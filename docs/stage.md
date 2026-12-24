@@ -81,6 +81,7 @@ A script is a JSON file. Paths of recipes are relative to it. Positions are in m
 | `actors[].at`, `yaw` | The origin, `0` | With `0` the human faces the camera, toward +Z. |
 | `actors[].clip`, `time`, `speed` | The clip of the recipe or an idle, `0`, `1` | `time` is the time of the clip in the first picture. The clip loops. |
 | `actors[].gaze` | `ahead` | `ahead`, `camera`, `{ "point": [x, y, z] }` or `{ "actor": index }`. |
+| `actors[].partner` | None | The index of the actor who dances with this one. The hands of both meet [when their clips hold them](poses-and-animation.md#two-humans-who-hold-hands). Give both the same `at`, `yaw` and `time`. |
 | `actors[].blink` | No blinks | The seed of the blinks. |
 | `actors[].lod` | Full detail | A detail level from 0 to 3. |
 | `actors[].moves` | Empty | Later places as `{ "t", "at", "yaw" }`. The actor moves at an even pace between them. |

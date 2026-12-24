@@ -2,6 +2,7 @@ use human_core::{
     AssetId, ContentDigest, Vec3,
     attachment::Cloth,
     geometry::{BaseModel, TargetSet},
+    reach::Hold,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -242,6 +243,8 @@ pub struct ImportedClip {
     pub source_digest: ContentDigest,
     pub duration: f32,
     pub tracks: Vec<AnimationTrack>,
+    /// When the hands hold those of a partner, in a clip for two humans.
+    pub holds: Vec<Hold>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ImportedPoseChannel {

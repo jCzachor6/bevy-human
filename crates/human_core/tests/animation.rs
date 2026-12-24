@@ -126,6 +126,7 @@ fn clip_for(profile: &Ual1Profile, dynamic_root: bool) -> SourceClip {
         source_digest: profile.source_digest,
         duration: 1.0,
         tracks,
+        holds: Vec::new(),
     }
 }
 
@@ -374,6 +375,7 @@ fn playback_clip() -> AdaptedClip {
         times: vec![0.0, 1.0],
         samples,
         rest_root: rest,
+        holds: Vec::new(),
     }
 }
 

@@ -24,6 +24,8 @@ pub use hair_motion::{HumanHairMotion, HumanHairMotionStatus};
 mod lifecycle;
 #[cfg(feature = "render")]
 mod lod;
+mod partner;
+pub use partner::HumanPartner;
 mod playback;
 mod registry;
 #[cfg(any(
@@ -119,8 +121,9 @@ pub enum HumanPlaybackSet {
     /// of joints after the clips and the face wrote them. The plugin puts nothing here.
     Corrections,
     /// The place for inverse kinematics after the corrections, for example a hand that reaches a
-    /// target or a foot on the ground. The plugin puts nothing here and has no solver of its own.
-    /// A system here can read the world transforms of the pose with `TransformHelper`.
+    /// target or a foot on the ground. The plugin joins the hands of two humans here when their
+    /// clips hold them ([`HumanPartner`]). A system here can read the world transforms of the pose
+    /// with `TransformHelper`, and [`human_core::reach`] moves an arm.
     Ik,
     /// Turns the joints that only shape the skin, such as the twist of a forearm, by a part of
     /// the joints that they follow ([`human_core::rig::Helper`]). It runs after every set that
@@ -193,6 +196,7 @@ impl Plugin for HumanPlugin {
                     )
                         .chain()
                         .in_set(HumanPlaybackSet::Face),
+                    partner::hold_hands.in_set(HumanPlaybackSet::Ik),
                     playback::follow_joints.in_set(HumanPlaybackSet::Helpers),
                     sockets::place_sockets.in_set(HumanPlaybackSet::Sockets),
                 )

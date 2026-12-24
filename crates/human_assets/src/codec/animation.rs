@@ -1,8 +1,11 @@
 use super::*;
 use crate::{AssetError, AssetResult, PackageLimits, data::*};
-use human_core::{AssetId, ContentDigest, Quat};
+use human_core::{AssetId, ContentDigest, Quat, reach::Hold};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+
+/// A clip for two humans has a hold for each time their hands meet.
+const MAX_HOLDS: usize = 256;
 
 #[derive(Serialize, Deserialize)]
 struct TrackRange {
@@ -20,6 +23,8 @@ struct Metadata {
     source_digest: ContentDigest,
     duration: f32,
     tracks: Vec<TrackRange>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    holds: Vec<Hold>,
 }
 pub fn encode_clip(clip: &ImportedClip) -> AssetResult<Vec<u8>> {
     let mut tracks = Vec::new();
@@ -46,6 +51,7 @@ pub fn encode_clip(clip: &ImportedClip) -> AssetResult<Vec<u8>> {
                 source_digest: clip.source_digest,
                 duration: clip.duration,
                 tracks,
+                holds: clip.holds.clone(),
             },
         )?,
         floats_section(*b"TIME", F32, times),
@@ -106,6 +112,7 @@ pub fn decode_clip(
         source_digest: m.source_digest,
         duration: m.duration,
         tracks,
+        holds: m.holds,
     };
     validate_clip(&clip, rig, limits)?;
     Ok(clip)
@@ -120,6 +127,8 @@ pub fn validate_clip(
         || !clip.duration.is_finite()
         || clip.duration < 0.0
         || clip.duration > limits.clip_seconds
+        || clip.holds.len() > MAX_HOLDS
+        || !clip.holds.iter().all(|hold| hold.is_valid(clip.duration))
         || !matches!(clip.variant.as_str(), "in_place" | "root_motion")
     {
         return Err(AssetError::data(

@@ -478,6 +478,7 @@ mod tests {
                 vec![root(1.1, 0.0, 0.6), child],
             ],
             rest_root: LocalTransform::default(),
+            holds: Vec::new(),
         }
     }
 

@@ -518,6 +518,7 @@ pub fn source_clip(rig: &UalRig, clip: ImportedClip) -> AssetResult<SourceClip> 
         source_digest: clip.source_digest,
         duration: clip.duration,
         tracks,
+        holds: clip.holds,
     };
     source.validate()?;
     Ok(source)

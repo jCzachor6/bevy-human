@@ -441,7 +441,7 @@ The pose of a human is made in `PostUpdate`, in this order. Each step reads what
 | 2 | `HumanPlaybackSet::Animation` | The clip of each `HumanAnimation` that the game layer does not drive, and `HumanRootMotion`. Then the arms of both layers [move out of the body and its clothes](poses-and-animation.md#arms-and-clothes). |
 | 3 | `HumanPlaybackSet::Face` | The joints of the face. |
 | 4 | `HumanPlaybackSet::Corrections` | Your changes to the pose: an aim offset, a lean, a hit reaction. |
-| 5 | `HumanPlaybackSet::Ik` | Your inverse kinematics: a hand on a target, a foot on the ground. |
+| 5 | `HumanPlaybackSet::Ik` | The hands of two humans [who hold each other](#two-humans-in-one-clip), and your inverse kinematics: a hand on a target, a foot on the ground. |
 | 6 | `HumanPlaybackSet::Helpers` | The joints that only shape the skin take [their parts of the turns](rig-and-skinning.md#helpers) of the joints that they follow. |
 | 7 | `HumanPlaybackSet::Sockets` | The items with a `HumanSocket` follow their joints. |
 | 8 | `TransformSystems::Propagate` (Bevy) | Every joint, item and child of an item gets its `GlobalTransform`. |
@@ -451,9 +451,10 @@ Steps 2 to 7 run one after the other before the propagation, and step 9 after it
 configured with and without the `render` feature, so your systems can order against it in both builds; without `render`
 it is empty.
 
-The plugin puts no system in `Corrections` and `Ik`. They are slots for the systems of your game. **There is no IK solver
-in the library**: `Ik` is a slot only, and the solver is yours. A system there reads the joints with `TransformHelper` (the
-`GlobalTransform` of this frame does not exist yet) and writes the local `Transform` of joints:
+`Corrections` and `Ik` are slots for the systems of your game. The plugin puts nothing in `Corrections`, and in `Ik` it only joins
+the hands of a [`HumanPartner`](#two-humans-in-one-clip). A system there reads the joints with `TransformHelper` (the
+`GlobalTransform` of this frame does not exist yet) and writes the local `Transform` of joints. For an arm, the library has the
+solver `human_core::reach::reach`. For everything else the solver is yours:
 
 ```rust,ignore
 fn reach(
@@ -515,6 +516,25 @@ commands.entity(actor).remove::<HumanHostPose>(); // the character stands up aga
   you write them. Find the joints in each frame through `HumanSkeleton` or `HumanJointRoles`, never through entities that
   you kept. The new skeleton appears in `HumanSet::Commit`, in `Update`: a system in `HumanPlaybackSet::Corrections`, or
   in `Update` after `HumanSet::Commit`, writes the new joints in the frame of the rebuild. A plain actor gets a new `HumanAnimation`, which stands at the clip time that the old one had (the same clip on a compatible rig) or at the time of the recipe (another clip) until you give the pose back. A game actor keeps its clock, its phase and its actions, and fades from your last pose to the pose of the game layer over the new joints when you give the pose back.
+
+### Two humans in one clip
+
+Some clips are made for two, such as the dance of `human.motion`. Give both humans the same `Transform`, start both clips at
+the same time, and name the partner:
+
+```rust,ignore
+let man = commands.spawn((HumanRequest::from_recipe(man), place)).id();
+commands.spawn((HumanRequest::from_recipe(woman), place, HumanPartner(man)));
+```
+
+The recipes play `human.motion/animations/in_place/Couple_Dance_Loop` and `human.motion/animations/in_place/Couple_Dance_F_Loop`. The two humans
+can have any size: in `HumanPlaybackSet::Ik` the arms of both reach until the hands that [hold each
+other](poses-and-animation.md#two-humans-who-hold-hands) meet. The time comes from the human who has the component, from the action that plays or from
+`HumanAnimation`. If both humans have it, the pair is still joined once. A human with `HumanHostPose` keeps its pose, and then the
+partner does too.
+
+The two clips stay together as long as both advance by the same time. Build both humans before you start them: a human that is
+ready later starts later. `HumanAnimation::seek` brings both to one time.
 
 ### Hold an item
 
