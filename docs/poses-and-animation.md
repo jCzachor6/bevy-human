@@ -95,6 +95,9 @@ its weight: half of the smile is a friendly one with closed lips, and only the w
 
 A test wears every expression and each unit at both ends on eight people and looks for a tooth in a lip.
 
+`scripts/face-units.py` has the source of our units and of the expressions, in millimeters and degrees. It writes them into the package
+and renews the digests; `--check` says whether the package is up to date.
+
 ### A face that changes
 
 A game changes the face of a character through the values of its `HumanFacialPose`. `changing_face` gives the units on

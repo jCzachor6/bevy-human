@@ -765,6 +765,7 @@ fn a_glb_smiles_like_the_human_in_the_engine() {
         worst = worst.max(shown.distance(wanted));
         moved += usize::from(wanted.distance(*position) > 0.004);
     }
+    println!("{moved} vertices smile, and four influences are off by {worst} m at most");
     assert!(moved > 500, "{moved} vertices smile");
     assert!(worst < 0.0015, "{worst} m");
 }
