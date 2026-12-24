@@ -1,0 +1,55 @@
+{
+  "format": "bevy-human",
+  "id": "marta",
+  "packages": [
+    { "id": "human.core", "revision": "hm08-v1" },
+    { "id": "human.wardrobe", "revision": "sewn-hm08-v4" },
+    { "id": "human.motion", "revision": "people-v1" },
+    { "id": "ual.core", "revision": "desktop-ual1-v3" }
+  ],
+  "model": "human.core/models/hm08",
+  "body": {
+    "gender": 0.05, "age": 0.615, "height": 0.5, "weight": 0.5, "muscle": 0.48,
+    "phenotype": { "african": 0.02, "asian": 0.03, "caucasian": 0.95 }
+  },
+  "modifiers": {
+    "head/head-oval": 0.2,
+    "head/head-fat-decr|incr": -0.15,
+    "cheek/l-cheek-volume-decr|incr": 0.2,
+    "cheek/r-cheek-volume-decr|incr": 0.17,
+    "nose/nose-point-down|up": 0.15,
+    "mouth/mouth-angles-down|up": 0.15,
+    "sculpt/nasolabial-fold": 0.35,
+    "sculpt/trapezius": -0.3
+  },
+  "face": {
+    "seed": 40,
+    "eyes": { "inputs": { "iris": "#5f7f5a", "pupil": 0.42 } },
+    "eyebrows": { "inputs": { "thickness": 1.2 } },
+    "lashes": { "inputs": { "fullness": 1.25, "length": 1.15 } }
+  },
+  "skin": {
+    "inputs": { "tone": "#dbb095", "lips": "#b5665c", "lip_fullness": 0.5, "lip_gloss": 0.25, "under_eye": 0.25 },
+    "layers": {
+      "blush": { "inputs": { "strength": 0.28 } },
+      "freckles": { "inputs": { "amount": 0.7 } },
+      "age": { "inputs": { "strength": 0.45 } },
+      "moles": { "inputs": { "amount": 0.12 } }
+    }
+  },
+  "hair": { "style": "low_knot", "tint": "#7a4a2a", "seed": 4 },
+  "attachments": [
+    { "slot": "clothes", "asset": "human.wardrobe/clothes/leg-wraps" },
+    { "slot": "clothes", "asset": "human.wardrobe/clothes/ankle-boots" },
+    { "slot": "clothes", "asset": "human.wardrobe/clothes/linen-blouse" },
+    { "slot": "clothes", "asset": "human.wardrobe/clothes/gathered-skirt" },
+    { "slot": "clothes", "asset": "human.wardrobe/clothes/laced-bodice" },
+    { "slot": "clothes", "asset": "human.wardrobe/clothes/rope-belt" }
+  ],
+  "rig": { "asset": "ual.core/rigs/ual1", "skinning": "gpu4" },
+  "pose": {
+    "expression": { "asset": "human.core/expressions/smile", "weight": 0.5 },
+    "animation": { "asset": "human.motion/animations/in_place/Stand_Relaxed_F_Loop" }
+  },
+  "physics": { "cloth": { "enabled": true } }
+}
