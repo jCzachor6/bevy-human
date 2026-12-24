@@ -101,7 +101,7 @@ asset ComplexionHead {
   // centre line fades out, because each side has patches of its own.
   pigment(m: skin.Skin, rolls: seed, area: mask, strength: f32) {
     broad = noise.mask({892, 380}, {488, 960}, noise.mode_fbm, {0.036, 0.033} / K, 0.06, rolls.fork("melanin"), octaves = 2, softness = 0.9, comparison = noise.above, warp_amount = 0.4)
-    fine = noise.mask({892, 380}, {488, 960}, noise.mode_fbm, {0.17, 0.19} / K, 0.10, rolls.fork("mottling"), octaves = 2, softness = 0.5, comparison = noise.above, warp_amount = 0.0)
+    fine = noise.mask({892, 380}, {488, 960}, noise.mode_fbm, {0.17, 0.19} / K, 0.06, rolls.fork("mottling"), octaves = 3, softness = 0.9, comparison = noise.above, warp_amount = 0.0)
     layer middle(alpha = surface.source_over) {
       for column in 0..30 {
         rect(1379 - column, 0, 1, 1460, color.set_a(#ffffff, int(255.0 * (1.0 - smoothstep(0.0, 30.0, float(column))))))
@@ -110,7 +110,7 @@ asset ComplexionHead {
     clip(mask.subtract(area, mask.from(middle))) {
       surface.paint(broad, color.set_a(m.brown, int(26.0 * strength)), blend = surface.source_over)
       surface.paint(mask.intersect(broad, fine), color.set_a(m.brown, int(36.0 * strength)), blend = surface.source_over)
-      surface.paint(mask.subtract(fine, broad), color.set_a(color.scale(m.base, 1.08), int(54.0 * strength)), blend = surface.source_over)
+      surface.paint(mask.subtract(fine, broad), color.set_a(color.scale(m.base, 1.08), int(40.0 * strength)), blend = surface.source_over)
     }
   }
 
@@ -126,7 +126,7 @@ asset ComplexionHead {
       zone(690.0, 464.0, 24.0, 24.0, 0.54, 0.2)
       zone(686.0, 612.0, 42.0, 28.0, 0.40, 0.2)
     }
-    flecks = noise.mask({892, 380}, {488, 960}, noise.mode_fbm, {0.26, 0.24} / K, 0.06, rolls.fork("flush"), octaves = 3, softness = 0.6, comparison = noise.above, warp_amount = 0.6)
+    flecks = noise.mask({892, 380}, {488, 960}, noise.mode_fbm, {0.26, 0.24} / K, 0.0, rolls.fork("flush"), octaves = 3, softness = 1.0, comparison = noise.above, warp_amount = 0.6)
     flushed = mask.intersect(flecks, mask.intersect(mask.from(beds), area))
     surface.paint(flushed, color.set_a(m.blood, int(27.0 * strength)), blend = surface.source_over)
     if (shown > 0.02) {
