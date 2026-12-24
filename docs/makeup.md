@@ -19,7 +19,7 @@ The [lashes](face.md#brows-and-lashes) are a part of the face. The recipe sets t
   "eyeshadow": {
     "inputs": { "tint": "#40252d", "lid": "#7d5259", "strength": 0.95, "height": 0.75, "lower": 0.7 }
   },
-  "eyeliner": { "inputs": { "width": 0.72, "wing": 0.7 } },
+  "eyeliner": { "inputs": { "width": 0.55, "wing": 0.7 } },
   "lipstick": { "inputs": { "tint": "#92334a", "strength": 0.85 } }
 }
 ```
@@ -56,20 +56,20 @@ All inputs that are not a color go from `0` to `1`.
 | `lipstick` | `tint` (color) | The color of the lips. |
 | `lipstick` | `strength` | How dense the color is. |
 | `lipstick` | `gloss` | From matt to wet. |
-| `lipstick` | `fullness` | How far the color goes. Without it the color follows `lip_fullness` of the [skin](skin.md#recipe), so it ends where the red of the lips ends. |
+| `lipstick` | `fullness` | How far the color goes. Without it the color ends where `lip_fullness` of the [skin](skin.md#recipe) ends the red of the lips, or where that of most lips ends when the recipe does not set it. |
 
 Recipe validation finds the same errors as for the layers of the [skin](skin.md#recipe). Their pointers begin with `/makeup`.
 
 ## Two looks
 
 The natural look is what the seed selects around. These are its middle values, for a recipe that wants them fixed, and an
-evening look with a dense shade up to the brow, a wide line, a long wing and dark lips. The colors are for a light skin (`#dbb095`), a medium one
-with a golden tone (`#d8ae8c`) and a dark one (`#6b4630`).
+evening look with a dense shade up to the brow, a wide line, a long wing and dark lips. The colors are for a light skin (`#dbb095`),
+a medium one (`#b07f5c`) and a dark one (`#6b4630`).
 
 | Input | Natural | Evening |
 | --- | --- | --- |
-| `eyeshadow.tint` | `#513d36`, `#503c34`, `#2f1e1a` | `#40252d` (plum), `#45211f` (wine), `#1d0d16` (violet) |
-| `eyeshadow.lid` | `#b48a76`, `#b38972`, `#8c5f46` | `#7d5259`, `#8d5449`, `#7c3f45` |
+| `eyeshadow.tint` | `#513d36`, `#432f28`, `#2f1e1a` | `#40252d` (plum), `#45211f` (wine), `#1d0d16` (violet) |
+| `eyeshadow.lid` | `#b48a76`, `#a5765c`, `#8c5f46` | `#7d5259`, `#8d5449`, `#7c3f45` |
 | `eyeshadow.strength` | `0.6`, on dark skin `0.8` | `0.95` |
 | `eyeshadow.height`, `outer`, `lower` | `0.4`, `0.38`, `0.33` | `0.75`, `0.7`, `0.7` |
 | `eyeshadow.shimmer` | `0.2` | `0.5` |
