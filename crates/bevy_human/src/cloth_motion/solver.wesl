@@ -15,7 +15,7 @@
 //   pull    gives the links their length, and keeps the garments apart; several times
 //   touch   takes the cloth out of the body and gives the new speed
 // and at the end
-//   show    gives the places between two steps
+//   show    gives the places at the time of the frame, which is up to one step after the last step
 //   turn    gives the turns of the cloth at these places, and smooths the places for the picture
 //   dress   writes the vertices of a garment
 
@@ -48,6 +48,9 @@ const HOME: f32 = 3.0;
 const FETCH: f32 = 18.0;
 const ASTRAY: f32 = 0.22;
 const CALM: f32 = 0.45;
+// The part of its speed that slow cloth loses in a second. The air hardly holds a small swing, and a
+// skirt would sway for many seconds after the last step.
+const REST: f32 = 1.5;
 // How far around the body cloth of any speed goes freely, in radians, and the pull beyond that.
 const AROUND: f32 = 1.0;
 const BOUND: f32 = 40.0;
@@ -95,7 +98,7 @@ struct Step {
     end: f32,
     // Its length in seconds.
     delta: f32,
-    // Where the frame lies between the last two steps.
+    // How far the frame is past the last step, as a share of a step.
     blend: f32,
     // The time since the start, in seconds.
     time: f32,
@@ -155,7 +158,7 @@ struct State {
     speed: vec4<f32>,
     // From rest to now.
     turn: vec4<f32>,
-    // The place beside the frame of the anchor, after the last step and one step earlier.
+    // The way from the anchor, seen along its heading, after the last step and one step earlier.
     beside: vec4<f32>,
     earlier: vec4<f32>,
 }
@@ -313,7 +316,8 @@ fn begin(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let goal = goals[i];
-    let beside = vec4(particles[i].place - particles[particles[i].anchor].place, 0.0);
+    let way = goal.before.xyz - goals[particles[i].anchor].before.xyz;
+    let beside = vec4(rotate(back(heading(goal.before_turn)), way), 0.0);
     state[i] = State(goal.before, vec4(0.0), goal.before_turn, beside, beside);
     near[i] = particles[i].below;
 }
@@ -421,6 +425,7 @@ fn fall(@builtin(global_invocation_id) id: vec3<u32>) {
     let slip = speed - (later.place - carrier.place) / h;
     let pace = slip / (CALM * clock.unit);
     let calm = 1.0 / (1.0 + dot(pace, pace));
+    force -= slip * (REST * calm);
     // The angle around the body to the side where the cloth hangs at rest. The shorter way round
     // is the one that the cloth came. Cloth over the axis of the body has no such side.
     let home = carrier.place + rotate(level, particle.place - particles[particle.anchor].place);
@@ -750,7 +755,7 @@ fn touch(@builtin(global_invocation_id) id: vec3<u32>) {
     state[i].turn = turn_at(i, &ways, end.turn);
     if clock.last == 1u {
         state[i].earlier = old.beside;
-        state[i].beside = vec4(rotate(back(end.turn), p - end.place), 0.0);
+        state[i].beside = vec4(rotate(back(heading(end.turn)), p - end.place), 0.0);
     }
 }
 
@@ -763,8 +768,13 @@ fn show(@builtin(global_invocation_id) id: vec3<u32>) {
     var place = goals[i].now.xyz;
     if particles[i].hold >= 0.0 {
         let anchor = goals[particles[i].anchor];
-        let beside = mix(state[i].earlier.xyz, state[i].beside.xyz, clock.blend);
-        place = anchor.now.xyz + rotate(anchor.now_turn, beside);
+        // From the last step on the cloth goes as it went in that step. Places between the last two
+        // steps would be too old: the picture would show a leg ahead of its cloth.
+        let way = state[i].beside.xyz - state[i].earlier.xyz;
+        let beside = state[i].beside.xyz + way * clock.blend;
+        // A band on the hip tilts with the thigh. What hangs from it does not: only the place and the
+        // heading of the band carry it from the last step into this frame.
+        place = anchor.now.xyz + rotate(heading(anchor.now_turn), beside);
     }
     next[i] = vec4(rotate(back(clock.root), place), 1.0);
 }

@@ -52,6 +52,8 @@ impl Player {
             AssetPlugin::default(),
             HumanPlugin,
         ))
+        // The clip waits for the first pose, so every run of a test has the same ones.
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
         .insert_resource(HumanPackageRegistry::from_package_root(packs).unwrap());
         let request = HumanRequest::from_recipe(recipe);
         let root = app.world_mut().spawn(request).id();
@@ -118,6 +120,7 @@ impl Skirt {
         let mut wears = wears(human, &HashSet::new(), None).unwrap();
         let worn = |wear: &Wear| wear.part.asset == tunic;
         let index = wears.iter().position(worn).unwrap();
+        let skeleton = human.generated.rig.as_ref().unwrap();
         // The belt lies over the narrowest height of the tunic.
         let mut part = wears[index].part.clone();
         let belt = human
@@ -128,11 +131,22 @@ impl Skirt {
             .unwrap();
         let belt = belt.geometry.positions.iter().map(|p| p.y);
         let belt = belt.fold(f32::MAX, f32::min);
+        // Below the joints of the hips each thigh takes its side of the skin along. A band there
+        // tears before the solver does anything, so the skirt hangs from above them.
+        let joint = |name: &str| skeleton.bones.iter().position(|bone| bone.name == name);
+        let hips = skeleton.rest_globals[joint("thigh_l").unwrap()];
+        let band = belt.max(hips.w_axis.y + 0.02);
+        let below = |height: f32, y: f32| {
+            let share = ((height - y) / 0.12).clamp(0.0, 1.0);
+            share * share * (3.0 - 2.0 * share)
+        };
+        let places = part.geometry.positions.iter();
+        let loose = places.map(|place| below(band, place.y)).collect();
+        // The tests measure the skirt below the belt. On the hips the tunic is tight.
         let mut free = Vec::new();
         for place in &mut part.geometry.positions {
+            free.push(below(belt, place.y));
             let down = (belt - place.y).max(0.0);
-            let share = (down / 0.12).min(1.0);
-            free.push(share * share * (3.0 - 2.0 * share));
             place.y -= down * 0.75;
             let wide = 1.0 + 1.1 * down;
             place.x *= wide;
@@ -159,7 +173,7 @@ impl Skirt {
             indices: indices.clone(),
             depth,
             moving: Some(MovingWear {
-                free: free.clone(),
+                free: loose,
                 fabric: Fabric::WOOL,
                 mesh,
             }),
@@ -172,7 +186,6 @@ impl Skirt {
             weights: &human.generated.body_weights,
             indices: &whole,
         };
-        let skeleton = human.generated.rig.as_ref().unwrap();
         let rig = ClothRig::new(body, &all, skeleton).unwrap().unwrap();
         drop(all);
 
@@ -513,7 +526,7 @@ fn a_standing_human_keeps_the_rest_shape() {
 #[test]
 #[ignore = "needs a GPU and the packages"]
 fn the_legs_stay_in_the_skirt_and_the_cloth_keeps_its_length() {
-    for (clip, most, long) in [(WALK, 0.01, 1.1), (JOG, 0.06, 1.32)] {
+    for (clip, most, long) in [(WALK, 0.01, 1.1), (JOG, 0.06, 1.25)] {
         let mut player = Player::new(Some(clip));
         let mut skirt = Skirt::new(&player.human());
         skirt.frame.joints = player.pose(0.0);

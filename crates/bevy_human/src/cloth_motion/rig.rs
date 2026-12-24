@@ -46,6 +46,9 @@ const CLEAR: f32 = 0.004;
 /// lower one at rest where it is tucked in.
 const LAYER: f32 = 0.003;
 const TUCKED: f32 = 0.015;
+/// How much longer the way over a common neighbor is than the straight one, at most, for a particle
+/// on the same side of a slit. Over the corner of a square it is 1.41.
+const ASTRAY: f32 = 1.7;
 /// How far a cloth keeps its distance from the garment below, beside a particle of it, as a part
 /// of the spacing.
 pub(super) const COVERS: f32 = 1.6;
@@ -461,13 +464,7 @@ impl ClothRig {
                 if owner == NONE || sheet.on[v] as usize != v {
                     return None;
                 }
-                let mut near = vec![owner];
-                for &a in &sheet.links[owner as usize] {
-                    near.push(a);
-                    near.extend(&sheet.links[a as usize]);
-                }
-                near.sort_unstable();
-                near.dedup();
+                let near = around(owner, &sheet.links, place);
                 let normal = sheet.normals[owner as usize];
                 Some(shares(surface.places[v], normal, &near, spacing, place))
             })
@@ -860,6 +857,23 @@ fn turn_of([a, b]: [Vec3; 2], chain: bool) -> Quat {
     Quat::from_mat3(&Mat3::from_cols(x, normal.cross(x), normal)).normalize()
 }
 
+/// The particles near one of them along the cloth: its neighbors and theirs. The two edges of a slit
+/// lie side by side at rest, and so do the layers of a fold, but the way from one to the other goes
+/// around the end of the slit. A vertex that hung on both would close the slit again.
+fn around(center: u32, links: &[Vec<u32>], place: impl Fn(u32) -> Vec3) -> Vec<u32> {
+    let way = |a: u32, b: u32| place(a).distance(place(b));
+    let first = &links[center as usize];
+    let mut near = vec![center];
+    near.extend(first);
+    for &a in first {
+        let second = links[a as usize].iter().copied();
+        near.extend(second.filter(|&b| way(center, a) + way(a, b) < ASTRAY * way(center, b)));
+    }
+    near.sort_unstable();
+    near.dedup();
+    near
+}
+
 /// The four particles that carry a place on the cloth, and their shares. The shares put the place
 /// where it is in the plane of the cloth, also when the cloth stretches. A share fades to nothing
 /// before another particle takes its place, so neighbors never differ much.
@@ -983,5 +997,30 @@ fn vertex_words(mesh: &Mesh) -> Result<VertexWords, String> {
             tangent,
         }),
         _ => Err("moving cloth needs positions and normals".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_vertex_beside_a_slit_hangs_on_its_own_side() {
+        // The edges 0 and 1 of a slit lie side by side. Only 2 above its end joins them, and 3 and 4
+        // go on along the first edge and beside it.
+        let places = [
+            Vec3::ZERO,
+            Vec3::X * 0.0015,
+            Vec3::Y * 0.03,
+            Vec3::NEG_X * 0.03,
+            Vec3::new(-0.03, 0.03, 0.0),
+        ];
+        let links = [vec![2, 3], vec![2], vec![0, 1, 4], vec![0, 4], vec![2, 3]];
+        let near = around(0, &links, |i| places[i as usize]);
+        assert_eq!(near, [0, 2, 3, 4]);
+        let place = |i: u32| places[i as usize];
+        let (ids, parts) = shares(places[0], Vec3::Z, &near, 0.03, place);
+        assert_eq!(ids[0], 0);
+        assert!(parts[0] > 0.6, "{parts:?}");
     }
 }
