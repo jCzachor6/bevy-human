@@ -1,6 +1,7 @@
 use human_core::{
     AssetId, ContentDigest, Vec3,
     attachment::Cloth,
+    garment::GarmentMaterial,
     geometry::{BaseModel, TargetSet},
 };
 use serde::{Deserialize, Serialize};
@@ -184,7 +185,24 @@ pub struct NativeMaterial {
     pub alpha_cutoff: Option<f32>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub flip_normal_y: bool,
+    /// The fabrics of a sewn garment. With it, the color and the normal texture hold the two
+    /// images that `GarmentMaterial` describes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub garment: Option<GarmentMaterial>,
     pub diagnostics: Vec<String>,
+}
+impl NativeMaterial {
+    /// The package paths of all its images.
+    pub fn textures(&self) -> impl Iterator<Item = &String> {
+        [
+            &self.color_texture,
+            &self.normal_texture,
+            &self.occlusion_texture,
+        ]
+        .into_iter()
+        .flatten()
+        .chain(self.garment.iter().flat_map(GarmentMaterial::shared))
+    }
 }
 fn is_false(value: &bool) -> bool {
     !value

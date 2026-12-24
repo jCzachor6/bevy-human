@@ -477,12 +477,14 @@ fn canonical_hash_uses_shape_and_preserves_meaningful_array_order() {
             asset: AssetId::new("human.core/clothes/outer").unwrap(),
             material: None,
             enabled: true,
+            inputs: Default::default(),
         },
         Attachment {
             slot: AttachmentSlot::Clothes,
             asset: AssetId::new("human.core/clothes/inner").unwrap(),
             material: None,
             enabled: true,
+            inputs: Default::default(),
         },
     ];
     let first = layered.clone().validate().unwrap();

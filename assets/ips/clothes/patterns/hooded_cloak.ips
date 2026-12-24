@@ -1,0 +1,360 @@
+// A wool cloak that is open in front and lies over both shoulders. Its hood rests on the back.
+// Two brooches with a cord hold it. All lengths are in millimeters.
+asset HoodedCloak {
+  size 1024x1024
+  output list rect panels
+  output list rect traits
+  output list point sheet
+  output list circle place
+  output list circle fit
+  output list point motion
+  output list rect weaves
+  output list rect seams
+  output list rect spans
+  output list rect hems
+  output list rect finishes
+  output list point cut
+  output list point size
+  output list point limits
+  output list point whole
+  output list rect stays
+  output list rect fabric
+  output list rect dyes
+  output list point used
+  output list rect cords
+  output list rect cord_points
+  output list rect shapes
+  output list rect shape_looks
+  output list rect shape_points
+  output list rect parts
+  output list circle part_fits
+  output normal relief
+  output ao shade
+  output metallic silver
+  output transmission trim
+  output clearcoat wear
+  output subsurface dirt
+
+  // Pixels for a millimeter of the sheet.
+  const f32 scale = 0.7
+  const i32 rows = 11
+  const i32 cols = 9
+  const i32 hood_rows = 9
+  // The cloak is a part of a ring: the radius of the neck and the angle of one half.
+  const f32 inner = 212.0
+  const f32 angle = 1.12
+  // The hood: its height, its depth, and the short edge at the brooch.
+  const f32 high = 330.0
+  const f32 deep = 262.0
+  const f32 edge = 34.0
+
+  draw {
+    weaves = {0.5, 7.0, 45.0, 50.0}
+    cut = {13.0, 7.0}
+    size = {1462.857, 1462.857}
+    // It covers nothing for certain: the wind lifts it.
+    limits = {15000, 0.0}
+    whole = {1.0, 0.0}
+    // The arms hang down while the cloak settles, as in the relaxed stand: the elbows reach behind
+    // the back, and the wide sleeves are around them.
+    stays = {152.0, 508.0, 0.0, 70.0}
+    stays = {184.0, 400.0, -12.0, 74.0}
+    stays = {200.0, 285.0, -34.0, 82.0}
+    stays = {216.0, 170.0, -34.0, 74.0}
+    stays = {232.0, 40.0, -18.0, 58.0}
+    stays = {250.0, -90.0, 20.0, 44.0}
+    // From the hand back up beside the arm: it keeps the edge of the cloak behind the arm.
+    stays = {322.0, -60.0, 60.0, 34.0}
+    stays = {336.0, 120.0, 40.0, 34.0}
+    stays = {318.0, 300.0, 26.0, 38.0}
+    stays = {258.0, 440.0, 16.0, 50.0}
+    fabric = {7.0, 0.6, 0.85, 0.3}
+    dyes = {68.0, 49.0, 40.0, 1.0}
+    dyes = {196.0, 192.0, 184.0, 4.0}
+    dyes = {158.0, 134.0, 98.0, 2.0}
+    used = {0.30, 0.40}
+
+    panels = {rows, cols, 1, 0}
+    traits = {0.0, 0.0, 4.0, 200.0}
+    for r in 0..rows {
+      for c in 0..cols {
+        s = float(c) / float(cols - 1)
+        t = float(r) / float(rows - 1)
+        sheet = cloak_at(s, t)
+        p = over_shoulder(s, reach(s) * t, 16.0)
+        q = over_shoulder_z(s, reach(s) * t, 16.0)
+        place = {p.x, p.y, q.x}
+        fit = {14.0, 0.0, 0.0}
+        held = 0.0
+        if (r == 0) { held = 1.0 }
+        motion = {held, smoothstep(0.12, 0.5, t)}
+      }
+    }
+    // The hood lies on the back: down from the neck, up again, and in a roll around the neck.
+    panels = {hood_rows, cols, 1, 0}
+    traits = {0.0, 0.0, 4.0, 60.0}
+    for r in 0..hood_rows {
+      for c in 0..cols {
+        s = float(c) / float(cols - 1)
+        t = float(r) / float(hood_rows - 1)
+        sheet = hood_at(s, t)
+        p = hood(s, t)
+        q = hood_z(s, t)
+        place = {p.x, p.y, q.x}
+        fit = {18.0, 0.0, 0.0}
+        held = 0.0
+        if (r == 0) { held = 1.0 }
+        motion = {held, 0.35 * smoothstep(0.1, 0.4, t)}
+      }
+    }
+    // The back of the cloak, the neck, and the back of the hood.
+    seams = {1, 1, 1, 0}
+    spans = {0, rows - 1, 0, rows - 1}
+    seams = {0, 4, 0, 0}
+    spans = {0, cols - 1, 0, cols - 1}
+    seams = {5, 5, 1, 0}
+    spans = {0, hood_rows - 1, 0, hood_rows - 1}
+
+    hems = {3, 0, rows - 1, 0}
+    finishes = {4.0, 16.0, 36.0, 2}
+    hems = {2, 0, cols - 1, 0}
+    finishes = {4.0, 16.0, 36.0, 2}
+    hems = {6, 0, cols - 1, 0}
+    finishes = {4.0, 16.0, 36.0, 2}
+    hems = {7, 0, hood_rows - 1, 0}
+    finishes = {4.0, 10.0, 0.0, 0}
+    brooches()
+    paint()
+  }
+
+  // The length of the cloak from the neck, from the front edge to the back.
+  reach(s: f32) -> f32 { return lerp(800.0, 872.0, smoothstep(0.0, 1.0, s)) }
+  cloak_at(s: f32, t: f32) -> vec2 {
+    turn = angle * (s - 0.5)
+    way = inner + reach(s) * t
+    return {600.0 + way * sin(turn), 40.0 + way * cos(turn) - inner * cos(angle * 0.5)}
+  }
+
+  // The neck: from the brooch under the collarbone to the middle of the back.
+  neck(s: f32) -> vec2 {
+    turn = lerp(0.50, 3.1415927, s)
+    r = lerp(lerp(108.0, 82.0, smoothstep(0.0, 0.45, s)), 62.0, smoothstep(0.45, 1.0, s))
+    return {r * sin(turn), r * cos(turn) - 6.0}
+  }
+  neck_y(s: f32) -> f32 { return lerp(536.0, 592.0, smoothstep(0.0, 0.42, s)) }
+  // The way out from the neck: over the shoulder and down, as a smooth curve.
+  way_out(s: f32, d: f32) -> vec2 {
+    // In front and at the side the cloth starts outside of the arms.
+    wide = lerp(lerp(320.0, 235.0, smoothstep(0.12, 0.40, s)), 92.0, smoothstep(0.42, 1.0, s))
+    x = 0.0
+    y = 0.0
+    n = 24
+    step = d / float(n)
+    for i in 0..n {
+      at = (float(i) + 0.5) * step
+      slope = min(exp(0.0 - at / (wide * 0.62)) * 1.6, 0.985) + 0.12
+      slope = min(slope, 0.985)
+      x = x + step * slope
+      y = y + step * sqrt(1.0 - slope * slope)
+    }
+    return {x, y}
+  }
+  // The cloak leaves the front at once: its edge goes over the shoulder and falls behind the arm.
+  heading(s: f32) -> f32 { return lerp(2.05, 3.1415927, smoothstep(0.0, 1.0, s)) }
+  over_shoulder(s: f32, d: f32, lift: f32) -> vec2 {
+    n = neck(s)
+    w = way_out(s, d)
+    return {n.x + w.x * sin(heading(s)), neck_y(s) + lift - w.y}
+  }
+  over_shoulder_z(s: f32, d: f32, lift: f32) -> vec2 {
+    n = neck(s)
+    w = way_out(s, d)
+    return {n.y + w.x * cos(heading(s)), 0.0}
+  }
+
+  // The hood on the sheet: a rectangle with a round corner. Its lower edge is the neck, its left
+  // corner is at the brooch, and the seam goes up its back and over its top to the face.
+  hood_seam(t: f32) -> vec2 {
+    total = high + deep - 60.0
+    d = t * total
+    round = 90.0
+    if (d < high - round) { return {deep, 0.0 - d} }
+    bend = round * 1.5707963
+    if (d < high - round + bend) {
+      a = (d - high + round) / round
+      return {deep - round + round * cos(a), 0.0 - (high - round) - round * sin(a)}
+    }
+    return {deep - round - (d - high + round - bend), 0.0 - high}
+  }
+  hood_at(s: f32, t: f32) -> vec2 {
+    // The neck edge is as long as the neck of the cloak.
+    wide = inner * angle
+    b = {wide * s, 0.0}
+    face = hood_seam(1.0)
+    f = lerp({0.0 - 6.0, 0.0 - edge}, face, s)
+    l = {0.0 - 6.0 * t, 0.0 - edge * t}
+    r = hood_seam(t) + {(wide - deep) * (1.0 - t), 0.0}
+    corner = lerp(lerp({0.0, 0.0}, {wide, 0.0}, s), lerp({0.0 - 6.0, 0.0 - edge}, face, s), t)
+    p = lerp(b, f, t) + lerp(l, r, s) - corner
+    return {1160.0 + p.x, 1420.0 + p.y}
+  }
+  hood_long(s: f32) -> f32 { return lerp(edge, high + deep - 60.0, smoothstep(0.0, 0.85, s)) }
+  // Where the cloth of the hood turns up again, as a part of its length.
+  fold(s: f32) -> f32 { return lerp(0.42, 0.475, smoothstep(0.3, 0.8, s)) }
+  // How far its edge leans away from the neck.
+  lean(s: f32) -> f32 { return lerp(0.30, 0.85, smoothstep(0.3, 0.8, s)) }
+  hood(s: f32, t: f32) -> vec2 {
+    long = hood_long(s)
+    d = long * t
+    turn = long * fold(s)
+    if (d < turn) { return over_shoulder(s, d, 30.0) }
+    back = max(2.0 * turn - d, 0.0)
+    p = over_shoulder(s, back, 52.0)
+    // The last part stands around the neck in front. On the back it leans away from the neck.
+    rest = max(d - 2.0 * turn, 0.0)
+    return {p.x + rest * lean(s) * sin(heading(s)), p.y + rest * lerp(0.85, 0.45, smoothstep(0.3, 0.8, s))}
+  }
+  hood_z(s: f32, t: f32) -> vec2 {
+    long = hood_long(s)
+    d = long * t
+    turn = long * fold(s)
+    if (d < turn) {
+      p = over_shoulder_z(s, d, 0.0)
+      return {p.x + 14.0 * cos(heading(s)) * smoothstep(0.0, 40.0, d), 0.0}
+    }
+    back = max(2.0 * turn - d, 0.0)
+    p = over_shoulder_z(s, back, 0.0)
+    rest = max(d - 2.0 * turn, 0.0)
+    return {p.x + (30.0 + rest * lean(s)) * cos(heading(s)), 0.0}
+  }
+
+  // Two round brooches at the corners of the neck, and a cord between them.
+  brooches() {
+    shapes = {1, 0, 9, 200}
+    shape_looks = {32, 0.0, 120.0, 1330.0}
+    shape_points = {0.0, 5.2, 0.0, 0.0}
+    shape_points = {6.0, 5.0, 0.0, 0.0}
+    shape_points = {12.0, 4.4, 0.0, 0.0}
+    shape_points = {17.0, 3.6, 0.0, 0.0}
+    shape_points = {19.5, 3.8, 0.0, 0.0}
+    shape_points = {21.0, 4.0, 0.0, 0.0}
+    shape_points = {22.4, 3.0, 0.0, 0.0}
+    shape_points = {22.6, 0.6, 0.0, 0.0}
+    shape_points = {21.0, -1.0, 0.0, 0.0}
+    p = cloak_at(0.060, 0.046)
+    for half in 0..2 {
+      parts = {1, p.x + float(half) * 1462.857, p.y, 0.0}
+      part_fits = {9.0, 1.0, 0.0}
+    }
+    for k in 0..2 {
+      cords = {4, 5, 8, 8}
+      drop = 12.0 + 7.0 * float(k)
+      // The ends of the cord are under the brooches.
+      cord_points = {p.x + 6.0, p.y + 0.3 * drop, 4.0, 2.2}
+      cord_points = {p.x - 17.0, p.y + drop, 19.0, 2.2}
+      cord_points = {p.x - 17.0 + 1462.857, p.y + drop, 19.0, 2.2}
+      cord_points = {p.x + 6.0 + 1462.857, p.y + 0.3 * drop, 4.0, 2.2}
+    }
+  }
+
+  // The sheet: fulled wool, the seam in the middle of the back, and the face of the brooch at
+  // (120, 1330).
+  paint() {
+    s = seed.initial()
+    cloud = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.007, 0.007}, 0.0, s.fork("cloud"), 5, 0.8, noise.above, 0.2)
+    fade = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.021, 0.010}, 0.10, s.fork("fade"), 4, 0.4, noise.above, 0.3)
+    layer lines(alpha = surface.source_over) { seam_lines() }
+    seam = mask.from(lines)
+    layer curls(alpha = surface.source_over) { corner_scroll() }
+    curl = mask.from(curls)
+    layer face(alpha = surface.source_over) { oval(84.0, 931.0, 17.0, 17.0, #ffffff) }
+    disc = mask.from(face)
+    layer cut_lines(alpha = surface.source_over) { knot() }
+    groove = mask.from(cut_lines)
+    rect(0, 0, 1024, 1024, #d6d6d6)
+    surface.paint(cloud, #ecececa0, blend = surface.source_over)
+    surface.paint(fade, #aaaaaa64, blend = surface.source_over)
+    surface.paint(seam.blur(2.5), #7878788c, blend = surface.source_over)
+    surface.paint(seam, #6464648c, blend = surface.source_over)
+    surface.paint(curl, #dcdcdc, blend = surface.source_over)
+    surface.paint(disc, #dcdcdc, blend = surface.source_over)
+    surface.paint(groove, #505050, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #606060)
+      surface.paint(mask.expand(seam, 5).blur(2.0), #a0a0a0dc)
+      surface.paint(seam.blur(0.8), #202020)
+      surface.paint(curl.blur(0.6), #c0c0c0)
+      surface.paint(groove.blur(0.5), #202020)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(4.0, 1.0)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #ffffff)
+      surface.paint(seam.blur(3.0), #6e6e6e)
+      surface.paint(groove.blur(0.6), #787878)
+    }
+    shade = dark
+    layer metal(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #000000)
+      surface.paint(disc, #ffffff)
+    }
+    silver = metal
+    layer thread(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #000000)
+      surface.paint(curl, #ffffff)
+    }
+    trim = thread
+    layer rub(alpha = surface.source_over) { rect(0, 0, 1024, 1024, #202020) }
+    wear = rub
+    layer soil(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #303030)
+      for i in 0..60 {
+        v = 48 + i * i / 20
+        rect(0, 330 + i * 6, 1024, 6, rgb(v, v, v))
+      }
+      rect(0, 690, 1024, 334, #303030)
+    }
+    dirt = soil
+  }
+  seam_lines() {
+    for k in 0..32 {
+      f = float(k) / 32.0
+      g = float(k + 1) / 32.0
+      line(cloak_at(1.0, f) * scale, cloak_at(1.0, g) * scale, 2, #ffffff)
+      line(cloak_at(f, 0.0) * scale, cloak_at(g, 0.0) * scale, 2, #ffffff)
+      line(hood_at(1.0, f) * scale, hood_at(1.0, g) * scale, 2, #ffffff)
+      line(hood_at(f, 0.0) * scale, hood_at(g, 0.0) * scale, 2, #ffffff)
+    }
+  }
+  // Vines grow from the border into the corner of the front edge.
+  corner_scroll() {
+    for k in 0..3 {
+      wide = 40.0 - 9.0 * float(k)
+      mid = cloak_at(0.105 + 0.085 * float(k), 0.925 - 0.045 * float(k))
+      for i in 0..40 {
+        a = float(i) * 0.24
+        b = float(i + 1) * 0.24
+        p = mid + {wide * (1.0 - a / 9.8) * sin(a + float(k)), wide * (1.0 - a / 9.8) * cos(a + float(k))}
+        q = mid + {wide * (1.0 - b / 9.8) * sin(b + float(k)), wide * (1.0 - b / 9.8) * cos(b + float(k))}
+        curve(p * scale, (p + q) * 0.5 * scale, q * scale, 2.6, #ffffff)
+      }
+    }
+  }
+  // An interlaced knot, cut into the silver.
+  knot() {
+    for i in 0..60 {
+      a = float(i) / 60.0 * 6.2831853
+      b = float(i + 1) / 60.0 * 6.2831853
+      for k in 0..2 {
+        p = petal(a, k)
+        q = petal(b, k)
+        line({120.0 + p.x, 1330.0 + p.y} * scale, {120.0 + q.x, 1330.0 + q.y} * scale, 1, #ffffff)
+      }
+      line({120.0 + 17.6 * cos(a), 1330.0 + 17.6 * sin(a)} * scale, {120.0 + 17.6 * cos(b), 1330.0 + 17.6 * sin(b)} * scale, 1, #ffffff)
+    }
+  }
+  petal(a: f32, k: i32) -> vec2 {
+    r = 10.5 + 4.2 * cos(4.0 * a + 3.1415927 * float(k))
+    return {r * cos(a), r * sin(a)}
+  }
+}

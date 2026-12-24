@@ -16,7 +16,7 @@ mod eye;
 mod skin;
 mod strand;
 
-pub use cloth::{ClothMaterial, ClothShading};
+pub use cloth::{ClothMaterial, ClothShading, ClothValues};
 pub use eye::{EyeMaterial, EyeShading};
 pub use skin::{HumanSkinDetail, SkinMaterial, SkinShading, SkinValues};
 pub(crate) use skin::{has_fine_skin, pack, prepare_relief, shape};

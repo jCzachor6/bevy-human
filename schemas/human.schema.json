@@ -241,6 +241,10 @@
           "type": "boolean",
           "default": true
         },
+        "inputs": {
+          "description": "Dyes, wear and dirt. The images of the garment stay shared.",
+          "$ref": "#/$defs/GarmentInputs"
+        },
         "material": {
           "anyOf": [
             {
@@ -570,6 +574,62 @@
           "format": "uint32",
           "default": null,
           "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "GarmentInputs": {
+      "description": "The look of one garment. An absent value is the one of its material.",
+      "type": "object",
+      "properties": {
+        "dirt": {
+          "description": "How soiled the garment is: 0 is clean.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "primary": {
+          "description": "Dye of the first fabric as `#rrggbb`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "secondary": {
+          "description": "Dye of the second fabric.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "trim": {
+          "description": "Dye of the third fabric: embroidery, thread and fittings.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "wear": {
+          "description": "How much the garment is rubbed and faded: 0 is new.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null,
+          "maximum": 1.0,
+          "minimum": 0.0
         }
       },
       "additionalProperties": false

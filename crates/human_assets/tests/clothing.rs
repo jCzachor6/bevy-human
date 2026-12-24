@@ -522,6 +522,7 @@ fn generated_wardrobe_generates() {
             asset: format!("human.wardrobe/clothes/{name}").parse().unwrap(),
             material: None,
             enabled: true,
+            inputs: Default::default(),
         })
         .collect();
 

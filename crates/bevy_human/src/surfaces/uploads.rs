@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     HumanOwned, HumanPart, HumanResourceLimits,
     registry::BuiltBody,
-    shading::{Shading, SurfaceMaterial},
+    shading::{ClothMaterial, Shading, SurfaceMaterial},
 };
 use bevy::{mesh::skinning::SkinnedMesh, render::render_resource::Face};
 use bevy_human_hair::HairMaterial;
@@ -332,7 +332,9 @@ impl Uploads {
             let same_paint = old.filter(|(_, old)| Arc::ptr_eq(&old.surface.paint, &surface.paint));
             // A recolour of the hair shares the images but not the material.
             let same_material = same_paint.filter(|(_, old)| {
-                old.surface.overrides == surface.overrides && old.surface.look == surface.look
+                old.surface.overrides == surface.overrides
+                    && old.surface.look == surface.look
+                    && old.surface.dress == surface.dress
             });
             let material = same_material.and_then(|(child, _)| SurfaceMaterial::of(world, child));
             let edits = same_paint
@@ -347,6 +349,9 @@ impl Uploads {
                 })
                 .unwrap_or_default();
             images.push(Allocation::shared(&surface.paint, surface.paint.bytes));
+            if let Some(garment) = &surface.paint.garment {
+                images.extend(garment.shared().map(|i| Allocation::shared(i, i.bytes)));
+            }
             meshes.push(Allocation::shared(&surface.mesh, surface.mesh.bytes));
             let cpu = if matches!(surface.mesh.buffer, MeshBuffer::Cpu { .. }) {
                 let allocation = keep
@@ -414,6 +419,11 @@ impl Uploads {
                 {
                     return Ok(false);
                 }
+                if let Some(garment) = &surface.paint.garment
+                    && !garment.advance(world, budget)
+                {
+                    return Ok(false);
+                }
                 if *budget == 0 {
                     return Ok(false);
                 }
@@ -435,8 +445,20 @@ impl Uploads {
                         } else {
                             Shading::of(&surface.part, &surface.paint.material.id, level)
                         };
-                        let tissue = part.binding.image(4);
-                        SurfaceMaterial::add(world, shading, material(&part.binding), tissue)
+                        let base = material(&part.binding);
+                        match (&surface.paint.garment, &surface.dress) {
+                            (Some(garment), Some(look)) if shading == Shading::Cloth => {
+                                let relief = part.binding.image(1);
+                                let material = garment.material(base, relief, look);
+                                SurfaceMaterial::Cloth(
+                                    world.resource_mut::<Assets<ClothMaterial>>().add(material),
+                                )
+                            }
+                            _ => {
+                                let tissue = part.binding.image(4);
+                                SurfaceMaterial::add(world, shading, base, tissue)
+                            }
+                        }
                     }
                 });
             }
@@ -655,6 +677,13 @@ fn material(binding: &Binding) -> StandardMaterial {
     ] = std::array::from_fn(|slot| binding.image(slot));
     let mut data = paint.material.clone();
     let mut kinds = paint.kinds.clone();
+    let normal = if paint.garment.is_some() {
+        // The cloth shader reads the dyes and the relief from its own values and images.
+        data.color_srgba = [1.; 4];
+        None
+    } else {
+        normal
+    };
     if let Some(overrides) = &surface.overrides {
         human_assets::export::apply_surface(&mut data, overrides);
         if overrides.roughness.is_some() {
@@ -733,10 +762,10 @@ pub fn edit_human_image(
     let slot = known
         .or(shared)
         .ok_or_else(|| error("the image does not belong to this surface material"))?;
-    let content = CONTENTS[slot];
+    let content = binding.surface.paint.content(slot);
     let handle = match known {
         Some(_) => source.clone(),
-        None => own_image(world, part, slot, source)?,
+        None => own_image(world, part, slot, content, source)?,
     };
     let mut images = world.resource_mut::<Assets<Image>>();
     let mut image = images
@@ -756,6 +785,7 @@ fn own_image(
     world: &mut World,
     part: Entity,
     slot: usize,
+    content: Content,
     source: &Handle<Image>,
 ) -> HumanResult<Handle<Image>> {
     let surface =
@@ -791,7 +821,7 @@ fn own_image(
         .ok_or_else(|| error("missing image"))?;
     let pixels = blocks::first_level(image)?;
     let mut copy = image.clone();
-    copy.texture_descriptor.format = Blocks::None.format(CONTENTS[slot]);
+    copy.texture_descriptor.format = Blocks::None.format(content);
     let allocation = Allocation::private(pixels.len() + pixels.len() / 3);
     copy.data = Some(pixels);
     let limit = world.resource::<HumanResourceLimits>().image_bytes;

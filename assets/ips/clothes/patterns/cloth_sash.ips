@@ -1,0 +1,165 @@
+// A sash of soft cloth, wound around the waist in folds. Its two fringed ends hang from the left
+// hip. All lengths are in millimeters.
+import body from "body.ips"
+
+asset ClothSash {
+  size 512x512
+  output list rect panels
+  output list rect traits
+  output list point sheet
+  output list circle place
+  output list circle fit
+  output list point motion
+  output list rect weaves
+  output list rect seams
+  output list rect spans
+  output list rect hems
+  output list rect finishes
+  output list rect frays
+  output list rect fray_looks
+  output list point cut
+  output list point size
+  output list point limits
+  output list point whole
+  output list rect fabric
+  output list rect dyes
+  output list point used
+  output list rect shapes
+  output list rect shape_looks
+  output list rect shape_points
+  output list rect fixtures
+  output list rect fixture_fits
+  output list rect fixture_ties
+  output normal relief
+  output ao shade
+  output metallic stripe
+  output clearcoat wear
+  output subsurface dirt
+
+  // Pixels for a millimeter of the sheet.
+  const f32 scale = 0.64
+  const i32 rows = 25
+  const i32 cols = 25
+
+  draw {
+    weaves = {0.24, 0.6, 20.0, 26.0}
+    cut = {6.0, 3.0}
+    size = {800.0, 800.0}
+    limits = {9000, 0.0}
+    whole = {1.0, 0.0}
+    fabric = {3.5, 0.26, 0.9, 0.12}
+    dyes = {132.0, 30.0, 34.0, 1.0}
+    dyes = {214.0, 180.0, 98.0, 2.0}
+    dyes = {132.0, 30.0, 34.0, 2.0}
+    used = {0.06, 0.08}
+    // Around the waist: the folds run along it at a slant.
+    panels = {rows, cols, 1, 0}
+    // The folds are wound tight, so the cloth keeps the shape that it has here.
+    traits = {0.0, 0.0, 0.0, 6.0}
+    for r in 0..rows {
+      for c in 0..cols {
+        s = float(c) / float(cols - 1)
+        t = float(r) / float(rows - 1)
+        y = 262.0 - 88.0 * t
+        out = 25.0 + 6.0 * sin(t * 3.1415927) + 3.4 * sin(t * 31.0 + 2.6 * cos(s * 3.1415927) + 0.8 * cos(s * 9.4247780)) * smoothstep(0.0, 0.08, t) * smoothstep(1.0, 0.92, t)
+        w = body.Torso(share = s, height = y, out = out)
+        sheet = {20.0 + 420.0 * s, 20.0 + 120.0 * t}
+        place = {w.x, y, w.z}
+        fit = {1.0, 1.0, 1.0}
+        motion = {1.0, 0.0}
+      }
+    }
+    seams = {3, 3, 1, 0}
+    spans = {0, rows - 1, 0, rows - 1}
+    seams = {1, 1, 1, 0}
+    spans = {0, rows - 1, 0, rows - 1}
+    hems = {0, 0, cols - 1, 0}
+    finishes = {2.4, 8.0, 0.0, 0}
+    hems = {2, 0, cols - 1, 0}
+    finishes = {2.4, 8.0, 0.0, 0}
+    // The two ends: each is cut once.
+    for k in 0..2 {
+      long = 420.0 + 70.0 * float(k)
+      panels = {11, 13, 0, 0}
+      traits = {0.2, 0.0, 1.0, 20.0}
+      for r in 0..11 {
+        for c in 0..13 {
+          s = float(c) / 12.0
+          t = float(r) / 10.0
+          // The knot gathers the cloth, and it opens on its way down.
+          f = (s - 0.5) * 2.0
+          half = lerp(22.0, 56.0, smoothstep(0.0, 0.5, t))
+          wave = lerp(9.0, 15.0, t) * cos(f * 9.42 + float(k))
+          sheet = {470.0 + 150.0 * float(k) + 62.0 * f, 20.0 + long * t}
+          place = {150.0 + 26.0 * float(k) + f * half * 0.6, 196.0 - long * t * 0.96, 176.0 - 46.0 * float(k) - f * half * 0.7 + 34.0 * t + wave}
+          fit = {8.0, 0.0, 0.0}
+          held = 0.0
+          if (r == 0) { held = 1.0 }
+          motion = {held, smoothstep(0.02, 0.3, t)}
+        }
+      }
+      e = 4 + 4 * k
+      hems = {e + 1, 0, 10, 0}
+      finishes = {1.8, 7.0, 0.0, 0}
+      hems = {e + 3, 0, 10, 0}
+      finishes = {1.8, 7.0, 0.0, 0}
+      hems = {e + 2, 0, 12, 0}
+      finishes = {1.6, 6.0, 0.0, 0}
+      frays = {e + 2, 0, 12, 1.1}
+      fray_looks = {46.0, 1.9, 9.0, 101.0}
+    }
+    // The knot on the hip.
+    shapes = {1, 1, 9, 100}
+    shape_looks = {10, 0.62, 0.0, 0.0}
+    for i in 0..9 {
+      f = float(i) / 8.0
+      a = -0.6 + f * 4.6
+      shape_points = {24.0 * cos(a), 21.0 * sin(a), 4.0 + 9.0 * sin(a * 1.4 + 0.5), 12.0}
+    }
+    shapes = {1, 1, 5, 100}
+    shape_looks = {10, 0.62, 0.0, 0.0}
+    shape_points = {-20.0, 16.0, 2.0, 10.0}
+    shape_points = {-9.0, 8.0, 13.0, 13.0}
+    shape_points = {2.0, -4.0, 16.0, 14.0}
+    shape_points = {10.0, -16.0, 11.0, 12.0}
+    shape_points = {13.0, -28.0, 2.0, 10.0}
+    fixtures = {1, 158.0, 212.0, 160.0}
+    fixture_fits = {0.0, 12.0, 1.0, 0.0}
+    fixture_ties = {0.0, 0.0, 0.0, 0.0}
+    paint()
+  }
+
+  paint() {
+    s = seed.initial()
+    cloud = noise.mask({0, 0}, {512, 512}, noise.mode_fbm, {0.010, 0.010}, 0.0, s.fork("cloud"), 5, 0.8, noise.above, 0.2)
+    // Stripes of the second color near both ends.
+    layer lines(alpha = surface.source_over) {
+      for k in 0..2 {
+        x = (400.0 + 150.0 * float(k)) * scale
+        y = (20.0 + 420.0 + 70.0 * float(k)) * scale
+        for i in 0..3 { rect(x, y - 14.0 - 11.0 * float(i), 90, 5, #ffffff) }
+      }
+    }
+    band = mask.from(lines)
+    rect(0, 0, 512, 512, #d2d2d2)
+    surface.paint(cloud, #e8e8e878, blend = surface.source_over)
+    surface.paint(band, #dcdcdc, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 512, 512, #606060)
+      surface.paint(band, #a0a0a0)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(3.0, 1.0)) }
+    relief = n
+    layer dark(alpha = surface.source_over) { rect(0, 0, 512, 512, #ffffff) }
+    shade = dark
+    layer other(alpha = surface.source_over) {
+      rect(0, 0, 512, 512, #000000)
+      surface.paint(band, #ffffff)
+    }
+    stripe = other
+    layer rub(alpha = surface.source_over) { rect(0, 0, 512, 512, #181818) }
+    wear = rub
+    layer soil(alpha = surface.source_over) { rect(0, 0, 512, 512, #202020) }
+    dirt = soil
+  }
+}

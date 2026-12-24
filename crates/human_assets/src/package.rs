@@ -829,21 +829,25 @@ impl ValidatedPackage {
                 | PayloadKind::UalRig => {}
                 PayloadKind::Attachment => {
                     let mut decoded = None;
+                    let mut reason = "there is no model".to_string();
                     for (digest, vertices) in &models {
-                        if let Ok(asset) = codec::attachment::decode_attachment(
+                        match codec::attachment::decode_attachment(
                             &bytes,
                             *digest,
                             *vertices,
                             &self.limits,
                         ) {
-                            decoded = Some(asset);
-                            break;
+                            Ok(asset) => {
+                                decoded = Some(asset);
+                                break;
+                            }
+                            Err(error) => reason = error.message,
                         }
                     }
                     let attachment = decoded.ok_or_else(|| {
                         AssetError::data(
                             &entry.path,
-                            "attachment is corrupt or has no compatible model",
+                            format!("attachment is corrupt or has no compatible model: {reason}"),
                         )
                     })?;
                     let location = self.manifest.assets.get(&attachment.id).ok_or_else(|| {
@@ -954,16 +958,16 @@ impl ValidatedPackage {
                     {
                         return Err(AssetError::data(&entry.path, "invalid alpha cutoff"));
                     }
-                    for texture in [
-                        material.color_texture,
-                        material.normal_texture,
-                        material.occlusion_texture,
-                    ]
-                    .into_iter()
-                    .flatten()
-                    {
-                        if self.kind(&texture) != Some(PayloadKind::Texture) {
-                            return Err(AssetError::data(&entry.path, "unresolved color texture"));
+                    if material.garment.as_ref().is_some_and(|garment| {
+                        !garment.is_valid()
+                            || material.color_texture.is_none()
+                            || material.normal_texture.is_none()
+                    }) {
+                        return Err(AssetError::data(&entry.path, "invalid garment material"));
+                    }
+                    for texture in material.textures() {
+                        if self.kind(texture) != Some(PayloadKind::Texture) {
+                            return Err(AssetError::data(&entry.path, "unresolved texture"));
                         }
                     }
                 }
