@@ -12,7 +12,7 @@
     },
     {
       "id": "human.wardrobe",
-      "revision": "generated-hm08-v3"
+      "revision": "sewn-hm08-v4"
     },
     {
       "id": "ual.core",
@@ -25,6 +25,7 @@
     "age": 0.57,
     "weight": 0.45,
     "muscle": 0.62,
+    "height": 0.566,
     "phenotype": {
       "african": 0.02,
       "asian": 0.93,
@@ -32,6 +33,16 @@
     }
   },
   "modifiers": {
+    "armslegs/l-lowerleg-fat-decr|incr": -0.07,
+    "armslegs/l-lowerleg-muscle-decr|incr": -0.3,
+    "armslegs/l-upperarm-muscle-decr|incr": -0.07,
+    "armslegs/l-upperleg-fat-decr|incr": -0.24,
+    "armslegs/l-upperleg-muscle-decr|incr": -0.1,
+    "armslegs/r-lowerleg-fat-decr|incr": -0.07,
+    "armslegs/r-lowerleg-muscle-decr|incr": -0.3,
+    "armslegs/r-upperarm-muscle-decr|incr": -0.07,
+    "armslegs/r-upperleg-fat-decr|incr": -0.24,
+    "armslegs/r-upperleg-muscle-decr|incr": -0.1,
     "cheek/l-cheek-bones-decr|incr": 0.175,
     "cheek/r-cheek-bones-decr|incr": 0.175,
     "chin/chin-bones-decr|incr": 0.1,
@@ -45,7 +56,14 @@
     "eyes/r-eye-eyefold-down|up": 0.1,
     "eyes/r-eye-height1-decr|incr": 0.12,
     "eyes/r-eye-height2-decr|incr": 0.15,
-    "head/head-fat-decr|incr": -0.1
+    "head/head-fat-decr|incr": -0.1,
+    "measure/measure-bust-circ-decr|incr": -0.06,
+    "measure/measure-hips-circ-decr|incr": -0.11,
+    "measure/measure-lowerleg-height-decr|incr": 0.25,
+    "measure/measure-shoulder-dist-decr|incr": 0.19,
+    "measure/measure-underbust-circ-decr|incr": 0.04,
+    "measure/measure-upperleg-height-decr|incr": 0.11,
+    "measure/measure-waist-circ-decr|incr": 0.15
   },
   "face": {
     "seed": 707,
@@ -102,28 +120,58 @@
   "attachments": [
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/tunic"
+      "asset": "human.wardrobe/clothes/wool-trousers",
+      "inputs": {
+        "primary": "#33302c",
+        "wear": 0.15,
+        "dirt": 0.05
+      }
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/trousers"
+      "asset": "human.wardrobe/clothes/cuffed-boots",
+      "inputs": {
+        "primary": "#4a2f22",
+        "wear": 0.15,
+        "dirt": 0.05
+      }
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/shoes"
+      "asset": "human.wardrobe/clothes/fine-shirt",
+      "inputs": {
+        "primary": "#ece3d2",
+        "wear": 0.15,
+        "dirt": 0.05
+      }
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/belt"
+      "asset": "human.wardrobe/clothes/waistcoat",
+      "inputs": {
+        "primary": "#2b3652",
+        "trim": "#c9a45c",
+        "wear": 0.15,
+        "dirt": 0.05
+      }
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/buckle"
+      "asset": "human.wardrobe/clothes/cloth-sash",
+      "inputs": {
+        "wear": 0.15,
+        "dirt": 0.05
+      }
     }
   ],
   "rig": {
     "asset": "ual.core/rigs/ual1",
     "skinning": "cpu_full"
+  },
+  "physics": {
+    "cloth": {
+      "enabled": true
+    }
   },
   "pose": {
     "expression": {
