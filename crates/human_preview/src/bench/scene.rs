@@ -617,7 +617,7 @@ impl Stage {
     fn go(&mut self) {
         for root in &self.roots {
             let mut root = self.app.world_mut().entity_mut(*root);
-            root.insert((HumanHairMotion, HumanClothMotion));
+            root.insert((HumanHairMotion::default(), HumanClothMotion));
         }
         let began = Instant::now();
         loop {

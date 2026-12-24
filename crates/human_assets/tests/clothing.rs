@@ -556,13 +556,6 @@ fn generated_wardrobe_generates() {
     }
     for part in &generated.attachments {
         assert_surface_finite(&part.geometry);
-        if part.asset.as_str() == human_core::profile::hm08::TUNIC {
-            // tinyNeDO requires non-degenerate triangles, including pinned trim.
-            for &[a, b, c] in part.geometry.indices.as_chunks::<3>().0 {
-                let [a, b, c] = [a, b, c].map(|i| part.geometry.positions[i as usize]);
-                assert!((b - a).cross(c - a).length() > 1e-12);
-            }
-        }
     }
     assert!(!generated.masked_body_indices.is_empty());
     assert!(

@@ -542,7 +542,6 @@ pub struct Animation {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Physics {
-    pub breasts: BreastPhysics,
     pub cloth: ClothPhysics,
 }
 
@@ -550,27 +549,6 @@ pub struct Physics {
 #[serde(default, deny_unknown_fields)]
 pub struct ClothPhysics {
     pub enabled: bool,
-}
-
-/// Multipliers for the material of the fitted hm08 chest.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(default, deny_unknown_fields)]
-pub struct BreastPhysics {
-    pub enabled: bool,
-    #[schemars(range(min = 0.5, max = 2.0))]
-    pub stiffness: f64,
-    #[schemars(range(min = 0.5, max = 2.0))]
-    pub damping: f64,
-}
-
-impl Default for BreastPhysics {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            stiffness: 1.0,
-            damping: 1.0,
-        }
-    }
 }
 
 /// Hard caps for untrusted recipes. Callers may select smaller limits.

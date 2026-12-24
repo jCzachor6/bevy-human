@@ -572,8 +572,8 @@ impl HumanAnimation {
     }
     /// Start the root motion again from the current time. Call it after the host moved the
     /// character by itself, for example after a teleport: the move is then no part of the
-    /// offset or of the next step. The clip time and the pose stay. The cloth and the Jelly
-    /// of the human start again from the pose, as after a seek.
+    /// offset or of the next step. The clip time and the pose stay. The hair and the
+    /// garments of the human start again from the pose, as after a seek.
     pub fn reset_root_motion(&mut self) {
         self.playback.reset_root_motion();
     }
