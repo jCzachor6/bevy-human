@@ -292,11 +292,12 @@ impl Dancer {
         let high = if quick { 0.035 } else { 0.060 } + 0.05 * start.distance(end);
         let wave = (PI * part).sin();
         let leaves = if on_heel.is_some() { 0.0 } else { 30.0 };
+        let lands = to_heel.unwrap_or(to.touch.unwrap_or_default().max(11.0));
         Placed {
             ball: start.lerp(end, ease(part)),
             face: planted(lift).mix(end_face, ease(part)),
             up: high * wave.powf(1.2),
-            heel: leaves.mix(to_heel.unwrap_or(11.0), ease(part)) + 14.0 * wave,
+            heel: leaves.mix(lands, ease(part)) + 14.0 * wave,
         }
     }
 
@@ -305,27 +306,22 @@ impl Dancer {
         (beat - late).rem_euclid(self.beats)
     }
 
-    /// The foot that the body leans on: 1 for the left one and -1 for the right one.
+    /// The foot that the body leans on: 1 for the left one and -1 for the right one. The weight goes over
+    /// around a landing, also where the loop starts again, so the round before and the one after it count too.
     fn leaning(&self, beat: f32) -> f32 {
-        let steps: Vec<&Fall> = self
-            .falls
-            .iter()
-            .filter(|fall| fall.touch.is_none())
-            .collect();
-        let side = |fall: &Fall| if fall.left { 1.0 } else { -1.0 };
-        let last = steps[steps.len() - 1];
-        let mut lean = side(last);
-        let mut before = last.beat - self.beats;
-        let first = Fall {
-            beat: steps[0].beat + self.beats,
-            ..*steps[0]
+        let steps = self.falls.iter().filter(|fall| fall.touch.is_none());
+        let rounds = [-1.0, 0.0, 1.0].into_iter().flat_map(|round| {
+            steps.clone().map(move |fall| {
+                let side = if fall.left { 1.0 } else { -1.0 };
+                (fall.beat + round * self.beats, side)
+            })
+        });
+        let over = |(before, lean): (f32, f32), (at, side): (f32, f32)| {
+            let wide = (at - before).min(0.8);
+            let share = ease((beat - at + 0.5 * wide) / wide);
+            (at, lean.mix(side, share))
         };
-        for step in steps.into_iter().chain([&first]) {
-            let wide = (step.beat - before).min(0.8);
-            lean = lean.mix(side(step), ease((beat - step.beat + 0.5 * wide) / wide));
-            before = step.beat;
-        }
-        lean
+        rounds.reduce(over).map_or(0.0, |(_, lean)| lean)
     }
 
     fn arm(&self, left: bool, beat: f32, frame: [f32; 3]) -> (Arm, Hand) {
@@ -333,7 +329,7 @@ impl Dancer {
         let place = |key: &Key| {
             let beat = beat.clamp(key.from, key.to);
             let (point, elbow) = match key.at {
-                At::Body(arm) => return arm,
+                At::Body(arm) => return Arm { soft: 1.0, ..arm },
                 At::Floor(point) => (point(beat), key.elbow),
                 At::Path(path) => path(beat),
             };
@@ -342,6 +338,7 @@ impl Dancer {
                 grasp: 1.0,
                 point: Quat::from_rotation_y(-frame[2].to_radians()) * point,
                 elbow,
+                soft: 1.0,
                 ..Arm::default()
             }
         };

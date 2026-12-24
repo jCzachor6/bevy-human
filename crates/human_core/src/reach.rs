@@ -98,8 +98,10 @@ const PALM: f32 = 0.80;
 /// The fingers hold at this part of that way.
 const FINGERS: f32 = 1.35;
 const SKIN: f32 = 0.016;
-/// An arm gets no straighter than this part of its length.
+/// An arm gets no straighter than this part of its length, and over the last part before it, it gets straight
+/// slowly: near the limit a short way of the hand is a long way of the elbow.
 const STRETCH: f32 = 0.995;
+const LAST: f32 = 0.065;
 /// The least way from the joint of the head up to fingers over it, in meters: the crown is 0.16 above that
 /// joint. Fingers count as over the head while they are less than this beside its middle.
 const OVER: f32 = 0.30;
@@ -194,6 +196,19 @@ impl Arm {
     /// The place that holds.
     fn hold(&self) -> Vec3 {
         self.wrist + self.palm
+    }
+
+    /// The way that a point goes toward the shoulder until the hand reaches it with a bent arm. It grows
+    /// smoothly from zero, so an elbow does not snap when a point comes into reach.
+    fn nearer(&self, point: Vec3) -> Vec3 {
+        let away = point - self.palm - self.shoulder;
+        let [most, last] = [STRETCH, LAST].map(|part| part * self.length());
+        let more = (away.length() - most + last) / last;
+        if more > 0.0 {
+            away.normalize_or_zero() * (most - last / (1.0 + more)) - away
+        } else {
+            Vec3::ZERO
+        }
     }
 
     /// Bring the hand to a point as far as the arm reaches, and write the arm back into the pose. The
@@ -314,6 +329,9 @@ pub fn join(
         let shoulders = arms[0].shoulder.midpoint(arms[1].shoulder);
         let raised = soft((point - shoulders).dot(up) / RISE);
         point = point.lerp(over, raised);
+        for arm in &arms {
+            point += arm.nearer(point);
+        }
         // Over a head they stay out of its hair.
         let lift = arms.each_ref().map(|arm| {
             let least = (OVER - (point - arm.head).dot(up)).max(0.0);

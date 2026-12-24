@@ -206,6 +206,7 @@ pub(super) const fn hanging(out: f32, front: f32, bend: f32, elbow: f32) -> Arm 
         grasp: 0.0,
         point: Vec3::ZERO,
         elbow,
+        soft: 0.0,
     }
 }
 
@@ -221,6 +222,7 @@ pub(super) const fn at_hips(out: f32, up: f32, front: f32, elbow: f32) -> Arm {
         grasp: 0.0,
         point: Vec3::ZERO,
         elbow,
+        soft: 0.0,
     }
 }
 
@@ -236,6 +238,7 @@ pub(super) const fn at_chest(out: f32, up: f32, front: f32, elbow: f32) -> Arm {
         grasp: 0.0,
         point: Vec3::ZERO,
         elbow,
+        soft: 0.0,
     }
 }
 
