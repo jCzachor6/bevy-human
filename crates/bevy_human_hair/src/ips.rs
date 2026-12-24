@@ -62,6 +62,7 @@ fn combed(style: HairStyle) -> Option<([f32; 4], i32)> {
     const COILS: i32 = 0;
     const PARTED: i32 = 1;
     const TIED: i32 = 2;
+    const KNOTTED: i32 = 3;
     match style {
         HairStyle::LooseWaves => Some(([0.45, 1.5, 2.4, 3.0], PARTED)),
         HairStyle::TexturedCrop => None,
@@ -69,6 +70,8 @@ fn combed(style: HairStyle) -> Option<([f32; 4], i32)> {
         // The tie gives the direction.
         HairStyle::TiedTail => Some(([0.0; 4], TIED)),
         HairStyle::TightCoils => Some(([0.4, 1.0, 1.9, 2.6], COILS)),
+        HairStyle::LowKnot => Some(([0.45, 1.45, 1.5, 1.3], KNOTTED)),
+        HairStyle::HalfTail => Some(([0.45, 1.45, 2.2, 3.0], PARTED)),
     }
 }
 
@@ -397,7 +400,12 @@ mod tests {
 
     #[test]
     fn a_tail_and_a_braid_are_one_bundle_with_a_band() {
-        for (style, locks) in [(HairStyle::TiedTail, 1), (HairStyle::WovenBraid, 3)] {
+        for (style, locks) in [
+            (HairStyle::TiedTail, 1),
+            (HairStyle::WovenBraid, 3),
+            (HairStyle::LowKnot, 1),
+            (HairStyle::HalfTail, 1),
+        ] {
             let layout = drawn(shape(style));
             assert_eq!(layout.bands().len(), 1, "{style:?}");
             // The guides past the band: the tuft of the braid, the tail itself.

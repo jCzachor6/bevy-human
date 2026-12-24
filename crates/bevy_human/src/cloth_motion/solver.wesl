@@ -21,12 +21,14 @@
 
 const LINKS: u32 = 8u;
 const LIMBS: u32 = 16u;
+const SOFT_JOINTS: u32 = 12u;
 const SKIN: u32 = 6u;
 const TIE: u32 = 11u;
 const TURNS: u32 = 24u;
 const CAP: u32 = 4u;
 const SHAFT: u32 = 12u;
 const ROWS: u32 = 21u;
+const RANGE: f32 = 1.0;
 const NONE: u32 = 0xffffffffu;
 const TAU: f32 = 6.2831853;
 const HALF_PI: f32 = 1.5707963;
@@ -111,6 +113,8 @@ struct Step {
     // The parts of the body at the begin and at the end.
     before: array<LimbPose, LIMBS>,
     after: array<LimbPose, LIMBS>,
+    // How far each soft part of the body is from its place now.
+    soft: array<vec4<f32>, SOFT_JOINTS>,
 }
 
 struct Particle {
@@ -182,6 +186,7 @@ struct Garment {
 // The parts of the body in the frame, in the space of the root.
 struct Body {
     limbs: array<LimbPose, LIMBS>,
+    soft: array<vec4<f32>, SOFT_JOINTS>,
 }
 
 @group(0) @binding(0) var<uniform> clock: Step;
@@ -189,7 +194,7 @@ struct Body {
 @group(0) @binding(2) var<storage, read> links: array<Link>;
 @group(0) @binding(3) var<storage, read> skins: array<u32>;
 @group(0) @binding(4) var<storage, read> fabrics: array<Fabric>;
-@group(0) @binding(5) var<storage, read> maps: array<f32>;
+@group(0) @binding(5) var<storage, read> maps: array<u32>;
 @group(0) @binding(6) var<storage, read> joints: array<vec4<f32>>;
 @group(0) @binding(7) var<storage, read_write> goals: array<Goal>;
 @group(0) @binding(8) var<storage, read_write> state: array<State>;
@@ -601,8 +606,14 @@ struct Below {
     beside: vec3<f32>,
 }
 
-fn texel(map: u32, row: u32, turn: u32) -> f32 {
-    return maps[map + row * TURNS + turn % TURNS];
+// How far each soft part of the body is from its place, in the space of the pass.
+var<private> soft: array<vec4<f32>, SOFT_JOINTS>;
+
+// The distance of a surface in one direction. The soft part under it lifts it.
+fn texel(map: u32, row: u32, turn: u32, out: vec3<f32>) -> f32 {
+    let word = maps[map + row * TURNS + turn % TURNS];
+    let share = f32((word >> 16u) & 0xfffu) / 4095.0;
+    return f32(word & 0xffffu) * (RANGE / 65535.0) + share * dot(soft[word >> 28u].xyz, out);
 }
 
 // The surface of a part of the body under a place. `limbs.rs` has the same rule.
@@ -631,15 +642,16 @@ fn limb_below(limb: LimbPose, map: u32, most: f32, p: vec3<f32>) -> Below {
     let r = min(u32(row), ROWS - 2u);
     let x = turn - f32(t);
     let y = row - f32(r);
-    let a = texel(map, r, t);
-    let b = texel(map, r, t + 1u);
-    let c = texel(map, r + 1u, t);
-    let d = texel(map, r + 1u, t + 1u);
+    let out = way / radius;
+    let lifts = rotate(limb.turn, out);
+    let a = texel(map, r, t, lifts);
+    let b = texel(map, r, t + 1u, lifts);
+    let c = texel(map, r + 1u, t, lifts);
+    let d = texel(map, r + 1u, t + 1u, lifts);
     let upper = mix(a, b, x);
     let lower = mix(c, d, x);
     let surface = mix(upper, lower, y);
     let around = vec3(flat.z, 0.0, -flat.x);
-    let out = way / radius;
     let slope = mix(b - a, d - c, y) * f32(TURNS) / (TAU * max(surface, 0.01));
     let normal = unit_or(out - around * slope - along * ((lower - upper) / step), out);
     return Below((radius - surface) * dot(out, normal), rotate(limb.turn, normal), q);
@@ -693,12 +705,13 @@ fn touch(@builtin(global_invocation_id) id: vec3<u32>) {
     if particle.hold >= 0.0 {
         let fabric = fabrics[particle.garment];
         let first = fabric.maps + LIMBS;
+        soft = clock.soft;
         let free = p - was;
         let rough = FRICTION * (2.0 - guess[i].w);
         var planes: array<Plane, 3>;
         var count = 0u;
         for (var k = 0u; k < clock.limbs; k++) {
-            let most = maps[fabric.maps + k];
+            let most = bitcast<f32>(maps[fabric.maps + k]);
             let limb = clock.after[k];
             // A sphere about the limb leaves most of them out.
             let middle = limb.origin + rotate(limb.turn, vec3(0.0, limb.length * 0.5, 0.0));
@@ -933,8 +946,9 @@ fn above(place: vec3<f32>, ids: vec4<u32>, shares: vec4<f32>, share: f32) -> vec
 // into a knee.
 fn lift(place: vec3<f32>, least: f32, share: f32) -> vec3<f32> {
     var p = place;
+    soft = body.soft;
     for (var k = 0u; k < LIMBS; k++) {
-        let most = maps[garment.maps + k];
+        let most = bitcast<f32>(maps[garment.maps + k]);
         if most == 0.0 {
             continue;
         }

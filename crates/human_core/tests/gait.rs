@@ -30,6 +30,7 @@ fn clip(duration: f32, offsets: &[Vec3]) -> AdaptedClip {
         times,
         samples,
         rest_root: LocalTransform::default(),
+        holds: Vec::new(),
     }
 }
 

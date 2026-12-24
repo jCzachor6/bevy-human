@@ -179,6 +179,19 @@ fn hair_inputs(pointer: &str, numbers: [Option<f64>; 4], tint: Option<&str>) -> 
     Ok(())
 }
 
+/// Each input of a part of the makeup must be an input of that part.
+fn makeup_inputs(makeup: &Makeup) -> HumanResult<()> {
+    for (name, part) in crate::makeup::parts(makeup) {
+        inputs(
+            &format!("/makeup/{name}/inputs"),
+            &format!("the makeup `{name}`"),
+            crate::makeup::layer(name).inputs,
+            &part.inputs,
+        )?;
+    }
+    Ok(())
+}
+
 impl HumanRecipe {
     pub fn validate_with_limits(mut self, limits: &RecipeLimits) -> HumanResult<ValidatedRecipe> {
         if self.id.chars().count() > 128 {
@@ -279,6 +292,9 @@ impl HumanRecipe {
         }
         face_inputs(&self.face)?;
         skin_inputs(&self.skin)?;
+        if let Some(makeup) = &self.makeup {
+            makeup_inputs(makeup)?;
+        }
         if let Some(hair) = &self.hair {
             let numbers = [
                 Some(hair.length),
@@ -362,6 +378,12 @@ impl HumanRecipe {
                 ));
             }
         }
+        range(
+            "/physics/jelly/strength",
+            self.physics.jelly.strength,
+            0.,
+            2.,
+        )?;
         if self.physics.cloth.enabled && self.rig.is_none() {
             return Err(error(
                 Code::HumanRigRequired,

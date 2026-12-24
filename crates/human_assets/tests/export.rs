@@ -163,6 +163,7 @@ fn small_clip(human: &ExportHuman, variant: ClipVariant) -> AdaptedClip {
         // The last turn is more than half a circle from the first one.
         samples: vec![key(0.0, 0.0), key(1.0, 2.0), key(2.0, 4.0)],
         rest_root: LocalTransform::default(),
+        holds: Vec::new(),
     }
 }
 
@@ -522,7 +523,7 @@ fn a_real_baked_human_keeps_complete_weights_rig_and_provenance() {
         assert!(brows.uvs.iter().any(|uv| half.contains(&uv.y)));
     }
     let rig = reopened.rig.as_ref().unwrap();
-    assert_eq!(rig.names.len(), 129);
+    assert_eq!(rig.names.len(), 141);
     assert_eq!(&rig.names[..65], &UAL1_JOINT_NAMES[..]);
     assert_eq!(reopened.identity.packages.len(), 4);
     assert_eq!(reopened.identity.notices.len(), 4);

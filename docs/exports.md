@@ -230,13 +230,40 @@ Release `1.0.0` removes these parts:
   The tunic of the old wardrobe has no free cloth, so it follows the skin.
 - The options `--cloth-tinynedo` and `--jelly-tinynedo` of the preview. Set `physics.cloth.enabled` in the
   recipe.
-- `physics.breasts` in a recipe. It fails at its field, also when it is disabled. `convert-recipe` removes it.
+- `physics.breasts` in a recipe. It fails at its field, also when it is disabled, and `convert-recipe` removes it.
+  [`physics.jelly`](integration.md#soft-parts-of-the-body) takes its place: it moves all soft parts of the body, and it is on by default.
 - The recipes `jelly-mannequin` and `jelly-tunic`.
+- 20 face units of MakeHuman, which turned the lips about points deep in the skull. The package `human.core` has
+  18 others, which move the [joints of the expressions](rig-and-skinning.md#joints-of-the-expressions). A recipe or a
+  game that names an old unit fails with `HUMAN_INCOMPATIBLE_ASSET`, so change the names:
+
+  | Old unit | In its place |
+  | --- | --- |
+  | `MouthLeftPullVertical`, `MouthRightPullVertical` | `LeftSmileCorner`, `RightSmileCorner` |
+  | `MouthLeftPullSide`, `MouthRightPullSide` | `LeftLipStretch`, `RightLipStretch` |
+  | `MouthLeftPlatysma`, `MouthRightPlatysma` | `LeftSmileCorner`, `RightSmileCorner` below 0 |
+  | `MouthMove` | `MouthSide` |
+  | `UpperLipUp` | `LeftUpperLipUp` and `RightUpperLipUp` |
+  | `UpperLipStretched` | `LeftLipStretch` and `RightLipStretch` with `LeftUpperLipUp` and `RightUpperLipUp` |
+  | `UpperLipDepth` | `LipsForward`, for both lips |
+  | `lowerLipVertical` | `LowerLipDown` with the opposite sign |
+  | `lowerLipDepth` | `LowerLipOut` |
+  | `LipsKiss` | `LipsForward` with `LeftLipStretch` and `RightLipStretch` below 0 |
+  | `JawDropStretched` | `JawDrop` with `LeftLipStretch` and `RightLipStretch` |
+  | `ChinDown` | `JawDrop` at 0.3 of the value |
+  | `ChinForward`, `ChinRotate` | `JawForward`, `JawSide` |
+  | `CheeksPump` | `CheeksPuff` |
+  | `CheeksSuck` | `CheeksPuff` with the opposite sign |
+  | `NasolabialDeepener` | `NoseWrinkler` at a small value |
+
+  `LipsPress`, `ChinUp`, `NostrilFlare`, `LeftSmileWide` and `RightSmileWide` had no old unit. The other 23 units keep
+  their names. The values are not equal, so look at the face again: [the table of the units](poses-and-animation.md#face-units)
+  tells what each one does.
 
 ## Upgrade to 0.7
 
 The `0.7.x` line replaces the old scalp hair with the optional `hair` object of a recipe and the crate
-`bevy_human_hair`, with five [styles](hair.md). The bake and GLB include one masked scalp surface with the
+`bevy_human_hair`, which has its own [styles](hair.md). The bake and GLB include one masked scalp surface with the
 same rest geometry as the preview.
 
 - The recipe has no `hair` attachment slot and no `physics.hair`. Both fail at their field,
@@ -308,7 +335,7 @@ tag using `human_tool check-schema-release`. For 0.x, a contract change needs a 
 | An exhaustive match on `HumanPlaybackSet` | Handle `Corrections`, `Ik`, `Sockets` and `Skinning`. Run pose edits before sockets and CPU skinning after transform propagation. |
 | Code that edits a shared mesh or image | Keep host geometry separate. Use [edit_human_image](integration.md#change-one-appearance) for a private texture. Use `HumanMeshRequired` for a CPU surface that the game reads off camera. |
 | Code that assumes 65 joints on any rig | Use the skeleton's `canonical_joints` count and `HumanJointRoles::get`. The UAL1 constants and helpers remain available in `human_core::rig`. |
-| A custom painter | Use an Infinite Props 2.1.2 runtime: a 1.x runtime rejects the 0.6 programs. Replace `PaintJob.work_limit` with host limits. Read `mesh` and `size` on the job. Return `Painted.maps` with the program outputs. Use `MaterialMaps` on `FaceImage` and `SkinImage` and `PaintedMaps` on `ResolvedMaterial`. |
+| A custom painter | Use an Infinite Props 2.2.0 runtime: a 1.x runtime rejects the 0.6 programs. Replace `PaintJob.work_limit` with host limits. Read `mesh` and `size` on the job. Return `Painted.maps` with the program outputs. Use `MaterialMaps` on `FaceImage` and `SkinImage` and `PaintedMaps` on `ResolvedMaterial`. |
 | Skin layout tools | Handle `Region::Lips` and `Region::Lids`. Iterate over `PLACEMENTS` and `island_boxes()` without fixed array lengths. Use `Placement::canvas_point` and `image_point` for coordinate conversion. Use `Layout::paint` and `Layout::reduced` for the mesh regions. |
 | Package builders | Supply `GeometryMetadata.removed_source_vertices` with the removed inclusive ranges, or an empty vector. Supply `ImportedTargets.grid` with the source grid, or `None` for floating-point deltas. Use the checked packages in place of the old MakeHuman importers. |
 | Example commands | Enable `example-window` for `view_human`, `starter` and `crowd`. Enable `example-gltf` for `load_export`. Keep the defaults off for [server](integration.md#run-outside-the-repository). |

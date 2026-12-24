@@ -2,15 +2,23 @@
 //!
 //! Each motion is a function of the part of the loop that has passed, from 0 to 1. All waves
 //! have a whole number of turns in the loop and all key poses close it, so no loop has a seam.
-use super::body::{Arm, Foot, Hand, Mix, Pose, Shoulder, Side, Turn};
-use human_core::Vec3;
+use super::{
+    body::{Arm, Foot, Hand, Mix, Pose, Shoulder, Side, Turn},
+    couple,
+};
+use human_core::{Vec3, reach::Hold};
 use std::f32::consts::TAU;
 
 /// One clip: its name, its length, and the pose at each part of it.
 pub struct Motion {
     pub name: &'static str,
     pub seconds: f32,
+    /// Keys in a second. People at ease have no detail that needs more than 20, and a turn of a
+    /// dancer needs 60 to keep the feet in their places.
+    pub keys: f32,
     pub pose: fn(f32) -> Pose,
+    /// When the hands hold those of a partner.
+    pub holds: fn() -> Vec<Hold>,
 }
 
 pub const MOTIONS: &[Motion] = &[
@@ -30,13 +38,30 @@ pub const MOTIONS: &[Motion] = &[
     motion("Listen_F_Loop", 10.0, |at| listen(at, WOMAN)),
     motion("Talk_Loop", 11.0, |at| talk(at, MAN)),
     motion("Talk_F_Loop", 11.0, |at| talk(at, WOMAN)),
+    dancing("Couple_Dance_Loop", couple::SECONDS, couple::man).with(couple::man_holds),
+    dancing("Couple_Dance_F_Loop", couple::SECONDS, couple::woman).with(couple::woman_holds),
 ];
 
 const fn motion(name: &'static str, seconds: f32, pose: fn(f32) -> Pose) -> Motion {
     Motion {
         name,
         seconds,
+        keys: 20.0,
         pose,
+        holds: Vec::new,
+    }
+}
+
+const fn dancing(name: &'static str, seconds: f32, pose: fn(f32) -> Pose) -> Motion {
+    Motion {
+        keys: 60.0,
+        ..motion(name, seconds, pose)
+    }
+}
+
+impl Motion {
+    const fn with(self, holds: fn() -> Vec<Hold>) -> Self {
+        Self { holds, ..self }
     }
 }
 
@@ -59,7 +84,7 @@ fn pulse(at: f32, middle: f32, half: f32) -> f32 {
 }
 
 /// From 0 to 1 without a jerk at either end.
-fn ease(t: f32) -> f32 {
+pub(super) fn ease(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * t * (10.0 - 15.0 * t + 6.0 * t * t)
 }
@@ -107,6 +132,10 @@ struct Key {
     pose: Pose,
 }
 
+const fn key(from: f32, to: f32, pose: Pose) -> Key {
+    Key { from, to, pose }
+}
+
 /// Move through the poses of a loop. The hips lead, the chest and the head follow, and the arms
 /// and the hands come last, so that no two parts start or stop at once.
 fn through(at: f32, late: f32, keys: &[Key]) -> Pose {
@@ -140,6 +169,8 @@ fn through(at: f32, late: f32, keys: &[Key]) -> Pose {
         foot: own.foot,
     };
     Pose {
+        place: body.place,
+        face: body.face,
         shift: body.shift,
         hips: body.hips,
         spine: chest.spine,
@@ -151,7 +182,7 @@ fn through(at: f32, late: f32, keys: &[Key]) -> Pose {
 
 /// The hand of an arm that hangs: each finger bends a little more than the one before it, and the thumb
 /// lies beside the index finger. So the hand lies flat on the thigh.
-const fn loose(curl: f32) -> Hand {
+pub(super) const fn loose(curl: f32) -> Hand {
     Hand {
         pronation: 30.0,
         flex: -2.0,
@@ -164,7 +195,7 @@ const fn loose(curl: f32) -> Hand {
 }
 
 /// An arm that hangs from the shoulder, a little bent. The elbow points back, and out by `elbow` degrees.
-const fn hanging(out: f32, front: f32, bend: f32, elbow: f32) -> Arm {
+pub(super) const fn hanging(out: f32, front: f32, bend: f32, elbow: f32) -> Arm {
     Arm {
         hang: 1.0,
         from_shoulder: Vec3::new(out, bend - 0.545, front),
@@ -172,12 +203,14 @@ const fn hanging(out: f32, front: f32, bend: f32, elbow: f32) -> Arm {
         from_hips: Vec3::ZERO,
         show: 0.0,
         from_chest: Vec3::ZERO,
+        grasp: 0.0,
+        point: Vec3::ZERO,
         elbow,
     }
 }
 
 /// A hand at the hips: the place of its wrist from the middle of the pelvis.
-const fn at_hips(out: f32, up: f32, front: f32, elbow: f32) -> Arm {
+pub(super) const fn at_hips(out: f32, up: f32, front: f32, elbow: f32) -> Arm {
     Arm {
         hang: 0.0,
         from_shoulder: Vec3::ZERO,
@@ -185,12 +218,14 @@ const fn at_hips(out: f32, up: f32, front: f32, elbow: f32) -> Arm {
         from_hips: Vec3::new(out, up, front),
         show: 0.0,
         from_chest: Vec3::ZERO,
+        grasp: 0.0,
+        point: Vec3::ZERO,
         elbow,
     }
 }
 
 /// A hand before the chest: the place of its wrist from the lower end of the neck.
-const fn at_chest(out: f32, up: f32, front: f32, elbow: f32) -> Arm {
+pub(super) const fn at_chest(out: f32, up: f32, front: f32, elbow: f32) -> Arm {
     Arm {
         hang: 0.0,
         from_shoulder: Vec3::ZERO,
@@ -198,12 +233,14 @@ const fn at_chest(out: f32, up: f32, front: f32, elbow: f32) -> Arm {
         from_hips: Vec3::ZERO,
         show: 1.0,
         from_chest: Vec3::new(out, up, front),
+        grasp: 0.0,
+        point: Vec3::ZERO,
         elbow,
     }
 }
 
 /// A hand by the turn of its forearm and the bend of its wrist, with loose fingers.
-const fn hand(pronation: f32, flex: f32, tilt: f32, curl: f32) -> Hand {
+pub(super) const fn hand(pronation: f32, flex: f32, tilt: f32, curl: f32) -> Hand {
     Hand {
         pronation,
         flex,
@@ -225,13 +262,15 @@ const fn foot(out: f32, front: f32, yaw: f32, knee: f32) -> Foot {
     }
 }
 
-const fn shoulder(up: f32, front: f32) -> Shoulder {
+pub(super) const fn shoulder(up: f32, front: f32) -> Shoulder {
     Shoulder { up, front }
 }
 
 /// A man at ease. His hips lie over the right leg and his shoulders lean back against them. The
 /// left knee is loose, its foot points out, and the left hand lies on the front of that thigh.
 const MAN: Pose = Pose {
+    place: Vec3::ZERO,
+    face: 0.0,
     shift: Vec3::new(-0.088, -0.022, 0.010),
     hips: Turn::new(8.0, 1.5, -8.0),
     spine: Turn::new(-7.0, -1.0, 13.0),
@@ -252,6 +291,8 @@ const MAN: Pose = Pose {
 
 /// A woman at ease. Her hips lie over the left leg, and the right knee turns to the other one.
 const WOMAN: Pose = Pose {
+    place: Vec3::ZERO,
+    face: 0.0,
     shift: Vec3::new(0.080, -0.024, 0.010),
     hips: Turn::new(-8.0, 0.5, 9.0),
     spine: Turn::new(7.0, -1.0, -13.5),
@@ -288,22 +329,7 @@ const WOMAN_SHIFTED: Pose = Pose {
 
 /// A human who changes the leg that carries the weight, and changes back.
 fn shift(at: f32, first: Pose, second: Pose) -> Pose {
-    let pose = through(
-        at,
-        0.05,
-        &[
-            Key {
-                from: 0.0,
-                to: 0.36,
-                pose: first,
-            },
-            Key {
-                from: 0.50,
-                to: 0.86,
-                pose: second,
-            },
-        ],
-    );
+    let pose = through(at, 0.05, &[key(0.0, 0.36, first), key(0.50, 0.86, second)]);
     alive(at, 4, pose)
 }
 
@@ -404,7 +430,6 @@ fn talk(at: f32, base: Pose) -> Pose {
     aside.spine.yaw += 7.0;
     aside.head.yaw += 14.0;
     aside.head.roll += 2.0;
-    let key = |from: f32, to: f32, pose: Pose| Key { from, to, pose };
     let mut pose = through(
         at,
         0.022,

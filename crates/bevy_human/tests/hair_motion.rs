@@ -15,11 +15,12 @@ use bevy::{
     },
     time::TimeUpdateStrategy,
     window::ExitCondition,
+    winit::WinitPlugin,
 };
 use bevy_human::{
     HumanAnimation, HumanBuildState, HumanHairMotion, HumanHairMotionStatus, HumanHiddenParts,
     HumanInspection, HumanOwned, HumanPackageRegistry, HumanPart, HumanPlugin, HumanRecipe,
-    HumanRequest, HumanResourceLimits, HumanSimulationReset, HumanWind,
+    HumanRequest, HumanResourceLimits, HumanSimulationReset, HumanStage, HumanWind,
     bevy_human_hair::{
         HairBody, HairFrame, HairKind, HairMotion, HairMotionStatus, HairObstacle, HairRig,
         HairSurface, ScalpLandmarks, Style,
@@ -32,12 +33,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-const STYLES: [&str; 5] = [
+const STYLES: [&str; 7] = [
     "loose-waves",
     "textured-crop",
     "woven-braid",
     "tied-tail",
     "tight-coils",
+    "low-knot",
+    "half-tail",
 ];
 
 fn packs() -> HumanPackageRegistry {
@@ -57,7 +60,9 @@ fn render_app() -> App {
                 exit_condition: ExitCondition::DontExit,
                 ..default()
             })
-            .disable::<PipelinedRenderingPlugin>(),
+            .disable::<PipelinedRenderingPlugin>()
+            // The window backend runs only on the main thread, and only once.
+            .disable::<WinitPlugin>(),
     )
     .add_plugins(HumanPlugin)
     .insert_resource(packs())
@@ -86,10 +91,10 @@ fn recipe(name: &str) -> human_core::recipe::HumanRecipe {
     HumanRecipe::from_json(&text).unwrap().into_recipe()
 }
 
-/// Update the app until the human of a root is ready.
+/// Update the app until the human of a root has all its details.
 fn build(app: &mut App, root: Entity) {
     let started = Instant::now();
-    while !matches!(app.world().get(root), Some(HumanBuildState::Ready)) {
+    while app.world().get(root) != Some(&HumanStage::Complete) {
         app.update();
         if let Some(HumanBuildState::Failed(error)) = app.world().get(root) {
             panic!("{error}");
@@ -432,6 +437,8 @@ fn hair_follows_a_turned_head_and_settles() {
         ("woven-braid", 0.05, 0.25),
         ("tied-tail", 0.05, 0.25),
         ("tight-coils", 0.001, 0.015),
+        ("low-knot", 0.03, 0.25),
+        ("half-tail", 0.05, 0.25),
     ] {
         let mut bench = Bench::new(name, true);
         bench.start(&bench.rest());

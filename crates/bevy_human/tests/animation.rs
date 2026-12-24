@@ -449,7 +449,7 @@ fn facial_layer_changes_only_supplementary_bones_during_animation() {
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core, human.wardrobe, and ual.core"]
 fn cpu_full_mesh_deforms_during_animation_and_returns_on_seek() {
     let mut app = test_app();
-    let base = include_str!("../../../assets/humans/dressed-rigged.human.json");
+    let base = include_str!("recipes/dressed-rigged.human.json");
     let recipe = tailored(base, "ual.core/animations/in_place/Walk_Loop", None, None);
     let root = spawn_recipe(&mut app, &recipe, Vec3::ZERO);
     pump(&mut app, root);

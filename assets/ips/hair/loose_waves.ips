@@ -271,7 +271,9 @@ asset LooseWaves {
     bow = -0.08 to 0.08
     stream.pop()
     front = smoothstep(1.55, 0.95, middle)
-    middle = clamp(middle, 0.74, 3.10)
+    // The hair at the temple turns down in a wide bend, so it begins to do so higher.
+    hang = hang - 0.13 * front
+    middle = clamp(middle, 0.68, 3.10)
     leave = lerp(leave, middle, 0.35)
     // The height above the head. Hair from the part and the crown lies on top, and the hair of
     // each lower root below it. Along the part, some of it fills the room below the rest.
@@ -343,7 +345,7 @@ asset LooseWaves {
         // The guides of a lock come together toward its tip.
         near_by = lerp(1.0, 0.25, smoothstep(0.10, 1.0, q))
         if (stray) { near_by = 1.0 + 0.6 * wild * q }
-        down = chart.Fall(tx = vx / speed, ty = vy / speed, tz = vz / speed, bend = lerp(0.14, 0.09, front), d = d)
+        down = chart.Fall(tx = vx / speed, ty = vy / speed, tz = vz / speed, bend = lerp(0.18, 0.22, front), d = d)
         x = cx + (ex - cx) * near_by + down.x + c.sx * out + c.sz * (aside * d + sway)
         y = ey + down.y
         z = cz + (ez - cz) * near_by + down.z + c.sz * out - c.sx * (aside * d + sway)

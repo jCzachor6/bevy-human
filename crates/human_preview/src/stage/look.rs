@@ -2,7 +2,7 @@
 use super::{
     backdrop::{BackdropMaterial, BackdropValues, mesh},
     environment,
-    script::LookName,
+    script::{self, LookName},
     set,
 };
 use bevy::{
@@ -24,6 +24,20 @@ struct Lamp {
     /// The radius of the front in meters. A larger lamp has softer shadows.
     radius: f32,
     shadows: bool,
+}
+
+impl Lamp {
+    fn of(lamp: &script::Lamp) -> Result<Self, String> {
+        let color = Srgba::hex(&lamp.color).map_err(|e| format!("the lamp {}: {e}", lamp.color))?;
+        Ok(Self {
+            from: Vec3::from(lamp.from),
+            aim: Vec3::from(lamp.aim),
+            lux: lamp.lux,
+            color: color.into(),
+            radius: lamp.radius,
+            shadows: lamp.shadows,
+        })
+    }
 }
 
 struct Look {
@@ -119,8 +133,10 @@ fn look(name: LookName) -> Look {
             surroundings: 330.0,
             turn: 0.0,
             lamps: vec![
-                // The lanterns over the camera, the last daylight behind, the fire at the side.
-                lamp([-1.9, 3.1, 3.4], 1050.0, [1.0, 0.70, 0.42], 0.55, true),
+                // The lanterns on both sides of the camera, so that two people who look at each other
+                // both have light on their faces. The last daylight behind, the fire at the side.
+                lamp([-2.4, 2.6, 3.4], 2000.0, [1.0, 0.72, 0.45], 0.70, true),
+                lamp([2.9, 2.3, 3.4], 850.0, [1.0, 0.74, 0.48], 0.80, true),
                 lamp([3.0, 3.9, -3.0], 1500.0, [0.50, 0.66, 1.0], 0.45, true),
                 lamp([-3.2, 1.9, -2.2], 1500.0, [1.0, 0.52, 0.20], 0.40, true),
             ],
@@ -134,14 +150,19 @@ fn look(name: LookName) -> Look {
     }
 }
 
-/// Light the stage and dress the camera. `backdrop` replaces the colour of the look.
+/// Light the stage and dress the camera. `backdrop` replaces the colour of the look, and `lamps`
+/// are added to its own.
 pub(super) fn dress(
     world: &mut World,
     camera: Entity,
     name: LookName,
     backdrop: Option<&str>,
+    lamps: &[script::Lamp],
 ) -> Result<(), String> {
-    let look = look(name);
+    let mut look = look(name);
+    for lamp in lamps {
+        look.lamps.push(Lamp::of(lamp)?);
+    }
     let cube = environment::cube(look.scene)?;
     let cube = world.resource_mut::<Assets<Image>>().add(cube);
     let section = ColorGradingSection {

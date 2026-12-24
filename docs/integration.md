@@ -77,7 +77,7 @@ cargo run --no-default-features --example server -- assets/packs
 
 | Example | Dependencies and features | Expected result |
 | --- | --- | --- |
-| [starter](../crates/bevy_human/examples/starter.rs) | `client` enables `bevy_human/example-window` and `bevy_human/ips`. | A dressed player walks with a baton. Hold Shift to run or Space to stand. Press C to change the tunic. |
+| [starter](../crates/bevy_human/examples/starter.rs) | `client` enables `bevy_human/example-window` and `bevy_human/ips`. | A dressed player walks with a baton. Hold Shift to run or Space to stand. Press C to dye the jerkin. |
 | [crowd](../crates/bevy_human/examples/crowd.rs) | The same `client` feature. | Seventeen actors share one appearance. Press Down to move back and Up to move closer. Read the active L0 to L3 counts in the window title. |
 | [server](../crates/bevy_human/examples/server.rs) | Both dependencies have defaults off. Bevy uses `std`, `async_executor`, `multi_threaded` and `bevy_asset`. | A second world restores the player at tick 60 and Z = 1.40 m. The program exits. |
 
@@ -98,7 +98,7 @@ It needs no window, render device, C++ painter or Bevy animation graph.
    [motion step](#move-a-character-with-extract) once instead of moving the root twice.
 3. Spawn the baton with `HumanSocket::right_hand(player, grip)`. The grip is a transform
    in hand space. Keep the item on its own entity. See [joint roles](#joint-roles).
-4. On C, the starter mutates the tunic material in the inline `HumanRequest`. Change it only on
+4. On C, the starter changes the dye of the jerkin in the inline `HumanRequest`. Change it only on
    the key press. For an asset request, edit a copy and [submit it on the same root](#change-clothes-during-play).
    The game keeps the clock and the socket. Read `HumanReady` or `HumanFailed` for the result.
 5. The starter fixes L0. The crowd uses `HumanLod::Automatic`. Move the camera and let the
@@ -192,7 +192,8 @@ unavailable, loading fails.
 A recipe is a JSON file with the extension `.human.json`. It names the packages, the body shape,
 the clothes, the face parts, the skin, the rig, and an optional clip. The `face` section gives each human its own eyes,
 eyelashes, eyebrows, teeth, and tongue from a seed; see [face parts](face.md). The `skin` section gives each human
-its own painted skin: a tone, freckles, moles, blush, and age marks; see [painted skin](skin.md).
+its own painted skin: a tone, freckles, moles, blush, and age marks; see [painted skin](skin.md). The `makeup` section
+paints makeup over it; see [makeup](makeup.md).
 See the [example recipes](../assets/humans),
 the [JSON Schema](../schemas/human.schema.json), and the [semantic contract](../schemas/human.contract.md).
 
@@ -482,7 +483,7 @@ The pose of a human is made in `PostUpdate`, in this order. Each step reads what
 | 2 | `HumanPlaybackSet::Animation` | The clip of each `HumanAnimation` that the game layer does not drive, and `HumanRootMotion`. Then the arms of both layers [move out of the body and its clothes](poses-and-animation.md#arms-and-clothes). |
 | 3 | `HumanPlaybackSet::Face` | The joints of the face. |
 | 4 | `HumanPlaybackSet::Corrections` | Your changes to the pose: an aim offset, a lean, a hit reaction. |
-| 5 | `HumanPlaybackSet::Ik` | Your inverse kinematics: a hand on a target, a foot on the ground. |
+| 5 | `HumanPlaybackSet::Ik` | The hands of two humans [who hold each other](#two-humans-in-one-clip), and your inverse kinematics: a hand on a target, a foot on the ground. |
 | 6 | `HumanPlaybackSet::Helpers` | The joints that only shape the skin take [their parts of the turns](rig-and-skinning.md#helpers) of the joints that they follow. |
 | 7 | `HumanPlaybackSet::Sockets` | The items with a `HumanSocket` follow their joints. |
 | 8 | `TransformSystems::Propagate` (Bevy) | Every joint, item and child of an item gets its `GlobalTransform`. |
@@ -492,9 +493,10 @@ Steps 2 to 7 run one after the other before the propagation, and step 9 after it
 configured with and without the `render` feature, so your systems can order against it in both builds; without `render`
 it is empty.
 
-The plugin puts no system in `Corrections` and `Ik`. They are slots for the systems of your game. **There is no IK solver
-in the library**: `Ik` is a slot only, and the solver is yours. A system there reads the joints with `TransformHelper` (the
-`GlobalTransform` of this frame does not exist yet) and writes the local `Transform` of joints:
+`Corrections` and `Ik` are slots for the systems of your game. The plugin puts nothing in `Corrections`, and in `Ik` it only joins
+the hands of a [`HumanPartner`](#two-humans-in-one-clip). A system there reads the joints with `TransformHelper` (the
+`GlobalTransform` of this frame does not exist yet) and writes the local `Transform` of joints. For an arm, the library has the
+solver `human_core::reach::reach`. For everything else the solver is yours:
 
 ```rust,ignore
 fn reach(
@@ -556,6 +558,25 @@ commands.entity(actor).remove::<HumanHostPose>(); // the character stands up aga
   you write them. Find the joints in each frame through `HumanSkeleton` or `HumanJointRoles`, never through entities that
   you kept. The new skeleton appears in `HumanSet::Commit`, in `Update`: a system in `HumanPlaybackSet::Corrections`, or
   in `Update` after `HumanSet::Commit`, writes the new joints in the frame of the rebuild. A plain actor gets a new `HumanAnimation`, which stands at the clip time that the old one had (the same clip on a compatible rig) or at the time of the recipe (another clip) until you give the pose back. A game actor keeps its clock, its phase and its actions, and fades from your last pose to the pose of the game layer over the new joints when you give the pose back.
+
+### Two humans in one clip
+
+Some clips are made for two, such as the dance of `human.motion`. Give both humans the same `Transform`, start both clips at
+the same time, and name the partner:
+
+```rust,ignore
+let man = commands.spawn((HumanRequest::from_recipe(man), place)).id();
+commands.spawn((HumanRequest::from_recipe(woman), place, HumanPartner(man)));
+```
+
+The recipes play `human.motion/animations/in_place/Couple_Dance_Loop` and `human.motion/animations/in_place/Couple_Dance_F_Loop`. The two humans
+can have any size: in `HumanPlaybackSet::Ik` the arms of both reach until the hands that [hold each
+other](poses-and-animation.md#two-humans-who-hold-hands) meet. The time comes from the human who has the component, from the action that plays or from
+`HumanAnimation`. If both humans have it, the pair is still joined once. A human with `HumanHostPose` keeps its pose, and then the
+partner does too.
+
+The two clips stay together as long as both advance by the same time. Build both humans before you start them: a human that is
+ready later starts later. `HumanAnimation::seek` brings both to one time.
 
 ### Hold an item
 
@@ -950,14 +971,14 @@ fn change_clothes(mut actors: Query<&mut HumanRequest, With<Player>>) -> Result 
     for mut request in &mut actors {
         let HumanRequest::Recipe(recipe) = &*request else { continue };
         let mut recipe = (**recipe).clone();
-        let tunic = recipe
+        let jerkin = recipe
             .attachments
             .iter_mut()
-            .find(|attachment| attachment.asset.as_str() == "human.wardrobe/clothes/tunic")
-            .ok_or("the recipe has no tunic")?;
-        tunic.enabled = false;                    // take the tunic off
-        // or tint it:
-        // tunic.material = Some(AssetId::new("human.wardrobe/materials/trousers")?);
+            .find(|attachment| attachment.asset.as_str() == "human.wardrobe/clothes/leather-jerkin")
+            .ok_or("the recipe has no jerkin")?;
+        jerkin.enabled = false;                    // take the jerkin off
+        // or dye it:
+        // jerkin.inputs.primary = Some("#4a1f1c".into());
         *request = HumanRequest::from_recipe(recipe);
     }
     Ok(())
@@ -1034,7 +1055,7 @@ prepares the next level. The `projected_height` field gives the height in physic
 
 | Level | Initial height | Visual set | Display samples |
 | --- | --- | --- | --- |
-| L0 | 650 px or more | Authored surfaces and maps, moving hair and garments | Each frame |
+| L0 | 650 px or more | Authored surfaces and maps, moving hair, garments and soft parts | Each frame |
 | L1 | 240 to below 650 px | Reduced body and outfit, fewer brow clusters, hair of up to 18,000 triangles, skin up to 1024 px | 30 Hz |
 | L2 | 90 to below 240 px | Coarser surfaces, curved brow strips, hair of up to 5,000 triangles, packed maps, skin up to 512 px and a shadow proxy | 15 Hz |
 | L3 | Below 90 px | Merged opaque surfaces and a 256 px atlas with facial marks, and hair of up to 900 triangles | 8 Hz |
@@ -1126,6 +1147,30 @@ The plugin takes the marker once, and the moving hair and garments start again f
 A seek, another clip, a new build, a root that moves more than 1 m and one that turns more than 75 degrees
 in one frame do the same.
 
+### Soft parts of the body
+
+Flesh follows the bone under it a little late, and settles when the bone stops. In a walk, a stop, a landing and a dance
+this makes a body look alive. `HumanPlugin` moves the belly, the chest, the seat, the thighs, the upper arms, the cheeks and the
+flesh under the chin of every adult with the UAL1 rig. No feature is necessary, and `cpu_full` and `gpu4` both work.
+
+It is on by default, and subtle. How far a part goes comes from the body: the belly of a heavy human swings by 6 mm in
+a walk and by 15 mm in a landing, and no part of a lean body moves by a millimeter. Set `physics.jelly.strength` in the recipe, from `0` for
+none over `1` to `2`, or change it on the root:
+
+```rust,ignore
+commands.entity(root).insert(HumanJelly { strength: 0.5 });
+commands.entity(root).remove::<HumanJelly>();
+```
+
+- Each part has a joint of its own, such as `soft_belly`, under the joint that carries it. The plugin owns
+  the transforms of these joints. They change the shape of no pose while they rest, so an exported file has the same shape.
+- The clothes over a part go with it, and moving [hair](#moving-hair) and [garments](#moving-garments) see it.
+- Gravity pulls at a part when the body leans or lies.
+- The result hardly depends on the frame rate. A pause freezes it. A seek, another clip, a teleport and
+  `HumanSimulationReset` throw nothing about.
+- The parts move at the detail level L0 while the human is visible. This takes a few microseconds of CPU time for a human,
+  and no pass on the GPU.
+
 ### Moving hair
 
 Enable the `hair-motion` feature. `HumanPlugin` then moves the scalp hair of each recipe with
@@ -1136,7 +1181,7 @@ use bevy_human::prelude::*;
 
 app.add_plugins(HumanPlugin).insert_resource(HumanWind(Vec3::new(3.0, 0.0, 0.0)));
 // Move the hair of a recipe that does not ask for it, and stop it again.
-commands.entity(root).insert(HumanHairMotion);
+commands.entity(root).insert(HumanHairMotion::default());
 commands.entity(root).remove::<HumanHairMotion>();
 ```
 

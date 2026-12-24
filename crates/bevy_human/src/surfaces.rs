@@ -502,12 +502,13 @@ fn source(
         let layout = human_core::skin::layout(&materials.human.model);
         let layout = layout.as_ref().as_ref().map_err(|why| error(why.clone()))?;
         return human_core::skin::image_key(
-            &human_core::hair::rooted_skin(recipe),
+            &human_core::skin::resolved(recipe),
             recipe.face.seed,
             recipe.body.age,
             recipe.body.gender,
             layout,
             materials.fine_skin,
+            materials.human.makeup_body()?,
         );
     }
     let mut packages = materials.packages.iter();

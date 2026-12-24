@@ -1,7 +1,7 @@
 //! The fixed steps of the moving garments on the GPU. Each actor has its own state. The rest data
 //! is on the GPU once for all actors with the same [`ClothRig`].
 use super::{
-    limbs::{LimbPose, MOST_LIMBS},
+    limbs::{LimbPose, MOST_LIMBS, MOST_SOFT},
     rig::ClothRig,
 };
 use bevy::{
@@ -152,6 +152,7 @@ struct Step {
     last: u32,
     before: [LimbPose; MOST_LIMBS],
     after: [LimbPose; MOST_LIMBS],
+    soft: [Vec4; MOST_SOFT],
 }
 
 /// The mesh of a garment, for the pass that writes its vertices.
@@ -169,6 +170,7 @@ struct Dressing {
 #[derive(Clone, Copy, Debug, Default, ShaderType)]
 struct Body {
     limbs: [LimbPose; MOST_LIMBS],
+    soft: [Vec4; MOST_SOFT],
 }
 
 /// The bindings of the shader.
@@ -372,7 +374,6 @@ impl Shared {
     fn new(device: &RenderDevice, rig: &ClothRig) -> Self {
         let storage =
             |label: &str, contents: &[u8]| filled(device, label, contents, BufferUsages::STORAGE);
-        let maps = rig.maps.iter().flat_map(|v| v.to_le_bytes());
         let garments = rig.garments.iter().zip(&rig.fabrics);
         let garments = garments.map(|(garment, fabric)| {
             let words_of = garment.words;
@@ -403,7 +404,7 @@ impl Shared {
             links: storage("cloth links", &bytes(&rig.links)),
             skins: storage("cloth skins", &words(&rig.skins)),
             fabrics: storage("cloth fabrics", &bytes(&rig.fabrics)),
-            maps: storage("cloth body", &maps.collect::<Vec<_>>()),
+            maps: storage("cloth body", &words(&rig.maps)),
             garments: garments.collect(),
         }
     }
@@ -809,6 +810,14 @@ impl Actor {
         for (pose, limb) in body.limbs.iter_mut().zip(limbs) {
             *pose = limb;
         }
+        // A soft joint only moves away from the joint above it, so their matrices differ by this way.
+        let mut soft = [Vec4::ZERO; MOST_SOFT];
+        for ((of_body, soft), joints) in body.soft.iter_mut().zip(&mut soft).zip(&rig.soft) {
+            let [joint, above] = joints.map(|i| frame.joints[i as usize].w_axis);
+            let way = (joint - above).truncate();
+            *of_body = way.extend(0.0);
+            *soft = (root.turn * way).extend(0.0);
+        }
         gpu.queue.write_buffer(&self.body, 0, &bytes(&body));
 
         // The cloth takes over a part of each jolt of the body.
@@ -834,6 +843,7 @@ impl Actor {
             start: started.into(),
             particles: rig.particles.len() as u32,
             limbs: rig.limbs.len() as u32,
+            soft,
             ..default()
         };
         let align = u64::from(gpu.device.limits().min_uniform_buffer_offset_alignment);
@@ -979,6 +989,7 @@ mod tests {
         for (name, value) in [
             ("LINKS", super::super::sheet::LINKS),
             ("LIMBS", MOST_LIMBS),
+            ("SOFT_JOINTS", MOST_SOFT),
             ("SKIN", super::super::rig::SKIN),
             ("TIE", super::super::rig::TIE),
             ("TURNS", super::super::limbs::TURNS),
@@ -989,7 +1000,12 @@ mod tests {
             let line = format!("const {name}: u32 = {value}u;");
             assert!(shader.contains(&line), "{line}");
         }
-        let covers = super::super::rig::COVERS;
-        assert!(shader.contains(&format!("const COVERS: f32 = {covers};")));
+        for (name, value) in [
+            ("COVERS", super::super::rig::COVERS),
+            ("RANGE", super::super::limbs::RANGE),
+        ] {
+            let line = format!("const {name}: f32 = {value:?};");
+            assert!(shader.contains(&line), "{line}");
+        }
     }
 }

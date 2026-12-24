@@ -1,0 +1,134 @@
+{
+  "format": "bevy-human",
+  "id": "hair-half-tail",
+  "packages": [
+    {
+      "id": "human.core",
+      "revision": "hm08-v1"
+    },
+    {
+      "id": "human.wardrobe",
+      "revision": "sewn-hm08-v4"
+    },
+    {
+      "id": "human.motion",
+      "revision": "people-v1"
+    },
+    {
+      "id": "ual.core",
+      "revision": "desktop-ual1-v3"
+    }
+  ],
+  "model": "human.core/models/hm08",
+  "profile": "human-default",
+  "body": {
+    "gender": 0.0,
+    "age": 0.5,
+    "muscle": 0.6,
+    "weight": 0.45,
+    "height": 0.5,
+    "proportions": 0.5,
+    "breast_size": 0.9,
+    "breast_firmness": 0.45,
+    "phenotype": {
+      "african": 0.2,
+      "asian": 0.3,
+      "caucasian": 0.5
+    }
+  },
+  "modifiers": {
+    "head/head-scale-horiz-decr|incr": 0.12,
+    "head/head-oval": 0.08
+  },
+  "surface": {
+    "material": "human.core/materials/skin-default",
+    "tint_srgba": [
+      0.49,
+      0.78,
+      1.0,
+      1.0
+    ],
+    "roughness": 0.65,
+    "metallic": 0.35
+  },
+  "face": {
+    "seed": 7,
+    "eyes": {
+      "enabled": true,
+      "seed": null,
+      "inputs": {
+        "iris": "#5a3a1e",
+        "pupil": 0.4
+      }
+    },
+    "lashes": {
+      "enabled": true,
+      "seed": null,
+      "inputs": {}
+    },
+    "eyebrows": {
+      "enabled": true,
+      "seed": 12,
+      "inputs": {
+        "tint": "#6e6256"
+      }
+    }
+  },
+  "geometry": {
+    "origin": "feet",
+    "proxy": null
+  },
+  "rig": {
+    "asset": "ual.core/rigs/ual1",
+    "skinning": "cpu_full"
+  },
+  "pose": {
+    "face_units": {
+      "JawDrop": 0.15
+    },
+    "expression": null,
+    "animation": {
+      "asset": "ual.core/animations/in_place/Walk_Loop",
+      "time_seconds": 0.0,
+      "speed": 1.0,
+      "loop": true,
+      "root_motion": "in_place"
+    }
+  },
+  "metadata": {
+    "description": "Adult hm08 walking with the half_tail hair and the casual suit."
+  },
+  "physics": {
+    "cloth": {
+      "enabled": true
+    }
+  },
+  "attachments": [
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/leg-wraps"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/ankle-boots"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/linen-blouse"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/gathered-skirt"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/laced-bodice"
+    }
+  ],
+  "hair": {
+    "style": "half_tail",
+    "motion": true,
+    "seed": 4,
+    "tint": "#b9b0a4"
+  }
+}

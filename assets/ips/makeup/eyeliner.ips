@@ -1,0 +1,156 @@
+// Eyeliner: a dark line along the upper lashes, with a wing at the outer corner, and a softer
+// line below the lower lashes. The canvas is the front view of the right eye of the chart of the
+// eyes: 8 pixels for a millimetre, the temple at the left, the pupil at 288,208.
+// Inputs: `tint`; `strength`, `width` (0 is a line of 0.8 mm, 1 one of 4 mm), `wing` (its
+// length), `lower` (how strong the lower line is and how far it goes to the nose) and `smudge`
+// (0 is a sharp line, 1 a smoky one), all from 0 to 1. -1 rolls a value of a natural look.
+// Variety: low
+enable mesh_regions
+import skin from "../skin/skin.ips"
+
+asset MakeupEyeliner {
+  size 512x368
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input f32 gender = 0.5
+  input color tint = #00000000
+  input f32 strength = -1.0
+  input f32 width = -1.0
+  input f32 wing = -1.0
+  input f32 lower = -1.0
+  input f32 smudge = -1.0
+  input mesh { region eye }
+  output roughness finish
+  output ao occluded
+  output clearcoat wet
+
+  const distribution typical = gaussian(mean = 0.5, sigma = 0.18)
+  // The roots of the lashes in millimetres from the pupil, to the nose and up, from the outer
+  // corner of the eye to the inner one. `LASH_LINE` of the chart has the same places.
+  const list<vec2> UPPER = [{-17.34, -2.02}, {-15.61, -0.08}, {-13.43, 1.36}, {-11.10, 2.60}, {-8.72, 3.65}, {-6.22, 4.43}, {-3.64, 4.89}, {-1.04, 4.92}, {1.56, 4.55}, {4.05, 3.77}, {6.35, 2.54}, {8.44, 0.96}, {10.20, -0.97}, {12.01, -2.86}, {13.43, -4.99}]
+  const list<vec2> LOWER = [{-17.34, -2.02}, {-15.50, -3.30}, {-13.38, -4.10}, {-11.17, -4.73}, {-8.98, -5.24}, {-6.72, -5.66}, {-4.47, -6.02}, {-2.22, -6.30}, {0.04, -6.53}, {2.31, -6.71}, {4.56, -6.77}, {6.84, -6.64}, {9.07, -6.24}, {11.30, -5.75}, {13.43, -4.99}]
+
+  draw(eye, width = 512, height = 368, blend = surface.source_over) {
+    m = skin.Skin(base = tone_of(tone))
+    // Black on dark skin, and a soft brown black on light skin.
+    ink = color.mix(#0b0808, #1d1211, m.light)
+    if (tint.a != 0) { ink = color.set_a(tint, 255) }
+    cover = level(strength, seed.initial().fork("strength"), 0.80, 0.95)
+    // The dark roots of full lashes cover the first 1.5 mm, so a natural line is a little wider.
+    wide = lerp(0.80, 4.00, level(width, seed.initial().fork("width"), 0.32, 0.50))
+    flick = level(wing, seed.initial().fork("wing"), 0.12, 0.36)
+    below = level(lower, seed.initial().fork("lower"), 0.25, 0.50)
+    soft = level(smudge, seed.initial().fork("smudge"), 0.25, 0.50)
+    blur = lerp(0.7, 6.0, soft)
+
+    layer above(alpha = surface.source_over) { upper_line(wide, flick) }
+    // A smudged line also has a wide, faint border.
+    if (soft > 0.05) {
+      surface.paint(mask.from(above).blur(blur * 2.6 + 2.0), color.set_a(ink, int(150.0 * cover * soft)), blend = surface.source_over)
+    }
+    surface.paint(mask.from(above).blur(blur), color.set_a(ink, int(255.0 * cover)), blend = surface.source_over)
+    if (below > 0.01) {
+      layer under(alpha = surface.source_over) { lower_line(wide, below) }
+      surface.paint(mask.from(under).blur(blur * 1.2 + 1.6), color.set_a(ink, int(235.0 * cover * lerp(0.45, 1.0, below))), blend = surface.source_over)
+    }
+
+    // Dry pigment, and the dense roots of the lashes keep the light out.
+    layer matt { rect(0, 0, 512, 368, #c4c4c4) }
+    finish = matt
+    layer shade { rect(0, 0, 512, 368, #707070) }
+    occluded = shade
+    layer dry { rect(0, 0, 512, 368, #000000) }
+    wet = dry
+  }
+
+  // The line above the eye, from the bare edge of the lid up. It is the widest over the outer
+  // third and thin at the nose. The wing goes on from it toward the end of the brow.
+  upper_line(wide: f32, flick: f32) {
+    for i in 0..56 {
+      a = float(i) / 56.0
+      b = float(i + 1) / 56.0
+      // The bare edge of the lid is half a millimetre wide.
+      quad(UPPER, a, b, -0.9 * (1.0 - smoothstep(0.84, 0.97, b)), wide * profile(a), wide * profile(b))
+    }
+    corner = along(UPPER, 0.0)
+    reach = 0.8 + 7.2 * flick
+    // The wing rises toward the end of the brow. Its upper edge leaves the line in one sweep.
+    tip = corner + {-0.86, 0.51} * reach
+    start = lerp(0.10, 0.26, flick)
+    top = along(UPPER, start) + away(UPPER, start) * (wide * profile(start))
+    bend = lerp(top, tip, 0.5) + {0.05, -0.07} * reach
+    poly([canvas(top), canvas(bend), canvas(tip), canvas(lerp(tip, corner, 0.6) + {0.0, -0.10} * reach * 0.6), canvas(corner + {0.45, -0.60}), canvas(along(UPPER, start))], #ffffff)
+  }
+
+  // The share of the full width at a place from the outer corner (0) to the inner one (1).
+  profile(t: f32) -> f32 {
+    return lerp(1.0, 0.22, smoothstep(0.22, 0.90, t)) * lerp(0.75, 1.0, smoothstep(0.0, 0.18, t)) * (1.0 - smoothstep(0.86, 1.0, t))
+  }
+
+  // The line below the eye begins at the outer corner and fades out toward the nose.
+  lower_line(wide: f32, below: f32) {
+    last = lerp(0.24, 0.86, below)
+    thick = lerp(0.35, 0.55, below) * wide + 0.25
+    for i in 0..48 {
+      a = float(i) / 48.0
+      b = float(i + 1) / 48.0
+      fade = 1.0 - smoothstep(last - 0.34, last, a)
+      if (fade > 0.0) {
+        steps = 1.0 - 0.45 * a
+        quad(LOWER, a, b, -0.35, thick * steps * fade, thick * steps * fade)
+      }
+    }
+    // Both lines meet at the corner.
+    corner = along(UPPER, 0.0)
+    poly([canvas(corner + {-0.7, 0.3}), canvas(along(UPPER, 0.05)), canvas(along(LOWER, 0.06)), canvas(along(LOWER, 0.06) + away(LOWER, 0.06) * thick), canvas(along(LOWER, 0.0) + {-0.6, -0.5})], #ffffff)
+  }
+
+  // A piece of a band along a line of the lashes, between two distances from it in millimetres.
+  quad(line: list<vec2>, a: f32, b: f32, inner: f32, outer_a: f32, outer_b: f32) {
+    pa = along(line, a)
+    pb = along(line, b)
+    na = away(line, a)
+    nb = away(line, b)
+    poly([canvas(pa + na * inner), canvas(pa + na * outer_a), canvas(pb + nb * outer_b), canvas(pb + nb * inner)], #ffffff)
+  }
+
+  canvas(p: vec2) -> vec2 {
+    return {288.0 + p.x * 8.0, 208.0 - p.y * 8.0}
+  }
+
+  // A place on a smooth line through the points, from 0 to 1.
+  along(line: list<vec2>, t: f32) -> vec2 {
+    last = list.len(line) - 1
+    place = clamp(t, 0.0, 1.0) * float(last)
+    i = min(int(place), last - 1)
+    f = place - float(i)
+    a = line[max(i - 1, 0)]
+    b = line[i]
+    c = line[i + 1]
+    d = line[min(i + 2, last)]
+    return b + ((c - a) * f + (a * 2.0 - b * 5.0 + c * 4.0 - d) * (f * f) + (b * 3.0 - a - c * 3.0 + d) * (f * f * f)) * 0.5
+  }
+
+  // The direction away from the eye.
+  away(line: list<vec2>, t: f32) -> vec2 {
+    step = along(line, t + 0.02) - along(line, t - 0.02)
+    out = vec2.normalize({-step.y, step.x})
+    if (line[7].y < 0.0) { return -out }
+    return out
+  }
+
+  tone_of(tone: color) -> color {
+    if (tone.a != 0) { return color.set_a(tone, 255) }
+    return #c58c6a
+  }
+
+  // An input from 0 to 1, or a roll between two usual values when it is below 0.
+  level(chosen: f32, rolls: seed, low: f32, high: f32) -> f32 {
+    if (chosen >= 0.0) { return clamp(chosen, 0.0, 1.0) }
+    stream.push(rolls)
+    rolled = lerp(low, high, 0.0 to 1.0 with typical)
+    stream.pop()
+    return rolled
+  }
+}

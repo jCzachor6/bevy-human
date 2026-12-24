@@ -49,6 +49,7 @@ fn clip(name: &str, duration: f32, lowest: f32) -> Arc<AdaptedClip> {
         times,
         samples,
         rest_root: LocalTransform::default(),
+        holds: Vec::new(),
     })
 }
 

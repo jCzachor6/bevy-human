@@ -1,0 +1,11 @@
+{
+  "look": "tavern",
+  "size": [1080, 1350],
+  "settle": 5,
+  "actors": [
+    { "recipe": "../humans/cast/osric.human.json", "time": 1.5, "gaze": "camera" }
+  ],
+  "camera": [
+    { "view": { "head": { "actor": 0, "yaw": -12, "height": 0.52, "drop": 0.085 } }, "fov": 12 }
+  ]
+}

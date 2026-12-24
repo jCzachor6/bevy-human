@@ -1,0 +1,11 @@
+{
+  "look": "tavern",
+  "size": [1080, 1350],
+  "settle": 5,
+  "actors": [
+    { "recipe": "../humans/cast/rafael.human.json", "time": 0.8, "gaze": "camera" }
+  ],
+  "camera": [
+    { "view": { "head": { "actor": 0, "yaw": 34, "height": 0.54, "drop": 0.095 } }, "fov": 12 }
+  ]
+}

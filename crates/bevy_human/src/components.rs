@@ -860,6 +860,7 @@ mod tests {
             times: vec![0.0, 2.0],
             samples,
             rest_root: LocalTransform::default(),
+            holds: Vec::new(),
         })
     }
 

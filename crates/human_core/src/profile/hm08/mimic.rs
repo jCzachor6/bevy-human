@@ -172,8 +172,10 @@ impl Joint {
 const USUAL: [f32; 2] = [0.0500, 0.0665];
 
 /// Whether a joint moves the flesh of the face. The skin of these joints bulges and folds, so its
-/// normals follow from its shape: see [`FleshNormals`](crate::rig::FleshNormals).
+/// normals follow from its shape: see [`FleshNormals`](crate::rig::FleshNormals). The soft joints of
+/// the cheeks and the chin (`super::soft`) have a part of the same skin.
 pub fn moves_flesh(joint: &str) -> bool {
+    let joint = joint.strip_prefix("soft_").unwrap_or(joint);
     let name = joint.strip_suffix("_l").or(joint.strip_suffix("_r"));
     JOINTS.iter().any(|own| own.name == name.unwrap_or(joint))
 }
@@ -297,7 +299,7 @@ impl Columns {
 /// the lips of an open mouth then part in a round corner, and not in a long, sharp one.
 fn along(place: f32) -> [f32; 3] {
     let middle = 1. - smooth(place / 0.66);
-    let corner = ((place - 0.36) / 0.64).clamp(0., 1.).powf(1.7);
+    let corner = ((place - 0.36) / 0.64).clamp(0., 1.).powf(2.2);
     let sum = (middle + corner).max(1.);
     [middle / sum, 1. - (middle + corner) / sum, corner / sum]
 }

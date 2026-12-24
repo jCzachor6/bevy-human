@@ -306,7 +306,7 @@ fn decide(
         // A request that equals the installed one needs no build, also when it was
         // submitted again. Only the solvers of the root start over.
         show_installed(world, entity);
-        #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
+        #[cfg(feature = "render")]
         if resubmitted
             && let Some(mut epoch) = world.get_mut::<crate::simulation::SimulationEpoch>(entity)
         {
@@ -699,6 +699,11 @@ fn install_body(
     #[cfg(feature = "render")]
     if world.get::<Visibility>(entity).is_none() {
         world.entity_mut(entity).insert(Visibility::Inherited);
+    }
+    #[cfg(feature = "render")]
+    {
+        let rig = variant.products.generated.rig.as_ref();
+        crate::jelly::install(world, entity, next.recipe(), rig);
     }
     #[cfg(feature = "hair-motion")]
     crate::hair_motion::install(world, entity, next.recipe(), keys);
@@ -1148,7 +1153,6 @@ pub(crate) fn swap_visuals(
         .collect();
     let orphans = host_children(world, root, &previous);
     keep_host_children(world, root, orphans);
-    #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
     if let Some(mut epoch) = world.get_mut::<crate::simulation::SimulationEpoch>(root) {
         epoch.next();
     }

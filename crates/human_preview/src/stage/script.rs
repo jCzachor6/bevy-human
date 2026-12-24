@@ -1,6 +1,7 @@
 //! What a stage shows: the actors, the camera and the light, as a JSON file or built from
 //! the command line.
 use bevy::math::Vec3;
+use bevy_human::human_core::animation::changing_face;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -27,9 +28,16 @@ pub struct Script {
     /// have settled into the motion.
     #[serde(default = "settle")]
     pub settle: f32,
+    /// The film repeats. While the clips settle, the actors do what they do at the end of the film, so
+    /// the last picture leads to the first one.
+    #[serde(default)]
+    pub loops: bool,
     /// The velocity of the air in meters per second. It moves the hair.
     #[serde(default)]
     pub wind: [f32; 3],
+    /// Lamps beside those of the look.
+    #[serde(default)]
+    pub lamps: Vec<Lamp>,
     /// The film begins when the actors are asked for, and runs in real time: it shows how they
     /// appear and get their details.
     #[serde(default)]
@@ -81,6 +89,10 @@ pub struct Actor {
     /// What the eyes look at.
     #[serde(default)]
     pub gaze: Gaze,
+    /// The actor who dances with this one, by its index in the script. The hands of both meet when
+    /// their clips hold them. Give both the same place, turn and clip time.
+    #[serde(default)]
+    pub partner: Option<usize>,
     /// The seed of the blinks. Without it the human does not blink.
     #[serde(default)]
     pub blink: Option<u32>,
@@ -90,13 +102,35 @@ pub struct Actor {
     /// Later places of the actor. Between two of them it moves at an even pace.
     #[serde(default)]
     pub moves: Vec<Move>,
-    /// Stand, walk and run by the speed of the moves, blended as in a game, in place of one clip.
+    /// Stand, walk, run and jump by the speed of the moves, blended as in a game, in place of one
+    /// clip. A move above the height of `at` is a part of a jump.
     #[serde(default)]
     pub walks: bool,
     /// The face at some times, in place of the expression of the recipe. Between two of them it
-    /// changes smoothly.
+    /// changes as a face does: the brows and the lids first, then the cheeks and the mouth.
     #[serde(default)]
     pub faces: Vec<Expression>,
+    /// Where the actor looks and how it holds its head at some times, in place of `gaze`.
+    #[serde(default)]
+    pub looks: Vec<Look>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lamp {
+    /// The place of the lamp and the point that it shines at, in meters.
+    pub from: [f32; 3],
+    pub aim: [f32; 3],
+    /// The light at that point.
+    pub lux: f32,
+    /// As `#rrggbb`.
+    #[serde(default = "white")]
+    pub color: String,
+    /// The radius of its front in meters. A larger lamp has softer shadows.
+    #[serde(default = "radius")]
+    pub radius: f32,
+    #[serde(default)]
+    pub shadows: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -107,6 +141,20 @@ pub struct Expression {
     /// The facial units and their values. An empty list is a face at rest.
     #[serde(default)]
     pub units: BTreeMap<String, f32>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Look {
+    /// In seconds.
+    pub t: f32,
+    /// What the eyes look at from this time on.
+    #[serde(default)]
+    pub gaze: Gaze,
+    /// The turn of the head at this time, added to the pose of the clip, in degrees: to the left of
+    /// the actor, down, and toward its right shoulder. Between two looks the head turns smoothly.
+    #[serde(default)]
+    pub head: [f32; 3],
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -199,6 +247,12 @@ fn yes() -> bool {
 fn lens() -> f32 {
     24.0
 }
+fn white() -> String {
+    "#ffffff".into()
+}
+fn radius() -> f32 {
+    0.4
+}
 
 impl Actor {
     pub fn new(recipe: &Path) -> Self {
@@ -210,31 +264,33 @@ impl Actor {
             time: 0.0,
             speed: 1.0,
             gaze: Gaze::Ahead,
+            partner: None,
             blink: None,
             lod: None,
             moves: Vec::new(),
             walks: false,
             faces: Vec::new(),
+            looks: Vec::new(),
         }
     }
 
     /// The facial units at a time.
     pub fn face(&self, time: f32) -> BTreeMap<String, f32> {
-        let next = self.faces.iter().position(|face| face.t > time);
-        let last = next.unwrap_or(self.faces.len()).saturating_sub(1);
-        let Some(from) = self.faces.get(last) else {
-            return BTreeMap::new();
-        };
-        let to = next.map_or(from, |i| &self.faces[i]);
-        let share = ((time - from.t) / (to.t - from.t).max(1e-4)).clamp(0.0, 1.0);
-        let share = share * share * (3.0 - 2.0 * share);
-        let mut units = BTreeMap::new();
-        for (face, weight) in [(from, 1.0 - share), (to, share)] {
-            for (unit, value) in &face.units {
-                *units.entry(unit.clone()).or_default() += value * weight;
-            }
-        }
-        units
+        between(&self.faces, |face| face.t, time).map_or_else(BTreeMap::new, |(from, to, share)| {
+            changing_face(&from.units, &to.units, share)
+        })
+    }
+
+    /// What the eyes look at, and the turn of the head in degrees.
+    pub fn look(&self, time: f32) -> (Gaze, Vec3) {
+        between(&self.looks, |look| look.t, time).map_or(
+            (self.gaze, Vec3::ZERO),
+            |(from, to, share)| {
+                let share = share * share * (3.0 - 2.0 * share);
+                let head = Vec3::from(from.head).lerp(Vec3::from(to.head), share);
+                (from.gaze, head)
+            },
+        )
     }
 
     /// The place and the turn at a time, for the moves of the script.
@@ -250,6 +306,17 @@ impl Actor {
         }
         (from.1, from.2)
     }
+}
+
+/// The moment before a time and the one after it, and how far the time is on the way between them. Before the
+/// first moment and after the last one, both are the same.
+fn between<T>(moments: &[T], at: impl Fn(&T) -> f32, time: f32) -> Option<(&T, &T, f32)> {
+    let next = moments.iter().position(|moment| at(moment) > time);
+    let last = next.unwrap_or(moments.len()).saturating_sub(1);
+    let from = moments.get(last)?;
+    let to = next.map_or(from, |i| &moments[i]);
+    let share = (time - at(from)) / (at(to) - at(from)).max(1e-4);
+    Some((from, to, share.clamp(0.0, 1.0)))
 }
 
 impl Shot {
@@ -273,7 +340,9 @@ impl Script {
             fps: fps(),
             seconds: 0.0,
             settle: settle(),
+            loops: false,
             wind: [0.0; 3],
+            lamps: Vec::new(),
             appears: false,
             progressive: true,
             actors,
@@ -371,6 +440,9 @@ impl Script {
         if !shots || !gazes {
             return Err("the script names an actor that it does not have".into());
         }
+        if self.lamps.iter().any(|lamp| lamp.from == lamp.aim) {
+            return Err("a lamp shines at its own place".into());
+        }
         Ok(())
     }
 }
@@ -393,11 +465,29 @@ mod tests {
             face(4.0, &[("LeftCheekUp", 1.0)]),
         ];
         assert!(actor.face(0.0).values().all(|v| *v == 0.0));
-        assert_eq!(actor.face(1.5)["JawDrop"], 0.2);
+        let half = actor.face(1.5)["JawDrop"];
+        assert!(half > 0.1 && half < 0.3, "{half}");
         assert_eq!(actor.face(2.0)["JawDrop"], 0.4);
-        assert_eq!(actor.face(3.0)["LeftCheekUp"], 0.5);
+        let cheek = actor.face(3.0)["LeftCheekUp"];
+        assert!(cheek > 0.3 && cheek < 0.8, "{cheek}");
         assert_eq!(actor.face(9.0)["LeftCheekUp"], 1.0);
-        assert!(!actor.face(9.0).contains_key("JawDrop"));
+        assert!(actor.face(9.0).get("JawDrop").is_none_or(|v| *v == 0.0));
+    }
+
+    #[test]
+    fn a_head_turns_smoothly_from_look_to_look_and_the_eyes_jump() {
+        let mut actor = Actor::new(Path::new("a.human.json"));
+        actor.gaze = Gaze::Camera;
+        assert_eq!(actor.look(3.0), (Gaze::Camera, Vec3::ZERO));
+        let look = |t, gaze, head| Look { t, gaze, head };
+        let aside = Gaze::Point([1.0, 1.6, 2.0]);
+        actor.looks = vec![
+            look(1.0, Gaze::Camera, [0.0, -8.0, 0.0]),
+            look(2.0, aside, [10.0, -4.0, 2.0]),
+        ];
+        assert_eq!(actor.look(0.0), (Gaze::Camera, Vec3::new(0.0, -8.0, 0.0)));
+        assert_eq!(actor.look(1.5), (Gaze::Camera, Vec3::new(5.0, -6.0, 1.0)));
+        assert_eq!(actor.look(7.0), (aside, Vec3::new(10.0, -4.0, 2.0)));
     }
 
     #[test]
@@ -413,6 +503,22 @@ mod tests {
         assert_eq!(actor.place(1.0), (Vec3::new(0.5, 0.0, 0.0), 45.0));
         assert_eq!(actor.place(2.5), (Vec3::X, 135.0));
         assert_eq!(actor.place(9.0), (Vec3::X, 180.0));
+    }
+
+    #[test]
+    fn the_scripts_of_the_project_load_and_name_recipes_that_exist() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/stage");
+        let mut scripts = 0;
+        for file in std::fs::read_dir(folder).unwrap() {
+            let path = file.unwrap().path();
+            let script = Script::load(&path).unwrap();
+            for actor in &script.actors {
+                let recipe = actor.recipe.display();
+                assert!(actor.recipe.is_file(), "{}: {recipe}", path.display());
+            }
+            scripts += 1;
+        }
+        assert!(scripts > 0);
     }
 
     #[test]

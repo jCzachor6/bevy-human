@@ -104,39 +104,66 @@ A resolve after a restart of the machine was not measured.
 `export-glb --all-clips` for `rigged` (240 clips) took 0.39 s and used at most 476 MB of memory in release 0.2.0.
 It was not measured again.
 
-## Scalp hair
+## Hair and beards
 
-Measured on 2026-12-22 with the work in progress on release 0.7.0: Apple M5, macOS 26.6.2, Metal, release
-profile, 1920 × 1080, four samples per pixel, one directional light with its shadow maps. The GPU times come from
-timestamps before and after all passes of a frame. Each scene ran five times for 600 frames with hair and five times
-without. The table gives the difference between the two, frame by frame, from the median of the runs.
+Measured on 2026-12-24 with the work on release 1.0.0: Apple M5, macOS 26.6.2, Metal, release profile, `human_bench` with
+the scene `close-up`, four rounds of 60 frames. The head and the shoulders of one man fill a picture of 1920 × 1080
+pixels with four samples each. The times hold the shadow maps of the hair.
 
-| Scene | Added CPU time, median / p95 | Added GPU time, median / p95 | Target for p95, CPU / GPU |
-| --- | --- | --- | --- |
-| Loose waves, L0, moving | 0.13 / 0.19 ms | 0.89 / 0.94 ms | 0.5 / 2 ms |
-| Loose waves, close-up | 0.13 / 0.18 ms | 1.24 / 1.31 ms | 0.5 / 2 ms |
-| Woven braid, L0, moving | 0.13 / 0.19 ms | 0.56 / 0.66 ms | 0.5 / 2 ms |
-| Tied tail, L0, moving | 0.15 / 0.22 ms | 1.09 / 1.21 ms | 0.5 / 2 ms |
-| Tied tail, close-up | 0.13 / 0.18 ms | 1.16 / 1.46 ms | 0.5 / 2 ms |
-| Textured crop, L0, moving | 0.12 / 0.18 ms | 0.15 / 0.23 ms | 0.5 / 2 ms |
-| Tight coils, L0, moving | 0.11 / 0.17 ms | 0.16 / 0.25 ms | 0.5 / 2 ms |
-| 32 actors: 4 at L1, 12 at L2, 16 at L3 | 0.52 / 0.70 ms | 0.89 / 1.02 ms | 1 / 3 ms |
+| Hair and beard of one man | Triangles at L0 | GPU, hair at rest | GPU, its motion | CPU |
+| --- | ---: | ---: | ---: | ---: |
+| Tied tail and long beard, both moving | 73,994 | 2.0 ms | 1.8 ms | 0.7 ms |
+| Loose waves and short beard | 70,590 | 1.7 ms | 1.0 ms | 1.4 ms |
+| Textured crop | 36,188 | 0.7 ms | 0.1 ms | 0.2 ms |
 
-These actors use `gpu4`. With `cpu_full` a frame of this scene takes 35 ms of CPU time, with and without hair. The GPU
-waits most of that time and lowers its clock: the same picture without hair then takes 6.0 ms instead of 1.7 ms. The
-added GPU time in that state is 1.7 ms at the median and 3.5 ms at p95. It is no measure of the work.
+The GPU waits for the app in each of these frames and lowers its clock: the empty scene takes 1.4 ms. A game that overlaps
+its frames pays less. These actors use `cpu_full`, where a beard that does not move by itself follows the skin on the CPU.
+With `gpu4` it does not.
 
 | Hair alone | Time |
-| --- | --- |
-| Paint one of the four fiber atlases, once per process | 348 ms |
-| Prepare the levels of its images | 26 ms |
-| Run the program of a style | 7 to 12 ms |
-| A whole human with another seed, the atlas in the cache | 22 to 24 ms |
-| Another tint | 1 ms |
-| Reduce to L1, L2 or L3 | 3 to 31 ms on a worker thread |
+| --- | ---: |
+| Paint one of the four fiber atlases, once per process | 620 ms |
+| Prepare the levels of its images | 37 ms |
+| Run the program of a hairstyle | 10 to 23 ms |
+| Run the program of a beard | 42 to 74 ms |
 
-An actor adds one surface: one draw call in the color pass and one for each shadow cascade that sees it. The images take
-16.8 MB at L0, 4.2 MB at L1, 1.0 MB at L2 and 0.3 MB at L3, once for all actors with the same atlas.
+An actor adds one surface for the hair and one for the beard: a draw call each in the color pass, and one for each shadow
+cascade that sees them. All actors with the same atlas share its images. With block compression they take 4.2 MB at L0,
+1.0 MB at L1, 0.3 MB at L2 and less than 0.1 MB at L3, and four times as much without it. No human goes over the limits
+of `levels::budgets`: 55,000, 18,000, 5,000 and 900 triangles for the hair, and 20,000, 7,000, 1,800 and 300 for the beard.
+
+## Painted skin
+
+`skin_cost` measures what the skin costs: the time to build a human, and the time of the GPU for its skin in a close-up.
+It opens no window. Use it on a machine that does nothing else.
+
+```sh
+cargo run --release --locked -p bevy_human --features example-window --example skin_cost -- \
+  assets/humans/study/skin-man-light.human.json assets/packs
+```
+
+Measured on 2026-12-24 with the work in progress on release 1.0: Apple M5, macOS 26.6.2, Metal, release profile. **Other jobs ran on
+the machine at the same time**, so these values are too high rather than too low.
+
+| The body in a close-up | Added time of the GPU |
+| --- | ---: |
+| With the skin | 1.07 ms |
+| With the skin before the change of its shadows | 1.57 ms |
+| With a standard material | 0.59 ms |
+
+The picture has 1920 x 1080 pixels, and a head fills its height. Three spot lamps with shadow maps and an even light from all sides light
+it. A changed copy of `skin_cost` took this table: its materials took turns from frame to frame, so the other jobs disturbed all of them
+alike. Each value is the 10th percentile of 200 frames, less the same pass without the body. The target is 1.0 ms. The cost grows with the
+pixels of the skin and with the lamps that reach them.
+
+| A build of one human, from the request to the end | Whole | Of it in the programs of the skin |
+| --- | ---: | ---: |
+| Color image of 2048 pixels | 3.8 s | 2.6 s |
+| Color image of 4096 pixels, the default for a hero | 4.1 s | 2.6 s |
+
+Each value is the best of three builds, each in a new app, so nothing came from a cache. The programs ran in at most four threads. The rest of
+the time went to the composition of the images, their smaller levels, the compression, and the geometry. The man of this build had no layer
+for a shaved beard yet, which a man without a beard has now. The plugin keeps a painted skin for later builds.
 
 ## Comparison with the engineering targets
 
@@ -144,7 +171,7 @@ An actor adds one surface: one draw call in the color pass and one for each shad
 | --- | --- | --- |
 | Default rest-body build from resolved data | 100 ms | 4.2 ms, or 36.3 ms with the face images |
 | Dressed build with attachments and a rig | 250 ms | 7.2 ms, or 44.0 ms with the materials of the face parts and the clothes |
-| A new painted skin | none | 199 ms to 451 ms; the plugin keeps it for later builds |
+| A new painted skin | none | 2.6 s in its programs ([painted skin](#painted-skin)); the plugin keeps it for later builds |
 | Adaptation of one clip (`Walk_Loop`, 41 keys) | 100 ms | 0.22 ms |
 | One complete-weight animated human, skinning of all surfaces | 8 ms | 0.19 ms |
 
@@ -171,7 +198,12 @@ A profile of the first measurement showed three costs. Each one is now smaller:
 | `resolve`, `dressed-rigged` | 649 ms | 316 ms | The same changes. |
 | `glb_write`, `dressed-rigged` | 760 ms | 99 ms | Fast PNG compression for normal maps that are written with an inverted green channel. The file became 400 kB smaller. |
 
-The first measurement of the [scalp hair](#scalp-hair) showed one more. A tied tail added 2.3 ms of GPU time (p95 2.4 ms),
+The [painted skin](#painted-skin) in a close-up spent about half of its time on shadows. Their samples stood in loops with branches,
+where a GPU waits for each one, and every pixel with an object within two centimeters took all 22. They now stand in straight code.
+Eleven samples decide first, and only a pixel near the edge of a shadow takes the 16 of the blur: 1.07 ms in place of 1.57 ms. A test
+compares that edge with an exact one (`crates/bevy_human/tests/skin_light.rs`).
+
+The first measurement of the [hair](#hair-and-beards) showed one more. A tied tail added 2.3 ms of GPU time (p95 2.4 ms),
 over its target. Each node of the solver tested all points of the body. Now the points come in groups of neighbors and a
 node skips far groups: 1.1 ms (p95 1.2 ms), with the same motion.
 

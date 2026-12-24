@@ -1355,6 +1355,7 @@ mod tests {
                 times: Vec::new(),
                 samples: Vec::new(),
                 rest_root: human_core::rig::LocalTransform::default(),
+                holds: Vec::new(),
             })
         };
         let (first, second) = (clip("first"), clip("second"));

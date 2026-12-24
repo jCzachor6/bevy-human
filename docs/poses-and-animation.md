@@ -71,6 +71,7 @@ the fitted face. Each unit has a range from `-1` to `1`. The ways of several uni
 | `JawDrop` | The jaw opens by 20 degrees, and the corners of the mouth go along | - |
 | `JawForward`, `JawSide` | The jaw goes forward, or to the left | Back, or to the right |
 | `LeftSmileCorner`, `RightSmileCorner` | The corner of the mouth goes up and out, the cheek rises | The corner goes down |
+| `LeftSmileWide`, `RightSmileWide` | The rest of the way to a wide smile, on top of the others: the lips draw back from the teeth, and the cheek gets round | - |
 | `LeftLipStretch`, `RightLipStretch` | The corner goes to the side | The corner goes to the middle, as for a round mouth |
 | `LeftUpperLipUp`, `RightUpperLipUp` | The upper lip rises from the teeth | It covers them |
 | `LowerLipDown` | The lower lip bares the lower teeth | It follows a raised upper lip, so the mouth stays closed |
@@ -93,6 +94,20 @@ its weight: half of the smile is a friendly one with closed lips, and only the w
 | `human.core/expressions/angry` | Low brows, narrow lids, pressed lips, and wide nostrils |
 
 A test wears every expression and each unit at both ends on eight people and looks for a tooth in a lip.
+
+### A face that changes
+
+A game changes the face of a character through the values of its `HumanFacialPose`. `changing_face` gives the units on
+the way from one expression to another one:
+
+```rust,ignore
+// `share` goes evenly from 0 to 1 in about half a second.
+let units = changing_face(&rest, &surprise, share);
+face.layer.set_values(units);
+```
+
+On a person the parts of a face do not move together. The brows and the lids begin, the nose and the cheeks follow, and the
+mouth comes last. The left side is a little ahead of the right one. A blink of `HumanFaceMotion` goes on top.
 
 Examples:
 
@@ -156,15 +171,18 @@ Examples:
    A channel is transferred when its values vary beyond `1e-5`, or when a key is more than
    `1e-4` m from the source rest pose. A static channel equal to the rest pose is discarded,
    so no source offset replaces a fitted bone length.
-6. Solve the legs for the feet. The middle between the hips and both ankles take the path of the source,
+6. Solve the legs for the feet. The middle between the hips and the balls of both feet take the path of the source,
    relative to the root and scaled by the ratio of the leg lengths:
 
    ```text
    target_point = standing_point + (source_point - source_rest_point) * scale
    ```
 
-   The standing point of an ankle is above its own flat sole, so a foot that is on the ground in the
-   source is on the ground on each body, and a planted foot does not slide. Hip and knee follow from the law
+   The ball is the point of the flat sole below the joint of the toes. A foot rolls and turns on it, and its ankle lies
+   elsewhere above the sole on each body. So a foot that is on the ground in the source is on the ground on each
+   body, and a planted foot does not slide, also while its heel lifts or it turns. A foot that points away from the ground, as
+   in a crawl or in a flip, takes the path of the ankle: the feet of two bodies have other lengths, so its ball can be out
+   of reach. Hip and knee follow from the law
    of cosines and keep the plane of the source knee. The pelvis joint takes the place that puts the hips
    there: it lies elsewhere between the hips of the two bodies. When a foot under the hips is out of reach, because the
    hips of the body are wider, the pelvis goes down by up to 5 cm.
@@ -179,6 +197,8 @@ Adapter version 4 transfers a constant pelvis offset from the source rest pose.
 Adapter version 5 uses rest frames without the offsets between the two spines, hands, and feet, solves the
 legs for the feet, makes the elbows and the knees hinges, and lets the collar bones follow the arms.
 Adapter version 6 rolls a straight limb evenly and takes more samples where a limb turns fast.
+Adapter version 7 leads the ball of each foot along the path of the source in place of the ankle, and carries the holds of a
+[clip for two](#two-humans-who-hold-hands).
 
 ## Arms and clothes
 
@@ -196,6 +216,26 @@ A clip can rely on it: a hand that is written a little inside the waist rests at
 The plugin does it at the end of `HumanPlaybackSet::Animation` for the pose of a clip and of the game layer, and never for a pose that the
 host makes. In a short fade a hand can come deep into the body within one frame. So the arm comes out at up to 1 m/s and 5 rad/s in place of a twitch.
 A GLB file has the moved arms in its tracks.
+
+## Two humans who hold hands
+
+A dance is two clips that fit together, one for each human, such as `Couple_Dance_Loop` (the man) and `Couple_Dance_F_Loop`
+(the woman) of `human.motion`. Both humans stand at the same place with the same turn: their steps are in the clips.
+
+The clips are written for one couple. On other bodies the same hands miss each other by a hand's breadth. So each clip
+also knows its **holds** (`AdaptedClip::holds`): the hand of its human, the hand of the partner, the grip, and the time from which
+to which they are together. `human_core::reach::join` closes the gap in the poses of both humans:
+
+- The hands meet in the middle between both, or as near to it as both arms reach. An arm never gets longer.
+- Shoulder and elbow turn, and the elbow keeps its axis. Nothing else of the pose moves.
+- In a grip of the `palms` the hands turn until the palms face each other. In a grip of the `fingers` each hand keeps its direction,
+  and hands above the shoulders go over both heads. So one human can turn under the arm of the other.
+- The hands come together and part within the `fade` of the hold, and a hold can go on over the end of a loop.
+
+`human_core::reach::reach` brings one palm to a point of the world, for example to a door handle.
+
+The plugin does it for a human with a [`HumanPartner`](integration.md#two-humans-in-one-clip). A GLB file holds one human, so its
+clips have no holds: the hands of two files meet only as far as their bodies agree with the couple of the clips.
 
 ## Independent playback
 

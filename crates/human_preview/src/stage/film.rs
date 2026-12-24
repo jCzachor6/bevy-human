@@ -31,7 +31,7 @@ use bevy::{
 use bevy_human::{
     HumanAnimation, HumanBuildState, HumanCharacter, HumanDiagnostics, HumanDimensions,
     HumanFaceMotion, HumanFacialPose, HumanGamePlugin, HumanInspection, HumanLocomotion, HumanLod,
-    HumanLodLevel, HumanLodState, HumanMotion, HumanMotionSet, HumanPackageRegistry,
+    HumanLodLevel, HumanLodState, HumanMotion, HumanMotionSet, HumanPackageRegistry, HumanPartner,
     HumanPlaybackSet, HumanPlugin, HumanProgressive, HumanRecipe, HumanRequest,
     HumanResourceLimits, HumanSet, HumanSkeleton, HumanStage,
     human_core::{
@@ -228,7 +228,8 @@ pub(super) fn shoot(
         // The camera and the eyes follow the pose of this frame.
         .add_systems(
             PostUpdate,
-            frame
+            (turn_heads, frame)
+                .chain()
                 .after(HumanPlaybackSet::Animation)
                 .before(HumanPlaybackSet::Face),
         );
@@ -281,7 +282,7 @@ fn direct(world: &mut World) {
             eprintln!("{error}");
             world.write_message(AppExit::error());
         }
-        world.resource_mut::<StageTime>().0 = film.time;
+        world.resource_mut::<StageTime>().0 = film.moment();
     });
 }
 
@@ -316,7 +317,8 @@ impl Film {
             ))
             .id();
         let backdrop = self.script.backdrop.as_deref();
-        look::dress(world, self.camera, self.script.look, backdrop)?;
+        let lamps = &self.script.lamps;
+        look::dress(world, self.camera, self.script.look, backdrop, lamps)?;
         if self.probes {
             look::probes(world, Vec3::from(self.script.actors[0].at));
         }
@@ -354,6 +356,15 @@ impl Film {
                     .insert(HumanLod::Fixed(*level));
             }
             self.actors.push(entity.id());
+        }
+        for (actor, entity) in self.script.actors.iter().zip(&self.actors) {
+            if let Some(partner) = actor.partner {
+                let partner = self
+                    .actors
+                    .get(partner)
+                    .ok_or("a partner is not in the script")?;
+                world.entity_mut(*entity).insert(HumanPartner(*partner));
+            }
         }
         Ok(())
     }
@@ -420,16 +431,19 @@ impl Film {
             if !actor.faces.is_empty()
                 && let Some(mut face) = world.get_mut::<HumanFacialPose>(*entity)
             {
-                face.layer.set_values(actor.face(self.time));
+                face.layer.set_values(actor.face(self.moment()));
             }
             if !actor.moves.is_empty()
                 && let Some(mut transform) = world.get_mut::<Transform>(*entity)
             {
-                let (at, yaw) = actor.place(self.time);
+                let time = self.moment();
+                let (at, yaw) = actor.place(time);
                 transform.translation = at;
                 transform.rotation = Quat::from_rotation_y(yaw.to_radians());
                 if let Some(mut motion) = world.get_mut::<HumanMotion>(*entity) {
-                    motion.velocity = (actor.place(self.time + self.step).0 - at) / self.step;
+                    motion.velocity = (actor.place(time + self.step).0 - at) / self.step;
+                    // Above its floor it is in a jump.
+                    motion.grounded = at.y < actor.at[1] + 0.005;
                 }
             }
         }
@@ -470,6 +484,16 @@ impl Film {
                     actor.recipe.display()
                 );
             }
+        }
+    }
+
+    /// The script time of the current frame. Before the first picture of a film that repeats, it is
+    /// the end of the film.
+    fn moment(&self) -> f32 {
+        if self.script.loops {
+            self.time.rem_euclid(self.script.seconds.max(self.step))
+        } else {
+            self.time
         }
     }
 
@@ -628,6 +652,46 @@ fn eyes(root: Entity, heads: &Heads, transforms: &TransformHelper) -> Option<Vec
     Some(posed.unwrap_or_else(|| place.transform_point(rest)))
 }
 
+/// The joints that turn a head, and their parts of the way.
+const NECK: [(&str, f32); 2] = [("neck_01", 0.4), ("Head", 0.6)];
+
+/// Turn the heads by the looks of the script, on top of the clips. A clip writes its joints again in each frame.
+fn turn_heads(
+    film: Res<Film>,
+    skeletons: Query<&HumanSkeleton>,
+    parents: Query<&ChildOf>,
+    mut joints: ParamSet<(TransformHelper, Query<&mut Transform>)>,
+) {
+    for (root, actor) in film.actors.iter().zip(&film.script.actors) {
+        let head = actor.look(film.moment()).1;
+        let Some(skeleton) = skeletons.get(*root).ok().filter(|_| head != Vec3::ZERO) else {
+            continue;
+        };
+        for (name, share) in NECK {
+            let joint = skeleton.names.iter().position(|own| own == name);
+            let Some(joint) = joint.map(|i| skeleton.joints[i]) else {
+                continue;
+            };
+            let transforms = joints.p0();
+            let turn = |entity| transforms.compute_global_transform(entity).ok();
+            let Some((body, parent)) = parents
+                .get(joint)
+                .ok()
+                .and_then(|parent| Some((turn(*root)?, turn(parent.parent())?)))
+            else {
+                continue;
+            };
+            // The body turns the way of the actor, and the parent brings it to the joint.
+            let frame = parent.rotation().inverse() * body.rotation();
+            let [yaw, pitch, roll] = (head * share).to_array().map(f32::to_radians);
+            let own = frame * Quat::from_euler(EulerRot::YXZ, yaw, pitch, roll) * frame.inverse();
+            if let Ok(mut transform) = joints.p1().get_mut(joint) {
+                transform.rotation = (own * transform.rotation).normalize();
+            }
+        }
+    }
+}
+
 /// Aim the camera, set its lens, and turn the eyes of the actors.
 fn frame(
     mut film: ResMut<Film>,
@@ -636,7 +700,7 @@ fn frame(
     mut faces: Query<&mut HumanFaceMotion>,
     mut lens: Commands,
 ) {
-    let time = film.time;
+    let time = film.moment();
     let shots = &film.script.camera;
     // The shot before this time and the one after it.
     let next = shots.iter().position(|shot| shot.t > time);
@@ -735,7 +799,7 @@ fn frame(
         let Ok(mut face) = faces.get_mut(*root) else {
             continue;
         };
-        let target = match actor.gaze {
+        let target = match actor.look(time).0 {
             Gaze::Ahead => None,
             Gaze::Camera => Some(eye),
             Gaze::Point(point) => Some(Vec3::from(point)),
@@ -776,7 +840,7 @@ mod tests {
         let mut world = World::new();
         let camera = world.spawn_empty().id();
         world.insert_resource(Film {
-            writer: Writer::new(path, script.size, 1, script.fps).unwrap(),
+            writer: Writer::new(path, script.size, 1, script.fps, 1).unwrap(),
             script,
             probes: false,
             start: 0.0,
@@ -793,6 +857,9 @@ mod tests {
             followed: None,
             began: Instant::now(),
             early: BTreeMap::new(),
+            waiting: Vec::new(),
+            repeats: Vec::new(),
+            told: Vec::new(),
         });
         world.run_system_once(frame).unwrap();
         let place = GlobalTransform::from(*world.get::<Transform>(camera).unwrap());

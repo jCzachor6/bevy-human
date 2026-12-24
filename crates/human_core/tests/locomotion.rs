@@ -48,6 +48,7 @@ fn stepping(duration: f32, left: impl Fn(f32) -> f32, right: impl Fn(f32) -> f32
         times,
         samples,
         rest_root: LocalTransform::default(),
+        holds: Vec::new(),
     }
 }
 

@@ -17,9 +17,9 @@ import bevy_pbr::render::pbr_bindings::material_indices;
 
 // The layout matches `EyeValues` in `eye.rs`.
 struct EyeValues {
-    // The angle of the edge of the iris from the gaze axis, its distance from the middle of the
-    // image, the angle at the border of the image, and the height of the cornea in radii.
-    shape: vec4<f32>,
+    // The distance of the edge of the iris from the middle of the image, the angle from the gaze
+    // axis at the border of the image, and the height of the cornea in radii.
+    shape: vec3<f32>,
     // The roughness of the cornea and of the film on the white, the strength of the coat, and
     // the depth of the fibres of the iris.
     surface: vec4<f32>,
@@ -74,18 +74,19 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let values = eye_values;
 
     var pbr = pbr_input_from_standard_material(in, is_front);
-    let edge = values.shape.x;
-    let reach = values.shape.y;
+    let reach = values.shape.x;
 
     // The direction from the middle of the eyeball in its own frame: x to the left side of the
     // character, y up and z along the gaze. The image maps the angle from the gaze axis.
-    let nose = in.world_tangent.w;
+    // The mesh gives the side of the nose and the angle of the edge of the iris.
+    let nose = sign(in.world_tangent.w);
+    let edge = abs(in.world_tangent.w);
     let place = in.uv - 0.5;
     let distance = length(place);
     let ray = vec2(-nose * place.x, -place.y) / max(distance, 1e-5);
     let outer = saturate((distance - reach) / (0.5 - reach));
     let angle = select(
-        edge + (1.0 - sqrt(1.0 - outer)) * (values.shape.z - edge),
+        edge + (1.0 - sqrt(1.0 - outer)) * (values.shape.y - edge),
         distance / reach * edge,
         distance < reach,
     );
@@ -108,7 +109,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Look through the cornea at the plane of the iris.
     let eye_view = to_eye * pbr.V;
     let bulge = 1.0 - min(share * share, 1.0);
-    let entry = normal * (1.0 + values.shape.w * bulge * bulge);
+    let entry = normal * (1.0 + values.shape.z * bulge * bulge);
     let inward = refract(-eye_view, clear, 1.0 / WATER);
     let depth = max(entry.z - IRIS_PLANE, 0.0) / max(-inward.z, 0.3);
     let disc = (entry.xy + inward.xy * depth) / sin(edge);

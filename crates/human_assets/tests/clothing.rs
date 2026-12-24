@@ -266,23 +266,23 @@ fn transfer_oracle_casual_suit() {
     for (name, text) in [
         (
             "dressed",
-            include_str!("../../../assets/humans/dressed.human.json"),
+            include_str!("recipes/dressed.human.json"),
         ),
         (
             "dressed-short",
-            include_str!("../../../assets/humans/dressed-short.human.json"),
+            include_str!("recipes/dressed-short.human.json"),
         ),
         (
             "dressed-tall",
-            include_str!("../../../assets/humans/dressed-tall.human.json"),
+            include_str!("recipes/dressed-tall.human.json"),
         ),
         (
             "dressed-heavy",
-            include_str!("../../../assets/humans/dressed-heavy.human.json"),
+            include_str!("recipes/dressed-heavy.human.json"),
         ),
         (
             "dressed-long-arms",
-            include_str!("../../../assets/humans/dressed-long-arms.human.json"),
+            include_str!("recipes/dressed-long-arms.human.json"),
         ),
     ] {
         bodies.push((
@@ -489,7 +489,7 @@ fn generated_wardrobe_generates() {
     let assets = body_assets(&body_model, &packages[0].load_targets(&model_id).unwrap()).unwrap();
 
     let mut recipe =
-        HumanRecipe::from_json(include_str!("../../../assets/humans/dressed.human.json"))
+        HumanRecipe::from_json(include_str!("recipes/dressed.human.json"))
             .unwrap()
             .into_recipe();
     let cloth_names = ["trousers", "tunic", "belt", "buckle", "shoes"];

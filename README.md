@@ -32,7 +32,7 @@ cargo run --locked -p bevy_human --features example-window --example starter -- 
 ```
 
 A dressed player walks in a circle with a baton in the right hand. Hold **Shift** to run.
-Hold **Space** to stand. Press **C** to change the tunic material while the player moves.
+Hold **Space** to stand. Press **C** to dye the jerkin while the player moves.
 
 ```sh
 cargo run --locked -p bevy_human --features example-window --example crowd -- assets/packs
@@ -87,7 +87,7 @@ See [the starter systems](docs/integration.md#move-and-equip-the-player) and
 `human_tool` separates CLI parsing, application services, data interfaces, and local
 adapters. See [tool architecture](docs/tool-architecture.md) for reuse and extension.
 
-`human_face` runs its programs on the crate [`infinite_props`](https://crates.io/crates/infinite_props) 2.1.2,
+`human_face` runs its programs on the crate [`infinite_props`](https://crates.io/crates/infinite_props) 2.2.0,
 the Infinite Props runtime without an engine. The source of that crate is in the repository
 [bevy-infinite-props](https://github.com/jCzachor6/bevy-infinite-props).
 
@@ -114,14 +114,15 @@ and the hair solver. Recipes that select any of them fail with an error at the f
 The wardrobe revision is `generated-hm08-v3`: the same five garments and proxy, without hair.
 [Convert 0.6 recipes](docs/exports.md#upgrade-to-07) without hair to the new wardrobe revision.
 Its second change adds the optional [`hair` object](schemas/human.contract.md#scalp-hair) and the crate
-`bevy_human_hair`. A recipe selects one of [five styles](docs/hair.md). The build keys include the shape of the hair and the
+`bevy_human_hair`. A recipe selects one of [seven styles](docs/hair.md). The build keys include the shape of the hair and the
 identity of its generator. In Bevy the hair has its own [material](docs/hair.md#material), with reflections along the
 fibers, gray fibers and a soft edge. It has [four detail levels](docs/hair.md#detail-levels), and with the feature
 `hair-motion` a [solver](docs/integration.md#moving-hair) moves it on the GPU: it swings, lies on the shoulders and the
 garments, and answers the wind.
 
 Release `1.0.0` removes tinyNeDO and `physics.breasts`. The feature `cloth-motion` has a solver of this repository
-that moves skirts, coats, cloaks and straps. See [what replaces the old parts](docs/exports.md#upgrade-to-10).
+that moves skirts, coats, cloaks and straps, and `physics.jelly` moves the [soft parts of the body](docs/integration.md#soft-parts-of-the-body).
+See [what replaces the old parts](docs/exports.md#upgrade-to-10).
 
 ## Run
 

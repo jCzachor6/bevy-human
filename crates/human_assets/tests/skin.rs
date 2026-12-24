@@ -228,8 +228,8 @@ fn the_proxy_body_has_its_texture_coordinates_on_the_islands() {
     let found = layout(&imported.base);
     let layout: &Layout = found.as_ref().as_ref().expect("layout");
     for recipe in [
-        include_str!("../../../assets/humans/dressed.human.json"),
-        include_str!("../../../assets/humans/dressed-proxy.human.json"),
+        include_str!("recipes/dressed.human.json"),
+        include_str!("recipes/dressed-proxy.human.json"),
     ] {
         let mut recipe = HumanRecipe::from_json(recipe).unwrap().into_recipe();
         // Without clothes, no part of the body is masked.
@@ -374,6 +374,7 @@ fn the_painted_skin_of_the_real_body_is_whole_and_the_same_with_each_number_of_t
         age: 0.5,
         gender: 0.5,
         layout,
+        eyes: None,
         fine: false,
         threads,
     };
@@ -497,6 +498,209 @@ fn the_painted_skin_of_the_real_body_is_whole_and_the_same_with_each_number_of_t
         mean < 3.0 && high < 14.0,
         "mean {mean}, 99th percentile {high}"
     );
+}
+
+/// The makeup around the eyes belongs to the lids of one body. It covers the islands of the lids
+/// and the head around them, and goes on over their border without a step, also in the fine colour
+/// of a human near the camera.
+#[cfg(feature = "ips")]
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core"]
+fn makeup_goes_on_over_the_border_of_the_lids_of_each_body() {
+    use human_face::skin::{SkinRequest, paint};
+    use serde_json::json;
+    let packages = packages();
+    let catalog = Arc::new(merge_catalogs(&packages[..1]).unwrap());
+    let id: AssetId = "human.core/models/hm08".parse().unwrap();
+    let imported = packages[0].load_model(&id).unwrap();
+    let assets = body_assets(&imported, &packages[0].load_targets(&id).unwrap()).unwrap();
+    let base = Arc::new(imported.base.clone());
+    let found = layout(&base);
+    let layout: &Layout = found.as_ref().as_ref().expect("layout");
+    let full = json!({
+        "eyeshadow": {"inputs": {"strength": 1.0, "height": 1.0, "outer": 1.0, "lower": 1.0}},
+        "eyeliner": {},
+    });
+    let mut keys = Vec::new();
+    for people in ["caucasian", "asian", "african"] {
+        let painted = |makeup: Option<&serde_json::Value>| {
+            let mut recipe = json!({
+                "format": "bevy-human", "id": people, "model": id,
+                "packages": [{"id": "human.core", "revision": "hm08-v1"}],
+                "body": {"gender": 0.0, "phenotype": {"caucasian": 0.0, "asian": 0.0, "african": 0.0}},
+                "skin": {"seed": 3, "inputs": {"tone": "#c58c6a"}},
+            });
+            recipe["body"]["phenotype"][people] = json!(1.0);
+            if let Some(makeup) = makeup {
+                recipe["makeup"] = makeup.clone();
+            }
+            let human = ResolvedHuman::with_body(
+                HumanRecipe::from_json(&recipe.to_string()).unwrap(),
+                Arc::clone(&catalog),
+                Arc::clone(&base),
+                assets.clone(),
+                &capabilities(),
+            )
+            .unwrap();
+            let eyes = human.eye_chart().unwrap();
+            assert_eq!(
+                eyes.as_ref().map(|eyes| eyes.key()),
+                human.makeup_body().unwrap()
+            );
+            let recipe = human.recipe.recipe();
+            let request = SkinRequest {
+                skin: &human_core::skin::resolved(recipe),
+                face_seed: recipe.face.seed,
+                age: recipe.body.age,
+                gender: recipe.body.gender,
+                layout,
+                eyes: eyes.as_ref(),
+                fine: true,
+                threads: 4,
+            };
+            (
+                request.key().unwrap(),
+                eyes.is_some(),
+                paint(&request).unwrap(),
+            )
+        };
+        let ((_, none, bare), (key, chart, worn)) = (painted(None), painted(Some(&full)));
+        assert!(!none && chart, "only makeup needs the chart of the eyes");
+        // The same makeup on another body has other images.
+        assert!(!keys.contains(&key), "{people}");
+        keys.push(key);
+
+        let pixel = |color: &[u8], at: Vec2| -> [f32; 3] {
+            // Between the four nearest pixels of the fine colour, as a renderer reads it.
+            let at = at * 2.0 - 0.5;
+            let (part, first) = (at.fract(), at.floor());
+            let index = (first.y as usize * 2 * SIZE as usize + first.x as usize) * 4;
+            let below = 2 * SIZE as usize * 4;
+            [0, 1, 2].map(|channel| {
+                let value = |offset: usize| f32::from(color[index + offset + channel]);
+                let above = value(0) + (value(4) - value(0)) * part.x;
+                let under = value(below) + (value(below + 4) - value(below)) * part.x;
+                above + (under - above) * part.y
+            })
+        };
+        let most = |a: [f32; 3], b: [f32; 3]| {
+            (0..3)
+                .map(|channel| (a[channel] - b[channel]).abs())
+                .fold(0.0, f32::max)
+        };
+        // How strong the makeup is at the border of each eye, and the largest step there.
+        let mut changed = [0, 0];
+        let mut steps = Vec::new();
+        for seam in layout.seams().iter().filter(|seam| seam.weight == 255) {
+            let owner = layout.owners()[seam.pixel as usize];
+            let Some(place) = PLACEMENTS.get(usize::from(owner)) else {
+                continue;
+            };
+            // The other border of a lid goes into the socket, where nobody sees it.
+            let beside = layout.placement(seam.twin.x as u32, seam.twin.y as u32);
+            if place.region != Region::Lids || beside.is_none_or(|p| p.region != Region::Head) {
+                continue;
+            }
+            let (own, twin) = (pixel(&worn.color, seam.own), pixel(&worn.color, seam.twin));
+            steps.push(most(own, twin));
+            if most(own, pixel(&bare.color, seam.own)) > 24.0 {
+                changed[usize::from(place.left)] += 1;
+            }
+        }
+        steps.sort_by(f32::total_cmp);
+        let high = steps[steps.len() * 99 / 100];
+        assert!(high < 14.0, "{people}: a step of {high} at the border");
+        // The shade crosses the border on both eyes.
+        assert!(
+            changed.iter().all(|count| *count > steps.len() / 12),
+            "{people}: {changed:?} of {}",
+            steps.len()
+        );
+    }
+}
+
+/// A lipstick colours both lips on both sides of the face, over the centre line, and nothing else.
+#[cfg(feature = "ips")]
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core"]
+fn a_lipstick_colours_the_lips_of_the_real_body_alone() {
+    use human_core::{recipe::SkinLayer, skin::Placement};
+    use human_face::skin::{SkinRequest, paint};
+    let packages = packages();
+    let id: AssetId = "human.core/models/hm08".parse().unwrap();
+    let base = packages[0].load_model(&id).unwrap().base;
+    let found = layout(&base);
+    let layout: &Layout = found.as_ref().as_ref().expect("layout");
+    let painted = |lipstick: bool| {
+        let mut skin: human_core::recipe::Skin = serde_json::from_str(
+            r##"{"seed": 3, "inputs": {"tone": "#c58c6a", "lips": "#b06a5c", "lip_fullness": 0.5}}"##,
+        )
+        .unwrap();
+        if lipstick {
+            let own: SkinLayer = serde_json::from_str(
+                r##"{"inputs": {"tint": "#5a1030", "strength": 1.0, "fullness": 0.5}}"##,
+            )
+            .unwrap();
+            skin.layers.insert("makeup/lipstick".into(), own);
+        }
+        let request = SkinRequest {
+            skin: &skin,
+            face_seed: 0,
+            age: 0.5,
+            gender: 0.0,
+            layout,
+            eyes: None,
+            fine: false,
+            threads: 4,
+        };
+        paint(&request).unwrap()
+    };
+    let (bare, worn) = (painted(false), painted(true));
+    let step = |pixel: usize| {
+        let at = pixel * 4;
+        (at..at + 3)
+            .map(|i| bare.color[i].abs_diff(worn.color[i]))
+            .max()
+            .unwrap()
+    };
+    let place = |pixel: usize| PLACEMENTS.get(usize::from(layout.owners()[pixel]));
+    let changed: Vec<usize> = (0..layout.owners().len())
+        .filter(|p| step(*p) > 40)
+        .collect();
+    let on = |test: &dyn Fn(&Placement) -> bool| {
+        let own = changed.iter().filter(|p| place(**p).is_some_and(test));
+        own.count()
+    };
+    let lips = |left: bool| on(&|p| p.region == Region::Lips && p.left == left);
+    let (right, left) = (lips(false), lips(true));
+    assert!(
+        right > 3000 && right.abs_diff(left) < right / 20,
+        "{right} {left}"
+    );
+    // The head has a small copy of the lips for a proxy body. It wears the same lipstick, and
+    // nothing else on the head has any.
+    let copies: std::collections::BTreeSet<_> = layout.reduced().iter().map(|r| r.pixel).collect();
+    let copied = changed.iter().filter(|p| copies.contains(&(**p as u32)));
+    let copied = copied.count();
+    assert!(copied > right / 20, "{copied}");
+    assert_eq!(changed.len(), right + left + copied);
+    // At the centre line of the face the paint of both sides meets, without a bare pixel.
+    let mut met = 0;
+    for pixel in &changed {
+        let side = |pixel| {
+            place(pixel)
+                .filter(|p| p.region == Region::Lips)
+                .map(|p| p.left)
+        };
+        for beside in [pixel + 1, pixel + SIZE as usize] {
+            if side(beside).is_some_and(|left| side(*pixel).is_some_and(|own| own != left)) {
+                let (own, other) = (step(*pixel), step(beside));
+                assert!(own.abs_diff(other) < 12, "{pixel}: {own} beside {other}");
+                met += 1;
+            }
+        }
+    }
+    assert!(met > 40, "{met}");
 }
 
 /// The meshes of the nostril, the fingernails, the toenails, the lips and the eyelids: a
@@ -744,6 +948,7 @@ fn a_shaved_beard_keeps_to_its_place_on_the_real_body() {
             age: 0.5,
             gender: 0.5,
             layout,
+            eyes: None,
             fine,
             threads: 4,
         };
@@ -879,6 +1084,7 @@ fn dirt_lies_on_the_neck_and_the_hands_of_the_real_body_and_under_its_nails() {
             age: 0.5,
             gender: 0.5,
             layout,
+            eyes: None,
             fine: false,
             threads: 4,
         })
@@ -966,6 +1172,7 @@ fn paint_time_of_the_real_body() {
             age: 0.8,
             gender: 0.5,
             layout,
+            eyes: None,
             fine,
             threads: 4,
         };

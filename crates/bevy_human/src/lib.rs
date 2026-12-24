@@ -14,15 +14,23 @@ mod game;
 mod hair_motion;
 #[cfg(feature = "hair-motion")]
 pub use hair_motion::{HumanHairMotion, HumanHairMotionStatus};
+#[cfg(feature = "render")]
+mod jelly;
+#[cfg(feature = "render")]
+pub use jelly::HumanJelly;
 mod lifecycle;
 #[cfg(feature = "render")]
 mod lod;
+mod partner;
+pub use partner::HumanPartner;
 mod playback;
 mod registry;
-#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
+#[cfg(feature = "render")]
 mod simulation;
+#[cfg(feature = "render")]
+pub use simulation::HumanSimulationReset;
 #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
-pub use simulation::{HumanSimulationReset, HumanWind};
+pub use simulation::HumanWind;
 #[cfg(feature = "render")]
 pub mod shading;
 #[cfg(feature = "render")]
@@ -102,8 +110,9 @@ pub enum HumanPlaybackSet {
     /// of joints after the clips and the face wrote them. The plugin puts nothing here.
     Corrections,
     /// The place for inverse kinematics after the corrections, for example a hand that reaches a
-    /// target or a foot on the ground. The plugin puts nothing here and has no solver of its own.
-    /// A system here can read the world transforms of the pose with `TransformHelper`.
+    /// target or a foot on the ground. The plugin joins the hands of two humans here when their
+    /// clips hold them ([`HumanPartner`]). A system here can read the world transforms of the pose
+    /// with `TransformHelper`, and [`human_core::reach`] moves an arm.
     Ik,
     /// Turns the joints that only shape the skin, such as the twist of a forearm, by a part of
     /// the joints that they follow ([`human_core::rig::Helper`]). It runs after every set that
@@ -178,6 +187,7 @@ impl Plugin for HumanPlugin {
                     )
                         .chain()
                         .in_set(HumanPlaybackSet::Face),
+                    partner::hold_hands.in_set(HumanPlaybackSet::Ik),
                     playback::follow_joints.in_set(HumanPlaybackSet::Helpers),
                     sockets::place_sockets.in_set(HumanPlaybackSet::Sockets),
                 )
@@ -244,8 +254,11 @@ impl Plugin for HumanPlugin {
                     .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
             );
         }
-        #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
-        simulation::install(app);
+        #[cfg(feature = "render")]
+        {
+            simulation::install(app);
+            jelly::plugin(app);
+        }
         #[cfg(feature = "hair-motion")]
         hair_motion::plugin(app);
         #[cfg(feature = "cloth-motion")]
@@ -261,6 +274,8 @@ impl Plugin for HumanPlugin {
 }
 
 pub mod prelude {
+    #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
+    pub use crate::HumanWind;
     pub use crate::{
         HumanAction, HumanActionCancel, HumanActionClips, HumanActionMask, HumanActionSet,
         HumanActions, HumanActive, HumanAnimation, HumanAnimationEvent, HumanAnimationEventKind,
@@ -283,9 +298,9 @@ pub mod prelude {
     pub use crate::{HumanClothMotion, HumanClothMotionStatus};
     #[cfg(feature = "hair-motion")]
     pub use crate::{HumanHairMotion, HumanHairMotionStatus};
-    #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
-    pub use crate::{HumanSimulationReset, HumanWind};
     #[cfg(feature = "render")]
-    pub use crate::{edit_human_image, edit_human_material, human_material};
+    pub use crate::{
+        HumanJelly, HumanSimulationReset, edit_human_image, edit_human_material, human_material,
+    };
     pub use human_core::{HumanError, HumanRecipe, recipe::ValidatedRecipe};
 }
