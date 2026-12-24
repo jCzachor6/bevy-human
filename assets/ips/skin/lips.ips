@@ -118,11 +118,9 @@ asset SkinLips {
       paint(upper, lip, m.base, mo.mucosa, m.light, male)
       surface.paint(valley, color.set_a(color.scale(lip, 0.62), 118), blend = surface.source_over)
     }
-    // The skin beside the corner of the mouth lies in its shade. The mesh has a small rim there,
-    // which would catch each lamp from the other side.
+    // The skin beside the corner of the mouth lies in its shade.
     layer beside(alpha = surface.source_over) {
       corner(upper, color.mix(m.shadow, #6a2f24, 0.35), 200)
-      rim(upper, m.shadow, 96, 1)
     }
     surface.paint(beside, blend = surface.source_over)
     clip(cover) {
@@ -182,7 +180,6 @@ asset SkinLips {
         corner(upper, #5a5a5a, 235)
         seam(upper, #2a2a2a)
       }
-      rim(upper, #505050, 255, 3)
     }
     occluded = occlusion
 
@@ -356,14 +353,6 @@ asset SkinLips {
   // A soft spot around the corner of the mouth, on the lips and on the skin beside them.
   corner(upper: f32, tint: color, alpha: i32) {
     glow(0.0, row(meet(upper), upper), 50.0, 66.0, tint, alpha)
-  }
-
-  // The inner side of the rim that the mesh has beside the corner. One glow covers two thirds at
-  // most, and three of them nearly all.
-  rim(upper: f32, tint: color, alpha: i32, times: i32) {
-    for i in 0..times {
-      glow(0.0, row(4.6, upper), 36.0, 46.0, tint, alpha)
-    }
   }
 
   // One lip in colour, without its grooves.

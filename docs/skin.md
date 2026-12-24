@@ -190,8 +190,7 @@ at 0 and 1 with `material-maps` to compare the dry and wet surfaces. To inspect 
 line separately, disable `face.teeth.enabled` and use `--view lips`.
 
 With `body.gender` the red changes from that of a woman to that of a man. It takes 16% of the tone of the skin for a woman and
-45% for a man, and his lips are drier, with a softer border. The skin beside the corner of the mouth has a small rim in the body
-mesh. The occlusion map closes it for a lamp from the side, which would leave a bright dot there.
+45% for a man, and his lips are drier, with a softer border.
 
 On the head island the mouth of `hm08` is about 66 pixels wide. That is too few pixels for a close view,
 so the lips have an island of their own. The polygons around the mouth opening are a grid: rings of

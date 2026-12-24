@@ -324,7 +324,7 @@ The file `assets/ips/README.md` describes what each seed rolls and the seeds of 
 To change a program:
 
 1. Change the `.ips` file. The [iprop-asset skill](https://github.com/jCzachor6/iprop-asset-skill) shows how to check each seed.
-2. Compile the programs with the compiler `ipc` of the Infinite Props SDK 2.1.2:
+2. Compile the programs with the compiler `ipc` of the Infinite Props SDK 2.2.0:
 
    ```sh
    scripts/build-ips.sh path/to/sdk/bin/ipc
@@ -389,8 +389,15 @@ set_painter(Box::new(GamePainter));
 ```
 
 A painter runs any compiled program: the face parts and the [painted skin](skin.md) use the same interface.
-The programs are compiled by `ipc` 2.1.2, so a painter needs an Infinite Props runtime 2.1.2 (the layers of the skin state how a regional draw blends into the image).
+The programs are compiled by `ipc` 2.2.0, so a painter needs an Infinite Props runtime 2.2.0 (the layers of the skin state how a regional draw blends into the image).
 Several threads call `run` at the same time. Call `set_painter` one time, before the first human is built.
 A second call has no effect and returns `false`.
 Without the feature and without a painter, a build with an enabled face part or with the painted skin fails,
 and the error tells you that the build has no painter.
+
+## Known limits
+
+- The body mesh has a small rim beside each corner of the mouth. A low lamp from the other side lights its inner wall, which leaves a small bright dot.
+- Strong values of `eyes/*-epicanthus-in|out` lift the skin at the inner corner of the eye off the ball, as in the raw shape. A gap shows there, also below a shut lid.
+- `sculpt/...` moves the skin within 3 mm of a corner of the mouth in one piece. It can move the corner, but not change its shape.
+- An exported file has the hairs of the brows and the lashes with their real width. A viewer without the strand material shows them thinner from afar, and with aliasing.
