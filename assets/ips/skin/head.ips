@@ -6,9 +6,11 @@
 //
 // A face has no single colour. Blood shows on the cheeks, the nose, the ears and the chin,
 // uneven and in patches: more so on a man (`gender` 1), while the skin of a woman is smoother.
-// The hollows are cooler and greyer: the temple, the root of the nose, below the cheekbone. The forehead and the jaw are yellower, the skin around the eyes is
-// darker and cooler. On dark skin the rim of the face has the most melanin and its middle is
-// lighter. Smaller patches and specks of blood and melanin cover all of it.
+// The hollows are cooler and greyer: the temple, the root of the nose, below the cheekbone. The
+// forehead and the jaw are yellower, the skin around the eyes is darker and cooler. On dark skin
+// the rim of the face has the most melanin and its middle is lighter. Smaller patches and specks
+// of blood and melanin cover all of it. None of them has a hard rim: pale spots with a rim leave
+// the red between them as a net.
 //
 // The nostril is a mesh region: bevy-human gives the polygons around it as a region whose
 // canvas is a disc of 200 by 200 pixels. The middle of the nostril is in the middle of the
@@ -73,13 +75,13 @@ asset SkinHead {
     broad = noise.mask({0, 0}, {1380, 1460}, noise.mode_fbm, {0.030, 0.033} / K, 0.0, key.fork("broad"), octaves = 2, softness = 0.9, comparison = noise.above, warp_amount = 0.35)
     patches = noise.mask({0, 0}, {1380, 1460}, noise.mode_fbm, {0.098, 0.106} / K, 0.03, key.fork("patches"), octaves = 2, softness = 0.9, comparison = noise.above, warp_amount = 0.4)
     // Only the face and the ear show the mottles.
-    mottles = noise.mask({700, 660}, {680, 660}, noise.mode_fbm, {0.30, 0.33} / K, 0.02, key.fork("mottles"), octaves = 2, softness = 0.6, comparison = noise.above, warp_amount = 0.2)
+    mottles = noise.mask({700, 660}, {680, 660}, noise.mode_fbm, {0.30, 0.33} / K, 0.0, key.fork("mottles"), octaves = 3, softness = 1.0, comparison = noise.above, warp_amount = 0.2)
     flush(m.blood, 0.040 * ruddy)
     clip(patches) {
       flush(m.blood, 0.022 * ruddy * uneven)
     }
     clip(mottles) {
-      flush(m.blood, 0.060 * uneven)
+      flush(m.blood, 0.046 * uneven)
     }
 
     // Around the eye: the lid and the hollow at the nose, and thin skin under the eye.
@@ -94,13 +96,13 @@ asset SkinHead {
     // Patches over all of the head: more blood here, thicker and yellower skin there.
     surface.paint(broad, color.set_a(m.blood, int(9.0 * uneven)), blend = surface.source_over)
     surface.paint(mask.invert(broad), color.set_a(m.gold, 34), blend = surface.source_over)
-    surface.paint(patches, color.set_a(m.blood, int(10.0 * uneven)), blend = surface.source_over)
-    surface.paint(mask.invert(patches), color.set_a(m.hollow, int(16.0 * uneven)), blend = surface.source_over)
+    surface.paint(patches, color.set_a(m.blood, int(13.0 * uneven)), blend = surface.source_over)
+    surface.paint(mask.invert(patches), color.set_a(m.hollow, int(21.0 * uneven)), blend = surface.source_over)
     // Specks of melanin of about one millimetre, and pale ones between them.
-    specks = noise.mask({0, 0}, {1380, 1460}, noise.mode_fbm, {0.36, 0.40} / K, 0.10, key.fork("specks"), octaves = 2, softness = 0.26, comparison = noise.above, warp_amount = 0.0)
+    specks = noise.mask({0, 0}, {1380, 1460}, noise.mode_fbm, {0.52, 0.57} / K, 0.08, key.fork("specks"), octaves = 2, softness = 0.5, comparison = noise.above, warp_amount = 0.0)
     surface.paint(specks, color.set_a(m.brown, int(26.0 * uneven)), blend = surface.source_over)
-    pale = noise.mask({0, 0}, {1380, 1460}, noise.mode_fbm, {0.27, 0.25} / K, 0.14, key.fork("pale"), octaves = 2, softness = 0.24, comparison = noise.above, warp_amount = 0.0)
-    surface.paint(pale, color.set_a(color.scale(m.base, 1.09), int(50.0 * uneven)), blend = surface.source_over)
+    pale = noise.mask({0, 0}, {1380, 1460}, noise.mode_fbm, {0.41, 0.38} / K, 0.08, key.fork("pale"), octaves = 2, softness = 0.8, comparison = noise.above, warp_amount = 0.5)
+    surface.paint(pale, color.set_a(color.scale(m.base, 1.09), int(46.0 * lerp(0.7, 1.1, man))), blend = surface.source_over)
   }
 
   // The nostril: the dark inside.
