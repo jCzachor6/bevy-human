@@ -91,8 +91,8 @@
   },
   "skin": {
     "inputs": {
-      "tone": "#d8ae8c",
-      "lips": "#b0605c",
+      "tone": "#b07f5c",
+      "lips": "#94523f",
       "lip_fullness": 0.55,
       "lip_gloss": 0.35,
       "under_eye": 0.2
