@@ -75,6 +75,15 @@ impl Painter for EmbeddedPainter {
     }
 }
 
+/// The version of the embedded runtime. Another version can paint other pixels, so it belongs to
+/// the name of an image that a host keeps. Without the feature `ips` it is `[0, 0, 0]`.
+pub fn runtime() -> [u32; 3] {
+    #[cfg(feature = "ips")]
+    return ips::version();
+    #[cfg(not(feature = "ips"))]
+    [0; 3]
+}
+
 static PAINTER: OnceLock<Box<dyn Painter>> = OnceLock::new();
 
 /// Use this painter in place of the embedded runtime. It can be set one time, before

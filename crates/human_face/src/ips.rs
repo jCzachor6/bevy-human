@@ -8,6 +8,10 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+pub(crate) fn version() -> [u32; 3] {
+    infinite_props::library().product
+}
+
 /// Each program is loaded one time and kept by its digest. The runtime generates one
 /// request of a program at a time and queues the others; different programs generate
 /// at the same time.

@@ -172,13 +172,16 @@ pub(crate) fn collect(world: &mut World) {
         && let Some(registry) = world.get_resource::<HumanPackageRegistry>()
     {
         #[cfg(feature = "render")]
-        let blocks = world
+        let relief = world
             .contains_resource::<crate::surfaces::Draws>()
-            .then(|| crate::surfaces::blocks::Blocks::of_device(world));
+            .then(|| {
+                let disk = world.get_resource::<crate::HumanDiskCache>().cloned();
+                (crate::surfaces::blocks::Blocks::of_device(world), disk)
+            });
         registry.read_ahead(move || {
             #[cfg(feature = "render")]
-            if let Some(blocks) = blocks {
-                crate::shading::prepare_relief(blocks);
+            if let Some((blocks, disk)) = relief {
+                crate::shading::prepare_relief(blocks, disk.as_ref());
             }
         });
     }
