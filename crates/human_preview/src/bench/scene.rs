@@ -28,9 +28,9 @@ use bevy::{
 };
 use bevy_human::{
     HumanBuildState, HumanBuildTimes, HumanCharacter, HumanClothMotion, HumanClothMotionStatus,
-    HumanFaceMotion, HumanGamePlugin, HumanHairMotion, HumanHairMotionStatus, HumanHiddenParts,
-    HumanInspection, HumanLodState, HumanPackageRegistry, HumanPart, HumanPlugin, HumanProgressive,
-    HumanRecipe, HumanRequest, HumanResourceLimits, HumanStage,
+    HumanDiskCache, HumanFaceMotion, HumanGamePlugin, HumanHairMotion, HumanHairMotionStatus,
+    HumanHiddenParts, HumanInspection, HumanLodState, HumanPackageRegistry, HumanPart, HumanPlugin,
+    HumanProgressive, HumanRecipe, HumanRequest, HumanResourceLimits, HumanStage,
     human_core::{
         program_time,
         recipe::{self, Animation, RootMotion, Skinning},
@@ -200,6 +200,9 @@ pub fn measure(name: Name, options: &Options) -> Result<Scene, super::Failure> {
     let mut stage = Stage::new(name, registry)?;
     let world = stage.app.world_mut();
     world.insert_resource(HumanProgressive(!options.complete));
+    if let Some(folder) = &options.disk {
+        world.insert_resource(HumanDiskCache::new(folder, u64::MAX));
+    }
 
     // The scene without humans is complete before the clock starts.
     for _ in 0..30 {

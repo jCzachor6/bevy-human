@@ -65,6 +65,7 @@ pub(crate) struct RenderCache {
     shared: Arc<Cache<String, garment::SharedImage>>,
     /// What the simple form shows of the materials of the packages.
     swatches: Arc<Cache<(AssetId, ContentDigest), simple::Swatch>>,
+    trims: Arc<Cache<String, Vec<[u8; 4]>>>,
     binds: Arc<Cache<ContentDigest, Upload<SkinnedMeshInverseBindposes>>>,
     /// The skin of this build has a colour image of 4096 pixels. See `HumanSkinDetail`.
     pub fine_skin: bool,
@@ -83,6 +84,7 @@ impl Default for RenderCache {
             shared: Arc::new(Cache::new(0)),
             // A swatch has 16 KB at most.
             swatches: Arc::new(Cache::new(256)),
+            trims: Arc::new(Cache::new(16)),
             binds: Arc::new(Cache::new(0)),
             fine_skin: false,
             blocks: Blocks::None,
@@ -525,9 +527,7 @@ pub(crate) fn at_hand(
     keys: &ProductKeys,
     cache: &RenderCache,
 ) -> bool {
-    let Some(disk) = &cache.disk else {
-        return false;
-    };
+    let disk = cache.disk.as_ref();
     let face = human_core::face::resolved(materials.human.recipe.recipe());
     let has = |id: &AssetId, body: bool| {
         let Ok(source) = source(materials, id, &face) else {
@@ -539,7 +539,9 @@ pub(crate) fn at_hand(
                 .archives
                 .as_ref()
                 .is_some_and(|all| all.contains(&key))
-            || HumanDiskCache::key(&key.parts()).is_ok_and(|key| disk.has(key))
+            || disk.is_some_and(|disk| {
+                HumanDiskCache::key(&key.parts()).is_ok_and(|key| disk.has(key))
+            })
     };
     let hairs = keys.hair.keys();
     let mut hairs = hairs.filter_map(|kind| materials.human.recipe.hair_of(*kind));

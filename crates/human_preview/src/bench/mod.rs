@@ -41,6 +41,9 @@ struct Options {
     /// Measure only how the humans appear, and no frame after that.
     #[arg(long)]
     start: bool,
+    /// Keep the painted images in this folder. The next run with it reads them.
+    #[arg(long)]
+    disk: Option<PathBuf>,
     /// Write all values to this file.
     #[arg(long)]
     json: Option<PathBuf>,
@@ -106,6 +109,9 @@ fn apart(name: scene::Name, options: &Options) -> Result<Scene, Failure> {
     if let Some(folder) = &options.pictures {
         std::fs::create_dir_all(folder)?;
         command.arg("--pictures").arg(folder);
+    }
+    if let Some(folder) = &options.disk {
+        command.arg("--disk").arg(folder);
     }
     let output = command.stderr(Stdio::inherit()).output()?;
     if !output.status.success() {

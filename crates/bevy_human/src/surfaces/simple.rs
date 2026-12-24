@@ -3,7 +3,8 @@
 //! It has the shape, the skeleton and the clothes of the complete human, with the coarse
 //! triangles. Only the smallest program runs for it, the one of the skin tone. The colours come from
 //! the recipe, a garment has its own image with a few pixels, and a cap in the colour of the hair
-//! lies on the scalp. All surfaces have a standard material, so the first picture waits for no new
+//! lies on the scalp. The colours are those that the details have from some steps away, so that
+//! nobody sees more than a gain when they arrive. All surfaces have a standard material, so the first picture waits for no new
 //! shader.
 use super::*;
 use human_core::{hair::HairSpec, recipe::FaceInput, skin::Region};
@@ -53,13 +54,35 @@ pub(crate) fn prepare(
 
     let body = generated.body.unrefined();
     let body_id = body_material(materials.human);
-    let (paint, colors) = if body_id == human_core::skin::material() {
-        let skin = human_core::hair::rooted_skin(recipe);
-        let tone = human_face::skin::tone(&skin, recipe.face.seed, recipe.body.gender)?;
+    let hair = materials.human.recipe.hair_of(HairKind::Scalp);
+    let hair = hair.map(|spec| (color_of(&spec), spec));
+    let hairline = hair.as_ref().and_then(|_| Hairline::new(base));
+    let painted = (body_id == human_core::skin::material()).then(|| {
+        let skin = human_core::skin::resolved(recipe);
+        human_face::skin::tone(&skin, recipe.face.seed, recipe.body.gender)
+    });
+    let painted = painted.transpose()?;
+    // A medium tone stands for the skin of a package.
+    let skin = painted.as_ref().map(|tone| linear(tone.color));
+    let skin = skin.unwrap_or([0.45, 0.28, 0.20]);
+    let (paint, colors) = if let Some(tone) = painted {
         let rough = f32::from(tone.value(MapKind::Roughness)) / 255.0;
         let zones = body.uvs.iter().zip(&body.render_to_logical);
-        let zones = zones.map(|(uv, vertex)| zone(*uv, base.get(*vertex as usize)));
-        let plain = plain(&body_id, linear(tone.color), rough);
+        let zones = zones.map(|(uv, vertex)| {
+            let place = base.get(*vertex as usize);
+            let zone = zone(*uv, place);
+            // The hair begins softly on the skin, and its cap further up.
+            let hairy = hairline
+                .as_ref()
+                .zip(place)
+                .map_or(0.0, |(l, p)| l.over(*p));
+            let hair = hair.as_ref().map_or(skin, |(color, _)| *color);
+            std::array::from_fn(|c| match c {
+                0..3 => zone[c] + (hair[c] / skin[c].max(1e-3) - zone[c]) * hairy,
+                _ => 1.0,
+            })
+        });
+        let plain = plain(&body_id, skin, rough);
         (plain, Some(zones.collect()))
     } else {
         let (paint, _) = packaged(materials, &body_id, &GarmentInputs::default(), cache)?;
@@ -73,8 +96,6 @@ pub(crate) fn prepare(
         colors,
     )?;
 
-    let hair = materials.human.recipe.hair_of(HairKind::Scalp);
-    let hair_color = hair.as_ref().map(color_of);
     for part in &generated.attachments {
         if HairKind::of_material(&part.material).is_some() {
             continue;
@@ -90,8 +111,11 @@ pub(crate) fn prepare(
             }
             Some(FaceKind::Eyebrows) => {
                 let color = color_input(recipe, FaceKind::Eyebrows, "tint");
-                let color = color.or(hair_color).unwrap_or([0.02, 0.013, 0.008]);
-                (plain(id, color, 0.8), None)
+                let color = color.or(hair.as_ref().map(|(color, _)| *color));
+                let color = color.unwrap_or([0.02, 0.013, 0.008]);
+                // The strips are full here. The skin shows between the hairs of a brow.
+                let brow = std::array::from_fn(|c| skin[c] + (color[c] - skin[c]) * 0.6);
+                (plain(id, brow, 0.8), None)
             }
             Some(FaceKind::Teeth) => (plain(id, [0.62, 0.55, 0.42], 0.3), None),
             Some(FaceKind::Tongue) => (plain(id, [0.38, 0.12, 0.10], 0.5), None),
@@ -114,10 +138,10 @@ pub(crate) fn prepare(
         let name = HumanPart::Attachment(part.asset.clone());
         add(name, paint, &geometry, &part.skin_weights, colors)?;
     }
-    if let (Some(spec), Some(color)) = (&hair, hair_color)
-        && let Some((geometry, weights)) = cap(products, base, spec)
+    if let Some(((color, spec), line)) = hair.as_ref().zip(hairline)
+        && let Some((geometry, weights)) = cap(products, base, spec, &line)
     {
-        let paint = plain(&HairKind::Scalp.material(), color, 0.6);
+        let paint = plain(&HairKind::Scalp.material(), *color, 0.85);
         add(HumanPart::Hair, paint, &geometry, &weights, None)?;
     }
     Ok(Prepared {
@@ -184,7 +208,7 @@ fn zone(uv: Vec2, base: Option<&Vec3>) -> [f32; 4] {
             // The red of the lips: an ellipse about the line of the mouth.
             let off = Vec2::new(place.x / 0.026, (place.y - 0.6705) / 0.0095);
             let red = (1.0 - (off.length() - 0.8) / 0.35).clamp(0.0, 1.0);
-            let mixed = [0.80, 0.52, 0.50].map(|lips| 1.0 + (lips - 1.0) * red);
+            let mixed = [0.68, 0.40, 0.44].map(|lips| 1.0 + (lips - 1.0) * red);
             color(mixed)
         }
         _ => [1.0; 4],
@@ -207,9 +231,9 @@ fn eye(uv: Vec2, iris: [f32; 3]) -> [f32; 4] {
 /// The mean colour of the fibers. The gray ones count by their share.
 fn color_of(spec: &HairSpec) -> [f32; 3] {
     let look = bevy_human_hair::HairLook::new(spec);
-    // The gaps between the fibers are dark.
+    // The fibers shade each other, and the gaps between them are dark.
     std::array::from_fn(|c| {
-        0.8 * (look.pigment[c] + (look.gray_pigment[c] - look.pigment[c]) * look.gray)
+        0.35 * (look.pigment[c] + (look.gray_pigment[c] - look.pigment[c]) * look.gray)
     })
 }
 
@@ -220,28 +244,47 @@ pub(super) struct Swatch {
     pixels: Vec<[u8; 4]>,
     size: [usize; 2],
     sampler: ImageSampler,
+    /// The mean of each trim. All garments of a wardrobe share the image of the trims.
+    trims: Arc<Vec<[u8; 4]>>,
 }
 
 impl Swatch {
-    fn new(package: &human_assets::ValidatedPackage, id: &AssetId) -> HumanResult<Self> {
+    fn new(
+        package: &human_assets::ValidatedPackage,
+        id: &AssetId,
+        cache: &RenderCache,
+    ) -> HumanResult<Self> {
         let failed = |e: human_assets::AssetError| error(e.to_string()).with_asset(id);
+        let read = |path: &String, content: Content| {
+            let texture = MaterialTexture {
+                path: path.clone(),
+                image: TextureImage::Png(package.read_payload(path).map_err(failed)?),
+            };
+            pixels(texture, content, &mut usize::MAX.clone())
+        };
         let mut material = package.load_material(id).map_err(failed)?;
         material.normal_texture = None;
         material.occlusion_texture = None;
+        let trims = match &material.garment {
+            Some(sewn) => cache.trims.get_or_build(sewn.trims[0].clone(), || {
+                let image = read(&sewn.trims[0], Content::Data)?;
+                let count = image.height() / garment::strip(&image)?;
+                Ok(means(&image, false, [1, count as usize]))
+            })?,
+            None => Arc::default(),
+        };
         let mut swatch = Self {
             material,
             pixels: Vec::new(),
             size: [0; 2],
             sampler: ImageSampler::linear(),
+            trims,
         };
         if let Some(path) = &swatch.material.color_texture {
-            let texture = MaterialTexture {
-                path: path.clone(),
-                image: TextureImage::Png(package.read_payload(path).map_err(failed)?),
-            };
             let content = content(0, swatch.material.garment.is_some());
-            let image = pixels(texture, content, &mut usize::MAX.clone())?;
-            (swatch.size, swatch.pixels) = means(&image, content == Content::Color);
+            let image = read(path, content)?;
+            swatch.size = [image.width(), image.height()].map(|side| SIDE.min(side as usize));
+            swatch.pixels = means(&image, content == Content::Color, swatch.size);
             swatch.sampler = image.sampler;
         }
         Ok(swatch)
@@ -263,7 +306,7 @@ impl Swatch {
                 let look = sewn.look(inputs);
                 let place = |i: usize| Vec2::new((i % SIDE) as f32, (i / SIDE) as f32);
                 let places = (0..SIDE * SIDE).map(|i| (place(i) + 0.5) / SIDE as f32);
-                let color = |uv| garment::crowd(&look, &[], uv, |uv| self.at(uv));
+                let color = |uv| garment::crowd(&look, &self.trims, uv, |uv| self.at(uv));
                 ([SIDE; 2], places.map(color).collect())
             }
             None if self.pixels.is_empty() => return None,
@@ -303,7 +346,7 @@ fn packaged(
     let key = (id.clone(), package.manifest.content_digest);
     let swatch = cache
         .swatches
-        .get_or_build(key, || Swatch::new(package, id))?;
+        .get_or_build(key, || Swatch::new(package, id, cache))?;
     let mut material = swatch.material.clone();
     let sewn = material.garment.take().is_some();
     if sewn {
@@ -327,12 +370,11 @@ fn packaged(
     Ok((Arc::new(paint), sewn))
 }
 
-/// The means of an image on at most [`SIDE`] pixels along each edge. Colours mix as light.
-fn means(image: &Image, color: bool) -> ([usize; 2], Vec<[u8; 4]>) {
+/// The means of an image in this number of columns and rows. Colours mix as light.
+fn means(image: &Image, color: bool, sides: [usize; 2]) -> Vec<[u8; 4]> {
     let size = image.texture_descriptor.size;
     let (width, height) = (size.width as usize, size.height as usize);
     let pixels = image.data.as_deref().unwrap_or_default().as_chunks::<4>().0;
-    let sides = [SIDE.min(width), SIDE.min(height)];
     let light: [f32; 256] = std::array::from_fn(|v| match color {
         true => linear([v as u8; 3])[0],
         false => v as f32 / 255.0,
@@ -371,39 +413,53 @@ fn means(image: &Image, color: bool) -> ([usize; 2], Vec<[u8; 4]>) {
             means.push([red, green, blue, alpha]);
         }
     }
-    (sides, means)
+    means
 }
 
-/// A cap over the scalp in place of the hair, with the skin weights of the head. It rises
-/// from the hairline, which goes from the forehead over the temples and the ears to the nape.
+/// Where the hair begins on the base model: a line from the forehead over the temples and the ears
+/// to the nape, as places along the head and their heights.
+struct Hairline([(f32, f32); 4]);
+
+impl Hairline {
+    fn new(base: &[Vec3]) -> Option<Self> {
+        let marks = bevy_human_hair::ScalpLandmarks::hm08(base).ok()?;
+        let line = [marks.nape, marks.ears[1], marks.temples[1], marks.front];
+        let mut line = line.map(|place| (place.z, place.y));
+        line.sort_by(|a, b| a.0.total_cmp(&b.0));
+        Some(Self(line))
+    }
+
+    /// How dense the hair is at a place: 0 below the line, and 1 from two centimeters above it.
+    fn over(&self, place: Vec3) -> f32 {
+        let line = &self.0;
+        let after = line.iter().position(|(z, _)| *z > place.z);
+        let after = after.unwrap_or(line.len());
+        let a = line[after.saturating_sub(1)];
+        let b = line[after.min(line.len() - 1)];
+        let share = ((place.z - a.0) / (b.0 - a.0).max(1e-6)).clamp(0.0, 1.0);
+        let height = a.1 + (b.1 - a.1) * share;
+        smooth((place.y - height) / 0.02)
+    }
+}
+
+fn smooth(share: f32) -> f32 {
+    let share = share.clamp(0.0, 1.0);
+    share * share * (3.0 - 2.0 * share)
+}
+
+/// A cap over the scalp in place of the hair, with the skin weights of the head. It rises out of
+/// the skin where the hair is dense.
 fn cap(
     products: &GenerationProducts,
     base: &[Vec3],
     spec: &HairSpec,
+    line: &Hairline,
 ) -> Option<(RenderGeometry, Vec<Vec<Influence>>)> {
-    let marks = bevy_human_hair::ScalpLandmarks::hm08(base).ok()?;
-    let mut line = [marks.nape, marks.ears[1], marks.temples[1], marks.front].map(|p| (p.z, p.y));
-    line.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let hairline = |z: f32| {
-        let after = line
-            .iter()
-            .position(|(at, _)| *at > z)
-            .unwrap_or(line.len());
-        let (a, b) = (
-            line[after.saturating_sub(1)],
-            line[after.min(line.len() - 1)],
-        );
-        let share = ((z - a.0) / (b.0 - a.0).max(1e-6)).clamp(0.0, 1.0);
-        a.1 + (b.1 - a.1) * share
-    };
     let high = 0.007 + 0.010 * spec.length.clamp(0.0, 1.0);
     let body = products.unmasked_body(None).unrefined();
     let rise = |vertex: u32| {
-        let Some(place) = base.get(body.render_to_logical[vertex as usize] as usize) else {
-            return 0.0;
-        };
-        let over = ((place.y - hairline(place.z)) / 0.02).clamp(0.0, 1.0);
-        over * over * (3.0 - 2.0 * over)
+        let place = base.get(body.render_to_logical[vertex as usize] as usize);
+        place.map_or(0.0, |place| smooth((line.over(*place) - 0.5) / 0.5))
     };
     let rig = products.generated.rig.as_ref();
     let mut of = std::collections::BTreeMap::new();
@@ -416,7 +472,8 @@ fn cap(
             let index = *of.entry(*vertex).or_insert_with(|| {
                 let (i, logical) = (*vertex as usize, body.render_to_logical[*vertex as usize]);
                 let normal = body.normals[i];
-                let place = body.positions[i] + normal * (high * rise(*vertex));
+                // The rim lies a little under the skin, which has the colour of the hair there.
+                let place = body.positions[i] + normal * (high * rise(*vertex) - 0.001);
                 geometry.positions.push(place);
                 geometry.normals.push(normal);
                 geometry.uvs.push(Vec2::ZERO);
