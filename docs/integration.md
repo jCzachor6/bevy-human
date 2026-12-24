@@ -123,7 +123,7 @@ It [saves and restores](#save-late-join-and-rollback) the actor by game ID.
 ## 2. Asset packages
 
 The plugin reads native packages from a disk folder or a byte source that the game supplies.
-The repository holds the packages in `assets/packs` (see the [README](../README.md#quick-start)).
+The repository holds the packages in `assets/packs` (see the [README](../README.md#in-your-game)).
 Use the release archive `bevy-human-packs-<version>.zip` that matches the crate.
 Copy or link the folder into your game, or extract the ZIP into the `assets` folder of your game:
 
