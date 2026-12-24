@@ -247,7 +247,7 @@ fn direct(world: &mut World) {
             eprintln!("{error}");
             world.write_message(AppExit::error());
         }
-        world.resource_mut::<StageTime>().0 = film.time;
+        world.resource_mut::<StageTime>().0 = film.moment();
     });
 }
 
@@ -354,16 +354,17 @@ impl Film {
             if !actor.faces.is_empty()
                 && let Some(mut face) = world.get_mut::<HumanFacialPose>(*entity)
             {
-                face.layer.set_values(actor.face(self.time));
+                face.layer.set_values(actor.face(self.moment()));
             }
             if !actor.moves.is_empty()
                 && let Some(mut transform) = world.get_mut::<Transform>(*entity)
             {
-                let (at, yaw) = actor.place(self.time);
+                let time = self.moment();
+                let (at, yaw) = actor.place(time);
                 transform.translation = at;
                 transform.rotation = Quat::from_rotation_y(yaw.to_radians());
                 if let Some(mut motion) = world.get_mut::<HumanMotion>(*entity) {
-                    motion.velocity = (actor.place(self.time + self.step).0 - at) / self.step;
+                    motion.velocity = (actor.place(time + self.step).0 - at) / self.step;
                 }
             }
         }
@@ -371,6 +372,16 @@ impl Film {
             self.take(world);
         }
         Ok(())
+    }
+
+    /// The script time of the current frame. Before the first picture of a film that repeats, it is
+    /// the end of the film.
+    fn moment(&self) -> f32 {
+        if self.script.loops {
+            self.time.rem_euclid(self.script.seconds.max(self.step))
+        } else {
+            self.time
+        }
     }
 
     fn ready(&self, world: &World) -> Result<bool, String> {
@@ -532,7 +543,7 @@ fn turn_heads(
     mut joints: ParamSet<(TransformHelper, Query<&mut Transform>)>,
 ) {
     for (root, actor) in film.actors.iter().zip(&film.script.actors) {
-        let head = actor.look(film.time).1;
+        let head = actor.look(film.moment()).1;
         let Some(skeleton) = skeletons.get(*root).ok().filter(|_| head != Vec3::ZERO) else {
             continue;
         };
@@ -569,7 +580,7 @@ fn frame(
     mut faces: Query<&mut HumanFaceMotion>,
     mut lens: Commands,
 ) {
-    let time = film.time;
+    let time = film.moment();
     let shots = &film.script.camera;
     // The shot before this time and the one after it.
     let next = shots.iter().position(|shot| shot.t > time);
@@ -668,7 +679,7 @@ fn frame(
         let Ok(mut face) = faces.get_mut(*root) else {
             continue;
         };
-        let target = match actor.look(film.time).0 {
+        let target = match actor.look(time).0 {
             Gaze::Ahead => None,
             Gaze::Camera => Some(eye),
             Gaze::Point(point) => Some(Vec3::from(point)),

@@ -77,6 +77,7 @@ A script is a JSON file. Paths of recipes are relative to it. Positions are in m
 | `look`, `backdrop` | `studio`, the colour of the look | See [looks](#looks). |
 | `size`, `fps`, `seconds` | `[1280, 720]`, `30`, `0` | A film needs `seconds`. |
 | `settle` | `1` | The clips run for this many seconds before the first picture, so that moving hair settles. |
+| `loops` | `false` | `true` for a film that repeats: while the clips settle, the actors do what they do at the end, so the last picture leads to the first one. The length of the film is then a whole number of turns of each clip. |
 | `wind` | `[0, 0, 0]` | The velocity of the air in meters per second. It needs the feature `hair-motion`. |
 | `actors[].at`, `yaw` | The origin, `0` | With `0` the human faces the camera, toward +Z. |
 | `actors[].clip`, `time`, `speed` | The clip of the recipe or an idle, `0`, `1` | `time` is the time of the clip in the first picture. The clip loops. |

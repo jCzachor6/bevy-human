@@ -71,6 +71,7 @@ the fitted face. Each unit has a range from `-1` to `1`. The ways of several uni
 | `JawDrop` | The jaw opens by 20 degrees, and the corners of the mouth go along | - |
 | `JawForward`, `JawSide` | The jaw goes forward, or to the left | Back, or to the right |
 | `LeftSmileCorner`, `RightSmileCorner` | The corner of the mouth goes up and out, the cheek rises | The corner goes down |
+| `LeftSmileWide`, `RightSmileWide` | The rest of the way to a wide smile, on top of the others: the lips draw back from the teeth, and the cheek gets round | - |
 | `LeftLipStretch`, `RightLipStretch` | The corner goes to the side | The corner goes to the middle, as for a round mouth |
 | `LeftUpperLipUp`, `RightUpperLipUp` | The upper lip rises from the teeth | It covers them |
 | `LowerLipDown` | The lower lip bares the lower teeth | It follows a raised upper lip, so the mouth stays closed |

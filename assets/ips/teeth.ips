@@ -14,9 +14,10 @@
 //
 // The lips and the cheeks keep the light away from the back of the mouth. The picture has this shade in
 // its colour: no lamp of a scene finds its way to a molar.
-// Features: a warmer neck, a cool, clear edge, faint stripes along the enamel, small
-// differences between neighbors, a gum with a pale margin and stippled flesh.
-// Inputs: `tint` forces the tooth colour (transparent rolls one).
+// Features: light ivory enamel, warmer at the gum and on the canines, a clear edge, faint stripes along
+// the enamel, small differences between neighbors, a gum with a pale margin and stippled flesh.
+// Inputs: `tint` forces the tooth colour (transparent rolls one). `wear` is the age of the teeth, from 0
+// to 1: the enamel gets thinner, and the yellow dentin shows through it.
 // Maps: wet, smooth enamel and wetter gums under a coat of saliva; light through the
 // thin edges of the crowns and through the gums; less ambient light toward the back
 // and under the lips.
@@ -24,6 +25,7 @@
 asset Teeth {
   size 512x256
   input color tint = #00000000
+  input f32 wear = 0.0
   output roughness finish
   output clearcoat wet
   output subsurface flesh
@@ -36,13 +38,16 @@ asset Teeth {
   // How the tooth stands: its kind, how far it stands out of the arch in hundredths of a millimeter,
   // its lean toward the lip and its turn about itself in tenths of a degree.
   output list rect places
-  // Eight rings for each of the four kinds, from the root to the middle of the biting face, in thousandths:
+  // Ten rings for each of the five kinds, from the root to the middle of the biting face, in thousandths:
   // the height as a share of the crown, half of the width, and the distances of the front
   // and of the back from the axis as shares of half of the depth.
   output list rect rings
-  // For each kind: the number of points of its edge, how far the edge goes back
-  // between and beside them in hundredths of a millimeter, and how square the crown is.
+  // For each kind: the number of points of its edge, how far the edge goes back at the side of the middle
+  // of the face and at the other side in hundredths of a millimeter, and how square the crown is.
   output list rect edges
+  // For each kind: how near to the front its sides touch the next crowns, in thousandths of the way from
+  // the axis.
+  output list rect sides
   // The gum of an arch in hundredths of a millimeter: how far it reaches between two crowns, how
   // thick its margin is, its height, and how far it swells over the roots.
   output list rect gums
@@ -50,29 +55,34 @@ asset Teeth {
   const distribution typical = gaussian(mean = 0.5, sigma = 0.18)
 
   // The usual teeth of an adult: width, height, depth and how much shorter they are.
-  const list<f32> widths = [8.60, 6.70, 7.70, 7.10, 6.80, 10.20, 9.60,  5.30, 5.90, 6.80, 7.00, 7.10, 11.00, 10.40]
-  const list<f32> heights = [10.40, 9.20, 10.20, 8.60, 8.00, 7.40, 6.90,  8.80, 9.00, 10.20, 8.60, 8.00, 7.40, 6.90]
+  const list<f32> widths = [8.60, 6.60, 7.60, 7.00, 6.70, 10.10, 9.60,  5.30, 5.90, 6.80, 7.00, 7.10, 11.00, 10.40]
+  const list<f32> heights = [11.00, 9.50, 10.60, 8.90, 8.10, 7.50, 6.90,  8.80, 9.00, 10.20, 8.60, 8.00, 7.40, 6.90]
   const list<f32> depths = [6.80, 6.00, 7.60, 8.60, 8.70, 10.60, 10.40,  5.80, 6.10, 7.30, 7.60, 8.00, 10.20, 10.00]
-  const list<f32> lifts = [0.0, 0.70, 0.10, 0.90, 1.20, 1.60, 2.10,  0.0, 0.05, -0.30, 0.50, 0.80, 1.00, 0.90]
+  // The edges of a smile lie on a curve that rises to the back, and the lower arch follows it.
+  const list<f32> lifts = [0.0, 0.75, 0.30, 1.35, 2.00, 2.70, 3.30,  0.0, 0.05, -0.30, -0.15, -0.50, -1.10, -1.70]
   // The first teeth lean to the lips, and the lower molars to the tongue.
   const list<f32> leans = [9.0, 8.0, 2.0, -3.0, -5.0, -8.0, -10.0,  6.0, 5.0, 0.0, -6.0, -11.0, -17.0, -20.0]
-  // 0 is an incisor, 1 a canine, 2 a premolar and 3 a molar.
-  const list<i32> kinds = [0, 0, 1, 2, 2, 3, 3]
+  // 0 is a middle incisor, 1 the incisor beside it, 2 a canine, 3 a premolar and 4 a molar.
+  const list<i32> kinds = [0, 1, 2, 3, 3, 4, 4]
   // How much light finds its way to each tooth of an open mouth.
-  const list<f32> light = [1.0, 0.98, 0.93, 0.84, 0.72, 0.56, 0.42]
+  const list<f32> light = [1.0, 0.98, 0.94, 0.86, 0.74, 0.58, 0.44]
+  // How clear the edge of each tooth is, and how much of the dentin shows through its enamel.
+  const list<f32> clear = [0.34, 0.34, 0.14, 0.08, 0.08, 0.0, 0.0]
+  const list<f32> warm = [0.0, 0.02, 0.16, 0.08, 0.10, 0.12, 0.14]
 
   draw {
     shapes()
 
     stream.push(seed.initial().fork("shade"))
-    ivory = #e2dbca to #f1ece2 with typical
-    gum = #a9515a to #c4767a with typical
+    ivory = #e8e0ce to #f4efe4 with typical
+    gum = #b4616a to #cb8487 with typical
     stream.pop()
     if (tint.a != 0) { ivory = color.set_a(tint, 255) }
+    ivory = color.mix(ivory, #c2a675, 0.42 * wear)
 
     stream.push(seed.initial().fork("teeth"))
     for arch in 0..2 {
-      for k in 0..7 { crown(448 - k * 64, arch * 128, color.shade(ivory, -2 to 2)) }
+      for k in 0..7 { crown(448 - k * 64, arch * 128, color.shade(ivory, -2 to 2), k) }
     }
     stream.pop()
     stripes = noise.mask({64, 0}, {448, 256}, noise.mode_fbm, {0.10, 0.010}, 0.0, seed.initial().fork("stripes"), octaves = 2, softness = 0.8, comparison = noise.above, warp_amount = 0.0)
@@ -100,23 +110,24 @@ asset Teeth {
     flesh = scatter
     layer volume(alpha = surface.source_over) { fill(#b4b4b4, #262626, #ffffff, #ffffff, 0.0) }
     depth = volume
-    layer occlusion(alpha = surface.source_over) { fill(#8c8c8c, #e6e6e6, #b0b0b0, #505050, 1.0) }
+    layer occlusion(alpha = surface.source_over) { fill(#b0b0b0, #f0f0f0, #c0c0c0, #585858, 1.0) }
     occluded = occlusion
   }
 
   // One crown in rows from its neck to its edge.
-  crown(left: i32, top: i32, shade: color) {
+  crown(left: i32, top: i32, shade: color, k: i32) {
+    enamel = color.mix(shade, #d9b878, warm[k])
     for r in 0..128 {
       t = (float(r) + 0.5) / 128.0
       // The dentin shows at the neck, and the edge has only enamel, which is cool and clear.
-      tone = color.mix(shade, #b08a54, 0.42 * (1.0 - smoothstep(0.02, 0.46, t)))
-      tone = color.mix(tone, #b9c0c4, 0.34 * smoothstep(0.76, 1.0, t))
-      // The lip shades the necks.
-      rect(left, top + r, 64, 1, color.scale(tone, lerp(0.72, 1.0, smoothstep(0.0, 0.40, t))))
+      tone = color.mix(enamel, #cfa568, 0.36 * (1.0 - smoothstep(0.0, 0.42, t)))
+      tone = color.mix(tone, #b4c0c8, clear[k] * smoothstep(0.80, 1.0, t))
+      // The gum and the lip shade the necks a little.
+      rect(left, top + r, 64, 1, color.scale(tone, lerp(0.88, 1.0, smoothstep(0.0, 0.26, t))))
     }
     // The sides turn away toward the next tooth.
-    for c in 0..9 {
-      side = color.set_a(#4a3220, int(64.0 * pow(1.0 - float(c) / 9.0, 1.6)))
+    for c in 0..7 {
+      side = color.set_a(#8a6648, int(44.0 * pow(1.0 - float(c) / 7.0, 1.8)))
       rect(left + c, top, 1, 128, side)
       rect(left + 63 - c, top, 1, 128, side)
     }
@@ -154,49 +165,74 @@ asset Teeth {
     }
     stream.pop()
 
-    // An incisor: a flat front, a low ridge at the neck behind, and an edge as thin as a blade.
-    ring(-0.30, 0.64, 0.46, 0.66)
-    ring(0.00, 0.74, 0.74, 0.90)
-    ring(0.14, 0.83, 0.94, 1.00)
-    ring(0.36, 0.92, 1.00, 0.66)
-    ring(0.62, 0.98, 0.92, 0.16)
-    ring(0.86, 1.00, 0.72, -0.18)
-    ring(0.97, 0.95, 0.58, -0.26)
-    ring(1.00, 0.84, 0.47, -0.33)
-    // A canine: strong, with one point.
+    // An incisor in the middle: a broad, flat front, a low ridge at the neck behind, and an edge like a blade.
+    ring(-0.30, 0.62, 0.50, 0.66)
+    ring(0.00, 0.75, 0.80, 0.92)
+    ring(0.10, 0.81, 0.93, 1.00)
+    ring(0.24, 0.88, 1.00, 0.86)
+    ring(0.42, 0.94, 1.00, 0.50)
+    ring(0.60, 0.98, 0.94, 0.14)
+    ring(0.76, 1.00, 0.84, -0.10)
+    ring(0.88, 1.00, 0.73, -0.20)
+    ring(0.96, 0.98, 0.64, -0.25)
+    ring(1.00, 0.94, 0.55, -0.27)
+    // The incisor beside it: narrower at the neck, with rounder corners.
+    ring(-0.30, 0.60, 0.50, 0.68)
+    ring(0.00, 0.71, 0.80, 0.94)
+    ring(0.10, 0.78, 0.93, 1.00)
+    ring(0.24, 0.86, 1.00, 0.86)
+    ring(0.42, 0.94, 1.00, 0.50)
+    ring(0.60, 0.99, 0.93, 0.16)
+    ring(0.76, 1.00, 0.83, -0.08)
+    ring(0.88, 0.98, 0.72, -0.18)
+    ring(0.96, 0.94, 0.62, -0.24)
+    ring(1.00, 0.88, 0.53, -0.26)
+    // A canine: strong, with one soft point.
     ring(-0.30, 0.62, 0.52, 0.72)
-    ring(0.00, 0.72, 0.80, 0.94)
-    ring(0.16, 0.83, 0.96, 1.00)
-    ring(0.38, 0.95, 1.00, 0.76)
-    ring(0.62, 1.00, 0.92, 0.36)
-    ring(0.84, 0.90, 0.72, 0.02)
-    ring(0.96, 0.66, 0.54, -0.18)
-    ring(1.00, 0.42, 0.42, -0.26)
+    ring(0.00, 0.73, 0.82, 0.94)
+    ring(0.10, 0.80, 0.95, 1.00)
+    ring(0.24, 0.89, 1.00, 0.92)
+    ring(0.42, 0.97, 1.00, 0.72)
+    ring(0.60, 1.00, 0.95, 0.42)
+    ring(0.76, 0.98, 0.84, 0.14)
+    ring(0.88, 0.90, 0.69, -0.04)
+    ring(0.96, 0.78, 0.54, -0.14)
+    ring(1.00, 0.62, 0.42, -0.18)
     // A premolar: one point outside and one inside, with a groove between them.
     ring(-0.30, 0.66, 0.66, 0.66)
-    ring(0.00, 0.76, 0.86, 0.86)
-    ring(0.20, 0.87, 0.98, 0.98)
-    ring(0.46, 0.98, 1.00, 1.00)
-    ring(0.74, 1.00, 0.90, 0.90)
+    ring(0.00, 0.77, 0.87, 0.87)
+    ring(0.14, 0.86, 0.97, 0.98)
+    ring(0.32, 0.95, 1.00, 1.00)
+    ring(0.52, 1.00, 0.99, 0.99)
+    ring(0.70, 1.00, 0.92, 0.92)
+    ring(0.85, 0.95, 0.81, 0.82)
     ring(0.95, 0.86, 0.68, 0.70)
-    ring(1.00, 0.68, 0.50, 0.54)
-    ring(0.76, 0.36, 0.14, 0.18)
+    ring(1.00, 0.72, 0.53, 0.56)
+    ring(0.78, 0.36, 0.14, 0.18)
     // A molar: two points on each side around a hollow.
     ring(-0.30, 0.78, 0.78, 0.78)
     ring(0.00, 0.85, 0.90, 0.90)
-    ring(0.24, 0.94, 1.00, 1.00)
-    ring(0.52, 1.00, 0.98, 0.98)
-    ring(0.80, 0.97, 0.86, 0.87)
-    ring(0.96, 0.88, 0.70, 0.73)
-    ring(1.00, 0.76, 0.54, 0.58)
-    ring(0.74, 0.44, 0.22, 0.26)
+    ring(0.16, 0.92, 0.98, 0.98)
+    ring(0.36, 0.98, 1.00, 1.00)
+    ring(0.58, 1.00, 0.97, 0.97)
+    ring(0.76, 0.98, 0.90, 0.90)
+    ring(0.90, 0.93, 0.79, 0.80)
+    ring(0.97, 0.87, 0.68, 0.70)
+    ring(1.00, 0.78, 0.56, 0.60)
+    ring(0.76, 0.44, 0.22, 0.26)
 
-    edges = {0, 55, 270, 0}
-    edges = {1, 210, 230, 0}
-    edges = {1, 130, 240, 0}
-    edges = {2, 95, 290, 0}
+    edges = {0, 40, 85, 290}
+    edges = {0, 90, 160, 260}
+    edges = {1, 170, 230, 240}
+    edges = {1, 130, 150, 250}
+    edges = {2, 95, 95, 290}
+    sides = {560, 0, 0, 0}
+    sides = {520, 0, 0, 0}
+    sides = {400, 0, 0, 0}
+    sides = {200, 0, 0, 0}
+    sides = {100, 0, 0, 0}
 
-    gums = {360, 70, 1050, 60}
+    gums = {440, 70, 1050, 60}
     gums = {300, 60, 900, 50}
   }
 

@@ -81,7 +81,7 @@ impl Interior {
         if room == f32::MAX {
             return;
         }
-        let way = Vec3::new(0., mid.y - 0.105 * width - tip, room - 0.045 * width);
+        let way = Vec3::new(0., mid.y - 0.14 * width - tip, room - 0.045 * width);
         for &i in upper.iter().chain(lower) {
             points[i as usize] += way;
         }

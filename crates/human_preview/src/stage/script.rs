@@ -28,6 +28,10 @@ pub struct Script {
     /// have settled into the motion.
     #[serde(default = "settle")]
     pub settle: f32,
+    /// The film repeats. While the clips settle, the actors do what they do at the end of the film, so
+    /// the last picture leads to the first one.
+    #[serde(default)]
+    pub loops: bool,
     /// The velocity of the air in meters per second. It moves the hair.
     #[serde(default)]
     pub wind: [f32; 3],
@@ -293,6 +297,7 @@ impl Script {
             fps: fps(),
             seconds: 0.0,
             settle: settle(),
+            loops: false,
             wind: [0.0; 3],
             actors,
             camera: vec![shot],

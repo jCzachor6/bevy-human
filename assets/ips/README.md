@@ -66,7 +66,7 @@ A seed rolls each property in a stream of its own. An input that is set does not
 | `eyebrows.ips` | `hairs` | The hairs. |
 | `eyebrows.ips` | `clumps` | Waves in the direction of the hairs. |
 | `eyebrows.ips` | `peak` | The place of the top of the arch. |
-| `teeth.ips` | `shade` | The tooth color (ivory to white) and the gum color. |
+| `teeth.ips` | `shade` | The tooth color, a light ivory, and the gum color. |
 | `teeth.ips` | `teeth` | The shade of each crown. |
 | `teeth.ips` | `shapes` | The size of all teeth, and how each one stands. |
 | `teeth.ips` | `stripes`, `stipple` | The stripes of the enamel and the dots of the gum. |

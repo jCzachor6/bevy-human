@@ -174,6 +174,7 @@ Reject a value of the incorrect kind and a number outside its range with `HUMAN_
 | `eyebrows` | `height` | `[-1,1]`, place of the brow above the eye, in steps of 3 mm |
 | `eyebrows` | `fullness` | `[0.2,1.5]`, scale of the number of hairs |
 | `teeth` | `tint` | Color of the teeth |
+| `teeth` | `wear` | `[0,1]`, the age of the teeth. By default it follows from `body.age` |
 | `tongue` | `tint` | Color of the tongue |
 
 ### Dyes, wear and dirt
