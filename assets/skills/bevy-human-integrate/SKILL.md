@@ -133,7 +133,7 @@ fn spawn_guard(mut commands: Commands, assets: Res<AssetServer>) {
 
 ### 5. Wait for the right state
 
-A human does not hold up the game. It appears in a simple form, and gets its details some seconds later:
+A human does not hold up the game. On an Apple M5 it appears in a simple form after half a second and has its details after three:
 
 | Tells | Means | Wait for it to |
 | --- | --- | --- |
@@ -217,8 +217,8 @@ hiding hair below a helmet, first person, wind, and edits of one material or ima
 ### 9. Keep it fast
 
 - Give each person who is no hero `HumanCharacter::npc()`. Detail levels then follow the size on the screen.
-- Reuse recipes. People with the same recipe share their build, meshes and images; those with the same garments
-  share the images of the clothes, whatever their dyes are.
+- Reuse recipes: a crowd costs by its different looks, not by its size. People with the same recipe share their build, meshes and images; those with
+  the same garments share the images of the clothes, whatever their dyes are.
 - `app.insert_resource(HumanDiskCache::new("cache/humans", 2 << 30))` before the first request: the next
   start reads the painted images in place of painting them.
 - `HUMAN_RESOURCE_LIMIT` with several heroes: raise `HumanResourceLimits`.

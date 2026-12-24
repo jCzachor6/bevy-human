@@ -40,7 +40,11 @@ fn hero(mut commands: Commands, actors: Query<(Entity, &HumanCharacter), Added<H
 
 ## Crowds
 
-- Same recipe, same work: ten people from one recipe are built once. Vary a few recipes, and dye their clothes: dyes share every image.
+What a crowd costs depends on its different looks and not on its size. A hundred people in twelve looks stand on the screen of an Apple M5 after 1.4 s, are complete after 18 s, and
+take 28 ms of the GPU for a frame.
+
+- Same recipe, same work: ten people from one recipe are built once. Vary some tens of recipes at most, and dye their clothes: dyes share every image.
+- A distant character is painted like a near one. Bring the images of a crowd with the [disk cache](#disk-cache): then no program runs again.
 - `HumanCharacter::npc()` gives a skin color of 2048 pixels, a player and a root without the game layer one of 4096.
   `bevy_human::shading::HumanSkinDetail` changes that for all.
 - Use `"skinning": "gpu4"` in every recipe of a crowd.
@@ -112,7 +116,20 @@ the reason is in `HumanDiagnostics::warnings`. Bake again after each change of t
 
 ## Measure
 
-Do not guess. In a checkout of the repository, on a machine that does nothing else:
+Measured on an Apple M5 with a release build and nothing else running:
+
+| | First picture | Complete |
+| --- | ---: | ---: |
+| The first human of the app | 0.4 s | 2.8 s |
+| One more with another look | 0.1 s | 1.6 s |
+| Eight humans | 0.4 s, all after 0.6 s | 4.5 s |
+| The first one, painted by an earlier run | 0.7 s | 0.7 s |
+| One more from the disk | 0.25 s | 0.25 s |
+
+The first complete human makes one long frame, because the shaders are compiled for it: up to 3 s at the very first start of the program on macOS, and 0.15 s later. Hide it
+behind a loading screen that ends at `HumanComplete`.
+
+Do not guess about your own people. In a checkout of the repository, on a machine that does nothing else:
 
 ```sh
 cargo run --release --locked -p human_preview --features hair-motion,cloth-motion --bin human_bench -- --recipe assets/humans/cast/osric.human.json --scene hero --json bench.json
