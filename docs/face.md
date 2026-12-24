@@ -127,8 +127,9 @@ A test compares 15 neutral heads with the plain targets. Outside the lids and th
 
 ### The eyes
 
-The iris takes the inner quarter of the image: a radius of 256 pixels on 1024. It covers an angle of 0.38 radians
-from the gaze axis, which gives an adult an iris of 11.8 mm. The image ends at 1.7 radians. The cornea over it is a bulge of the mesh. The eye material
+The iris takes the inner quarter of the image: a radius of 256 pixels on 1024. It has 11.8 mm on every head, as in life.
+The eyeballs of `hm08` have from 27 to 32 mm, so the angle from the gaze axis to its edge follows from the radius of the ball. The
+image ends at 1.7 radians. The cornea over the iris is a bulge of the mesh. The eye material
 bends the view at the cornea, so the iris lies behind it: it stays round from the side, and its fibers move against
 the reflections. A light that shines into the cornea brightens the opposite side of the iris. A wet film with its own
 normal carries the sharp reflections. It covers the iris and, thinner, the white.

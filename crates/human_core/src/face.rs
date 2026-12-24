@@ -28,9 +28,9 @@ pub const PACKAGE: &str = "human.face";
 /// Iris radius in the eye image, as a part of the image width. `pupil.ips` draws an
 /// iris of 256 pixels on a canvas of 1024.
 pub const IRIS_UV_RADIUS: f32 = 256.0 / 1024.0;
-/// Angle from the gaze axis that the iris covers on the eyeball, in radians: an iris of 11.8 mm
-/// on the ball of an adult, which has 31.8 mm in hm08.
-pub const IRIS_ANGLE: f32 = 0.38;
+/// The radius of the iris in meters. It is nearly the same in all people, but the eyeballs of hm08 have
+/// from 27 mm in some East Asian faces to 32 mm.
+const IRIS_RADIUS: f32 = 0.0059;
 /// Angle from the gaze axis at the border of the eye image. The back of the eyeball shows it.
 pub const EYE_IMAGE_ANGLE: f32 = 1.7;
 /// How far the middle of the cornea stands out of the eyeball, in radii. The lids are thicker,
@@ -520,33 +520,47 @@ pub(crate) const LIMBUS_RING: usize = 6;
 pub(crate) const EYE_SEGMENTS: usize = 48;
 pub(crate) const EYE_VERTICES: usize = (EYE_RINGS - 1) * EYE_SEGMENTS + 2;
 
+/// The angle from the gaze axis to the edge of the iris on an eyeball of this radius, in radians.
+fn iris_angle(radius: f32) -> f32 {
+    (IRIS_RADIUS / radius.max(1e-5)).clamp(0.2, 0.7).asin()
+}
+
 /// The angle of a ring from the gaze axis. The rings of the cornea are even. Behind the limbus
 /// they get wider toward the back.
-fn ring_angle(ring: usize) -> f32 {
+fn ring_angle(ring: usize, iris: f32) -> f32 {
     if ring <= LIMBUS_RING {
-        return IRIS_ANGLE * ring as f32 / LIMBUS_RING as f32;
+        return iris * ring as f32 / LIMBUS_RING as f32;
     }
     let t = (ring - LIMBUS_RING) as f32 / (EYE_RINGS - LIMBUS_RING) as f32;
-    IRIS_ANGLE + (std::f32::consts::PI - IRIS_ANGLE) * t.powf(1.35)
+    iris + (std::f32::consts::PI - iris) * t.powf(1.35)
 }
 
 /// The height of the clear cornea over the eyeball at an angle from the gaze axis, in radii. It
 /// leaves the sphere without an edge.
-fn cornea(angle: f32) -> f32 {
-    let t = (angle / IRIS_ANGLE).min(1.0);
+fn cornea(angle: f32, iris: f32) -> f32 {
+    let t = (angle / iris).min(1.0);
     CORNEA_HEIGHT * (1.0 - t * t).powi(2)
 }
 
-/// The tangents of an eyeball: the direction to the left side of the character along the sphere,
-/// and the side of the image that shows the nose. With the normal and the place in the image they
-/// give the eye shader the frame of the eyeball in every pose.
+/// The tangents of an eyeball: the direction to the left side of the character along the sphere.
+/// The sign of the fourth value is the side of the image that shows the nose, and its size is the angle
+/// from the gaze axis to the edge of the iris. With the normal and the place in the image they give
+/// the eye shader the frame and the shape of the eyeball in every pose.
 pub fn eye_tangents(eyes: &RenderGeometry) -> Vec<[f32; 4]> {
+    // The normals at the edge of the iris stand at its angle. Every detail level keeps some of them.
+    let iris = eyes
+        .normals
+        .iter()
+        .zip(&eyes.uvs)
+        .filter(|(_, uv)| (uv.distance(Vec2::splat(0.5)) - IRIS_UV_RADIUS).abs() < 1e-4)
+        .map(|(normal, _)| normal.z.clamp(-1.0, 1.0).acos())
+        .fold(0.0, f32::max);
     eyes.positions
         .iter()
         .zip(&eyes.normals)
         .map(|(p, n)| {
             let along = (Vec3::X - *n * n.x).normalize_or(Vec3::Z);
-            along.extend(p.x.signum()).to_array()
+            along.extend(iris.copysign(p.x)).to_array()
         })
         .collect()
 }
@@ -577,6 +591,7 @@ fn eyes(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
     for (side, sign) in SIDES {
         let helper = group(model, side)?;
         let (center, radius) = globe(positions, helper);
+        let iris = iris_angle(radius);
         // All vertices of one helper have the same skin weights; the first names them.
         let pole = helper[0];
         // The eyes look straight to the front in the rest pose.
@@ -587,11 +602,11 @@ fn eyes(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
             let direction =
                 axis * angle.cos() + (right * turn.cos() + up * turn.sin()) * angle.sin();
             // The iris takes `IRIS_UV_RADIUS` of the image; the white takes the rest.
-            let reach = if angle <= IRIS_ANGLE {
-                angle / IRIS_ANGLE * IRIS_UV_RADIUS
+            let reach = if angle <= iris {
+                angle / iris * IRIS_UV_RADIUS
             } else {
                 // Spread the warm rim of the sclera over the visible corners.
-                let t = ((angle - IRIS_ANGLE) / (EYE_IMAGE_ANGLE - IRIS_ANGLE)).min(1.0);
+                let t = ((angle - iris) / (EYE_IMAGE_ANGLE - iris)).min(1.0);
                 IRIS_UV_RADIUS + (t * (2. - t)) * (0.5 - IRIS_UV_RADIUS)
             };
             // `right` is the direction of +X, which is the right of the image for an
@@ -600,7 +615,7 @@ fn eyes(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
             // The normals are those of the sphere. The eye shader bends them for the cornea.
             surface.normals.push(direction);
             surface.push(
-                center + direction * (radius * (1.0 + cornea(angle))),
+                center + direction * (radius * (1.0 + cornea(angle, iris))),
                 uv,
                 pole,
             )
@@ -608,7 +623,7 @@ fn eyes(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
         let front = vertex(&mut surface, 0.0, 0.0);
         let mut rings = Vec::new();
         for ring in 1..RINGS {
-            let angle = ring_angle(ring);
+            let angle = ring_angle(ring, iris);
             rings.push(
                 (0..SEGMENTS)
                     .map(|segment| {
@@ -1008,6 +1023,44 @@ mod tests {
             group: "bad".into(),
         };
         assert!(grid(&model(vec![Vec3::ZERO; 4], vec![triangle], &[]), "bad").is_err());
+    }
+
+    #[test]
+    fn the_iris_has_one_size_on_small_and_on_large_eyes() {
+        for radius in [0.0136, 0.0160] {
+            let centers = [Vec3::new(-0.03, 1.6, 0.1), Vec3::new(0.03, 1.6, 0.1)];
+            let axes = [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z];
+            let ball = |center: Vec3| axes.map(|axis| center + axis * radius);
+            let positions = centers.map(ball).concat();
+            let helpers = [
+                ("helper-r-eye", (0..6).collect()),
+                ("helper-l-eye", (6..12).collect()),
+            ];
+            let base = model(positions.clone(), Vec::new(), &helpers);
+            let surface = eyes(&base, &positions).expect("eyes");
+            let geometry = RenderGeometry {
+                positions: surface.positions,
+                normals: surface.normals,
+                uvs: surface.uvs,
+                indices: surface.indices,
+                ..RenderGeometry::default()
+            };
+            let tangents = eye_tangents(&geometry);
+            let mut rim = 0;
+            for ((p, uv), [.., angle]) in
+                geometry.positions.iter().zip(&geometry.uvs).zip(&tangents)
+            {
+                let center = centers[usize::from(p.x > 0.0)];
+                assert!((radius * angle.abs().sin() - IRIS_RADIUS).abs() < 1e-6);
+                assert_eq!(*angle > 0.0, p.x > 0.0);
+                if (uv.distance(Vec2::splat(0.5)) - IRIS_UV_RADIUS).abs() < 1e-5 {
+                    rim += 1;
+                    let from_axis = (*p - center).truncate().length();
+                    assert!((from_axis - IRIS_RADIUS).abs() < 1e-6, "{from_axis}");
+                }
+            }
+            assert_eq!(rim, 2 * EYE_SEGMENTS);
+        }
     }
 
     #[test]
