@@ -26,7 +26,7 @@ asset HalfTail {
   const i32 dome = 7
   const i32 whole = 28
   // The loose locks of one side of the head for each radian around it.
-  const f32 dense = 4.4
+  const f32 dense = 3.6
 
   draw {
     stream.push(seed.initial().fork("part"))
@@ -34,8 +34,9 @@ asset HalfTail {
     stream.pop()
     stream.push(seed.initial().fork("tie"))
     // The tie lies behind the head at the height of the ears, a little off the middle.
-    tie = {-0.05 to 0.05, 1.28 to 1.42}
-    reach = (1.10 to 1.60) * length
+    tie = {-0.05 to 0.05, 1.40 to 1.54}
+    // The tail ends in the loose hair.
+    reach = (1.80 to 2.20) * length
     lean = -0.14 to 0.14
     stream.pop()
     first = 0
@@ -47,6 +48,7 @@ asset HalfTail {
       level = 1.0 - (float(i) + (0.2 to 0.8)) / 340.0 * 1.71
       a = float(i) * 2.399963 + (-0.06 to 0.06)
       rank = 0.0 to 1.0
+      mixed = -0.10 to 0.10
       stream.pop()
       a = a - floor((a + 3.14159265) / 6.2831853) * 6.2831853
       b = atan2({level, sqrt(max(0.0, 1.0 - level * level))})
@@ -54,7 +56,7 @@ asset HalfTail {
       // The locks begin one after another behind the first hairs of the outline.
       if (rank < smoothstep(0.01, 0.15, line.inside) && first < 230) {
         s = chart.Scalp(azimuth = a, polar = b)
-        tied = b < divide(a)
+        tied = b < divide(a) + mixed
         if (tied) {
           long = i % 3 != 1
           knots = drawn + 2
@@ -77,7 +79,7 @@ asset HalfTail {
     for i in 0..52 {
       side = float(i % 2 * 2 - 1)
       stream.push(seed.initial().fork("bank").fork(i))
-      b = 0.05 + (float(i / 2) + (0.0 to 0.9)) * 0.043
+      b = 0.05 + (float(i / 2) + (0.0 to 0.9)) * 0.040
       row = chart.Part(at = part, polar = b, beside = side * (-0.050 to 0.004))
       a = row.azimuth
       stream.pop()
@@ -93,28 +95,45 @@ asset HalfTail {
       knot = knot + knots
     }
     bands = {1.0, float(drawn)}
-    // Two denser rows behind the outline and one beside the part close the scalp between the locks.
-    for i in 0..110 {
+    // Two denser rows behind the outline, one beside the part and four on each side of the crown
+    // close the scalp between the locks, and two rows below the border at the back.
+    for i in 0..186 {
       stream.push(seed.initial().fork("rim").fork(i))
       side = float(i % 2 * 2 - 1)
       if (i < 78) {
         place = chart.Along(t = (float(i % 39) + 0.5 * float(i / 39) + (0.1 to 0.5)) / 39.0 * 2.0 - 1.0)
         a = place.angle
         line = chart.Hairline(angle = a, temples = temples, bays = bays(a))
-        b = line.limit - line.steep * (0.08 + 0.13 * float(i / 39) + (0.0 to 0.03))
+        // At the forehead they begin deeper, below the fine hair of the outline: their ends would
+        // show on the skin there.
+        b = line.limit - line.steep * (lerp(0.15, 0.08, smoothstep(0.8, 1.2, abs(a))) + 0.13 * float(i / 39) + (0.0 to 0.03))
         side = 0.0
       } else {
-        b = 0.06 + (float((i - 78) / 2) + (0.0 to 0.9)) * 0.068
+        // This row ends well behind the outline: it goes to the side, over the bare forehead there.
+        b = 0.06 + (float((i - 78) / 2) + (0.3 to 0.6)) * 0.053
         row = chart.Part(at = part, polar = b, beside = side * (-0.03 to 0.01))
         a = row.azimuth
       }
+      if (i >= 110) {
+        tier = (i - 110) / 12
+        a = side * (0.42 + (float((i - 110) % 12 / 2) + 0.5 * float(tier % 2) + (0.0 to 0.4)) * 0.36)
+        b = 0.17 + 0.19 * float(tier) + (0.0 to 0.05)
+      }
+      if (i >= 158) {
+        tier = (i - 158) / 14
+        a = side * (1.36 + (float((i - 158) % 14 / 2) + 0.5 * float(tier) + (0.0 to 0.4)) * 0.26)
+        b = 1.12 + 0.28 * float(tier) + (0.0 to 0.05)
+      }
       stream.pop()
-      s = chart.Scalp(azimuth = a, polar = b)
-      place(s, 2000 + i, 0, 5, first, knot, 7)
-      rim(s, 2000 + i, i < 39, tie, part, side)
-      ties = {0.0, 0.0}
-      first = first + 1
-      knot = knot + 7
+      // The loose hair hides the outline behind the ears.
+      if (i >= 78 || abs(a) < 1.75) {
+        s = chart.Scalp(azimuth = a, polar = b)
+        place(s, 2000 + i, 0, 5, first, knot, 7)
+        rim(s, 2000 + i, i < 39, tie, part, side)
+        ties = {0.0, 0.0}
+        first = first + 1
+        knot = knot + 7
+      }
     }
     // Thin locks that frame the face, five on each side, each of three guides.
     for i in 0..30 {
@@ -126,8 +145,8 @@ asset HalfTail {
       b = line.limit - line.steep * (0.04 to 0.14)
       stream.pop()
       s = chart.Scalp(azimuth = a, polar = b)
-      tile = 2
-      if (i % 3 == 0) { tile = 1 }
+      tile = 1
+      if (i % 3 == 0) { tile = 0 }
       tress(s, 2500 + i, n, i % 3, 2, tile, first, knot, side, length, curl)
       ties = {0.0, 0.0}
       first = first + 1
@@ -151,7 +170,7 @@ asset HalfTail {
   // The angle from the crown that divides the tied hair from the loose hair below it: from the
   // temple over the ear to the back of the head.
   divide(a: f32) -> f32 {
-    return lerp(1.02, 1.24, smoothstep(0.9, 2.4, abs(a))) + 0.05 * bays(a * 2.0) + 0.3 * smoothstep(1.0, 0.8, abs(a))
+    return lerp(0.92, 1.18, smoothstep(0.9, 2.4, abs(a))) + 0.05 * bays(a * 2.0) + 0.4 * smoothstep(1.0, 0.8, abs(a))
   }
 
   // The small bays of the outline at an azimuth. All programs and the scalp draw the same.
@@ -172,12 +191,9 @@ asset HalfTail {
     oval(s.u * 512.0, s.v * 256.0, 1.5, 1.5, #c79a6b)
   }
 
-  // The lock of the tail that a root joins: four heavy ones and five light ones.
-  tail(id: i32) -> i32 {
-    share = roll(seed.initial().fork("tail").fork(id), 0.0, 1.0)
-    if (share < 0.72) { return int(share / 0.18) }
-    return 4 + int((share - 0.72) / 0.0561)
-  }
+  // The lock of the tail that a root joins. Loose hair lies around this tail, so it needs no light
+  // locks of its own.
+  tail(id: i32) -> i32 { return int(roll(seed.initial().fork("tail").fork(id), 0.0, 4.999)) }
 
   // The side that a root falls to: that of the part that it grows on, or the one that it is given.
   side_of(s: chart.Scalp, part: f32, side: f32) -> f32 {
@@ -186,12 +202,13 @@ asset HalfTail {
     return half.sign
   }
 
-  // How low the hair of the forehead hangs over the temple on its way back: lowest on the wide
-  // side of the part.
+  // How low the hair of a root hangs on its way back. Hair from the front of the part hangs
+  // lowest and makes the edge over the temple. That from behind it follows above, row by row, so
+  // no gap opens between two locks. The hair of the temple itself goes back below them.
   sag_of(s: chart.Scalp, part: f32, side: f32, own: f32) -> f32 {
-    wide = 0.44
-    if (side * part < 0.0) { wide = 0.58 }
-    return wide * lerp(0.15, 1.0, own) * smoothstep(0.10, 1.00, s.polar) * smoothstep(-0.25, 0.60, s.z)
+    wide = 0.34
+    if (side * part < 0.0) { wide = 0.42 }
+    return wide * lerp(0.62, 1.12, own) * smoothstep(0.05, 1.00, s.polar) * smoothstep(-0.25, 0.60, s.z) * lerp(1.0, 0.55, smoothstep(0.55, 1.20, abs(s.azimuth)))
   }
 
   // The height of the hair of a root above the head: hair from the part and the crown lies on top.
@@ -235,7 +252,7 @@ asset HalfTail {
     rate = 5.2 to 8.4
     size = 0.085 to 0.120
     tall = 0.80 to 1.0
-    if (lock >= 4) { size = 0.026 to 0.044; away = 0.9 to 1.45; tall = 0.62 to 1.05 }
+    if (lock == 4) { size = 0.050 to 0.070; away = 0.8 to 1.2; tall = 0.70 to 1.05 }
     stream.pop()
     goal = side * 3.14159265 + tie.x
     if (abs(s.azimuth) > 2.6) { goal = s.azimuth + 0.8 * (goal - s.azimuth) }
@@ -246,13 +263,15 @@ asset HalfTail {
       if (k < drawn) {
         f = pow(float(k) / float(drawn - 1), 1.25)
         wave = roll(seed.initial().fork("wave").fork(cell), 0.0, 6.2831853)
-        way = chart.Route(a = s.azimuth, b = s.polar, ga = goal, gb = tie.y, sag = sag + (0.02 + 0.10 * curl) * sin(wave + f * 7.0), t = f)
+        way = chart.Route(a = s.azimuth, b = s.polar, ga = goal, gb = tie.y, late = 0.72, sag = sag + (0.02 + 0.10 * curl) * sin(wave + f * 7.0), t = f)
         arc = f * way.angle * 0.6
         lift = rise * (1.0 - exp(-arc / steep)) + 0.03 * f + (0.01 + 0.04 * curl) * sin(wave * 1.7 + f * 8.0) * smoothstep(0.1, 0.4, f)
         // Over the crown all hair lies close: a lock that stood up there would show as a loop.
         far = way.x * way.x + way.z * way.z
         most = 0.045 + 0.26 * far + 1.2 * far * far * far
         lift = most * (1.0 - exp(-lift / most))
+        // The tie pulls it close to the head at the sides, so it ends there in no step.
+        lift = lift * lerp(1.0, 0.46, smoothstep(0.55, 0.05, way.y) * smoothstep(0.15, 0.45, f))
         back = crest * f * 4.5 * exp(1.0 - f * 4.5)
         x = way.x * (0.5 + lift)
         y = way.y * (0.64 + lift) + 0.75 * back
@@ -271,7 +290,7 @@ asset HalfTail {
         q = f * tall * late
         out = 0.17 * (1.0 - exp(-q * 7.0)) + 0.04 * q
         fall = q * reach - 0.10 * (1.0 - exp(-q * 9.0))
-        // Heavy locks stay near the middle, light ones fan out. The tail is fullest at a third.
+        // The locks fan out around the middle. The tail is fullest at a third.
         fan = smoothstep(0.02, 0.36, f) * (0.080 + 0.105 * sqrt(volume)) * away * (1.0 - 0.45 * smoothstep(0.5, 1.0, f))
         body = lerp(0.066 * deep, size * far, smoothstep(0.0, 0.30, f)) * (1.0 - 0.60 * smoothstep(0.5, 1.0, f))
         spin = lerp(turn, own, smoothstep(0.0, 0.30, f))
@@ -321,10 +340,11 @@ asset HalfTail {
     beat = 0.75 to 1.3
     hang = 1.62 to 1.80
     stream.pop()
-    front = smoothstep(1.75, 1.10, middle)
+    front = smoothstep(2.05, 1.30, middle)
     middle = clamp(middle, 0.98, 3.10)
     leave = clamp(lerp(own + 0.04, middle, 0.4), 0.95, 3.10)
-    rise = lerp(0.030, 0.050, float(row)) * swell * sqrt(volume)
+    // It fills the room below the tied hair. A lock from above the border lies over that hair.
+    rise = (lerp(0.036, 0.060, float(row)) + 0.30 * max(0.0, divide(side * own) - s.polar)) * swell * sqrt(volume)
     if (kind == 2) { width = width * 0.82; rise = rise + 0.010 }
     if (stray) { width = width * 0.55; rise = rise + 0.016; late = late * 4.0 }
     fall = drop * lerp(1.0, 0.70, shorter)
@@ -367,15 +387,15 @@ asset HalfTail {
         x = cx + (ex - cx) * near_by + down.x + c.sx * out + c.sz * (aside * d + sway) - side * tuck
         y = ey + down.y
         z = cz + (ez - cz) * near_by + down.z + c.sz * out - c.sx * (aside * d + sway)
-        // Before the ears it falls to the chest, behind them to the back.
-        z = z + lerp(-0.14, 0.20, front) * smoothstep(0.2, 1.1, d)
+        // Hair from before and beside the ears falls to the chest, that behind them to the back.
+        z = z + lerp(-0.14, max(0.0, 0.26 - cz), front) * smoothstep(0.2, 1.1, d)
         w = width * (1.0 - 0.84 * smoothstep(0.45, 1.0, q))
         knot(s, x, y, z, w, k)
       }
     }
   }
 
-  // Short hair behind the outline and beside the part, combed to the tie.
+  // Short hair behind the outline and beside the part, combed to the tie. Below the border it falls.
   rim(s: chart.Scalp, id: i32, close: i32, tie: vec2, part: f32, toward: f32) {
     side = side_of(s, part, toward)
     stream.push(seed.initial().fork("strand").fork(id))
@@ -383,13 +403,27 @@ asset HalfTail {
     width = 0.075 to 0.100
     point = 0.5
     if (close) { width = 0.052 to 0.070; point = 0.35 }
+    if (id >= 2078) { width = 0.095 to 0.115; point = 0.7 }
+    if (id >= 2110) { share = 0.24 to 0.34; width = 0.120 to 0.140 }
     rise = 0.004 to 0.024
+    down = 0.50 to 0.62
     stream.pop()
+    falls = id >= 2158 || (id < 2078 && s.polar > divide(s.azimuth))
+    if (id >= 2158) { width = 0.124 to 0.144 }
     for k in 0..7 {
       f = float(k) / 6.0
-      way = chart.Route(a = s.azimuth, b = s.polar, ga = side * 3.14159265 + tie.x, gb = tie.y, sag = 0.10, t = f * share)
+      way = chart.Route(a = s.azimuth, b = s.polar, ga = side * 3.14159265 + tie.x, gb = tie.y, late = 0.72, sag = 0.10, t = f * share)
+      x = way.x
+      y = way.y
+      z = way.z
+      if (falls) {
+        below = chart.Scalp(azimuth = s.azimuth, polar = min(2.2, s.polar + down * f))
+        x = below.x
+        y = below.up
+        z = below.z
+      }
       lift = rise * sin(f * 3.0)
-      knot(s, way.x * (0.5 + lift), way.y * (0.64 + lift), way.z * (0.64 + lift), width * lerp(point, 1.0, smoothstep(0.0, 0.34, f)) * (1.0 - 0.5 * f), k)
+      knot(s, x * (0.5 + lift), y * (0.64 + lift), z * (0.64 + lift), width * lerp(point, 1.0, smoothstep(0.0, 0.34, f)) * (1.0 - 0.5 * f), k)
     }
   }
 
@@ -402,8 +436,8 @@ asset HalfTail {
     polar = 1.34 to 1.52
     rise = 0.060 to 0.120
     phase = 0.0 to 6.2831853
-    rate = 3.4 to 5.6
-    beat = 0.6 to 1.2
+    rate = 4.4 to 7.6
+    beat = 0.7 to 1.3
     bow = -0.03 to 0.09
     stream.pop()
     stream.push(seed.initial().fork("hair").fork(id))
@@ -412,7 +446,7 @@ asset HalfTail {
     late = -0.5 to 0.5
     fall = fall * (0.80 to 1.06)
     wild = -1.0 to 1.0
-    width = 0.009 to 0.015
+    width = 0.022 to 0.034
     if (member > 0) { width = 0.018 to 0.030 }
     stream.pop()
     place(s, id, kind, tile, order, start, whole)
@@ -460,17 +494,21 @@ asset HalfTail {
     side = side_of(s, part, 0.0)
     stream.push(seed.initial().fork("strand").fork(id))
     share = 0.22 to 0.60
-    more = 0.012 to 0.050
-    arch = 0.02 to 0.13
-    bow = -0.14 to 0.14
+    more = 0.006 to 0.030
+    arch = 0.01 to 0.07
+    bow = -0.12 to 0.12
     peak = 0.35 to 0.8
     sag = -0.1 to 0.3
     stream.pop()
     rise = height(s, part) + more
     for k in 0..10 {
       t = float(k) / 9.0
-      way = chart.Route(a = s.azimuth, b = s.polar, ga = side * 3.14159265 + tie.x, gb = tie.y, sag = sag, t = t * share)
+      way = chart.Route(a = s.azimuth, b = s.polar, ga = side * 3.14159265 + tie.x, gb = tie.y, late = 0.72, sag = sag, t = t * share)
       lift = rise * (1.0 - exp(-t * share * way.angle * 0.6 / 0.10)) + arch * sin(min(1.0, t / peak) * 1.5707963) * t
+      // It stays near the hair over the crown, like the locks.
+      far = way.x * way.x + way.z * way.z
+      most = 0.085 + 0.26 * far + 1.2 * far * far * far
+      lift = most * (1.0 - exp(-lift / most))
       bend = bow * t * t
       knot(s, way.x * (0.5 + lift) + bend * s.sz, way.y * (0.64 + lift) + 0.4 * bend, way.z * (0.64 + lift) - bend * s.sx, 0.02, k)
     }
