@@ -793,35 +793,44 @@ fn the_colours_of_both_sides_of_a_seam_meet_at_their_mean() {
     );
 }
 
-/// A fine skin has four pixels for each pixel of the colour, with the same paint at the same
-/// place on both sides. The relief and the maps keep their size and their values.
-/// A fine program can miss the last pixel that the base has at the border of an island. For a
-/// layer that goes on over the seams, that pixel and the margin beside it have the paint of the
-/// next pixel inside: a seam then has the layer on both sides.
+/// A fine program can miss the last pixels that the base has at the border of an island, up to two
+/// in a row. For a layer that goes on over the seams, those pixels and the margin beside them have
+/// the paint of the next pixel inside: a seam then has the layer on both sides. A pixel that the
+/// program leaves transparent stays so.
 #[test]
 fn a_layer_over_the_seams_reaches_the_margin_past_a_border_that_it_misses() {
     let grid = Grid {
         layout: layout(),
-        scale: 1,
+        scale: 2,
     };
-    // The box of the right hand.
-    let [x0, y0, x1, y1] = island_boxes()[2].map(|edge| edge.round() as usize);
-    let place = |x: usize, y: usize| y * SIZE as usize + x;
+    let size = grid.size();
+    // The box of the right hand in fine pixels. The mesh of the program begins a little inside.
+    let [x0, y0, x1, y1] = island_boxes()[2].map(|edge| 2 * edge.round() as usize);
+    let place = |x: usize, y: usize| y * size + x;
     let inside = |pixel: usize, border: usize| {
-        let (x, y) = (pixel % SIZE as usize, pixel / SIZE as usize);
+        let (x, y) = (pixel % size, pixel / size);
         (x0 + border..x1 - border).contains(&x) && (y0 + border..y1 - border).contains(&y)
     };
-    let mut painted: Vec<bool> = (0..(SIZE * SIZE) as usize)
-        .map(|pixel| inside(pixel, 0))
-        .collect();
+    let mut painted: Vec<bool> = (0..size * size).map(|pixel| inside(pixel, 0)).collect();
     let margin = grid.margins(&mut painted);
+    let mut mesh = RegionMesh::default();
+    let [left, top] = [x0, y0].map(|edge| (edge as f32 + 1.6) / size as f32);
+    let [right, bottom] = [x1, y1].map(|edge| (edge as f32 - 1.6) / size as f32);
+    let [a, b, c, d] = [[left, top], [right, top], [right, bottom], [left, bottom]];
+    for triangle in [[a, b, c], [a, c, d]] {
+        mesh.push(CHART, triangle, triangle);
+    }
     let paint = Paint {
         origin: (0, 0),
         size: (SIZE, SIZE),
-        mesh: RegionMesh::default(),
+        mesh,
     };
     let row = (y0 + y1) / 2;
-    let lender = |over_seams: bool, x: usize| {
+    // The program has these rows, and no paint there.
+    let clear = row + 10..row + 20;
+    let shows = |index: usize| inside(index, 2) && !clear.contains(&(index / size));
+    // The column of the paint that a pixel gets, if it gets any.
+    let lender = |over_seams: bool, x: usize, y: usize| {
         let run = Run {
             paint: &paint,
             paints: Paints::Color,
@@ -829,31 +838,36 @@ fn a_layer_over_the_seams_reaches_the_margin_past_a_border_that_it_misses() {
             dulls: false,
             covers: false,
             painted: Painted {
-                width: SIZE,
-                height: SIZE,
+                width: 2 * SIZE,
+                height: 2 * SIZE,
                 rgba: Vec::new(),
                 normal: None,
                 maps: Vec::new(),
             },
         };
-        let mut last = None;
-        let shows = |index: usize| inside(index, 1);
+        let mut found = Vec::new();
         grid.over(&run, &margin, shows, |pixel, index, _| {
-            if pixel == place(x, row) && (shows(index) || last.is_none()) {
-                last = Some(index);
+            if pixel == place(x, y) && shows(index) {
+                found.push(index % size);
             }
         });
-        last
+        assert!(found.len() < 2, "a pixel has the paint of one other");
+        found.pop()
     };
-    let column = |x: usize| lender(true, x).map(|index| index % SIZE as usize);
-    for x in [x0 - 5, x0 - 1, x0, x0 + 1] {
-        assert_eq!(column(x), Some(x0 + 1), "{x}");
+    for x in [x0 - 10, x0 - 1, x0, x0 + 1, x0 + 2] {
+        let column = lender(true, x, row).expect("paint");
+        assert!((x0 + 2..x0 + 5).contains(&column), "{x}: {column}");
     }
-    assert_eq!(column(x0 + 9), Some(x0 + 9));
-    // Any other layer fades toward a seam, so each pixel keeps its own paint.
-    assert_eq!(lender(false, x0), Some(place(x0, row)));
+    assert_eq!(lender(true, x0 + 9, row), Some(x0 + 9));
+    for x in [x0 - 1, x0, x0 + 2, x0 + 9] {
+        assert_eq!(lender(true, x, row + 15), None, "{x}");
+    }
+    // Any other layer fades toward a seam and needs no paint there.
+    assert_eq!(lender(false, x0, row), None);
 }
 
+/// A fine skin has four pixels for each pixel of the colour, with the same paint at the same
+/// place on both sides. The relief and the maps keep their size and their values.
 #[test]
 fn a_fine_skin_has_twice_the_colour_pixels_and_the_same_maps() {
     let painter = || TestPainter {

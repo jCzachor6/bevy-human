@@ -568,10 +568,17 @@ fn makeup_goes_on_over_the_border_of_the_lids_of_each_body() {
         keys.push(key);
 
         let pixel = |color: &[u8], at: Vec2| -> [f32; 3] {
-            // The nearest pixel of the fine colour.
-            let (x, y) = ((at.x * 2.0) as usize, (at.y * 2.0) as usize);
-            let index = (y * 2 * SIZE as usize + x) * 4;
-            [0, 1, 2].map(|channel| f32::from(color[index + channel]))
+            // Between the four nearest pixels of the fine colour, as a renderer reads it.
+            let at = at * 2.0 - 0.5;
+            let (part, first) = (at.fract(), at.floor());
+            let index = (first.y as usize * 2 * SIZE as usize + first.x as usize) * 4;
+            let below = 2 * SIZE as usize * 4;
+            [0, 1, 2].map(|channel| {
+                let value = |offset: usize| f32::from(color[index + offset + channel]);
+                let above = value(0) + (value(4) - value(0)) * part.x;
+                let under = value(below) + (value(below + 4) - value(below)) * part.x;
+                above + (under - above) * part.y
+            })
         };
         let most = |a: [f32; 3], b: [f32; 3]| {
             (0..3)
@@ -586,7 +593,9 @@ fn makeup_goes_on_over_the_border_of_the_lids_of_each_body() {
             let Some(place) = PLACEMENTS.get(usize::from(owner)) else {
                 continue;
             };
-            if place.region != Region::Lids {
+            // The other border of a lid goes into the socket, where nobody sees it.
+            let beside = layout.placement(seam.twin.x as u32, seam.twin.y as u32);
+            if place.region != Region::Lids || beside.is_none_or(|p| p.region != Region::Head) {
                 continue;
             }
             let (own, twin) = (pixel(&worn.color, seam.own), pixel(&worn.color, seam.twin));

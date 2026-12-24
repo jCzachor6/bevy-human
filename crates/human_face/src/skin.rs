@@ -486,6 +486,117 @@ impl Grid<'_> {
         margin
     }
 
+    /// The pixels of the base at the border of an island that a run misses, each with the pixel of
+    /// the run that lends it its paint. The base can have pixels of twice the size of those of a
+    /// fine run. The outermost of them then lie outside of each triangle, up to two in a row. A
+    /// pixel that a triangle has and that has no paint is transparent, as the skin between two
+    /// marks is, and stays so.
+    fn gaps(
+        self,
+        paint: &Paint,
+        margin: &[(u32, u32)],
+        shows: impl Fn(usize) -> bool,
+    ) -> BTreeMap<u32, usize> {
+        const LENT: u8 = 1;
+        const MISSED: u8 = 2;
+        let size = self.size() as i64;
+        let (width, height) = (
+            paint.size.0 as usize * self.scale,
+            paint.size.1 as usize * self.scale,
+        );
+        // The pixels of the run around one of the image.
+        let around = |pixel: u32, reach: i64| {
+            let (x, y) = (i64::from(pixel) % size, i64::from(pixel) / size);
+            (-reach..=reach)
+                .flat_map(move |dy| (-reach..=reach).map(move |dx| (x + dx, y + dy)))
+                .filter(move |(x, y)| (0..size).contains(x) && (0..size).contains(y))
+                .filter_map(move |(x, y)| {
+                    let pixel = (y * size + x) as usize;
+                    Some((pixel as u32, self.index_of(paint, pixel)?))
+                })
+        };
+        let mut state = vec![0; width * height];
+        for (pixel, _) in margin {
+            if let Some(index) = self.index_of(paint, *pixel as usize) {
+                state[index] = LENT;
+            }
+        }
+        // The pixels without paint beside the margin.
+        let mut missed = Vec::new();
+        for (pixel, source) in margin {
+            let beside = |a: u32, b: u32| (i64::from(a) - i64::from(b)).abs() <= 1;
+            let side = SIZE * self.scale as u32;
+            if !beside(pixel % side, source % side) || !beside(pixel / side, source / side) {
+                continue;
+            }
+            for (pixel, index) in around(*source, 2) {
+                if state[index] == 0 && !shows(index) {
+                    state[index] = MISSED;
+                    missed.push((pixel, index));
+                }
+            }
+        }
+        // Those that a triangle has at their centre are transparent.
+        const TILE: usize = 16;
+        let across = width / TILE + 1;
+        let mut tiles = vec![false; across * (height / TILE + 1)];
+        for (_, index) in &missed {
+            tiles[index / width / TILE * across + index % width / TILE] = true;
+        }
+        let extent = human_core::Vec2::new(width as f32, height as f32);
+        for (index, _) in paint.mesh.regions.iter().flat_map(|known| &known.triangles) {
+            let at = *index as usize * 3;
+            let [a, b, c] = [0, 1, 2]
+                .map(|corner| human_core::Vec2::from(paint.mesh.corners[at + corner]) * extent);
+            let area = (b - a).perp_dot(c - a);
+            let low = a.min(b).min(c).floor().max(human_core::Vec2::ZERO);
+            let high = a.max(b).max(c).ceil().min(extent);
+            let (low, high) = ([low.x, low.y], [high.x, high.y]);
+            let ([left, top], [right, bottom]) =
+                (low.map(|v| v as usize), high.map(|v| v as usize));
+            if area == 0.0 || right <= left || bottom <= top {
+                continue;
+            }
+            let near = (top / TILE..=(bottom - 1) / TILE)
+                .any(|row| tiles[row * across..][left / TILE..=(right - 1) / TILE].contains(&true));
+            if !near {
+                continue;
+            }
+            for index in (top..bottom).flat_map(|y| (left..right).map(move |x| y * width + x)) {
+                if state[index] != MISSED {
+                    continue;
+                }
+                let (x, y) = ((index % width) as f32 + 0.5, (index / width) as f32 + 0.5);
+                let point = human_core::Vec2::new(x, y);
+                let inside = [(a, b), (b, c), (c, a)]
+                    .iter()
+                    .all(|(from, to)| (*to - *from).perp_dot(point - *from) / area >= 0.0);
+                if inside {
+                    state[index] = 0;
+                }
+            }
+        }
+        missed.retain(|(_, index)| state[*index] == MISSED);
+        // Each takes the paint of a pixel beside it, step by step from the painted ones.
+        let mut gaps = BTreeMap::new();
+        for _ in 0..3 {
+            let next: Vec<(u32, usize)> = missed
+                .iter()
+                .filter(|(pixel, _)| !gaps.contains_key(pixel))
+                .filter_map(|(pixel, _)| {
+                    around(*pixel, 1)
+                        .find_map(|(near, index)| {
+                            let lent = gaps.get(&near).copied();
+                            lent.or_else(|| shows(index).then_some(index))
+                        })
+                        .map(|index| (*pixel, index))
+                })
+                .collect();
+            gaps.extend(next);
+        }
+        gaps
+    }
+
     /// Call `change` for each pixel that a run of a layer over the base reaches: the pixel of
     /// the image, the pixel of the run, and how much of the layer shows there, from 1 to `FADE`.
     /// A pixel of the margin has the layer of the pixel that lent it its paint. `shows` tells
@@ -499,38 +610,18 @@ impl Grid<'_> {
     ) {
         let fade = self.layout.fade();
         let paint = run.paint;
-        // The base has a pixel more than a fine program at some borders of an island, because it
-        // can have pixels of twice the size there. Such a pixel, and the margin beside it, has the
-        // paint of the next pixel inside. A layer that fades at the border needs none.
-        let mut inside = BTreeMap::new();
-        for (pixel, source) in margin.iter().filter(|_| run.over_seams) {
-            let size = self.size() as i64;
-            let at = |pixel: u32| (i64::from(pixel) % size, i64::from(pixel) / size);
-            let ((x, y), (px, py)) = (at(*source), at(*pixel));
-            let (dx, dy) = (x - px, y - py);
-            let empty = |index: usize| !shows(index);
-            if dx.abs().max(dy.abs()) > 1
-                || inside.contains_key(source)
-                || !self.index_of(paint, *source as usize).is_some_and(empty)
-            {
-                continue;
-            }
-            let next = (1..=2)
-                .map(|step| (x + dx * step, y + dy * step))
-                .filter(|(x, y)| (0..size).contains(x) && (0..size).contains(y))
-                .filter_map(|(x, y)| self.index_of(paint, (y * size + x) as usize))
-                .find(|index| shows(*index));
-            if let Some(index) = next {
-                inside.insert(*source, index);
-            }
-        }
+        // A layer that fades at the border needs no paint there, and at the scale of the layout
+        // all programs have the same pixels.
+        let gaps = if run.over_seams && self.scale > 1 {
+            self.gaps(paint, margin, shows)
+        } else {
+            BTreeMap::new()
+        };
         let count = paint.size.0 as usize * paint.size.1 as usize * self.scale * self.scale;
         let own = (0..count).map(|index| (self.pixel_of(paint, index), index));
-        let border = inside
-            .iter()
-            .map(|(pixel, index)| (*pixel as usize, *index));
+        let border = gaps.iter().map(|(pixel, index)| (*pixel as usize, *index));
         let lent = margin.iter().filter_map(|(pixel, source)| {
-            let index = inside.get(source).copied();
+            let index = gaps.get(source).copied();
             let index = index.or_else(|| self.index_of(paint, *source as usize))?;
             Some((*pixel as usize, index))
         });
