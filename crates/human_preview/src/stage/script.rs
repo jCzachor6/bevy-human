@@ -83,7 +83,8 @@ pub struct Actor {
     /// Later places of the actor. Between two of them it moves at an even pace.
     #[serde(default)]
     pub moves: Vec<Move>,
-    /// Stand, walk and run by the speed of the moves, blended as in a game, in place of one clip.
+    /// Stand, walk, run and jump by the speed of the moves, blended as in a game, in place of one
+    /// clip. A move above the height of `at` is a part of a jump.
     #[serde(default)]
     pub walks: bool,
     /// The face at some times, in place of the expression of the recipe. Between two of them it

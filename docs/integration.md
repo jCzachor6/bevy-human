@@ -1091,8 +1091,8 @@ Flesh follows the bone under it a little late, and settles when the bone stops. 
 this makes a body look alive. `HumanPlugin` moves the belly, the chest, the seat, the thighs, the upper arms, the cheeks and the
 flesh under the chin of every adult with the UAL1 rig. No feature is necessary, and `cpu_full` and `gpu4` both work.
 
-It is on by default, and subtle. How far a part goes comes from the body: the belly of a heavy human swings by
-up to 18 mm in a landing, and a lean body shows nearly nothing. Set `physics.jelly.strength` in the recipe, from `0` for
+It is on by default, and subtle. How far a part goes comes from the body: the belly of a heavy human swings by 6 mm in
+a walk and by 15 mm in a landing, and no part of a lean body moves by a millimeter. Set `physics.jelly.strength` in the recipe, from `0` for
 none over `1` to `2`, or change it on the root:
 
 ```rust,ignore

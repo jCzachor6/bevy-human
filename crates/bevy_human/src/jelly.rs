@@ -6,10 +6,15 @@
 //!
 //! The spring has an exact solution while the joint above moves in a straight line, which it does
 //! between two frames. So the frame rate hardly changes the result, and a long frame is stable.
+//!
+//! The hips of a run move up and down by a hand. A swing that a run or a landing makes too wide is
+//! scaled as a whole, so it stays a swing: a cut at the limit would let the part jump from one end
+//! to the other.
 use crate::{
     HumanAnimation, HumanClock, HumanGameDriven, HumanJoint, HumanSkeleton,
     lod::pose::Display,
     simulation::{EpochSystems, Seen, SimulationEpoch, one_scale},
+    skin::VisibilitySupport,
 };
 use bevy::{
     math::{Affine3A, Vec3A},
@@ -59,7 +64,7 @@ impl Default for HumanJelly {
 }
 
 /// How a kind of part swings: its swings in a second, its damping as a share of the critical one, and
-/// the farthest way in millimeters.
+/// the widest swing in millimeters on the softest body.
 struct Swing {
     rate: f32,
     damping: f32,
@@ -76,13 +81,13 @@ const fn swing(rate: f32, damping: f32, limit: f32) -> Swing {
 
 const fn swing_of(part: SoftPart) -> Swing {
     match part {
-        SoftPart::Belly => swing(3.4, 0.30, 18.0),
-        SoftPart::Chest => swing(3.8, 0.32, 12.0),
-        SoftPart::Seat => swing(4.4, 0.32, 10.0),
-        SoftPart::Thigh => swing(5.2, 0.35, 8.0),
-        SoftPart::UpperArm => swing(4.8, 0.32, 8.0),
-        SoftPart::Cheek => swing(6.5, 0.35, 2.5),
-        SoftPart::Chin => swing(5.5, 0.35, 4.0),
+        SoftPart::Belly => swing(3.4, 0.32, 18.0),
+        SoftPart::Chest => swing(3.8, 0.34, 12.0),
+        SoftPart::Seat => swing(4.4, 0.34, 10.0),
+        SoftPart::Thigh => swing(5.2, 0.38, 7.0),
+        SoftPart::UpperArm => swing(4.8, 0.34, 7.5),
+        SoftPart::Cheek => swing(6.5, 0.38, 2.5),
+        SoftPart::Chin => swing(5.5, 0.38, 4.0),
     }
 }
 
@@ -91,6 +96,9 @@ const GRAVITY: f32 = 9.81;
 /// The greatest change of speed in one frame that is a movement. A greater one is a jump of the
 /// pose, when the frame after it has the old speed again.
 const ABRUPT: f32 = 6.0;
+/// How long a wide swing makes the next ones smaller, in seconds. It is longer than the swing itself
+/// fades, so a landing ends in ever smaller swings.
+const MEMORY: f32 = 0.5;
 
 /// The soft parts of one body, on its root.
 #[derive(Component)]
@@ -122,6 +130,8 @@ struct State {
     /// The part from there, and its speed in relation to it.
     away: Vec3,
     going: Vec3,
+    /// How wide it swung lately.
+    reach: f32,
     /// The last change of speed was abrupt.
     abrupt: bool,
 }
@@ -160,6 +170,18 @@ impl State {
         self.going =
             (self.going * cos - (self.going * fade + self.away * rate * rate) / turn * sin) * left;
         self.away = away;
+        // The width of a free swing with this place and this speed.
+        let width = away.length().hypot(self.going.length() / rate);
+        self.reach = width.max(self.reach * (-delta / MEMORY).exp());
+    }
+
+    /// The way that the part shows on the softest body. Gravity has some room beside the swing.
+    fn shown(&self, swing: &Swing, sag: Vec3) -> Vec3 {
+        let limit = swing.limit * 1e-3;
+        within(
+            self.away / 1.0f32.hypot(self.reach / limit) + sag,
+            1.5 * limit,
+        )
     }
 
     fn settled(&self) -> bool {
@@ -174,7 +196,7 @@ fn sag(swing: &Swing, down: Vec3) -> Vec3 {
 
 /// A way that ends softly at a limit.
 fn within(way: Vec3, limit: f32) -> Vec3 {
-    way / (1.0 + way.length_squared() / (limit * limit)).sqrt()
+    way / 1.0f32.hypot(way.length() / limit)
 }
 
 /// Take the soft joints of a new build. The marker of the recipe follows it. That of a host stays.
@@ -241,6 +263,7 @@ type Root<'a> = (
 /// place in the world after the transforms propagated.
 fn swing_parts(
     time: Res<Time>,
+    support: Res<VisibilitySupport>,
     mut roots: Query<Root, Without<HumanJoint>>,
     mut joints: Query<&mut GlobalTransform, With<HumanJoint>>,
 ) {
@@ -248,7 +271,9 @@ fn swing_parts(
         &mut roots
     {
         let strength = jelly.map_or(0.0, |jelly| jelly.strength.clamp(0.0, 2.0));
-        let hidden = visible.is_some_and(|v| !v.get()) || display.is_some_and(Display::suspended);
+        // Without the systems of Bevy for visibility nothing is hidden.
+        let hidden = support.0 && visible.is_some_and(|v| !v.get())
+            || display.is_some_and(Display::suspended);
         let runs = strength > 0.0 && !hidden && one_scale(transform);
         if !runs && body.seen.is_none() {
             continue;
@@ -288,8 +313,7 @@ fn swing_parts(
                 part.state = State { rest, ..default() };
             }
             part.state.step(&part.swing, rest, delta, broken);
-            let way = (part.state.away + sag) * part.soft * strength;
-            let way = within(way, part.swing.limit * 1e-3) * size;
+            let way = part.state.shown(&part.swing, sag) * (part.soft * strength * size);
             if let Ok(mut joint) = joints.get_mut(part.joint) {
                 let place = above * Affine3A::from_translation(part.place);
                 *joint = (Affine3A::from_translation(way) * place).into();
@@ -350,6 +374,51 @@ mod tests {
             assert!(a.distance(*c) < 1.8e-3, "{a} {c}");
             assert!(b.distance(*c) < 0.8e-3, "{b} {c}");
         }
+    }
+
+    #[test]
+    fn a_wide_swing_keeps_its_shape_and_a_landing_fades() {
+        // The hips of a run: a bounce of 25 cm, twice in a second.
+        let run = |t: f32| Vec3::Y * 0.125 * (2.1 * TAU * t).sin();
+        let shown = |way: &dyn Fn(f32) -> Vec3, rate: f32| {
+            let mut state = State {
+                rest: way(0.0),
+                ..default()
+            };
+            let frames = 1..(4.0 * rate) as usize;
+            let frames = frames.map(|frame| {
+                state.step(&BELLY, way(frame as f32 / rate), 1.0 / rate, false);
+                state.shown(&BELLY, Vec3::ZERO).y * 1000.0
+            });
+            frames.collect::<Vec<_>>()
+        };
+        let swings = shown(&run, 120.0).split_off(240);
+        let most = swings.iter().map(|y| y.abs()).fold(0.0, f32::max);
+        assert!((10.0..BELLY.limit).contains(&most), "{most}");
+        // A sine is above 80 percent of its height for 41 percent of the time, and a cut one for nearly
+        // all of it.
+        let high = swings.iter().filter(|y| y.abs() > 0.8 * most).count();
+        let share = high as f32 / swings.len() as f32;
+        assert!((0.3..0.65).contains(&share), "{share}");
+        for (slow, fast) in shown(&run, 30.0)
+            .iter()
+            .zip(shown(&run, 120.0).iter().skip(3).step_by(4))
+        {
+            assert!((slow - fast).abs() < 2.0, "{slow} {fast}");
+        }
+
+        // A landing at 3 m/s: every turn of the part is much smaller than the last one.
+        let fall = |t: f32| Vec3::Y * (1.0 - 3.0 * t).max(0.0);
+        let ways = shown(&fall, 120.0);
+        let turns = ways
+            .windows(3)
+            .filter(|w| (w[1] - w[0]) * (w[2] - w[1]) < 0.0);
+        let turns = turns
+            .map(|w| w[1].abs())
+            .filter(|y| *y > 0.5)
+            .collect::<Vec<_>>();
+        assert!(turns[0] > 11.0 && turns.len() < 7, "{turns:?}");
+        assert!(turns.windows(2).all(|w| w[1] < 0.75 * w[0]), "{turns:?}");
     }
 
     #[test]
