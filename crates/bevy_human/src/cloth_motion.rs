@@ -17,7 +17,7 @@ mod tests;
 
 use crate::{
     HumanAnimation, HumanClock, HumanGameDriven, HumanInspection, HumanOwned, HumanPart,
-    HumanResourceLimits, HumanSkeleton, HumanSkinning,
+    HumanResourceLimits, HumanSkeleton, HumanSkinning, HumanStage,
     lod::pose::Display,
     simulation::{EpochSystems, HumanWind, RootBind, Seen, SimulationEpoch, one_scale, pose},
     skin::{GpuPosed, VisibilitySupport},
@@ -349,7 +349,11 @@ type Root<'a> = (
     Option<&'a HumanSkinning>,
     Option<&'a HumanAnimation>,
     Option<&'a HumanClock>,
-    (Has<HumanGameDriven>, Option<&'a Display>),
+    (
+        Has<HumanGameDriven>,
+        Option<&'a Display>,
+        Option<&'a HumanStage>,
+    ),
     &'a SimulationEpoch,
     &'a mut HumanClothMotionStatus,
     (
@@ -409,7 +413,7 @@ fn advance(
         skinning,
         animation,
         clock,
-        (driven, display),
+        (driven, display, stage),
         epoch,
         mut status,
         (mut moving, frames, stopped),
@@ -422,6 +426,10 @@ fn advance(
             let hidden = support.0 && visible.is_some_and(|v| !v.get());
             if hidden || display.is_some_and(Display::suspended) {
                 return HumanClothMotionStatus::Inactive;
+            }
+            // The surfaces of the simple form go away soon.
+            if stage == Some(&HumanStage::Simple) {
+                return HumanClothMotionStatus::Pending;
             }
             let skinned = |reason: &str| HumanClothMotionStatus::Skinned(reason.into());
             if !stock.renders.0 {

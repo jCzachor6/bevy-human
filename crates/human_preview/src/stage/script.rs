@@ -30,6 +30,13 @@ pub struct Script {
     /// The velocity of the air in meters per second. It moves the hair.
     #[serde(default)]
     pub wind: [f32; 3],
+    /// The film begins when the actors are asked for, and runs in real time: it shows how they
+    /// appear and get their details.
+    #[serde(default)]
+    pub appears: bool,
+    /// The actors appear in a simple form first, as in a game. Without it they appear complete.
+    #[serde(default = "yes")]
+    pub progressive: bool,
     pub actors: Vec<Actor>,
     /// The camera at given times. Between two shots it moves smoothly.
     pub camera: Vec<Shot>,
@@ -190,6 +197,9 @@ fn settle() -> f32 {
 fn one() -> f32 {
     1.0
 }
+fn yes() -> bool {
+    true
+}
 fn lens() -> f32 {
     24.0
 }
@@ -269,6 +279,8 @@ impl Script {
             seconds: 0.0,
             settle: settle(),
             wind: [0.0; 3],
+            appears: false,
+            progressive: true,
             actors,
             camera: vec![shot],
         }

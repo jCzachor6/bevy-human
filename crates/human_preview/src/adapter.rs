@@ -25,7 +25,7 @@ use bevy::{
 };
 use bevy_human::{
     HumanActive, HumanAnimation, HumanBuildState, HumanPackageRegistry, HumanPart, HumanRecipe,
-    HumanRequest, HumanSkinning,
+    HumanRequest, HumanSkinning, HumanStage,
     bevy_human_hair::{HairKind, HairMaterial},
     human_core::{
         ContentDigest,
@@ -55,6 +55,7 @@ pub(crate) struct CaptureDetails<'w, 's> {
     pub hair:
         Query<'w, 's, (&'static HumanPart, &'static Mesh3d), With<MeshMaterial3d<HairMaterial>>>,
     pub meshes: Res<'w, Assets<Mesh>>,
+    pub stages: Query<'w, 's, &'static HumanStage>,
     #[cfg(feature = "hair-motion")]
     pub wind: Option<Res<'w, bevy_human::HumanWind>>,
 }
@@ -105,6 +106,8 @@ pub(crate) fn session_drive(
                 .iter()
                 .any(|(.., lod, _, _)| lod.is_some_and(|s| s.active == level))
     });
+    // A picture shows the human with all of its details.
+    let lod_ready = lod_ready && details.stages.iter().all(|s| *s == HumanStage::Complete);
     // The solver of moving hair takes some frames to prepare.
     #[cfg(feature = "hair-motion")]
     let lod_ready = lod_ready

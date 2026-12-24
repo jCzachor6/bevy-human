@@ -4,7 +4,7 @@ use crate::{
     data::{ImportedModel, RenderTopology},
 };
 use human_core::{Vec2, Vec3};
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 /// Supported simple quads use the (0,2) diagonal when it lies inside the polygon.
 /// A concave quad uses (1,3) only when that is the unique valid interior diagonal.
@@ -91,36 +91,40 @@ pub fn build_topology(model: &ImportedModel) -> AssetResult<RenderTopology> {
         logical_to_render: vec![Vec::new(); base.logical_positions.len()],
         ..RenderTopology::default()
     };
-    let mut vertices = BTreeMap::new();
-    let mut normal_sums: BTreeMap<(u32, String), Vec3> = BTreeMap::new();
+    let mut vertices = HashMap::with_capacity(2 * base.logical_positions.len());
+    let mut normal_sums = HashMap::<(u32, u64), Vec3>::with_capacity(vertices.capacity());
     let mut normal_keys = Vec::new();
+    // Numbers stand for the names of the smoothing groups and the materials. The corners have few
+    // different ones, and a text in each key would take most of the time.
+    let mut names = HashMap::<&str, u64>::new();
+    let mut number = |name| {
+        let next = names.len() as u64;
+        *names.entry(name).or_insert(next)
+    };
+    const FLAT: u64 = 1 << 32;
+    const SMOOTH: u64 = 2 << 32;
     for (polygon_id, polygon) in base.polygons.iter().enumerate() {
         let smoothing = &model.metadata.smoothing[polygon_id];
         let smooth = if matches!(
             model.metadata.normal_policy,
             crate::data::NormalPolicy::SmoothLogical
         ) {
-            "native-smooth".to_string()
+            SMOOTH
         } else if smoothing == "off" || smoothing == "0" {
-            format!("flat-{polygon_id}")
+            FLAT + polygon_id as u64
         } else {
-            smoothing.clone()
+            number(smoothing)
         };
-        let material = &model.metadata.materials[polygon_id];
+        let material = number(&model.metadata.materials[polygon_id]);
         let mut render_corners = Vec::new();
         for corner in &polygon.corners {
-            let key = (
-                corner.logical_vertex,
-                corner.uv,
-                smooth.clone(),
-                material.clone(),
-            );
+            let key = (corner.logical_vertex, corner.uv, smooth, material);
             let index = *vertices.entry(key).or_insert_with(|| {
                 let index = result.render_to_logical.len() as u32;
                 result.render_to_logical.push(corner.logical_vertex);
                 result.render_uvs.push(corner.uv);
                 result.logical_to_render[corner.logical_vertex as usize].push(index);
-                normal_keys.push((corner.logical_vertex, smooth.clone()));
+                normal_keys.push((corner.logical_vertex, smooth));
                 index
             });
             render_corners.push(index);
@@ -138,7 +142,7 @@ pub fn build_topology(model: &ImportedModel) -> AssetResult<RenderTopology> {
             for corner in triangle {
                 result.indices.push(render_corners[corner]);
                 *normal_sums
-                    .entry((polygon.corners[corner].logical_vertex, smooth.clone()))
+                    .entry((polygon.corners[corner].logical_vertex, smooth))
                     .or_default() += normal;
             }
             result.triangle_polygons.push(polygon_id as u32);

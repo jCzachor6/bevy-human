@@ -3,10 +3,12 @@ pub(crate) mod blocks;
 mod detail;
 mod garment;
 mod hair;
+pub(crate) mod leaving;
+pub(crate) mod simple;
 mod uploads;
 use crate::cache::Cache;
 use crate::{
-    HumanLodLevel as Level, HumanPart,
+    HumanLodLevel as Level, HumanPart, HumanStage,
     registry::{HumanBuildTimes, timed},
 };
 use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
@@ -41,6 +43,10 @@ use uploads::Upload;
 pub use uploads::edit_human_image;
 pub(crate) use uploads::{Binding, Residency, Uploads, retire, trim};
 
+/// The app has a renderer: somebody can see a human before its details are there.
+#[derive(Resource, Default)]
+pub(crate) struct Draws;
+
 /// A cache belongs to a world. A registry can be cloned into another world,
 /// but a Handle allocated by one Assets collection must never go to another.
 #[derive(Resource, Clone)]
@@ -50,6 +56,8 @@ pub(crate) struct RenderCache {
     meshes: Arc<Cache<MeshKey, RestMesh>>,
     /// The fabrics and the trims of all garments, by package path. The path has the digest.
     shared: Arc<Cache<String, garment::SharedImage>>,
+    /// What the simple form shows of the materials of the packages.
+    swatches: Arc<Cache<(AssetId, ContentDigest), simple::Swatch>>,
     binds: Arc<Cache<ContentDigest, Upload<SkinnedMeshInverseBindposes>>>,
     /// The skin of this build has a colour image of 4096 pixels. See `HumanSkinDetail`.
     pub fine_skin: bool,
@@ -64,6 +72,8 @@ impl Default for RenderCache {
             archives: None,
             meshes: Arc::new(Cache::new(0)),
             shared: Arc::new(Cache::new(0)),
+            // A swatch has 16 KB at most.
+            swatches: Arc::new(Cache::new(256)),
             binds: Arc::new(Cache::new(0)),
             fine_skin: false,
             blocks: Blocks::None,
@@ -91,6 +101,7 @@ struct PaintKey {
     source: ContentDigest,
     body: bool,
     blocks: Blocks,
+    stage: HumanStage,
 }
 
 /// What the images of a paint hold: colour, normal, occlusion, surface, coat, thickness and
@@ -270,6 +281,25 @@ fn error(message: impl Into<String>) -> HumanError {
     HumanError::new(ErrorCode::HumanIncompatibleAsset, "/surface", message)
 }
 
+/// The inverse bind pose for the skinning on the GPU.
+fn binds(
+    products: &GenerationProducts,
+    skinning: Option<Skinning>,
+    cache: &RenderCache,
+) -> HumanResult<Option<Arc<Upload<SkinnedMeshInverseBindposes>>>> {
+    if skinning != Some(Skinning::Gpu4) {
+        return Ok(None);
+    }
+    let rig = products.generated.rig.as_ref();
+    let rig = rig.ok_or_else(|| error("gpu4 requires a fitted rig"))?;
+    let binds = cache.binds.get_or_build(products.keys.rig, || {
+        Ok(Upload::new(SkinnedMeshInverseBindposes::from(
+            rig.inverse_binds.clone(),
+        )))
+    });
+    binds.map(Some)
+}
+
 pub(crate) fn prepare(
     materials: &Materials<'_>,
     products: &GenerationProducts,
@@ -283,19 +313,7 @@ pub(crate) fn prepare(
     let mut budget = 576usize * 1024 * 1024;
     let mut surfaces = Vec::with_capacity(generated.attachments.len() + 1);
     let gpu = skinning == Some(Skinning::Gpu4);
-    let binds = if gpu {
-        let rig = generated
-            .rig
-            .as_ref()
-            .ok_or_else(|| error("gpu4 requires a fitted rig"))?;
-        Some(cache.binds.get_or_build(keys.rig, || {
-            Ok(Upload::new(SkinnedMeshInverseBindposes::from(
-                rig.inverse_binds.clone(),
-            )))
-        })?)
-    } else {
-        None
-    };
+    let binds = binds(products, skinning, cache)?;
     let recipe = materials.human.recipe.recipe();
     let mut sources = Vec::new();
     let resolved = human_core::face::resolved(recipe);
@@ -361,6 +379,7 @@ pub(crate) fn prepare(
             source,
             body,
             blocks: cache.blocks,
+            stage: HumanStage::Complete,
         };
         let build_paint = |times: &mut HumanBuildTimes| match &hair_atlas {
             Some(atlas) => Ok(timed(&mut times.paint, || {
@@ -427,8 +446,12 @@ pub(crate) fn prepare(
         };
         let mesh = cache.meshes.get_or_build(key, || {
             let atlas = paint.hair.as_ref().map(|hair| &**hair.atlas());
+            let extras = Extras::Full {
+                tangents,
+                hair: atlas,
+            };
             timed(&mut times.meshes, || {
-                prepare_mesh(id, geometry, weights, skinning, tangents, atlas)
+                prepare_mesh(id, geometry, weights, skinning, extras)
             })
         })?;
         let dress = paint.garment.as_ref().map(|g| g.data.look(&inputs));
@@ -626,22 +649,36 @@ fn pixels(texture: MaterialTexture, content: Content, budget: &mut usize) -> Hum
     }
 }
 
+/// What a mesh has beside its places, its normals and its skin.
+enum Extras<'a> {
+    /// What the shaders of the complete human read, for the material of the surface.
+    Full {
+        tangents: bool,
+        hair: Option<&'a bevy_human_hair::FiberImages>,
+    },
+    /// A colour for each vertex, for a standard material.
+    Plain(Option<Vec<[f32; 4]>>),
+}
+
 fn prepare_mesh(
     id: &AssetId,
     geometry: &RenderGeometry,
     weights: &[Vec<Influence>],
     skinning: Option<Skinning>,
-    tangents: bool,
-    hair: Option<&bevy_human_hair::FiberImages>,
+    extras: Extras<'_>,
 ) -> HumanResult<RestMesh> {
+    let (full, tangents, hair, colors) = match extras {
+        Extras::Full { tangents, hair } => (true, tangents, hair, None),
+        Extras::Plain(colors) => (false, false, None, colors),
+    };
     // The hair shades with the frame of the hair around each strip, normals included.
     let strands = hair.map(|atlas| bevy_human_hair::strand_attributes(geometry, atlas));
     // The brows and the lashes draw each hair around its middle line.
-    let hairs = matches!(
+    let strips = matches!(
         FaceKind::from_material(id),
         Some(FaceKind::Eyebrows | FaceKind::Lashes)
-    )
-    .then(|| Strands::of(geometry));
+    );
+    let hairs = (full && strips).then(|| Strands::of(geometry));
     let turned = match (&strands, &hairs) {
         (Some(strands), _) => Some(RenderGeometry {
             normals: strands.normals.clone(),
@@ -681,8 +718,11 @@ fn prepare_mesh(
             .collect::<Vec<_>>(),
     );
     mesh.insert_indices(Indices::U32(geometry.indices.clone()));
-    if *id == human_core::skin::material() {
+    if full && *id == human_core::skin::material() {
         mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, crate::shading::shape(geometry));
+    }
+    if let Some(colors) = colors {
+        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
     }
     if skinning == Some(Skinning::Gpu4) {
         if weights.len() != geometry.positions.len() {
@@ -773,7 +813,8 @@ fn part_mesh(
     hair: Option<&bevy_human_hair::FiberImages>,
 ) -> HumanResult<Mesh> {
     let (geometry, weights) = (&part.geometry, &part.skin_weights);
-    let mesh = prepare_mesh(&part.material, geometry, weights, skinning, tangents, hair)?;
+    let extras = Extras::Full { tangents, hair };
+    let mesh = prepare_mesh(&part.material, geometry, weights, skinning, extras)?;
     Ok(match mesh.buffer {
         MeshBuffer::Cpu { template, .. } => template,
         MeshBuffer::Shared(mesh) => mesh.into_buffer(),

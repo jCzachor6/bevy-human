@@ -98,7 +98,7 @@ impl ResolvedHuman {
             .map(|kind| (kind.name(), crate::face::program_digest(kind)))
             .collect();
         // The programs of the painted skin, for a model that can have it.
-        let skin_programs = crate::skin::layout(&model)
+        let skin_programs = crate::skin::check(&model)
             .is_ok()
             .then(crate::skin::programs_digest);
         // The capability check above requires a generator for a recipe with hair.
@@ -390,7 +390,7 @@ pub fn generate_reusing(
     // The body has the painted skin when the recipe names no material. A model with
     // another texture layout keeps its default material.
     if recipe.surface.material.is_none()
-        && let Err(reason) = crate::skin::layout(&request.model).as_ref()
+        && let Err(reason) = crate::skin::check(&request.model)
     {
         generated.diagnostics.push(HumanError::new(
             ErrorCode::HumanIncompatibleAsset,

@@ -220,6 +220,7 @@ one mesh entity for each surface (`HumanPart`) and one entity for each joint (`H
 | Component on the root | Function |
 | --- | --- |
 | `HumanBuildState` | `Pending`, `Loading`, `Building`, `Ready`, or `Failed`. |
+| `HumanStage` | `Simple` or `Complete`: whether [the details are there](#a-human-appears-at-once). |
 | `HumanActive` | The generation that is shown, with bounds and counts. |
 | `HumanSkeleton` | Joint entities and names. The first `canonical_joints` entries belong to the selected rig profile. |
 | `HumanAnimation` | Clip playback. Present when the human plays a clip. |
@@ -228,7 +229,7 @@ one mesh entity for each surface (`HumanPart`) and one entity for each joint (`H
 | `HumanInspection` | The generated data: rest geometry, fitted rig, weights. |
 | `HumanHiddenParts` | Parts that stay hidden through rebuilds and when the root is shown again. Hiding the root hides every part. |
 
-The messages `HumanReady` and `HumanFailed` report each result.
+The messages `HumanReady` and `HumanFailed` report each result, and `HumanComplete` reports that all details are there.
 The human stands on the origin of the root, in meters, with `+Y` up, and faces `+Z`.
 Move, rotate, or parent the root as an ordinary entity. Despawn the root to remove the human.
 To change the body or the clothes, insert a new `HumanRequest` on the same root.
@@ -247,6 +248,25 @@ A request that failed is not tried again by itself. To retry, submit the request
 or take it mutably, even with an equal value. The retry is a new generation. If a recipe file did not load,
 the plugin loads the file again. Submitting the request of a human that is installed or that is building builds nothing.
 A request that found no `HumanPackageRegistry` made no attempt, so a registry that you insert later starts its build.
+
+### A human appears at once
+
+The images of a skin and the strips of the hair take a few seconds. A human does not wait for them. In an app with a
+renderer it appears in a simple form as soon as its shape is known, and gets its details while the game runs.
+
+| `HumanStage` | What is there |
+| --- | --- |
+| `Simple` | The shape with its coarse triangles, the skeleton, the animation, the sockets and the clothes. The skin has its tone, a garment its image with a few pixels, and a cap in the colour of the hair stands for the strips. |
+| `Complete` | All that the recipe asks for. The hair and the garments start to move. |
+
+- `HumanBuildState::Ready` and the message `HumanReady` mean that a game can use the human: it stands, plays its clip and holds its
+  items. They come once, with the first stage. The details keep the generation, the joints, the pose and the clip, and nothing changes its size.
+- `HumanComplete { entity, generation }` tells that all details are there. Wait for it to end a loading screen, to take a picture, or
+  to change the images and the material of a surface: the surfaces of the simple form go away.
+- A human that is complete never gets simple again. It keeps its look until all of a new recipe is ready.
+- The complete human has the same bytes with and without the simple form.
+- A human that shows nothing yet is built before the details of others, and among equals the nearest one comes first.
+- Insert `HumanProgressive(false)` as a resource to show only complete humans. An app without a renderer has no simple form.
 
 ### Resource reuse and limits
 

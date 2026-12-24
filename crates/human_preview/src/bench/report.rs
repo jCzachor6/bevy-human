@@ -18,7 +18,7 @@ pub struct Host {
     pub version: String,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Scene {
     pub name: String,
     pub humans: usize,
@@ -44,13 +44,20 @@ pub struct Scene {
 /// Times in milliseconds.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Start {
-    /// From the request until all humans are ready, and until the first picture of all of them
-    /// with every shader compiled.
+    /// From the request until the first picture of one human and of all of them, with their
+    /// shaders. They can have a simple form then.
+    pub first: f64,
+    pub all: f64,
+    /// Until all humans are complete, and until the first picture of all of them with every shader
+    /// compiled.
     pub ready: f64,
     pub picture: f64,
-    /// The longest work of the CPU in one frame until then.
-    pub longest_frame: f64,
-    /// The stages of the first build that was ready, on its worker.
+    /// The longest work of the CPU in one frame until then: that of the app and of the renderer.
+    pub longest_app: f64,
+    pub longest_renderer: f64,
+    /// The steps of the build that took longest, on its worker: for the first form of its human,
+    /// and for the complete one.
+    pub first_steps: Vec<(String, f64)>,
     pub stages: Vec<(String, f64)>,
     /// The part of all builds that Infinite Props programs took: the time in which one or more
     /// of them ran, the time of all of them, and how many ran.
@@ -218,20 +225,21 @@ impl fmt::Display for Start {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "ready {:.0} ms, first picture {:.0} ms, longest frame {:.1} ms",
-            self.ready, self.picture, self.longest_frame
+            "the first human after {:.0} ms, all after {:.0} ms, complete after {:.0} ms and drawn \
+             after {:.0} ms, longest frame {:.1} ms in the app and {:.1} ms in the renderer",
+            self.first, self.all, self.ready, self.picture, self.longest_app, self.longest_renderer
         )?;
         if let Some(memory) = self.memory {
             let [now, peak] = [memory.now, memory.peak].map(megabytes);
             write!(f, ", process {now:.0} MB, at most {peak:.0} MB")?;
         }
-        let stages = self.stages.iter();
-        let stages = stages.map(|(name, time)| format!("{name} {time:.0}"));
-        writeln!(
-            f,
-            "\n    build    {} ms",
-            stages.collect::<Vec<_>>().join(", ")
-        )?;
+        for (name, steps) in [("first", &self.first_steps), ("build", &self.stages)] {
+            let steps = steps.iter();
+            let steps = steps.map(|(name, time)| format!("{name} {time:.0}"));
+            let steps = steps.collect::<Vec<_>>().join(", ");
+            write!(f, "\n    {name:<8} {steps} ms")?;
+        }
+        writeln!(f)?;
         writeln!(
             f,
             "    programs {} runs in {:.0} ms, {:.0} ms over all threads",
@@ -257,6 +265,9 @@ impl fmt::Display for Scene {
         let starts = std::iter::once(("start", &self.start));
         for (name, start) in starts.chain(self.another.iter().map(|start| ("another", start))) {
             write!(f, "  {name:<8} {start}")?;
+        }
+        if self.adapter.is_empty() {
+            return Ok(());
         }
         writeln!(
             f,

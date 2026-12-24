@@ -6,6 +6,7 @@ use crate::{
 use human_core::{
     AssetId, ContentDigest, PackageId,
     catalog::{HumanCatalog, NumericRange, PackageEntry},
+    geometry::BaseModel,
     profile::hm08::{figure, sculpt},
 };
 use serde::{Deserialize, Serialize};
@@ -459,13 +460,14 @@ impl ValidatedPackage {
         }
         Ok(bytes)
     }
-    pub fn load_model(&self, id: &AssetId) -> AssetResult<ImportedModel> {
-        let location = self
-            .manifest
-            .assets
-            .get(id)
+    fn model_location(&self, id: &AssetId) -> AssetResult<&AssetLocation> {
+        let location = self.manifest.assets.get(id);
+        location
             .filter(|a| a.kind == AssetKind::Model)
-            .ok_or_else(|| AssetError::data(id, "unknown model"))?;
+            .ok_or_else(|| AssetError::data(id, "unknown model"))
+    }
+    pub fn load_model(&self, id: &AssetId) -> AssetResult<ImportedModel> {
+        let location = self.model_location(id)?;
         let mut model =
             codec::model::decode_model(&self.read_payload(&location.payloads[0])?, &self.limits)?;
         // Parts of the head of `hm08` get texture islands of their own.
@@ -477,14 +479,17 @@ impl ValidatedPackage {
     /// The targets and the control program of a model: those of the package, and the modifiers
     /// that the generator sculpts itself on a model that it knows.
     pub fn load_targets(&self, id: &AssetId) -> AssetResult<ImportedTargets> {
-        let model = self.load_model(id)?;
-        let mut targets = self.packaged_targets(id, &model)?;
-        if sculpt::supports(id)
-            && let Some(face) = sculpt::targets(&model.base)
+        self.targets_of(&self.load_model(id)?.base)
+    }
+    /// [`Self::load_targets`] for a model that the caller has already.
+    pub fn targets_of(&self, base: &BaseModel) -> AssetResult<ImportedTargets> {
+        let mut targets = self.packaged_targets(base)?;
+        if sculpt::supports(&base.id)
+            && let Some(face) = sculpt::targets(base)
         {
             let face = sculpt::CONTROLS.iter().zip(face);
             let face = face.map(|(c, deltas)| (c.id, sculpt::target_names(c), deltas));
-            let figure = figure::CONTROLS.iter().zip(figure::targets(&model.base));
+            let figure = figure::CONTROLS.iter().zip(figure::targets(base));
             let figure = figure.map(|(c, deltas)| (c.id, figure::target_names(c), deltas));
             for (id, names, deltas) in face.chain(figure) {
                 let [negative, positive] = names.clone();
@@ -505,12 +510,9 @@ impl ValidatedPackage {
         }
         Ok(targets)
     }
-    fn packaged_targets(
-        &self,
-        id: &AssetId,
-        model: &ImportedModel,
-    ) -> AssetResult<ImportedTargets> {
-        let location = &self.manifest.assets[id];
+    fn packaged_targets(&self, base: &BaseModel) -> AssetResult<ImportedTargets> {
+        let id = &base.id;
+        let location = self.model_location(id)?;
         let path = location
             .payloads
             .iter()
@@ -518,14 +520,18 @@ impl ValidatedPackage {
             .ok_or_else(|| AssetError::data(id, "missing target payload"))?;
         codec::targets::decode_targets(
             &self.read_payload(path)?,
-            model.base.digest,
-            model.base.logical_positions.len(),
+            base.digest,
+            base.logical_positions.len(),
             &self.limits,
         )
     }
     pub fn load_landmarks(&self, id: &AssetId) -> AssetResult<LandmarksAndWeights> {
-        let model = self.load_model(id)?;
-        let location = &self.manifest.assets[id];
+        self.landmarks_of(&self.load_model(id)?.base)
+    }
+    /// [`Self::load_landmarks`] for a model that the caller has already.
+    pub fn landmarks_of(&self, base: &BaseModel) -> AssetResult<LandmarksAndWeights> {
+        let id = &base.id;
+        let location = self.model_location(id)?;
         let path = location
             .payloads
             .iter()
@@ -533,8 +539,8 @@ impl ValidatedPackage {
             .ok_or_else(|| AssetError::data(id, "missing landmark payload"))?;
         codec::rig::decode_landmarks(
             &self.read_payload(path)?,
-            model.base.digest,
-            model.base.logical_positions.len(),
+            base.digest,
+            base.logical_positions.len(),
             &self.limits,
         )
     }
@@ -778,7 +784,7 @@ impl ValidatedPackage {
             {
                 return Err(AssetError::data(id, "model digest mismatch"));
             }
-            let targets = self.packaged_targets(id, &model)?;
+            let targets = self.packaged_targets(&model.base)?;
             let catalog = &self.catalog.models[id];
             if catalog.controls.len() != targets.controls.details.len()
                 || catalog

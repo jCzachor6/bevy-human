@@ -32,8 +32,8 @@ use bevy_human::{
     HumanAnimation, HumanBuildState, HumanCharacter, HumanDiagnostics, HumanDimensions,
     HumanFaceMotion, HumanFacialPose, HumanGamePlugin, HumanInspection, HumanLocomotion, HumanLod,
     HumanLodLevel, HumanLodState, HumanMotion, HumanMotionSet, HumanPackageRegistry, HumanPartner,
-    HumanPlaybackSet, HumanPlugin, HumanRecipe, HumanRequest, HumanResourceLimits, HumanSet,
-    HumanSkeleton,
+    HumanPlaybackSet, HumanPlugin, HumanProgressive, HumanRecipe, HumanRequest,
+    HumanResourceLimits, HumanSet, HumanSkeleton, HumanStage,
     human_core::{
         face::FaceKind,
         recipe::{Animation, RootMotion},
@@ -59,6 +59,10 @@ enum State {
     /// The motion runs until the first picture; the number of frames that remain.
     Settling(u32),
     Rolling,
+    /// The stage is empty for some frames, before a film that shows how the actors appear.
+    Empty(u32),
+    /// The film runs in real time.
+    Live,
     /// Every picture is requested. Wait for the last ones.
     Finishing,
 }
@@ -78,6 +82,8 @@ struct Film {
     step: f32,
     scale: u32,
     actors: Vec<Entity>,
+    /// The recipes of actors that nobody asked for yet.
+    waiting: Vec<HumanRecipe>,
     camera: Entity,
     target: Handle<Image>,
     state: State,
@@ -87,6 +93,11 @@ struct Film {
     /// The pictures that are with the writer, and those that came before their turn.
     received: u32,
     early: BTreeMap<u32, Frame>,
+    /// How often each picture is in the film: more than once where the stage was too slow for the
+    /// real time.
+    repeats: Vec<u32>,
+    /// What is told about each actor of a film that shows how they appear.
+    told: Vec<Option<HumanStage>>,
     writer: Writer,
     /// The head that the camera follows: a point that lags a little behind the eyes.
     followed: Option<Vec3>,
@@ -117,7 +128,15 @@ pub(super) fn shoot(
     let registry = HumanPackageRegistry::from_manifests(&manifests)?
         .with_variant_limit(recipes.len().max(8))
         .with_skin_memory(0);
-    let writer = Writer::new(options.output.clone(), script.size, scale, script.fps)?;
+    // A film in real time must not wait for the encoder.
+    let queue = if script.appears { pictures as usize } else { 3 };
+    let writer = Writer::new(
+        options.output.clone(),
+        script.size,
+        scale,
+        script.fps,
+        queue,
+    )?;
 
     let mut app = App::new();
     app.add_plugins(
@@ -129,15 +148,18 @@ pub(super) fn shoot(
             })
             // The first picture must not wait for a shader.
             .set(RenderPlugin {
-                synchronous_pipeline_compilation: true,
+                synchronous_pipeline_compilation: !script.appears,
                 ..default()
             })
             .disable::<WinitPlugin>(),
     )
     .add_plugins(ScheduleRunnerPlugin::run_loop(Duration::ZERO))
-    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
-        step,
-    )))
+    .insert_resource(if script.appears {
+        TimeUpdateStrategy::Automatic
+    } else {
+        TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(step))
+    })
+    .insert_resource(HumanProgressive(script.progressive))
     .insert_resource(ClearColor(Color::BLACK))
     .insert_resource(DirectionalLightShadowMap { size: 4096 })
     .insert_resource(registry)
@@ -160,6 +182,7 @@ pub(super) fn shoot(
         step,
         scale,
         actors: Vec::new(),
+        waiting: Vec::new(),
         camera: Entity::PLACEHOLDER,
         target: Handle::default(),
         state: State::Building,
@@ -167,6 +190,8 @@ pub(super) fn shoot(
         requested: 0,
         received: 0,
         early: BTreeMap::new(),
+        repeats: Vec::new(),
+        told: Vec::new(),
         writer,
         followed: None,
         began: Instant::now(),
@@ -177,7 +202,17 @@ pub(super) fn shoot(
     let setup = move |world: &mut World| {
         world.resource_scope(|world, mut film: Mut<Film>| {
             let recipes = recipes.take().unwrap_or_default();
-            if let Err(error) = film.set(world, recipes) {
+            let set = film.set(world);
+            // A film of the appearing actors asks for them when the empty stage is there.
+            let set = set.and_then(|()| match film.script.appears {
+                true => {
+                    film.waiting = recipes;
+                    film.state = State::Empty(WARM_UP);
+                    Ok(())
+                }
+                false => film.cast(world, recipes),
+            });
+            if let Err(error) = set {
                 eprintln!("{error}");
                 world.write_message(AppExit::error());
             }
@@ -251,8 +286,8 @@ fn direct(world: &mut World) {
 }
 
 impl Film {
-    /// Spawn the camera, the light and the actors.
-    fn set(&mut self, world: &mut World, recipes: Vec<HumanRecipe>) -> Result<(), String> {
+    /// Spawn the camera and the light.
+    fn set(&mut self, world: &mut World) -> Result<(), String> {
         let [width, height] = self.script.size.map(|n| n * self.scale);
         let format = TextureFormat::Rgba8UnormSrgb;
         let mut image = Image::new_target_texture(width, height, format, None);
@@ -285,6 +320,11 @@ impl Film {
         if self.probes {
             look::probes(world, Vec3::from(self.script.actors[0].at));
         }
+        Ok(())
+    }
+
+    /// Ask for the actors.
+    fn cast(&mut self, world: &mut World, recipes: Vec<HumanRecipe>) -> Result<(), String> {
         for (actor, recipe) in self.script.actors.iter().zip(recipes) {
             let (at, yaw) = actor.place(self.start);
             let turn = Quat::from_rotation_y(yaw.to_radians());
@@ -349,8 +389,35 @@ impl Film {
                     self.time += self.step;
                 }
             }
+            State::Empty(0) => {
+                let recipes = std::mem::take(&mut self.waiting);
+                self.cast(world, recipes)?;
+                self.told = vec![None; self.actors.len()];
+                self.began = Instant::now();
+                self.state = State::Live;
+            }
+            State::Empty(frames) => self.state = State::Empty(frames - 1),
+            State::Live => {
+                let before = self.time;
+                self.time = self.began.elapsed().as_secs_f32();
+                if self.time - before > 0.05 {
+                    println!(
+                        "{:.2} s: a frame of {:.0} ms",
+                        self.time,
+                        (self.time - before) * 1e3
+                    );
+                }
+                self.tell(world);
+            }
             State::Finishing => {
-                if self.received == self.pictures {
+                let written = self.repeats.len() as u32;
+                if self.received
+                    == if self.script.appears {
+                        written
+                    } else {
+                        self.pictures
+                    }
+                {
                     self.writer.finish()?;
                     world.write_message(AppExit::Success);
                 } else if self.began.elapsed() > BUILD_TIMEOUT {
@@ -375,16 +442,54 @@ impl Film {
                 }
             }
         }
-        if self.state == State::Rolling {
-            self.take(world);
+        match self.state {
+            State::Rolling => self.take(world),
+            State::Live => {
+                // One picture stands for all that the stage was too slow for.
+                let due = ((self.time / self.step) as u32 + 1).min(self.pictures);
+                let missing = due - self.repeats.iter().sum::<u32>();
+                if missing > 0 {
+                    self.repeats.push(missing);
+                    self.take(world);
+                }
+                if due == self.pictures {
+                    self.state = State::Finishing;
+                    self.began = Instant::now();
+                }
+            }
+            _ => {}
         }
         Ok(())
+    }
+
+    /// Print when each actor reaches a stage.
+    fn tell(&mut self, world: &World) {
+        for ((entity, told), actor) in self
+            .actors
+            .iter()
+            .zip(&mut self.told)
+            .zip(&self.script.actors)
+        {
+            let stage = world.get::<HumanStage>(*entity).copied();
+            if stage != *told {
+                *told = stage;
+                println!(
+                    "{:.2} s: {} is {stage:?}",
+                    self.time,
+                    actor.recipe.display()
+                );
+            }
+        }
     }
 
     fn ready(&self, world: &World) -> Result<bool, String> {
         for (entity, actor) in self.actors.iter().zip(&self.script.actors) {
             match world.get::<HumanBuildState>(*entity) {
-                Some(HumanBuildState::Ready) => {}
+                Some(HumanBuildState::Ready) => {
+                    if world.get(*entity) != Some(&HumanStage::Complete) {
+                        return Ok(false);
+                    }
+                }
                 Some(HumanBuildState::Failed(error)) => {
                     return Err(format!("{}: {error}", actor.recipe.display()));
                 }
@@ -475,10 +580,13 @@ impl Film {
         };
         self.early.insert(index, frame);
         while let Some(frame) = self.early.remove(&self.received) {
+            let repeats = self.repeats.get(self.received as usize);
             self.received += 1;
-            if !self.writer.send(frame) {
-                self.writer.finish()?;
-                return Err("the writer stopped".into());
+            for _ in 0..repeats.copied().unwrap_or(1) {
+                if !self.writer.send(frame.clone()) {
+                    self.writer.finish()?;
+                    return Err("the writer stopped".into());
+                }
             }
         }
         Ok(())
@@ -574,7 +682,7 @@ fn frame(
                 height,
                 drop,
             } => {
-                let root = film.actors[actor];
+                let root = *film.actors.get(actor)?;
                 let seen = eyes(root, &heads, &transforms)?;
                 let head = followed.map_or(seen, |old| old.lerp(seen, lag));
                 followed = Some(head);

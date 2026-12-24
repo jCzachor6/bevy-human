@@ -3,8 +3,11 @@
 //! Change detection and asset events wake requests. A root has one installed
 //! generation and at most one subscription. Only that subscription may commit.
 mod queue;
+#[cfg(all(test, feature = "render", feature = "ips"))]
+mod stage_tests;
 use crate::{
-    HumanActive, HumanBuildState, HumanDiagnostics, HumanFailed, HumanReady, HumanRequest,
+    HumanActive, HumanBuildState, HumanComplete, HumanDiagnostics, HumanFailed, HumanProgressive,
+    HumanReady, HumanRequest, HumanStage,
     assets::HumanRecipeAsset,
     registry::{BuiltBody, HumanPackageRegistry},
 };
@@ -165,6 +168,20 @@ enum Resolution {
 }
 
 pub(crate) fn collect(world: &mut World) {
+    if world.is_resource_changed::<HumanPackageRegistry>()
+        && let Some(registry) = world.get_resource::<HumanPackageRegistry>()
+    {
+        #[cfg(feature = "render")]
+        let blocks = world
+            .contains_resource::<crate::surfaces::Draws>()
+            .then(|| crate::surfaces::blocks::Blocks::of_device(world));
+        registry.read_ahead(move || {
+            #[cfg(feature = "render")]
+            if let Some(blocks) = blocks {
+                crate::shading::prepare_relief(blocks);
+            }
+        });
+    }
     let changes = std::mem::take(&mut world.resource_mut::<RequestChanges>().dirty);
     if !changes.is_empty() {
         let registry = world.get_resource::<HumanPackageRegistry>().cloned();
@@ -414,9 +431,16 @@ fn refuse_without_registry(world: &mut World, entity: Entity, request: &HumanReq
     );
 }
 
-/// The root has no request. Pending work is obsolete, and the installed generation stays.
+/// The root has no request. Pending work is obsolete, and the installed generation stays. Only the
+/// rest of a generation that shows a simple form goes on.
 fn release(world: &mut World, entity: Entity) {
-    cancel_pending(world, entity);
+    let completes = world.get::<HumanRuntime>(entity).is_some_and(|runtime| {
+        let installed = runtime.installed.as_ref().map(|of| of.generation);
+        installed.is_some() && installed == runtime.pending.as_ref().map(|of| of.generation)
+    });
+    if !completes {
+        cancel_pending(world, entity);
+    }
     let installed = world
         .get::<HumanRuntime>(entity)
         .is_some_and(|runtime| runtime.installed.is_some());
@@ -601,6 +625,10 @@ fn install_body(
 ) {
     let variant = &body.variant;
     let keys = &variant.products.keys;
+    #[cfg(feature = "render")]
+    let completes = world
+        .get::<HumanActive>(entity)
+        .is_some_and(|active| active.generation == generation);
     let old = world
         .get::<HumanRuntime>(entity)
         .and_then(|r| r.installed.as_ref());
@@ -658,6 +686,11 @@ fn install_body(
     #[cfg(not(feature = "render"))]
     let mut warnings = Vec::new();
     for child in previous {
+        #[cfg(feature = "render")]
+        if completes && world.get::<crate::surfaces::Binding>(child).is_some() {
+            crate::surfaces::leaving::begin(world, child);
+            continue;
+        }
         let _ = world.try_despawn(child);
     }
     #[cfg(feature = "render")]
@@ -987,6 +1020,10 @@ fn commit_ready(
 ) {
     let variant = &plan.variant;
     let generated = &variant.products.generated;
+    // The rest of a generation that is there in a simple form.
+    let completes = world
+        .get::<HumanActive>(entity)
+        .is_some_and(|active| active.generation == generation);
     let render_vertices = generated.body.positions.len()
         + generated
             .attachments
@@ -1035,6 +1072,7 @@ fn commit_ready(
         },
         variant.skin_stats.clone(),
         plan.times,
+        plan.stage,
         crate::HumanInspection {
             hair: variant.products.hair.clone(),
             generated: generated.clone(),
@@ -1042,9 +1080,16 @@ fn commit_ready(
             packages: plan.packages.clone(),
         },
     ));
-    world
-        .resource_mut::<Messages<HumanReady>>()
-        .write(HumanReady { entity, generation });
+    if !completes {
+        world
+            .resource_mut::<Messages<HumanReady>>()
+            .write(HumanReady { entity, generation });
+    }
+    if plan.stage == HumanStage::Complete {
+        world
+            .resource_mut::<Messages<HumanComplete>>()
+            .write(HumanComplete { entity, generation });
+    }
 }
 
 /// Set the visibility of the parts of each root whose `HumanHiddenParts` changed or was

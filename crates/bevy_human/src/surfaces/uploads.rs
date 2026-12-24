@@ -440,7 +440,7 @@ impl Uploads {
                     }
                     None => {
                         let level = body.surfaces.spec.level;
-                        let shading = if surface.proxy {
+                        let shading = if surface.proxy || body.stage == HumanStage::Simple {
                             Shading::Standard
                         } else {
                             Shading::of(&surface.part, &surface.paint.material.id, level)
