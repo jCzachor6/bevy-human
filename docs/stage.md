@@ -50,24 +50,26 @@ A script is a JSON file. Paths of recipes are relative to it. Positions are in m
   "look": "courtyard",
   "size": [1280, 720],
   "fps": 30,
-  "seconds": 4,
+  "seconds": 26.18, "loops": true, "settle": 6,
   "actors": [
     {
-      "recipe": "../humans/portrait-maja.human.json",
-      "at": [-0.45, 0, 0], "yaw": 55,
-      "clip": "ual.core/animations/in_place/Dance_Loop",
-      "gaze": { "actor": 1 }, "blink": 3
+      "recipe": "../humans/cast/jiro.human.json",
+      "clip": "human.motion/animations/in_place/Couple_Dance_Loop",
+      "partner": 1, "gaze": { "actor": 1 }, "blink": 3
     },
     {
-      "recipe": "../humans/portrait-adam.human.json",
-      "at": [0.45, 0, 0], "yaw": -55,
-      "clip": "ual.core/animations/in_place/Dance_Loop", "time": 0.4,
-      "gaze": { "actor": 0 }, "blink": 5
+      "recipe": "../humans/cast/amara.human.json",
+      "clip": "human.motion/animations/in_place/Couple_Dance_F_Loop",
+      "gaze": { "actor": 0 }, "blink": 8,
+      "faces": [
+        { "t": 0, "units": { "LeftSmileCorner": 0.6, "RightSmileCorner": 0.6, "LeftCheekUp": 0.4, "RightCheekUp": 0.4 } }
+      ]
     }
   ],
   "camera": [
-    { "t": 0, "view": { "fixed": { "eye": [1.9, 1.5, 4.3], "target": [0, 1, 0] } }, "fov": 34, "f_stop": 0.8 },
-    { "t": 4, "view": { "head": { "actor": 0, "yaw": 20, "height": 0.6 } }, "fov": 20, "f_stop": 2 }
+    { "t": 0, "view": { "fixed": { "eye": [-1.0, 1.5, 3.1], "target": [0, 1.36, 0] } }, "f_stop": 2.8 },
+    { "t": 13, "view": { "fixed": { "eye": [2.4, 1.4, 5.2], "target": [0, 0.96, 0.3] } }, "f_stop": 2.8 },
+    { "t": 26.18, "view": { "fixed": { "eye": [-1.0, 1.5, 3.1], "target": [0, 1.36, 0] } }, "f_stop": 2.8 }
   ]
 }
 ```

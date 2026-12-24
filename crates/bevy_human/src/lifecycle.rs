@@ -711,6 +711,7 @@ fn install_body(
     {
         let wanted = next.recipe().physics.cloth.enabled;
         crate::cloth_motion::install(world, entity, &variant.outfit, wanted, keys);
+        crate::cloth_motion::dress(world, entity, body.surfaces.cloth.as_ref());
     }
     warnings.extend(
         variant
@@ -1157,6 +1158,8 @@ pub(crate) fn swap_visuals(
         epoch.next();
     }
     uploads.install(world, root, generation, body);
+    #[cfg(feature = "cloth-motion")]
+    crate::cloth_motion::dress(world, root, body.surfaces.cloth.as_ref());
     for child in previous {
         crate::surfaces::retire(world, child);
         let _ = world.try_despawn(child);

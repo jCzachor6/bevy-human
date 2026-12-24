@@ -70,6 +70,9 @@ pub struct Arm {
     pub point: Vec3,
     /// The direction of the elbow: 0 points back, 90 points out to the side.
     pub elbow: f32,
+    /// How softly the arm gets straight, from 0 to 1. When a hand comes back from a place out of reach, the
+    /// elbow of a hard arm snaps.
+    pub soft: f32,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -170,6 +173,7 @@ impl Mix for Arm {
             grasp,
             point,
             elbow: self.elbow.mix(other.elbow, share),
+            soft: self.soft.mix(other.soft, share),
         }
     }
 }
@@ -343,7 +347,9 @@ impl Skeleton {
         let free = Vec3::new(out.sin(), 0.0, -out.cos());
         let pole = Vec3::X * out.sin() + across.normalize_or(Vec3::NEG_Z) * out.cos();
         let pole = facing * free.lerp(pole, side.arm.grasp);
-        let [first, second, hinge] = reach(wrist - shoulder, bones, pole);
+        let away = wrist - shoulder;
+        let away = away * 1.0.mix(softly(away.length(), bones), side.arm.soft);
+        let [first, second, hinge] = reach(away, bones, pole);
         let turn = |bone: Vec3, joint: usize| frame(hinge, bone) * self.frame[joint].inverse();
         self.set(solved, at("upperarm"), turned(turn(first, upper)));
         self.set(solved, at("lowerarm"), turned(turn(second, lower)));
@@ -441,6 +447,17 @@ impl Skeleton {
 fn frame(hinge: Vec3, bone: Vec3) -> Quat {
     let [x, y, z] = [hinge, bone, hinge.cross(bone)].map(|axis| axis.extend(0.0));
     Quat::from_mat4(&Mat4::from_cols(x, y, z, Vec3::ZERO.extend(1.0))).normalize()
+}
+
+/// The part of its way that a limb goes when it gets straight slowly: the last of its length takes the more
+/// way, the straighter it is.
+fn softly(way: f32, [a, b]: [f32; 2]) -> f32 {
+    let last = 0.06 * (a + b);
+    let more = way - (a + b - last);
+    if more <= 0.0 {
+        return 1.0;
+    }
+    (a + b - last * (-more / last).exp()) / way
 }
 
 /// The directions of two bones that end at `away`, with the joint between them toward `pole`,

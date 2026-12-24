@@ -260,7 +260,7 @@ fn arch(beat: f32) -> (Vec3, f32) {
     } else {
         Vec3::new(0.14, 1.16, 0.28)
     };
-    let high = Vec3::new(x, 2.02, z);
+    let high = Vec3::new(x, 2.04, z);
     let [x, y, z] = [
         (low.x, high.x, over),
         (low.y, high.y, up),
@@ -366,11 +366,14 @@ fn keys(woman: bool, left: bool) -> Vec<Key> {
         }
     } else {
         keys.push(free(24.5, 28.2));
+        // Both turn to each other. The straight way to the partner goes through the own body.
+        let before = At::Body(hanging(0.18, 0.30, 0.30, 40.0));
+        keys.push(key(28.7, 28.8, before, 40.0, held));
         // These hands stay together: they lead back and go up for the turn.
         keys.push(key(29.3, 31.9, At::Floor(led), 14.0, held));
         if woman {
             // Over her head the arm is an arch that turns with her. He follows it.
-            let over = At::Body(hanging(-0.045, 0.02, 0.975, 96.0));
+            let over = At::Body(hanging(-0.045, 0.02, 0.995, 96.0));
             keys.push(key(32.6, 33.3, At::Path(led_over), 0.0, RAISED));
             keys.push(key(33.9, 38.6, over, 0.0, RAISED));
             keys.push(key(39.2, 40.6, At::Path(led_over), 0.0, RAISED));

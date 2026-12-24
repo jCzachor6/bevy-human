@@ -77,11 +77,11 @@ back stays bent in each clip.
 | `lean-man` | 1.80 m, long legs, little fat |
 | `strong-man` | 1.85 m, a deep chest, thick arms and thighs, a thick neck |
 | `heavy-man` | 1.76 m, a wide trunk with a big belly |
-| `old-man` | 1.71 m, about 80 years, thin limbs, a small belly and a stoop |
+| `old-man` | 1.71 m, about 80 years, thin limbs, a small belly and a slight stoop |
 | `slender-woman` | 1.70 m, long legs, a narrow waist, slim shoulders |
 | `curvy-woman` | 1.66 m, full hips and bust, a narrow waist |
 | `strong-woman` | 1.74 m, athletic arms and legs, wider shoulders |
-| `old-woman` | 1.57 m, about 80 years, thin limbs, a belly and a deep stoop |
+| `old-woman` | 1.57 m, about 80 years, thin limbs, a belly and a stoop |
 
 `HumanRecipe::with_fragment` puts a fragment into a recipe. An object goes into the one of the recipe key by key, `null` removes a
 key, and every other value replaces that of the recipe, as in [RFC 7396](https://www.rfc-editor.org/rfc/rfc7396):

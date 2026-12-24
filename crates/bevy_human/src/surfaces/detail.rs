@@ -148,6 +148,8 @@ impl Prepared {
             binds: self.binds.clone(),
             spec: Spec::default(),
             surfaces: Vec::new(),
+            #[cfg(feature = "cloth-motion")]
+            cloth: None,
         }
     }
 
@@ -478,11 +480,19 @@ pub(crate) fn prepare_level(
         meshes: begin.elapsed(),
         ..Default::default()
     };
-    Ok(Prepared {
+    #[cfg_attr(not(feature = "cloth-motion"), expect(unused_mut))]
+    let mut prepared = Prepared {
         source: Some(source.clone()),
         times,
         surfaces,
         binds: body.surfaces.binds.clone(),
         spec,
-    })
+        #[cfg(feature = "cloth-motion")]
+        cloth: None,
+    };
+    #[cfg(feature = "cloth-motion")]
+    if prepared.spec.level == Level::L0 && body.moves {
+        prepared.fit_cloth(&body.variant, body.skinning, cache);
+    }
+    Ok(prepared)
 }
