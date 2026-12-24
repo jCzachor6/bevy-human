@@ -11,6 +11,8 @@ The left side uses the mirror image. The images of the brows and the lashes supp
 See [face parts](../../docs/face.md).
 
 The programs that paint the skin of the body are in the folder [skin](skin/README.md).
+The sewing patterns, the fabrics and the trims of the clothes are in the folder `clothes`;
+see [sewn garments](../../docs/wardrobe.md).
 
 ## Features and files
 

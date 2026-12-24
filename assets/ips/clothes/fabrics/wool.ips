@@ -1,0 +1,71 @@
+// Fulled wool: a soft twill under a nap of short, crossed fibers. The tile covers 96 mm.
+asset Wool {
+  size 512x512
+  output normal relief
+  output roughness finish
+  output list rect traits
+  output list rect worn
+  // How much the fabric creases.
+  output list rect folds
+
+  draw {
+    traits = {96.0, 0.55, 0.0, 0.8}
+    folds = {0.75, 0.0, 0.0, 0.0}
+    worn = {150.0, 128.0, 110.0, 0.05}
+    layer tone(alpha = surface.source_over) { nap(0) }
+    surface.paint(tone)
+    layer height(alpha = surface.source_over) { nap(1) }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(2.4, 0.9)) }
+    relief = n
+    layer rough(alpha = surface.source_over) { rect(0, 0, 512, 512, #f0f0f0) }
+    finish = rough
+  }
+
+  nap(pass: i32) {
+    rect(0, 0, 512, 512, #b4b4b4)
+    if (pass == 1) { rect(0, 0, 512, 512, #707070) }
+    // The ribs of the twill, eight pixels apart.
+    for i in 0..128 {
+      x = float(i) * 8.0 - 512.0
+      shade = #a2a2a2
+      if (pass == 1) { shade = #545454 }
+      line(x, 0.0, x + 512.0, 512.0, 3, shade)
+    }
+    // Clouds of thicker nap.
+    for i in 0..260 {
+      stream.push(seed.initial().fork("cloud").fork(i))
+      p = {0.0 to 512.0, 0.0 to 512.0}
+      r = {10.0 to 34.0, 8.0 to 26.0}
+      light = chance(0.5)
+      stream.pop()
+      c = #c8c8c81c
+      if (light == 0) { c = #8c8c8c1c }
+      for dx in -1..2 { for dy in -1..2 { oval(p + {float(dx) * 512.0, float(dy) * 512.0}, r, c) } }
+    }
+    // The fibers. Dark and light ones are carded together. Each lies at its own angle.
+    for i in 0..24000 {
+      stream.push(seed.initial().fork("fiber").fork(i))
+      p = {0.0 to 512.0, 0.0 to 512.0}
+      angle = 0.0 to 6.2831853
+      long = 3.0 to 11.0
+      bend = -0.9 to 0.9
+      value = 96 to 252
+      high = 60 to 210
+      width = 0.7 to 1.5
+      stream.pop()
+      a = {cos(angle), sin(angle)} * long * 0.5
+      b = {0.0 - sin(angle), cos(angle)} * long * bend * 0.3
+      c = rgba(value, value, value, 170)
+      if (pass == 1) { c = rgba(high, high, high, 150) }
+      // A fiber that leaves one side comes back at the other.
+      for dx in 0..2 {
+        for dy in 0..2 {
+          q = p - {float(dx) * 512.0, float(dy) * 512.0}
+          if ((dx == 0 || q.x > -12.0) && (dy == 0 || q.y > -12.0)) {
+            curve(q - a, q + b, q + a, width, c)
+          }
+        }
+      }
+    }
+  }
+}

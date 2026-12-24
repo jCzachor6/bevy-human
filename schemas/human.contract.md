@@ -57,6 +57,7 @@ All recipe numbers must be finite. Do not silently clamp invalid values.
 | `hair` | Absent: a bare scalp | See "Scalp hair" |
 | `beard` | Absent: clean shaven | See "Beards" |
 | `attachments` | Empty | Explicit ordered choices |
+| `attachments[].inputs` | Absent: the look of the garment | See "Dyes, wear and dirt" |
 | `geometry.origin` | `feet` | `feet` or `source` |
 | `geometry.proxy` | `null` | Compatible selected proxy asset |
 | `geometry.subdivision` | `1` | `0`, `1` or `2`: how often the drawn surface of the body is refined at full detail |
@@ -174,6 +175,18 @@ Reject a value of the incorrect kind and a number outside its range with `HUMAN_
 | `eyebrows` | `fullness` | `[0.2,1.5]`, scale of the number of hairs |
 | `teeth` | `tint` | Color of the teeth |
 | `tongue` | `tint` | Color of the tongue |
+
+### Dyes, wear and dirt
+
+The object `inputs` of an attachment changes the look of the garment and not its shape. All its fields are optional, and
+an absent field keeps the value of the material of the garment:
+
+- `primary`, `secondary` and `trim` are colours as `#rrggbb`: the dyes of the first, the second and the third fabric.
+  The images of the garment tell where each fabric is. A garment can have fewer fabrics; a dye without a fabric has no effect.
+- `wear` from `0` to `1` rubs the edges and the raised places. `dirt` from `0` to `1` soils the hems and the folds.
+
+The images of a garment are the same for all actors that wear it. The object is not a part of the geometry identity.
+A garment without garment images, such as one from `fit-clothes`, ignores the object.
 
 The face surfaces follow the attachments in draw order: eyes, lashes, eyebrows, teeth, tongue.
 Their part IDs are `human.face/parts/<part>` and their material IDs are `human.face/materials/<part>`.

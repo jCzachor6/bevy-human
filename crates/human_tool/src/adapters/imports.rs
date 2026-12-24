@@ -77,6 +77,8 @@ impl PackageImporter for LocalPackages {
             ImportRequest::BuildWardrobe {
                 package,
                 source_wardrobe,
+                only,
+                programs,
                 output,
                 revision,
             } => {
@@ -88,6 +90,10 @@ impl PackageImporter for LocalPackages {
                 human_assets::source::clothing::build_generated_wardrobe(
                     &core,
                     wardrobe.as_ref(),
+                    &human_assets::source::Sewing {
+                        only,
+                        programs: programs.as_deref(),
+                    },
                     output,
                     revision,
                     limits,

@@ -12,7 +12,6 @@ use std::collections::BTreeMap;
 /// A clothing mesh that a caller supplies for fitting.
 ///
 /// The positions are in metres in the reference-body space.
-/// The `uvs` slice holds one UV coordinate for each position.
 /// Each polygon has three or four corners.
 /// Each vertex belongs to exactly one entry of `groups`.
 /// Each group name matches a group of the reference body.
@@ -21,7 +20,7 @@ use std::collections::BTreeMap;
 pub struct ClothingMesh {
     /// The vertex positions in metres in the reference-body space.
     pub positions: Vec<Vec3>,
-    /// One UV coordinate for each position in `positions`.
+    /// The UV coordinates. Each corner of a polygon names its own.
     pub uvs: Vec<Vec2>,
     /// The polygons of the mesh.
     ///

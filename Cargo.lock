@@ -3063,6 +3063,7 @@ version = "0.7.0"
 dependencies = [
  "gltf",
  "human_core",
+ "infinite_props",
  "serde_json",
 ]
 
