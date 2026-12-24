@@ -3,7 +3,7 @@
 **Realistic, dressed, animated humans for [Bevy](https://bevy.org), made by code.** One JSON recipe gives a person:
 body, face, skin, hair, beard, makeup, clothes and motion. No modelling program and no texture files.
 
-[![Amara and Jiro dance in a courtyard at dusk](docs/images/dance.webp)](https://github.com/jCzachor6/bevy-human/releases/tag/v1.0.0)
+[![Ilse and Jiro dance in a courtyard at dusk](docs/images/dance.webp)](https://github.com/jCzachor6/bevy-human/releases/tag/v1.0.0)
 
 *Rendered in Bevy. Hair and clothes move on the GPU. Click for the whole film in full quality.*
 

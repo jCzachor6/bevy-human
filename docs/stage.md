@@ -58,7 +58,7 @@ A script is a JSON file. Paths of recipes are relative to it. Positions are in m
       "partner": 1, "gaze": { "actor": 1 }, "blink": 3
     },
     {
-      "recipe": "../humans/cast/amara.human.json",
+      "recipe": "../humans/dancer-ilse.human.json",
       "clip": "human.motion/animations/in_place/Couple_Dance_F_Loop",
       "gaze": { "actor": 0 }, "blink": 8,
       "faces": [
@@ -101,7 +101,7 @@ An unknown field is an error.
 
 [`assets/stage`](../assets/stage) has the scripts of the pictures of the project: a portrait of each human of [the cast](bodies.md#the-cast)
 by the light of the tavern, all twelve in the courtyard, and two films that repeat. `ilse-expressions` has a small smile, a glance aside, a
-small surprise and a frown in twelve seconds. `couple-dance` is the dance of Jiro and Amara in 26 seconds. A program wrote the path of its
+small surprise and a frown in twelve seconds. `couple-dance` is the dance of Jiro and Ilse in 26 seconds. A program wrote the path of its
 camera, with a shot for each thirtieth of a second. Hair and cloth hang only with the features `hair-motion` and `cloth-motion`.
 
 ```sh
