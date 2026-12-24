@@ -28,7 +28,7 @@ asset Eyebrows {
       groom(tint, gray)
     }
     shade = color.mix(color.shade(tint, -2), #6e6862, 0.7 * gray)
-    surface.paint(mask.from(bed).blur(9.0), color.set_a(shade, 120), blend = surface.source_over)
+    surface.paint(mask.from(bed).blur(11.0), color.set_a(shade, 84), blend = surface.source_over)
     surface.paint(bed.blur(0.7), blend = surface.source_over)
 
     // The bottom half holds eight rows of hair colour from dark to light, each from the root at
@@ -57,7 +57,7 @@ asset Eyebrows {
     stream.pop()
     for i in 0..17 {
       x = float(i) / 16.0
-      rise = 0.32 + 0.68 * smoothstep(-0.05, peak, x) - 0.74 * smoothstep(peak - 0.04, 1.15, x)
+      rise = 0.32 + 0.68 * smoothstep(-0.05, peak, x) - 0.92 * smoothstep(peak - 0.04, 1.15, x)
       line = {round(1000.0 * (10.5 + 49.0 * x - 3.2 * x * x * x * x)), 15600, round(4900.0 * height(x)), round(4300.0 * rise)}
     }
   }
@@ -108,8 +108,9 @@ asset Eyebrows {
       lift = lerp(0.55, 0.95, nose) * (0.7 to 1.25)
       width = 0.066 to 0.104
       tone = 0.0 to 1.0
-      // The first hairs beside the nose are few and fine.
-      fine = smoothstep(-0.02, 0.19, x)
+      // The first hairs beside the nose are few and fine, and so are the last ones of the tail.
+      // With all of them the tail would end in a drawn line.
+      fine = smoothstep(-0.02, 0.19, x) * (1.0 - 0.85 * smoothstep(0.74, 1.0, x))
       if ((0.0 to 1.0) < 0.10 + 0.90 * fine) {
         width = width * (0.66 + 0.34 * fine)
         roots = {round(x * 1000.0), round(y * 1000.0), round(angle * 10.0), round(length * 1000.0)}
@@ -129,7 +130,7 @@ asset Eyebrows {
     c = b + {cos(last), -sin(last)} * length * 8.8
     ab = (a + b) * 0.5
     bc = (b + c) * 0.5
-    curve(a, ab, b, width * 26.0, color.set_a(ink, 205))
-    curve(b, bc, c, width * 17.0, color.set_a(ink, 150))
+    curve(a, ab, b, width * 26.0, color.set_a(ink, 170))
+    curve(b, bc, c, width * 17.0, color.set_a(ink, 120))
   }
 }
