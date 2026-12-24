@@ -317,7 +317,8 @@ impl Film {
             ))
             .id();
         let backdrop = self.script.backdrop.as_deref();
-        look::dress(world, self.camera, self.script.look, backdrop)?;
+        let lamps = &self.script.lamps;
+        look::dress(world, self.camera, self.script.look, backdrop, lamps)?;
         if self.probes {
             look::probes(world, Vec3::from(self.script.actors[0].at));
         }

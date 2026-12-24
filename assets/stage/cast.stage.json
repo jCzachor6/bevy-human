@@ -1,0 +1,23 @@
+{
+  "look": "courtyard",
+  "size": [2400, 1200],
+  "settle": 5,
+  "lamps": [{"from": [1.2, 2.5, 6.5], "aim": [0.35, 1.45, -0.2], "lux": 620, "color": "#ffd9b0", "radius": 0.7}],
+  "actors": [
+    { "recipe": "../humans/cast/ilse.human.json", "at": [-1.58, 0, 0.3], "yaw": 14, "clip": "human.motion/animations/in_place/Stand_Belt_F_Loop", "time": 0.5, "gaze": "camera" },
+    { "recipe": "../humans/cast/leila.human.json", "at": [-0.95, 0, 0.44], "yaw": 9, "time": 1.1, "gaze": "camera" },
+    { "recipe": "../humans/cast/mei.human.json", "at": [-0.32, 0, 0.52], "yaw": 4, "time": 1.7, "gaze": "camera" },
+    { "recipe": "../humans/cast/runa.human.json", "at": [0.32, 0, 0.54], "yaw": 0, "clip": "human.motion/animations/in_place/Stand_Belt_F_Loop", "time": 2.2, "gaze": "camera" },
+    { "recipe": "../humans/cast/sybil.human.json", "at": [0.97, 0, 0.46], "yaw": -5, "clip": "human.motion/animations/in_place/Stand_Shift_F_Loop", "time": 1.0, "gaze": "camera" },
+    { "recipe": "../humans/cast/amara.human.json", "at": [1.62, 0, 0.34], "yaw": -10, "time": 2.8, "gaze": "camera" },
+    { "recipe": "../humans/cast/jiro.human.json", "at": [2.25, 0, 0.24], "yaw": -15, "time": 2.0, "gaze": "camera" },
+    { "recipe": "../humans/cast/osric.human.json", "at": [-1.36, 0, -0.42], "yaw": 12, "time": 0.3, "gaze": "camera" },
+    { "recipe": "../humans/cast/kofi.human.json", "at": [-0.7, 0, -0.4], "yaw": 8, "clip": "human.motion/animations/in_place/Stand_Belt_Loop", "time": 1.4, "gaze": "camera" },
+    { "recipe": "../humans/cast/torben.human.json", "at": [0.0, 0, -0.38], "yaw": 3, "clip": "human.motion/animations/in_place/Stand_Crossed_Loop", "time": 0.4, "gaze": "camera" },
+    { "recipe": "../humans/cast/rafael.human.json", "at": [0.72, 0, -0.4], "yaw": -3, "time": 0.9, "gaze": "camera" },
+    { "recipe": "../humans/cast/emrys.human.json", "at": [1.44, 0, -0.44], "yaw": -8, "clip": "human.motion/animations/in_place/Stand_Shift_Loop", "time": 1.5, "gaze": "camera" }
+  ],
+  "camera": [
+    { "view": { "fixed": { "eye": [0.35, 1.62, 8.8], "target": [0.35, 1.03, 0] } }, "fov": 16.6 }
+  ]
+}

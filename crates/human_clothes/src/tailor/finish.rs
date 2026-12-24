@@ -16,7 +16,7 @@ use human_core::{
     Vec2, Vec3,
     garment::{TRIM_LENGTH, Tile},
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The largest distance between the simple surface and the settled one.
 const FLAT: f32 = 0.0009;
@@ -323,6 +323,7 @@ pub fn finish(pattern: &Pattern, settled: &Settled, form: &Form) -> Shell {
     }
     shell.hidden.sort_unstable();
     shell.hidden.dedup();
+    show_lone(&form.skin, &mut shell.hidden);
     shell.compact();
     shell
 }
@@ -659,7 +660,8 @@ fn anchors(pattern: &Pattern, settled: &Settled, form: &Form) -> Vec<Anchor> {
 
 /// The vertices of the body and of its helpers that lie under held cloth, away from its edges.
 /// A garment under this one follows the helpers, so it is hidden there too. Cloth that moves
-/// hides nothing, because a turn lifts it.
+/// hides nothing, because a turn lifts it. No garment covers the head, but its jaw looks down at
+/// a dress that is wide enough to cover the legs from afar.
 fn hidden(pattern: &Pattern, settled: &Settled, form: &Form, swing: &[f32]) -> Vec<u32> {
     let held: Vec<[u32; 3]> = settled
         .triangles
@@ -746,6 +748,7 @@ fn hidden(pattern: &Pattern, settled: &Settled, form: &Form, swing: &[f32]) -> V
         let mut ids: Vec<u32> = surface.triangles.iter().flatten().copied().collect();
         ids.sort_unstable();
         ids.dedup();
+        ids.retain(|id| !form.on_head(*id));
         for id in ids {
             let p = form.positions[id as usize];
             let n = normals[id as usize];
@@ -757,9 +760,89 @@ fn hidden(pattern: &Pattern, settled: &Settled, form: &Form, swing: &[f32]) -> V
     out
 }
 
+/// Show each polygon of the skin that would be hidden without one beside it. That is a hole in
+/// the skin and not cover: its corners look past their neighbors at cloth farther away.
+fn show_lone(skin: &[Vec<u32>], hidden: &mut Vec<u32>) {
+    fn sides(polygon: &[u32]) -> impl Iterator<Item = (u32, u32)> {
+        let next = polygon.iter().cycle().skip(1);
+        let sides = polygon.iter().zip(next);
+        sides.map(|(a, b)| (*a.min(b), *a.max(b)))
+    }
+    loop {
+        let covered = |p: &&Vec<u32>| p.iter().all(|id| hidden.binary_search(id).is_ok());
+        let covered: Vec<&Vec<u32>> = skin.iter().filter(covered).collect();
+        let mut shared: BTreeMap<(u32, u32), u32> = BTreeMap::new();
+        for side in covered.iter().flat_map(|p| sides(p)) {
+            *shared.entry(side).or_default() += 1;
+        }
+        let (patches, lone): (Vec<_>, Vec<_>) = covered
+            .into_iter()
+            .partition(|p| sides(p).any(|side| shared[&side] > 1));
+        let Some(first) = lone.first() else {
+            return;
+        };
+        let kept: BTreeSet<u32> = patches.into_iter().flatten().copied().collect();
+        let corners = lone.iter().copied().flatten().copied();
+        let mut show: BTreeSet<u32> = corners.filter(|id| !kept.contains(id)).collect();
+        if show.is_empty() {
+            // Each corner belongs to a patch too.
+            show.extend(first.iter());
+        }
+        hidden.retain(|id| !show.contains(id));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_polygon_that_would_be_hidden_alone_stays_visible() {
+        // Four rows of five polygons between five rows of six vertices.
+        let polygon = |x: u32, y: u32| {
+            let at = |x: u32, y: u32| y * 6 + x;
+            vec![at(x, y), at(x + 1, y), at(x + 1, y + 1), at(x, y + 1)]
+        };
+        let skin: Vec<Vec<u32>> = (0..20).map(|i| polygon(i % 5, i / 5)).collect();
+        let hide = |places: &[(u32, u32)]| -> Vec<u32> {
+            let mut ids: Vec<u32> = places.iter().flat_map(|(x, y)| polygon(*x, *y)).collect();
+            ids.sort_unstable();
+            ids.dedup();
+            ids
+        };
+        let patch = hide(&[(0, 0), (1, 0)]);
+        let shown = |places: &[(u32, u32)]| {
+            let mut hidden = hide(places);
+            show_lone(&skin, &mut hidden);
+            hidden
+        };
+        assert_eq!(shown(&[(0, 0), (1, 0)]), patch);
+        assert_eq!(shown(&[(0, 0), (1, 0), (4, 3)]), patch);
+        // This one touches the patch with a corner, which stays hidden with the patch.
+        assert_eq!(shown(&[(0, 0), (1, 0), (2, 1)]), patch);
+        // A vertex without a hidden polygon hides nothing of the skin, but parts of a garment.
+        let mut single = vec![29];
+        show_lone(&skin, &mut single);
+        assert_eq!(single, [29]);
+    }
+
+    #[test]
+    fn a_lone_polygon_between_patches_does_not_stay_hidden() {
+        // Each corner of the first polygon belongs to another patch of two, and no patch lasts
+        // without that corner.
+        let mut skin = vec![vec![0, 1, 2, 3]];
+        for corner in 0..4 {
+            let first = 10 * (corner + 1);
+            skin.push(vec![corner, first, first + 1, first + 2]);
+            skin.push(vec![first + 1, first + 2, first + 3, first + 4]);
+        }
+        let mut hidden: Vec<u32> = skin.iter().flatten().copied().collect();
+        hidden.sort_unstable();
+        hidden.dedup();
+        show_lone(&skin, &mut hidden);
+        let gone = |p: &Vec<u32>| p.iter().all(|id| hidden.contains(id));
+        assert!(!skin.iter().any(gone));
+    }
 
     #[test]
     fn a_finished_garment_has_no_empty_triangle_and_no_unused_point() {
