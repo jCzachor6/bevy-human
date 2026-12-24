@@ -89,3 +89,30 @@ let strong = guard.with_fragment(include_str!("../assets/humans/bodies/strong-ma
 ```
 
 The clothes, the hair, the face and the motions of the recipe stay. The clothes fit themselves to the new body.
+
+## The cast
+
+[`assets/humans/cast`](../assets/humans/cast) has twelve ready people, six women and six men. Each file is a complete recipe with a body, a face,
+skin, hair, clothes and a rig. Their heads use only the modifiers of MakeHuman, in small values, on the head as `hm08` draws it:
+
+| Recipe | About | Hair |
+| --- | --- | --- |
+| `ilse` | A woman of 28, pale and freckled, with green eyes | Red waves |
+| `amara` | A woman of 29 of African origin | Dark coils |
+| `mei` | A woman of 30 of East Asian origin | A high black tail |
+| `leila` | A woman of 35 with olive skin, of mixed origin | Black waves |
+| `runa` | A woman of 25, fair and athletic | A golden braid |
+| `sybil` | A woman of 54 with calm blue eyes | A braid that turns gray |
+| `rafael` | A man of 30 with brown eyes | Long dark waves and a short beard |
+| `kofi` | A man of 33 of African origin | Short coils and a goatee |
+| `jiro` | A man of 34 of East Asian origin | A black crop and stubble |
+| `emrys` | A man of 26, fair and lightly freckled | Fair waves and stubble |
+| `torben` | A broad man of 44 | A bald head and a full red beard |
+| `osric` | A man of 61 with a lined face | A white tail and a full beard |
+
+```sh
+target/release/human_stage portrait assets/humans/cast/leila.human.json --look tavern --yaw 22 -o leila.png
+```
+
+Each recipe plays the relaxed stand of `human.motion`, which holds the head level. The idle clip of `ual.core` tips it down by 10 to 14 degrees, so
+a face looks up from under its lids there.

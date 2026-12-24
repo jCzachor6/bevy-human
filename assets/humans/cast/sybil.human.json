@@ -1,0 +1,144 @@
+{
+  "format": "bevy-human",
+  "id": "sybil",
+  "packages": [
+    {
+      "id": "human.core",
+      "revision": "hm08-v1"
+    },
+    {
+      "id": "human.motion",
+      "revision": "people-v1"
+    },
+    {
+      "id": "human.wardrobe",
+      "revision": "generated-hm08-v3"
+    },
+    {
+      "id": "ual.core",
+      "revision": "desktop-ual1-v3"
+    }
+  ],
+  "model": "human.core/models/hm08",
+  "body": {
+    "gender": 0.06,
+    "age": 0.72,
+    "weight": 0.5,
+    "muscle": 0.45,
+    "phenotype": {
+      "african": 0.03,
+      "asian": 0.07,
+      "caucasian": 0.9
+    }
+  },
+  "modifiers": {
+    "cheek/l-cheek-bones-decr|incr": 0.2,
+    "cheek/l-cheek-volume-decr|incr": 0.1,
+    "cheek/r-cheek-bones-decr|incr": 0.2,
+    "cheek/r-cheek-volume-decr|incr": 0.1,
+    "chin/chin-width-decr|incr": -0.12,
+    "eyebrows/eyebrows-trans-down|up": 0.1,
+    "eyes/l-eye-eyefold-down|up": 0.35,
+    "eyes/l-eye-height2-decr|incr": 0.18,
+    "eyes/r-eye-eyefold-down|up": 0.35,
+    "eyes/r-eye-height2-decr|incr": 0.18,
+    "head/head-oval": 0.175,
+    "mouth/mouth-angles-down|up": 0.12,
+    "nose/nose-scale-horiz-decr|incr": -0.05
+  },
+  "face": {
+    "seed": 404,
+    "eyes": {
+      "inputs": {
+        "iris": "#5d7487",
+        "pupil": 0.42
+      }
+    },
+    "eyebrows": {
+      "inputs": {
+        "tint": "#5d5450",
+        "arch": 1.0,
+        "thickness": 1.0
+      }
+    },
+    "lashes": {
+      "inputs": {
+        "tint": "#1c1214",
+        "fullness": 1.25,
+        "length": 1.15
+      }
+    }
+  },
+  "skin": {
+    "inputs": {
+      "tone": "#d2a68c",
+      "lips": "#a8665c",
+      "lip_fullness": 0.45,
+      "lip_gloss": 0.2,
+      "under_eye": 0.4
+    },
+    "layers": {
+      "blush": {
+        "inputs": {
+          "strength": 0.25
+        }
+      },
+      "freckles": {
+        "inputs": {
+          "amount": 0.1
+        }
+      },
+      "moles": {
+        "inputs": {
+          "amount": 0.08
+        }
+      },
+      "age": {
+        "inputs": {
+          "strength": 0.6
+        }
+      }
+    }
+  },
+  "hair": {
+    "style": "woven_braid",
+    "tint": "#6b5a50",
+    "gray": 0.6,
+    "seed": 2
+  },
+  "attachments": [
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/tunic"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/trousers"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/shoes"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/belt"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/buckle"
+    }
+  ],
+  "rig": {
+    "asset": "ual.core/rigs/ual1",
+    "skinning": "cpu_full"
+  },
+  "pose": {
+    "expression": {
+      "asset": "human.core/expressions/smile",
+      "weight": 0.5
+    },
+    "animation": {
+      "asset": "human.motion/animations/in_place/Stand_Relaxed_F_Loop"
+    }
+  }
+}
