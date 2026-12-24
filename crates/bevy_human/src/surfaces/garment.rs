@@ -234,14 +234,19 @@ pub(super) fn sheet_sampler() -> ImageSampler {
     sampler(ImageAddressMode::ClampToEdge)
 }
 
-/// Turn strips that lie above each other into the layers of an array.
-fn strips(image: Image) -> HumanResult<Image> {
-    let width = image.width();
-    let height =
-        (width as f32 * human_core::garment::TRIM_WIDTH / human_core::garment::TRIM_LENGTH) as u32;
+/// The height of a strip in an image of trims, which lie above each other.
+pub(super) fn strip(image: &Image) -> HumanResult<u32> {
+    let long = human_core::garment::TRIM_LENGTH;
+    let height = (image.width() as f32 * human_core::garment::TRIM_WIDTH / long) as u32;
     if height == 0 || !image.height().is_multiple_of(height) {
         return Err(error("the trims need strips of one size"));
     }
+    Ok(height)
+}
+
+/// Turn the strips of an image of trims into the layers of an array.
+fn strips(image: Image) -> HumanResult<Image> {
+    let (width, height) = (image.width(), strip(&image)?);
     let count = image.height() / height;
     let data = image.data.unwrap_or_default();
     let mut all = Vec::new();

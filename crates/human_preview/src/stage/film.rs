@@ -30,10 +30,10 @@ use bevy::{
 };
 use bevy_human::{
     HumanAnimation, HumanBuildState, HumanCharacter, HumanDiagnostics, HumanDimensions,
-    HumanFaceMotion, HumanFacialPose, HumanGamePlugin, HumanInspection, HumanLocomotion, HumanLod,
-    HumanLodLevel, HumanLodState, HumanMotion, HumanMotionSet, HumanPackageRegistry, HumanPartner,
-    HumanPlaybackSet, HumanPlugin, HumanProgressive, HumanRecipe, HumanRequest,
-    HumanResourceLimits, HumanSet, HumanSkeleton, HumanStage,
+    HumanDiskCache, HumanFaceMotion, HumanFacialPose, HumanGamePlugin, HumanInspection,
+    HumanLocomotion, HumanLod, HumanLodLevel, HumanLodState, HumanMotion, HumanMotionSet,
+    HumanPackageRegistry, HumanPartner, HumanPlaybackSet, HumanPlugin, HumanProgressive,
+    HumanRecipe, HumanRequest, HumanResourceLimits, HumanSet, HumanSkeleton, HumanStage,
     human_core::{
         face::FaceKind,
         recipe::{Animation, RootMotion},
@@ -174,6 +174,9 @@ pub(super) fn shoot(
     .add_plugins((HumanPlugin, HumanGamePlugin, backdrop::plugin));
     #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
     app.insert_resource(bevy_human::HumanWind(Vec3::from(script.wind)));
+    if let Some(folder) = &script.disk {
+        app.insert_resource(HumanDiskCache::new(folder, u64::MAX));
+    }
 
     let film = Film {
         probes: options.probes,
@@ -319,6 +322,9 @@ impl Film {
         let backdrop = self.script.backdrop.as_deref();
         let lamps = &self.script.lamps;
         look::dress(world, self.camera, self.script.look, backdrop, lamps)?;
+        if let Some(platform) = self.script.platform {
+            set::platform(world, platform)?;
+        }
         if self.probes {
             look::probes(world, Vec3::from(self.script.actors[0].at));
         }

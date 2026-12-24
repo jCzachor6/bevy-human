@@ -6,7 +6,7 @@
 //! holds one of the partner, and the solver of the library brings them together.
 use super::{
     body::{Hand, Mix, Pose, Turn},
-    clips::{ease, hand},
+    clips::{drift, ease, hand, hanging},
     dance::{
         AKIMBO, At, Dancer, FIST, HEART, Key, OPEN, PALM, PINCH, Point, RAISED, SIDE, SKIRT, Stop,
         Style, TEMPO, WIDE_SKIRT, hump, key, landings, step, touch,
@@ -34,7 +34,7 @@ const HOLDS: &[Hold] = &[
     hold(Side::Left, Side::Left, Grip::Palms, 13.97, 14.05, 0.4),
     hold(Side::Right, Side::Right, Grip::Palms, 16.8, 23.2, 0.8),
     hold(Side::Left, Side::Right, Grip::Palms, 25.2, 27.6, 0.8),
-    hold(Side::Right, Side::Left, Grip::Fingers, 29.4, 39.0, 0.8),
+    hold(Side::Right, Side::Left, Grip::Fingers, 29.4, 40.3, 0.6),
     hold(Side::Left, Side::Right, Grip::Palms, 47.5, 48.0, 0.8),
     hold(Side::Right, Side::Left, Grip::Palms, 47.5, 48.0, 0.8),
 ];
@@ -85,6 +85,10 @@ pub fn woman(at: f32) -> Pose {
 fn dancer(woman: bool) -> Dancer {
     Dancer {
         beats: BEATS,
+        // Two people do not move alike: her hips swing more, and she comes a little after the beat.
+        sway: if woman { 0.056 } else { 0.050 },
+        tilt: if woman { 6.0 } else { 4.2 },
+        late: if woman { 0.17 } else { 0.12 },
         way: way(woman),
         falls: landings(BEATS, falls(woman)),
         arms: [true, false].map(|left| keys(woman, left)),
@@ -141,26 +145,31 @@ fn way(woman: bool) -> Vec<Stop> {
     stop(31.0, inner, 0.62, back);
     stop(32.0, inner, 0.26, back);
     if woman {
-        // Under the arm: two turns and three quarters.
-        stop(33.0, 0.43, 0.06, -560.0);
-        stop(33.8, 0.48, 0.02, -590.0);
+        // Under the arm: a small turn against it first, then two turns and three quarters. They go a little
+        // too far and settle.
+        stop(32.7, 0.40, 0.12, -531.0);
+        stop(33.3, 0.46, 0.04, -556.0);
+        stop(33.9, 0.50, 0.0, -608.0);
         for (beat, face) in [
-            (34.5, -680.0),
-            (35.3, -840.0),
-            (36.2, -1030.0),
-            (37.1, -1220.0),
-            (38.0, -1400.0),
-            (38.8, -1500.0),
+            (34.6, -722.0),
+            (35.4, -882.0),
+            (36.3, -1064.0),
+            (37.2, -1246.0),
+            (38.0, -1402.0),
+            (38.7, -1500.0),
+            (39.3, -1539.0),
         ] {
             stop(beat, 0.50, 0.0, face);
         }
-        stop(39.6, 0.50, 0.0, -1530.0);
+        stop(40.2, 0.50, 0.0, -1530.0);
     } else {
-        // Far enough for a skirt that flies.
-        stop(33.2, -0.30, 0.10, -250.0);
-        stop(34.0, -0.27, 0.04, -270.0);
-        stop(38.4, -0.27, 0.0, -270.0);
-        stop(40.0, -0.38, 0.0, -270.0);
+        // Near enough to reach over her head, and far enough for a skirt that flies.
+        let (hx, hz) = (-0.20, -0.06);
+        stop(33.2, -0.30, 0.08, -250.0);
+        stop(34.0, hx, hz * 0.5, -272.0);
+        stop(35.0, hx, hz, -270.0);
+        stop(38.6, hx, hz, -270.0);
+        stop(40.2, -0.38, 0.0, -270.0);
     }
     // Bow and curtsy, and back to the hands.
     let end = if woman { -1530.0 } else { -270.0 };
@@ -238,15 +247,36 @@ fn led(beat: f32) -> Vec3 {
     )
 }
 
-/// The raised hand over the woman who turns.
-fn arch(beat: f32) -> Vec3 {
-    let up = ease((beat - 32.4) / 1.9) * (1.0 - ease((beat - 38.2) / 1.7));
-    // First between both, and then up and over her.
-    Vec3::new(
-        0.08_f32.mix(0.23, up),
-        1.18_f32.mix(1.84, up),
-        0.04 + 0.07 * up,
-    )
+/// The raised hand of the turn, and how far it is over the head of the woman. It rises before both, on her left
+/// side, and goes over her. When she faces him again it comes down beside both faces.
+fn arch(beat: f32) -> (Vec3, f32) {
+    let [x, z, _] = dancer(true).along(beat);
+    let up = ease((beat - 32.2) / 1.6) * (1.0 - ease((beat - 38.9) / 1.8));
+    let over = ease((beat - 32.9) / 1.05) * (1.0 - ease((beat - 38.8) / 1.1));
+    let low = if beat < 36.0 {
+        Vec3::new(0.03, 1.14, -0.10)
+    } else {
+        Vec3::new(0.14, 1.16, 0.28)
+    };
+    let high = Vec3::new(x, 2.02, z);
+    let [x, y, z] = [
+        (low.x, high.x, over),
+        (low.y, high.y, up),
+        (low.z, high.z, over),
+    ]
+    .map(|(from, to, share)| from.mix(to, share));
+    (Vec3::new(x, y, z), over)
+}
+
+/// The elbow hangs below a hand that is low, and comes up beside the head after it.
+fn leading(beat: f32) -> (Vec3, f32) {
+    let (point, over) = arch(beat);
+    (point, 16.0.mix(85.0, over))
+}
+
+fn led_over(beat: f32) -> (Vec3, f32) {
+    let (point, over) = arch(beat);
+    (point, 14.0.mix(96.0, over))
 }
 
 /// How far a hand goes to the partner in the claps, from 0 to 1. On odd beats a dancer claps the own
@@ -326,7 +356,7 @@ fn keys(woman: bool, left: bool) -> Vec<Key> {
         if woman {
             // The skirt flies below a hand on the hip.
             keys.push(free(28.7, 32.0));
-            keys.push(key(33.2, 39.2, AKIMBO, 70.0, FIST));
+            keys.push(key(33.2, 39.4, AKIMBO, 70.0, FIST));
         } else {
             keys.push(free(28.7, 39.4));
         }
@@ -334,14 +364,24 @@ fn keys(woman: bool, left: bool) -> Vec<Key> {
         keys.push(free(24.5, 28.2));
         // These hands stay together: they lead back and go up for the turn.
         keys.push(key(29.3, 31.9, At::Floor(led), 14.0, held));
-        keys.push(key(32.8, 39.2, At::Floor(arch), 45.0, RAISED));
+        if woman {
+            // Over her head the arm is an arch that turns with her. He follows it.
+            let over = At::Body(hanging(-0.045, 0.02, 0.975, 96.0));
+            keys.push(key(32.6, 33.3, At::Path(led_over), 0.0, RAISED));
+            keys.push(key(33.9, 38.6, over, 0.0, RAISED));
+            keys.push(key(39.2, 40.6, At::Path(led_over), 0.0, RAISED));
+        } else {
+            keys.push(key(32.6, 40.6, At::Path(leading), 0.0, RAISED));
+        }
     }
     // A hand goes around the body and not through it.
-    keys.push(key(40.4, 40.4, SIDE, 14.0, PALM));
+    keys.push(key(41.2, 41.2, SIDE, 14.0, PALM));
     keys.push(match (woman, left) {
-        (true, _) => key(41.0, 45.8, WIDE_SKIRT, 30.0, PINCH),
-        (false, true) => key(41.5, 45.3, OPEN, 40.0, hand(-40.0, -8.0, 6.0, 0.16)),
-        (false, false) => key(41.4, 45.4, HEART, 48.0, hand(6.0, 34.0, -4.0, 0.10)),
+        // One hand comes a little after the other one.
+        (true, true) => key(41.9, 45.7, WIDE_SKIRT, 30.0, PINCH),
+        (true, false) => key(42.1, 45.9, WIDE_SKIRT, 30.0, PINCH),
+        (false, true) => key(42.1, 45.3, OPEN, 40.0, hand(-40.0, -8.0, 6.0, 0.16)),
+        (false, false) => key(42.0, 45.5, HEART, 48.0, hand(6.0, 34.0, -4.0, 0.10)),
     });
     keys.push(key(46.4, 46.4, SIDE, 14.0, PALM));
     keys.push(key(47.5, 48.0, At::Floor(hold), 38.0, held));
@@ -352,6 +392,8 @@ fn pose(woman: bool, beat: f32) -> Pose {
     let [own, partner] = [woman, !woman].map(dancer);
     let [x, z, _] = partner.along(beat);
     let bow = hump(beat, 42.0, 46.0, 1.3);
+    // The knees bend before she turns, and he goes with her.
+    let ready = hump(beat, 32.3, 33.9, 0.8);
     let hop = 0.008 + 0.004 * hump(beat, 8.0, 33.0, 1.0) + 0.003 * hump(beat, 16.0, 25.0, 1.0)
         - 0.007 * hump(beat, 41.0, 46.4, 0.8);
     // In the promenade both look where they go, and back to each other.
@@ -364,28 +406,37 @@ fn pose(woman: bool, beat: f32) -> Pose {
         share: 1.0 - 0.75 * ahead,
         ..Style::default()
     };
+    let raised = hump(beat, 32.3, 40.3, 1.3);
     let style = if woman {
         let spin = hump(beat, 33.2, 39.0, 0.8);
         Style {
             hop: hop - 0.007 * spin,
-            sink: 0.115 * bow - 0.012 * spin,
+            sink: 0.115 * bow + 0.030 * raised + 0.018 * ready,
             spin: hump(beat, 33.2, 39.4, 1.0),
+            // The body is calm under the raised arm, and makes room for it beside the head.
+            calm: 0.85 * raised,
             hips: pitch(5.0),
-            spine: pitch(9.0),
-            head: pitch(17.0),
+            spine: Turn::new(0.0, 9.0 * bow, 9.0 * raised),
+            head: Turn::new(0.0, 17.0 * bow, 11.0 * raised),
             ..style
         }
     } else {
         Style {
             back: 0.09 * bow,
-            hips: pitch(17.0),
+            sink: 0.012 * ready,
+            calm: 0.7 * raised,
+            hips: Turn::new(0.0, 17.0 * bow + 4.0 * raised, 0.0),
             // His shoulder follows the raised arm.
-            spine: Turn::new(13.0 * hump(beat, 33.0, 39.4, 1.2), 26.0 * bow, 0.0),
+            spine: Turn::new(28.0 * raised, 26.0 * bow + 5.0 * raised, 0.0),
             head: pitch(34.0),
             ..style
         }
     };
     let mut pose = own.pose(beat, &style);
+    // Small glances and nods of their own.
+    let line = if woman { 6 } else { 11 };
+    pose.head.yaw += 1.8 * drift(beat / BEATS, line);
+    pose.head.pitch += 1.4 * drift(beat / BEATS, line + 1);
     for (side, left) in [(&mut pose.left, true), (&mut pose.right, false)] {
         side.hand = side.hand.mix(FRONT, ease(meets(beat, left)));
     }

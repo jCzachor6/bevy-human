@@ -6,13 +6,13 @@ use human_assets::{
     export::{
         Materials, ResolvedMaterial, body_material, glb::write_glb, notices, resolve_material,
     },
-    generate::{capabilities, outfit_assets, pose_data, rig_assets},
+    generate::{assemble, capabilities, outfit_assets, pose_data, rig_assets},
     package::{merge_catalogs, packages_for_recipe, validate_png},
 };
 use human_core::{
     AssetId, ContentDigest, HumanRecipe, Mat4, Quat, Vec2, Vec3,
     animation::{ANIMATION_ADAPTER_VERSION, AdaptedClip, ClipVariant, adapt_clip},
-    build::{ResolvedHuman, generate},
+    build::ResolvedHuman,
     export::{
         BakedClip, ExportHuman, ExportIdentity, ExportMesh, ExportNotice, ExportRig, RigIdentity,
         SourceLock, bake_clip, export_human,
@@ -461,7 +461,7 @@ fn build(text: &str) -> Built {
     resolved.pose = pose.map(Arc::new);
     resolved.expression = expression.map(Arc::new);
     resolved.clip = clip.map(Arc::new);
-    let generated = generate(&resolved).unwrap();
+    let generated = assemble(&resolved, None).unwrap().core.generated;
     let human = export_human(
         &resolved,
         &generated,
@@ -765,8 +765,91 @@ fn a_glb_smiles_like_the_human_in_the_engine() {
         worst = worst.max(shown.distance(wanted));
         moved += usize::from(wanted.distance(*position) > 0.004);
     }
+    println!("{moved} vertices smile, and four influences are off by {worst} m at most");
     assert!(moved > 500, "{moved} vertices smile");
     assert!(worst < 0.0015, "{worst} m");
+}
+
+/// A viewer lights the hair with the frames and the colours of the file. A normal or a tangent without
+/// a direction, and a black fiber, leave black or broken pixels.
+#[cfg(feature = "ips")]
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core, ual.core, and human.wardrobe"]
+fn a_plain_viewer_finds_a_frame_and_a_colour_everywhere_on_the_hair() {
+    use human_assets::export::TextureImage;
+    let recipe = include_str!("../../../assets/humans/dressed-walk.human.json");
+    let mut recipe: serde_json::Value = serde_json::from_str(recipe).unwrap();
+    recipe["body"] = serde_json::json!({"gender": 1.0, "age": 0.6});
+    recipe["hair"] = serde_json::json!({"style": "loose_waves", "tint": "#17110f", "seed": 3});
+    recipe["beard"] = serde_json::json!({"style": "full_beard", "gray": 0.5});
+    let built = build(&recipe.to_string());
+    let (bytes, _) = write_glb(&built.human, &built.materials, &[]).unwrap();
+    let glb = Glb::parse(&bytes);
+    let mut hairy = 0;
+    for mesh in glb.document.meshes() {
+        let name = mesh.name().unwrap_or_default().to_owned();
+        for primitive in mesh.primitives() {
+            let reader = primitive.reader(|_| Some(glb.blob()));
+            let normals = reader.read_normals().unwrap().map(Vec3::from);
+            let normals = normals.collect::<Vec<_>>();
+            let whole = |v: &Vec3| (v.length() - 1.0).abs() < 1e-3;
+            assert!(
+                normals.iter().all(whole),
+                "{name} has a normal without a direction"
+            );
+            assert!(reader.read_colors(0).is_none(), "{name}");
+            let material = primitive.material();
+            if !material.name().unwrap().starts_with("human.hair/") {
+                continue;
+            }
+            hairy += 1;
+            let tangents = reader.read_tangents().unwrap().collect::<Vec<_>>();
+            assert_eq!(tangents.len(), normals.len());
+            for (normal, [x, y, z, w]) in normals.iter().zip(tangents) {
+                let tangent = Vec3::new(x, y, z);
+                assert!(whole(&tangent) && w.abs() == 1.0, "{name}: {tangent} {w}");
+                assert!(
+                    tangent.dot(*normal).abs() < 1e-3,
+                    "{name}: {tangent} {normal}"
+                );
+            }
+        }
+    }
+    assert_eq!(hairy, 2);
+    // A Bevy app with its default features has no tangent frame for this extension. Its light
+    // from all sides is then not a number.
+    let used = glb.json["extensionsUsed"].as_array().unwrap();
+    assert!(!used.iter().any(|name| name == "KHR_materials_anisotropy"));
+
+    for material in &built.materials {
+        if !material.material.id.as_str().starts_with("human.hair/") {
+            continue;
+        }
+        let pixels = |texture: &Option<_>| match texture {
+            Some(human_assets::export::MaterialTexture {
+                image: TextureImage::Rgba8 { pixels, .. },
+                ..
+            }) => pixels.clone(),
+            _ => panic!("the hair has painted images"),
+        };
+        let cutoff = material.material.alpha_cutoff.unwrap() * 255.0;
+        let color = pixels(&material.color);
+        let covered = color.as_chunks::<4>().0.iter();
+        let mut covered = covered.filter(|pixel| f32::from(pixel[3]) >= cutoff);
+        assert!(
+            covered.all(|[r, g, b, _]| (r | g | b) != 0),
+            "a black fiber"
+        );
+        let normal = pixels(&material.normal);
+        let mut directions = normal.as_chunks::<4>().0.iter().map(|[x, y, z, _]| {
+            let part = |v: &u8| f32::from(*v) / 127.5 - 1.0;
+            Vec3::new(part(x), part(y), part(z)).length()
+        });
+        assert!(
+            directions.all(|length| length > 0.5),
+            "a normal map without a direction"
+        );
+    }
 }
 
 /// The painted maps go to the glTF textures and material extensions that read their
@@ -801,14 +884,14 @@ fn a_glb_material_reads_the_painted_maps_from_their_channels() {
     assert_eq!(
         json["extensionsUsed"],
         serde_json::json!([
-            "KHR_materials_anisotropy",
             "KHR_materials_clearcoat",
             "KHR_materials_diffuse_transmission",
             "KHR_materials_specular",
             "KHR_materials_volume"
         ])
     );
-    assert_eq!(json["images"].as_array().unwrap().len(), 4);
+    // A plain viewer draws stretched highlights in black or white, so they stay out.
+    assert_eq!(json["images"].as_array().unwrap().len(), 3);
     let written = &json["materials"][0];
     let surface = &written["occlusionTexture"]["index"];
     let pbr = &written["pbrMetallicRoughness"];
@@ -835,7 +918,6 @@ fn a_glb_material_reads_the_painted_maps_from_their_channels() {
         extensions["KHR_materials_volume"]["thicknessFactor"],
         f64::from(THICKNESS_SCALE)
     );
-    assert!(extensions["KHR_materials_anisotropy"]["anisotropyTexture"]["index"].is_u64());
 
     // A material without its roughness map keeps its roughness factor, as the skin of a
     // recipe that sets the roughness does.

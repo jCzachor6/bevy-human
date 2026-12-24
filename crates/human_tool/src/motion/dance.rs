@@ -20,9 +20,21 @@ const HALF_TRACK: f32 = 0.085;
 /// A leg that carries weight is never longer than this. Its two bones have 0.83 m.
 const LEG: f32 = 0.815;
 
+/// The hips lead. The chest, the head, a free arm and its hand follow them by these parts of a beat, from
+/// one frame to three at 30 frames per second.
+const CHEST: f32 = 0.06;
+const HEAD: f32 = 0.12;
+const ARM: f32 = 0.12;
+const HAND: f32 = 0.18;
+
 /// One dancer in a loop of some beats.
 pub(super) struct Dancer {
     pub beats: f32,
+    /// How far the hips go over the standing foot, in meters, and how far they tilt there, in degrees.
+    pub sway: f32,
+    pub tilt: f32,
+    /// How long after the beat the body is lowest.
+    pub late: f32,
     /// From beat 0 to the last beat, where the loop starts again.
     pub way: Vec<Stop>,
     pub falls: Vec<Fall>,
@@ -96,6 +108,8 @@ pub(super) struct Style {
     pub back: f32,
     /// How much of a spin on one place it is, from 0 to 1.
     pub spin: f32,
+    /// How upright the trunk stays over the steps, from 0 to 1. A raised arm needs a calm chest.
+    pub calm: f32,
     /// How much the body leans into a circle, from 0 to 1.
     pub around: f32,
     /// The point on the floor under what the dancer looks at, and the share of the way of the head to it.
@@ -133,6 +147,8 @@ pub(super) struct Key {
 pub(super) enum At {
     Body(Arm),
     Floor(Point),
+    /// A point and the direction of the elbow, for a hand on a long way.
+    Path(fn(f32) -> (Vec3, f32)),
 }
 
 pub(super) const fn key(from: f32, to: f32, at: At, elbow: f32, hand: Hand) -> Key {
@@ -284,6 +300,11 @@ impl Dancer {
         }
     }
 
+    /// A moment before a beat, around the loop.
+    fn before(&self, beat: f32, late: f32) -> f32 {
+        (beat - late).rem_euclid(self.beats)
+    }
+
     /// The foot that the body leans on: 1 for the left one and -1 for the right one.
     fn leaning(&self, beat: f32) -> f32 {
         let steps: Vec<&Fall> = self
@@ -309,17 +330,19 @@ impl Dancer {
 
     fn arm(&self, left: bool, beat: f32, frame: [f32; 3]) -> (Arm, Hand) {
         let keys = &self.arms[usize::from(!left)];
-        let place = |key: &Key| match key.at {
-            At::Body(arm) => arm,
-            At::Floor(point) => {
-                let point = point(beat.clamp(key.from, key.to));
-                let point = point - Vec3::new(frame[0], 0.0, frame[1]);
-                Arm {
-                    grasp: 1.0,
-                    point: Quat::from_rotation_y(-frame[2].to_radians()) * point,
-                    elbow: key.elbow,
-                    ..Arm::default()
-                }
+        let place = |key: &Key| {
+            let beat = beat.clamp(key.from, key.to);
+            let (point, elbow) = match key.at {
+                At::Body(arm) => return arm,
+                At::Floor(point) => (point(beat), key.elbow),
+                At::Path(path) => path(beat),
+            };
+            let point = point - Vec3::new(frame[0], 0.0, frame[1]);
+            Arm {
+                grasp: 1.0,
+                point: Quat::from_rotation_y(-frame[2].to_radians()) * point,
+                elbow,
+                ..Arm::default()
             }
         };
         let k = keys
@@ -373,10 +396,11 @@ impl Dancer {
         // The hips travel evenly along the path. They sway to the standing foot, and lean toward the
         // next one before it lands. A dancer is lowest just after the beat and nearly straight between
         // two of them.
-        let lean = self.leaning(beat);
-        let bounce = style.hop * ((beat - 0.12) * TAU).cos();
+        let [lean, chest, head] =
+            [0.0, CHEST, HEAD].map(|late| self.leaning(self.before(beat, late)));
+        let bounce = style.hop * ((beat - self.late) * TAU).cos();
         let mut down = 0.003 + style.hop + bounce + style.sink;
-        pose.shift = Vec3::new(0.042 * lean, 0.0, 0.0);
+        pose.shift = Vec3::new(self.sway * lean, 0.0, 0.0);
         // No leg is longer than it is: the pelvis goes down for a wide step.
         for (foot, (sign, ankle)) in feet.iter().zip([1.0, -1.0].into_iter().zip(ankles)) {
             let hip = Vec2::new(pose.shift.x + sign * 0.089, pose.shift.z);
@@ -396,15 +420,16 @@ impl Dancer {
         pose.shift.y = -down;
         pose.shift.z -= style.back;
 
-        let step = (beat * PI).sin();
+        let step = ((beat - CHEST) * PI).sin();
         let walk = (ankles[0].y - ankles[1].y) / 0.4;
-        let dip = bounce / 0.014;
+        let dip = style.hop * ((beat - self.late - CHEST) * TAU).cos() / 0.014;
         let (around, spin) = (style.around, style.spin);
-        let hips = Turn::new(-9.0 * walk, 2.0 + 1.2 * dip, 4.5 * lean - 4.0 * around);
+        let tilt = self.tilt * (1.0 - style.calm);
+        let hips = Turn::new(-9.0 * walk, 2.0 + 1.2 * dip, tilt * lean - 4.0 * around);
         let spine = Turn::new(
             14.0 * walk + 3.0 * step * (1.0 - spin),
             -2.5 - 1.5 * dip - 3.0 * spin,
-            -7.0 * lean - 2.0 * around,
+            -1.55 * tilt * chest - 2.0 * around,
         );
         // The eyes stay with their goal. In a spin the head comes last and goes round first.
         let [dx, dz] = [style.look.x - x, style.look.y - z];
@@ -418,14 +443,24 @@ impl Dancer {
         let head = Turn::new(
             look * toward.signum() * style.share,
             -3.0 - 5.0 * spin,
-            2.5 * lean,
+            0.55 * tilt * head,
         );
         pose.hips = hips.and(style.hips);
         pose.spine = spine.and(style.spine);
         pose.head = head.and(style.head);
         for (side, left) in [(&mut pose.left, true), (&mut pose.right, false)] {
-            (side.arm, side.hand) = self.arm(left, beat, frame);
-            side.shoulder = shoulder(1.0 + 3.0 * side.arm.grasp, 2.0 * side.arm.grasp);
+            // A hand that holds or claps is on time. A free arm follows the body.
+            let free = 1.0 - self.arm(left, beat, frame).0.grasp;
+            side.arm = self.arm(left, self.before(beat, ARM * free), frame).0;
+            side.hand = self.arm(left, self.before(beat, HAND * free), frame).1;
+            // The collar bone goes up with a hand that is raised over the shoulder.
+            let share = |over: f32| (over / 0.35).clamp(0.0, 1.0);
+            let raised = side.arm.grasp * share(side.arm.point.y - 1.45)
+                + side.arm.hang * share(side.arm.from_shoulder.y);
+            side.shoulder = shoulder(
+                1.0 + 3.0 * side.arm.grasp + 15.0 * raised,
+                2.0 * side.arm.grasp + 10.0 * raised,
+            );
         }
         pose
     }

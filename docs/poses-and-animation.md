@@ -95,6 +95,9 @@ its weight: half of the smile is a friendly one with closed lips, and only the w
 
 A test wears every expression and each unit at both ends on eight people and looks for a tooth in a lip.
 
+`scripts/face-units.py` has the source of our units and of the expressions, in millimeters and degrees. It writes them into the package
+and renews the digests; `--check` says whether the package is up to date.
+
 ### A face that changes
 
 A game changes the face of a character through the values of its `HumanFacialPose`. `changing_face` gives the units on
@@ -229,7 +232,8 @@ to which they are together. `human_core::reach::join` closes the gap in the pose
 - The hands meet in the middle between both, or as near to it as both arms reach. An arm never gets longer.
 - Shoulder and elbow turn, and the elbow keeps its axis. Nothing else of the pose moves.
 - In a grip of the `palms` the hands turn until the palms face each other. In a grip of the `fingers` each hand keeps its direction,
-  and hands above the shoulders go over both heads. So one human can turn under the arm of the other.
+  and raised hands go straight over the head of the human who is under them: the clip of this human has the arm beside the head, and the
+  other arm follows. So one human can turn under the arm of the other.
 - The hands come together and part within the `fade` of the hold, and a hold can go on over the end of a loop.
 
 `human_core::reach::reach` brings one palm to a point of the world, for example to a door handle.

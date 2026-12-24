@@ -99,6 +99,22 @@ pub fn parted(controls: &BTreeMap<String, f32>) -> f32 {
     share * share * (3.0 - 2.0 * share)
 }
 
+/// How much of the height of the upper front teeth the lip covers for the controls of a face, from 0 to 1.
+/// The lip keeps the light from above off the enamel below it.
+pub fn covered(controls: &BTreeMap<String, f32>) -> f32 {
+    let of = |name: &str| controls.get(name).copied().unwrap_or(0.0);
+    let both = |name: &str| of(&format!("Left{name}")) + of(&format!("Right{name}"));
+    // How far the lip rises between the middle of the mouth and the canines, in millimeters.
+    let rise = 2.45 * both("UpperLipUp")
+        + 0.6 * both("SmileCorner")
+        + 0.35 * both("SmileWide")
+        + 2.1 * of("NoseWrinkler").max(0.0)
+        + 1.2 * of("ChinUp").max(0.0)
+        - 1.2 * of("JawDrop").max(0.0);
+    // At rest the lip ends 2.4 mm above the edge of a crown of 10.2 mm.
+    (1.0 - (2.4 + rise) / 10.2).clamp(0.0, 1.0)
+}
+
 /// How strong the lines are for the controls of a face, from 0 to 1: over the right and the left
 /// brow, and beside the right and the left eye. Raised brows fold the forehead. A smile raises
 /// the cheek and the lower lid, which folds the skin beside the eye. Young skin is thick and
@@ -169,6 +185,16 @@ mod tests {
         assert_eq!([of(&[]), of(&small), of(&[("LipsPress", 1.0)])], [0.0; 3]);
         assert_eq!(of(&[("JawDrop", 0.4)]), 1.0);
         assert!((0.1..0.9).contains(&of(&[("JawDrop", 0.08)])));
+    }
+
+    #[test]
+    fn a_smile_lifts_the_lip_off_the_teeth() {
+        let of = |value: f32| {
+            let names = ["LeftUpperLipUp", "RightUpperLipUp"];
+            covered(&names.map(|name| (name.into(), value)).into())
+        };
+        assert!((0.7..0.8).contains(&of(0.0)));
+        assert!(of(0.4) < of(0.0) - 0.1 && of(1.0) < 0.4 && of(1.0) >= 0.0);
     }
 
     #[test]

@@ -233,9 +233,16 @@ fn follow_camera(
         .looking_at(target, Vec3::Y);
 }
 
-fn report(mut ready: MessageReader<HumanReady>, mut failed: MessageReader<HumanFailed>) {
+fn report(
+    mut ready: MessageReader<HumanReady>,
+    mut complete: MessageReader<HumanComplete>,
+    mut failed: MessageReader<HumanFailed>,
+) {
     for message in ready.read() {
         println!("human ready: generation {}", message.generation);
+    }
+    for message in complete.read() {
+        println!("human complete: generation {}", message.generation);
     }
     for message in failed.read() {
         eprintln!("human failed: {}", message.error);

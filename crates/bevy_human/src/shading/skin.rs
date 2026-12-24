@@ -226,6 +226,9 @@ pub struct SkinValues {
     pub film: f32,
     /// How deep the lines of an expression are, as a factor of their image.
     pub folds: f32,
+    /// How strongly the lips and the depth of the mouth shade the teeth, the gums and the tongue. 0 is
+    /// for a surface outside of the mouth.
+    pub shelter: f32,
 }
 
 impl SkinValues {
@@ -244,12 +247,13 @@ impl SkinValues {
         pits: 0.5,
         film: 0.0,
         folds: 1.0,
+        shelter: 0.0,
     };
-    /// The teeth and the tongue: all colors go about as far, so an edge of a shadow is soft
-    /// without a red line.
+    /// The teeth and the tongue. Light goes far into the enamel, and all colors go about as far, so a
+    /// crown is soft without a red line. Its bend is that of a circle of 5 mm.
     pub const MOUTH: Self = Self {
-        scatter: Vec3::new(0.0011, 0.0008, 0.0006),
-        least_bend: 40.0,
+        scatter: Vec3::new(0.0026, 0.0020, 0.0015),
+        least_bend: 200.0,
         tight: 0.6,
         wide: 1.3,
         wide_share: 0.35,
@@ -260,6 +264,7 @@ impl SkinValues {
         pits: 0.0,
         film: 0.0,
         folds: 0.0,
+        shelter: 1.0,
     };
 }
 

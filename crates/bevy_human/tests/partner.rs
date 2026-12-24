@@ -1,5 +1,5 @@
-//! A tall and a short human dance the clips of a couple. Their hands meet and their feet stand
-//! still, in the world that a game sees.
+//! Two couples dance the clips for two: a tall man with a short woman, and two people of the cast. Their
+//! hands meet, their feet stand still and no arm goes through a head, in the world that a game sees.
 use bevy::{asset::AssetPlugin, prelude::*, time::TimeUpdateStrategy};
 use bevy_human::{
     HumanAnimation, HumanBuildState, HumanPackageRegistry, HumanPartner, HumanPlugin, HumanRecipe,
@@ -78,22 +78,73 @@ fn hold_of(app: &App, human: Entity, side: Side, grip: Grip) -> Vec3 {
     hand.translation() + way * part + out * 0.016 * way.length() / 0.10
 }
 
-#[test]
-#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the real hm08 and UAL packages"]
-fn a_tall_man_and_a_short_woman_dance_hand_in_hand() {
+/// The bodies of a couple, and the radius of a head with its hair in meters.
+struct Couple<'a> {
+    man: &'a str,
+    woman: &'a str,
+    hair: f32,
+}
+
+/// The body of a recipe, without its clothes and its face.
+fn body(recipe: &str) -> String {
+    let recipe: serde_json::Value = serde_json::from_str(recipe).unwrap();
+    serde_json::json!({"body": recipe["body"], "modifiers": recipe["modifiers"]}).to_string()
+}
+
+/// The least room in meters between an arm of the couple and a head. A head with its hair is a ball, a
+/// forearm in a wide sleeve is 14 cm thick, a hand 8 cm, and the upper arm above the elbow 9 cm.
+fn nearest(app: &App, pair: [Entity; 2], hair: f32) -> (f32, String) {
+    let names = ["man", "woman"];
+    let heads = pair.map(|human| {
+        // The middle of a head lies over the joint and a little before it, in the rest pose.
+        let index = UAL1_JOINT_NAMES.iter().position(|n| *n == "Head").unwrap();
+        let skeleton = app.world().get::<HumanSkeleton>(human).unwrap();
+        let rest = skeleton.inverse_binds[index].inverse();
+        let middle = rest.w_axis.truncate() + Vec3::new(0.0, 0.045, 0.015);
+        joint(app, human, "Head").transform_point(rest.inverse().transform_point3(middle))
+    });
+    let mut least = (f32::MAX, String::new());
+    for (human, who) in pair.into_iter().zip(names) {
+        for side in ["l", "r"] {
+            let at = |name: &str| joint(app, human, &format!("{name}_{side}")).translation();
+            let [shoulder, elbow, wrist, knuckle] =
+                ["upperarm", "lowerarm", "hand", "middle_01"].map(at);
+            for (part, from, to, radius) in [
+                ("upper arm", shoulder.lerp(elbow, 0.67), elbow, 0.045),
+                ("forearm", elbow, wrist, 0.07),
+                ("hand", wrist, wrist.lerp(knuckle, 1.6), 0.04),
+            ] {
+                for (head, whose) in heads.into_iter().zip(names) {
+                    let along = to - from;
+                    let share = (head - from).dot(along) / along.length_squared();
+                    let place = from + along * share.clamp(0.0, 1.0);
+                    let room = place.distance(head) - hair - radius;
+                    if room < least.0 {
+                        least = (
+                            room,
+                            format!("{part} {side} of the {who}, head of the {whose}"),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    least
+}
+
+/// Dance the whole clip once.
+fn dance(couple: Couple) {
     let mut app = app();
     // The couple stands somewhere and faces somewhere.
     let place = Transform::from_xyz(3.0, 0.4, -2.0).with_rotation(Quat::from_rotation_y(0.7));
-    let man = include_str!("../../../assets/humans/bodies/strong-man.json");
-    let woman = include_str!("../../../assets/humans/bodies/old-woman.json");
     let man = app
         .world_mut()
-        .spawn((dancer(man, "Couple_Dance_Loop"), place))
+        .spawn((dancer(couple.man, "Couple_Dance_Loop"), place))
         .id();
     let woman = app
         .world_mut()
         .spawn((
-            dancer(woman, "Couple_Dance_F_Loop"),
+            dancer(couple.woman, "Couple_Dance_F_Loop"),
             place,
             HumanPartner(man),
         ))
@@ -121,6 +172,7 @@ fn a_tall_man_and_a_short_woman_dance_hand_in_hand() {
     // The place where each sole came down, and the furthest that one slides.
     let mut down = [[None::<Vec3>; 2]; 2];
     let mut slides = 0.0f32;
+    let mut room = (f32::MAX, String::new());
     for _ in 0..(clip.duration / FRAME) as usize {
         app.update();
         let time = app
@@ -139,6 +191,10 @@ fn a_tall_man_and_a_short_woman_dance_hand_in_hand() {
             if a.distance(b) > worst.0 {
                 worst = (a.distance(b), time);
             }
+        }
+        let near = nearest(&app, pair, couple.hair);
+        if near.0 < room.0 {
+            room = (near.0, format!("{} at {time:.2} s", near.1));
         }
         for (human, down) in pair.iter().zip(&mut down) {
             for (end, down) in ["l", "r"].iter().zip(down) {
@@ -168,10 +224,13 @@ fn a_tall_man_and_a_short_woman_dance_hand_in_hand() {
         }
     }
     println!(
-        "hands: {:.1} mm apart at most, at {:.2} s, in {firm} frames of holds; soles slide {:.1} mm at most",
+        "hands: {:.1} mm apart at most, at {:.2} s, in {firm} frames of holds; soles slide {:.1} mm at most; \
+         {:.0} mm between {}",
         worst.0 * 1000.0,
         worst.1,
-        slides * 1000.0
+        slides * 1000.0,
+        room.0 * 1000.0,
+        room.1,
     );
     assert!(firm > 900, "{firm}");
     assert!(
@@ -181,4 +240,27 @@ fn a_tall_man_and_a_short_woman_dance_hand_in_hand() {
         worst.1
     );
     assert!(slides < 0.005, "a planted sole slides {slides} m");
+    assert!(room.0 > 0.0, "{} m deep: {}", -room.0, room.1);
+}
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the real hm08 and UAL packages"]
+fn a_tall_man_and_a_short_woman_dance_hand_in_hand() {
+    dance(Couple {
+        man: include_str!("../../../assets/humans/bodies/strong-man.json"),
+        woman: include_str!("../../../assets/humans/bodies/old-woman.json"),
+        // Short hair, and tied hair.
+        hair: 0.13,
+    });
+}
+
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the real hm08 and UAL packages"]
+fn two_people_of_the_cast_dance_and_no_arm_goes_through_a_head() {
+    dance(Couple {
+        man: &body(include_str!("../../../assets/humans/cast/jiro.human.json")),
+        woman: &body(include_str!("../../../assets/humans/cast/amara.human.json")),
+        // Her curls stand off by five centimeters.
+        hair: 0.16,
+    });
 }

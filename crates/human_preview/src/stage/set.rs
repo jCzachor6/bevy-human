@@ -4,7 +4,7 @@
 //! Infinite Props programs in `assets/ips/stage` paint every surface and give the outlines of
 //! every object. This file turns profiles about their axis, cuts beams to their rectangles and
 //! hangs the strings.
-use super::{environment::linear, film::StageTime};
+use super::{environment::linear, film::StageTime, script};
 use bevy::{
     asset::RenderAssetUsages,
     image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor},
@@ -399,6 +399,38 @@ fn hanging(from: Vec3, to: Vec3, sag: f32, count: usize) -> Vec<Vec3> {
             from.lerp(to, t) - Vec3::Y * sag * 4.0 * t * (1.0 - t)
         })
         .collect()
+}
+
+/// A low platform of boards with a skirting below their edge.
+pub(super) fn platform(world: &mut World, platform: script::Platform) -> Result<(), String> {
+    const BOARD: f32 = 0.04;
+    let mut set = Builder { world };
+    let light_wood = InputValue::rgb(140, 104, 66);
+    let art = run(WOOD, Request::seed(9).input("tint", light_wood))?;
+    let pine = painted(set.world, &art, 0.0);
+    let pine = set.material(pine);
+    let at = Vec3::from(platform.at);
+    let [width, height, depth] = platform.size;
+    let mut shape = Shape::default();
+    let mut board = |center: Vec3, size: Vec3, shift: f32| {
+        shape.timber(at + center, size, Quat::IDENTITY, shift);
+    };
+    let count = (depth / 0.18).round().max(1.0);
+    let wide = depth / count;
+    for i in 0..count as usize {
+        let z = (i as f32 + 0.5) * wide - depth * 0.5;
+        let top = Vec3::new(0.0, height - BOARD * 0.5, z);
+        board(top, Vec3::new(width, BOARD, wide - 0.004), i as f32 * 0.37);
+    }
+    let below = height - BOARD;
+    for side in [-1.0, 1.0] {
+        let front = Vec3::new(0.0, below * 0.5, side * (depth * 0.5 - 0.035));
+        board(front, Vec3::new(width - 0.04, below, 0.03), side * 0.21);
+        let end = Vec3::new(side * (width * 0.5 - 0.035), below * 0.5, 0.0);
+        board(end, Vec3::new(0.03, below, depth - 0.1), side * 0.13);
+    }
+    set.place(shape, &pine, Transform::default());
+    Ok(())
 }
 
 pub(super) fn build(world: &mut World, camera: Entity) -> Result<(), String> {

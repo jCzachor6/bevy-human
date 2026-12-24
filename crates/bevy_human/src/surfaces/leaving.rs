@@ -2,7 +2,8 @@
 //!
 //! The first draw of a surface can wait for its shaders, which Bevy compiles beside the frames on most
 //! systems. A human would have holes meanwhile. So the old surfaces stay some frames longer, below
-//! the new ones, and follow the same skeleton.
+//! the new ones, and follow the same skeleton. On macOS and in a browser the first frame waits for its
+//! shaders, so both change in the same frame.
 use super::retire;
 use crate::HumanPart;
 use bevy::{
@@ -14,6 +15,8 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+/// Bevy compiles the shaders of a frame before it draws it.
+const AT_ONCE: bool = cfg!(any(target_os = "macos", target_arch = "wasm32"));
 /// The frames that a surface stays at least: the new one goes to the renderer, and is drawn.
 const LEAST: u32 = 3;
 /// The frames after which it goes even if a shader is on its way: another part of the app can
@@ -45,10 +48,13 @@ pub(crate) fn plugin(app: &mut App) {
 
 /// Let a replaced surface go soon. The host and the plugin find only the new one by its part.
 pub(crate) fn begin(world: &mut World, surface: Entity) {
-    world
-        .entity_mut(surface)
-        .remove::<HumanPart>()
-        .insert(Leaving(0));
+    if AT_ONCE {
+        retire(world, surface);
+        world.despawn(surface);
+        return;
+    }
+    let mut surface = world.entity_mut(surface);
+    surface.remove::<HumanPart>().insert(Leaving(0));
 }
 
 fn leave(world: &mut World, surfaces: &mut QueryState<(Entity, &mut Leaving)>) {

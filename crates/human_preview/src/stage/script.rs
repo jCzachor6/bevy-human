@@ -38,6 +38,9 @@ pub struct Script {
     /// Lamps beside those of the look.
     #[serde(default)]
     pub lamps: Vec<Lamp>,
+    /// A low platform of boards, for a second row that looks over the first.
+    #[serde(default)]
+    pub platform: Option<Platform>,
     /// The film begins when the actors are asked for, and runs in real time: it shows how they
     /// appear and get their details.
     #[serde(default)]
@@ -45,6 +48,9 @@ pub struct Script {
     /// The actors appear in a simple form first, as in a game. Without it they appear complete.
     #[serde(default = "yes")]
     pub progressive: bool,
+    /// Keep the painted images in this folder, relative to the script. The next run reads them.
+    #[serde(default)]
+    pub disk: Option<PathBuf>,
     pub actors: Vec<Actor>,
     /// The camera at given times. Between two shots it moves smoothly.
     pub camera: Vec<Shot>,
@@ -131,6 +137,15 @@ pub struct Lamp {
     pub radius: f32,
     #[serde(default)]
     pub shadows: bool,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Platform {
+    /// The middle of the platform on the floor, in meters. An actor on it has its height in `at`.
+    pub at: [f32; 3],
+    /// Its width, height and depth in meters.
+    pub size: [f32; 3],
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -343,8 +358,10 @@ impl Script {
             loops: false,
             wind: [0.0; 3],
             lamps: Vec::new(),
+            platform: None,
             appears: false,
             progressive: true,
+            disk: None,
             actors,
             camera: vec![shot],
         }
@@ -416,6 +433,7 @@ impl Script {
         for actor in &mut script.actors {
             actor.recipe = folder.join(&actor.recipe);
         }
+        script.disk = script.disk.map(|disk| folder.join(disk));
         script.check()?;
         Ok(script)
     }

@@ -389,7 +389,8 @@ fn hair_at_rest_stays_in_its_rest_shape() {
 fn hair_lies_on_the_clothes() {
     for (name, least) in [
         ("loose-waves", 2000),
-        ("tied-tail", 200),
+        // The blouse of this recipe has a wide neck, so less of the tail comes near it.
+        ("tied-tail", 100),
         ("woven-braid", 200),
     ] {
         let mut bench = Bench::new(name, true);

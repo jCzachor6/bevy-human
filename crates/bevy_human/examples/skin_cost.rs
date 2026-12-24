@@ -35,6 +35,7 @@ use bevy::{
 };
 use bevy_human::{
     HumanBuildState, HumanPackageRegistry, HumanPart, HumanPlugin, HumanRecipe, HumanRequest,
+    HumanStage,
     human_face::{EmbeddedPainter, PaintJob, Painted, Painter, set_painter},
     shading::{HumanSkinDetail, SkinMaterial},
 };
@@ -384,8 +385,10 @@ fn build(app: &mut App, recipe: &HumanRecipe) -> Result<Entity, Box<dyn std::err
     let started = Instant::now();
     loop {
         app.update();
+        // The simple form that comes first has no skin shader.
+        let complete = app.world().get(human) == Some(&HumanStage::Complete);
         match app.world().get::<HumanBuildState>(human) {
-            Some(HumanBuildState::Ready) => return Ok(human),
+            Some(HumanBuildState::Ready) if complete => return Ok(human),
             Some(HumanBuildState::Failed(error)) => return Err(error.to_string().into()),
             _ if started.elapsed() > Duration::from_secs(180) => return Err("timed out".into()),
             _ => std::thread::sleep(Duration::from_millis(1)),

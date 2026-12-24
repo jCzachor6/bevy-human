@@ -264,10 +264,7 @@ fn transfer_oracle_casual_suit() {
 
     let mut bodies: Vec<(String, HumanRecipe)> = Vec::new();
     for (name, text) in [
-        (
-            "dressed",
-            include_str!("recipes/dressed.human.json"),
-        ),
+        ("dressed", include_str!("recipes/dressed.human.json")),
         (
             "dressed-short",
             include_str!("recipes/dressed-short.human.json"),
@@ -488,10 +485,9 @@ fn generated_wardrobe_generates() {
     let body_model = packages[0].load_model(&model_id).unwrap();
     let assets = body_assets(&body_model, &packages[0].load_targets(&model_id).unwrap()).unwrap();
 
-    let mut recipe =
-        HumanRecipe::from_json(include_str!("recipes/dressed.human.json"))
-            .unwrap()
-            .into_recipe();
+    let mut recipe = HumanRecipe::from_json(include_str!("recipes/dressed.human.json"))
+        .unwrap()
+        .into_recipe();
     let cloth_names = ["trousers", "tunic", "belt", "buckle", "shoes"];
     let base = &body_model.base;
     for garment in human_clothes::generators::walking_outfit(base).unwrap() {
