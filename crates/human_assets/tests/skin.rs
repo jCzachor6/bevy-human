@@ -442,8 +442,10 @@ fn the_painted_skin_of_the_real_body_is_whole_and_the_same_with_each_number_of_t
             assert!(i32::from(image.color[i]) * tone[1] > i32::from(image.color[i + 1]) * tone[0]);
         }
     }
+    // The mound beside the tear duct is moist: smoother than dry skin, but without a film of
+    // tears, which would give a white spark for each lamp.
     let duct = at(246, 96);
-    assert!(scatter[duct] > scatter[at(188, 112)] && surface[duct + 1] < surface[at(188, 130) + 1]);
+    assert!(scatter[duct] < scatter[at(188, 112)] && surface[duct + 1] < surface[at(188, 130) + 1]);
 
     for [x, y] in [[1023, 2005], [1279, 2006]] {
         let nail = pixel(x, y);
