@@ -134,7 +134,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let tone = select(1.0, mix(0.4, 1.6, fract(group * 48.31 + 0.2)), single);
     let lum = max(fiber.r * fiber.r, 1e-4) / max(hair.mean, 1e-4) * tone;
     // Some locks grew lighter than the rest, and the small locks inside them differ a little.
-    let varied = mix(-0.55, 0.45, fract(group * 13.71 + 0.37)) + mix(-0.4, 0.4, lock.y);
+    let varied = mix(-0.95, 0.45, fract(group * 13.71 + 0.37)) + mix(-0.4, 0.4, lock.y);
     let shade = exp2(varied * mix(0.35, 1.0, smoothstep(0.03, 0.12, strand.length)));
     let gray = gray_share(ranks, hair.gray.w);
     let dyed = pigmented(hair.pigment.rgb, pow(lum, hair.pigment.w) * grown(arc, strand.length) * shade);

@@ -224,11 +224,13 @@ not need the face `material-maps` feature.
   surroundings alike: `light.wesl` samples the environment map on the cone of the reflections
   and weighs each sample like a lamp in that direction.
 - Each fiber has a narrow white reflection, a broader reflection in the color of the
-  hair, and a little transmitted light at thin edges against the light. Roughness,
-  cuticle tilt and shine vary most between bunches of fibers, and less between small locks and
-  groups of strips, so a highlight breaks up into thin strands. Where a
-  pixel holds fibers with different directions or tilts, the reflection widens instead
-  of flickering.
+  hair, and a little transmitted light at thin edges against the light. The rest comes back
+  matt, from the side of each lock that faces the light, so a head of hair has a bright and a
+  dark side. The surroundings give a hair less white shine than a lamp does, because the hairs
+  around it take much of it. Dark hair keeps more: the shine is most of what the eye sees there.
+  Roughness, cuticle tilt and shine vary between bunches of fibers, small locks and strips, so a
+  highlight breaks up into strands. Where a pixel holds fibers with different directions or
+  tilts, the reflection widens instead of flickering.
 - The atlas direction passes through the fitted frame of each strip: U across the strip,
   V from the root to the tip. Both faces use the frame of the front face.
 - `strand_attributes` recovers the frame, the distance from the root and a group value
@@ -239,7 +241,8 @@ not need the face `material-maps` feature.
   The vertex color holds the shell normal in the frame of the vertex, so it follows
   skinning, and the light that reaches the vertex through the hair above it. A map of the
   shell with cells of 4 mm holds the height of the outer hair within 6 mm of each cell.
-  Half of the light remains 9 mm below that height, and fibers pass a part of the rest on.
+  Half of the light remains 6 mm below that height, and fibers pass a part of the rest on. That
+  part takes the color of the hair, so the depths of brown and red hair are warm.
 - Strips lie at an angle to the hair around them, often by more than a reflection is
   wide. `strand_attributes` turns the frame of each strip toward the direction of the hair
   within 12 mm, so a highlight crosses the strips. A strip that lies across the hair around
@@ -254,10 +257,13 @@ not need the face `material-maps` feature.
 
 Color: the tint of the recipe; without one, the tint of the brows; without that, a
 color of the brow palette rolled from the brow seed. The hair never changes the brows or
-the lashes. Each fiber keeps one value of the atlas along its whole length. The material
-adds a gentle gradient from the root to the tip, spreads the variation of dark hair so it
-keeps visible fibers, and keeps light hair below 0.8 linear. The GLB bakes the same color
-into its texture, without the variation between strips.
+the lashes. The tint is the mean of the hair. Its roots are darker and its ends lighter, by almost a
+third on hair longer than 30 cm and hardly on short hair. The darkest locks are less than half as
+bright as the lightest. The small locks inside them differ less, and the fibers least: each keeps
+one value of the atlas along its whole length. Pigment takes light by its amount: a dark place has
+more of the same pigment and is richer in color, a light one has less and is paler. The material
+keeps light hair below 0.8 linear. The GLB bakes the same color into its texture for hair of a
+middle length, without the variation between strips.
 
 Gray fibers: a fiber is gray when its rank is below `gray` × 256. The average rank of
 several fibers is not the rank of any of them, so the maps hold two values for each fiber,
