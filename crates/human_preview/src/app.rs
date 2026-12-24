@@ -239,31 +239,5 @@ fn build_app(
     if let Some(wind) = cli.wind {
         app.insert_resource(bevy_human::HumanWind(Vec3::from_array(wind)));
     }
-    #[cfg(feature = "tinynedo")]
-    {
-        app.add_plugins((
-            bevy_human::HumanClothPlugin,
-            bevy_human::HumanSoftBodyPlugin,
-        ));
-        if cli.jelly_tinynedo {
-            app.add_observer(
-                |event: On<Add<bevy_human::HumanRequest>>, mut commands: Commands| {
-                    commands
-                        .entity(event.entity)
-                        .insert(bevy_human::HumanSoftBody::default());
-                },
-            );
-        }
-        if cli.cloth_tinynedo {
-            app.add_observer(
-                |event: On<Add<bevy_human::HumanRequest>>, mut commands: Commands| {
-                    commands.entity(event.entity).insert(bevy_human::HumanCloth);
-                },
-            );
-        }
-    }
     Ok(app)
 }
-
-#[cfg(all(test, feature = "tinynedo"))]
-mod cloth_tests;

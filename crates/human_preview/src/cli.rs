@@ -51,14 +51,6 @@ pub(crate) struct Cli {
     pub speed: Option<f32>,
     #[arg(long, value_enum)]
     pub root_motion: Option<RootMotionArg>,
-    /// Simulate the tunic below its belt with tinyNeDO v3.
-    #[cfg(feature = "tinynedo")]
-    #[arg(long)]
-    pub cloth_tinynedo: bool,
-    /// Enable tinyNeDO Jelly on an adult hm08 character.
-    #[cfg(feature = "tinynedo")]
-    #[arg(long)]
-    pub jelly_tinynedo: bool,
     /// The velocity of the air as `x,y,z` in meters per second. It moves the hair of a recipe
     /// with `hair.motion`.
     #[cfg(feature = "hair-motion")]

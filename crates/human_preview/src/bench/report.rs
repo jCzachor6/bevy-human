@@ -28,6 +28,9 @@ pub struct Scene {
     pub samples: u32,
     pub adapter: String,
     pub start: Start,
+    /// A second human with another body, face and skin, in a scene of one: what the process has
+    /// already is not made again.
+    pub another: Option<Start>,
     /// The whole scene and the scene without its humans.
     pub whole: Cost,
     pub empty: Cost,
@@ -54,6 +57,8 @@ pub struct Start {
     pub programs: f64,
     pub programs_total: f64,
     pub program_runs: u32,
+    /// The memory of the process with the first picture, and the most until then.
+    pub memory: Option<Footprint>,
 }
 
 /// The middle value and the 95th percentile, in milliseconds.
@@ -100,9 +105,14 @@ pub struct Memory {
     /// The images and the vertex and index buffers that the humans added on the GPU.
     pub images: u64,
     pub meshes: u64,
-    /// The whole process at the end, and at most.
-    pub process: Option<u64>,
-    pub peak_process: Option<u64>,
+}
+
+/// The memory of this process in bytes, now and at most. On macOS it holds the memory of the GPU
+/// too.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct Footprint {
+    pub now: u64,
+    pub peak: u64,
 }
 
 impl Host {
@@ -133,22 +143,31 @@ impl Host {
     }
 }
 
-/// The memory of a process in bytes. On macOS it is the footprint, which holds the memory of the
-/// GPU too.
-pub fn process_memory(process: u32) -> Option<u64> {
-    if cfg!(target_os = "macos") {
-        let output = Command::new("footprint")
-            .args(["-f", "bytes", "-p", &process.to_string()])
-            .output()
-            .ok()?;
-        let text = String::from_utf8(output.stdout).ok()?;
-        let (_, rest) = text.split_once("Footprint: ")?;
-        return rest.split_whitespace().next()?.parse().ok();
+impl Footprint {
+    /// `None` where the system does not tell.
+    pub fn of_this_process() -> Option<Self> {
+        let (text, now, peak, unit) = if cfg!(target_os = "macos") {
+            let process = std::process::id().to_string();
+            let output = Command::new("footprint")
+                .args(["-f", "bytes", "-p", &process])
+                .output()
+                .ok()?;
+            let text = String::from_utf8(output.stdout).ok()?;
+            (text, "phys_footprint:", "phys_footprint_peak:", 1)
+        } else {
+            let text = std::fs::read_to_string("/proc/self/status").ok()?;
+            (text, "VmRSS:", "VmHWM:", 1024)
+        };
+        let value = |name: &str| {
+            let (_, rest) = text.split_once(name)?;
+            let value: u64 = rest.split_whitespace().next()?.parse().ok()?;
+            Some(value * unit)
+        };
+        Some(Self {
+            now: value(now)?,
+            peak: value(peak)?,
+        })
     }
-    let status = std::fs::read_to_string(format!("/proc/{process}/status")).ok()?;
-    let line = status.lines().find(|line| line.starts_with("VmRSS:"))?;
-    let kilobytes: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
-    Some(kilobytes * 1024)
 }
 
 impl Time {
@@ -191,6 +210,36 @@ impl fmt::Display for Report {
     }
 }
 
+fn megabytes(bytes: u64) -> f64 {
+    bytes as f64 / 1e6
+}
+
+impl fmt::Display for Start {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "ready {:.0} ms, first picture {:.0} ms, longest frame {:.1} ms",
+            self.ready, self.picture, self.longest_frame
+        )?;
+        if let Some(memory) = self.memory {
+            let [now, peak] = [memory.now, memory.peak].map(megabytes);
+            write!(f, ", process {now:.0} MB, at most {peak:.0} MB")?;
+        }
+        let stages = self.stages.iter();
+        let stages = stages.map(|(name, time)| format!("{name} {time:.0}"));
+        writeln!(
+            f,
+            "\n    build    {} ms",
+            stages.collect::<Vec<_>>().join(", ")
+        )?;
+        writeln!(
+            f,
+            "    programs {} runs in {:.0} ms, {:.0} ms over all threads",
+            self.program_runs, self.programs, self.programs_total
+        )
+    }
+}
+
 impl fmt::Display for Scene {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let [wide, high] = self.size;
@@ -205,36 +254,16 @@ impl fmt::Display for Scene {
             self.samples,
             self.adapter
         )?;
-        let start = &self.start;
+        let starts = std::iter::once(("start", &self.start));
+        for (name, start) in starts.chain(self.another.iter().map(|start| ("another", start))) {
+            write!(f, "  {name:<8} {start}")?;
+        }
         writeln!(
-            f,
-            "  start    ready {:.0} ms, first picture {:.0} ms, longest frame {:.1} ms",
-            start.ready, start.picture, start.longest_frame
-        )?;
-        let stages = start.stages.iter();
-        let stages = stages.map(|(name, time)| format!("{name} {time:.0}"));
-        writeln!(f, "  build    {} ms", stages.collect::<Vec<_>>().join(", "))?;
-        writeln!(
-            f,
-            "  programs {} runs in {:.0} ms, {:.0} ms over all threads",
-            start.program_runs, start.programs, start.programs_total
-        )?;
-        let megabytes = |bytes: u64| bytes as f64 / 1e6;
-        write!(
             f,
             "  memory   images {:.1} MB, meshes {:.1} MB",
             megabytes(self.memory.images),
             megabytes(self.memory.meshes)
         )?;
-        for (name, bytes) in [
-            ("process", self.memory.process),
-            ("at most", self.memory.peak_process),
-        ] {
-            if let Some(bytes) = bytes {
-                write!(f, ", {name} {:.0} MB", megabytes(bytes))?;
-            }
-        }
-        writeln!(f)?;
         writeln!(
             f,
             "  {:<16}{:>16}{:>16}{:>16}{:>12}{:>10}{:>12}{:>10}",
@@ -299,8 +328,11 @@ mod tests {
     #[test]
     fn this_process_has_memory() {
         if cfg!(any(target_os = "macos", target_os = "linux")) {
-            let bytes = process_memory(std::process::id()).unwrap();
-            assert!(bytes > 1 << 20, "{bytes}");
+            let memory = Footprint::of_this_process().unwrap();
+            assert!(
+                memory.now > 1 << 20 && memory.peak >= memory.now / 2,
+                "{memory:?}"
+            );
         }
     }
 }

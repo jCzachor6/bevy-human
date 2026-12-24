@@ -40,7 +40,16 @@ import bevy_pbr::light_probe::irradiance_volume;
 
 const PI: f32 = 3.14159265359;
 
-// The layout matches `SkinValues` in `skin.rs`.
+// The part of an island of the skin image that shows the image of the folds: the box of the
+// island, and how a texture coordinate on it gives a place on that image.
+struct FaceWindow {
+    low: vec2<f32>,
+    high: vec2<f32>,
+    scale: vec2<f32>,
+    offset: vec2<f32>,
+}
+
+// The layout matches `SkinUniform` in `skin.rs`.
 struct SkinValues {
     // The way of red, green and blue light in the tissue, in meters. w: the least curvature
     // that the light turns around, in 1/m.
@@ -51,8 +60,11 @@ struct SkinValues {
     // The mean free path of red, green and blue light on its way through a thin part, in
     // meters. w: the depth of the pores.
     through: vec4<f32>,
-    // The depth of the fine lines, how dark the bottom of a pore is, and 1 with a tissue image.
+    // The depth of the fine lines, how dark the bottom of a pore is, 1 with a tissue image, and
+    // the depth of the folds of an expression.
     fine: vec4<f32>,
+    // The head, which lies on its side, and the lids of the right and of the left eye.
+    face: array<FaceWindow, 3>,
 }
 
 // With bindless materials, the slot of the instance selects a row of the index table, and
@@ -65,6 +77,7 @@ struct SkinIndices {
     furrows: u32,        // 53
     tissue: u32,         // 54
     tissue_sampler: u32, // 55
+    folds: u32,          // 56
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<storage> skin_indices: array<SkinIndices>;
@@ -77,6 +90,7 @@ struct SkinIndices {
 @group(constants::MATERIAL_BIND_GROUP) @binding(53) var furrows_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(54) var tissue_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(55) var tissue_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(56) var folds_texture: texture_2d<f32>;
 }
 
 fn values_of(in: VertexOutput) -> SkinValues {
@@ -228,6 +242,67 @@ fn fine_relief(in: VertexOutput, repeats: f32, depth: vec2<f32>, du: vec2<f32>, 
     }
     fine.pit = saturate(fine.pit);
     return fine;
+}
+
+// The folds of an expression at one point.
+struct Folds {
+    slope: vec2<f32>,
+    lost: f32,
+    // How deep the point lies in a line, and how strongly the skin folds here, from 0 to 1.
+    pit: f32,
+    strength: f32,
+}
+
+// The tag of the mesh says how strongly a face folds: over the right and the left brow, and
+// beside the right and the left eye.
+fn folds_at(in: VertexOutput, values: SkinValues, du: vec2<f32>, dv: vec2<f32>) -> Folds {
+    var folds = Folds(vec2(0.0), 0.0, 0.0, 0.0);
+    let tag = mesh[in.instance_index].tag;
+    if tag == 0u {
+        return folds;
+    }
+    let parts = unpack4x8unorm(tag);
+    for (var i = 0; i < 3; i++) {
+        let window = values.face[i];
+        if any(in.uv < window.low) || any(in.uv > window.high) {
+            continue;
+        }
+        let turned = i == 0;
+        let at = select(in.uv, in.uv.yx, turned) * window.scale + window.offset;
+        if any(at < vec2(0.0)) || any(at > vec2(1.0)) {
+            break;
+        }
+        // The brows lie in the middle of the image, between the lines of the forehead and those
+        // of the eyes.
+        let left = smoothstep(0.46, 0.54, at.x);
+        let under = smoothstep(0.49, 0.55, at.y);
+        folds.strength = mix(mix(parts.x, parts.y, left), mix(parts.z, parts.w, left), under);
+        if folds.strength == 0.0 {
+            break;
+        }
+        let dx = select(du, du.yx, turned) * window.scale;
+        let dy = select(dv, dv.yx, turned) * window.scale;
+        let t = fold(in, at, dx, dy);
+        let xy = t.rg * 2.0 - 1.0;
+        let slope = xy * inverseSqrt(max(1.0 - dot(xy, xy), 0.05));
+        let k = folds.strength * values.fine.w;
+        folds.slope = select(slope, vec2(-slope.y, slope.x), turned) * k;
+        folds.lost = 0.25 * t.a * t.a * k * k;
+        folds.pit = (1.0 - t.b) * min(k, 1.0);
+        break;
+    }
+    return folds;
+}
+
+fn fold(in: VertexOutput, at: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+@if(BINDLESS) {
+    let own = skin_indices[mesh[in.instance_index].material_and_lightmap_bind_group_slot & 0xffffu];
+    return textureSampleGrad(bindless_textures_2d[own.folds],
+        bindless_samplers_filtering[own.relief_sampler], at, dx, dy);
+}
+@else {
+    return textureSampleGrad(folds_texture, relief_sampler, at, dx, dy);
+}
 }
 
 // The skin at one point.
@@ -404,6 +479,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let step_y = dpdy(s.P);
     var lost = 0.0;
     var pit = 0.0;
+    var fold_open = 1.0;
     // The size of a pixel on the surface.
     let footprint = max(length(step_x), length(step_y));
 @if(VERTEX_UVS_A && VERTEX_TANGENTS && STANDARD_MATERIAL_NORMAL_MAP) {
@@ -415,12 +491,19 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let texels = sqrt(abs(du.x * dv.y - du.y * dv.x) * size.x * size.y / max(length(cross(step_x, step_y)), 1e-12));
     let blur = max(log2(max(3.0 * s.width.r * texels, 1e-3)), own);
     var sharp = relief(in, maps.flags, own + view_bindings::view.mip_bias);
-    let soft = relief(in, maps.flags, blur);
+    var soft = relief(in, maps.flags, blur);
+    let folds = folds_at(in, values, du, dv);
+    // An expression makes the folds that a face has deeper, and adds lines of its own.
+    sharp = vec3(sharp.xy * (1.0 + 0.7 * folds.strength) + folds.slope * sharp.z, sharp.z);
+    soft = vec3(soft.xy + 0.3 * folds.slope * soft.z, soft.z);
+    lost = folds.lost;
+    fold_open = 1.0 - 0.5 * folds.pit;
+    s.albedo *= mix(vec3(1.0), vec3(0.80, 0.63, 0.58), folds.pit);
 @if(VERTEX_UVS_B) {
     let fine = fine_relief(in, in.uv_b.y, maps.surface.ba * vec2(values.through.w, values.fine.x), du, dv);
     // The slopes of the two add up.
     sharp = vec3(sharp.xy + fine.slope * sharp.z, sharp.z);
-    lost = fine.lost;
+    lost += fine.lost;
     // Less light comes out of the bottom of a pore, and the blood shows more.
     pit = fine.pit * values.fine.y;
     s.albedo *= mix(vec3(1.0), vec3(0.74, 0.58, 0.52), pit);
@@ -457,7 +540,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     s.coat_tight = sqrt(saturate(film * film * film * film + rough));
     s.n_dot_v = max(dot(s.N, s.V), 1e-4);
     s.shown = shown_from(s.G, s.N, s.V);
-    s.open = maps.surface.r;
+    s.open = maps.surface.r * fold_open;
     s.f0 = 0.16 * maps.reflectance * maps.reflectance * (1.0 - 0.75 * pit);
     s.thin = saturate(maps.tissue.a * values.gloss.w);
     // The full thickness of the map is 5 cm.

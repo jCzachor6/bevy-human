@@ -21,7 +21,7 @@ see [sewn garments](../../docs/wardrobe.md).
 | `pupil.ips` | 1024 x 1024 | The sclera with patches of color and vessels, the soft limbal ring, the iris: fibers, crypts, collarette, furrows, freckles, and the brown ruff of the pupil. |
 | `lashes.ips` | 1024 x 512 | The shade of both lids on the eye, the line of the roots, the tears, eight colors of hair. |
 | `eyebrows.ips` | 1024 x 512 | The bed of a brow: its hairs and their shade. Eight colors of hair. |
-| `teeth.ips` | 256 x 128 | Eight crowns for each arch (two incisors, a canine, two premolars, three molars), a warmer neck on each crown, and gum with a margin that rises on each crown. The upper arch is in the top half. The pixels between the crowns are transparent. |
+| `teeth.ips` | 512 x 256 | A cell for each of seven teeth of both arches: a warmer neck, a cool, clear edge, faint stripes, and less light toward the molars. The first 64 columns are the gum. It also lists the shapes: the crowns, how they stand, their rings, their edges, and the gums. |
 | `tongue.ips` | 128 x 256 | The top of the tongue from the tip (top of the image) to the root: a darker root and side, the center groove, papillae, and a pale coat on the middle of the back. |
 
 ## Hairs
@@ -48,8 +48,7 @@ the inputs `fullness` and `lower` and the level L1 use a part of the list.
 | `teeth.ips` | `finish`, `wet`, `flesh` (subsurface), `depth` (thickness), `occluded` | Wet, smooth enamel and wetter gums under a coat of saliva; light through the thin edges of the crowns and through the gums; less ambient light at the necks of the crowns and on the gum away from them. |
 | `tongue.ips` | `finish`, `wet`, `occluded` | Rough papillae under a wet coat, a smoother side and groove, a less wet pale coat; less ambient light in the groove and toward the root. |
 
-A grey gives the value of a map. `teeth.ips` paints its maps with a second pass over the streams of its crowns,
-with the same rolls in the same order, so each value is on its crown. Change the rolls of both passes together.
+A grey gives the value of a map. `teeth.ips` paints its maps over the cells of its crowns, darker toward the molars as the color.
 
 ## Streams
 
@@ -68,7 +67,9 @@ A seed rolls each property in a stream of its own. An input that is set does not
 | `eyebrows.ips` | `clumps` | Waves in the direction of the hairs. |
 | `eyebrows.ips` | `peak` | The place of the top of the arch. |
 | `teeth.ips` | `shade` | The tooth color (ivory to white) and the gum color. |
-| `teeth.ips` | `teeth` | The shade of each crown and the width of the gap at its sides. |
+| `teeth.ips` | `teeth` | The shade of each crown. |
+| `teeth.ips` | `shapes` | The size of all teeth, and how each one stands. |
+| `teeth.ips` | `stripes`, `stipple` | The stripes of the enamel and the dots of the gum. |
 | `tongue.ips` | `shade` | The color, the strength of the coat, and the depth of the groove. |
 | `tongue.ips` | `papillae` | The papillae. |
 

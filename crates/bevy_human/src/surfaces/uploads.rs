@@ -648,15 +648,6 @@ impl Uploads {
                         .insert(crate::skin::FittedTangents(rest.clone()));
                 }
             }
-            #[cfg(feature = "tinynedo")]
-            if !surface.proxy
-                && body.surfaces.spec.level == Level::L0
-                && body.simulation.cloth
-                && let HumanPart::Attachment(id) = &part
-                && id.as_str() == crate::cloth::TUNIC
-            {
-                world.entity_mut(entity).insert(crate::cloth::Tunic);
-            }
             world.entity_mut(entity).insert(binding);
         }
         warnings

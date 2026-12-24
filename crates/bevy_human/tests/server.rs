@@ -127,7 +127,7 @@ fn dressed_walk_installs_and_walks() {
     assert_eq!((log.ready[0].entity, log.ready[0].generation), (root, 1));
 
     let skeleton = app.world().get::<HumanSkeleton>(root).unwrap().clone();
-    assert_eq!(skeleton.joints.len(), 146);
+    assert_eq!(skeleton.joints.len(), 129);
     assert!(app.world().get::<HumanAnimation>(root).is_some());
     assert!(app.world().get::<HumanRootMotion>(root).is_some());
     let active = app.world().get::<HumanActive>(root).unwrap();

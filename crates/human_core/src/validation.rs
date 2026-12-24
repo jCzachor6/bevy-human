@@ -362,10 +362,7 @@ impl HumanRecipe {
                 ));
             }
         }
-        let jelly = self.physics.breasts;
-        range("/physics/breasts/stiffness", jelly.stiffness, 0.5, 2.)?;
-        range("/physics/breasts/damping", jelly.damping, 0.5, 2.)?;
-        if (jelly.enabled || self.physics.cloth.enabled) && self.rig.is_none() {
+        if self.physics.cloth.enabled && self.rig.is_none() {
             return Err(error(
                 Code::HumanRigRequired,
                 "/physics",

@@ -627,20 +627,7 @@ impl HumanPackageRegistry {
         )?;
         #[cfg(feature = "render")]
         times.add(&surfaces.times);
-        #[cfg(feature = "tinynedo")]
-        let config = resolved.recipe.recipe();
-        #[cfg(feature = "tinynedo")]
-        let support = human_core::profile::hm08::Simulation::resolve(config);
         Ok(BuiltBody {
-            #[cfg(feature = "tinynedo")]
-            physics: config.physics,
-            #[cfg(feature = "tinynedo")]
-            simulation: support,
-            #[cfg(feature = "tinynedo")]
-            profile: crate::cloth::Profile {
-                firmness: config.body.breast_firmness as f32,
-                eligible: support.jelly,
-            },
             variant,
             times,
             skinning,
@@ -1017,12 +1004,6 @@ fn build_variant(
 pub(crate) struct BuiltBody {
     pub variant: Arc<Variant>,
     pub times: HumanBuildTimes,
-    #[cfg(feature = "tinynedo")]
-    pub simulation: human_core::profile::hm08::Simulation,
-    #[cfg(feature = "tinynedo")]
-    pub profile: crate::cloth::Profile,
-    #[cfg(feature = "tinynedo")]
-    pub physics: human_core::recipe::Physics,
     pub skinning: Option<Skinning>,
     pub animation: Option<Arc<AdaptedClip>>,
     pub playback: Option<human_core::animation::ClipPlayback>,

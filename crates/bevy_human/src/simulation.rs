@@ -1,29 +1,22 @@
 //! What the solvers of an actor share: the wind, the pose, and what makes them start again: the
 //! marker of the host, and a jump of the root.
-#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
 use crate::{HumanAnimation, HumanSkeleton};
-#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
 use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
 use bevy::prelude::*;
-#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
 use human_core::{animation::AdaptedClip, recipe::RootMotion};
-#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
 use std::sync::Arc;
 
 /// The velocity of the air in meters per second, in world space. It moves the hair and the
 /// garments of every actor that has moving ones. The solvers add the changes of a natural wind
 /// to it.
-#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct HumanWind(pub Vec3);
 
 /// The inverse bind pose of a mesh that follows the root alone.
-#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
 #[derive(Resource)]
 pub(crate) struct RootBind(pub Handle<SkinnedMeshInverseBindposes>);
 
 /// What starts a solver again when it changes.
-#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
 #[derive(Clone)]
 pub(crate) struct Seen {
     epoch: u64,
@@ -32,7 +25,6 @@ pub(crate) struct Seen {
     clip: Option<Arc<AdaptedClip>>,
 }
 
-#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
 impl Seen {
     pub fn new(epoch: &SimulationEpoch, animation: Option<&HumanAnimation>) -> Self {
         Self {
@@ -56,7 +48,6 @@ impl Seen {
 }
 
 /// The skin matrices of the joints, in the space of the root.
-#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
 pub(crate) fn pose(
     skeleton: &HumanSkeleton,
     root: &GlobalTransform,
@@ -73,7 +64,6 @@ pub(crate) fn pose(
 }
 
 /// A root that grows from nothing has no scale at first. Its solvers wait for one.
-#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
 pub(crate) fn one_scale(root: &GlobalTransform) -> bool {
     let [x, y, z] = root.affine().matrix3.to_cols_array_2d().map(Vec3::from);
     let scale = x.length();
@@ -110,10 +100,6 @@ impl SimulationEpoch {
     }
 }
 
-#[cfg(feature = "tinynedo")]
-type NoCloth = (Without<crate::HumanCloth>, Without<crate::HumanSoftBody>);
-#[cfg(not(feature = "tinynedo"))]
-type NoCloth = ();
 #[cfg(feature = "hair-motion")]
 type NoHair = Without<crate::HumanHairMotion>;
 #[cfg(not(feature = "hair-motion"))]
@@ -128,7 +114,6 @@ type NoGarments = ();
 pub(crate) struct EpochSystems;
 
 pub(crate) fn install(app: &mut App) {
-    #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
     {
         let bind = app
             .world_mut()
@@ -175,7 +160,7 @@ pub(crate) fn watch(mut commands: Commands, mut roots: Query<Root, Watched>) {
 /// that a remove and an insert in the same frame keep the epoch.
 fn retire(
     mut commands: Commands,
-    idle: Query<Entity, (With<SimulationEpoch>, NoCloth, NoHair, NoGarments)>,
+    idle: Query<Entity, (With<SimulationEpoch>, NoHair, NoGarments)>,
 ) {
     for entity in &idle {
         commands.entity(entity).remove::<SimulationEpoch>();

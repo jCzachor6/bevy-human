@@ -96,14 +96,9 @@
     }
   },
   "metadata": {
-    "description": "Adult hm08 walking with the textured_crop hair, the casual suit, and Jelly."
+    "description": "Adult hm08 walking with the textured_crop hair and the casual suit."
   },
   "physics": {
-    "breasts": {
-      "enabled": true,
-      "stiffness": 1.0,
-      "damping": 1.0
-    },
     "cloth": {
       "enabled": true
     }

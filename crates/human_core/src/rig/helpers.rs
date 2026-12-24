@@ -102,6 +102,12 @@ pub struct Helper {
 }
 
 impl Helper {
+    /// The part of the bend of its joint that the helper takes: 0 goes with the bone above the
+    /// joint, and 1 with the bone below it.
+    pub fn bend(&self) -> f32 {
+        self.bend
+    }
+
     /// The transform of the helper for a transform of its joint.
     pub fn follow(&self, driver: &LocalTransform) -> LocalTransform {
         let turn = short(driver.rotation * self.rest.inverse());

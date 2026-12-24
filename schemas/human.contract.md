@@ -149,7 +149,7 @@ An input of the eyebrows or the lashes that the recipe omits follows from the ot
 - `eyebrows.gray` is `0.7 * hair.gray^1.5`.
 - The shapes run between the values of a woman and of a man with `body.gender`. The seed varies those of the brows.
 
-The shape inputs of the eyebrows in a recipe count from these usual brows: `thickness`, `arch`, and `fullness` scale them, and `height` adds to theirs.
+The shape inputs of the eyebrows in a recipe count from these usual brows: `thickness`, `arch`, and `fullness` scale them, and `height` adds to theirs. The result stays in the range of the input.
 
 A seed selects each property of an image. An input replaces one property and does not change the others.
 A color is the string `#rrggbb` with hexadecimal digits in upper or lower case.
@@ -169,10 +169,10 @@ Reject a value of the incorrect kind and a number outside its range with `HUMAN_
 | `lashes` | `lower` | `[0,1.5]`, scale of the lower lashes |
 | `eyebrows` | `tint` | Color of the brow hairs |
 | `eyebrows` | `gray` | `[0,1]`, fraction of gray hairs |
-| `eyebrows` | `thickness` | `[0.5,1.5]`, scale of the height of the brow |
-| `eyebrows` | `arch` | `[0,1.5]`, height of the arch |
+| `eyebrows` | `thickness` | `[0.25,1.5]`, scale of the height of the brow |
+| `eyebrows` | `arch` | `[0,2]`, scale of the height of the arch |
 | `eyebrows` | `height` | `[-1,1]`, place of the brow above the eye, in steps of 3 mm |
-| `eyebrows` | `fullness` | `[0.5,1.5]`, scale of the number of hairs |
+| `eyebrows` | `fullness` | `[0.2,1.5]`, scale of the number of hairs |
 | `teeth` | `tint` | Color of the teeth |
 | `tongue` | `tint` | Color of the tongue |
 
@@ -330,17 +330,13 @@ All fields in this object are optional. Reject unknown keys in each object.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `physics.breasts.enabled` | Boolean | `false` | Request a fitted soft body on each side of the chest. |
-| `physics.breasts.stiffness` | Number, 0.5 to 2 inclusive | `1.0` | Multiply the fitted elastic modulus. |
-| `physics.breasts.damping` | Number, 0.5 to 2 inclusive | `1.0` | Multiply the damping rate relative to the chest. |
-| `physics.cloth.enabled` | Boolean | `false` | Request simulation of the shirt. |
+| `physics.cloth.enabled` | Boolean | `false` | Move the garments that have free cloth: skirts, coats, cloaks and straps. |
 
 Version `0.7.0` removes `physics.hair`. Reject it as an unknown field, also when it is disabled or empty.
 Moving hair is `hair.motion` (see "Scalp hair").
-If a switch is on, require a `rig`.
-Check the numeric ranges even if the switches are off.
-The breast and cloth switches together request two-way contact between the chest and the shirt.
-The renderer checks the body, rig, attachment revisions, and device at run time.
+Version `1.0.0` removes `physics.breasts`, the soft body of the chest. Reject it as an unknown field too.
+If the switch is on, require a `rig`.
+The package of a garment says which cloth is free. A garment without free cloth follows the skin.
 The host can override the requests. A missing capability leaves the applicable skinned mesh in use.
 Physics does not change the rest geometry, package selection, or exported mesh.
 
