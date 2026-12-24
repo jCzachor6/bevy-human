@@ -187,6 +187,17 @@ impl Contact {
         (v.y >= SKULL_LOW && radius > 0.0).then(|| (v.length() - radius) * self.width)
     }
 
+    /// The least height above the head of a point and of the places `beside` it, as far from the
+    /// center of the head as the point is. A place below the head has the height 0.
+    #[cfg(feature = "motion")]
+    pub fn least(&self, point: Vec3, beside: f32) -> f32 {
+        let out = (point - self.center).normalize_or(Vec3::Y);
+        let (a, b) = out.any_orthonormal_pair();
+        let around = [a, -a, b, -b].into_iter();
+        let around = around.filter_map(|way| self.height(point + way * beside));
+        around.fold(self.height(point).unwrap_or(0.0), f32::min)
+    }
+
     /// The map of the head: its values row after row, the values in a row, the coordinate
     /// of the first one and the values per unit.
     #[cfg(feature = "motion")]
