@@ -54,6 +54,25 @@ All inputs that are not a color go from `0` to `1`.
 
 Recipe validation finds the same errors as for the layers of the [skin](skin.md#recipe). Their pointers begin with `/makeup`.
 
+## Two looks
+
+The natural look is what the seed selects around. These are its middle values, for a recipe that wants them fixed, and an
+evening look with a dense shade up to the brow, a wide line and a long wing. The colors are for a light skin (`#dbb095`), a medium one
+with a golden tone (`#d8ae8c`) and a dark one (`#6b4630`).
+
+| Input | Natural | Evening |
+| --- | --- | --- |
+| `eyeshadow.tint` | `#513d36`, `#503c34`, `#2f1e1a` | `#40252d` (plum), `#45211f` (wine), `#1d0d16` (violet) |
+| `eyeshadow.lid` | `#b48a76`, `#b38972`, `#8c5f46` | `#7d5259`, `#8d5449`, `#7c3f45` |
+| `eyeshadow.strength` | `0.6`, on dark skin `0.8` | `0.95` |
+| `eyeshadow.height`, `outer`, `lower` | `0.4`, `0.38`, `0.33` | `0.75`, `0.7`, `0.7` |
+| `eyeshadow.shimmer` | `0.2` | `0.5` |
+| `eyeliner.strength`, `width` | `0.88`, `0.41` | `1`, `0.55` |
+| `eyeliner.wing`, `lower`, `smudge` | `0.24`, `0.38`, `0.38` | `0.7`, `0.65`, `0.4` |
+
+The evening look is in three [example recipes](../assets/humans): `makeup-evening-light.human.json`,
+`makeup-evening-medium.human.json` and `makeup-evening-dark.human.json`.
+
 ## Where the paint goes
 
 The makeup around the eyes is painted on the front view of one standard eye, with 8 pixels for a millimeter. The

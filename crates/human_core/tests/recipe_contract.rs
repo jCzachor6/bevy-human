@@ -403,6 +403,35 @@ fn skin_inputs_and_layers_are_checked_by_name_and_kind() {
     assert_eq!(skin::seed(&painted.recipe().skin, 7), 9);
 }
 
+/// The examples of the guide in docs/makeup.md.
+#[test]
+fn the_evening_looks_are_valid_recipes_of_adults() {
+    for (skin, text) in [
+        (
+            "light",
+            include_str!("../../../assets/humans/makeup-evening-light.human.json"),
+        ),
+        (
+            "medium",
+            include_str!("../../../assets/humans/makeup-evening-medium.human.json"),
+        ),
+        (
+            "dark",
+            include_str!("../../../assets/humans/makeup-evening-dark.human.json"),
+        ),
+    ] {
+        let recipe = HumanRecipe::from_json(text).expect(skin);
+        let recipe = recipe.recipe();
+        assert_eq!(recipe.id, format!("makeup-evening-{skin}"));
+        assert!(recipe.body.age >= 0.5 && !recipe.attachments.is_empty());
+        let makeup = recipe.makeup.as_ref().expect("makeup");
+        assert_eq!(
+            human_core::makeup::parts(makeup).count(),
+            human_core::makeup::LAYERS.len()
+        );
+    }
+}
+
 /// A recipe names each part of the makeup in `makeup`. It changes the images and not the shape.
 #[test]
 fn makeup_is_worn_by_part_and_checked_as_the_skin_is() {

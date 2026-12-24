@@ -59,9 +59,9 @@ asset MakeupEyeshadow {
 
     // The socket: wide and soft up to the brow, then the crease, then the outer corner.
     layer wide(alpha = surface.source_over) { veil(UPPER, FOLD - 0.6, high, past, 0.0, 0.92, 1.0, 0.45) }
-    surface.paint(mask.from(wide).blur(12.0), color.set_a(deep, int(230.0 * cover)), blend = surface.source_over)
+    surface.paint(mask.from(wide).blur(12.0), color.set_a(deep, int(240.0 * cover)), blend = surface.source_over)
     layer crease(alpha = surface.source_over) { band(UPPER, FOLD - 0.4, FOLD + 2.2, 0.0, 0.90, 1.0, 0.30) }
-    surface.paint(mask.from(crease).blur(8.0), color.set_a(color.scale(deep, 0.86), int(190.0 * cover)), blend = surface.source_over)
+    surface.paint(mask.from(crease).blur(8.0), color.set_a(color.scale(deep, 0.72), int(215.0 * cover)), blend = surface.source_over)
     layer corner(alpha = surface.source_over) { veil(UPPER, 0.0, FOLD + 2.4, past * 0.62, 0.0, 0.42, 1.0, 0.0) }
     surface.paint(mask.from(corner).blur(9.0), color.set_a(color.scale(deep, 0.78), int(235.0 * cover)), blend = surface.source_over)
 

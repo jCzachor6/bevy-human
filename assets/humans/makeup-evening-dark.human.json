@@ -1,0 +1,139 @@
+{
+  "format": "bevy-human",
+  "id": "makeup-evening-dark",
+  "packages": [
+    {
+      "id": "human.core",
+      "revision": "hm08-v1"
+    },
+    {
+      "id": "human.wardrobe",
+      "revision": "generated-hm08-v3"
+    },
+    {
+      "id": "ual.core",
+      "revision": "desktop-ual1-v3"
+    }
+  ],
+  "model": "human.core/models/hm08",
+  "face": {
+    "seed": 202,
+    "eyes": {
+      "inputs": {
+        "iris": "#3a2417",
+        "pupil": 0.42
+      }
+    },
+    "eyebrows": {
+      "inputs": {
+        "tint": "#120c0b",
+        "arch": 1.0,
+        "thickness": 1.2
+      }
+    },
+    "lashes": {
+      "inputs": {
+        "tint": "#1c1214",
+        "fullness": 1.25,
+        "length": 1.15
+      }
+    }
+  },
+  "attachments": [
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/tunic"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/trousers"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/shoes"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/belt"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/buckle"
+    }
+  ],
+  "body": {
+    "gender": 0.04,
+    "age": 0.53,
+    "weight": 0.45,
+    "muscle": 0.5,
+    "phenotype": {
+      "african": 0.92,
+      "asian": 0.03,
+      "caucasian": 0.05
+    }
+  },
+  "modifiers": {
+    "head/head-oval": 0.225,
+    "cheek/l-cheek-bones-decr|incr": 0.225,
+    "cheek/r-cheek-bones-decr|incr": 0.225,
+    "chin/chin-width-decr|incr": -0.1
+  },
+  "rig": {
+    "asset": "ual.core/rigs/ual1",
+    "skinning": "cpu_full"
+  },
+  "pose": {
+    "expression": {
+      "asset": "human.core/expressions/smile",
+      "weight": 0.5
+    }
+  },
+  "skin": {
+    "inputs": {
+      "tone": "#6b4630",
+      "lips": "#7c4238",
+      "lip_fullness": 0.6,
+      "lip_gloss": 0.4,
+      "under_eye": 0.2
+    },
+    "layers": {
+      "blush": {
+        "inputs": {
+          "strength": 0.15
+        }
+      },
+      "moles": {
+        "inputs": {
+          "amount": 0.12
+        }
+      }
+    }
+  },
+  "makeup": {
+    "eyeshadow": {
+      "inputs": {
+        "tint": "#1d0d16",
+        "lid": "#7c3f45",
+        "strength": 0.95,
+        "height": 0.75,
+        "outer": 0.7,
+        "lower": 0.7,
+        "shimmer": 0.5
+      }
+    },
+    "eyeliner": {
+      "inputs": {
+        "strength": 1.0,
+        "width": 0.55,
+        "wing": 0.7,
+        "lower": 0.65,
+        "smudge": 0.4
+      }
+    }
+  },
+  "hair": {
+    "style": "tight_coils",
+    "tint": "#1a1210",
+    "seed": 3
+  }
+}
