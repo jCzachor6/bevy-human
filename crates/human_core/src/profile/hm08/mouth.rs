@@ -88,18 +88,19 @@ impl Interior {
         let Some(tongue) = model.groups.get(super::TONGUE) else {
             return;
         };
-        // The tip of the tongue rests behind the lower front teeth.
-        let end = |points: &[Vec3]| {
-            let tip = tongue.iter().map(|&i| points[i as usize]);
-            tip.max_by(|a, b| a.z.total_cmp(&b.z)).unwrap_or(mid)
-        };
-        let goal = Vec3::new(0., mid.y - 0.26 * width, front + way.z - 0.42 * width);
-        let away = goal - end(points);
-        let depth = end(points).z;
+        // The raw tongue touches the palate and fills an open mouth. A calm one lies low: its tip rests
+        // behind the lower front teeth, and its back stands a little above them.
+        let low = mid.y - 0.15 * width;
         for &i in tongue {
             let p = &mut points[i as usize];
-            let share = smooth(1. - (depth - p.z) / (2.6 * width).max(1e-5));
-            *p += Vec3::new(0., away.y, away.z) * share;
+            p.y = low + (p.y - low) * if p.y > low { 0.36 } else { 0.8 };
+        }
+        let depth = tongue.iter().map(|&i| points[i as usize].z);
+        let depth = depth.fold(f32::MIN, f32::max);
+        let away = front + way.z - 0.42 * width - depth;
+        for &i in tongue {
+            let p = &mut points[i as usize];
+            p.z += away * smooth(1. - (depth - p.z) / (2.6 * width).max(1e-5));
         }
     }
 }

@@ -293,14 +293,13 @@ impl Columns {
 }
 
 /// The parts of the joints of a lip at a place: its middle, its half and the corner. Neighbors
-/// overlap, so the lip bends evenly from one to the next.
+/// overlap, so the lip bends evenly from one to the next. The part of the corner falls at once beside it:
+/// the lips of an open mouth then part in a round corner, and not in a long, sharp one.
 fn along(place: f32) -> [f32; 3] {
     let middle = 1. - smooth(place / 0.66);
-    let corner = smooth((place - 0.40) / 0.56);
-    [middle, (1. - middle - corner).max(0.), corner].map(|part| {
-        // At most two of them overlap by much, so the sum is close to 1 already.
-        part / (middle + corner).max(1.)
-    })
+    let corner = ((place - 0.36) / 0.64).clamp(0., 1.).powf(1.7);
+    let sum = (middle + corner).max(1.);
+    [middle / sum, 1. - (middle + corner) / sum, corner / sum]
 }
 
 impl Mimic {
@@ -375,8 +374,9 @@ impl Mimic {
         let mut shares = Vec::new();
         for (vertex, [flesh, lips]) in weights {
             let on_lips: f32 = lips.iter().sum::<f32>().min(1.);
-            let sum: f32 = flesh.iter().sum();
-            let scale = if sum > 1e-5 { fill(sum) / sum } else { 0. } * (1. - on_lips);
+            // The lips take their skin first, and the flesh around them shares what is left.
+            let sum = flesh.iter().sum::<f32>().max(1e-5);
+            let scale = fill(sum) / sum * (1. - on_lips);
             let parts: Vec<(usize, f32)> = flesh
                 .iter()
                 .zip(&lips)

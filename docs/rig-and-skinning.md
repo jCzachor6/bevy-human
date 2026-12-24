@@ -26,8 +26,8 @@ The first 65 skin slots are the UAL1 joints in source order.
 The names preserve case, including `Head`. Leaf finger and toe joints remain in the 65 slots.
 
 Additional fitted joints follow the canonical slots.
-The selected hm08 body has 61 such joints and 20 [helpers](#helpers), for 146 fitted joints in total.
-The 61 keep MakeHuman facial and deformation names such as `jaw`, `eye.L`, and `tongue01`.
+The selected hm08 body has 20 bones of MakeHuman, 24 [joints of the expressions](#joints-of-the-expressions), and
+20 [helpers](#helpers), for 129 fitted joints in total. The 20 bones keep their names, such as `jaw`, `eye.L`, and `tongue01`.
 Their source parent is retained, or it resolves through a mapped canonical parent.
 Every source influence resolves to a target bone. An unresolved influence is a build error.
 
@@ -114,6 +114,32 @@ A helper has the parent and the place of the joint that it follows. `Helper::fol
 of that joint. Nothing else moves a helper: clips have no channels for it, `FittedRig::follow` completes a pose,
 the plugin does it in `HumanPlaybackSet::Helpers`, and a GLB has a track for each helper. So the skin has the same shape in
 `cpu_full`, in `gpu4`, and in any viewer of the file.
+
+## Joints of the expressions
+
+The skeleton of MakeHuman turns the lips, the cheeks and the brows about points deep in the skull. A lip that turns
+cannot stretch over the teeth. So 24 joints of our own take the place of these bones, and the skin of
+the bones goes to the head or to the jaw. They lie in the flesh that they move, and a pose moves, turns, and stretches them.
+
+| Joints | Parent | Skin |
+| --- | --- | --- |
+| `lip_upper`, `lip_upper_l`, `lip_upper_r` | `Head` | The middle and the halves of the upper lip, with its inside and the skin up to the nose |
+| `lip_lower`, `lip_lower_l`, `lip_lower_r` | `jaw` | The lower lip, with its inside and the skin down to the chin |
+| `lip_corner_l`, `_r` | `Head` | The corners, where both lips meet |
+| `jowl_l`, `_r`, `cheek_l`, `_r`, `sneer_l`, `_r` | `Head` | The flesh beside the mouth, below the eye, and beside the nose |
+| `nose`, `nostril_l`, `_r`, `chin` | `Head`, and the `jaw` for the chin | The tip and the wings of the nose, and the front of the chin |
+| `brow_inner_l`, `_r`, `brow_l`, `_r`, `brow_outer_l`, `_r` | `Head` | The brow from the nose to the temple, with the forehead above it |
+
+The region of a joint has a weight that fades to its border. The regions of the lips follow the polygon rings around the mouth, so
+the lips part along their line, and the others follow landmarks of the base model. They are the same on each human. The joints lie in the
+middle of their regions on the fitted head, and those of the lips on the line of the mouth: lips that get
+thin stay closed. At rest they change nothing.
+
+Everything that takes the weights of the skin goes along: the brows, a beard, the lashes, and a garment.
+
+Skinning turns the normal of a vertex with its joints, but these joints move more than they turn. In `cpu_full` the skin over them
+therefore takes its normals from the posed triangles, so a lifted cheek catches the light. In `gpu4` and in a GLB it keeps
+the normals of the skinning.
 
 ## Rest transforms and inverse binds
 
@@ -232,7 +258,7 @@ attachment transfer, and negative-weight reporting.
 cargo test --locked -p human_core --test rig
 ```
 
-Real-package checks cover the canonical slots, 146 fitted joints, normalized complete weights,
+Real-package checks cover the canonical slots, 129 fitted joints, normalized complete weights,
 body and attachment bind identity, shoulder/elbow/wrist/hip/knee/finger/toe deformation,
 short/tall/heavy bodies, GPU4 mesh attributes, and CPU-full mesh updates.
 

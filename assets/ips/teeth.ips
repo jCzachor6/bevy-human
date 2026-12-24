@@ -65,7 +65,7 @@ asset Teeth {
     shapes()
 
     stream.push(seed.initial().fork("shade"))
-    ivory = #cdbf9e to #e6dfcf with typical
+    ivory = #d4c8ab to #ebe5d8 with typical
     gum = #a9515a to #c4767a with typical
     stream.pop()
     if (tint.a != 0) { ivory = color.set_a(tint, 255) }

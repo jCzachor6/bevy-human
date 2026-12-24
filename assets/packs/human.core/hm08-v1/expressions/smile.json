@@ -3,27 +3,34 @@
   "name": "Smile",
   "description": "A wide smile that shows the teeth and lifts the cheeks and the lower lids. Half of its weight is a friendly smile with closed lips.",
   "units": {
-    "JawDrop": 0.09,
+    "JawDrop": 0.08,
     "LeftCheekUp": 0.7,
     "LeftInnerBrowUp": 0.12,
-    "LeftLowerLidUp": 0.75,
+    "LeftLowerLidUp": 0.72,
     "LeftOuterBrowUp": 0.12,
     "LeftSmileCorner": 0.95,
-    "LeftUpperLipUp": 0.62,
-    "LowerLipDown": 0.2,
+    "LeftUpperLipUp": 0.88,
+    "LipsForward": -0.35,
+    "LowerLipDown": 0.22,
     "RightCheekUp": 0.7,
     "RightInnerBrowUp": 0.12,
-    "RightLowerLidUp": 0.75,
+    "RightLowerLidUp": 0.72,
     "RightOuterBrowUp": 0.12,
     "RightSmileCorner": 0.95,
-    "RightUpperLipUp": 0.62
+    "RightUpperLipUp": 0.88
   },
   "half": {
-    "LeftCheekUp": 0.35,
-    "LeftLowerLidUp": 0.3,
-    "LeftSmileCorner": 0.5,
-    "RightCheekUp": 0.35,
-    "RightLowerLidUp": 0.3,
-    "RightSmileCorner": 0.5
+    "LeftCheekUp": 0.12,
+    "LeftLipStretch": -0.16,
+    "LeftLowerLidUp": 0.28,
+    "LeftSmileCorner": 0.36,
+    "LeftUpperLipUp": 0.42,
+    "LipsForward": -0.75,
+    "LowerLipDown": -0.56,
+    "RightCheekUp": 0.12,
+    "RightLipStretch": -0.16,
+    "RightLowerLidUp": 0.28,
+    "RightSmileCorner": 0.36,
+    "RightUpperLipUp": 0.42
   }
 }
