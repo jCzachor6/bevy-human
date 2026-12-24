@@ -3,21 +3,18 @@
 //! shader takes 16 samples of the shadow map for it. The test compares them with the exact blur.
 #![cfg(all(feature = "render", feature = "ips"))]
 use bevy::{
-    app::PluginsState,
-    camera::{CameraPlugin, Hdr, RenderTarget, ScalingMode},
-    core_pipeline::{CorePipelinePlugin, tonemapping::Tonemapping},
-    light::{
-        CascadeShadowConfigBuilder, DirectionalLightShadowMap, LightPlugin, PointLightShadowMap,
-    },
-    mesh::MeshPlugin,
-    pbr::PbrPlugin,
+    camera::{Hdr, RenderTarget, ScalingMode},
+    core_pipeline::tonemapping::Tonemapping,
+    light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, PointLightShadowMap},
     prelude::*,
     render::{
         RenderPlugin,
+        pipelined_rendering::PipelinedRenderingPlugin,
         render_resource::{TextureFormat, TextureUsages},
         view::screenshot::{Screenshot, ScreenshotCaptured},
     },
     window::ExitCondition,
+    winit::WinitPlugin,
 };
 use bevy_human::{
     HumanPlugin,
@@ -69,28 +66,21 @@ struct Picture(Vec<[f32; 3]>);
 /// shadow of the bar goes from `-BAR` to 0 on the x axis.
 fn picture(lamp: Lamp) -> Vec<[f32; 3]> {
     let mut app = App::new();
-    // Not `DefaultPlugins`: where another crate of the same build has a window, they have the
-    // window backend, which runs only on the main thread.
-    app.add_plugins((
-        MinimalPlugins,
-        TransformPlugin,
-        WindowPlugin {
-            primary_window: None,
-            exit_condition: ExitCondition::DontExit,
-            ..default()
-        },
-        AssetPlugin::default(),
-        RenderPlugin {
-            synchronous_pipeline_compilation: true,
-            ..default()
-        },
-        ImagePlugin::default(),
-        MeshPlugin,
-        CameraPlugin,
-        LightPlugin,
-        CorePipelinePlugin,
-        PbrPlugin::default(),
-    ))
+    app.add_plugins(
+        DefaultPlugins
+            .set(WindowPlugin {
+                primary_window: None,
+                exit_condition: ExitCondition::DontExit,
+                ..default()
+            })
+            .set(RenderPlugin {
+                synchronous_pipeline_compilation: true,
+                ..default()
+            })
+            .disable::<PipelinedRenderingPlugin>()
+            // The window backend runs only on the main thread, and only once.
+            .disable::<WinitPlugin>(),
+    )
     .add_plugins(HumanPlugin)
     .insert_resource(ClearColor(Color::BLACK))
     .insert_resource(GlobalAmbientLight::NONE)
@@ -98,7 +88,7 @@ fn picture(lamp: Lamp) -> Vec<[f32; 3]> {
     .insert_resource(DirectionalLightShadowMap { size: 4096 })
     .insert_resource(PointLightShadowMap { size: 4096 })
     .init_resource::<Picture>();
-    while app.plugins_state() != PluginsState::Ready {
+    while app.plugins_state() != bevy::app::PluginsState::Ready {
         bevy::tasks::tick_global_task_pools_on_main_thread();
     }
     app.finish();
