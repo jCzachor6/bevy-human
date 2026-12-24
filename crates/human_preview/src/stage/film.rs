@@ -843,7 +843,7 @@ mod tests {
         let mut world = World::new();
         let camera = world.spawn_empty().id();
         world.insert_resource(Film {
-            writer: Writer::new(path, script.size, 1, script.fps).unwrap(),
+            writer: Writer::new(path, script.size, 1, script.fps, 1).unwrap(),
             script,
             probes: false,
             start: 0.0,
@@ -860,6 +860,9 @@ mod tests {
             followed: None,
             began: Instant::now(),
             early: BTreeMap::new(),
+            waiting: Vec::new(),
+            repeats: Vec::new(),
+            told: Vec::new(),
         });
         world.run_system_once(frame).unwrap();
         let place = GlobalTransform::from(*world.get::<Transform>(camera).unwrap());
