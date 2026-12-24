@@ -208,6 +208,18 @@ If the GLB was written with `--root-motion`, give the same argument to `load_exp
 
 ## Upgrade to 1.0
 
+Release `1.0.0` changes when a human is ready. In an app with a renderer a human
+[appears at once](integration.md#a-human-appears-at-once) in a simple form and gets its details while the game runs:
+
+| | Meaning | When |
+| --- | --- | --- |
+| `HumanBuildState::Ready`, `HumanReady` | Usable: the skeleton, the clip, the sockets and the clothes are there. | With the first form, once for a generation. |
+| `HumanStage::Complete`, `HumanComplete` | Final: all images, the hair, the moving cloth. | Once for a generation. Together with `HumanReady` where there is no simple form. |
+
+Code that ends a loading screen, takes a picture, compares meshes or changes an image or a material waited for `Ready` until now.
+Let it wait for `HumanComplete`, or insert `HumanProgressive(false)` to get the old order. A server and a test without a renderer
+have no simple form, so nothing changes for them.
+
 Release `1.0.0` removes these parts:
 
 - tinyNeDO: the feature `tinynedo` of `bevy_human` and `human_preview` with its shaders and weights, the
