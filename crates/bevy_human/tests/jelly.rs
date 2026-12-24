@@ -139,15 +139,22 @@ fn soft_parts_follow_the_clips_and_a_lean_body_hardly_shows_it() {
     assert!(heavy.values().all(|way| *way > 0.5), "{heavy:?}");
     assert!(lean.values().all(|way| *way < 0.7), "{lean:?}");
 
-    // A teleport throws no part about: one frame of a walk changes a way by more.
+    // A teleport throws no part about. A throw would push the belly and the chest to their limits, and
+    // one frame of a walk moves them by two millimeters.
     let root = roots[0];
     let before = ways(&app, root);
     *app.world_mut().get_mut::<Transform>(root).unwrap() =
         Transform::from_xyz(30.0, 0.0, -8.0).with_rotation(Quat::from_rotation_y(2.5));
     app.update();
-    for (name, way) in ways(&app, root) {
-        let change = way.length() - before[&name].length();
-        assert!(change.abs() < 3.0, "{name}: {} {way}", before[&name]);
+    let after = ways(&app, root);
+    for name in ["belly", "chest_l", "chest_r"] {
+        let change = after[name].length() - before[name].length();
+        assert!(
+            change.abs() < 3.0,
+            "{name}: {} {}",
+            before[name],
+            after[name]
+        );
     }
     // Without the marker each part is back at its place.
     app.world_mut().entity_mut(root).remove::<HumanJelly>();

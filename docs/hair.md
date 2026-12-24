@@ -372,7 +372,7 @@ The other beards stay on the skin.
 
 The solver of an actor takes 2 to 5 MB. With `gpu4` its own mesh takes 4 to 11 MB more, half of it in
 the main memory. Actors with the same hair on the same dressed body share 6 to 15 MB of rest data. Read
-the sizes from `HairRig::bytes`. See the [frame times](performance.md#scalp-hair).
+the sizes from `HairRig::bytes`. See the [frame times](performance.md#hair-and-beards).
 
 Without `bevy_human`, add `HairMotion` with a rig, a mesh from `HairRig::mesh` and the
 `HairFrame` of each frame to an entity. Draw the mesh once `HairMotionStatus` is `Simulated`.
