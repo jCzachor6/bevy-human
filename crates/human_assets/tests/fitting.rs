@@ -80,7 +80,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         resolved.outfit = Some(Arc::new(outfit));
         generate(&resolved).unwrap()
     };
-    let default = HumanRecipe::from_json(include_str!("../../../assets/humans/dressed.human.json"))
+    let default = HumanRecipe::from_json(include_str!("recipes/dressed.human.json"))
         .unwrap()
         .into_recipe();
     let dressed = run(default.clone());
@@ -111,10 +111,10 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
     }
 
     for text in [
-        include_str!("../../../assets/humans/dressed-short.human.json"),
-        include_str!("../../../assets/humans/dressed-tall.human.json"),
-        include_str!("../../../assets/humans/dressed-heavy.human.json"),
-        include_str!("../../../assets/humans/dressed-long-arms.human.json"),
+        include_str!("recipes/dressed-short.human.json"),
+        include_str!("recipes/dressed-tall.human.json"),
+        include_str!("recipes/dressed-heavy.human.json"),
+        include_str!("recipes/dressed-long-arms.human.json"),
     ] {
         let human = run(HumanRecipe::from_json(text).unwrap().into_recipe());
         assert_eq!(human.attachments.len(), 10);
@@ -377,7 +377,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         }
     }
     let proxy = run(HumanRecipe::from_json(include_str!(
-        "../../../assets/humans/dressed-proxy.human.json"
+        "recipes/dressed-proxy.human.json"
     ))
     .unwrap()
     .into_recipe());
@@ -389,7 +389,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
     }
 
     let layers_recipe = HumanRecipe::from_json(include_str!(
-        "../../../assets/humans/dressed-layers.human.json"
+        "recipes/dressed-layers.human.json"
     ))
     .unwrap()
     .into_recipe();
