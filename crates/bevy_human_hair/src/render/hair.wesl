@@ -54,10 +54,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let flow = sample_flow(strand);
     // The gray rank of the fiber and its spread, or their means where a pixel holds several.
     // All single hairs show the same tile: the group value of its strip gives each one its rank,
-    // and below its tone.
+    // and below its tone. A hair thinner than a pixel stands for those beside it as well: both
+    // come near to the means of all hairs, so that fine hair does not glitter.
     let single = strand.layer == hair.strand_tile;
-    let own_rank = fract(strand.group * 39.55);
-    let ranks = select(vec2(fiber.b, flow.z), vec2(own_rank, 4.0 * own_rank * (1.0 - own_rank)), single);
+    let share = strand_share(strand, in.world_position.xyz);
+    let own = fract(strand.group * 39.55);
+    let of_many = mix(vec2(0.5, 2.0 / 3.0), vec2(own, 4.0 * own * (1.0 - own)), share);
+    let ranks = select(vec2(fiber.b, flow.z), of_many, single);
 @if(VERTEX_COLORS)
     let light = in.color.w;
 @if(!VERTEX_COLORS)
@@ -103,7 +106,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // than a pixel covers a share of the samples; with one sample per pixel, that share of
     // the strands stays, each as a whole line.
     let view_mode = hair.view;
-    let share = strand_share(strand, P);
     var cut = alpha < hair.cutoff;
 @if(HAIR_MULTISAMPLED)
     out.color.a = sharp * covered_samples(strand, share, flow.w);
@@ -131,7 +133,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // fibers and of their locks. The rank of a fiber decides whether it is gray, along its
     // whole length.
     let lock = lock_values(strand, flow.w);
-    let tone = select(1.0, mix(0.4, 1.6, fract(group * 48.31 + 0.2)), single);
+    let tone = select(1.0, 1.0 + 1.2 * share * (fract(group * 48.31 + 0.2) - 0.5), single);
     let lum = max(fiber.r * fiber.r, 1e-4) / max(hair.mean, 1e-4) * tone;
     // Some locks grew lighter than the rest, and the small locks inside them differ a little.
     let varied = mix(-0.55, 0.45, fract(group * 13.71 + 0.37)) + mix(-0.4, 0.4, lock.y);
