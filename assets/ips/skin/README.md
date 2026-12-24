@@ -2,7 +2,8 @@
 
 The [Infinite Props](https://infiniteprops.dev) programs paint the skin of a generated human.
 One program sets the tone. Eleven programs paint the base. Twenty-one programs add the complexion,
-blush, age marks, freckles, moles, a shaved beard, the roots of the hair and dirt. Three programs paint the tiles of the pores and the fine lines. A program can
+blush, age marks, freckles, moles, a shaved beard, the roots of the hair and dirt. Three programs paint the tiles of
+the pores and the fine lines, and one the lines that a face gets when it moves. A program can
 also supply the normal map `relief` and [material maps](#material-maps). See
 [painted skin](../../../docs/skin.md) for the recipe, regions, seams and light.
 
@@ -49,6 +50,7 @@ places in it are in pixels of the region.
 | `dirt_hand.ips` | 806 x 778 | high | The film on the hand, worn places over the joints and on the finger tips, dark creases and lines of the palm from the streams of `hand.ips`, and through the regions of the nails a dark edge under and around each nail. |
 | `dirt_hand_maps.ips` | 403 x 389 | high | The film, the worn places and dull nails as maps. |
 | `dirt_body.ips` | 766 x 1720 | medium | The film goes on over the neck and the forearm, and lies on the elbow and the knee through the regions of those names. |
+| `expression.ips` | 1024 x 1024 | low | The lines of raised brows and of a smile as relief and shade, on a window of the canvas of the head of 320 by 320 pixels: narrow valleys in soft ones, with the skin pushed up between them. All humans share the image. |
 | `pores.ips` | 1024 x 1024 | low | The tile of the pores, 40 by 40 mm, without a seam: a round pit in each cell of a wrapped lattice, some large and most small, furrows between them, and grain. |
 | `swell.ips` | 1024 x 1024 | low | Slow bumps and hollows of two to four millimetres. bevy-human adds their slopes to both tiles. At the distance of a portrait they break up a highlight that would look like wax. |
 | `furrows.ips` | 1024 x 1024 | low | The tile of the fine lines, 40 by 40 mm, without a seam: a net of lines along the diagonals of a wrapped lattice, which divides the skin into soft cushions, and finer lines on them. |
@@ -83,6 +85,7 @@ leaves of its smoothness. The colors whose names start with
 | `freckles_*.ips` | `shine` | Each freckle reflects a little less light. |
 | `stubble_maps.ips` | `finish` | What is left of the smoothness: in a layer that lies on the skin, this map multiplies one minus the roughness. |
 | `dirt_head_maps.ips`, `dirt_hand_maps.ips`, `dirt_body.ips` | `finish`, `shine` | The same for dirt, which also hardly reflects. |
+| `expression.ips` | `relief`, `occluded` | The lines, and how deep a point lies in one: white is open skin. |
 
 `blush_*.ips` paint the color and the roughness with the same function `spots`, and `freckles_*.ips` paint the
 color and the reflection with the same mask, so each map is where its marks are.
@@ -115,6 +118,7 @@ fork on `side`, so both sides and all regions of one human agree.
 | `dirt_*.ips` | `dirt`, then `grime` | The patches of the film. On the head and the neck both sides have the same. |
 | `dirt_head.ips`, `dirt_head_maps.ips` | `dirt` with the side, then `swipes`, `grain`, `grit` | The smears of the fingers, their streaks, and the grains. |
 | `dirt_hand.ips` | `dirt`, then `nails` with the side | How much dirt each nail has. |
+| `expression.ips` | `expression` | The course of each line. One seed for all humans. |
 | `pores.ips`, `furrows.ips`, `swell.ips` | `places`, `sizes`, `turns`, `first`, `second`, `across`, `grain` | One seed for all humans. |
 | `freckles_*.ips` | `freckles`, `freckle tint` | Whether there are freckles (for half of the seeds), how many, and their color. |
 | `freckles_*.ips` | `freckle spots`, `small freckles`, `freckle keep`, `freckle clusters`, with the side | The places of the freckles. |

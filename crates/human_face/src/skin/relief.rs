@@ -1,11 +1,15 @@
-//! The tiles of fine relief that the shader of the skin repeats over the body.
+//! The relief that all humans share: the tiles of the pores and the fine lines, which the shader
+//! of the skin repeats over the body, and the lines of an expression, which it lays over a face.
 
 use super::Runner;
 use crate::{MapKind, PaintJob, run};
-use human_core::{ContentDigest, ErrorCode, HumanError, HumanResult, skin::RELIEF};
+use human_core::{
+    ContentDigest, ErrorCode, HumanError, HumanResult,
+    skin::{RELIEF, expression::EXPRESSION},
+};
 use std::sync::{Arc, Mutex, PoisonError};
 
-/// One tile with all its smaller levels. It repeats at its edges.
+/// One image of relief with all its smaller levels. A tile repeats at its edges.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReliefTile {
     /// The pixels along an edge of the first level: a power of two.
@@ -22,17 +26,19 @@ pub struct ReliefTile {
 /// The pixels along an edge of a tile.
 const EDGE: u32 = 1024;
 
-static TILES: Mutex<Option<Arc<[ReliefTile; 2]>>> = Mutex::new(None);
+static TILES: Mutex<Option<Arc<[ReliefTile; 3]>>> = Mutex::new(None);
 
-/// The tile of the pores and the tile of the fine lines. The first call paints them, which
-/// takes about a second. All humans share them.
-pub fn relief() -> HumanResult<Arc<[ReliefTile; 2]>> {
+/// The tile of the pores, the tile of the fine lines, and the lines of an expression (see
+/// `human_core::skin::expression`). The first call paints them, which takes about a second. All
+/// humans share them.
+pub fn relief() -> HumanResult<Arc<[ReliefTile; 3]>> {
     let mut tiles = TILES.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(tiles) = &*tiles {
         return Ok(tiles.clone());
     }
-    let [pores, furrows, swell] = std::thread::scope(|scope| {
-        RELIEF
+    let [pores, furrows, swell] = RELIEF;
+    let [pores, furrows, swell, lines] = std::thread::scope(|scope| {
+        [pores, furrows, swell, EXPRESSION]
             .map(|program| scope.spawn(move || texels(program, &run)))
             .map(|painted| {
                 painted
@@ -41,8 +47,11 @@ pub fn relief() -> HumanResult<Arc<[ReliefTile; 2]>> {
             })
     });
     let swell = swell?;
-    let [pores, furrows] = [tile(&pores?, &swell), tile(&furrows?, &swell)];
-    let painted = Arc::new([pores, furrows]);
+    let painted = Arc::new([
+        tile(&pores?, &swell),
+        tile(&furrows?, &swell),
+        tile(&lines?, &[]),
+    ]);
     *tiles = Some(painted.clone());
     Ok(painted)
 }
@@ -79,11 +88,11 @@ fn texels((name, program): (&str, &[u8]), runner: Runner<'_>) -> HumanResult<Vec
         .collect())
 }
 
-/// One tile with the slow bumps in it: the slopes of the two add up.
+/// One tile with the slow bumps in it, if it has some: the slopes of the two add up.
 fn tile(own: &[[f32; 3]], swell: &[[f32; 3]]) -> ReliefTile {
     let first = own
         .iter()
-        .zip(swell)
+        .zip(swell.iter().chain(std::iter::repeat(&[0.0; 3])))
         .map(|([x, y, height], [across, up, _])| {
             let (x, y) = (x + across, y + up);
             [x, y, *height, x * x + y * y]
@@ -146,7 +155,7 @@ mod tests {
     #[cfg(feature = "ips")]
     #[test]
     fn the_tiles_go_on_over_their_edges() {
-        for tile in relief().unwrap().iter() {
+        for tile in &relief().unwrap()[..2] {
             let edge = tile.edge as usize;
             let pixel = |x: usize, y: usize| &tile.pixels[(y * edge + x) * 4..][..3];
             let step = |a: &[u8], b: &[u8]| -> f32 {

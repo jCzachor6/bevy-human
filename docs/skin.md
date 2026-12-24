@@ -368,6 +368,23 @@ The programs of the base and of the layers decide where a tile shows. They write
 inner cheeks have deep pores. The forehead, the skin around the eyes, the neck and the hands have more lines. The lips and
 the nails have none. The tiles are painted one time for each process.
 
+## Lines of an expression
+
+Raised brows fold the forehead, and a smile folds the skin beside the eyes. `expression.ips` paints these lines on one
+image for all humans, over the forehead and the eyes. The shader lays it over the face as deep as the expression is
+strong, and makes the folds of an older face deeper in the same place. The strength comes from the controls in
+`HumanFacialPose`:
+
+| Lines | Controls |
+| --- | --- |
+| The forehead over one brow | `LeftInnerBrowUp`, `LeftOuterBrowUp`, and the same with `Right` |
+| Beside one eye, and under its lower lid | `LeftCheekUp`, `LeftLowerLidUp`, and the same with `Right` |
+
+Young skin folds less: with a `body.age` of `0.5` the lines have less than half of the depth that they have from `0.8` on.
+A change of the controls moves the lines in the same frame. The plugin writes the four values into the `MeshTag` of the body,
+so the material stays the same: do not put a tag of your own on a body with painted skin. `SkinValues::folds` sets the depth
+for one human, and `0` turns the lines off. A mesh without a skeleton and an exported file have no such lines.
+
 ## Sharpness
 
 The plugin paints the color with 4096 by 4096 pixels for every human that is not an NPC (a root whose
@@ -447,6 +464,7 @@ The library `tissue.ips` supplies the path and transmission profile for the thre
 | `pores.ips`, `furrows.ips`, `swell.ips` | (tiles) | 1024 by 1024: 40 mm of fine relief |
 | `scalp.ips` | `scalp` | The scalp chart, on the head |
 | `dirt_head.ips`, `dirt_head_maps.ips`, `dirt_body.ips`, `dirt_hand.ips`, `dirt_hand_maps.ips` | `dirt` | Head, body, hand with the nails |
+| `expression.ips` | (one image) | 1024 by 1024: the forehead and the eyes, with both halves of the face |
 
 Rules for a program of the skin:
 
