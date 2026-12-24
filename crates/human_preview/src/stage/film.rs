@@ -96,6 +96,8 @@ struct Film {
     /// How often each picture is in the film: more than once where the stage was too slow for the
     /// real time.
     repeats: Vec<u32>,
+    /// The last picture whose frame has ended, in a film in real time.
+    there: usize,
     /// What is told about each actor of a film that shows how they appear.
     told: Vec<Option<HumanStage>>,
     writer: Writer,
@@ -194,6 +196,7 @@ pub(super) fn shoot(
         received: 0,
         early: BTreeMap::new(),
         repeats: Vec::new(),
+        there: 0,
         told: Vec::new(),
         writer,
         followed: None,
@@ -418,6 +421,7 @@ impl Film {
                 self.tell(world);
             }
             State::Finishing => {
+                self.write()?;
                 let written = self.repeats.len() as u32;
                 if self.received
                     == if self.script.appears {
@@ -456,11 +460,21 @@ impl Film {
         match self.state {
             State::Rolling => self.take(world),
             State::Live => {
-                // One picture stands for all that the stage was too slow for.
                 let due = ((self.time / self.step) as u32 + 1).min(self.pictures);
                 let missing = due - self.repeats.iter().sum::<u32>();
                 if missing > 0 {
-                    self.repeats.push(missing);
+                    // The picture of a frame is there when the frame has ended. Until then the one
+                    // before it stays, so the film shows nothing before somebody could see it.
+                    match self.repeats.get_mut(self.there) {
+                        Some(there) => {
+                            *there += missing;
+                            self.repeats.push(0);
+                        }
+                        None => self.repeats.push(missing),
+                    }
+                }
+                self.there = self.requested.saturating_sub(1) as usize;
+                if missing > 0 {
                     self.take(world);
                 }
                 if due == self.pictures {
@@ -600,7 +614,17 @@ impl Film {
             rgba: rgba.ok_or("a picture has no pixels")?,
         };
         self.early.insert(index, frame);
-        while let Some(frame) = self.early.remove(&self.received) {
+        self.write()
+    }
+
+    /// Write the pictures whose turn it is. In a film in real time the next picture tells how long
+    /// one stays.
+    fn write(&mut self) -> Result<(), String> {
+        let known = !self.script.appears || matches!(self.state, State::Finishing);
+        while known || (self.received as usize) < self.there {
+            let Some(frame) = self.early.remove(&self.received) else {
+                break;
+            };
             let repeats = self.repeats.get(self.received as usize);
             self.received += 1;
             for _ in 0..repeats.copied().unwrap_or(1) {
@@ -865,6 +889,7 @@ mod tests {
             early: BTreeMap::new(),
             waiting: Vec::new(),
             repeats: Vec::new(),
+            there: 0,
             told: Vec::new(),
         });
         world.run_system_once(frame).unwrap();
