@@ -67,9 +67,9 @@ asset Teeth {
   const list<i32> kinds = [0, 1, 2, 3, 3, 4, 4]
   // How much light finds its way to each tooth of an open mouth.
   const list<f32> light = [1.0, 0.98, 0.93, 0.84, 0.72, 0.58, 0.44]
-  const list<f32> open = [0.92, 0.87, 0.77, 0.63, 0.50, 0.38, 0.28]
+  const list<f32> open = [0.94, 0.86, 0.70, 0.51, 0.37, 0.27, 0.20]
   // How clear the edge of each tooth is, and how much of the dentin shows through its enamel.
-  const list<f32> clear = [0.30, 0.30, 0.12, 0.06, 0.06, 0.0, 0.0]
+  const list<f32> clear = [0.24, 0.24, 0.10, 0.05, 0.05, 0.0, 0.0]
   const list<f32> warm = [0.0, 0.05, 0.22, 0.12, 0.14, 0.16, 0.18]
 
   draw {
@@ -127,7 +127,7 @@ asset Teeth {
       t = (float(r) + 0.5) / 128.0
       // The dentin shows at the neck, and the edge has only enamel, which is cool and clear.
       tone = color.mix(enamel, #c4965a, 0.40 * (1.0 - smoothstep(0.0, 0.50, t)))
-      tone = color.mix(tone, #a3aeb4, clear[k] * smoothstep(0.80, 1.0, t))
+      tone = color.mix(tone, #aeb1ad, clear[k] * smoothstep(0.80, 1.0, t))
       // The gum and the lip shade the necks a little.
       rect(left, top + r, 64, 1, color.scale(tone, lerp(0.90, 1.0, smoothstep(0.0, 0.30, t))))
     }
@@ -157,7 +157,7 @@ asset Teeth {
       left = 448 - k * 64
       for r in 0..128 {
         t = (float(r) + 0.5) / 128.0
-        tone = color.scale(#ffffff, open[k] * lerp(0.50, 1.0, smoothstep(0.04, 0.62, t)))
+        tone = color.scale(#ffffff, open[k] * lerp(0.32, 1.0, smoothstep(0.05, 0.76, t)))
         rect(left, r, 64, 1, tone)
         rect(left, r + 128, 64, 1, tone)
       }

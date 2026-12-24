@@ -77,7 +77,7 @@ cargo run --no-default-features --example server -- assets/packs
 
 | Example | Dependencies and features | Expected result |
 | --- | --- | --- |
-| [starter](../crates/bevy_human/examples/starter.rs) | `client` enables `bevy_human/example-window` and `bevy_human/ips`. | A dressed player walks with a baton. Hold Shift to run or Space to stand. Press C to change the tunic. |
+| [starter](../crates/bevy_human/examples/starter.rs) | `client` enables `bevy_human/example-window` and `bevy_human/ips`. | A dressed player walks with a baton. Hold Shift to run or Space to stand. Press C to dye the jerkin. |
 | [crowd](../crates/bevy_human/examples/crowd.rs) | The same `client` feature. | Seventeen actors share one appearance. Press Down to move back and Up to move closer. Read the active L0 to L3 counts in the window title. |
 | [server](../crates/bevy_human/examples/server.rs) | Both dependencies have defaults off. Bevy uses `std`, `async_executor`, `multi_threaded` and `bevy_asset`. | A second world restores the player at tick 60 and Z = 1.40 m. The program exits. |
 
@@ -98,7 +98,7 @@ It needs no window, render device, C++ painter or Bevy animation graph.
    [motion step](#move-a-character-with-extract) once instead of moving the root twice.
 3. Spawn the baton with `HumanSocket::right_hand(player, grip)`. The grip is a transform
    in hand space. Keep the item on its own entity. See [joint roles](#joint-roles).
-4. On C, the starter mutates the tunic material in the inline `HumanRequest`. Change it only on
+4. On C, the starter changes the dye of the jerkin in the inline `HumanRequest`. Change it only on
    the key press. For an asset request, edit a copy and [submit it on the same root](#change-clothes-during-play).
    The game keeps the clock and the socket. Read `HumanReady` or `HumanFailed` for the result.
 5. The starter fixes L0. The crowd uses `HumanLod::Automatic`. Move the camera and let the
@@ -266,7 +266,28 @@ renderer it appears in a simple form as soon as its shape is known, and gets its
 - A human that is complete never gets simple again. It keeps its look until all of a new recipe is ready.
 - The complete human has the same bytes with and without the simple form.
 - A human that shows nothing yet is built before the details of others, and among equals the nearest one comes first.
+- A human that an earlier run painted has no simple form when the app [keeps its images](#keep-painted-humans-on-the-disk).
 - Insert `HumanProgressive(false)` as a resource to show only complete humans. An app without a renderer has no simple form.
+
+### Keep painted humans on the disk
+
+To paint the images of a human takes seconds, and to read them takes milliseconds. With a `HumanDiskCache` an app
+paints a human once, and each later start reads it:
+
+```rust,ignore
+app.insert_resource(HumanDiskCache::new("cache/humans", 2 << 30));
+```
+
+- Insert it before the first request. The folder comes into being with the first human.
+- A human whose images are all there appears complete, without the simple form.
+- A file has the images of one surface as the device reads them. Its name is the digest of all that they depend on: the
+  programs and their inputs, the packages, the version of this crate and of the Infinite Props runtime, and the block formats of
+  the device. So an old image never shows after a change, and nothing has to be cleaned.
+- When the files take more than the limit in bytes, those that no human needed for the longest time go. The cache does not touch
+  other files in its folder. It paints a damaged file again, and an app goes on without the disk where it cannot write.
+- A game can bring the folder with the images of its heroes. Fill it with the release build on each platform: devices
+  read different formats.
+- A host with its own painter takes another folder for each version of it.
 
 ### Resource reuse and limits
 
@@ -950,14 +971,14 @@ fn change_clothes(mut actors: Query<&mut HumanRequest, With<Player>>) -> Result 
     for mut request in &mut actors {
         let HumanRequest::Recipe(recipe) = &*request else { continue };
         let mut recipe = (**recipe).clone();
-        let tunic = recipe
+        let jerkin = recipe
             .attachments
             .iter_mut()
-            .find(|attachment| attachment.asset.as_str() == "human.wardrobe/clothes/tunic")
-            .ok_or("the recipe has no tunic")?;
-        tunic.enabled = false;                    // take the tunic off
-        // or tint it:
-        // tunic.material = Some(AssetId::new("human.wardrobe/materials/trousers")?);
+            .find(|attachment| attachment.asset.as_str() == "human.wardrobe/clothes/leather-jerkin")
+            .ok_or("the recipe has no jerkin")?;
+        jerkin.enabled = false;                    // take the jerkin off
+        // or dye it:
+        // jerkin.inputs.primary = Some("#4a1f1c".into());
         *request = HumanRequest::from_recipe(recipe);
     }
     Ok(())

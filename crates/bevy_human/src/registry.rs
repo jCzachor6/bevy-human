@@ -719,6 +719,21 @@ impl HumanPackageRegistry {
                 .prebuilt
                 .get_key_value(&prebuilt_key(&resolved.recipe)?)
         };
+        // A human whose images are all there needs no simple form.
+        #[cfg(feature = "render")]
+        let stage = if stage != HumanStage::Complete && render.disk.is_some() {
+            let worn = self
+                .inner
+                .reads
+                .garments(packages, &resolved.recipe, &cached.base)?;
+            let materials = self.materials(packages, &resolved, render);
+            match crate::surfaces::at_hand(&materials, &worn, &keys, render) {
+                true => HumanStage::Complete,
+                false => stage,
+            }
+        } else {
+            stage
+        };
         // A bake has the hair already, and so has a variant that is here.
         let mut variant_key = (
             keys.variant,
@@ -733,6 +748,15 @@ impl HumanPackageRegistry {
             variant_key.2 = stage;
         }
         let bald = variant_key.2 != HumanStage::Complete;
+        // The shape of the hair needs the tiles of its fibers.
+        #[cfg(all(feature = "render", feature = "ips"))]
+        if let Some(disk) = render.disk.as_ref().filter(|_| !bald) {
+            timed(&mut times.data, || {
+                let hairs = keys.hair.keys();
+                let mut hairs = hairs.filter_map(|kind| resolved.recipe.hair_of(*kind));
+                hairs.try_for_each(|spec| crate::surfaces::recall(disk, &spec))
+            })?;
+        }
         let variant = self.inner.variants.get_or_build(variant_key, || {
             let previous = self.inner.variants.best(|old| {
                 let prior = &old.products.keys;
@@ -809,13 +833,7 @@ impl HumanPackageRegistry {
             });
         #[cfg(feature = "render")]
         let surfaces = {
-            let materials = human_assets::export::Materials {
-                packages,
-                human: &resolved,
-                skins: Some(&self.inner.skins),
-                fine_skin: render.fine_skin,
-                threads: human_assets::export::paint_threads(),
-            };
+            let materials = self.materials(packages, &resolved, render);
             let prepare = match stage {
                 HumanStage::Simple => crate::surfaces::simple::prepare,
                 HumanStage::Complete => crate::surfaces::prepare,
@@ -836,6 +854,22 @@ impl HumanPackageRegistry {
             sources: self.source_locks(&resolved.recipe)?.into(),
             packages: resolved.recipe.recipe().packages.as_slice().into(),
         })
+    }
+
+    #[cfg(feature = "render")]
+    fn materials<'a>(
+        &'a self,
+        packages: &'a [ValidatedPackage],
+        human: &'a ResolvedHuman,
+        render: &crate::surfaces::RenderCache,
+    ) -> human_assets::export::Materials<'a> {
+        human_assets::export::Materials {
+            packages,
+            human,
+            skins: Some(&self.inner.skins),
+            fine_skin: render.fine_skin,
+            threads: human_assets::export::paint_threads(),
+        }
     }
 
     /// Find the clip and the rig of a human among its pinned packages and build the cache key.

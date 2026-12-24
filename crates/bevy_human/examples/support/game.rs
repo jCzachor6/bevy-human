@@ -7,7 +7,6 @@
 //!
 //! The headless probe of `minimal_host` and of the `game_example` test is in `probe.rs`.
 use bevy::prelude::*;
-use bevy_human::human_core::AssetId;
 use bevy_human::prelude::*;
 
 pub const WALK_SPEED: f32 = 1.4;
@@ -16,8 +15,8 @@ pub const JUMP_SPEED: f32 = 4.0;
 pub const GRAVITY: f32 = 9.81;
 pub const TURN_RATE: f32 = 8.0; // radians per second
 
-const TUNIC: &str = "human.wardrobe/clothes/tunic";
-const TROUSERS: &str = "human.wardrobe/materials/trousers";
+const JERKIN: &str = "human.wardrobe/clothes/leather-jerkin";
+const DYE: &str = "#4a1f1c";
 
 /// What a controller wants this frame. Both the keyboard and the NPC script produce it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -181,27 +180,27 @@ pub fn unequip(commands: &mut Commands, prop: Entity) {
     commands.entity(prop).despawn();
 }
 
-/// The next outfit of `recipe`: the tunic is worn, then tinted with the trousers' material,
-/// then taken off, and then worn again. `None` if the recipe has no tunic.
+/// The next outfit of `recipe`: the jerkin is worn, then dyed, then taken off, and then worn
+/// again. `None` if the recipe has no jerkin.
 pub fn next_outfit(recipe: &HumanRecipe) -> Option<HumanRecipe> {
     let mut next = recipe.clone();
-    let tunic = next
+    let jerkin = next
         .attachments
         .iter_mut()
-        .find(|attachment| attachment.asset.as_str() == TUNIC)?;
-    if !tunic.enabled {
-        tunic.enabled = true;
-        tunic.material = None;
-    } else if tunic.material.is_none() {
-        tunic.material = Some(AssetId::new(TROUSERS).ok()?);
+        .find(|attachment| attachment.asset.as_str() == JERKIN)?;
+    if !jerkin.enabled {
+        jerkin.enabled = true;
+        jerkin.inputs.primary = None;
+    } else if jerkin.inputs.primary.is_none() {
+        jerkin.inputs.primary = Some(DYE.into());
     } else {
-        tunic.enabled = false;
-        tunic.material = None;
+        jerkin.enabled = false;
+        jerkin.inputs.primary = None;
     }
     Some(next)
 }
 
-/// Changes the outfit of `actor` to the next one. Returns false if the recipe has no tunic.
+/// Changes the outfit of `actor` to the next one. Returns false if the recipe has no jerkin.
 pub fn change_outfit(commands: &mut Commands, actor: Entity, outfit: &mut Outfit) -> bool {
     match next_outfit(&outfit.recipe) {
         Some(next) => {

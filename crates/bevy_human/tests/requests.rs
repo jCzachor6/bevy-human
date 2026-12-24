@@ -18,7 +18,7 @@ const ROOT_MOTION: &str = concat!(
 );
 const DRESSED_WALK: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../assets/humans/dressed-walk.human.json"
+    "/tests/recipes/dressed-walk.human.json"
 );
 const MISSING_ONE: &str = r#"{"format":"bevy-human","packages":[{"id":"missing.one","revision":"absent"}],"model":"missing.one/models/hm08"}"#;
 const MISSING_TWO: &str = r#"{"format":"bevy-human","packages":[{"id":"missing.two","revision":"absent"}],"model":"missing.two/models/hm08"}"#;

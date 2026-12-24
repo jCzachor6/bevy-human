@@ -647,7 +647,7 @@ fn lanterns(
             let place = Transform::from_translation(hook - Vec3::Y * 0.225)
                 .with_rotation(Quat::from_rotation_y((s * 7 + i) as f32));
             let mut glass = Shape::default();
-            glass.turned(&body, 20, 1.0);
+            glass.turned(&body, 32, 1.0);
             let glass = set.place(glass, &paper, place);
             set.world.entity_mut(glass).insert(NotShadowCaster);
             let mut lid = Shape::default();

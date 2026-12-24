@@ -16,22 +16,14 @@ pub(crate) struct SharedImage {
     means: Vec<[u8; 4]>,
 }
 
-impl SharedImage {
-    fn new(mut image: Image, blocks: Blocks) -> Self {
-        let data = image.data.as_deref().unwrap_or_default();
-        let layer = data.len() / image.texture_descriptor.size.depth_or_array_layers as usize;
-        // The last mip level has one pixel.
-        let means = data
-            .chunks_exact(layer.max(4))
-            .filter_map(|layer| layer.last_chunk::<4>().copied())
-            .collect();
-        blocks::compress(&mut image, Content::Data, blocks, blocks::threads());
-        Self {
-            bytes: image.data.as_ref().map_or(0, Vec::len),
-            means,
-            upload: Upload::new(image),
-        }
-    }
+/// The mean pixel of each layer: the last mip level has one pixel.
+fn means(image: &Image) -> Vec<[u8; 4]> {
+    let data = image.data.as_deref().unwrap_or_default();
+    let layer = data.len() / image.texture_descriptor.size.depth_or_array_layers as usize;
+    let layers = data.chunks_exact(layer.max(4));
+    layers
+        .filter_map(|layer| layer.last_chunk::<4>().copied())
+        .collect()
 }
 
 /// The part of a garment paint beside the images of its sheet.
@@ -57,21 +49,46 @@ impl GarmentPaint {
             .ok_or_else(|| error("material package is absent").with_asset(id))?;
         let load = |path: &String, trims: bool| {
             cache.shared.get_or_build(path.clone(), || {
-                let bytes = package
-                    .read_payload(path)
-                    .map_err(|e| error(e.to_string()))?;
-                let texture = MaterialTexture {
-                    path: path.clone(),
-                    image: TextureImage::Png(bytes),
-                };
-                // All garments of a world share this image, so no build pays for it.
-                let image = pixels(texture, Content::Data, &mut usize::MAX.clone())?;
-                let image = if trims {
-                    strips(image)?
+                let version = human_core::build::PAINT_CACHE_VERSION;
+                let parts = ("shared", version, path, trims, cache.blocks as u8);
+                let (means, list) = kept(cache.disk.as_ref(), &parts, || {
+                    let bytes = package
+                        .read_payload(path)
+                        .map_err(|e| error(e.to_string()))?;
+                    let texture = MaterialTexture {
+                        path: path.clone(),
+                        image: TextureImage::Png(bytes),
+                    };
+                    // All garments of a world share this image, so no build pays for it.
+                    let mut image = pixels(texture, Content::Data, &mut usize::MAX.clone())?;
+                    if trims {
+                        image = strips(image)?;
+                    } else {
+                        blocks::add_levels(&mut image, Content::Data, blocks::threads());
+                    }
+                    let means = means(&image);
+                    blocks::compress(&mut image, Content::Data, cache.blocks, blocks::threads());
+                    Ok((means, vec![image]))
+                })?;
+                let list = <[Image; 1]>::try_from(list);
+                let [mut image] = list.map_err(|_| error("a kept image is absent"))?;
+                image.asset_usage = RenderAssetUsages::RENDER_WORLD;
+                image.sampler = sampler(if trims {
+                    ImageAddressMode::ClampToEdge
                 } else {
-                    repeating(image)
-                };
-                Ok(SharedImage::new(image, cache.blocks))
+                    ImageAddressMode::Repeat
+                });
+                if trims {
+                    image.texture_view_descriptor = Some(TextureViewDescriptor {
+                        dimension: Some(TextureViewDimension::D2Array),
+                        ..default()
+                    });
+                }
+                Ok(SharedImage {
+                    bytes: image.data.as_ref().map_or(0, Vec::len),
+                    means,
+                    upload: Upload::new(image),
+                })
             })
         };
         Ok(Self {
@@ -217,12 +234,6 @@ pub(super) fn sheet_sampler() -> ImageSampler {
     sampler(ImageAddressMode::ClampToEdge)
 }
 
-fn repeating(mut image: Image) -> Image {
-    blocks::add_levels(&mut image, Content::Data, blocks::threads());
-    image.sampler = sampler(ImageAddressMode::Repeat);
-    image
-}
-
 /// Turn strips that lie above each other into the layers of an array.
 fn strips(image: Image) -> HumanResult<Image> {
     let width = image.width();
@@ -263,10 +274,5 @@ fn strips(image: Image) -> HumanResult<Image> {
     );
     array.data = Some(all);
     array.texture_descriptor.mip_level_count = levels;
-    array.texture_view_descriptor = Some(TextureViewDescriptor {
-        dimension: Some(TextureViewDimension::D2Array),
-        ..default()
-    });
-    array.sampler = sampler(ImageAddressMode::ClampToEdge);
     Ok(array)
 }

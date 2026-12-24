@@ -228,8 +228,8 @@ fn the_proxy_body_has_its_texture_coordinates_on_the_islands() {
     let found = layout(&imported.base);
     let layout: &Layout = found.as_ref().as_ref().expect("layout");
     for recipe in [
-        include_str!("../../../assets/humans/dressed.human.json"),
-        include_str!("../../../assets/humans/dressed-proxy.human.json"),
+        include_str!("recipes/dressed.human.json"),
+        include_str!("recipes/dressed-proxy.human.json"),
     ] {
         let mut recipe = HumanRecipe::from_json(recipe).unwrap().into_recipe();
         // Without clothes, no part of the body is masked.

@@ -74,7 +74,7 @@ pub(crate) fn prepare(
     )?;
 
     let hair = materials.human.recipe.hair_of(HairKind::Scalp);
-    let hair_color = hair.as_ref().map(|spec| color_of(spec));
+    let hair_color = hair.as_ref().map(color_of);
     for part in &generated.attachments {
         if HairKind::of_material(&part.material).is_some() {
             continue;

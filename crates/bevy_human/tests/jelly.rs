@@ -15,7 +15,7 @@ use std::{
 
 const PACKAGES: [(&str, &str); 4] = [
     ("human.core", "hm08-v1"),
-    ("human.wardrobe", "generated-hm08-v3"),
+    ("human.wardrobe", "sewn-hm08-v4"),
     ("human.motion", "people-v1"),
     ("ual.core", "desktop-ual1-v3"),
 ];

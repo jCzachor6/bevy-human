@@ -131,7 +131,8 @@ can move these parts by a few millimeters. The plugin does it in each frame, see
 | `soft_cheek_l`, `_r` | `jowl_l`, `_r` | The lower cheek beside the corner of the mouth |
 | `soft_chin` | `jaw` | The flesh behind the bone of the chin |
 
-A soft joint takes a smooth share of the skin of the joint above it, from a field on the base model. At rest it goes with that
+A soft joint takes a smooth share of the skin of the joint above it, from a field on the base model. It takes none where four other
+joints count, so `gpu4` keeps them, such as those at the corners of the mouth. At rest it goes with that
 joint, so it changes the shape of no pose, with or without the plugin. Clips have no channels for it, and in a GLB it rests: another
 engine can hang a spring of its own on it. A clothing attachment gets the soft joints with the transferred weights, so the clothes go
 with the body under them. `FittedRig::soft_joints` lists them, and `softness` tells how soft each part of a body is.

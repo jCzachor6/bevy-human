@@ -41,7 +41,7 @@ mod sockets;
 #[cfg(feature = "render")]
 mod surfaces;
 #[cfg(feature = "render")]
-pub use surfaces::edit_human_image;
+pub use surfaces::{HumanDiskCache, edit_human_image};
 
 pub use assets::HumanRecipeAsset;
 use bevy::{asset::AssetApp, prelude::*};

@@ -20,7 +20,7 @@ use bevy::{
 use bevy_human::{
     HumanAnimation, HumanBuildState, HumanHairMotion, HumanHairMotionStatus, HumanHiddenParts,
     HumanInspection, HumanOwned, HumanPackageRegistry, HumanPart, HumanPlugin, HumanRecipe,
-    HumanRequest, HumanResourceLimits, HumanSimulationReset, HumanWind,
+    HumanRequest, HumanResourceLimits, HumanSimulationReset, HumanStage, HumanWind,
     bevy_human_hair::{
         HairBody, HairFrame, HairKind, HairMotion, HairMotionStatus, HairObstacle, HairRig,
         HairSurface, ScalpLandmarks, Style,
@@ -91,10 +91,10 @@ fn recipe(name: &str) -> human_core::recipe::HumanRecipe {
     HumanRecipe::from_json(&text).unwrap().into_recipe()
 }
 
-/// Update the app until the human of a root is ready.
+/// Update the app until the human of a root has all its details.
 fn build(app: &mut App, root: Entity) {
     let started = Instant::now();
-    while !matches!(app.world().get(root), Some(HumanBuildState::Ready)) {
+    while app.world().get(root) != Some(&HumanStage::Complete) {
         app.update();
         if let Some(HumanBuildState::Failed(error)) = app.world().get(root) {
             panic!("{error}");

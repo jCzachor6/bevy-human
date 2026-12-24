@@ -6,6 +6,8 @@ use bevy::{
     image::{ImageSampler, ImageSamplerDescriptor},
     render::render_resource::{TextureViewDescriptor, TextureViewDimension},
 };
+#[cfg(feature = "ips")]
+use bevy_human_hair::FiberMap;
 use bevy_human_hair::{
     FiberAtlas, FiberImages, HairKind, HairLook, HairMaterial, HairSpec, HairView, StrandAttributes,
 };
@@ -104,6 +106,50 @@ pub(super) fn atlas(spec: &HairSpec) -> HumanResult<Arc<FiberAtlas>> {
         let _ = spec;
         Err(error("the fiber atlas of the hair needs the feature `ips`"))
     }
+}
+
+/// The name of the fiber atlas of a seed on the disk.
+#[cfg(feature = "ips")]
+fn fiber_key(seed: u32) -> HumanResult<ContentDigest> {
+    let version = human_core::build::PAINT_CACHE_VERSION;
+    HumanDiskCache::key(&("fibers", version, bevy_human_hair::ips::atlas_key(seed)))
+}
+
+/// Whether the fiber atlas of a seed is on the disk.
+#[cfg(feature = "ips")]
+pub(super) fn at_hand(disk: &HumanDiskCache, spec: &HairSpec) -> bool {
+    fiber_key(spec.seed).is_ok_and(|key| disk.has(key))
+}
+
+#[cfg(feature = "ips")]
+fn kept_atlas(disk: &HumanDiskCache, key: ContentDigest) -> Option<FiberAtlas> {
+    let (tiles, images) = disk.read::<Vec<[u32; 4]>>(key)?;
+    let size = images.first()?.size();
+    let maps = FiberMap::ALL.into_iter().zip(images);
+    let maps = maps.map(|(map, image)| Some((map, image.data?)));
+    FiberAtlas::new(size.x, size.y, tiles, maps.collect::<Option<_>>()?).ok()
+}
+
+/// Read the fiber atlas of a hair before its shape needs it, or keep it for the next run.
+#[cfg(feature = "ips")]
+pub(crate) fn recall(disk: &HumanDiskCache, spec: &HairSpec) -> HumanResult<()> {
+    let key = fiber_key(spec.seed)?;
+    let atlas = bevy_human_hair::ips::atlas_or(spec.seed, || kept_atlas(disk, key))?;
+    if !disk.has(key) {
+        let (width, height) = atlas.size();
+        let maps = FiberMap::ALL.iter().map(|map| stored::Pixels {
+            size: Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            levels: 1,
+            format: TextureFormat::Rgba8Unorm,
+            bytes: atlas.map(*map),
+        });
+        disk.write(key, &atlas.tiles(), maps);
+    }
+    Ok(())
 }
 
 /// The paint of a hair surface. It holds no images of a standard material.
