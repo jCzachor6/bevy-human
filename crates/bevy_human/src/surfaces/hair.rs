@@ -115,10 +115,16 @@ fn fiber_key(seed: u32) -> HumanResult<ContentDigest> {
     HumanDiskCache::key(&("fibers", version, bevy_human_hair::ips::atlas_key(seed)))
 }
 
-/// Whether the fiber atlas of a seed is on the disk.
-#[cfg(feature = "ips")]
-pub(super) fn at_hand(disk: &HumanDiskCache, spec: &HairSpec) -> bool {
-    fiber_key(spec.seed).is_ok_and(|key| disk.has(key))
+/// Whether the fiber atlas of a hair is in the memory or on the disk.
+pub(super) fn at_hand(disk: Option<&HumanDiskCache>, spec: &HairSpec) -> bool {
+    #[cfg(feature = "ips")]
+    return bevy_human_hair::ips::has_atlas(spec.seed)
+        || disk.is_some_and(|disk| fiber_key(spec.seed).is_ok_and(|key| disk.has(key)));
+    #[cfg(not(feature = "ips"))]
+    {
+        let _ = (disk, spec);
+        false
+    }
 }
 
 #[cfg(feature = "ips")]

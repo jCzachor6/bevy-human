@@ -47,6 +47,18 @@ fn stage(world: &World, root: Entity) -> Option<HumanStage> {
     world.get::<HumanStage>(root).copied()
 }
 
+/// The meshes and the images of an app some frames later.
+fn settled(app: &mut App) -> [usize; 2] {
+    for _ in 0..10 {
+        app.update();
+    }
+    let world = app.world();
+    [
+        world.resource::<Assets<Mesh>>().len(),
+        world.resource::<Assets<Image>>().len(),
+    ]
+}
+
 /// The parts of a human with the bytes of their meshes and of their images.
 fn looks(world: &mut World, root: Entity) -> BTreeMap<String, (Vec<u8>, usize)> {
     let mut parts = world.query::<(Entity, &HumanOwned, &HumanPart, &Mesh3d)>();
@@ -112,6 +124,13 @@ fn a_human_appears_simple_and_becomes_what_it_is_without_stages() {
     );
     assert!(!world.get::<HumanInspection>(root).unwrap().hair.is_empty());
     let complete = looks(world, root);
+    // Another human with the same images needs no simple form.
+    let second = world.spawn(HumanRequest::from_recipe(recipe())).id();
+    let counts = run(&mut shown, |world| stage(world, second).is_some());
+    assert_eq!(counts, [1, 1]);
+    assert_eq!(stage(shown.world(), second), Some(HumanStage::Complete));
+    shown.world_mut().despawn(second);
+    let kept = settled(&mut shown);
 
     let mut whole = app(false);
     let root = whole
@@ -123,6 +142,7 @@ fn a_human_appears_simple_and_becomes_what_it_is_without_stages() {
     let world = whole.world_mut();
     assert_eq!(stage(world, root), Some(HumanStage::Complete));
     assert!(looks(world, root) == complete, "the stages left a trace");
+    assert_eq!(settled(&mut whole), kept, "the simple form left something");
 }
 
 #[test]

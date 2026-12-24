@@ -266,7 +266,8 @@ renderer it appears in a simple form as soon as its shape is known, and gets its
 - A human that is complete never gets simple again. It keeps its look until all of a new recipe is ready.
 - The complete human has the same bytes with and without the simple form.
 - A human that shows nothing yet is built before the details of others, and among equals the nearest one comes first.
-- A human that an earlier run painted has no simple form when the app [keeps its images](#keep-painted-humans-on-the-disk).
+- A human has no simple form when all its images are there already: another human has them, or an earlier run
+  [kept them](#keep-painted-humans-on-the-disk).
 - Insert `HumanProgressive(false)` as a resource to show only complete humans. An app without a renderer has no simple form.
 
 ### Keep painted humans on the disk
