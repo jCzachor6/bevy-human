@@ -149,7 +149,8 @@ of the part selects one, and the other half of the mouth has the next one.
 The generator sets the crowns side by side on the line of the fitted helper arch and lofts them. The size of the teeth follows the length of that arch. The lower teeth stand
 behind the upper ones, and the jaws of a calm face hang a little apart behind the closed lips. A gum with a thick margin lies around the necks and reaches between the crowns.
 
-The upper teeth follow the head and the lower ones the jaw. The image darkens the teeth from the canines to the molars: lips and cheeks keep the light out, and no lamp of a scene shows that.
+The upper teeth follow the head and the lower ones the jaw. The occlusion map darkens the teeth from the canines to the molars: lips and cheeks keep the light out, and no lamp of a
+scene shows that. The material of the [skin](skin.md#lines-of-an-expression) adds the soft shade of the upper lip, which moves with the expression.
 
 ### Brows and lashes
 

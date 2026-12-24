@@ -66,17 +66,19 @@ asset Teeth {
   // 0 is a middle incisor, 1 the incisor beside it, 2 a canine, 3 a premolar and 4 a molar.
   const list<i32> kinds = [0, 1, 2, 3, 3, 4, 4]
   // How much light finds its way to each tooth of an open mouth.
-  const list<f32> light = [1.0, 0.98, 0.93, 0.84, 0.72, 0.58, 0.44]
-  const list<f32> open = [0.94, 0.86, 0.70, 0.51, 0.37, 0.27, 0.20]
+  const list<f32> light = [1.0, 1.0, 0.98, 0.94, 0.88, 0.80, 0.70]
+  const list<f32> open = [1.0, 0.92, 0.67, 0.44, 0.31, 0.22, 0.16]
   // How clear the edge of each tooth is, and how much of the dentin shows through its enamel.
   const list<f32> clear = [0.24, 0.24, 0.10, 0.05, 0.05, 0.0, 0.0]
-  const list<f32> warm = [0.0, 0.05, 0.22, 0.12, 0.14, 0.16, 0.18]
+  const list<f32> warm = [0.0, 0.02, 0.12, 0.08, 0.10, 0.12, 0.14]
+  // How wet each tooth shines. The light that the lips let in makes no highlight on every one.
+  const list<f32> shine = [0.85, 0.40, 0.08, 0.0, 0.0, 0.0, 0.0]
 
   draw {
     shapes()
 
     stream.push(seed.initial().fork("shade"))
-    ivory = #d6ccb8 to #e2dacb with typical
+    ivory = #cfc4ae to #dbd2c0 with typical
     gum = #b4616a to #cb8487 with typical
     stream.pop()
     if (tint.a != 0) { ivory = color.set_a(tint, 255) }
@@ -86,7 +88,7 @@ asset Teeth {
     for arch in 0..2 {
       for k in 0..7 {
         // No two neighbors have the same tone.
-        tone = color.mix(color.shade(ivory, -4 to 4), #d8b67c, 0.0 to 0.08)
+        tone = color.mix(color.shade(ivory, -2 to 2), #d8b67c, 0.0 to 0.04)
         crown(448 - k * 64, arch * 128, tone, k)
       }
     }
@@ -108,9 +110,9 @@ asset Teeth {
     surface.paint(stipple, #f0c0b830, blend = surface.source_over)
 
     // Material maps: a grey of 0 to 255 is the value of the map.
-    layer rough(alpha = surface.source_over) { fill(#303030, #2a2a2a, #525252, #525252) }
+    layer rough(alpha = surface.source_over) { polish(#4a4a4a, #a4a4a4, #525252) }
     finish = rough
-    layer film(alpha = surface.source_over) { fill(#e8e8e8, #ffffff, #ffffff, #ffffff) }
+    layer film(alpha = surface.source_over) { polish(#ffffff, #000000, #c0c0c0) }
     wet = film
     layer scatter(alpha = surface.source_over) { fill(#343434, #909090, #9c9c9c, #9c9c9c) }
     flesh = scatter
@@ -133,7 +135,7 @@ asset Teeth {
     }
     // The sides turn away toward the next tooth.
     for c in 0..10 {
-      side = color.set_a(#6b4629, int(78.0 * pow(1.0 - float(c) / 10.0, 1.6)))
+      side = color.set_a(#8a6644, int(26.0 * pow(1.0 - float(c) / 10.0, 1.6)))
       rect(left + c, top, 1, 128, side)
       rect(left + 63 - c, top, 1, 128, side)
     }
@@ -150,24 +152,33 @@ asset Teeth {
     for y in 0..256 { rect(0, y, 64, 1, color.mix(margin, deep, (float(y) + 0.5) / 256.0)) }
   }
 
-  // How much of the light around the head reaches the teeth and the gum. The upper lip shades the
-  // upper part of the crowns that it bares.
+  // A map with a value for wet enamel, one for dull enamel and one for the gum. Only the front teeth shine.
+  polish(bright: color, dull: color, flesh_tone: color) {
+    for k in 0..7 { rect(448 - k * 64, 0, 64, 256, color.mix(dull, bright, shine[k])) }
+    rect(0, 0, 64, 256, flesh_tone)
+  }
+
+  // How much of the light around the head reaches the teeth and the gum: less toward the back, and a little
+  // less between two crowns at the gum and at the small gap of their edges. The renderer adds the
+  // shade of the upper lip, which moves.
   shade() {
     for k in 0..7 {
       left = 448 - k * 64
       for r in 0..128 {
         t = (float(r) + 0.5) / 128.0
-        tone = color.scale(#ffffff, open[k] * lerp(0.32, 1.0, smoothstep(0.05, 0.76, t)))
-        rect(left, r, 64, 1, tone)
-        rect(left, r + 128, 64, 1, tone)
-      }
-      for c in 0..9 {
-        side = color.set_a(#000000, int(96.0 * pow(1.0 - float(c) / 9.0, 1.4)))
-        rect(left + c, 0, 1, 256, side)
-        rect(left + 63 - c, 0, 1, 256, side)
+        tone = color.scale(#ffffff, open[k] * lerp(0.86, 1.0, smoothstep(0.0, 0.50, t)))
+        gap = 0.5 * (1.0 - smoothstep(0.0, 0.36, t)) + 0.4 * smoothstep(0.84, 1.0, t) + 0.12
+        for arch in 0..2 {
+          rect(left, arch * 128 + r, 64, 1, tone)
+          for c in 0..10 {
+            side = color.set_a(#000000, int(120.0 * gap * pow(1.0 - float(c) / 10.0, 1.3)))
+            pixel(left + c, arch * 128 + r, side)
+            pixel(left + 63 - c, arch * 128 + r, side)
+          }
+        }
       }
     }
-    for y in 0..256 { rect(0, y, 64, 1, color.mix(#8a8a8a, #404040, (float(y) + 0.5) / 256.0)) }
+    for y in 0..256 { rect(0, y, 64, 1, color.mix(#a0a0a0, #505050, (float(y) + 0.5) / 256.0)) }
   }
 
   shapes() {
