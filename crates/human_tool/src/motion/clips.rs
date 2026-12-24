@@ -71,7 +71,7 @@ fn wave(at: f32, turns: u32, start: f32) -> f32 {
 }
 
 /// Slow, irregular motion from -1 to 1 that closes with the loop. Each `line` moves on its own.
-fn drift(at: f32, line: u32) -> f32 {
+pub(super) fn drift(at: f32, line: u32) -> f32 {
     let start = |k: u32| ((line * 7 + k * 13) % 29) as f32 / 29.0;
     0.52 * wave(at, 1, start(1)) + 0.31 * wave(at, 2, start(2)) + 0.17 * wave(at, 3, start(3))
 }

@@ -721,7 +721,7 @@ impl HumanPackageRegistry {
         };
         // A human whose images are all there needs no simple form.
         #[cfg(feature = "render")]
-        let stage = if stage != HumanStage::Complete && render.disk.is_some() {
+        let stage = if stage != HumanStage::Complete {
             let worn = self
                 .inner
                 .reads

@@ -63,6 +63,8 @@ struct SkinValues {
     // The depth of the fine lines, how dark the bottom of a pore is, 1 with a tissue image, and
     // the depth of the folds of an expression.
     fine: vec4<f32>,
+    // How strongly the mouth shades the teeth and the tongue. 0 for skin.
+    shelter: vec4<f32>,
     // The head, which lies on its side, and the lids of the right and of the left eye.
     face: array<FaceWindow, 3>,
     // The left top and the right bottom corner of the lips on the skin image.
@@ -255,7 +257,7 @@ struct Folds {
 fn folds_at(in: VertexOutput, values: SkinValues, du: vec2<f32>, dv: vec2<f32>) -> Folds {
     var folds = Folds(vec2(0.0), 0.0, 0.0, 0.0);
     let tag = mesh[in.instance_index].tag;
-    if (tag & 0xffffffu) == 0u {
+    if (tag & 0xffffffu) == 0u || values.fine.w == 0.0 {
         return folds;
     }
     let parts = vec4<f32>((vec4(tag) >> vec4(0u, 6u, 12u, 18u)) & vec4(63u)) / 63.0;
@@ -314,6 +316,29 @@ fn part_lips(in: VertexOutput, values: SkinValues, closed: Maps) -> Maps {
     return maps;
 }
 
+// The light that finds its way to a point in the mouth. The map has the depth of the mouth. The upper lip
+// keeps the light from above off the teeth below its edge: the most right under it, and hardly any at the
+// lower third of a crown. The shade has the warm color of the flesh around it.
+fn in_mouth(in: VertexOutput, values: SkinValues, painted: f32) -> vec3<f32> {
+    let tag = mesh[in.instance_index].tag;
+    var light = painted;
+    if tag > 0u {
+        // The picture of the teeth has the upper arch in its top half, each crown from the neck to the
+        // edge, and the gum at its left. The tag says how much of the crowns the lip covers.
+        let row = in.uv.y * 2.0;
+        let below = fract(row) - f32(min(tag, 255u) - 1u) / 254.0;
+        if row >= 1.0 {
+            light *= mix(0.35, 0.72, fract(row));
+        } else if in.uv.x < 0.125 {
+            light *= 0.40;
+        } else {
+            light *= mix(0.36, 0.94, smoothstep(-0.08, 0.50, below));
+        }
+    }
+    light = pow(saturate(light), values.shelter.x);
+    return light * mix(vec3(1.10, 0.92, 0.80), vec3(1.0), light);
+}
+
 // The skin at one point.
 struct Skin {
     P: vec3<f32>,
@@ -338,6 +363,8 @@ struct Skin {
     shown: f32,
     // How open the folds of the maps are, from 0 to 1.
     open: f32,
+    // The share of the light that finds its way into the mouth, and 1 on the skin.
+    sheltered: vec3<f32>,
     // How far the light turns around the surface, in radians, for each channel.
     angle: vec3<f32>,
     // The way of the light in the tissue for each channel, in meters.
@@ -415,7 +442,7 @@ fn shown_from(G: vec3<f32>, N: vec3<f32>, w: vec3<f32>) -> f32 {
 // of the fold: light at a flat angle does not go in, and red light comes through its walls.
 fn into_fold(s: Skin, L: vec3<f32>) -> vec3<f32> {
     let free = saturate(max(dot(s.G, L), 0.0) + 2.0 * s.open * s.open - 1.0);
-    return mix(vec3(0.42, 0.16, 0.10), vec3(1.0), free);
+    return mix(vec3(0.42, 0.16, 0.10), vec3(1.0), free) * s.sheltered;
 }
 
 // The light that the skin sends to the viewer from one lamp of one unit. `reach` goes to the lamp.
@@ -451,7 +478,7 @@ fn respond(s: Skin, reach: vec3<f32>, radius: f32, unshadowed: vec3<f32>) -> Lit
 // The light of a lamp behind a thin part. `way` is its way through the tissue, in meters.
 fn through(s: Skin, L: vec3<f32>, way: f32) -> vec3<f32> {
     let behind = saturate((0.35 - dot(s.soft, L)) / 1.35);
-    return s.albedo * exp(-way / s.free_path) * behind * s.thin * (1.0 / PI);
+    return s.albedo * exp(-way / s.free_path) * behind * s.thin * s.sheltered * (1.0 / PI);
 }
 
 fn occluded(open: f32, albedo: vec3<f32>) -> vec3<f32> {
@@ -550,6 +577,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     s.n_dot_v = max(dot(s.N, s.V), 1e-4);
     s.shown = shown_from(s.G, s.N, s.V);
     s.open = maps.surface.r * fold_open;
+    s.sheltered = vec3(1.0);
+    let teeth = values.shelter.x > 0.0;
+    if teeth {
+        s.sheltered = in_mouth(in, values, s.open);
+        s.open = 1.0;
+        // Light goes around in a crown, so its sides are nearly as bright as its middle.
+        s.soft = normalize(mix(s.G, s.V, 0.4));
+    }
     s.f0 = 0.16 * maps.reflectance * maps.reflectance * (1.0 - 0.75 * pit);
     s.thin = saturate(maps.tissue.a * values.gloss.w);
     // The full thickness of the map is 5 cm.
@@ -612,7 +647,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 @if(CONTACT_SHADOWS && DEPTH_PREPASS) {
         if receives && faces && seen.r > 0.0 && view_bindings::contact_shadows_settings.linear_steps > 0u
             && ((*light).flags & mesh_view_types::POINT_LIGHT_FLAGS_CONTACT_SHADOWS_ENABLED_BIT) != 0u {
-            seen *= contact(s, in.position.xy, L);
+            // Two crowns that touch each other have no black line between them.
+            seen *= mix(contact(s, in.position.xy, L), vec3(1.0), select(0.0, 0.7, teeth));
         }
 }
         let E = (*light).color_inverse_square_range.rgb * energy;
@@ -656,7 +692,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 @if(CONTACT_SHADOWS && DEPTH_PREPASS) {
         if receives && faces && seen.r > 0.0 && view_bindings::contact_shadows_settings.linear_steps > 0u
             && ((*light).flags & mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_CONTACT_SHADOWS_ENABLED_BIT) != 0u {
-            seen *= contact(s, in.position.xy, L);
+            seen *= mix(contact(s, in.position.xy, L), vec3(1.0), select(0.0, 0.7, teeth));
         }
 }
         let E = (*light).color.rgb;
@@ -701,8 +737,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var open = s.open;
     var mirror_seen = 1.0;
 @if(SCREEN_SPACE_AMBIENT_OCCLUSION) {
-    let seen = textureLoad(screen_space_ambient_occlusion_texture,
+    let measured = textureLoad(screen_space_ambient_occlusion_texture,
         vec2<i32>(in.position.xy - view_bindings::view.viewport.xy), 0i).r;
+    let seen = select(measured, mix(measured, 1.0, 0.6), teeth);
     open = min(open, seen);
     // Lagarde and Rousiers 2014, for the wide highlight.
     mirror_seen = saturate(pow(s.n_dot_v + seen, exp2(-16.0 * s.wide - 1.0)) - 1.0 + seen);
@@ -710,11 +747,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // In the shade a face lights itself a little: some of the light comes from the cheek, the neck
     // and the shoulder and has the color of the skin. With more of it, the shade looks orange.
     let bounced = s.albedo * mix(vec3(1.0), s.wide_color, 0.20);
-    let ambient_open = occluded(open, s.albedo);
+    let ambient_open = occluded(open, s.albedo) * s.sheltered;
     // A reflected ray that goes into the surface finds no light.
     let R = reflect(-s.V, s.N);
     let horizon = saturate(1.0 + 1.1 * dot(R, s.G));
-    var mirror_open = mirror_seen * open * horizon * horizon * s.shown;
+    var mirror_open = mirror_seen * open * horizon * horizon * s.shown * s.sheltered.g;
 @if(DEPTH_PREPASS) {
     if s.n_dot_v < 0.5 {
         mirror_open *= mix(1.0, passed(s, in.position.xy, R), smoothstep(0.5, 0.3, s.n_dot_v));

@@ -27,8 +27,8 @@ pub enum Grip {
     /// Palm on palm. The hands turn until the palms face each other.
     #[default]
     Palms,
-    /// At the fingers. Each hand keeps its direction, and hands above the shoulders go over both heads. So
-    /// one human can turn under the arm of the other.
+    /// At the fingers. Each hand keeps its direction, and raised hands go straight over the head of the
+    /// human who is under them. So this one can turn under the arm of the other.
     Fingers,
 }
 
@@ -100,9 +100,12 @@ const FINGERS: f32 = 1.35;
 const SKIN: f32 = 0.016;
 /// An arm gets no straighter than this part of its length.
 const STRETCH: f32 = 0.995;
-/// From the joint of the head to fingers that pass over it, with room for hair, in meters. The crown is
-/// 0.16 above that joint.
-const OVER: f32 = 0.27;
+/// The least way from the joint of the head up to fingers over it, in meters: the crown is 0.16 above that
+/// joint. Fingers count as over the head while they are less than this beside its middle.
+const OVER: f32 = 0.30;
+const BESIDE: f32 = 0.28;
+/// Hands are raised when they are this high above the shoulders, in meters.
+const RISE: f32 = 0.25;
 /// The widest turn of a hand toward the other palm, as the tangent of half of the angle: 60 degrees.
 const TURN: f32 = 0.58;
 /// The length of the difference of the directions of two palms from which on it tells where they meet. It
@@ -295,18 +298,28 @@ pub fn join(
     // The nearest point to the middle that both arms reach.
     let mut point = arms[0].hold().midpoint(arms[1].hold());
     if grip == Grip::Fingers {
-        // It goes up with the hands: not at all at the shoulders, and all the way at the heads.
+        // Raised hands belong to the human who has them over the own head: the clip has the arm beside this
+        // head, and the other arm follows. Below the shoulders they meet in the middle.
         let up = roots[0].y_axis.truncate().normalize_or(Vec3::Y);
-        let highest = |place: fn(&Arm) -> Vec3| {
-            arms.iter()
-                .map(|arm| place(arm).dot(up))
-                .fold(f32::MIN, f32::max)
+        let soft = |x: f32| {
+            let x = x.clamp(0.0, 1.0);
+            x * x * (3.0 - 2.0 * x)
         };
-        let (heads, shoulders) = (highest(|arm| arm.head), highest(|arm| arm.shoulder));
-        let raised = (point.dot(up) - shoulders) / (heads - shoulders).max(0.05);
-        let raised = raised.clamp(0.0, 1.0);
-        let lift = (heads + OVER - point.dot(up)).max(0.0);
-        point += up * (lift * raised * raised * (3.0 - 2.0 * raised));
+        let beside = |point: Vec3, arm: &Arm| (point - arm.head).reject_from_normalized(up);
+        let aside = arms
+            .each_ref()
+            .map(|arm| beside(arm.hold(), arm).length_squared());
+        let share = aside[0] / (aside[0] + aside[1]).max(1e-6);
+        let over = arms[0].hold().lerp(arms[1].hold(), share);
+        let shoulders = arms[0].shoulder.midpoint(arms[1].shoulder);
+        let raised = soft((point - shoulders).dot(up) / RISE);
+        point = point.lerp(over, raised);
+        // Over a head they stay out of its hair.
+        let lift = arms.each_ref().map(|arm| {
+            let least = (OVER - (point - arm.head).dot(up)).max(0.0);
+            least * soft(1.0 - beside(point, arm).length() / BESIDE)
+        });
+        point += up * (lift[0].max(lift[1]) * raised);
     }
     for _ in 0..12 {
         for arm in &arms {
@@ -397,33 +410,38 @@ mod tests {
     }
 
     #[test]
-    fn raised_fingers_pass_over_both_heads() {
+    fn raised_fingers_go_over_the_head_of_the_human_under_them() {
         let turn = Mat4::from_rotation_y(std::f32::consts::PI);
         let roots = [
             Mat4::from_translation(Vec3::Z * -0.25),
             Mat4::from_translation(Vec3::Z * 0.25) * turn,
         ];
         let sides = [Side::Right, Side::Left];
-        let height = |lift: f32| {
-            let [mut man, mut woman] = [1.0, 0.95].map(|size| {
+        // The man lifts his arm to the front. The woman has hers straight up beside the head, or as he does.
+        let holds = |hers: f32| {
+            let mut pair = [(1.0, "r", -2.1f32), (0.9, "l", hers)].map(|(size, side, lift)| {
                 let mut pose = human(size);
-                pose[joint("Head")].translation = Vec3::Y * 1.55 * size;
-                for arm in ["upperarm_l", "upperarm_r"] {
-                    pose[joint(arm)].rotation = Quat::from_rotation_x(lift);
-                }
+                pose[joint("Head")].translation = Vec3::new(0.0, 1.55, 0.0) * size;
+                pose[joint(&format!("upperarm_{side}"))].rotation = Quat::from_rotation_x(lift);
                 pose
             });
-            let poses: [&mut [LocalTransform]; 2] = [&mut man, &mut woman];
-            let gap = join(poses, [&roots[0], &roots[1]], sides, Grip::Fingers, 1.0).unwrap();
-            assert!(gap < 1e-5, "{gap}");
-            palm(&man, &roots[0], Side::Right, Grip::Fingers).0.y
+            let [man, woman] = &mut pair;
+            let gap = join(
+                [man, woman],
+                [&roots[0], &roots[1]],
+                sides,
+                Grip::Fingers,
+                1.0,
+            );
+            assert!(gap.unwrap() < 1e-5, "{gap:?}");
+            palm(&pair[1], &roots[1], sides[1], Grip::Fingers).0
         };
-        // Hands before the chest stay there, and those at the height of the eyes go over the heads.
-        let (low, high) = (height(-0.9), height(-2.0));
-        assert!(
-            low < 1.4 && (high - 1.55 - OVER).abs() < 1e-3,
-            "{low} {high}"
-        );
+        let head = roots[1].transform_point3(Vec3::Y * 1.55 * 0.9);
+        let over = holds(-2.8) - head;
+        assert!(over.y > OVER - 1e-3, "{over}");
+        // Hands before the chest stay in the middle, lower than the heads.
+        let between = holds(-0.6);
+        assert!(between.y < head.y && between.z.abs() < 0.2, "{between}");
     }
 
     #[test]

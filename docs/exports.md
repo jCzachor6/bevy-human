@@ -123,23 +123,22 @@ cargo run --locked -p human_tool -- export-glb assets/humans/dressed-walk.human.
 - The images of the face parts are embedded with the names `face/eyes.png`, `face/lashes.png`, `face/eyebrows.png`,
   `face/teeth.png`, and `face/tongue.png`. The mesh of each part has the two sides of the face.
   The brows share the same atlas on both sides. The other face parts mirror the image on the left.
-- The eyebrow material uses `BLEND` and shows both sides. Its four images are 1024 by 512 pixels each.
-  The color atlas, `face/eyebrows-normal.png`, `face/eyebrows-surface.png`, and
-  `face/eyebrows-anisotropy.png` use the same three mesh regions.
+- The eyebrow and the lash materials use `BLEND` and show both sides. Their hairs are geometry, and their images have only
+  colors.
 - The painted skin is embedded as `skin/color.png` and `skin/normal.png`, 2048 by 2048 pixels each,
   and its material maps. The five PNG files for `portrait-maja` take about 5.5 MB.
   The size depends on the seed and the active [skin layers](skin.md#face-detail).
 - The material maps of the face parts and of the skin are embedded with the names `face/<part>-<map>.png`
   and `skin/<map>.png`. `surface` has the ambient occlusion in red, the roughness in green, and the specular
   reflection in alpha. `coat` has the clear coat in red, its roughness in green, and the subsurface scattering
-  in alpha. `thickness` has the thickness in green. `anisotropy` has the direction of the highlights.
+  in alpha. `thickness` has the thickness in green.
   The materials read them through the occlusion and metallic-roughness textures, and through
-  `KHR_materials_specular`, `KHR_materials_clearcoat`, `KHR_materials_diffuse_transmission`, `KHR_materials_volume`,
-  and `KHR_materials_anisotropy`, which the file lists in `extensionsUsed`.
+  `KHR_materials_specular`, `KHR_materials_clearcoat`, `KHR_materials_diffuse_transmission`, and `KHR_materials_volume`,
+  which the file lists in `extensionsUsed`.
   The Bevy glTF loader does not read `KHR_materials_diffuse_transmission`.
 - The scalp hair is one skinned surface at L0 with all its strips. Its material uses `MASK`, shows both sides, and
-  has the images `hair/fibers.png`, `hair/normal.png`, `hair/surface.png` and `hair/anisotropy.png`, 2048 by 512
-  pixels each. The color image holds the tint and the gray fibers of the recipe.
+  has the images `hair/fibers.png`, `hair/normal.png` and `hair/surface.png`, 3072 by 512 pixels each. The color image
+  holds the tint and the gray fibers of the recipe. A beard is a second surface with a color image of its own.
 - `asset.extras.bevy_human` has the identity, the coordinate statement, the skinning profile,
   and the notice texts.
 
@@ -149,9 +148,11 @@ cargo run --locked -p human_tool -- export-glb assets/humans/dressed-walk.human.
   This applies also when the recipe selects `cpu_full`. The command and `extras` report the largest
   and the total discarded weight. Use the baked file when you need the complete weights.
 - Tangents are written for the scalp hair only. A viewer calculates them for the other normal maps.
-- The [hair material](hair.md#material) of the game has no equivalent in glTF. A viewer shows one anisotropic
-  reflection in place of two, no shadow or light inside the hair, no variation between the strips, and hard edges
-  without the widened single strands. It shows its own smaller levels of the images, or none.
+- The [hair material](hair.md#material) of the game has no equivalent in glTF. A viewer shows a plain rough surface with the
+  relief of the fibers in place of their two reflections, no shadow or light inside the hair, no variation between the strips,
+  and hard edges without the widened single strands. It shows its own smaller levels of the images, or none.
+- The file has no `KHR_materials_anisotropy`. A Bevy 0.20 app without the feature `pbr_anisotropy_texture`, which is not a default
+  one, draws a material with it in white or black.
 - The hair follows the rig. The solver of [moving hair](hair.md#motion) and the detail levels are not in the file.
 - The body material has the recipe `surface` values. They are not stored as separate data.
 
@@ -234,8 +235,9 @@ Release `1.0.0` removes these parts:
   [`physics.jelly`](integration.md#soft-parts-of-the-body) takes its place: it moves all soft parts of the body, and it is on by default.
 - The recipes `jelly-mannequin` and `jelly-tunic`.
 - 20 face units of MakeHuman, which turned the lips about points deep in the skull. The package `human.core` has
-  18 others, which move the [joints of the expressions](rig-and-skinning.md#joints-of-the-expressions). A recipe or a
-  game that names an old unit fails with `HUMAN_INCOMPATIBLE_ASSET`, so change the names:
+  18 others, which move the [joints of the expressions](rig-and-skinning.md#joints-of-the-expressions). A recipe that
+  names an old unit fails with `HUMAN_UNKNOWN_CONTROL` at its field. A game that writes an old name into the values of
+  a `HumanFacialPose` gets no error, and the unit does nothing. So look for the old names and change them:
 
   | Old unit | In its place |
   | --- | --- |

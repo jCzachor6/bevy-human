@@ -22,6 +22,9 @@ use cast::CAST;
 
 type Values = BTreeMap<String, f32>;
 
+/// The vertices of a ring of a crown. The first ring is the root.
+const AROUND: usize = 16;
+
 struct Person {
     name: &'static str,
     human: GeneratedHuman,
@@ -133,7 +136,7 @@ impl Worn<'_> {
     /// The crowns of the teeth in millimeters: the right and the left half of the upper arch, then of the
     /// lower one, each from the middle to the back.
     fn crowns(&self) -> Vec<Vec<Vec3>> {
-        const CROWN: usize = 10 * 16 + 1;
+        const CROWN: usize = 10 * AROUND + 1;
         let parts = &self.person.human.attachments;
         let teeth = parts
             .iter()
@@ -337,7 +340,7 @@ fn no_tooth_comes_through_a_lip_in_any_face() {
             let crowns = worn.crowns();
             let front = crowns.iter().enumerate().filter(|(i, _)| i % 7 < 5);
             for (tooth, crown) in front {
-                for p in crown[12..].iter().step_by(3) {
+                for p in crown[AROUND..].iter().step_by(3) {
                     // Two triangles are equally near at their common edge. The one that the point
                     // lies over tells its side.
                     let (mut away, mut depth) = (f32::MAX, 0.);

@@ -1,0 +1,26 @@
+{
+  "format": "bevy-human",
+  "id": "guard",
+  "packages": [
+    { "id": "human.core", "revision": "hm08-v1" },
+    { "id": "human.wardrobe", "revision": "sewn-hm08-v4" },
+    { "id": "human.motion", "revision": "people-v1" },
+    { "id": "ual.core", "revision": "desktop-ual1-v3" }
+  ],
+  "model": "human.core/models/hm08",
+  "body": { "gender": 1, "age": 0.55, "muscle": 0.65, "weight": 0.5, "height": 0.53 },
+  "face": { "seed": 27 },
+  "hair": { "style": "textured_crop", "tint": "#3a2a1e" },
+  "beard": { "style": "short_beard" },
+  "attachments": [
+    { "slot": "clothes", "asset": "human.wardrobe/clothes/wool-trousers" },
+    { "slot": "clothes", "asset": "human.wardrobe/clothes/cuffed-boots" },
+    { "slot": "clothes", "asset": "human.wardrobe/clothes/collar-shirt" },
+    { "slot": "clothes", "asset": "human.wardrobe/clothes/leather-jerkin" },
+    { "slot": "clothes", "asset": "human.wardrobe/clothes/robber-belt" }
+  ],
+  "rig": { "asset": "ual.core/rigs/ual1", "skinning": "gpu4" },
+  "pose": {
+    "animation": { "asset": "human.motion/animations/in_place/Stand_Relaxed_Loop" }
+  }
+}

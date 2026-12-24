@@ -258,7 +258,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         assert!(eyes.uvs[inner].x > eyes.uvs[outer].x + 0.5);
     }
     // Teeth: a closed crown for each tooth, the right half of the upper arch first. Then the gums.
-    const CROWN: usize = 8 * 12 + 1;
+    const CROWN: usize = 10 * 16 + 1;
     let crowns: Vec<&[Vec3]> = teeth.positions[..28 * CROWN].chunks(CROWN).collect();
     let middle = |crown: &[Vec3]| crown.iter().sum::<Vec3>() / crown.len() as f32;
     for (index, crown) in crowns.iter().enumerate() {
@@ -376,11 +376,11 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
             assert!((*feet - *source - shift).length() < 3e-6);
         }
     }
-    let proxy = run(HumanRecipe::from_json(include_str!(
-        "recipes/dressed-proxy.human.json"
-    ))
-    .unwrap()
-    .into_recipe());
+    let proxy = run(
+        HumanRecipe::from_json(include_str!("recipes/dressed-proxy.human.json"))
+            .unwrap()
+            .into_recipe(),
+    );
     assert_eq!(proxy.logical_positions, dressed.logical_positions);
     assert!(proxy.body.positions.len() < dressed.body.positions.len());
     assert_surface(&proxy.body);
@@ -388,11 +388,9 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         assert_eq!(original.geometry.positions, replaced.geometry.positions);
     }
 
-    let layers_recipe = HumanRecipe::from_json(include_str!(
-        "recipes/dressed-layers.human.json"
-    ))
-    .unwrap()
-    .into_recipe();
+    let layers_recipe = HumanRecipe::from_json(include_str!("recipes/dressed-layers.human.json"))
+        .unwrap()
+        .into_recipe();
     let layers = run(layers_recipe.clone());
     // The tunic masks the waistband and the boots mask the cuffs. Only
     // their declared helper masks can remove triangles from the trousers.
