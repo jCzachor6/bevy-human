@@ -318,6 +318,7 @@ pub(crate) fn prepare(
                 &skin,
                 recipe.face.seed,
                 recipe.body.age,
+                recipe.body.gender,
                 layout,
                 materials.fine_skin,
             )?

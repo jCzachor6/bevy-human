@@ -395,7 +395,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     s.G = normalize(pbr.world_normal);
     s.N = s.G;
     s.soft = s.G;
-    s.albedo = color.rgb;
+    // The paint has the color of skin in an even light. Light that turns around in the tissue and
+    // between the parts of a face meets the pigment more than once, which adds to that color, so
+    // the tissue itself has less of it.
+    s.albedo = mix(vec3(dot(color.rgb, vec3(0.2126, 0.7152, 0.0722))), color.rgb, 0.85);
     s.width = values.scatter.xyz;
     let step_x = dpdx(s.P);
     let step_y = dpdy(s.P);
@@ -611,9 +614,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Lagarde and Rousiers 2014, for the wide highlight.
     mirror_seen = saturate(pow(s.n_dot_v + seen, exp2(-16.0 * s.wide - 1.0)) - 1.0 + seen);
 }
-    // In the shade a face lights itself: the light comes from the cheek, the neck and the
-    // shoulder too, and it has the color of the skin. Without it, the shade looks grey and green.
-    let bounced = s.albedo * mix(vec3(1.0), s.wide_color, 0.75);
+    // In the shade a face lights itself a little: some of the light comes from the cheek, the neck
+    // and the shoulder and has the color of the skin. With more of it, the shade looks orange.
+    let bounced = s.albedo * mix(vec3(1.0), s.wide_color, 0.20);
     let ambient_open = occluded(open, s.albedo);
     // A reflected ray that goes into the surface finds no light.
     let R = reflect(-s.V, s.N);

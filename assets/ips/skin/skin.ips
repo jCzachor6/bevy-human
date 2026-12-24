@@ -16,6 +16,8 @@ material Skin {
   gold = color.mul(base, #fcfcea)
   // Thin skin over veins: a little cooler and darker.
   cool = color.mul(base, #cdbfc9)
+  // The hollows of a face, which see less light and have less blood: greyer, not brown.
+  hollow = color.mul(base, #c3bfcb)
   // Skin that sees the sun: the neck, the forearm and the hand are darker than the chest. They
   // are not redder: a face only looks calmer, because its highlights take colour away.
   sun = color.mul(base, #ddd8cd)
@@ -49,11 +51,13 @@ material Skin {
   rough_wet = #404040
   // What a layer that lies on the skin leaves of its smoothness.
   matt_beard = #303030
+  matt_dirt = #3c3c3c
   // Reflections: weaker on the plain skin than on a usual surface, a little stronger on
-  // the oily skin, the usual on wet skin and on the nails.
+  // the oily skin, the usual on wet skin and on the nails. Dirt hardly shines.
   shine = #d5d5d5
   shine_oily = #e8e8e8
   shine_wet = #ffffff
+  shine_dirt = #969696
   // A wet coat: thin on the lips, wetter in their middle, and full inside the mouth and
   // the eyelids. Its roughness: smooth where it is wettest.
   coat_lip = #c8c8c8

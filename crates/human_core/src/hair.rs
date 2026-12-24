@@ -310,8 +310,8 @@ fn mix(seed: u32) -> u64 {
 
 /// The skin of a recipe with the roots of its hair and its beard: the layers [`SCALP`] and
 /// [`STUBBLE`]. Each takes the seed, the colour and the shape of its hair, unless the recipe
-/// sets them. Without the hair a layer is off, unless the recipe names it: that is the skin of a
-/// shaved head or chin.
+/// sets them. Without hair the scalp is bare, unless the recipe names its layer: that is the skin
+/// of a shaved head. A man without a beard has shaved it.
 pub fn rooted_skin(recipe: &HumanRecipe) -> Skin {
     let mut skin = recipe.skin.clone();
     let number = |value: f32| FaceInput::Number(f64::from(value.clamp(0.0, 1.0)));
@@ -333,8 +333,8 @@ pub fn rooted_skin(recipe: &HumanRecipe) -> Skin {
             }
             Style::Beard(style) => {
                 // How dark the skin is, and how long the stubs are. A grown beard needs the
-                // whole ground, which closes the skin between its hairs. Around a moustache and a
-                // goatee the face has the shadow of a shaved beard.
+                // whole ground, which closes the skin between its hairs. A moustache and a goatee
+                // need it only at their place: the face around them has a shaved beard.
                 let (amount, length) = match style {
                     BeardStyle::Stubble => (0.75, 1.0),
                     BeardStyle::ShortBeard => (0.92, 0.8),
@@ -342,10 +342,16 @@ pub fn rooted_skin(recipe: &HumanRecipe) -> Skin {
                     BeardStyle::Moustache => (0.2, 0.15),
                     BeardStyle::Goatee => (0.3, 0.2),
                 };
-                let own = vec![
+                let mut own = vec![
                     ("amount", number(amount + 0.3 * dense)),
                     ("length", number(length)),
                 ];
+                if matches!(style, BeardStyle::Moustache | BeardStyle::Goatee) {
+                    own.push(("lip", number(1.0 + 0.3 * dense)));
+                }
+                if style == BeardStyle::Goatee {
+                    own.push(("chin", number(1.0 + 0.3 * dense)));
+                }
                 (STUBBLE, own)
             }
         };
@@ -358,7 +364,39 @@ pub fn rooted_skin(recipe: &HumanRecipe) -> Skin {
             layer.inputs.entry(name.into()).or_insert(value);
         }
     }
+    if HairSpec::of(recipe, HairKind::Beard).is_none() {
+        shave(recipe, &mut skin);
+    }
     skin
+}
+
+/// A man without a beard has shaved it: the roots show through the skin of his jaw and his upper
+/// lip, the more the darker his hair is. The recipe can set the layer, or switch it off.
+fn shave(recipe: &HumanRecipe, skin: &mut Skin) {
+    let man = ((recipe.body.gender as f32 - 0.55) / 0.3).clamp(0.0, 1.0);
+    if man == 0.0 && !skin.layers.contains_key(STUBBLE) {
+        return;
+    }
+    let hair = HairSpec::of(recipe, HairKind::Scalp);
+    let (tint, gray) = match &hair {
+        Some(hair) => (hair.tint, hair.gray),
+        None => (default_tint(&recipe.face), 0.0),
+    };
+    let [r, g, b] = tint;
+    let light = (0.30 * f32::from(r) + 0.59 * f32::from(g) + 0.11 * f32::from(b)) / 255.0;
+    let seed = skin.seed.unwrap_or(recipe.face.seed);
+    let rolled = (mix(seed ^ 0x5348_4156) % 1024) as f32 / 1023.0;
+    let shows = (1.2 - 1.4 * light).clamp(0.3, 1.1) * (1.0 - 0.4 * gray);
+    let number = |value: f32| FaceInput::Number(f64::from(value.clamp(0.0, 1.0)));
+    let layer = skin.layers.entry(STUBBLE.into()).or_default();
+    for (name, value) in [
+        ("amount", number(man * shows * (0.25 + 0.10 * rolled))),
+        ("length", number(0.05 + 0.10 * rolled)),
+        ("tint", FaceInput::Color(format!("#{r:02x}{g:02x}{b:02x}"))),
+        ("gray", number(gray)),
+    ] {
+        layer.inputs.entry(name.into()).or_insert(value);
+    }
 }
 
 /// The layer of the skin that shows the roots of the hair.
@@ -520,6 +558,11 @@ mod tests {
         // A grown beard needs the whole ground. Around a goatee the face is shaved.
         assert!(amount("full_beard") > amount("stubble"));
         assert!(amount("stubble") > 2.0 * amount("goatee"));
+        let whole = |style, place| beard(style).inputs.get(place) == Some(&FaceInput::Number(1.0));
+        let places = |style| (whole(style, "lip"), whole(style, "chin"));
+        assert_eq!(places("moustache"), (true, false));
+        assert_eq!(places("goatee"), (true, true));
+        assert_eq!(places("full_beard"), (false, false));
         // A recipe can set each value, or switch the layer off.
         let mut own = recipe(r##","beard":{"style":"stubble"}"##);
         let layer = own.skin.layers.entry(STUBBLE.into()).or_default();
@@ -529,6 +572,32 @@ mod tests {
         let layer = &rooted_skin(&own).layers[STUBBLE];
         assert_eq!((layer.enabled, &layer.inputs["amount"]), (false, &set));
         assert!(layer.inputs.contains_key("tint"));
+    }
+
+    #[test]
+    fn a_man_without_a_beard_has_shaved_it() {
+        let of = |gender: f64, more: &str| {
+            let body = format!(r#","body":{{"gender":{gender}}}"#);
+            rooted_skin(&recipe(&(body + more)))
+        };
+        let amount = |skin: &Skin| match skin.layers[STUBBLE].inputs["amount"] {
+            FaceInput::Number(amount) => amount,
+            FaceInput::Color(_) => panic!("a number"),
+        };
+        assert!(!of(0.0, "").layers.contains_key(STUBBLE));
+        let hair = |tint: &str| {
+            let hair = format!(r#","hair":{{"style":"textured_crop","tint":"{tint}"}}"#);
+            amount(&of(1.0, &hair))
+        };
+        let (dark, fair) = (hair("#1c1511"), hair("#b89a6a"));
+        assert!(
+            (0.2..0.45).contains(&dark) && fair < 0.7 * dark,
+            "{dark} {fair}"
+        );
+        // The recipe has the last word.
+        let own = r#","skin":{"layers":{"stubble":{"enabled":false,"inputs":{"amount":0.5}}}}"#;
+        let own = of(1.0, own);
+        assert!(!own.layers[STUBBLE].enabled && amount(&own) == 0.5);
     }
 
     fn recipe(hair: &str) -> HumanRecipe {

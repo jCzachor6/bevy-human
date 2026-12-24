@@ -226,17 +226,21 @@ mod tests {
                 .collect()
         };
         let tone = job("tone", TONE);
-        assert_eq!(declared(&tone), BTreeMap::from([("tone".into(), true)]));
+        assert_eq!(
+            declared(&tone),
+            BTreeMap::from([("tone".into(), true), ("gender".into(), false)])
+        );
         let image = run(&tone).expect("tone");
         assert_eq!((image.width, image.height, image.rgba[3]), (1, 1, 255));
         let kinds: Vec<MapKind> = image.maps.iter().map(|(kind, _)| *kind).collect();
         assert_eq!(kinds, [MapKind::Roughness, MapKind::Specular]);
-        assert_eq!(COMMON_INPUTS, ["tone", "side", "age"]);
+        assert_eq!(COMMON_INPUTS, ["tone", "side", "age", "gender"]);
         for (index, layer) in LAYERS.iter().enumerate() {
             let mut expected = BTreeMap::from([
                 ("tone".to_string(), true),
                 ("side".to_string(), false),
                 ("age".to_string(), false),
+                ("gender".to_string(), false),
             ]);
             for (name, kind) in layer.inputs {
                 expected.insert((*name).into(), *kind == InputKind::Color);
@@ -400,6 +404,7 @@ mod tests {
             "complexion_head_maps" => vec![Roughness, Ao, Pores, Furrows, Specular],
             "moles_head" | "moles_body" => vec![Roughness],
             "blush_head" | "blush_body" | "blush_hand" | "stubble_maps" => vec![Roughness],
+            "dirt_head_maps" | "dirt_body" | "dirt_hand_maps" => vec![Roughness, Specular],
             _ => Vec::new(),
         }
     }

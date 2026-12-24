@@ -1,8 +1,8 @@
 # Skin programs
 
 The [Infinite Props](https://infiniteprops.dev) programs paint the skin of a generated human.
-One program sets the tone. Eleven programs paint the base. Sixteen programs add the complexion,
-blush, age marks, freckles, moles, a shaved beard and the roots of the hair. Three programs paint the tiles of the pores and the fine lines. A program can
+One program sets the tone. Eleven programs paint the base. Twenty-one programs add the complexion,
+blush, age marks, freckles, moles, a shaved beard, the roots of the hair and dirt. Three programs paint the tiles of the pores and the fine lines. A program can
 also supply the normal map `relief` and [material maps](#material-maps). See
 [painted skin](../../../docs/skin.md) for the recipe, regions, seams and light.
 
@@ -44,6 +44,11 @@ places in it are in pixels of the region.
 | `stubble_maps.ips` | 1080 x 585, the chart of the beards | low | The skin between dense hairs is matt. The same borders, without marks. |
 | `scalp.ips` | 1536 x 1536, the scalp chart | medium | The roots of the hair through the mesh region `scalp`: the shade, a dot for each group of hairs, short stubs at the hairline and the part. It imports the hairline and the part from `../hair/layout.ips`. |
 | `moles_head.ips`, `moles_body.ips` | head, body | high | Small dark moles, most of them a little raised; rarely a light brown or a red birthmark on the body. Relief: the raised moles. |
+| `dirt_head.ips` | 1380 x 1460 | high | Grime as color: a dull film, dense on the neck, the smears of dirty fingers with faint streaks, dark lines in the folds of the face and the neck, and single grains. The film has the same patches on both sides, the smears have places of their own. |
+| `dirt_head_maps.ips` | 690 x 730 | high | The film and the smears of `dirt_head.ips` as maps: dull and rough. |
+| `dirt_hand.ips` | 806 x 778 | high | The film on the hand, worn places over the joints and on the finger tips, dark creases and lines of the palm from the streams of `hand.ips`, and through the regions of the nails a dark edge under and around each nail. |
+| `dirt_hand_maps.ips` | 403 x 389 | high | The film, the worn places and dull nails as maps. |
+| `dirt_body.ips` | 766 x 1720 | medium | The film goes on over the neck and the forearm, and lies on the elbow and the knee through the regions of those names. |
 | `pores.ips` | 1024 x 1024 | low | The tile of the pores, 40 by 40 mm, without a seam: a round pit in each cell of a wrapped lattice, some large and most small, furrows between them, and grain. |
 | `swell.ips` | 1024 x 1024 | low | Slow bumps and hollows of two to four millimetres. bevy-human adds their slopes to both tiles. At the distance of a portrait they break up a highlight that would look like wax. |
 | `furrows.ips` | 1024 x 1024 | low | The tile of the fine lines, 40 by 40 mm, without a seam: a net of lines along the diagonals of a wrapped lattice, which divides the skin into soft cushions, and finer lines on them. |
@@ -54,8 +59,9 @@ Use the tone and the layers to change the appearance of the skin.
 
 The material `Skin` of `skin.ips` has the greys of the maps: `rough` (roughness), `shine` (specular
 reflection), `coat` (clear coat and its roughness), `scatter` (subsurface scattering), `thin` (thickness),
-and `shade` (ambient occlusion), each with variants for the parts of the body, and `rough_flush` and
-`shine_freckle` for the layers. The colors whose names start with
+and `shade` (ambient occlusion), each with variants for the parts of the body, and `rough_flush`,
+`shine_freckle` and `shine_dirt` for the layers. `matt_beard` and `matt_dirt` are what a layer that lies on the skin
+leaves of its smoothness. The colors whose names start with
 `grain` place the tiles of the fine relief: red is the depth of the pores and green is the depth of the fine lines.
 
 | Program | Outputs | Maps |
@@ -76,6 +82,7 @@ and `shade` (ambient occlusion), each with variants for the parts of the body, a
 | `blush_*.ips` | `finish` | The warm skin of the blush is a little smoother. |
 | `freckles_*.ips` | `shine` | Each freckle reflects a little less light. |
 | `stubble_maps.ips` | `finish` | What is left of the smoothness: in a layer that lies on the skin, this map multiplies one minus the roughness. |
+| `dirt_head_maps.ips`, `dirt_hand_maps.ips`, `dirt_body.ips` | `finish`, `shine` | The same for dirt, which also hardly reflects. |
 
 `blush_*.ips` paint the color and the roughness with the same function `spots`, and `freckles_*.ips` paint the
 color and the reflection with the same mask, so each map is where its marks are.
@@ -105,6 +112,9 @@ fork on `side`, so both sides and all regions of one human agree.
 | `age_head.ips` | `age` with the side | The spots and the vessels. |
 | `stubble.ips` | `border`, `patches` | The bays in the borders of the beard, and its thin places. |
 | `stubble.ips` | `tips` | The place, length and way of each hair. |
+| `dirt_*.ips` | `dirt`, then `grime` | The patches of the film. On the head and the neck both sides have the same. |
+| `dirt_head.ips`, `dirt_head_maps.ips` | `dirt` with the side, then `swipes`, `grain`, `grit` | The smears of the fingers, their streaks, and the grains. |
+| `dirt_hand.ips` | `dirt`, then `nails` with the side | How much dirt each nail has. |
 | `pores.ips`, `furrows.ips`, `swell.ips` | `places`, `sizes`, `turns`, `first`, `second`, `across`, `grain` | One seed for all humans. |
 | `freckles_*.ips` | `freckles`, `freckle tint` | Whether there are freckles (for half of the seeds), how many, and their color. |
 | `freckles_*.ips` | `freckle spots`, `small freckles`, `freckle keep`, `freckle clusters`, with the side | The places of the freckles. |
@@ -115,7 +125,8 @@ fork on `side`, so both sides and all regions of one human agree.
 ## Inputs
 
 Each program has the inputs `tone` (a transparent color paints with a default tone),
-`side` (0 or 1), and `age` (0 to 1, from `body.age`). bevy-human sets them for each run.
+`side` (0 or 1), `age` (0 to 1, from `body.age`) and `gender` (0 to 1, from `body.gender`; 1 is a man).
+bevy-human sets them for each run. `tone.ips` has only `tone` and `gender`.
 
 | Program | Input | Values |
 | --- | --- | --- |
@@ -131,8 +142,11 @@ Each program has the inputs `tone` (a transparent color paints with a default to
 | `freckles_*.ips` | `amount` | `-1` rolls. bevy-human accepts `0` to `1`. |
 | `freckles_*.ips` | `tint` | A transparent color rolls a brown of the tone. |
 | `moles_*.ips` | `amount` | `-1` rolls. bevy-human accepts `0` to `1`. |
-| `stubble.ips` | `amount`, `length`, `gray` | `0` to `1`. |
+| `stubble.ips`, `stubble_maps.ips` | `amount`, `length`, `gray` | `0` to `1`. |
+| `stubble.ips`, `stubble_maps.ips` | `lip`, `chin` | `0` to `1` for the moustache and the goatee. `-1`: as `amount`. |
 | `stubble.ips` | `tint` | The color of the hair. A transparent color is a dark brown. |
+| `dirt_*.ips` | `amount` | `0` to `1`. |
+| `dirt_*.ips` | `tint` | The color of the dirt. A transparent color is a brown soot. |
 
 The tables `human_core::skin::INPUTS` and `human_core::skin::LAYERS` specify the names and ranges. A test compares the names and the
 kinds with the compiled programs, and the size of the image of each program with its canvas: the canvas of its region, or twice
