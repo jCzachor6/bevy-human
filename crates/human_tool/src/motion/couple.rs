@@ -106,6 +106,8 @@ fn way(woman: bool) -> Vec<Stop> {
     };
     let facing = -90.0 * side;
     let home = APART * side;
+    // Both stand a little open to the people who watch, and look at each other.
+    let open = if woman { 6.0 } else { -12.0 };
     // Balance: to one side and back.
     for (beat, z) in [
         (0.0, 0.0),
@@ -118,7 +120,7 @@ fn way(woman: bool) -> Vec<Stop> {
         (7.0, 0.0),
         (8.0, 0.0),
     ] {
-        stop(beat, home, z, facing);
+        stop(beat, home, z, facing + open);
     }
     // Claps: a little apart.
     stop(9.0, home * 1.12, 0.0, facing);
@@ -172,7 +174,7 @@ fn way(woman: bool) -> Vec<Stop> {
         stop(40.2, -0.38, 0.0, -270.0);
     }
     // Bow and curtsy, and back to the hands.
-    let end = if woman { -1530.0 } else { -270.0 };
+    let end = open + if woman { -1530.0 } else { -270.0 };
     stop(42.0, home * 1.5, 0.0, end);
     stop(45.6, home * 1.5, 0.0, end);
     stop(48.0, home, 0.0, end);
@@ -345,8 +347,9 @@ fn keys(woman: bool, left: bool) -> Vec<Key> {
     if left {
         keys.push(free(16.6, 23.1));
         if !woman {
-            // He turns to the front before he takes her hand.
-            keys.push(key(24.1, 24.3, SIDE, 14.0, PALM));
+            // He turns to the front before he takes her hand, and the hand goes around the ends of the sash.
+            let around = At::Body(hanging(0.310, 0.130, 0.240, 30.0));
+            keys.push(key(24.1, 24.3, around, 30.0, PALM));
         }
     } else {
         keys.push(key(16.7, 23.3, At::Floor(star), 40.0, GRIP));
