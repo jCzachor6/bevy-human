@@ -1,7 +1,7 @@
 // Layout 1. Distances are in head widths. The hair of the upper head rises from a side part,
-// sweeps back over the tops of the ears and meets in a tie behind the head. The tie carries a
-// small tail. The hair below it falls loose in long waves before and behind the shoulders. Thin
-// locks frame the face, and single hairs stand off the crown.
+// falls to the temples, goes back over the tops of the ears and meets in a tie behind the head.
+// Its tail lies in the loose hair below it, which falls in long waves before and behind the
+// shoulders. Three full locks on each side frame the face, and single hairs stand off the crown.
 import chart from "layout.ips"
 
 asset HalfTail {
@@ -79,7 +79,8 @@ asset HalfTail {
     for i in 0..52 {
       side = float(i % 2 * 2 - 1)
       stream.push(seed.initial().fork("bank").fork(i))
-      b = 0.05 + (float(i / 2) + (0.0 to 0.9)) * 0.040
+      // The first ones grow just behind the outline.
+      b = min(0.05 + (float(i / 2) + (0.0 to 0.9)) * 0.044, 1.115 - (0.0 to 0.05))
       row = chart.Part(at = part, polar = b, beside = side * (-0.050 to 0.004))
       a = row.azimuth
       stream.pop()
@@ -88,7 +89,7 @@ asset HalfTail {
       long = i % 4 < 2
       knots = drawn + 2
       if (long) { knots = drawn + fallen }
-      place(s, 1000 + i, 1 + i % 4 / 2, 5, first, knot, knots)
+      place(s, 1000 + i, 1 + i % 4 / 2, 0, first, knot, knots)
       gather(s, 1000 + i, long, tie, part, side, max(0.05, line.inside), reach, lean, fullness, curl)
       ties = {1.0, float(drawn - 1)}
       first = first + 1
@@ -135,19 +136,29 @@ asset HalfTail {
         knot = knot + 7
       }
     }
-    // Thin locks that frame the face, five on each side, each of three guides.
-    for i in 0..30 {
-      n = i / 3
+    // Three full locks on each side that fall before the ear and frame the face, each of six guides,
+    // and one thin lock beside them.
+    for i in 0..42 {
+      n = i / 6
+      member = i % 6
+      if (i >= 36) { n = 6 + i % 2; member = 6 + i / 2 % 3 }
       side = float(n % 2 * 2 - 1)
       stream.push(seed.initial().fork("frame").fork(n))
-      a = side * (0.26 + (float(n / 2) + (0.0 to 0.7)) * 0.17)
-      line = chart.Hairline(angle = a, temples = temples, bays = bays(a))
-      b = line.limit - line.steep * (0.04 to 0.14)
+      a = side * (0.40 + (float(n / 2) + (0.0 to 0.6)) * 0.24)
+      if (n >= 6) { a = side * (0.26 to 0.40) }
       stream.pop()
+      stream.push(seed.initial().fork("frame").fork(100 + i))
+      a = a + (-0.07 to 0.07)
+      deep = 0.04 to 0.20
+      stream.pop()
+      line = chart.Hairline(angle = a, temples = temples, bays = bays(a))
+      b = line.limit - line.steep * deep
       s = chart.Scalp(azimuth = a, polar = b)
-      tile = 1
-      if (i % 3 == 0) { tile = 0 }
-      tress(s, 2500 + i, n, i % 3, 2, tile, first, knot, side, length, curl)
+      kind = 2
+      tile = 0
+      if (member == 0) { kind = 1 }
+      if (member >= 4) { tile = 1 }
+      tress(s, 2500 + i, n, member, kind, tile, first, knot, side, length, curl)
       ties = {0.0, 0.0}
       first = first + 1
       knot = knot + whole
@@ -180,9 +191,10 @@ asset HalfTail {
 
   place(s: chart.Scalp, id: i32, kind: i32, tile: i32, order: i32, start: i32, count: i32) {
     lock = 0x10000 + id
-    // The tail is made of locks of its own, and the three guides of a thin lock belong together.
+    // The tail is made of locks of its own, and the guides of a lock at the face belong together.
     if (id < 2000) { lock = 0x20000 + tail(id) }
-    if (id >= 2500 && id < 3000) { lock = 0x30000 + (id - 2500) / 3 }
+    if (id >= 2500 && id < 2536) { lock = 0x30000 + (id - 2500) / 6 }
+    if (id >= 2536 && id < 3000) { lock = 0x30006 + id % 2 }
     if (id >= 4000) { lock = 0x40000 + fallen_lock(s, id) }
     roots = {s.u, s.v}
     groups = {float(id), float(lock)}
@@ -208,7 +220,7 @@ asset HalfTail {
   sag_of(s: chart.Scalp, part: f32, side: f32, own: f32) -> f32 {
     wide = 0.34
     if (side * part < 0.0) { wide = 0.42 }
-    return wide * lerp(0.62, 1.12, own) * smoothstep(0.05, 1.00, s.polar) * smoothstep(-0.25, 0.60, s.z) * lerp(1.0, 0.55, smoothstep(0.55, 1.20, abs(s.azimuth)))
+    return wide * lerp(0.88, 1.06, own) * clamp((s.polar - 0.05) / 1.05, 0.0, 1.0) * smoothstep(-0.25, 0.60, s.z) * lerp(1.0, 0.55, smoothstep(0.55, 1.20, abs(s.azimuth)))
   }
 
   // The height of the hair of a root above the head: hair from the part and the crown lies on top.
@@ -427,29 +439,34 @@ asset HalfTail {
     }
   }
 
-  // A thin lock before the ear and across the temple. The three guides of a lock share its way.
+  // A lock before the ear that frames the face, or a thin one across the temple. The guides of a lock
+  // share its way: they come from their own roots, lie side by side and meet again at the tip.
   tress(s: chart.Scalp, id: i32, n: i32, member: i32, kind: i32, tile: i32, order: i32, start: i32, side: f32, size: f32, curl: f32) {
-    stream.push(seed.initial().fork("frame").fork(100 + n))
-    // The locks of a side have different lengths, from the cheek to the chest.
-    fall = (0.75 + 0.62 * fract_of(float(n / 2) * 0.62) + 0.14 * float(n / 2) + (-0.10 to 0.10)) * size
-    leave = 0.66 + 0.105 * float(n / 2) + (0.0 to 0.09)
-    polar = 1.34 to 1.52
-    rise = 0.060 to 0.120
+    thin = n >= 6
+    stream.push(seed.initial().fork("frame").fork(200 + n))
+    // The locks of a side have different lengths, from the collar to the chest.
+    fall = (1.30 + 0.55 * fract_of(float(n / 2) * 0.62 + 0.25 * side) + (-0.08 to 0.16)) * size
+    leave = 0.86 + 0.20 * float(n / 2) + (-0.04 to 0.05)
+    polar = 1.40 to 1.54
+    rise = 0.070 to 0.105
     phase = 0.0 to 6.2831853
-    rate = 4.4 to 7.6
-    beat = 0.7 to 1.3
-    bow = -0.03 to 0.09
+    rate = 5.0 to 7.4
+    beat = 0.8 to 1.25
+    if (thin) { leave = 0.70 to 0.80; fall = fall * (0.50 to 0.85) }
     stream.pop()
     stream.push(seed.initial().fork("hair").fork(id))
-    leave = leave + (-0.05 to 0.05)
-    rise = rise + (-0.012 to 0.012)
-    late = -0.5 to 0.5
-    fall = fall * (0.80 to 1.06)
+    beside = -0.050 to 0.050
+    above = -0.014 to 0.018
+    late = -0.30 to 0.30
+    shorter = 0.74 to 1.04
     wild = -1.0 to 1.0
-    width = 0.022 to 0.034
-    if (member > 0) { width = 0.018 to 0.030 }
+    width = 0.036 to 0.050
+    if (member >= 4) { width = 0.020 to 0.032 }
+    if (thin) { width = 0.012 to 0.022; beside = beside * 0.4 }
     stream.pop()
+    fall = fall * shorter
     place(s, id, kind, tile, order, start, whole)
+    // Where the lock starts to hang, and the place of this guide beside it.
     e = chart.Scalp(azimuth = side * leave, polar = polar)
     off = rise + 0.02
     ex = e.px + e.x * off
@@ -465,25 +482,29 @@ asset HalfTail {
       if (k < dome) {
         t = pow(float(k) / float(dome - 1), 1.45)
         g = chart.Sweep(ax = s.x, ay = s.up, az = s.z, bx = e.x, by = e.up, bz = e.z, t = t)
-        up = rise * (1.0 - exp(-t * way_long / 0.10)) + 0.02 * t * t
-        bend = bow * sin(t * 3.14159265)
-        x = g.x * (0.5 + up) + bend * e.sz * side
-        y = g.y * (0.64 + up) + abs(bend) * 0.4
-        z = g.z * (0.64 + up) - bend * e.sx * side
-        w = width * lerp(0.5, 1.0, smoothstep(0.0, 0.4, t))
+        up = (rise + above) * (1.0 - exp(-t * way_long / 0.10)) + 0.02 * t * t
+        x = g.x * (0.5 + up) + beside * t * e.sz * side
+        y = g.y * (0.64 + up)
+        z = g.z * (0.64 + up) - beside * t * e.sx * side
+        knot(s, x, y, z, width * lerp(0.5, 1.0, smoothstep(0.0, 0.4, t)), k)
       } else {
         q = float(k - dome + 1) / float(whole - dome)
         d = q * fall
-        swing = (0.020 + 0.075 * curl) * beat * smoothstep(0.0, 0.5, d)
-        turn = phase + late * q + d * rate
-        down = chart.Fall(tx = vx / speed, ty = vy / speed, tz = vz / speed, bend = 0.17, d = d)
-        apart = wild * 0.05 * q * q
-        x = ex + down.x + e.sx * swing * cos(turn) + e.sz * (swing * sin(turn) * side + apart)
+        // A soft wave that grows down the lock.
+        swing = (0.014 + 0.100 * curl) * beat * smoothstep(0.0, 0.7, d)
+        turn = phase + late + d * rate
+        down = chart.Fall(tx = vx / speed, ty = vy / speed, tz = vz / speed, bend = 0.20, d = d)
+        // The guides come together toward the tip, and a few hairs leave the lock.
+        near = beside * lerp(1.0, 0.30, smoothstep(0.15, 1.0, q))
+        if (member >= 4) { near = near * 1.5 + wild * 0.05 * q * q }
+        out = above * (1.0 - q) + swing * 0.8 * cos(turn)
+        across = near + swing * sin(turn)
+        tuck = 0.05 * smoothstep(0.0, 0.45, d) * lerp(1.0, 0.3, smoothstep(0.8, 1.4, d))
+        x = ex + down.x + e.sx * out + e.sz * across * side - side * tuck
         y = ey + down.y
-        z = ez + down.z + e.sz * swing * cos(turn) - e.sx * (swing * sin(turn) * side + apart) + 0.08 * smoothstep(0.3, 1.2, d)
-        w = width * (1.0 - 0.80 * smoothstep(0.45, 1.0, q))
+        z = ez + down.z + e.sz * out - e.sx * across * side + 0.05 * smoothstep(0.3, 1.2, d)
+        knot(s, x, y, z, width * (1.0 - 0.84 * smoothstep(0.45, 1.0, q)), k)
       }
-      knot(s, x, y, z, w, k)
     }
   }
 

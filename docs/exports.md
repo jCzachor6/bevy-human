@@ -224,7 +224,7 @@ Release `1.0.0` removes these parts:
 ## Upgrade to 0.7
 
 The `0.7.x` line replaces the old scalp hair with the optional `hair` object of a recipe and the crate
-`bevy_human_hair`, with five [styles](hair.md). The bake and GLB include one masked scalp surface with the
+`bevy_human_hair`, which has its own [styles](hair.md). The bake and GLB include one masked scalp surface with the
 same rest geometry as the preview.
 
 - The recipe has no `hair` attachment slot and no `physics.hair`. Both fail at their field,

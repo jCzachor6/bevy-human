@@ -14,7 +14,7 @@ rig, the hair follows the head and a beard follows the face, and with `hair.moti
 | `tied_tail` | 0.30 | Roots that point to a high tie. The tail opens below its band. Short hairs stay loose at the ears. | `hair-tied-tail` |
 | `tight_coils` | 0.85 | Clusters of coils with their own radius, pitch, phase and length around a dense middle. | `hair-tight-coils` |
 | `low_knot` | 0.30 | A part beside the middle. The hair sweeps in loose arcs over the temples and the ears to a low tie at the nape, with a short full tail. Thin locks escape at the temples, the ears and the nape. | `hair-low-knot` |
-| `half_tail` | 0.35 | A part beside the middle. The hair of the upper head goes back to a tie behind it. The rest falls loose before and behind the shoulders, and thin locks frame the face. | `hair-half-tail` |
+| `half_tail` | 0.35 | A part beside the middle. The hair of the upper head falls to the temples and goes back above the ears to a tie. The rest hangs loose before and behind the shoulders, and three full, softly waved locks on each side frame the face. | `hair-half-tail` |
 
 The examples are recipes in `assets/humans/`. Each one walks, wears the casual suit and asks
 for hair motion. The seed varies the part, the groups, the ends and the stray hairs. The

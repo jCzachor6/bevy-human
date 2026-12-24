@@ -39,13 +39,21 @@ asset Hairline {
       place = chart.Along(t = (float(i) + (0.0 to 1.0)) / 176.0 * 2.0 - 1.0)
       a = place.angle
       line = chart.Hairline(angle = a, temples = temples, bays = bays(a))
-      // Below hair that stands up at the forehead only the first centimeter shows.
       stands = standing(a, front, mode)
-      b = line.limit + line.steep * (0.030 - lerp(0.150, 0.080, stands) * (0.0 to 1.0))
-      size = (0.15 to 0.25) * length * lerp(1.0, 0.45, stands)
+      deep = 0.0 to 1.0
+      b = line.limit + line.steep * (0.030 - 0.150 * deep)
+      size = (0.15 to 0.25) * length
       width = (0.036 to 0.052) * sqrt(fullness)
-      stream.pop()
       tile = 8
+      if (stands > 0.3) {
+        // Beside a part everybody sees the first hairs. They have all lengths, and before the outline
+        // only a few of them stand alone.
+        b = line.limit + line.steep * (0.016 - 0.130 * pow(deep, 0.8))
+        size = (0.07 + 0.20 * pow(0.0 to 1.0, 1.5)) * length
+        width = width * 0.62
+        if (deep < 0.30) { tile = 11 }
+      }
+      stream.pop()
       if (mode == 0) { tile = 3; size = size * 0.55 }
       grow(4194304 + i, 2, tile, first, a, b, size, width, front, temple, side, nape, 0.16, curl, part, mode)
       first = first + 1
@@ -115,8 +123,10 @@ asset Hairline {
       half = chart.Side(at = part, polar = b, sx = s.sx, sz = s.sz)
       turned = -half.sign
       beside = abs(s.sx * s.down - half.line)
-      way = max(way, lerp(lerp(1.35, 0.50, stands), 0.0, smoothstep(0.02, 0.30, beside)))
-      rise = rise + 0.45 * stands
+      // It lies along the hair that is combed over it, and each hair a little otherwise.
+      way = max(way, lerp(1.35, 1.0 * stands, smoothstep(0.02, 0.45, beside)))
+      own = own * lerp(1.0, 2.6, stands)
+      rise = rise * lerp(1.0, 0.8, stands)
     }
     x = s.px
     y = s.py

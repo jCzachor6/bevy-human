@@ -71,7 +71,8 @@ asset LowKnot {
     for i in 0..52 {
       side = float(i % 2 * 2 - 1)
       stream.push(seed.initial().fork("bank").fork(i))
-      b = 0.05 + (float(i / 2) + (0.0 to 0.9)) * 0.040
+      // The first ones grow just behind the outline.
+      b = min(0.05 + (float(i / 2) + (0.0 to 0.9)) * 0.044, 1.115 - (0.0 to 0.05))
       row = chart.Part(at = part, polar = b, beside = side * (-0.050 to 0.004))
       a = row.azimuth
       stream.pop()
@@ -80,7 +81,7 @@ asset LowKnot {
       long = i % 4 < 2
       knots = drawn + 2
       if (long) { knots = drawn + fallen }
-      place(s, 1000 + i, 1 + i % 4 / 2, 5, first, knot, knots)
+      place(s, 1000 + i, 1 + i % 4 / 2, 0, first, knot, knots)
       gather(s, 1000 + i, long, tie, part, side, max(0.05, line.inside), reach, lean, fullness, curl)
       ties = {1.0, float(drawn - 1)}
       first = first + 1
@@ -149,7 +150,7 @@ asset LowKnot {
       first = first + 1
       knot = knot + 7
     }
-    // Thin locks that escaped, each of three guides: four on each side before the ear, and three at
+    // Thin locks that escaped, each of three guides: on each side four before the ear and three at
     // the nape.
     for i in 0..42 {
       n = i / 3
@@ -221,7 +222,7 @@ asset LowKnot {
   sag_of(s: chart.Scalp, part: f32, side: f32, own: f32) -> f32 {
     wide = 0.36
     if (side * part < 0.0) { wide = 0.46 }
-    return wide * lerp(0.72, 1.10, own) * smoothstep(0.05, 1.00, s.polar) * smoothstep(-0.25, 0.60, s.z) * lerp(1.0, 0.55, smoothstep(0.55, 1.20, abs(s.azimuth)))
+    return wide * lerp(0.84, 1.08, own) * clamp((s.polar - 0.05) / 1.05, 0.0, 1.0) * smoothstep(-0.25, 0.60, s.z) * lerp(1.0, 0.55, smoothstep(0.55, 1.20, abs(s.azimuth)))
   }
 
   // The height of the hair of a root above the head: hair from the part and the crown lies on top.
