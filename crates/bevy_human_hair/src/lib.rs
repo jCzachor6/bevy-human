@@ -162,7 +162,7 @@ mod tests {
         assert_eq!(
             ContentDigest::of(&bytes).to_string(),
             include_str!("../programs/sources.sha256").trim(),
-            "run scripts/build-ips.sh with SDK 2.1.2"
+            "run scripts/build-ips.sh with SDK 2.2.0"
         );
     }
 }

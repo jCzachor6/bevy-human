@@ -87,7 +87,7 @@ See [the starter systems](docs/integration.md#move-and-equip-the-player) and
 `human_tool` separates CLI parsing, application services, data interfaces, and local
 adapters. See [tool architecture](docs/tool-architecture.md) for reuse and extension.
 
-`human_face` runs its programs on the crate [`infinite_props`](https://crates.io/crates/infinite_props) 2.1.2,
+`human_face` runs its programs on the crate [`infinite_props`](https://crates.io/crates/infinite_props) 2.2.0,
 the Infinite Props runtime without an engine. The source of that crate is in the repository
 [bevy-infinite-props](https://github.com/jCzachor6/bevy-infinite-props).
 

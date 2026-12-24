@@ -6,7 +6,7 @@
 #
 #   scripts/build-ips.sh [IPC] [--hair-only]
 #
-# IPC is the Infinite Props compiler `ipc` of SDK 2.1.2 (by default `ipc` on PATH, or
+# IPC is the Infinite Props compiler `ipc` of SDK 2.2.0 (by default `ipc` on PATH, or
 # $IPROP_SDK/bin/ipc). Its runner `ipgen` is in the same place. Each face .iprop gets a .sha256 file with the hash of its source.
 # The skin programs share source files, so they get one hash of all their sources, and so does
 # the makeup.

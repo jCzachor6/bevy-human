@@ -389,7 +389,7 @@ Another solver can give the surfaces that it moves with `HairLiveSurfaces` in th
 
 ## Build and use the programs
 
-After you edit an IPS file, use the compiler from Infinite Props SDK 2.1.2.
+After you edit an IPS file, use the compiler from Infinite Props SDK 2.2.0.
 
 ```sh
 scripts/build-ips.sh "$IPROP_SDK/bin/ipc" --hair-only
