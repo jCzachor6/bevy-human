@@ -377,9 +377,11 @@ fn submit_recipe(
     match HumanRecipe::from_json(&text) {
         Ok(recipe) => {
             let mut recipe = recipe.into_recipe();
-            #[cfg(not(feature = "tinynedo"))]
-            if recipe.physics.breasts.enabled || recipe.physics.cloth.enabled {
-                warn!("Recipe physics needs the tinynedo feature. The preview will use skinning.");
+            #[cfg(not(feature = "cloth-motion"))]
+            if recipe.physics.cloth.enabled {
+                warn!(
+                    "Moving garments need the cloth-motion feature. The preview will use skinning."
+                );
             }
             #[cfg(not(feature = "hair-motion"))]
             let hair = recipe.hair.as_ref().is_some_and(|hair| hair.motion);

@@ -127,6 +127,7 @@ fn plain_material() -> ResolvedMaterial {
             occlusion_texture: None,
             alpha_cutoff: None,
             flip_normal_y: false,
+            garment: None,
             diagnostics: Vec::new(),
         },
         color: None,
@@ -189,12 +190,10 @@ impl Glb {
     fn blob(&self) -> &[u8] {
         self.document.blob.as_deref().unwrap()
     }
-    /// Sample one animation by linear interpolation, as a glTF viewer does.
-    fn sample(&self, animation: &str, time: f32, joints: usize) -> Vec<LocalTransform> {
-        let mut locals: Vec<LocalTransform> = self
-            .document
-            .nodes()
-            .take(joints)
+    /// The transforms of the joints without an animation.
+    fn pose(&self, joints: usize) -> Vec<LocalTransform> {
+        let nodes = self.document.nodes().take(joints);
+        nodes
             .map(|node| {
                 let (translation, rotation, scale) = node.transform().decomposed();
                 LocalTransform {
@@ -203,7 +202,11 @@ impl Glb {
                     scale: scale.into(),
                 }
             })
-            .collect();
+            .collect()
+    }
+    /// Sample one animation by linear interpolation, as a glTF viewer does.
+    fn sample(&self, animation: &str, time: f32, joints: usize) -> Vec<LocalTransform> {
+        let mut locals = self.pose(joints);
         let animation = self
             .document
             .animations()
@@ -520,7 +523,7 @@ fn a_real_baked_human_keeps_complete_weights_rig_and_provenance() {
         assert!(brows.uvs.iter().any(|uv| half.contains(&uv.y)));
     }
     let rig = reopened.rig.as_ref().unwrap();
-    assert_eq!(rig.names.len(), 146);
+    assert_eq!(rig.names.len(), 129);
     assert_eq!(&rig.names[..65], &UAL1_JOINT_NAMES[..]);
     assert_eq!(reopened.identity.packages.len(), 4);
     assert_eq!(reopened.identity.notices.len(), 4);
@@ -713,6 +716,57 @@ fn a_real_glb_has_the_fitted_skin_textures_and_the_adapted_clip() {
         extras["animation"]["adapter_version"],
         ANIMATION_ADAPTER_VERSION
     );
+}
+
+/// A viewer of the file shows the expression of the recipe: the joints of the face keep their ways and
+/// sizes, and the four influences of a vertex are enough for the lips.
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core, ual.core, and human.wardrobe"]
+fn a_glb_smiles_like_the_human_in_the_engine() {
+    let mut recipe: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../assets/humans/dressed-walk.human.json"
+    ))
+    .unwrap();
+    recipe["pose"] = serde_json::json!({
+        "expression": {"asset": "human.core/expressions/smile", "weight": 1.0}
+    });
+    let built = build(&recipe.to_string());
+    let (bytes, _) = write_glb(&built.human, &built.materials, &[]).unwrap();
+    let glb = Glb::parse(&bytes);
+    let rig = built.human.rig.as_ref().unwrap();
+    let joints = glb.pose(rig.names.len());
+    let corner = rig.names.iter().position(|name| name == "lip_corner_l");
+    let corner = corner.unwrap();
+    let way = joints[corner].translation - rig.rest_local[corner].translation;
+    assert!(way.length() > 0.005, "{way}");
+
+    let [file, live] = [&joints, &rig.pose_local].map(|own| rig.joint_matrices(own).unwrap());
+    let body = &built.human.meshes[0];
+    let primitive = glb.document.meshes().next().unwrap();
+    let primitive = primitive.primitives().next().unwrap();
+    let reader = primitive.reader(|_| Some(glb.blob()));
+    let own = reader.read_joints(0).unwrap().into_u16();
+    let own = own.zip(reader.read_weights(0).unwrap().into_f32());
+    let (mut moved, mut worst) = (0, 0f32);
+    for ((position, influences), (joints, weights)) in
+        body.positions.iter().zip(&body.weights).zip(own)
+    {
+        let four: Vec<Influence> = joints
+            .into_iter()
+            .zip(weights)
+            .filter(|(_, weight)| *weight > 0.0)
+            .map(|(joint, weight)| Influence {
+                bone: u32::from(joint),
+                weight,
+            })
+            .collect();
+        let shown = skin_position(*position, &four, &file).unwrap();
+        let wanted = skin_position(*position, influences, &live).unwrap();
+        worst = worst.max(shown.distance(wanted));
+        moved += usize::from(wanted.distance(*position) > 0.004);
+    }
+    assert!(moved > 500, "{moved} vertices smile");
+    assert!(worst < 0.0015, "{worst} m");
 }
 
 /// The painted maps go to the glTF textures and material extensions that read their

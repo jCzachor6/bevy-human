@@ -1,16 +1,9 @@
 #![doc = include_str!("../README.md")]
 pub mod assets;
 mod cache;
-#[cfg(feature = "tinynedo")]
-mod cloth;
-pub mod components;
-#[cfg(feature = "tinynedo")]
-pub use cloth::{
-    HumanCloth, HumanClothPlugin, HumanClothStatus, HumanSimulationSettings,
-    HumanSimulationSupport, HumanSoftBody, HumanSoftBodyPlugin, HumanSoftBodyStatus,
-};
 #[cfg(feature = "cloth-motion")]
 mod cloth_motion;
+pub mod components;
 #[cfg(feature = "cloth-motion")]
 pub use cloth_motion::{HumanClothMotion, HumanClothMotionStatus};
 mod dimensions;
@@ -28,20 +21,10 @@ mod partner;
 pub use partner::HumanPartner;
 mod playback;
 mod registry;
-#[cfg(any(
-    feature = "tinynedo",
-    feature = "hair-motion",
-    feature = "cloth-motion"
-))]
-mod simulation;
-#[cfg(any(
-    feature = "tinynedo",
-    feature = "hair-motion",
-    feature = "cloth-motion"
-))]
-pub use simulation::HumanSimulationReset;
 #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
-pub use simulation::HumanWind;
+mod simulation;
+#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
+pub use simulation::{HumanSimulationReset, HumanWind};
 #[cfg(feature = "render")]
 pub mod shading;
 #[cfg(feature = "render")]
@@ -259,11 +242,7 @@ impl Plugin for HumanPlugin {
                     .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
             );
         }
-        #[cfg(any(
-            feature = "tinynedo",
-            feature = "hair-motion",
-            feature = "cloth-motion"
-        ))]
+        #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
         simulation::install(app);
         #[cfg(feature = "hair-motion")]
         hair_motion::plugin(app);
@@ -280,14 +259,6 @@ impl Plugin for HumanPlugin {
 }
 
 pub mod prelude {
-    #[cfg(any(
-        feature = "tinynedo",
-        feature = "hair-motion",
-        feature = "cloth-motion"
-    ))]
-    pub use crate::HumanSimulationReset;
-    #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
-    pub use crate::HumanWind;
     pub use crate::{
         HumanAction, HumanActionCancel, HumanActionClips, HumanActionMask, HumanActionSet,
         HumanActions, HumanActive, HumanAnimation, HumanAnimationEvent, HumanAnimationEventKind,
@@ -306,15 +277,12 @@ pub mod prelude {
         HumanSocket, HumanSocketBinding, HumanSocketMissing, JointRole, LocomotionRole,
         PackageLimits, PackageSource,
     };
-    #[cfg(feature = "tinynedo")]
-    pub use crate::{
-        HumanCloth, HumanClothPlugin, HumanClothStatus, HumanSimulationSettings,
-        HumanSimulationSupport, HumanSoftBody, HumanSoftBodyPlugin, HumanSoftBodyStatus,
-    };
     #[cfg(feature = "cloth-motion")]
     pub use crate::{HumanClothMotion, HumanClothMotionStatus};
     #[cfg(feature = "hair-motion")]
     pub use crate::{HumanHairMotion, HumanHairMotionStatus};
+    #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
+    pub use crate::{HumanSimulationReset, HumanWind};
     #[cfg(feature = "render")]
     pub use crate::{edit_human_image, edit_human_material, human_material};
     pub use human_core::{HumanError, HumanRecipe, recipe::ValidatedRecipe};

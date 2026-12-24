@@ -1,6 +1,7 @@
 //! Worker-side preparation. No world assets change until every surface is ready.
 pub(crate) mod blocks;
 mod detail;
+mod garment;
 mod hair;
 mod uploads;
 use crate::cache::Cache;
@@ -20,15 +21,16 @@ use blocks::{Blocks, Content};
 pub(crate) use detail::{Spec, prepare_level};
 use human_assets::{
     data::NativeMaterial,
-    export::{Materials, TextureImage, body_material},
+    export::{MaterialTexture, Materials, TextureImage, body_material},
 };
 use human_core::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult,
     build::GenerationProducts,
     face::{FaceKind, strands::Strands},
+    garment::GarmentLook,
     geometry::RenderGeometry,
     hair::HairKind,
-    recipe::{Skinning, Surface},
+    recipe::{GarmentInputs, Skinning, Surface},
     rig::{Influence, gpu4_weights},
 };
 use human_face::MapKind;
@@ -46,6 +48,8 @@ pub(crate) struct RenderCache {
     paints: Arc<Cache<PaintKey, Paint>>,
     archives: Option<Arc<Cache<PaintKey, detail::Archive>>>,
     meshes: Arc<Cache<MeshKey, RestMesh>>,
+    /// The fabrics and the trims of all garments, by package path. The path has the digest.
+    shared: Arc<Cache<String, garment::SharedImage>>,
     binds: Arc<Cache<ContentDigest, Upload<SkinnedMeshInverseBindposes>>>,
     /// The skin of this build has a colour image of 4096 pixels. See `HumanSkinDetail`.
     pub fine_skin: bool,
@@ -59,6 +63,7 @@ impl Default for RenderCache {
             paints: Arc::new(Cache::new(0)),
             archives: None,
             meshes: Arc::new(Cache::new(0)),
+            shared: Arc::new(Cache::new(0)),
             binds: Arc::new(Cache::new(0)),
             fine_skin: false,
             blocks: Blocks::None,
@@ -138,18 +143,34 @@ struct Paint {
     /// The fiber images of a hair surface. Its material is a hair material, and
     /// `images` is empty.
     hair: Option<hair::HairPaint>,
+    /// The fabrics and the trims of a sewn garment.
+    garment: Option<Arc<garment::GarmentPaint>>,
+}
+
+/// What an image of a paint holds. The sheet of a garment has data in each channel, also in its
+/// first two images.
+fn content(slot: usize, garment: bool) -> Content {
+    if garment {
+        Content::Data
+    } else {
+        CONTENTS[slot]
+    }
 }
 
 impl Paint {
+    fn content(&self, slot: usize) -> Content {
+        content(slot, self.garment.is_some())
+    }
+
     /// The maps with directions and the shaders of the hair, the eyes, the brows and the lashes
-    /// need the frame of the surface.
+    /// need the frame of the surface. The cloth shader finds it on its own.
     fn needs_tangents(&self) -> bool {
         self.hair.is_some()
             || matches!(
                 FaceKind::from_material(&self.material.id),
                 Some(FaceKind::Eyes | FaceKind::Eyebrows | FaceKind::Lashes)
             )
-            || self.material.normal_texture.is_some()
+            || (self.garment.is_none() && self.material.normal_texture.is_some())
             || self.kinds.contains(&MapKind::Anisotropy)
     }
 }
@@ -164,6 +185,8 @@ struct PreparedSurface {
     overrides: Option<Surface>,
     /// The colour of the hair, for a surface with a hair paint.
     look: Option<bevy_human_hair::HairLook>,
+    /// The dyes, the wear and the dirt of a sewn garment.
+    dress: Option<GarmentLook>,
 }
 
 #[derive(Clone)]
@@ -274,7 +297,7 @@ pub(crate) fn prepare(
         None
     };
     let recipe = materials.human.recipe.recipe();
-    let mut inputs = Vec::new();
+    let mut sources = Vec::new();
     let resolved = human_core::face::resolved(recipe);
     let body_id = body_material(materials.human);
     for index in 0..=generated.attachments.len() {
@@ -343,7 +366,16 @@ pub(crate) fn prepare(
             Some(atlas) => Ok(timed(&mut times.paint, || {
                 hair::paint(id, atlas, cache.blocks)
             })),
-            None => paint(materials, id, body, cache.blocks, budget, times),
+            None => paint(materials, id, body, budget, cache, times),
+        };
+        // The values of the recipe for this garment.
+        let inputs = match (index, recipe.attachments.as_slice()) {
+            (1.., list) => {
+                let asset = &generated.attachments[index - 1].asset;
+                let found = list.iter().find(|a| a.enabled && a.asset == *asset);
+                found.map(|a| a.inputs.clone()).unwrap_or_default()
+            }
+            _ => GarmentInputs::default(),
         };
         let part = if body {
             HumanPart::Body
@@ -363,8 +395,9 @@ pub(crate) fn prepare(
             budget = budget
                 .checked_sub(archive.decode_cost)
                 .ok_or_else(over_budget)?;
-            inputs.push(detail::Input::new(
-                part, key, fit, geometry, archive, overrides, look, recipe,
+            let dress = archive.dress(&inputs);
+            sources.push(detail::Input::new(
+                part, key, fit, geometry, archive, overrides, look, dress, recipe,
             ));
             continue;
         }
@@ -398,6 +431,7 @@ pub(crate) fn prepare(
                 prepare_mesh(id, geometry, weights, skinning, tangents, atlas)
             })
         })?;
+        let dress = paint.garment.as_ref().map(|g| g.data.look(&inputs));
         surfaces.push(PreparedSurface {
             paint_key: None,
             part,
@@ -406,9 +440,10 @@ pub(crate) fn prepare(
             paint,
             overrides,
             look,
+            dress,
         });
     }
-    let source = (!inputs.is_empty()).then(|| Arc::new(detail::Source(inputs)));
+    let source = (!sources.is_empty()).then(|| Arc::new(detail::Source(sources)));
     Ok(Prepared {
         surfaces,
         times,
@@ -439,14 +474,16 @@ fn paint(
     materials: &Materials<'_>,
     id: &AssetId,
     body: bool,
-    blocks: Blocks,
     initial_budget: usize,
+    cache: &RenderCache,
     times: &mut HumanBuildTimes,
 ) -> HumanResult<Paint> {
     let mut remaining = initial_budget;
     if *id == human_core::skin::material() {
         // The first skin of the process paints the tiles that its shader needs, on this thread.
-        timed(&mut times.paint, || crate::shading::prepare_relief(blocks));
+        timed(&mut times.paint, || {
+            crate::shading::prepare_relief(cache.blocks)
+        });
     }
     let mut resolved = timed(&mut times.paint, || {
         human_assets::export::resolve_material(materials, id, body.then_some(&Surface::default()))
@@ -462,6 +499,14 @@ fn paint(
     }
     let material = resolved.material;
     let kinds = resolved.maps.kinds;
+    let garment = material
+        .garment
+        .as_ref()
+        .map(|data| {
+            let paint = || garment::GarmentPaint::new(materials, id, data, cache);
+            timed(&mut times.paint, paint).map(Arc::new)
+        })
+        .transpose()?;
     let mut images = [const { None }; 7];
     let textures = [
         resolved.color,
@@ -476,16 +521,20 @@ fn paint(
     ];
     let threads = blocks::threads();
     let mut bytes = 0;
-    for ((texture, content), slot) in textures.into_iter().zip(CONTENTS).zip(&mut images) {
+    for (k, (texture, slot)) in textures.into_iter().zip(&mut images).enumerate() {
         let Some(texture) = texture else {
             continue;
         };
+        let content = content(k, garment.is_some());
         let mut image = timed(&mut times.paint, || {
             pixels(texture, content, &mut remaining)
         })?;
+        if garment.is_some() {
+            image.sampler = garment::sheet_sampler();
+        }
         timed(&mut times.blocks, || {
             blocks::add_levels(&mut image, content, threads);
-            blocks::compress(&mut image, content, blocks, threads);
+            blocks::compress(&mut image, content, cache.blocks, threads);
         });
         if let Some(data) = &mut image.data {
             data.shrink_to_fit();
@@ -500,15 +549,12 @@ fn paint(
         bytes,
         decode_cost: initial_budget - remaining,
         hair: None,
+        garment,
     })
 }
 
 /// The first level of a texture as RGBA8. Its memory comes out of the budget of the build.
-fn pixels(
-    texture: human_assets::export::MaterialTexture,
-    content: Content,
-    budget: &mut usize,
-) -> HumanResult<Image> {
+fn pixels(texture: MaterialTexture, content: Content, budget: &mut usize) -> HumanResult<Image> {
     let usages = RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD;
     let format = Blocks::None.format(content);
     match texture.image {

@@ -8,5 +8,5 @@ pub mod text;
 pub use files::{
     ensure_distinct_output, ensure_new_output, read_limits, write_artifact, write_text,
 };
-pub use host::{HostReport, host};
+pub use host::{HostReport, host, peak_memory};
 pub use local::{LocalClips, LocalPackages, LocalRecipeReader};

@@ -958,6 +958,8 @@ fn unit(id: &str, bone: &str, rotation: Quat) -> PoseUnit {
         positive: vec![PoseChannel {
             bone: bone.into(),
             rotation,
+            translation: Vec3::ZERO,
+            scale: Vec3::ONE,
         }],
         reverse: Vec::new(),
         translation: None,
@@ -1006,11 +1008,71 @@ fn expression_weight_layers_over_face_units() {
         name: "Smile".into(),
         description: String::new(),
         units: BTreeMap::from([("Jaw".to_string(), 0.5)]),
+        half: BTreeMap::new(),
     };
     let base = BTreeMap::from([("Jaw".to_string(), 0.25)]);
     let layered = layered_face_values(&base, Some((&expression, 0.5)));
     assert!((layered["Jaw"] - 0.5).abs() < 1e-6);
     assert_eq!(base["Jaw"], 0.25);
+}
+
+#[test]
+fn an_expression_passes_through_its_own_half() {
+    let units = |list: &[(&str, f32)]| list.iter().map(|(id, v)| (id.to_string(), *v)).collect();
+    let smile = PoseExpression {
+        id: asset("test.core/expressions/smile"),
+        name: "Smile".into(),
+        description: String::new(),
+        units: units(&[("Corners", 1.0), ("Lips", 0.8)]),
+        half: units(&[("Corners", 0.6)]),
+    };
+    for (weight, corners, lips) in [
+        (0.0, 0.0, 0.0),
+        (0.25, 0.3, 0.0),
+        (0.5, 0.6, 0.0),
+        (0.75, 0.8, 0.4),
+        (1.0, 1.0, 0.8),
+    ] {
+        let values = smile.at(weight);
+        assert!((values["Corners"] - corners).abs() < 1e-6, "{weight}");
+        assert!((values["Lips"] - lips).abs() < 1e-6, "{weight}");
+    }
+}
+
+/// A joint of the face moves along the axes of the model, in any frame of its parent, and gets longer
+/// along them. The joints of two units add up.
+#[test]
+fn a_face_unit_moves_and_stretches_its_joint_in_model_space() {
+    let rig = pose_rig();
+    let jaw = UAL1_JOINT_COUNT;
+    let way = Vec3::new(0.004, -0.002, 0.001);
+    let mut pull = unit("Pull", "jaw", Quat::IDENTITY);
+    pull.positive[0].translation = way;
+    pull.positive[0].scale = Vec3::new(1.2, 0.8, 1.0);
+    let mut lift = unit("Lift", "jaw", Quat::IDENTITY);
+    lift.positive[0].translation = Vec3::Y * 0.003;
+    let library = PoseLibrary {
+        body: Vec::new(),
+        face: vec![pull, lift],
+    };
+    let at = |pull: f32, lift: f32| {
+        let values = BTreeMap::from([("Pull".into(), pull), ("Lift".into(), lift)]);
+        let pose = evaluate_pose(&rig, &library, &BTreeMap::new(), &values).unwrap();
+        let globals = rig.globals(&pose.local);
+        assert!(pose.local[jaw].is_valid());
+        let own = globals[jaw] * rig.inverse_binds[jaw];
+        let rest = rig.rest_globals[jaw].transform_point3(Vec3::ZERO);
+        (own.transform_point3(rest) - rest, own)
+    };
+    let close = |a: Vec3, b: Vec3| a.distance(b) < 1e-6;
+    assert!(close(at(1.0, 0.0).0, way));
+    assert!(close(at(0.5, 1.0).0, way * 0.5 + Vec3::Y * 0.003));
+    // A negative value has channels of its own, and this unit has none.
+    assert!(close(at(-1.0, 0.0).0, Vec3::ZERO));
+    let (_, own) = at(1.0, 0.0);
+    for (axis, size) in [(Vec3::X, 1.2), (Vec3::Y, 0.8), (Vec3::Z, 1.0)] {
+        assert!(close(own.transform_vector3(axis), axis * size));
+    }
 }
 
 /// Equal within single precision. An angle from `acos` is too coarse near zero.

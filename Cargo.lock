@@ -964,7 +964,6 @@ version = "0.7.0"
 dependencies = [
  "bevy",
  "bevy_human_hair",
- "bytemuck",
  "futures-lite",
  "human_assets",
  "human_core",
@@ -3064,6 +3063,7 @@ version = "0.7.0"
 dependencies = [
  "gltf",
  "human_core",
+ "infinite_props",
  "serde_json",
 ]
 
@@ -3285,9 +3285,9 @@ dependencies = [
 
 [[package]]
 name = "infinite_props"
-version = "2.1.2"
+version = "2.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3453aabea2c04514f5f6e52620d99c68f56c4257e835dfa11d9a2b512c8b8e9e"
+checksum = "dc6a5ed0e9ec13cb44d0f2afcca472e37e5edfe53930ba9d26470a4766e7fa7f"
 dependencies = [
  "cc",
  "libz-sys",

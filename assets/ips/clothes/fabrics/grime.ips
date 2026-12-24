@@ -1,0 +1,50 @@
+// What breaks up wear and dirt: clouds in the image, and streaks and spots in two maps. The
+// tile covers 600 mm and has no seam.
+asset Grime {
+  size 512x512
+  output roughness streaks
+  output metallic spots
+
+  draw {
+    right = ramp_mask(0)
+    down = ramp_mask(1)
+    s = seed.initial()
+    cloud = tiled(right, down, noise.mode_fbm, {0.012, 0.012}, 0.0, s.fork("cloud"), 5, 0.62, 0.3)
+    streak = tiled(right, down, noise.mode_fbm, {0.050, 0.008}, 0.0, s.fork("streak"), 5, 0.6, 0.2)
+    spot = tiled(right, down, noise.mode_fbm, {0.055, 0.055}, 0.08, s.fork("spot"), 4, 0.30, 0.2)
+    rect(0, 0, 512, 512, #000000)
+    surface.paint(cloud, #ffffff, blend = surface.source_over)
+    layer a(alpha = surface.source_over) { rect(0, 0, 512, 512, #000000); surface.paint(streak, #ffffff) }
+    layer b(alpha = surface.source_over) { rect(0, 0, 512, 512, #000000); surface.paint(spot, #ffffff) }
+    streaks = a
+    spots = b
+  }
+  ramp_mask(axis: i32) -> mask {
+    layer rise(alpha = surface.source_over) {
+      for i in 0..128 {
+        c = rgba(255, 255, 255, int(smooth(float(i) / 127.0) * 255.0))
+        if (axis == 0) { rect(384 + i, 0, 1, 512, c) } else { rect(0, 384 + i, 512, 1, c) }
+      }
+    }
+    return mask.from(rise)
+  }
+
+  // Noise without a seam: toward the right and the lower side it turns into the noise that
+  // lies before the left and the upper side.
+  tiled(right: mask, down: mask, mode: i32, frequency: vec2, threshold: f32, key: seed, octaves: i32, soft: f32, warp: f32) -> mask {
+    layer all(alpha = surface.source_over) {
+      for dx in 0..2 {
+        for dy in 0..2 {
+          part = noise.mask({0.0 - 512.0 * float(dx), 0.0 - 512.0 * float(dy)}, {512, 512}, mode, frequency, threshold, key, octaves, soft, noise.above, warp)
+          part = mask.offset(part, 512 * dx, 512 * dy)
+          mx = right
+          if (dx == 0) { mx = mask.invert(right) }
+          my = down
+          if (dy == 0) { my = mask.invert(down) }
+          clip(mx) { clip(my) { surface.paint(part, #ffffff) } }
+        }
+      }
+    }
+    return mask.from(all)
+  }
+}

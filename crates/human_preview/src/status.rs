@@ -13,18 +13,6 @@ use bevy_human::{
 #[derive(Component)]
 pub(crate) struct StatusText;
 
-#[cfg(feature = "tinynedo")]
-type PhysicsQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Option<&'static bevy_human::HumanClothStatus>,
-        Has<bevy_human::HumanCloth>,
-        Has<bevy_human::HumanSoftBody>,
-    ),
-    With<bevy_human::HumanRequest>,
->;
-
 pub(crate) fn lod_controls(
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
@@ -63,7 +51,6 @@ pub(crate) fn status(
     samples: Query<&bevy::render::view::Msaa, With<Camera3d>>,
     human: PreviewHumanQuery,
     lod: Query<(&HumanLod, Option<&HumanLodState>)>,
-    #[cfg(feature = "tinynedo")] physics: PhysicsQuery,
     #[cfg(feature = "hair-motion")] hair: Query<&bevy_human::HumanHairMotionStatus>,
     mut failures: MessageReader<HumanFailed>,
     mut text: Query<&mut Text, With<StatusText>>,
@@ -164,32 +151,6 @@ pub(crate) fn status(
             )
         }
         _ => label,
-    };
-    #[cfg(feature = "tinynedo")]
-    let (cloth, shirt, jelly) = physics.iter().next().unwrap_or_default();
-    #[cfg(feature = "tinynedo")]
-    let suspended = lod
-        .iter()
-        .next()
-        .is_some_and(|(_, s)| s.is_some_and(|s| s.active != HumanLodLevel::L0));
-    #[cfg(feature = "tinynedo")]
-    let label = match cloth {
-        Some(_) if suspended => format!("{label}\ntinyNeDO v3: suspended at reduced detail"),
-        Some(bevy_human::HumanClothStatus::Waiting) => {
-            format!("{label}\ntinyNeDO v3: waiting for the renderer")
-        }
-        Some(bevy_human::HumanClothStatus::Simulating { steps, resets }) => {
-            let mode = match (shirt, jelly) {
-                (true, true) => "Jelly + shirt",
-                (false, true) => "Jelly",
-                _ => "shirt simulation",
-            };
-            format!("{label}\ntinyNeDO v3: {mode} active  {steps} steps  {resets} resets")
-        }
-        Some(bevy_human::HumanClothStatus::Skinned(reason)) => {
-            format!("{label}\ntinyNeDO v3: skinning ({reason})")
-        }
-        None => label,
     };
     #[cfg(feature = "hair-motion")]
     let label = match hair.iter().next() {

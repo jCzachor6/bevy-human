@@ -1,0 +1,281 @@
+// A skirt of coarse linen that is gathered at the waist. Its hem is worn to threads, and two
+// patches cover old tears. All lengths are in millimeters.
+import body from "body.ips"
+
+asset GatheredSkirt {
+  size 1024x1024
+  output list rect panels
+  output list rect traits
+  output list point sheet
+  output list circle place
+  output list circle fit
+  output list point motion
+  output list rect weaves
+  output list rect seams
+  output list rect spans
+  output list rect hems
+  output list rect finishes
+  output list rect frays
+  output list rect fray_looks
+  output list point cut
+  output list point size
+  output list point limits
+  output list point whole
+  output list rect fabric
+  output list rect dyes
+  output list point used
+  output normal relief
+  output ao shade
+  output metallic mended
+  output transmission trim
+  output clearcoat wear
+  output subsurface dirt
+
+  // Pixels for a millimeter of the sheet.
+  const f32 scale = 0.711111
+  const f32 waist = 226.0
+  const f32 length = 775.0
+  // A quarter of the cloth at the waist and at the hem. The waist takes a third less.
+  const f32 top_width = 312.0
+  const f32 hem_width = 664.0
+  const i32 rows = 10
+  const i32 cols = 31
+  // The gathers in a quarter.
+  const f32 folds = 5.0
+
+  draw {
+    weaves = {0.32, 0.7, 18.0, 30.0}
+    cut = {10.0, 5.0}
+    size = {1440.0, 1440.0}
+    limits = {21000, 200.0}
+    // The skirt hangs outside of the boots and the leg wraps.
+    whole = {1.0, 0.0}
+    fabric = {4.0, 0.35, 0.88, 0.18}
+    dyes = {92.0, 46.0, 48.0, 0.0}
+    dyes = {126.0, 92.0, 70.0, 0.0}
+    dyes = {146.0, 116.0, 82.0, 2.0}
+    used = {0.40, 0.55}
+    for side in 0..2 {
+      panels = {rows, cols, 1, 0}
+      traits = {0.0, 0.0, 1.0, 120.0}
+      for r in 0..rows {
+        for c in 0..cols {
+          t = float(r) / float(rows - 1)
+          s = float(c) / float(cols - 1)
+          low = 0.0
+          if (r == rows - 1) { low = worn(side, c) }
+          sheet = skirt_at(side, s, t) + {0.0, low}
+          p = hang(side, s, t)
+          place = {p.x, p.y - low, hang_z(side, s, t).x}
+          fit = {5.0, 0.0, 0.0}
+          held = 0.0
+          if (r == 0) { held = 1.0 }
+          motion = {held, smoothstep(0.02, 0.32, t)}
+        }
+      }
+    }
+    // The middle of the front, the middle of the back, and the side.
+    seams = {3, 3, 1, 0}
+    spans = {0, rows - 1, 0, rows - 1}
+    seams = {7, 7, 1, 0}
+    spans = {0, rows - 1, 0, rows - 1}
+    seams = {1, 5, 0, 0}
+    spans = {0, rows - 1, 0, rows - 1}
+    for side in 0..2 {
+      hems = {4 * side + 2, 0, cols - 1, 0}
+      finishes = {1.6, 5.0, 0.0, 0}
+      frays = {4 * side + 2, 0, cols - 1, 3.2}
+      fray_looks = {15.0, 1.5, 42.0, 100.0}
+      hems = {4 * side, 0, cols - 1, 0}
+      finishes = {2.4, 10.0, 0.0, 0}
+    }
+    paint()
+  }
+
+  // The hem is not even: it wore down where it touched the ground.
+  worn(side: i32, c: i32) -> f32 {
+    n = seed.initial().fork("hem").fork(side).fork(c)
+    if (c == 0 || c == cols - 1) { n = seed.initial().fork("hem").fork(c) }
+    return roll(n, -6.0, 5.0)
+  }
+  // Around the body: the front goes from its middle to the side, the back from its middle too.
+  turn(side: i32, s: f32) -> f32 {
+    if (side == 1) { return 3.1415927 - 1.5707963 * s }
+    return 1.5707963 * s
+  }
+  // How far the cloth stands out in its folds. They drift and grow on their way down.
+  ripple(side: i32, s: f32, t: f32) -> f32 {
+    own = 1.7 * float(side)
+    drift = 0.9 * sin(6.2831853 * s) * (0.4 + t) + 0.5 * sin(12.5663706 * s + 3.1415927 * float(side)) * (0.3 + 0.7 * t)
+    high = 1.0 + 0.34 * sin(9.0 * s + own) * sin(3.1415927 * s)
+    // The band of the waist presses the gathers flat.
+    deep = lerp(lerp(3.0, 11.0, smoothstep(0.0, 0.07, t)), 27.0, smoothstep(0.0, 0.8, t))
+    return deep * high * (1.0 + cos(folds * 6.2831853 * s + drift))
+  }
+  hang(side: i32, s: f32, t: f32) -> vec2 {
+    share = 0.5 * s
+    if (side == 1) { share = 1.0 - 0.5 * s }
+    w = body.Torso(share = share, height = waist, out = 5.0 + ripple(side, s, t))
+    r = 112.0 + length * t * 0.14 + ripple(side, s, t)
+    return {lerp(w.x, r * sin(turn(side, s)), smoothstep(0.0, 0.25, t)), waist - length * t * 0.97}
+  }
+  hang_z(side: i32, s: f32, t: f32) -> vec2 {
+    share = 0.5 * s
+    if (side == 1) { share = 1.0 - 0.5 * s }
+    w = body.Torso(share = share, height = waist, out = 5.0 + ripple(side, s, t))
+    r = 112.0 + length * t * 0.14 + ripple(side, s, t)
+    return {lerp(w.z, 34.0 + r * cos(turn(side, s)), smoothstep(0.0, 0.25, t)), 0.0}
+  }
+  // Two sectors of a ring on the sheet.
+  skirt_at(side: i32, s: f32, t: f32) -> vec2 {
+    angle = (hem_width - top_width) / length
+    inner = top_width / angle
+    reach = inner + length * t
+    return {360.0 + 710.0 * float(side) + reach * sin(angle * (s - 0.5)), 34.0 + reach * cos(angle * (s - 0.5)) - inner}
+  }
+
+  paint() {
+    s = seed.initial()
+    cloud = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.007, 0.007}, 0.0, s.fork("cloud"), 5, 0.8, noise.above, 0.2)
+    fade = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.024, 0.009}, 0.08, s.fork("fade"), 4, 0.4, noise.above, 0.3)
+    spot = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.020, 0.024}, 0.16, s.fork("spot"), 5, 0.22, noise.above, 0.3)
+    layer lines(alpha = surface.source_over) { seam_lines() }
+    seam = mask.from(lines)
+    layer small(alpha = surface.source_over) { gathers() }
+    gather = mask.from(small)
+    layer pieces(alpha = surface.source_over) { patches(0) }
+    patch = mask.from(pieces)
+    layer sewing(alpha = surface.source_over) { patches(1) }
+    stitch = mask.from(sewing)
+    layer low(alpha = surface.source_over) { lower_edge() }
+    hem = mask.from(low).blur(20.0)
+    rect(0, 0, 1024, 1024, #cecece)
+    surface.paint(cloud, #ecececa0, blend = surface.source_over)
+    surface.paint(fade, #9e9e9e6e, blend = surface.source_over)
+    surface.paint(spot, #8686865a, blend = surface.source_over)
+    surface.paint(hem, #8a8a8a96, blend = surface.source_over)
+    surface.paint(gather.blur(2.4), #6c6c6c8c, blend = surface.source_over)
+    surface.paint(seam.blur(2.5), #7878788c, blend = surface.source_over)
+    surface.paint(seam, #5e5e5e96, blend = surface.source_over)
+    surface.paint(mask.subtract(mask.expand(patch, 3), patch).blur(1.2), #5a5a5ab4, blend = surface.source_over)
+    surface.paint(patch, #d4d4d4, blend = surface.source_over)
+    surface.paint(mask.intersect(patch, cloud), #b0b0b08c, blend = surface.source_over)
+    surface.paint(stitch, #e6e6e6, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #707070)
+      surface.paint(mask.expand(gather, 4).blur(3.0), #989898b4)
+      surface.paint(gather.blur(1.8), #181818e6)
+      surface.paint(mask.expand(seam, 5).blur(2.0), #9c9c9cdc)
+      surface.paint(seam.blur(0.8), #202020)
+      surface.paint(patch, #a0a0a0)
+      surface.paint(mask.expand(stitch, 2).blur(1.0), #585858c8)
+      surface.paint(stitch.blur(0.5), #dcdcdc)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(4.0, 1.0)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #ffffff)
+      surface.paint(seam.blur(3.0), #7a7a7a)
+      surface.paint(gather.blur(3.0), #7a7a7ac8)
+      surface.paint(mask.subtract(mask.expand(patch, 4), patch).blur(1.6), #6e6e6e)
+    }
+    shade = dark
+    layer other(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #000000)
+      surface.paint(patch, #ffffff)
+    }
+    mended = other
+    layer thread(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #000000)
+      surface.paint(stitch, #ffffff)
+    }
+    trim = thread
+    layer rub(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #202020)
+      surface.paint(mask.expand(seam, 4).blur(3.0), #8c8c8c)
+      surface.paint(hem, #dcdcdc)
+      surface.paint(patch, #787878)
+    }
+    wear = rub
+    layer soil(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #2c2c2c)
+      for i in 0..70 {
+        v = 44 + i * i / 26
+        rect(0, 60 + i * 9, 1024, 9, rgb(v, v, v))
+      }
+      surface.paint(spot, #c8c8c896)
+      surface.paint(hem, #ffffff)
+    }
+    dirt = soil
+  }
+  seam_lines() {
+    for side in 0..2 {
+      for q in 0..2 {
+        line(skirt_at(side, float(q), 0.0) * scale, skirt_at(side, float(q), 1.0) * scale, 2, #ffffff)
+      }
+    }
+  }
+  // Pleats run down from the band of the waist and fade out.
+  gathers() {
+    for i in 0..104 {
+      stream.push(seed.initial().fork("pleat").fork(i))
+      long = 0.07 to 0.34
+      lean = -0.012 to 0.012
+      stream.pop()
+      s = (float(i % 52) + 0.5) / 52.0
+      side = i / 52
+      for k in 0..5 {
+        a = float(k) / 5.0
+        b = float(k + 1) / 5.0
+        line(skirt_at(side, s + lean * a, long * a) * scale, skirt_at(side, s + lean * b, long * b) * scale, max(4 - k, 1), #ffffff)
+      }
+    }
+  }
+  lower_edge() {
+    for side in 0..2 {
+      for k in 0..24 {
+        f = float(k) / 24.0
+        line(skirt_at(side, f, 0.985) * scale, skirt_at(side, f + 1.0 / 24.0, 0.985) * scale, 34, #ffffff)
+      }
+    }
+  }
+  // One patch lies over the middle of the back, and one on the side. Pass 0 is their cloth and
+  // pass 1 their stitches.
+  patches(pass: i32) {
+    patch(pass, 0, skirt_at(1, 0.0, 0.885), 62.0, 66.0, 0.16)
+    patch(pass, 1, skirt_at(0, 0.90, 0.80), 44.0, 58.0, -0.22)
+  }
+  patch(pass: i32, name: i32, mid: vec2, wide: f32, high: f32, tilt: f32) {
+    if (pass == 0) {
+      for i in 0..40 {
+        // Rows of cloth between two uneven sides.
+        v = float(i) / 39.0 * 2.0 - 1.0
+        l = spot_of(name, mid, wide, high, tilt, -1.0, v)
+        r = spot_of(name, mid, wide, high, tilt, 1.0, v)
+        line(l * scale, r * scale, 4, #ffffff)
+      }
+    } else {
+      for i in 0..52 {
+        f = (float(i) + 0.5) / 52.0 * 4.0
+        side = int(f)
+        u = (f - float(side)) * 2.0 - 1.0
+        a = {u, -1.0}
+        b = {0.0, 1.0}
+        if (side == 1) { a = {1.0, u}; b = {-1.0, 0.0} }
+        if (side == 2) { a = {0.0 - u, 1.0}; b = {0.0, -1.0} }
+        if (side == 3) { a = {-1.0, 0.0 - u}; b = {1.0, 0.0} }
+        // Each stitch goes from the skirt over the edge into the patch.
+        w = roll(seed.initial().fork("stitch").fork(name).fork(i), 0.6, 1.4)
+        lean = roll(seed.initial().fork("lean").fork(name).fork(i), -0.10, 0.10)
+        p = spot_of(name, mid, wide, high, tilt, a.x - b.x * 0.10 * w + lean * b.y, a.y - b.y * 0.10 * w)
+        q = spot_of(name, mid, wide, high, tilt, a.x + b.x * 0.18 * w, a.y + b.y * 0.18 * w)
+        line(p * scale, q * scale, 2, #ffffff)
+      }
+    }
+  }
+  spot_of(name: i32, mid: vec2, wide: f32, high: f32, tilt: f32, u: f32, v: f32) -> vec2 {
+    x = wide * 0.5 * u * (1.0 + 0.07 * sin(5.0 * v + float(name)))
+    y = high * 0.5 * v * (1.0 + 0.06 * sin(4.0 * u + 2.0 + float(name)))
+    return mid + {x * cos(tilt) - y * sin(tilt), x * sin(tilt) + y * cos(tilt)}
+  }
+}

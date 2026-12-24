@@ -1,0 +1,16 @@
+// The ways of straps that two garments need: the one that has the strap, and the one whose fur it
+// presses down. Millimeters on the standard body.
+
+// Over the left shoulder, across the chest to the right side, and up the back.
+palette crossed_x = [134.0, 128.0, 88.0, 34.0, -28.0, -92.0, -150.0, -178.0, -150.0, -90.0, -20.0, 56.0, 118.0]
+palette crossed_y = [645.0, 622.0, 530.0, 440.0, 384.0, 336.0, 300.0, 290.0, 306.0, 352.0, 424.0, 530.0, 626.0]
+palette crossed_z = [10.0, 110.0, 190.0, 220.0, 220.0, 200.0, 130.0, 30.0, -80.0, -150.0, -170.0, -150.0, -80.0]
+
+// One of the 13 points of a crossed strap.
+material Crossed {
+  base = #ffffff
+  point = 0
+  x = crossed_x[point]
+  y = crossed_y[point]
+  z = crossed_z[point]
+}

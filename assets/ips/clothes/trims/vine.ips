@@ -1,0 +1,71 @@
+// A narrow embroidered band for a collar: leaves on a wave between two lines, 20 mm wide.
+asset Vine {
+  size 1024x128
+  output normal relief
+  output ao shade
+  output transmission trim
+  output clearcoat wear
+  output subsurface dirt
+
+  draw {
+    layer strokes(alpha = surface.source_over) { motif() }
+    m = mask.from(strokes)
+    embroider(m)
+  }
+
+  motif() {
+    rect(0, 10, 1024, 3, #ffffff)
+    rect(0, 56, 1024, 3, #ffffff)
+    for i in 0..128 {
+      a = float(i) * 8.0
+      b = a + 8.0
+      line({a, 34.0 + 11.0 * sin(a * 0.0981748)}, {b, 34.0 + 11.0 * sin(b * 0.0981748)}, 3, #ffffff)
+    }
+    // A leaf and a knot in each bend of the wave.
+    for i in 0..33 {
+      x = float(i) * 32.0 - 8.0
+      side = 1.0 - 2.0 * float(i % 2)
+      y = 34.0 + 5.0 * side
+      poly(x + 4.0, y, x + 10.0, y - 7.0 * side, x + 18.0, y - 12.0 * side, x + 16.0, y - 3.0 * side, #ffffff)
+      oval(x + 22.0, y + 9.0 * side, 2.6, 2.6, #ffffff)
+    }
+  }
+
+  // Raised thread on the cloth of the garment.
+  embroider(m: mask) {
+    rect(0, 0, 1024, 128, #d8d8d8)
+    surface.paint(m, #dedede, blend = surface.source_over)
+    clip(m) { stitches(#6e6e6e78) }
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #505050)
+      surface.paint(m.blur(1.0), #e0e0e0)
+      clip(m) { stitches(#80808096) }
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(2.6, 0.6)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #ffffff)
+      surface.paint(mask.expand(m, 2).blur(1.0), #a8a8a8)
+      surface.paint(m, #ffffff)
+    }
+    shade = dark
+    layer thread(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #000000)
+      surface.paint(m, #ffffff)
+    }
+    trim = thread
+    layer rub(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #000000)
+      for i in 0..14 { v = 235 - i * 17; rect(0, i, 1024, 1, rgb(v, v, v)) }
+      surface.paint(m, #505050)
+    }
+    wear = rub
+    layer soil(alpha = surface.source_over) {
+      for i in 0..128 { v = 230 - i; rect(0, i, 1024, 1, rgb(v, v, v)) }
+    }
+    dirt = soil
+  }
+  stitches(c: color) {
+    for i in 0..290 { line(float(i) * 4.0 - 128.0, 0.0, float(i) * 4.0, 128.0, 1, c) }
+  }
+}

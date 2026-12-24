@@ -55,6 +55,7 @@ pub(super) struct Input {
     archive: Arc<Archive>,
     overrides: Option<Surface>,
     look: Option<bevy_human_hair::HairLook>,
+    dress: Option<GarmentLook>,
     kind: SurfaceKind,
 }
 
@@ -68,6 +69,7 @@ impl Input {
         archive: Arc<Archive>,
         overrides: Option<Surface>,
         look: Option<bevy_human_hair::HairLook>,
+        dress: Option<GarmentLook>,
         recipe: &human_core::HumanRecipe,
     ) -> Self {
         let kind = match &part {
@@ -99,6 +101,7 @@ impl Input {
             archive,
             overrides,
             look,
+            dress,
             kind,
         }
     }
@@ -274,6 +277,13 @@ impl Builder<'_> {
                     bytes.extend(v.unwrap_or(-1.).to_le_bytes());
                 }
             }
+            for v in input
+                .dress
+                .iter()
+                .flat_map(|look| look.dyes.iter().flatten())
+            {
+                bytes.extend(v.to_le_bytes());
+            }
         }
         ContentDigest::of(&bytes)
     }
@@ -301,7 +311,7 @@ impl Builder<'_> {
         };
         let hair = paint.hair.as_ref().filter(|_| !proxy);
         let hair = hair.map(|hair| &**hair.atlas());
-        let tangents = hair.is_some() || paint.needs_tangents();
+        let tangents = paint.needs_tangents();
         let key = MeshKey {
             fit: if proxy {
                 ContentDigest::of(b"joint-shadow-boxes")
@@ -348,6 +358,7 @@ impl Builder<'_> {
                 first.overrides.clone()
             },
             look: if proxy { None } else { first.look },
+            dress: if proxy { None } else { first.dress },
         })
     }
 
