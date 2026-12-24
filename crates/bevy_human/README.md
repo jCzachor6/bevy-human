@@ -28,7 +28,7 @@ cargo run --locked -p bevy_human --features example-window --example starter -- 
 ```
 
 A dressed player walks in a circle with a baton in the right hand. Hold **Shift** to run.
-Hold **Space** to stand. Press **C** to change the tunic material while the player moves.
+Hold **Space** to stand. Press **C** to dye the jerkin while the player moves.
 
 ```sh
 cargo run --locked -p bevy_human --features example-window --example crowd -- assets/packs

@@ -13,7 +13,7 @@ use std::{
 
 const WALK: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../assets/humans/dressed-walk.human.json"
+    "/tests/recipes/dressed-walk.human.json"
 );
 
 #[derive(Resource, Default)]

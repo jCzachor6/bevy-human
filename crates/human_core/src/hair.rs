@@ -335,7 +335,10 @@ pub fn rooted_skin(recipe: &HumanRecipe) -> Skin {
                     ("part", number(f32::from(u8::from(parted)))),
                     ("temples", number(hair.temples)),
                     // Hair that is combed back shows its outline.
-                    ("bays", number(f32::from(u8::from(style == HairStyle::TiedTail)))),
+                    (
+                        "bays",
+                        number(f32::from(u8::from(style == HairStyle::TiedTail))),
+                    ),
                 ];
                 (SCALP, own)
             }

@@ -77,7 +77,7 @@ cargo run --no-default-features --example server -- assets/packs
 
 | Example | Dependencies and features | Expected result |
 | --- | --- | --- |
-| [starter](../crates/bevy_human/examples/starter.rs) | `client` enables `bevy_human/example-window` and `bevy_human/ips`. | A dressed player walks with a baton. Hold Shift to run or Space to stand. Press C to change the tunic. |
+| [starter](../crates/bevy_human/examples/starter.rs) | `client` enables `bevy_human/example-window` and `bevy_human/ips`. | A dressed player walks with a baton. Hold Shift to run or Space to stand. Press C to dye the jerkin. |
 | [crowd](../crates/bevy_human/examples/crowd.rs) | The same `client` feature. | Seventeen actors share one appearance. Press Down to move back and Up to move closer. Read the active L0 to L3 counts in the window title. |
 | [server](../crates/bevy_human/examples/server.rs) | Both dependencies have defaults off. Bevy uses `std`, `async_executor`, `multi_threaded` and `bevy_asset`. | A second world restores the player at tick 60 and Z = 1.40 m. The program exits. |
 
@@ -98,7 +98,7 @@ It needs no window, render device, C++ painter or Bevy animation graph.
    [motion step](#move-a-character-with-extract) once instead of moving the root twice.
 3. Spawn the baton with `HumanSocket::right_hand(player, grip)`. The grip is a transform
    in hand space. Keep the item on its own entity. See [joint roles](#joint-roles).
-4. On C, the starter mutates the tunic material in the inline `HumanRequest`. Change it only on
+4. On C, the starter changes the dye of the jerkin in the inline `HumanRequest`. Change it only on
    the key press. For an asset request, edit a copy and [submit it on the same root](#change-clothes-during-play).
    The game keeps the clock and the socket. Read `HumanReady` or `HumanFailed` for the result.
 5. The starter fixes L0. The crowd uses `HumanLod::Automatic`. Move the camera and let the
@@ -950,14 +950,14 @@ fn change_clothes(mut actors: Query<&mut HumanRequest, With<Player>>) -> Result 
     for mut request in &mut actors {
         let HumanRequest::Recipe(recipe) = &*request else { continue };
         let mut recipe = (**recipe).clone();
-        let tunic = recipe
+        let jerkin = recipe
             .attachments
             .iter_mut()
-            .find(|attachment| attachment.asset.as_str() == "human.wardrobe/clothes/tunic")
-            .ok_or("the recipe has no tunic")?;
-        tunic.enabled = false;                    // take the tunic off
-        // or tint it:
-        // tunic.material = Some(AssetId::new("human.wardrobe/materials/trousers")?);
+            .find(|attachment| attachment.asset.as_str() == "human.wardrobe/clothes/leather-jerkin")
+            .ok_or("the recipe has no jerkin")?;
+        jerkin.enabled = false;                    // take the jerkin off
+        // or dye it:
+        // jerkin.inputs.primary = Some("#4a1f1c".into());
         *request = HumanRequest::from_recipe(recipe);
     }
     Ok(())

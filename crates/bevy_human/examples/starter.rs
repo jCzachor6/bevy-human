@@ -1,11 +1,11 @@
-//! A dressed player walks a circle. Hold Shift to run or Space to stand. Press C to change the tunic.
+//! A dressed player walks a circle. Hold Shift to run or Space to stand. Press C to dye the jerkin.
 //! cargo run -p bevy_human --features example-window --example starter -- assets/packs
 mod common;
 #[path = "common/scene.rs"]
 mod scene;
 
 use bevy::prelude::*;
-use bevy_human::{human_core::AssetId, prelude::*};
+use bevy_human::prelude::*;
 
 fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     let (recipe, registry) = common::walker()?;
@@ -33,7 +33,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
             ));
         },
     )
-    .add_systems(Update, (walk, change_tunic, show_bound_items));
+    .add_systems(Update, (walk, dye_jerkin, show_bound_items));
     Ok(app.run())
 }
 
@@ -72,21 +72,19 @@ fn walk(
     }
 }
 
-fn change_tunic(keys: Res<ButtonInput<KeyCode>>, mut players: Query<&mut HumanRequest>) {
+fn dye_jerkin(keys: Res<ButtonInput<KeyCode>>, mut players: Query<&mut HumanRequest>) {
     if !keys.just_pressed(KeyCode::KeyC) {
         return;
     }
     for mut request in &mut players {
         if let HumanRequest::Recipe(recipe) = &mut *request
-            && let Some(tunic) = recipe
+            && let Some(jerkin) = recipe
                 .attachments
                 .iter_mut()
-                .find(|part| part.asset.as_str() == "human.wardrobe/clothes/tunic")
+                .find(|part| part.asset.as_str() == "human.wardrobe/clothes/leather-jerkin")
         {
-            tunic.material = tunic
-                .material
-                .is_none()
-                .then(|| AssetId::new("human.wardrobe/materials/trousers").unwrap());
+            let dye = &mut jerkin.inputs.primary;
+            *dye = dye.is_none().then(|| "#4a1f1c".into());
         }
     }
 }

@@ -36,7 +36,7 @@ impl Player {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
         let packs = std::env::var("HUMAN_TEST_PACKAGE_ROOT")
             .unwrap_or_else(|_| format!("{root}/assets/packs"));
-        let text = include_str!("../../../../assets/humans/dressed-rigged.human.json");
+        let text = include_str!("../../tests/recipes/dressed-rigged.human.json");
         let mut recipe = HumanRecipe::from_json(text).unwrap().into_recipe();
         recipe.pose.animation = clip.map(|clip| human_core::recipe::Animation {
             asset: clip.parse().unwrap(),
