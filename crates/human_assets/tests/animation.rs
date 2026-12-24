@@ -431,6 +431,53 @@ fn all_240_supplied_clip_variants_adapt_and_sample_with_fitted_lengths() {
     assert_eq!(lowered_cases, 2 * lowered.len());
 }
 
+/// No joint of our own clips jumps or snaps: the way to the next key is close to the middle of the ways before
+/// and after it, also where the loop starts again. The first and the last key alone cannot show that point,
+/// because the writer copies the first one to the end.
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core, human.motion and ual.core"]
+fn no_joint_of_our_own_clips_snaps() {
+    let built = build_text(include_str!("../../../assets/humans/rigged.human.json"));
+    let fitted = built.generated.rig.as_ref().unwrap();
+    let profile = &built.resolved.rig.as_ref().unwrap().profile;
+    let own = built
+        .packages
+        .iter()
+        .find(|package| package.manifest.id.as_str() == "human.motion")
+        .unwrap();
+    let mut clips = 0;
+    for id in own.catalog.animations.keys() {
+        let (rig, clip) = load_clip_and_rig(&built.packages, id).unwrap();
+        let source = source_clip(&rig, clip).unwrap();
+        let keys = source.tracks.iter().map(|track| track.times.len()).max();
+        let count = keys.unwrap() - 1;
+        let clip = adapt_clip(profile, &source, fitted).unwrap();
+        let keys: Vec<Vec<Mat4>> = (0..count)
+            .map(|key| clip.duration * key as f32 / count as f32)
+            .map(|time| fitted.globals(&clip.sample(time).local))
+            .collect();
+        let mut worst = (0.0f32, String::new());
+        for key in 0..count {
+            for (joint, name) in UAL1_JOINT_NAMES.iter().enumerate() {
+                let place = |on: usize| keys[(key + on) % count][joint].w_axis.truncate();
+                let way = |on: usize| place(on + 1) - place(on);
+                let off = (way(1) - (way(0) + way(2)) * 0.5).length();
+                if off > worst.0 {
+                    worst = (
+                        off,
+                        format!("{name} at key {} of {count}", (key + 1) % count),
+                    );
+                }
+            }
+        }
+        println!("{:6.1} mm: {} in {id}", worst.0 * 1000.0, worst.1);
+        // The hands of a clap stop within 18 mm.
+        assert!(worst.0 < 0.022, "{id}: {} by {} m", worst.1, worst.0);
+        clips += 1;
+    }
+    assert_eq!(clips, 14);
+}
+
 /// The hands of a stand lie on the thighs, and those of a gait pass beside them. So a fade of 0.15 s
 /// brings a hand deep into the body within a frame or two. The arms still come out of it without a twitch,
 /// from any phase of the gait.

@@ -1,5 +1,6 @@
 //! Two couples dance the clips for two: a tall man with a short woman, and two people of the cast. Their
-//! hands meet, their feet stand still and no arm goes through a head, in the world that a game sees.
+//! hands meet, their feet stand still, no limb snaps and no arm goes through a head, in the world that a game
+//! sees.
 use bevy::{asset::AssetPlugin, prelude::*, time::TimeUpdateStrategy};
 use bevy_human::{
     HumanAnimation, HumanBuildState, HumanPackageRegistry, HumanPartner, HumanPlugin, HumanRecipe,
@@ -132,7 +133,13 @@ fn nearest(app: &App, pair: [Entity; 2], hair: f32) -> (f32, String) {
     least
 }
 
-/// Dance the whole clip once.
+/// The elbows and the knees of a couple.
+fn bends(app: &App, pair: [Entity; 2]) -> [Vec3; 8] {
+    let names = ["lowerarm_l", "lowerarm_r", "calf_l", "calf_r"];
+    std::array::from_fn(|i| joint(app, pair[i / 4], names[i % 4]).translation())
+}
+
+/// Dance the whole clip once, and over the point where it starts again.
 fn dance(couple: Couple) {
     let mut app = app();
     // The couple stands somewhere and faces somewhere.
@@ -173,8 +180,10 @@ fn dance(couple: Couple) {
     let mut down = [[None::<Vec3>; 2]; 2];
     let mut slides = 0.0f32;
     let mut room = (f32::MAX, String::new());
-    for _ in 0..(clip.duration / FRAME) as usize {
+    let mut limbs = Vec::new();
+    for _ in 0..(clip.duration / FRAME) as usize + 6 {
         app.update();
+        limbs.push(bends(&app, pair));
         let time = app
             .world()
             .get::<HumanAnimation>(man)
@@ -223,12 +232,22 @@ fn dance(couple: Couple) {
             }
         }
     }
+    // The way of a joint in one frame against the middle of the ways before and after it. A limb that comes to
+    // its full length at once, or a loop that does not close, breaks that pace.
+    let breaks = limbs.windows(4).flat_map(|at| {
+        (0..8).map(|i| {
+            let way = |k: usize| at[k + 1][i] - at[k][i];
+            (way(1) - (way(0) + way(2)) * 0.5).length()
+        })
+    });
+    let snap = breaks.fold(0.0f32, f32::max);
     println!(
         "hands: {:.1} mm apart at most, at {:.2} s, in {firm} frames of holds; soles slide {:.1} mm at most; \
-         {:.0} mm between {}",
+         limbs break their pace by {:.1} mm at most; {:.0} mm between {}",
         worst.0 * 1000.0,
         worst.1,
         slides * 1000.0,
+        snap * 1000.0,
         room.0 * 1000.0,
         room.1,
     );
@@ -240,6 +259,7 @@ fn dance(couple: Couple) {
         worst.1
     );
     assert!(slides < 0.005, "a planted sole slides {slides} m");
+    assert!(snap < 0.02, "a limb snaps by {snap} m");
     assert!(room.0 > 0.0, "{} m deep: {}", -room.0, room.1);
 }
 
