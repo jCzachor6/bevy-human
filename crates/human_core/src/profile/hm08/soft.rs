@@ -134,6 +134,16 @@ fn share(part: SoftPart, p: Vec3) -> f32 {
     }
 }
 
+/// How much of a soft share a vertex can take. The fourth of its joints still has to count when a
+/// vertex has four influences on the GPU, and a soft joint would push it out. So the parts leave out the
+/// skin where many joints meet, such as the corners of the mouth in a smile.
+fn room(list: &[Influence]) -> f32 {
+    const LEAST: f32 = 0.08;
+    let mut weights = list.iter().map(|own| own.weight).collect::<Vec<_>>();
+    weights.sort_by(|a, b| b.total_cmp(a));
+    1. - smooth(weights.get(3).map_or(0., |fourth| fourth / LEAST))
+}
+
 /// Give a rig that is fitted to this base model its soft joints, and move the skin over to them.
 /// `positions` are those of the fitted body.
 pub(crate) fn add(
@@ -147,6 +157,7 @@ pub(crate) fn add(
     if model.id.as_str() != MODEL {
         return Ok(());
     }
+    let rooms = weights.iter().map(|list| room(list)).collect::<Vec<_>>();
     for plan in &PLANS {
         for (own, side, sign) in plan.sides {
             let name = format!("{}{side}", plan.driver);
@@ -161,7 +172,7 @@ pub(crate) fn add(
                     continue;
                 };
                 let base = Vec3::new(base.x * sign, base.y, base.z);
-                let weight = from.weight * share(plan.part, base);
+                let weight = from.weight * share(plan.part, base) * rooms[vertex];
                 // A share that no eye can see only costs time.
                 if weight < 2e-3 {
                     continue;
@@ -292,6 +303,19 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_part_leaves_out_the_skin_of_many_joints() {
+        let list = |weights: &[f32]| {
+            let list = weights.iter().zip(0..);
+            let list = list.map(|(&weight, bone)| Influence { bone, weight });
+            room(&list.collect::<Vec<_>>())
+        };
+        assert_eq!(list(&[0.6, 0.3, 0.1]), 1.);
+        assert_eq!(list(&[0.1, 0.4, 0.2, 0.3]), 0.);
+        let half = list(&[0.04, 0.4, 0.26, 0.3]);
+        assert!((0.4..0.6).contains(&half), "{half}");
     }
 
     #[test]
