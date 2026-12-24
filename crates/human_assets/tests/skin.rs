@@ -442,8 +442,11 @@ fn the_painted_skin_of_the_real_body_is_whole_and_the_same_with_each_number_of_t
             assert!(i32::from(image.color[i]) * tone[1] > i32::from(image.color[i + 1]) * tone[0]);
         }
     }
-    let duct = at(246, 96);
-    assert!(scatter[duct] > scatter[at(188, 112)] && surface[duct + 1] < surface[at(188, 130) + 1]);
+    // The mound beside the tear duct is moist. It has less of a film than the margin, or each lamp
+    // would leave a white spark there.
+    let [duct, margin, dry] = [at(246, 96), at(188, 112), at(188, 130)];
+    assert!(scatter[dry] < scatter[duct] && scatter[duct] < scatter[margin]);
+    assert!(surface[duct + 1] < surface[dry + 1]);
 
     for [x, y] in [[1023, 2005], [1279, 2006]] {
         let nail = pixel(x, y);
