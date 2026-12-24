@@ -135,7 +135,9 @@ Examples:
 
    The ball is the point of the flat sole below the joint of the toes. A foot rolls and turns on it, and its ankle lies
    elsewhere above the sole on each body. So a foot that is on the ground in the source is on the ground on each
-   body, and a planted foot does not slide, also while its heel lifts or it turns. Hip and knee follow from the law
+   body, and a planted foot does not slide, also while its heel lifts or it turns. A foot that points away from the ground, as
+   in a crawl or in a flip, takes the path of the ankle: the feet of two bodies have other lengths, so its ball can be out
+   of reach. Hip and knee follow from the law
    of cosines and keep the plane of the source knee. The pelvis joint takes the place that puts the hips
    there: it lies elsewhere between the hips of the two bodies. When a foot under the hips is out of reach, because the
    hips of the body are wider, the pelvis goes down by up to 5 cm.

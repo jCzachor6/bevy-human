@@ -2,7 +2,8 @@
 //! ankles and other hips, so copied leg rotations put the feet somewhere near their places:
 //! they slide, float or sink. Here the ball of each foot takes the scaled path of that of the
 //! source, and hip and knee follow. A foot that stands still in the source stands still on each
-//! body, also while it rolls or turns on its ball, and a sole on the ground is on the ground.
+//! body, also while it rolls or turns on its ball, and a sole on the ground is on the ground. A foot
+//! that points away from the ground, as in a crawl, takes the path of the ankle.
 use super::animation_error;
 use crate::{
     HumanResult, Quat, Vec3,
@@ -18,6 +19,10 @@ const LEGS: [[usize; 3]; 2] = [[55, 56, 57], [60, 61, 62]];
 const REACH: f32 = 0.9995;
 /// The hips go down by no more than this for a foot out of reach, on the source body.
 const DROP: f32 = 0.05;
+/// The ball leads a foot whose sole looks down by more than this (the cosine of 55 degrees), and the
+/// ankle one whose sole looks to the side. The feet of two bodies have other lengths, so the ball of a
+/// foot that points along a straight leg can be out of reach. The ankle never is.
+const FLAT: f32 = 0.57;
 
 pub(super) struct Legs {
     /// The length of the legs of the body in units of the legs of the source.
@@ -123,7 +128,9 @@ impl Legs {
         for ((leg, (ankle, foot)), way) in self.sides.iter().zip(steps.feet).zip(&mut ways) {
             let hip = pelvis + pelvis_turn * local[leg.joints[0]].translation;
             // Where the ankle has to be for the ball to be in its place.
-            let turned = foot * (leg.source_foot.inverse() * leg.ball) - leg.ball;
+            let tilt = foot * leg.source_foot.inverse();
+            let flat = ((tilt * Vec3::Y).y / FLAT).clamp(0.0, 1.0);
+            let turned = (tilt * leg.ball - leg.ball) * (flat * flat * (3.0 - 2.0 * flat));
             let place = leg.hip + (ankle - leg.source_hip) * self.scale + turned;
             *way = steps.root * place - hip;
             // Wider hips need longer legs for the same step. The hips go down when a foot

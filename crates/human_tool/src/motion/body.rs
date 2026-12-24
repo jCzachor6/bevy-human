@@ -345,7 +345,16 @@ impl Skeleton {
             * Quat::from_rotation_z(-hand.flex.to_radians())
             * Quat::from_rotation_x(hand.tilt.to_radians());
         let wrist = left("hand");
-        let global = frame(hinge, second) * palm;
+        let mut global = frame(hinge, second) * palm;
+        if side.arm.rest > 0.0 {
+            // A hand that rests on the hips turns with them. The chest turns the forearm about it.
+            let [pelvis, collar] = [joint("pelvis"), upper].map(|index| self.place[index]);
+            let front = hips * Vec3::Z;
+            let facing = Quat::from_rotation_y(front.x.atan2(front.z));
+            let away = hips * (side.arm.from_hips - (collar - pelvis));
+            let [_, second, hinge] = reach(away, bones, facing * free);
+            global = global.slerp(frame(hinge, second) * palm, side.arm.rest);
+        }
         let hand_turn = global * self.frame[wrist].inverse();
         self.set(solved, at("hand"), turned(hand_turn));
         for (finger, (curl, fan)) in ["index", "middle", "ring", "pinky"]

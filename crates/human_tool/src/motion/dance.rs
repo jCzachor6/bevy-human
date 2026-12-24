@@ -448,25 +448,35 @@ fn arch(beat: f32) -> Vec3 {
     )
 }
 
-/// The palms of the claps. On odd beats a dancer claps the own hands, on even ones those of the partner:
-/// both, the right ones, the left ones.
-fn clap(beat: f32, woman: bool, left: bool) -> Vec3 {
-    let side = if woman { 1.0 } else { -1.0 };
-    // The left hand of the man and the right hand of the woman are on the far side.
-    let far = if left != woman { -1.0 } else { 1.0 };
-    let wave = 0.5 - 0.5 * (PI * (beat - 9.0)).cos();
+/// How far a hand goes to the partner in the claps, from 0 to 1. On odd beats a dancer claps the own
+/// hands, on even ones those of the partner: both, the right ones, the left ones.
+fn meets(beat: f32, left: bool) -> f32 {
     let mine = match beat {
+        b if b < 9.0 => false,
         b if b < 11.0 => true,
         b if b < 13.0 => !left,
         b if b < 15.0 => left,
         _ => false,
     };
-    let reach = if mine { wave } else { 0.0 };
+    if mine {
+        0.5 - 0.5 * (PI * (beat - 9.0)).cos()
+    } else {
+        0.0
+    }
+}
+
+/// The palms of the claps.
+fn clap(beat: f32, woman: bool, left: bool) -> Vec3 {
+    let side = if woman { 1.0 } else { -1.0 };
+    // The left hand of the man and the right hand of the woman are on the far side.
+    let far = if left != woman { -1.0 } else { 1.0 };
+    let wave = 0.5 - 0.5 * (PI * (beat - 9.0)).cos();
+    let reach = meets(beat, left);
     let single = beat >= 11.0;
     let own = Vec3::new(side * (APART * 1.12 - 0.35), 1.24, 0.0);
     let meet = Vec3::new(0.0, 1.38, if single { 0.0 } else { far * 0.14 });
     let open = (PI * (beat - 9.0)).sin().abs().powf(0.8);
-    let apart = 0.012 + 0.10 * open + if mine { 0.0 } else { 0.08 * wave };
+    let apart = 0.012 + 0.10 * open + 0.08 * (wave - reach).max(0.0);
     let own = own + Vec3::new(0.0, -0.04 * open, far * apart);
     own.lerp(meet, reach)
 }
@@ -497,7 +507,7 @@ const fn key(from: f32, to: f32, at: At, elbow: f32, hand: Hand) -> Key {
 }
 
 /// The fist on the hip, the hand at the skirt, and the hand on the heart.
-const AKIMBO: At = At::Body(at_hips(0.215, 0.135, 0.030, 78.0));
+const AKIMBO: At = At::Body(at_hips(0.262, 0.165, 0.030, 78.0));
 const SKIRT: At = At::Body(hanging(0.170, 0.060, 0.050, 20.0));
 const WIDE_SKIRT: At = At::Body(hanging(0.265, 0.090, 0.085, 30.0));
 const SIDE: At = At::Body(hanging(0.150, 0.040, 0.030, 14.0));
@@ -509,7 +519,10 @@ const PINCH: Hand = hand(58.0, 8.0, 4.0, 0.55);
 const BELOW: Hand = hand(-62.0, -6.0, 0.0, 0.34);
 const ABOVE: Hand = hand(78.0, 4.0, 0.0, 0.30);
 const PALM: Hand = hand(8.0, -14.0, 4.0, 0.06);
-const GRIP: Hand = hand(12.0, -6.0, 10.0, 0.40);
+/// The palm of a clap looks at the partner, and the fingers point up.
+const FRONT: Hand = hand(66.0, -58.0, 0.0, 0.05);
+/// A handshake: the thumb is up.
+const GRIP: Hand = hand(-64.0, -6.0, 10.0, 0.40);
 const RAISED: Hand = hand(28.0, 10.0, 0.0, 0.36);
 
 /// The keys of an arm.
@@ -710,6 +723,7 @@ fn pose(woman: bool, beat: f32) -> Pose {
     }
     for (side, left) in [(&mut pose.left, true), (&mut pose.right, false)] {
         (side.arm, side.hand) = arm(&keys(woman, left), beat, frame);
+        side.hand = side.hand.mix(FRONT, ease(meets(beat, left)));
         side.shoulder = shoulder(1.0 + 3.0 * side.arm.grasp, 2.0 * side.arm.grasp);
     }
     pose

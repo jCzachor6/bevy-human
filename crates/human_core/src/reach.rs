@@ -80,7 +80,10 @@ pub fn due(holds: &[Hold], time: f32, length: Option<f32>) -> Vec<(Hold, f32)> {
             continue;
         }
         let hands = |hold: &Hold| (hold.own, hold.other, hold.grip);
-        match due.iter_mut().find(|(other, _)| hands(other) == hands(hold)) {
+        match due
+            .iter_mut()
+            .find(|(other, _)| hands(other) == hands(hold))
+        {
             Some((_, most)) => *most = most.max(weight),
             None => due.push((*hold, weight)),
         }
@@ -98,6 +101,9 @@ const SKIN: f32 = 0.016;
 const STRETCH: f32 = 0.995;
 /// The widest turn of a hand toward the other palm, as the tangent of half of the angle: 60 degrees.
 const TURN: f32 = 0.58;
+/// The length of the difference of the directions of two palms from which on it tells where they meet. It
+/// is 2 for palms that face each other.
+const CLEAR: f32 = 0.8;
 
 fn joint(name: &str) -> usize {
     let is = |joint: &&str| *joint == name;
@@ -264,10 +270,13 @@ pub fn join(
         // The palms face each other: one looks along this line, the other one against it.
         let way = arms[1].wrist + arms[1].palm - arms[0].wrist - arms[0].palm;
         let line = arms[0].out - arms[1].out + way.normalize_or_zero() * 0.3;
+        // Two palms that look the same way have no such line. Near to it a small move of a hand turns the
+        // line far, so the hands follow it less.
+        let share = weight * (line.length() / CLEAR).min(1.0);
         let line = line.normalize_or(arms[0].out);
         let turns = [
-            toward(arms[0].out, line, weight),
-            toward(arms[1].out, -line, weight),
+            toward(arms[0].out, line, share),
+            toward(arms[1].out, -line, share),
         ];
         for (arm, turn) in arms.iter_mut().zip(turns) {
             arm.turn(turn);
@@ -299,7 +308,8 @@ pub fn join(
 mod tests {
     use super::*;
 
-    /// Arms of 54 cm that hang from shoulders 1.4 m above the ground, lifted to the front.
+    /// Arms of 54 cm that hang from shoulders 1.4 m above the ground, lifted to the front. The hands are
+    /// a little rolled.
     fn human(size: f32) -> Vec<LocalTransform> {
         let mut pose = vec![LocalTransform::default(); UAL1_JOINT_COUNT];
         for (end, sign) in [("l", 1.0), ("r", -1.0)] {
@@ -312,7 +322,7 @@ mod tests {
             let lifted = Quat::from_rotation_x(-0.5);
             set("upperarm", Vec3::ZERO, lifted);
             set("lowerarm", Vec3::NEG_Y * 0.28, lifted);
-            set("hand", Vec3::NEG_Y * 0.26, Quat::IDENTITY);
+            set("hand", Vec3::NEG_Y * 0.26, Quat::from_rotation_y(0.5));
             set("middle_01", Vec3::NEG_Y * 0.1, Quat::IDENTITY);
         }
         pose
@@ -334,19 +344,25 @@ mod tests {
             place * Mat4::from_translation(Vec3::Z * z) * Mat4::from_rotation_y(turn)
         };
         let roots = [away(-0.42, 0.0), away(0.42, std::f32::consts::PI)];
-        let sides = [Side::Left, Side::Right];
+        let sides = [Side::Left, Side::Left];
         for grip in [Grip::Fingers, Grip::Palms] {
-            let gap = join([&mut man, &mut woman], [&roots[0], &roots[1]], sides, grip, 1.0);
-            assert_eq!(gap, Some(0.0));
-            let [(a, out), (b, back)] = [(&man, 0), (&woman, 1)]
-                .map(|(pose, i)| palm(pose, &roots[i], sides[i], grip));
+            let gap = join(
+                [&mut man, &mut woman],
+                [&roots[0], &roots[1]],
+                sides,
+                grip,
+                1.0,
+            );
+            assert!(gap.unwrap() < 1e-5, "{gap:?}");
+            let [(a, out), (b, back)] =
+                [(&man, 0), (&woman, 1)].map(|(pose, i)| palm(pose, &roots[i], sides[i], grip));
             assert!(a.distance(b) < 1e-4, "{grip:?}: {a} {b}");
             // Only a grip of palms turns the hands.
-            assert_eq!(out.dot(back) < -0.9, grip == Grip::Palms, "{out} {back}");
+            assert_eq!(out.dot(back) < -0.99, grip == Grip::Palms, "{out} {back}");
         }
-        for ((pose, before), side) in [&man, &woman].into_iter().zip(&before).zip(["_l", "_r"]) {
+        for (pose, before) in [&man, &woman].into_iter().zip(&before) {
             for (index, name) in UAL1_JOINT_NAMES.iter().enumerate() {
-                let own = joints().contains(&index) && name.ends_with(side);
+                let own = joints().contains(&index) && name.ends_with("_l");
                 assert_eq!(pose[index] != before[index], own, "{name}");
             }
         }
@@ -374,7 +390,10 @@ mod tests {
         };
         let holds = [hold(0.0, 3.0), hold(9.0, 10.0)];
         for time in [0.0, 0.2, 9.0, 9.9, 10.0] {
-            assert_eq!(due(&holds, time, Some(10.0)), [(hold_at(&holds, time), 1.0)]);
+            assert_eq!(
+                due(&holds, time, Some(10.0)),
+                [(hold_at(&holds, time), 1.0)]
+            );
         }
         assert!(due(&holds, 5.0, Some(10.0)).is_empty());
         let [(_, fading)] = due(&holds, 3.2, Some(10.0))[..] else {

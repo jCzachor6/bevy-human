@@ -174,6 +174,11 @@ fn a_tall_man_and_a_short_woman_dance_hand_in_hand() {
         slides * 1000.0
     );
     assert!(firm > 900, "{firm}");
-    assert!(worst.0 < 0.01, "hands {} m apart at {} s", worst.0, worst.1);
-    assert!(slides < 0.01, "a planted sole slides {slides} m");
+    assert!(
+        worst.0 < 0.005,
+        "hands {} m apart at {} s",
+        worst.0,
+        worst.1
+    );
+    assert!(slides < 0.005, "a planted sole slides {slides} m");
 }

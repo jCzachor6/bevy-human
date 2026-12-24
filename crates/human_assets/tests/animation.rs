@@ -98,18 +98,25 @@ fn tailored(base: &str, variant: &str, pose: Option<Value>) -> String {
     serde_json::to_string(&value).unwrap()
 }
 
-/// The balls of the feet of the source and of the body at one time: `[side][source, body]`.
-type Balls = [[Vec3; 2]; 2];
+/// A foot of the source and that of the body at one time, relative to the root.
+#[derive(Clone, Copy)]
+struct Step {
+    /// How far the sole looks down: 1 for a flat foot, 0 for one that points to the side.
+    down: f32,
+    /// `[source, body]`.
+    ball: [Vec3; 2],
+    ankle: [Vec3; 2],
+}
 
-/// Check the pose of a body against the source clip. The result has the balls of the feet relative to
-/// the root, for [`assert_feet_follow`].
+/// Check the pose of a body against the source clip. The result has the feet, for
+/// [`assert_feet_follow`].
 fn assert_limb_directions(
     profile: &Ual1Profile,
     clip: &SourceClip,
     fitted: &FittedRig,
     local: &[human_core::rig::LocalTransform],
     time: f32,
-) -> Balls {
+) -> [Step; 2] {
     let mut rotations = profile
         .source_rest_local
         .iter()
@@ -248,37 +255,43 @@ fn assert_limb_directions(
         );
     }
     let root = Quat::from_mat4(&globals[0]).normalize();
-    // The point of the sole below the ball of the foot. The next joint after an ankle is the ball.
-    let ball = |rest: &[Mat4], ankle: usize, place: Vec3, now: Quat| {
-        let at = |joint: usize| rest[joint].w_axis.truncate();
-        let sole = (at(ankle + 1) - at(ankle)).with_y(-at(ankle).y);
-        place + now * (Quat::from_mat4(&rest[ankle]).normalize().inverse() * sole)
-    };
     [57, 62].map(|ankle| {
-        let source = ball(
+        // The point of the sole below the ball of the foot. The next joint after an ankle is the ball.
+        let foot = |rest: &[Mat4], root: Quat, place: Vec3, now: Quat| {
+            let at = |joint: usize| rest[joint].w_axis.truncate();
+            let sole = (at(ankle + 1) - at(ankle)).with_y(-at(ankle).y);
+            let turn = now * Quat::from_mat4(&rest[ankle]).normalize().inverse();
+            let local = |point: Vec3| root.inverse() * point;
+            (local(place + turn * sole), local(place), (turn * Vec3::Y).y)
+        };
+        let source = foot(
             &profile.source_rest_global,
-            ankle,
+            rotations[0],
             places[ankle] - places[0],
             rotations[ankle],
         );
-        let own = ball(
+        let own = foot(
             &fitted.rest_globals,
-            ankle,
+            root,
             (globals[ankle].w_axis - globals[0].w_axis).truncate(),
             Quat::from_mat4(&globals[ankle]).normalize(),
         );
-        [rotations[0].inverse() * source, root.inverse() * own]
+        Step {
+            down: source.2,
+            ball: [source.0, own.0],
+            ankle: [source.1, own.1],
+        }
     })
 }
 
 /// The ball of a foot covers the way of that of the source in units of the leg length. So it stands
 /// still when that of the source does, also while the foot rolls or turns on it, and it is on the
-/// ground when that of the source is.
+/// ground when that of the source is. The ankle leads a foot that points away from the ground.
 fn assert_feet_follow(
     profile: &Ual1Profile,
     fitted: &FittedRig,
     id: &human_core::AssetId,
-    poses: &[Balls],
+    poses: &[[Step; 2]],
 ) {
     let length = |rest: &[Mat4], joints: [usize; 3]| -> f32 {
         let place = |joint: usize| rest[joint].w_axis.truncate();
@@ -288,20 +301,35 @@ fn assert_feet_follow(
     let total = |rest: &[Mat4]| legs.iter().map(|leg| length(rest, *leg)).sum::<f32>();
     let scale = total(&fitted.rest_globals) / total(&profile.source_rest_global);
     let up = Quat::from_mat4(&profile.source_rest_global[0]).inverse() * Vec3::Y;
-    for (side, [_, _, ankle]) in legs.into_iter().enumerate() {
-        for pose in poses {
-            let way = |i: usize| pose[side][i] - poses[0][side][i];
-            // A stretched leg can miss its place by a little.
+    // A stretched leg can miss its place by a little.
+    let near = 0.012;
+    for side in [0, 1] {
+        let steps = || poses.iter().map(|pose| pose[side]);
+        let balls: Vec<_> = steps()
+            .filter(|step| step.down > 0.58)
+            .map(|step| step.ball)
+            .collect();
+        let ankles: Vec<_> = steps()
+            .filter(|step| step.down < 0.0)
+            .map(|step| step.ankle)
+            .collect();
+        for points in [&balls, &ankles] {
+            for [source, own] in points {
+                let [from, to] = points[0];
+                let miss = *own - to - (*source - from) * scale;
+                assert!(
+                    miss.length() < near,
+                    "{id}: the foot {side} covers {:?}, the source {:?}",
+                    *own - to,
+                    (*source - from) * scale
+                );
+            }
+        }
+        for ball in balls {
+            let [source, own] = ball.map(|ball| ball.dot(up));
             assert!(
-                (way(1) - way(0) * scale).length() < 0.012,
-                "{id}: the foot {ankle} covers {:?}, the source {:?}",
-                way(1),
-                way(0) * scale
-            );
-            let [source, own] = pose[side].map(|ball| ball.dot(up));
-            assert!(
-                (own - source * scale).abs() < 0.012,
-                "{id}: the foot {ankle} is {own} m above the ground, the source {source} m"
+                (own - source * scale).abs() < near,
+                "{id}: the foot {side} is {own} m above the ground, the source {source} m"
             );
         }
     }
@@ -349,10 +377,10 @@ fn all_240_supplied_clip_variants_adapt_and_sample_with_fitted_lengths() {
             assert_eq!(adapted.id, source.id);
             assert!((adapted.duration - source.duration).abs() < 1e-6);
             // Most of these moments lie between two samples.
-            let mut balls = Vec::new();
+            let mut steps = Vec::new();
             for time in (0..=32).map(|part| source.duration * part as f32 / 32.0) {
                 let sample = adapted.sample(time);
-                balls.push(assert_limb_directions(
+                steps.push(assert_limb_directions(
                     profile,
                     &source,
                     fitted,
@@ -392,7 +420,7 @@ fn all_240_supplied_clip_variants_adapt_and_sample_with_fitted_lengths() {
                     assert!((height - rest_height).abs() > 1e-4 || move_of_pelvis.length() < 1e-4);
                 }
             }
-            assert_feet_follow(profile, fitted, &source.id, &balls);
+            assert_feet_follow(profile, fitted, &source.id, &steps);
             if lowered.iter().any(|(name, _)| *name == source.source_name) {
                 lowered_cases += 1;
             }
