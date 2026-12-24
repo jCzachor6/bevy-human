@@ -2,6 +2,7 @@
 pub mod calibration;
 pub(crate) mod eyelids;
 pub(crate) mod face;
+pub mod figure;
 pub mod layout;
 mod proportions;
 pub mod sculpt;

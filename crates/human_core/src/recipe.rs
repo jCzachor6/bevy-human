@@ -691,6 +691,25 @@ impl ValidatedRecipe {
     }
 }
 
+fn merge(value: &mut Value, patch: Value) {
+    let Value::Object(patch) = patch else {
+        *value = patch;
+        return;
+    };
+    if !value.is_object() {
+        *value = Value::Object(Default::default());
+    }
+    if let Value::Object(value) = value {
+        for (key, patch) in patch {
+            if patch.is_null() {
+                value.remove(&key);
+            } else {
+                merge(value.entry(key).or_insert(Value::Null), patch);
+            }
+        }
+    }
+}
+
 impl HumanRecipe {
     /// Compare all runtime inputs. Name and metadata are host data. A caller that
     /// shares work must still validate each distinct submission, including its size.
@@ -735,6 +754,16 @@ impl HumanRecipe {
 
     pub fn from_json(text: &str) -> HumanResult<ValidatedRecipe> {
         Self::from_json_with_limits(text, &RecipeLimits::default())
+    }
+
+    /// This recipe with the values of a fragment: a part of a recipe as JSON, such as the bodies
+    /// in `assets/humans/bodies`. An object of the fragment goes into the one of the recipe key by
+    /// key, `null` removes a key, and every other value replaces that of the recipe (RFC 7396).
+    pub fn with_fragment(&self, fragment: &str) -> HumanResult<ValidatedRecipe> {
+        let limits = RecipeLimits::default();
+        let mut recipe = serde_json::to_value(self).map_err(serialization_error)?;
+        merge(&mut recipe, parsing::value(fragment, &limits)?);
+        parsing::read(recipe)?.validate_with_limits(&limits)
     }
 
     pub fn from_json_with_limits(

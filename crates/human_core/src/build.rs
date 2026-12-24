@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 /// Bump when a fitted body, its rig or its surfaces change for the same inputs.
 /// This versions derived products only. Keep the recipe and export identity stable.
-pub const GEOMETRY_CACHE_VERSION: u32 = 8;
+pub const GEOMETRY_CACHE_VERSION: u32 = 10;
 
 /// Bump when image processing changes independently of the embedded paint programs.
 pub const PAINT_CACHE_VERSION: u32 = 2;
