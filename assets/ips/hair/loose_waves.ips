@@ -1,6 +1,8 @@
-// Layout 1. Distances are in head widths. The hair leaves an irregular part, falls over the
-// sides of the head and hangs in broad waves. Each wave is a group of smaller locks that
-// drift apart toward their staggered ends. A few locks frame the cheeks.
+// Layout 1. Distances are in head widths. The hair stands up along a side part, turns over one
+// to two centimeters above the head and falls in waves before and behind the shoulders. Its
+// locks hang in two rows: the outer ones show dark gaps between them, and the inner ones close
+// the way to the skin. Each lock is a group of guides that come together toward a tip. Thin
+// locks of several lengths frame the face, and single hairs leave the outline.
 import chart from "layout.ips"
 
 asset LooseWaves {
@@ -16,9 +18,11 @@ asset LooseWaves {
   output list point path
   output list point profile
 
-  // The knots of a lock over the head, and all of its knots.
-  const i32 dome = 7
-  const i32 whole = 20
+  // The knots of a guide over the head, and all of its knots.
+  const i32 dome = 8
+  const i32 whole = 30
+  // The locks of one side of the head for each radian around it.
+  const f32 dense = 4.6
 
   draw {
     stream.push(seed.initial().fork("part"))
@@ -26,8 +30,8 @@ asset LooseWaves {
     stream.pop()
     first = 0
     knot = 0
-    // Locks over the whole head: long hair on an even lattice.
-    // Thin hair has its roots farther apart. Roots that drop out at random would leave holes.
+    // Long hair over the whole head on an even lattice. Thin hair has its roots farther apart.
+    // Roots that drop out at random would leave holes.
     amount = 0.45 + 0.34 * fullness
     places = 350.0 * min(1.0, amount / 0.79)
     for i in 0..350 {
@@ -44,24 +48,27 @@ asset LooseWaves {
         s = chart.Scalp(azimuth = a, polar = b)
         kind = 1
         if (i % 3 != 0) { kind = 2 }
-        wave(s, i, kind, 0, first, knot, part, line.inside, length, fullness, curl)
+        wave(s, i, kind, 0, first, knot, part, 0.0, line.inside, length, fullness, curl)
         first = first + 1
         knot = knot + whole
       }
     }
-    // Locks that start along the part, on both sides of it.
-    for i in 0..48 {
+    // Hair that starts along the part. Its roots cross the line by a few millimeters, so the
+    // hair of both sides covers it.
+    for i in 0..72 {
       side = float(i % 2 * 2 - 1)
       stream.push(seed.initial().fork("bank").fork(i))
-      b = 0.03 + (float(i / 2) + (0.0 to 0.9)) * 0.046
-      way = chart.Part(at = part, polar = b)
-      row = chart.Part(at = part, polar = b, beside = side * (lerp(-0.012, 0.004, way.open) + (0.0 to 0.014)))
+      b = 0.03 + (float(i / 2) + (0.0 to 0.9)) * 0.032
+      row = chart.Part(at = part, polar = b, beside = side * (-0.050 to 0.004))
       a = row.azimuth
       stream.pop()
       s = chart.Scalp(azimuth = a, polar = b)
-      kind = 1
-      if (i % 4 > 1) { kind = 2 }
-      wave(s, 1000 + i, kind, 0, first, knot, part, 0.5, length, fullness, curl)
+      kind = 2
+      tile = 0
+      if (i % 6 < 2) { kind = 1 }
+      if (i % 6 > 3) { tile = 1 }
+      line = chart.Hairline(angle = a, polar = b, temples = temples)
+      wave(s, 1000 + i, kind, tile, first, knot, part, side, max(0.05, line.inside), length, fullness, curl)
       first = first + 1
       knot = knot + whole
     }
@@ -73,13 +80,13 @@ asset LooseWaves {
       b = 0.02 to 0.15
       stream.pop()
       s = chart.Scalp(azimuth = a, polar = b)
-      wave(s, 1500 + i, 1, 0, first, knot, part, 0.5, length, fullness, curl)
+      wave(s, 1500 + i, 1, 0, first, knot, part, side, 0.9, length, fullness, curl)
       first = first + 1
       knot = knot + whole
     }
     // An inner layer from the ears to the back. It starts above the last row of the short hair,
     // hangs close to the head at even distances and swings on its own, so no gap between two
-    // waves goes through to the skin.
+    // locks goes through to the skin.
     for i in 0..18 {
       side = float(i % 2 * 2 - 1)
       stream.push(seed.initial().fork("inner").fork(i))
@@ -89,7 +96,7 @@ asset LooseWaves {
       b = min(line.limit - 0.62, 1.02) - (0.0 to 0.10)
       stream.pop()
       s = chart.Scalp(azimuth = a, polar = b)
-      wave(s, 1600 + i, 1, 0, first, knot, part, 0.0, length, fullness, curl)
+      wave(s, 1600 + i, 1, 0, first, knot, part, side, 0.0, length, fullness, curl)
       first = first + 1
       knot = knot + whole
     }
@@ -100,8 +107,7 @@ asset LooseWaves {
       if (i < 40) {
         side = float(i % 2 * 2 - 1)
         b = 0.04 + (float(i / 2) + (0.0 to 0.9)) * 0.056
-        way = chart.Part(at = part, polar = b)
-        row = chart.Part(at = part, polar = b, beside = side * (lerp(-0.012, 0.002, way.open) + (0.0 to 0.008)))
+        row = chart.Part(at = part, polar = b, beside = side * (-0.03 to 0.01))
         a = row.azimuth
       } else {
         tile = 5
@@ -130,17 +136,68 @@ asset LooseWaves {
       first = first + 1
       knot = knot + 7
     }
-    // Fine hairs that stand off the waves.
-    for i in 0..26 {
+    // Thin locks that frame the face, five on each side: a thin body and two times a few hairs
+    // around it. They start behind the hairline of the forehead and end between the cheek and
+    // the chest.
+    for i in 0..30 {
+      n = i / 3
+      side = float(n % 2 * 2 - 1)
+      stream.push(seed.initial().fork("frame").fork(n))
+      a = side * (0.26 + (float(n / 2) + (0.0 to 0.7)) * 0.15)
+      line = chart.Hairline(angle = a, temples = temples, bays = bays(a))
+      b = line.limit - line.steep * (0.04 to 0.14)
+      stream.pop()
+      s = chart.Scalp(azimuth = a, polar = b)
+      kind = 2
+      tile = 2
+      if (i % 3 == 0) { tile = 1 }
+      tress(s, 2500 + i, n, i % 3, kind, tile, first, knot, side, length, curl)
+      first = first + 1
+      knot = knot + whole
+    }
+    // Single hairs that stand off the locks.
+    for i in 0..48 {
       stream.push(seed.initial().fork("fly").fork(i))
       a = -3.1 to 3.1
       line = chart.Hairline(angle = a, temples = temples, bays = bays(a))
-      b = line.limit * (0.10 to 0.85)
+      b = line.limit * (0.05 to 0.85)
       stream.pop()
       s = chart.Scalp(azimuth = a, polar = b)
-      wave(s, 3000 + i, 3, 2 + 9 * (i % 2), first, knot, part, line.limit - b, length, fullness, curl)
+      wave(s, 3000 + i, 3, 2 + 2 * (i % 2), first, knot, part, 0.0, line.limit - b, length, fullness, curl)
       first = first + 1
       knot = knot + whole
+    }
+    for i in 0..70 {
+      stream.push(seed.initial().fork("loose").fork(i))
+      a = -3.1 to 3.1
+      b = 1.05 * sqrt(0.0 to 1.0)
+      stream.pop()
+      s = chart.Scalp(azimuth = a, polar = b)
+      loose(s, 3500 + i, first, knot, part)
+      first = first + 1
+      knot = knot + 10
+    }
+  }
+
+  // A single hair that stands off the hair of the upper head in an arc of its own.
+  loose(s: chart.Scalp, id: i32, order: i32, start: i32, part: f32) {
+    half = chart.Side(at = part, polar = s.polar, sx = s.sx, sz = s.sz)
+    stream.push(seed.initial().fork("hair").fork(id))
+    leave = max(1.0, abs(s.azimuth)) + (-0.45 to 0.45)
+    share = 0.30 to 0.75
+    rise = 0.11 to 0.17
+    arch = 0.02 to 0.12
+    bow = -0.12 to 0.12
+    peak = 0.35 to 0.8
+    stream.pop()
+    place(s, id, 8192 + id, 3, 4, order, start, 10)
+    e = chart.Scalp(azimuth = half.sign * leave, polar = 1.6)
+    for k in 0..10 {
+      t = float(k) / 9.0
+      g = chart.Sweep(ax = s.x, ay = s.up, az = s.z, bx = e.x, by = e.up, bz = e.z, t = t * share)
+      up = rise * (1.0 - exp(-t * share * g.angle * 0.6 / 0.10)) + arch * sin(min(1.0, t / peak) * 1.5707963) * t
+      bend = bow * t * t
+      knot(s, g.x * (0.5 + up) + bend * e.sz, g.y * (0.64 + up), g.z * (0.64 + up) - bend * e.sx, 0.02, k)
     }
   }
 
@@ -157,112 +214,188 @@ asset LooseWaves {
     oval(s.u * 512.0, s.v * 256.0, 1.5, 1.5, #eac89c)
   }
 
-  // A lock runs over the head to the place where it starts to hang, then falls. The locks
-  // of one wave share its place, its swing and its length.
-  wave(s: chart.Scalp, id: i32, kind: i32, tile: i32, order: i32, start: i32, part: f32, inside: f32, size: f32, volume: f32, curl: f32) {
+  // A guide runs over the head to the place where it starts to hang, then falls with its lock.
+  // `toward` is the side that it falls to: 1, -1, or 0 for the side of the part that it grows on.
+  wave(s: chart.Scalp, id: i32, kind: i32, tile: i32, order: i32, start: i32, part: f32, toward: f32, inside: f32, size: f32, volume: f32, curl: f32) {
     half = chart.Side(at = part, polar = s.polar, sx = s.sx, sz = s.sz)
-    side = half.sign
-    // Where the hair of this root leaves the head. The front goes behind the cheek, the
-    // back keeps its own place.
+    side = toward
+    if (toward == 0.0) { side = half.sign }
+    // Most of the hair falls to the side across the middle. There it comes farther forward.
+    heavy = 0.0
+    if (side * part < 0.0) { heavy = 1.0 }
+    inner = id >= 1600 && id < 2000
+    fly = kind == 3
+    stream.push(seed.initial().fork("hair").fork(id))
+    high = 0.0 to 1.0
+    near = -0.5 to 0.5
+    shorter = pow(0.0 to 1.0, 0.6)
+    width = (0.034 to 0.058) * sqrt(volume)
+    late = -0.35 to 0.35
+    swell = 0.75 to 1.25
+    sink = -0.10 to 0.10
+    wild = -1.0 to 1.0
+    fan = 0.0 to 1.35
+    stray = kind == 2 && (0.0 to 1.0) < 0.30
+    stream.pop()
+    // Hair falls below its root. Combed back, it leaves the head farther behind, and most so at
+    // the forehead.
+    plumb = atan2({s.z, sqrt(max(0.0, 1.0 - s.z * s.z))})
     own = side * s.azimuth
     if (own < 0.0) { own = 0.0 }
-    front = smoothstep(1.35, 0.2, own) * smoothstep(0.02, 0.30, s.down)
-    leave = lerp(max(own, 1.42), 1.22 + 0.34 * s.polar, front)
-    leave = lerp(leave, 1.62 + 0.50 * own, smoothstep(0.45, 0.0, s.polar))
-    leave = min(leave, 3.12)
-    // The wave: a group of locks that leave the head side by side.
-    group = int(leave * 6.5) + int(side + 1.0) * 32
-    inner = id >= 1600 && id < 2000
-    if (inner) { group = 128 + int(leave * 6.5 + 0.5) + int(side + 1.0) * 32 }
-    lock = group * 8 + int(hash_of(id) * 3.0)
-    stream.push(seed.initial().fork("group").fork(group))
+    leave = plumb + lerp(0.44, 0.30, heavy) * smoothstep(-0.95, 0.75, s.z) * smoothstep(1.75, 0.65, own)
+    if (own > leave - 0.05) { leave = own + 0.05 }
+    // Behind the crown the hair of the part fans out and covers the whorl.
+    leave = min(leave + fan * smoothstep(0.62, 0.20, s.polar), 3.10)
+    // The lock: in the outer row for hair from the upper head, in the inner one below it.
+    row = 0
+    if (high < smoothstep(0.10, 0.55, inside)) { row = 1 }
+    if (inner) { row = 2; leave = max(own, 1.42) }
+    step = leave * dense + 0.5 * float(row) + near * 0.5
+    lock = int(step) + 16 * row + 64 * int(side + 1.0)
+    stream.push(seed.initial().fork("lock").fork(lock))
+    middle = (floor(step) + 0.5 - 0.5 * float(row) + (-0.22 to 0.22)) / dense
     phase = 0.0 to 6.2831853
-    rate = 5.6 to 7.2
-    drop = (1.62 to 2.05) * size
-    aside = -0.06 to 0.06
+    rate = 6.0 to 9.0
+    drop = (1.85 to 2.45) * size
+    aside = -0.10 to 0.10
+    deep = -0.02 to 0.02
+    beat = 0.75 to 1.3
+    hang = 1.50 to 1.72
+    bow = -0.08 to 0.08
     stream.pop()
-    stream.push(seed.initial().fork("hair").fork(id))
-    leave = leave + (-0.10 to 0.10)
-    polar = 1.50 to 1.84
-    // Few locks end early. The longest ones lie at the back.
-    fall = drop * lerp(1.0, pow(0.0 to 1.0, 0.6), 0.34) * lerp(0.84, 1.08, smoothstep(1.4, 2.6, leave))
-    rise = lerp(0.030, 0.105, 0.0 to 1.0) * sqrt(volume)
-    width = (0.040 to 0.062) * sqrt(volume)
-    drift = -1.0 to 1.0
-    late = -0.4 to 0.4
-    frame = kind != 3 && own < 0.95 && s.polar > 0.55 && (0.0 to 1.0) < 0.34
-    if (kind == 2) { width = width * 0.86; rise = rise + 0.018 }
-    if (kind == 3) { width = 0.024; rise = rise + 0.045; fall = fall * (0.5 to 0.95) }
-    if (inner) { leave = max(own, 1.42); width = 0.090; fall = fall * 0.9 }
-    // At the outline the hair lies close and leaves no gap over the skin.
-    if (kind != 3) { rise = rise * lerp(0.30, 1.0, smoothstep(0.0, 0.34, inside)) }
-    if (frame) {
-      // A thinner, shorter lock beside the cheek.
-      rise = rise * 0.6
-      leave = 0.94 to 1.20
-      polar = 1.46 to 1.62
-      fall = (0.70 to 1.45) * size
-      width = width * 0.66
-    }
-    stream.pop()
+    front = smoothstep(1.55, 0.95, middle)
+    middle = clamp(middle, 0.74, 3.10)
+    leave = lerp(leave, middle, 0.35)
+    // The height above the head. Hair from the part and the crown lies on top, and the hair of
+    // each lower root below it.
+    away = s.sx * s.down - half.line
+    behind = min(0.0, s.z)
+    source = sqrt(away * away + behind * behind)
+    if (s.up < 0.0) { source = source - s.up }
+    // The hair of the part goes back over the whorl, so that of the whorl lies below it.
+    source = source + 0.5 * smoothstep(0.04, -0.10, s.z)
+    rise = lerp(0.132, 0.028, smoothstep(0.05, 1.05, source)) * swell * sqrt(volume)
+    // It rises at once along the part, and slowly out of the whorl.
+    steep = lerp(0.30, 0.11, smoothstep(0.10, 0.55, s.polar) * smoothstep(-0.35, 0.1, s.z))
+    if (kind == 2) { width = width * 0.82; rise = rise + 0.010 }
+    if (stray) { width = width * 0.55; rise = rise + 0.016; late = late * 4.0 }
+    if (inner) { rise = 0.030 to 0.050; width = 0.085 }
+    if (fly) { width = 0.024; rise = rise + 0.05 }
+    fall = drop * lerp(1.0, 0.70, shorter)
+    if (fly) { fall = fall * (0.5 to 0.95) }
+    if (inner) { fall = fall * 0.9 }
     place(s, id, lock, kind, tile, order, start, whole)
-    e = chart.Scalp(azimuth = side * leave, polar = polar)
-    // The point past which the lock hangs, a little off the head.
-    off = lerp(0.035, 0.055, smoothstep(0.0, 0.34, inside)) + rise * 0.9
+    // Where the guide starts to hang, and the same place of its lock.
+    e = chart.Scalp(azimuth = side * leave, polar = hang + sink)
+    c = chart.Scalp(azimuth = side * middle, polar = hang)
+    off = 0.030 + rise + deep
+    cx = c.px + c.x * off
+    cz = c.pz + c.z * off
     ex = e.px + e.x * off
     ey = e.py
     ez = e.pz + e.z * off
-    // The hair does not turn down at once: it keeps some of its way over the head.
-    near = chart.Sweep(ax = s.x, ay = s.up, az = s.z, bx = e.x, by = e.up, bz = e.z, t = 0.88)
-    keep = 0.85
-    if (frame) { keep = 0.35 }
-    vx = (e.x - near.x) * keep
-    vy = (e.up - near.y) * keep
-    vz = (e.z - near.z) * keep
+    // The direction in which it arrives there, and the way over the head in head widths.
+    before = chart.Sweep(ax = s.x, ay = s.up, az = s.z, bx = e.x, by = e.up, bz = e.z, t = 0.85)
+    vx = 0.5 * (e.x - before.x)
+    vy = 0.64 * (e.up - before.y)
+    vz = 0.64 * (e.z - before.z)
+    speed = sqrt(vx * vx + vy * vy + vz * vz) + 0.00001
+    way_long = before.angle * 0.6
     for k in 0..whole {
       if (k < dome) {
-        t = float(k) / float(dome - 1)
+        // The first knots stand closer: there the hair rises.
+        t = pow(float(k) / float(dome - 1), 1.45)
         g = chart.Sweep(ax = s.x, ay = s.up, az = s.z, bx = e.x, by = e.up, bz = e.z, t = t)
-        // The hair stands up at the part and then follows the head.
-        up = rise * sin(min(1.0, t * 1.9) * 1.5707963) * lerp(1.0, 0.9, t) + (off - rise * 0.9) * t * t
-        x = g.x * (0.5 + up)
+        arc = t * way_long
+        up = rise * (1.0 - exp(-arc / steep)) + (off - rise) * t * t
+        bend = bow * sin(t * 3.14159265) * smoothstep(0.2, 0.8, way_long)
+        x = g.x * (0.5 + up) + bend * e.sz
         y = g.y * (0.64 + up)
-        z = g.z * (0.64 + up)
-        w = width * lerp(0.28, 1.0, smoothstep(0.0, 0.34, t))
+        z = g.z * (0.64 + up) - bend * e.sx
+        w = width * lerp(0.45, 1.0, smoothstep(0.0, 0.30, t))
       } else {
         q = float(k - dome + 1) / float(whole - dome)
         d = q * fall
-        // Waves grow down the lock. The locks of a wave swing almost together.
-        swing = (0.012 + 0.165 * curl) * smoothstep(0.0, 0.62, d)
+        // The waves grow down the lock.
+        swing = (0.010 + 0.150 * curl) * beat * smoothstep(0.0, 0.75, d)
         if (inner) { swing = swing * 0.5 }
-        turn = phase + late + d * rate * lerp(0.92, 1.22, curl)
-        sway = swing * sin(turn)
-        deep = swing * 0.8 * cos(turn)
-        // Out over the jaw, in toward the neck, out again over the shoulder.
-        away = 0.035 * sin(d * 3.0) + 0.05 * q
-        if (frame) { away = 0.02 * q }
-        on = 1.0 - exp(-d * 6.0)
-        around = side * (aside + 0.075 * drift * q)
-        x = ex + vx * on + e.sx * (away + deep) + e.sz * (around * d + sway * side)
-        y = ey + min(0.0, vy) * on - d
-        z = ez + vz * on + e.sz * (away + deep) - e.sx * (around * d + sway * side) - 0.16 * smoothstep(0.2, 1.1, d)
-        if (frame) { z = z + 0.10 * smoothstep(0.2, 1.1, d) }
-        w = width * (1.0 - 0.82 * smoothstep(0.55, 1.0, q))
+        turn = phase + late + d * rate
+        sway = swing * sin(turn) * side
+        out = swing * 0.8 * cos(turn) + 0.030 * sin(d * 3.0) + 0.05 * q
+        // The guides of a lock come together toward its tip.
+        near_by = lerp(1.0, 0.25, smoothstep(0.10, 1.0, q))
+        if (stray) { near_by = 1.0 + 0.6 * wild * q }
+        down = chart.Fall(tx = vx / speed, ty = vy / speed, tz = vz / speed, bend = 0.14, d = d)
+        x = cx + (ex - cx) * near_by + down.x + c.sx * out + c.sz * (aside * d + sway)
+        y = ey + down.y
+        z = cz + (ez - cz) * near_by + down.z + c.sz * out - c.sx * (aside * d + sway)
+        // Before the ears it falls to the chest, behind them to the back.
+        z = z + lerp(-0.16, 0.12, front) * smoothstep(0.2, 1.1, d)
+        if (fly) { x = x + wild * 0.12 * q * q; z = z + wild * 0.10 * q * q }
+        w = width * (1.0 - 0.84 * smoothstep(0.45, 1.0, q))
       }
-      way = chart.Way(sx = s.sx, sz = s.sz, down = s.down, up = s.up, dx = x - s.px, dy = y - s.py, dz = z - s.pz)
-      if (k == 0) {
-        path = {0.0, 0.0}
-        profile = {0.0, w}
-      } else {
-        path = {way.across, way.along}
-        profile = {way.lift, w}
-      }
+      knot(s, x, y, z, w, k)
     }
   }
 
-  // A value from 0 to 1 that groups the locks of a wave into smaller ones.
-  hash_of(id: i32) -> f32 {
-    return roll(seed.initial().fork("split").fork(id), 0.0, 0.999)
+  // A thin lock before the ear and across the temple. The three guides of a lock share its way.
+  tress(s: chart.Scalp, id: i32, n: i32, member: i32, kind: i32, tile: i32, order: i32, start: i32, side: f32, size: f32, curl: f32) {
+    stream.push(seed.initial().fork("frame").fork(100 + n))
+    // The locks of a side have different lengths, from the cheek to the chest.
+    fall = (0.60 + 0.30 * float(n / 2) + (-0.10 to 0.10)) * size
+    leave = 0.70 + (0.0 to 0.34)
+    polar = 1.38 to 1.56
+    rise = 0.055 to 0.105
+    phase = 0.0 to 6.2831853
+    rate = 3.4 to 5.6
+    beat = 0.6 to 1.2
+    bow = -0.03 to 0.09
+    stream.pop()
+    stream.push(seed.initial().fork("hair").fork(id))
+    leave = leave + (-0.05 to 0.05)
+    rise = rise + (-0.012 to 0.012)
+    late = -0.5 to 0.5
+    fall = fall * (0.80 to 1.06)
+    wild = -1.0 to 1.0
+    width = 0.015 to 0.023
+    if (member > 0) { width = 0.020 to 0.032 }
+    stream.pop()
+    place(s, id, 1024 + n, kind, tile, order, start, whole)
+    e = chart.Scalp(azimuth = side * leave, polar = polar)
+    off = rise + 0.02
+    ex = e.px + e.x * off
+    ey = e.py
+    ez = e.pz + e.z * off
+    before = chart.Sweep(ax = s.x, ay = s.up, az = s.z, bx = e.x, by = e.up, bz = e.z, t = 0.8)
+    vx = 0.5 * (e.x - before.x)
+    vy = 0.64 * (e.up - before.y)
+    vz = 0.64 * (e.z - before.z)
+    speed = sqrt(vx * vx + vy * vy + vz * vz) + 0.00001
+    way_long = before.angle * 0.6
+    for k in 0..whole {
+      if (k < dome) {
+        t = pow(float(k) / float(dome - 1), 1.45)
+        g = chart.Sweep(ax = s.x, ay = s.up, az = s.z, bx = e.x, by = e.up, bz = e.z, t = t)
+        up = rise * (1.0 - exp(-t * way_long / 0.10)) + 0.02 * t * t
+        bend = bow * sin(t * 3.14159265)
+        x = g.x * (0.5 + up) + bend * e.sz * side
+        y = g.y * (0.64 + up) + abs(bend) * 0.4
+        z = g.z * (0.64 + up) - bend * e.sx * side
+        w = width * lerp(0.5, 1.0, smoothstep(0.0, 0.4, t))
+      } else {
+        q = float(k - dome + 1) / float(whole - dome)
+        d = q * fall
+        swing = (0.020 + 0.075 * curl) * beat * smoothstep(0.0, 0.5, d)
+        turn = phase + late * q + d * rate
+        down = chart.Fall(tx = vx / speed, ty = vy / speed, tz = vz / speed, bend = 0.17, d = d)
+        apart = wild * 0.05 * q * q
+        x = ex + down.x + e.sx * swing * cos(turn) + e.sz * (swing * sin(turn) * side + apart)
+        y = ey + down.y
+        z = ez + down.z + e.sz * swing * cos(turn) - e.sx * (swing * sin(turn) * side + apart) + 0.08 * smoothstep(0.3, 1.2, d)
+        w = width * (1.0 - 0.80 * smoothstep(0.45, 1.0, q))
+      }
+      knot(s, x, y, z, w, k)
+    }
   }
 
   // Short hair on the scalp, combed the way of the long hair.
@@ -291,14 +424,18 @@ asset LooseWaves {
       t = float(k) / 6.0
       g = chart.Sweep(ax = s.x, ay = s.up, az = s.z, bx = e.x, by = e.up, bz = e.z, t = t * share)
       up = rise * sin(t * 3.0)
-      way = chart.Way(sx = s.sx, sz = s.sz, down = s.down, up = s.up, dx = g.x * (0.5 + up) - s.px, dy = g.y * (0.64 + up) - s.py, dz = g.z * (0.64 + up) - s.pz)
-      if (k == 0) {
-        path = {0.0, 0.0}
-        profile = {0.0, width * point}
-      } else {
-        path = {way.across, way.along}
-        profile = {way.lift, width * lerp(point, 1.0, smoothstep(0.0, 0.34, t)) * (1.0 - narrow * t)}
-      }
+      knot(s, g.x * (0.5 + up), g.y * (0.64 + up), g.z * (0.64 + up), width * lerp(point, 1.0, smoothstep(0.0, 0.34, t)) * (1.0 - narrow * t), k)
+    }
+  }
+
+  knot(s: chart.Scalp, x: f32, y: f32, z: f32, width: f32, k: i32) {
+    way = chart.Way(sx = s.sx, sz = s.sz, down = s.down, up = s.up, dx = x - s.px, dy = y - s.py, dz = z - s.pz)
+    if (k == 0) {
+      path = {0.0, 0.0}
+      profile = {0.0, width}
+    } else {
+      path = {way.across, way.along}
+      profile = {way.lift, width}
     }
   }
 }

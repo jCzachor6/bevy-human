@@ -65,7 +65,7 @@ fn combed(style: HairStyle) -> Option<([f32; 4], i32)> {
     match style {
         HairStyle::LooseWaves => Some(([1.35, 1.7, 2.4, 3.0], PARTED)),
         HairStyle::TexturedCrop => None,
-        HairStyle::WovenBraid => Some(([1.2, 1.2, 1.35, 1.7], PARTED)),
+        HairStyle::WovenBraid => Some(([1.62, 1.85, 1.7, 1.75], PARTED)),
         // The tie gives the direction.
         HairStyle::TiedTail => Some(([0.0; 4], TIED)),
         HairStyle::TightCoils => Some(([0.4, 1.0, 1.9, 2.6], COILS)),

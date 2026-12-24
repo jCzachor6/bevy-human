@@ -593,7 +593,8 @@ fn the_face_takes_its_colours_from_the_hair_and_its_brows_from_the_body() {
     assert!(of(&woman, "thickness") < of(&man, "thickness"));
     assert!(of(&woman, "height") > of(&man, "height"));
     assert!(number(&woman.lashes.inputs["lower"]) > number(&man.lashes.inputs["lower"]));
-    // What the recipe sets stays, and nothing changes the recipe itself.
+    // What the recipe sets stays, and nothing changes the recipe itself. It measures the shape of
+    // the brows by the usual ones of the body.
     let own = altered(|v| {
         v["hair"] = json!({"style": "loose_waves", "tint": "#c8a36e"});
         v["face"] = json!({"eyebrows": {"inputs": {"tint": "#203040", "arch": 1.2}}});
@@ -604,7 +605,9 @@ fn the_face_takes_its_colours_from_the_hair_and_its_brows_from_the_body() {
         set.eyebrows.inputs["tint"],
         FaceInput::Color("#203040".into())
     );
-    assert_eq!(set.eyebrows.inputs["arch"], FaceInput::Number(1.2));
+    let usual = altered(|v| v["face"] = json!({"eyebrows": {"inputs": {"arch": 1}}})).unwrap();
+    let ratio = of(&set, "arch") / of(&resolved(usual.recipe()), "arch");
+    assert!((ratio - 1.2).abs() < 1e-9, "{ratio}");
     assert_eq!(own.recipe().face.eyebrows.inputs.len(), 2);
 }
 
@@ -826,7 +829,7 @@ fn a_beard_has_the_fields_of_the_hair_and_its_own_place() {
     });
     let spec = both.unwrap().beard().unwrap();
     let own = (spec.tint, spec.gray, spec.curl);
-    assert_eq!(own, ([0x3b, 0x28, 0x18], 0.2, 0.8));
+    assert_eq!(own, ([0x2e, 0x20, 0x14], 0.2, 0.8));
     for (value, code, pointer) in [
         (
             json!({"style": "loose_waves"}),
@@ -1154,4 +1157,53 @@ fn hair_needs_a_hair_generator_and_the_scalp_of_hm08() {
     assert_eq!(with.hair_generator, None);
     assert_eq!(with.build_key, without.build_key);
     assert!(with.product_keys().unwrap().hair.is_empty());
+}
+
+#[test]
+fn a_fragment_changes_its_values_and_keeps_the_rest_of_the_recipe() {
+    let guard = HumanRecipe::from_json(include_str!("../../../assets/humans/dressed.human.json"))
+        .unwrap()
+        .into_recipe();
+    let fragment = r#"{"body": {"gender": 1, "weight": 0.9}, "modifiers": {"a/b": 0.5}}"#;
+    let heavy = guard.with_fragment(fragment).unwrap().into_recipe();
+    assert_eq!((heavy.body.gender, heavy.body.weight), (1.0, 0.9));
+    assert_eq!(heavy.body.height, guard.body.height);
+    assert_eq!(heavy.modifiers["a/b"], 0.5);
+    assert_eq!(heavy.attachments, guard.attachments);
+    // `null` takes a value away again.
+    let light = heavy
+        .with_fragment(r#"{"body": {"weight": null}, "modifiers": {"a/b": null}}"#)
+        .unwrap()
+        .into_recipe();
+    assert_eq!(light.body.weight, 0.5);
+    assert_eq!(light.modifiers, guard.modifiers);
+    // A fragment is checked like a recipe, with the place of the error.
+    for (fragment, code, pointer) in [
+        (
+            r#"{"body": {"weight": 2}}"#,
+            ErrorCode::HumanRange,
+            "/body/weight",
+        ),
+        (
+            r#"{"body": {"size": 1}}"#,
+            ErrorCode::HumanUnknownField,
+            "/body/size",
+        ),
+        (r#"{"body": "#, ErrorCode::HumanSyntax, ""),
+    ] {
+        let error = guard.with_fragment(fragment).unwrap_err();
+        assert_eq!((error.code, error.pointer.as_str()), (code, pointer));
+    }
+    // The ready bodies are fragments.
+    let bodies = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/humans/bodies");
+    let mut count = 0;
+    for file in std::fs::read_dir(bodies).unwrap() {
+        let path = file.unwrap().path();
+        let body = guard
+            .with_fragment(&std::fs::read_to_string(&path).unwrap())
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        assert!(body.recipe().body.age >= 0.5, "{}", path.display());
+        count += 1;
+    }
+    assert_eq!(count, 8);
 }

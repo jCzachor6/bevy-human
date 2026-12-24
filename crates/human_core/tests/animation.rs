@@ -285,7 +285,9 @@ fn arm_motion_keeps_the_way_of_each_bone_and_the_turn_of_each_hand() {
             }
         }
         let adapted = adapt_clip(&source, &clip, &target).unwrap();
-        for (sample, local) in adapted.samples.iter().enumerate() {
+        // An arm that turns this far within one key gets samples between both.
+        let ends = [adapted.samples.first(), adapted.samples.last()];
+        for (sample, local) in ends.into_iter().flatten().enumerate() {
             let expected = globals(
                 &|index| moved(index, sample),
                 source.source_armature_rotation,

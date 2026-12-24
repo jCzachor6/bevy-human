@@ -44,7 +44,7 @@ The hairs follow one flow: down and slightly back on the cheeks and the chin, an
 lip. Below lie strips with 21 separate hairs each, flat on the skin. Over them grow up to three thousand single hairs,
 each with its own tone and gray. The skin below has the layer [`stubble`](skin.md#recipe), which
 `human_core::hair::rooted_skin` switches on, so the border fades from a shadow over short hairs to full ones. A man
-without a beard keeps the blue shade of a shaved one, and a woman has none.
+without a beard has the faint shade of a shaved one, and a woman has none.
 
 A beard is a surface of its own, `HumanPart::Beard`, so a helmet can hide the hair and leave the beard. It has at most
 20,000 triangles and shares the fiber images with the hair of the same seed.

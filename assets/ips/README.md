@@ -60,7 +60,8 @@ A seed rolls each property in a stream of its own. An input that is set does not
 | `pupil.ips` | `size` | The radius of the iris, by up to 1.7%. |
 | `pupil.ips` | `fat`, `thin`, and the streams of the fibers and vessels | The patches of the sclera, the vessels, the fibers, crypts, and furrows. |
 | `lashes.ips` | `upper`, `lower` | The hairs of each lid. |
-| `lashes.ips` | `clumps` | Which neighbors meet at their tips. |
+| `lashes.ips` | `tufts`, `lower tufts` | The place of each tuft, and the length, the turn and the pull that its lashes share. |
+| `lashes.ips` | `roots` | The single roots at the upper edge of the line of the roots. |
 | `eyebrows.ips` | `hairs` | The hairs. |
 | `eyebrows.ips` | `clumps` | Waves in the direction of the hairs. |
 | `eyebrows.ips` | `peak` | The place of the top of the arch. |

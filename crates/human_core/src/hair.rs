@@ -202,7 +202,7 @@ impl HairSpec {
 /// The colour of a beard whose recipe gives none, from that of the hair: a little lighter and
 /// warmer, as beards are. Below black hair the beard stays nearly black.
 fn warmer(tint: [u8; 3]) -> [u8; 3] {
-    let share = [0.15, 0.085, 0.04];
+    let share = [0.08, 0.045, 0.02];
     let brightest = f32::from(tint[0].max(tint[1]).max(tint[2]));
     let much = (brightest / 40.0).clamp(0.3, 1.0);
     std::array::from_fn(|c| {
@@ -336,10 +336,11 @@ pub fn rooted_skin(recipe: &HumanRecipe) -> Skin {
                 // whole ground, which closes the skin between its hairs. A moustache and a goatee
                 // need it only at their place: the face around them has a shaved beard.
                 let (amount, length) = match style {
-                    BeardStyle::Stubble => (0.75, 1.0),
-                    BeardStyle::ShortBeard => (0.92, 0.8),
-                    BeardStyle::FullBeard | BeardStyle::LongBeard => (1.0, 0.8),
-                    BeardStyle::Moustache => (0.2, 0.15),
+                    BeardStyle::Stubble => (0.8, 1.0),
+                    BeardStyle::ShortBeard | BeardStyle::FullBeard | BeardStyle::LongBeard => {
+                        (1.0, 0.8)
+                    }
+                    BeardStyle::Moustache => (0.25, 0.15),
                     BeardStyle::Goatee => (0.3, 0.2),
                 };
                 let mut own = vec![
@@ -528,7 +529,7 @@ mod tests {
         let hair = r##","hair":{"style":"loose_waves","seed":7,"tint":"#a06030","gray":0.4}"##;
         let both = of(&format!(r##"{hair},"beard":{{"style":"full_beard"}}"##));
         // The beard is a little lighter and warmer.
-        assert_eq!((both.tint, both.gray), ([0xae, 0x6e, 0x38], 0.4));
+        assert_eq!((both.tint, both.gray), ([0xa8, 0x67, 0x34], 0.4));
         assert_eq!(both.style, Style::Beard(BeardStyle::FullBeard));
         assert_eq!(both.curl, BeardStyle::FullBeard.default_curl() as f32);
         let own = r##"{"style":"goatee","tint":"#102030","gray":0}"##;
