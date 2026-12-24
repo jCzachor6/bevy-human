@@ -10,7 +10,7 @@
     { "recipe": "../humans/cast/mei.human.json", "at": [-0.01, 0, 0.52], "yaw": 4, "time": 1.7, "gaze": "camera" },
     { "recipe": "../humans/cast/runa.human.json", "at": [0.69, 0, 0.54], "yaw": 0, "clip": "human.motion/animations/in_place/Stand_Belt_F_Loop", "time": 2.2, "gaze": "camera" },
     { "recipe": "../humans/cast/sybil.human.json", "at": [1.38, 0, 0.46], "yaw": -5, "clip": "human.motion/animations/in_place/Stand_Shift_F_Loop", "time": 1.0, "gaze": "camera" },
-    { "recipe": "../humans/cast/amara.human.json", "at": [2.07, 0, 0.34], "yaw": -10, "time": 2.8, "gaze": "camera" },
+    { "recipe": "../humans/cast/amara.human.json", "at": [2.07, 0, 0.34], "yaw": -10, "time": 2.8, "gaze": "camera", "faces": [{ "t": 0, "units": { "LeftCheekUp": 0.12, "LeftLipStretch": -0.16, "LeftLowerLidUp": 0.4, "LeftSmileCorner": 0.36, "LeftUpperLipUp": 0.42, "LipsForward": -0.75, "LowerLipDown": -0.56, "RightCheekUp": 0.12, "RightLipStretch": -0.16, "RightLowerLidUp": 0.4, "RightSmileCorner": 0.36, "RightUpperLipUp": 0.42, "LeftUpperLidClosed": 0.14, "RightUpperLidClosed": 0.14 } }] },
     { "recipe": "../humans/cast/jiro.human.json", "at": [2.73, 0, 0.24], "yaw": -15, "time": 2.0, "gaze": "camera" },
     { "recipe": "../humans/cast/osric.human.json", "at": [-1.23, 0.18, -0.45], "yaw": 12, "time": 0.3, "gaze": "camera" },
     { "recipe": "../humans/cast/kofi.human.json", "at": [-0.47, 0.18, -0.45], "yaw": 8, "clip": "human.motion/animations/in_place/Stand_Belt_Loop", "time": 1.4, "gaze": "camera" },
