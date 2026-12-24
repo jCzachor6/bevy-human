@@ -69,7 +69,7 @@ const EYE_INPUTS: &[(&str, InputKind)] = &[
     ("limbus", number(0.0, 1.0)),
     ("redness", number(0.0, 1.0)),
 ];
-// The first input of the lashes and the first two of the brows are those of their programs.
+// The first input of the lashes and the first three of the brows are those of their programs.
 const LASH_INPUTS: &[(&str, InputKind)] = &[
     ("tint", InputKind::Color),
     ("length", number(0.5, 1.4)),
@@ -79,10 +79,12 @@ const LASH_INPUTS: &[(&str, InputKind)] = &[
 const BROW_INPUTS: &[(&str, InputKind)] = &[
     ("tint", InputKind::Color),
     ("gray", number(0.0, 1.0)),
+    ("bushy", number(0.0, 1.0)),
     ("thickness", number(0.25, 1.5)),
     ("arch", number(0.0, 2.0)),
     ("height", number(-1.0, 1.0)),
     ("fullness", number(0.2, 1.5)),
+    ("length", number(0.5, 1.6)),
 ];
 const TEETH_INPUTS: &[(&str, InputKind)] = &[("tint", InputKind::Color)];
 const TONGUE_INPUTS: &[(&str, InputKind)] = &[("tint", InputKind::Color)];
@@ -156,8 +158,18 @@ pub fn resolved(recipe: &HumanRecipe) -> Face {
     ] {
         brows.entry(name.into()).or_insert(value);
     }
+    // Men have bushy brows, and everybody whose recipe asks for them.
+    let bushy = match brows.get("bushy") {
+        Some(FaceInput::Number(value)) => *value,
+        _ => f64::from(strands::smooth(0.15, 0.85, male as f32)),
+    };
+    brows.insert("bushy".into(), FaceInput::Number(bushy));
+    let kind = |groomed: f64, wild: f64| groomed + (wild - groomed) * bushy;
+    // The hairs of old brows grow long and wiry. East Asian brows are a little less dense.
+    let old = ((recipe.body.age - 0.5) / 0.5).clamp(0.0, 1.0);
+    let dense = 0.80 * (1.0 - 0.16 * recipe.body.phenotype.asian);
     // The shape in a recipe is relative to the usual brows of the body: thin, high and arched for
-    // a woman, and low and nearly straight for a man.
+    // a woman, and high, low over the eye and nearly straight for a man.
     let mut relative = |name: &str, usual: f64, own: f64, scale: bool| {
         let own = match brows.get(name) {
             Some(FaceInput::Number(value)) => *value,
@@ -169,9 +181,15 @@ pub fn resolved(recipe: &HumanRecipe) -> Face {
             brows.insert(name.into(), FaceInput::Number(value.clamp(*min, *max)));
         }
     };
-    relative("thickness", between(0.50, 0.70), 1.0 + vary(0, 0.12), true);
-    relative("arch", between(1.2, 0.5), 1.0 + vary(2, 0.2), true);
-    relative("fullness", between(0.48, 0.74), 1.0 + vary(4, 0.1), true);
+    relative("thickness", kind(0.50, 0.94), 1.0 + vary(0, 0.12), true);
+    relative("arch", kind(1.2, 1.0), 1.0 + vary(2, 0.2), true);
+    relative("fullness", kind(0.48, dense), 1.0 + vary(4, 0.1), true);
+    relative(
+        "length",
+        kind(1.0, 1.0 + 0.45 * old),
+        1.0 + bushy * vary(8, 0.1),
+        true,
+    );
     relative("height", between(0.6, -0.15), vary(6, 0.2), false);
     // The lashes of a woman are long, dense and nearly black beside hair of any colour: from the
     // distance of a portrait they are the line that gives the eye its shape.
@@ -272,7 +290,7 @@ impl FaceKind {
     pub fn painted_inputs(self) -> &'static [(&'static str, InputKind)] {
         match self {
             Self::Lashes => &LASH_INPUTS[..1],
-            Self::Eyebrows => &BROW_INPUTS[..2],
+            Self::Eyebrows => &BROW_INPUTS[..3],
             _ => self.inputs(),
         }
     }
@@ -1054,7 +1072,7 @@ mod tests {
             // The skin is at z = 0.
             if uv.y <= 0.5 {
                 bed += 1;
-                assert!((p.z - 0.0002).abs() < 1e-6);
+                assert!((p.z - 0.00034).abs() < 1e-6);
             } else {
                 assert!((0.00014..0.0016).contains(&p.z), "{p}");
                 tips = tips.max(p.z);
@@ -1092,8 +1110,15 @@ mod tests {
         assert_eq!(right.len(), left.len());
         let mirrored = |(a, b): (&Vec3, &Vec3)| (*a * Vec3::new(-1.0, 1.0, 1.0)).distance(*b);
         assert!(right.iter().zip(left).map(mirrored).fold(0.0, f32::max) > 0.002);
-        for seed in [0, 7, 12, 31, u32::MAX] {
+        for (seed, bushy) in [0, 7, 12, 31, u32::MAX]
+            .into_iter()
+            .flat_map(|seed| [0.0, 1.0].map(|bushy| (seed, bushy)))
+        {
             face.eyebrows.seed = Some(seed);
+            for (name, value) in [("bushy", bushy), ("length", 1.0 + 0.6 * bushy)] {
+                let value = FaceInput::Number(value);
+                face.eyebrows.inputs.insert(name.into(), value);
+            }
             let mut shape = |values: [(&str, f64); 4]| {
                 for (name, value) in values {
                     face.eyebrows
@@ -1114,7 +1139,9 @@ mod tests {
             let (wide, high) = (brow(0.0, 1.5, 0.0, 1.0), brow(0.0, 0.5, 1.0, 1.0));
             let (thin, full) = (brow(0.0, 0.5, 0.0, 0.5), brow(1.5, 1.5, 1.0, 1.5));
             let top = |p: &[Vec3]| p.iter().map(|p| p.y).fold(0.0, f32::max);
-            assert!(top(&arched) > top(&flat) + 0.002);
+            // The line of a bushy brow is nearly straight.
+            let least = if bushy > 0.0 { 0.0008 } else { 0.002 };
+            assert!(top(&arched) > top(&flat) + least);
             assert!(top(&wide) > top(&flat) + 0.002);
             assert!(top(&high) > top(&flat) + 0.002);
             assert!(thin.len() < flat.len() && flat.len() < full.len());
