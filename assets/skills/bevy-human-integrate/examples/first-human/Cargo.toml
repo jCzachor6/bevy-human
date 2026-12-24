@@ -1,0 +1,15 @@
+[package]
+name = "first-human"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+publish = false
+
+[dependencies]
+bevy = "0.20.1"
+bevy_human = { version = "=1.0.0", features = ["hair-motion", "cloth-motion"] }
+
+# A human is generated on the CPU while the game runs. Without this, a debug build takes many
+# times as long to paint one.
+[profile.dev.package."*"]
+opt-level = 3
