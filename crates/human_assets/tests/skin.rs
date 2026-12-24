@@ -671,17 +671,36 @@ fn a_lipstick_colours_the_lips_of_the_real_body_alone() {
         let own = changed.iter().filter(|p| place(**p).is_some_and(test));
         own.count()
     };
-    assert_eq!(on(&|p| p.region == Region::Lips), changed.len());
-    let (right, left) = (on(&|p| !p.left), on(&|p| p.left));
+    let lips = |left: bool| on(&|p| p.region == Region::Lips && p.left == left);
+    let (right, left) = (lips(false), lips(true));
     assert!(
         right > 3000 && right.abs_diff(left) < right / 20,
         "{right} {left}"
     );
-    // The same column from the lower lip of one side over the centre line to that of the other.
-    for y in 1040..=1076 {
-        let pixel = y * SIZE as usize + 1849;
-        assert!(step(pixel) > 40, "row {y}: {}", step(pixel));
+    // The head has a small copy of the lips for a proxy body. It wears the same lipstick, and
+    // nothing else on the head has any.
+    let copies: std::collections::BTreeSet<_> = layout.reduced().iter().map(|r| r.pixel).collect();
+    let copied = changed.iter().filter(|p| copies.contains(&(**p as u32)));
+    let copied = copied.count();
+    assert!(copied > right / 20, "{copied}");
+    assert_eq!(changed.len(), right + left + copied);
+    // At the centre line of the face the paint of both sides meets, without a bare pixel.
+    let mut met = 0;
+    for pixel in &changed {
+        let side = |pixel| {
+            place(pixel)
+                .filter(|p| p.region == Region::Lips)
+                .map(|p| p.left)
+        };
+        for beside in [pixel + 1, pixel + SIZE as usize] {
+            if side(beside).is_some_and(|left| side(*pixel).is_some_and(|own| own != left)) {
+                let (own, other) = (step(*pixel), step(beside));
+                assert!(own.abs_diff(other) < 12, "{pixel}: {own} beside {other}");
+                met += 1;
+            }
+        }
     }
+    assert!(met > 40, "{met}");
 }
 
 /// The meshes of the nostril, the fingernails, the toenails, the lips and the eyelids: a

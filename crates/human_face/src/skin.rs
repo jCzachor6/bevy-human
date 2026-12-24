@@ -735,8 +735,33 @@ impl Grid<'_> {
         }
     }
 
-    /// The painted pixels of a larger island at the place of a pixel of the head island. The
-    /// pixel shows their mean, so a proxy body has the same paint there.
+    /// Give each pixel of the head island at the place of the lids and the lips the mean of the
+    /// larger island there, in the first `channels` channels. A proxy body shows those pixels, so
+    /// it has the same paint. Returns them.
+    fn reduce(self, image: &mut [u8], channels: usize, painted: &[bool]) -> Vec<usize> {
+        let (size, scale) = (self.size(), self.scale);
+        let mut filled = Vec::new();
+        for reduced in self.layout.reduced() {
+            let sources = self.larger(reduced, painted);
+            if sources.is_empty() {
+                continue;
+            }
+            let mut means = [0; 4];
+            for (channel, value) in means[..channels].iter_mut().enumerate() {
+                *value = mean(image, &sources, channel);
+            }
+            let (x, y) = (reduced.pixel % SIZE, reduced.pixel / SIZE);
+            for part in 0..scale * scale {
+                let (column, row) = (x as usize * scale, y as usize * scale);
+                let pixel = (row + part / scale) * size + column + part % scale;
+                image[pixel * 4..][..channels].copy_from_slice(&means[..channels]);
+                filled.push(pixel);
+            }
+        }
+        filled
+    }
+
+    /// The painted pixels of a larger island at the place of a pixel of the head island.
     fn larger(self, reduced: &Reduced, painted: &[bool]) -> Vec<usize> {
         let size = self.size();
         let zoom = reduced.zoom as usize * self.scale;
@@ -808,24 +833,7 @@ fn compose_color(layout: &Layout, scale: usize, tone: [u8; 3], runs: &[Vec<Run<'
             *own = shaded(*own, head, tone[channel]);
         }
     });
-    let mut filled = Vec::new();
-    for reduced in layout.reduced() {
-        let sources = grid.larger(reduced, &painted);
-        if sources.is_empty() {
-            continue;
-        }
-        let [red, green, blue] = [0, 1, 2].map(|channel| mean(&color, &sources, channel));
-        let (x, y) = (
-            reduced.pixel as usize % SIZE as usize,
-            reduced.pixel as usize / SIZE as usize,
-        );
-        for part in 0..scale * scale {
-            let pixel = (y * scale + part / scale) * grid.size() + x * scale + part % scale;
-            color[pixel * 4..pixel * 4 + 3].copy_from_slice(&[red, green, blue]);
-            filled.push(pixel);
-        }
-    }
-    for pixel in filled {
+    for pixel in grid.reduce(&mut color, 3, &painted) {
         painted[pixel] = true;
     }
     let margin = grid.margins(&mut painted);
@@ -857,6 +865,9 @@ fn compose_color(layout: &Layout, scale: usize, tone: [u8; 3], runs: &[Vec<Run<'
         .any(|run| run.over_seams)
     {
         grid.stitch(&mut color, 3);
+    }
+    if runs.iter().flatten().any(|run| run.covers) {
+        grid.reduce(&mut color, 3, &painted);
     }
     color
 }
@@ -1102,6 +1113,11 @@ fn compose_maps(layout: &Layout, plain: &Plain, runs: &[Vec<Run<'_>>]) -> (Vec<u
     {
         for (_, image) in &mut packed {
             grid.stitch(image, 4);
+        }
+    }
+    if runs.iter().flatten().any(|run| run.covers) {
+        for (_, image) in &mut packed {
+            grid.reduce(image, 4, &painted);
         }
     }
     let mut maps = MaterialMaps {
