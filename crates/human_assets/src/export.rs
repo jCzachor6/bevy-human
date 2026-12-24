@@ -94,7 +94,7 @@ pub struct PaintedMaps {
     pub coat: Option<MaterialTexture>,
     /// The thickness in green.
     pub thickness: Option<MaterialTexture>,
-    /// The direction of stretched highlights in red and green, their strength in blue.
+    /// The direction of stretched highlights in red and green, their strength in blue. A GLB leaves it out.
     pub anisotropy: Option<MaterialTexture>,
 }
 
@@ -242,13 +242,7 @@ pub fn hair_material(
     );
     let maps = MaterialMaps::pack(
         (width * height) as usize,
-        &[
-            (MapKind::Ao, atlas.map(FiberMap::Occlusion).to_vec()),
-            (
-                MapKind::Anisotropy,
-                atlas.map(FiberMap::Anisotropy).to_vec(),
-            ),
-        ],
+        &[(MapKind::Ao, atlas.map(FiberMap::Occlusion).to_vec())],
     );
     ResolvedMaterial {
         material: NativeMaterial {

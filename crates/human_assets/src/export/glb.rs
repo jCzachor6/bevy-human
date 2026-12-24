@@ -274,17 +274,9 @@ fn material_json(
             }),
         ));
     }
-    if let Some(anisotropy) = &maps.anisotropy
-        && maps.has(MapKind::Anisotropy)
-    {
-        extensions.push((
-            "KHR_materials_anisotropy",
-            json!({
-                "anisotropyStrength": 1.0,
-                "anisotropyTexture": { "index": textures.add(builder, anisotropy, false)? },
-            }),
-        ));
-    }
+    // The stretched highlights of the hairs stay out. A Bevy app without the feature
+    // `pbr_anisotropy_texture`, which is not a default one, draws a material with
+    // `KHR_materials_anisotropy` in white or black: Bevy 0.20 then has no tangent frame for it.
     if !extensions.is_empty() {
         let mut object = serde_json::Map::new();
         for (name, value) in extensions {
