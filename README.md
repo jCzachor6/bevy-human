@@ -121,7 +121,8 @@ fibers, gray fibers and a soft edge. It has [four detail levels](docs/hair.md#de
 garments, and answers the wind.
 
 Release `1.0.0` removes tinyNeDO and `physics.breasts`. The feature `cloth-motion` has a solver of this repository
-that moves skirts, coats, cloaks and straps. See [what replaces the old parts](docs/exports.md#upgrade-to-10).
+that moves skirts, coats, cloaks and straps, and `physics.jelly` moves the [soft parts of the body](docs/integration.md#soft-parts-of-the-body).
+See [what replaces the old parts](docs/exports.md#upgrade-to-10).
 
 ## Run
 

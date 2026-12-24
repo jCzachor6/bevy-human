@@ -823,6 +823,7 @@ fn physics_is_optional_and_excluded_from_rest_geometry() {
     assert_eq!(base.recipe().physics, Physics::default());
     let mut recipe = base.clone().into_recipe();
     recipe.physics.cloth.enabled = true;
+    recipe.physics.jelly.strength = 0.5;
     let active = recipe.validate().unwrap();
     assert_eq!(
         base.geometry_digest().unwrap(),
@@ -834,6 +835,10 @@ fn physics_is_optional_and_excluded_from_rest_geometry() {
     );
     // Moving cloth needs a rig.
     assert!(altered(|v| v["physics"]["cloth"]["enabled"] = json!(true)).is_err());
+    for strength in [-0.1, 2.1] {
+        let error = altered(|v| v["physics"]["jelly"]["strength"] = json!(strength)).unwrap_err();
+        assert_eq!(error.pointer, "/physics/jelly/strength");
+    }
     let error = altered(|v| v["physics"]["breasts"] = json!({"enabled": false})).unwrap_err();
     assert_eq!(error.pointer, "/physics/breasts");
 }

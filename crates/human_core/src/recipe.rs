@@ -608,12 +608,29 @@ pub struct Animation {
 #[serde(default, deny_unknown_fields)]
 pub struct Physics {
     pub cloth: ClothPhysics,
+    pub jelly: JellyPhysics,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ClothPhysics {
     pub enabled: bool,
+}
+
+/// The soft parts of an adult body follow its movement a little late: more on a heavy human, and
+/// nearly nothing on a lean one.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct JellyPhysics {
+    /// 1 is natural, and 0 is none.
+    #[schemars(range(min = 0.0, max = 2.0))]
+    pub strength: f64,
+}
+
+impl Default for JellyPhysics {
+    fn default() -> Self {
+        Self { strength: 1.0 }
+    }
 }
 
 /// Hard caps for untrusted recipes. Callers may select smaller limits.

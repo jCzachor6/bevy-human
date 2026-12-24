@@ -291,6 +291,7 @@ pub(crate) fn plugin(app: &mut App) {
             PostUpdate,
             advance
                 .after(EpochSystems)
+                .after(crate::jelly::JellySystems)
                 .after(VisibilitySystems::CalculateBounds)
                 .after(VisibilitySystems::VisibilityPropagate)
                 .before(crate::skin::prepare_bounds)

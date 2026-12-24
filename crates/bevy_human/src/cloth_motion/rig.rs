@@ -175,7 +175,11 @@ pub(crate) struct ClothRig {
     pub(super) fabrics: Vec<Fabric>,
     pub(super) garments: Vec<Garment>,
     pub(super) limbs: Vec<Limb>,
-    pub(super) maps: Vec<f32>,
+    /// For each garment the greatest distance in the map of each part as the bits of a float, then
+    /// the maps ([`Shape::packed`]).
+    pub(super) maps: Vec<u32>,
+    /// The joints of the soft parts of the body, and the joint above each of them.
+    pub(super) soft: Vec<[u32; 2]>,
     pub(super) joints: usize,
     /// The bounds at rest of what each joint can carry or hold.
     boxes: Vec<(u32, Bounds)>,
@@ -265,6 +269,7 @@ impl ClothRig {
             joints: rig.bones.len(),
             boxes: Vec::new(),
             limbs: limbs.list,
+            soft: limbs.soft,
         };
         for draft in &drafts {
             result.weave(draft, spacing)?;
@@ -366,12 +371,10 @@ impl ClothRig {
             maps: self.maps.len() as u32,
             first,
         });
-        self.maps.extend(&shape.most);
-        self.maps.resize(
-            self.maps.len() + super::limbs::MOST_LIMBS - shape.most.len(),
-            0.0,
-        );
-        self.maps.extend(&shape.maps);
+        let most = shape.most.iter().copied().chain(std::iter::repeat(0.0));
+        self.maps
+            .extend(most.take(super::limbs::MOST_LIMBS).map(f32::to_bits));
+        self.maps.extend(shape.packed());
         Ok(())
     }
 

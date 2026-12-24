@@ -98,17 +98,6 @@
       "default": "human",
       "maxLength": 128
     },
-    "makeup": {
-      "description": "Without it, the face wears no makeup.",
-      "anyOf": [
-        {
-          "$ref": "#/$defs/Makeup"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
     "metadata": {
       "type": "object",
       "additionalProperties": true,
@@ -140,6 +129,9 @@
       "default": {
         "cloth": {
           "enabled": false
+        },
+        "jelly": {
+          "strength": 1.0
         }
       }
     },
@@ -723,60 +715,20 @@
         "textured_crop",
         "woven_braid",
         "tied_tail",
-        "tight_coils",
-        "low_knot",
-        "half_tail"
+        "tight_coils"
       ]
     },
-    "Makeup": {
-      "description": "Makeup over the painted skin, each part drawn by programs of this project. A part that is\nnot here is not worn. `human_core::makeup::LAYERS` gives the inputs of each part.",
+    "JellyPhysics": {
+      "description": "The soft parts of an adult body follow its movement a little late: more on a heavy human, and\nnearly nothing on a lean one.",
       "type": "object",
       "properties": {
-        "eyeliner": {
-          "description": "A dark line along the lashes, with or without a wing.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SkinLayer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "eyeshadow": {
-          "description": "Shades on the upper lid, in its crease and at the outer corner of the eye.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SkinLayer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "lipstick": {
-          "description": "Colour on the red of the lips, matt or glossy.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SkinLayer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "seed": {
-          "description": "Seed of each part that has no seed of its own. The default is the seed of the skin.",
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint32",
-          "default": null,
-          "minimum": 0
+        "strength": {
+          "description": "1 is natural, and 0 is none.",
+          "type": "number",
+          "format": "double",
+          "default": 1.0,
+          "maximum": 2.0,
+          "minimum": 0.0
         }
       },
       "additionalProperties": false
@@ -848,6 +800,12 @@
           "$ref": "#/$defs/ClothPhysics",
           "default": {
             "enabled": false
+          }
+        },
+        "jelly": {
+          "$ref": "#/$defs/JellyPhysics",
+          "default": {
+            "strength": 1.0
           }
         }
       },

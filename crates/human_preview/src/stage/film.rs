@@ -439,6 +439,8 @@ impl Film {
                 transform.rotation = Quat::from_rotation_y(yaw.to_radians());
                 if let Some(mut motion) = world.get_mut::<HumanMotion>(*entity) {
                     motion.velocity = (actor.place(self.time + self.step).0 - at) / self.step;
+                    // Above its floor it is in a jump.
+                    motion.grounded = at.y < actor.at[1] + 0.005;
                 }
             }
         }

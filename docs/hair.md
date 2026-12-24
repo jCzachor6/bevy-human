@@ -381,7 +381,7 @@ The other beards stay on the skin.
 
 The solver of an actor takes 2 to 5 MB. With `gpu4` its own mesh takes 4 to 11 MB more, half of it in
 the main memory. Actors with the same hair on the same dressed body share 6 to 15 MB of rest data. Read
-the sizes from `HairRig::bytes`. See the [frame times](performance.md#scalp-hair).
+the sizes from `HairRig::bytes`. See the [frame times](performance.md#hair-and-beards).
 
 Without `bevy_human`, add `HairMotion` with a rig, a mesh from `HairRig::mesh` and the
 `HairFrame` of each frame to an entity. Draw the mesh once `HairMotionStatus` is `Simulated`.
@@ -406,3 +406,10 @@ and for each row of the surface the point of the curve that it follows. The buil
 surface. The motion, the detail levels and the inspection read both.
 The preview, GLB and bake use one batched mesh. The GPU path derives four
 normalized weights per vertex. A baked rest mesh omits the live guide inspector.
+
+## Known limits
+
+- Long hair that fills the picture costs about 2 ms of GPU time at rest and 1 to 1.8 ms more in motion on an Apple M5, see the
+  [times](performance.md#hair-and-beards). Farther away the detail levels take over.
+- A beard shimmers a little when the camera creeps past it with four samples per pixel or fewer.
+- The textured crop has a few stiff hairs at its whorl.

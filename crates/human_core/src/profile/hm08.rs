@@ -7,6 +7,7 @@ pub mod layout;
 pub(crate) mod mimic;
 mod mouth;
 pub mod sculpt;
+pub mod soft;
 
 pub const MODEL: &str = "human.core/models/hm08";
 pub const WARDROBE_REVISION: &str = "generated-hm08-v3";

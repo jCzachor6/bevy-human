@@ -1034,7 +1034,7 @@ prepares the next level. The `projected_height` field gives the height in physic
 
 | Level | Initial height | Visual set | Display samples |
 | --- | --- | --- | --- |
-| L0 | 650 px or more | Authored surfaces and maps, moving hair and garments | Each frame |
+| L0 | 650 px or more | Authored surfaces and maps, moving hair, garments and soft parts | Each frame |
 | L1 | 240 to below 650 px | Reduced body and outfit, fewer brow clusters, hair of up to 18,000 triangles, skin up to 1024 px | 30 Hz |
 | L2 | 90 to below 240 px | Coarser surfaces, curved brow strips, hair of up to 5,000 triangles, packed maps, skin up to 512 px and a shadow proxy | 15 Hz |
 | L3 | Below 90 px | Merged opaque surfaces and a 256 px atlas with facial marks, and hair of up to 900 triangles | 8 Hz |
@@ -1126,6 +1126,30 @@ The plugin takes the marker once, and the moving hair and garments start again f
 A seek, another clip, a new build, a root that moves more than 1 m and one that turns more than 75 degrees
 in one frame do the same.
 
+### Soft parts of the body
+
+Flesh follows the bone under it a little late, and settles when the bone stops. In a walk, a stop, a landing and a dance
+this makes a body look alive. `HumanPlugin` moves the belly, the chest, the seat, the thighs, the upper arms, the cheeks and the
+flesh under the chin of every adult with the UAL1 rig. No feature is necessary, and `cpu_full` and `gpu4` both work.
+
+It is on by default, and subtle. How far a part goes comes from the body: the belly of a heavy human swings by 6 mm in
+a walk and by 15 mm in a landing, and no part of a lean body moves by a millimeter. Set `physics.jelly.strength` in the recipe, from `0` for
+none over `1` to `2`, or change it on the root:
+
+```rust,ignore
+commands.entity(root).insert(HumanJelly { strength: 0.5 });
+commands.entity(root).remove::<HumanJelly>();
+```
+
+- Each part has a joint of its own, such as `soft_belly`, under the joint that carries it. The plugin owns
+  the transforms of these joints. They change the shape of no pose while they rest, so an exported file has the same shape.
+- The clothes over a part go with it, and moving [hair](#moving-hair) and [garments](#moving-garments) see it.
+- Gravity pulls at a part when the body leans or lies.
+- The result hardly depends on the frame rate. A pause freezes it. A seek, another clip, a teleport and
+  `HumanSimulationReset` throw nothing about.
+- The parts move at the detail level L0 while the human is visible. This takes a few microseconds of CPU time for a human,
+  and no pass on the GPU.
+
 ### Moving hair
 
 Enable the `hair-motion` feature. `HumanPlugin` then moves the scalp hair of each recipe with
@@ -1136,7 +1160,7 @@ use bevy_human::prelude::*;
 
 app.add_plugins(HumanPlugin).insert_resource(HumanWind(Vec3::new(3.0, 0.0, 0.0)));
 // Move the hair of a recipe that does not ask for it, and stop it again.
-commands.entity(root).insert(HumanHairMotion);
+commands.entity(root).insert(HumanHairMotion::default());
 commands.entity(root).remove::<HumanHairMotion>();
 ```
 

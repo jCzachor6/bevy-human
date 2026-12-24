@@ -230,7 +230,8 @@ Release `1.0.0` removes these parts:
   The tunic of the old wardrobe has no free cloth, so it follows the skin.
 - The options `--cloth-tinynedo` and `--jelly-tinynedo` of the preview. Set `physics.cloth.enabled` in the
   recipe.
-- `physics.breasts` in a recipe. It fails at its field, also when it is disabled. `convert-recipe` removes it.
+- `physics.breasts` in a recipe. It fails at its field, also when it is disabled, and `convert-recipe` removes it.
+  [`physics.jelly`](integration.md#soft-parts-of-the-body) takes its place: it moves all soft parts of the body, and it is on by default.
 - The recipes `jelly-mannequin` and `jelly-tunic`.
 
 ## Upgrade to 0.7
