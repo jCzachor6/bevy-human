@@ -14,8 +14,8 @@ of the body: the generator makes the meshes of the face parts, and embedded Infi
 their images and the skin from a seed.
 The preview reloads one JSON recipe onto one human, supplies surface inspection modes,
 and provides play/pause, seek, speed, and root-motion controls.
-With the optional [`tinynedo` feature](docs/integration.md#optional-shirt-simulation),
-the GPU can simulate the tunic below its belt and the fitted chest during animation.
+With the optional features `hair-motion` and `cloth-motion` the GPU moves
+[the hair](docs/integration.md#moving-hair) and [the garments](docs/integration.md#moving-garments).
 The tool imports both supplied UAL1 GLBs, writes a package again in the current package format,
 writes a native baked file and GLB, and converts recipes of earlier releases.
 
@@ -119,6 +119,9 @@ identity of its generator. In Bevy the hair has its own [material](docs/hair.md#
 fibers, gray fibers and a soft edge. It has [four detail levels](docs/hair.md#detail-levels), and with the feature
 `hair-motion` a [solver](docs/integration.md#moving-hair) moves it on the GPU: it swings, lies on the shoulders and the
 garments, and answers the wind.
+
+Release `1.0.0` removes tinyNeDO and `physics.breasts`. The feature `cloth-motion` has a solver of this repository
+that moves skirts, coats, cloaks and straps. See [what replaces the old parts](docs/exports.md#upgrade-to-10).
 
 ## Run
 
@@ -226,32 +229,9 @@ Animation keys: `Space` play/pause, `Left`/`Right` seek, `Home` reset, `O` cycle
 When extraction is selected, the preview applies the emitted root delta to its host entity once;
 the rig root does not also receive it.
 
-To simulate the tunic below its belt during the walk, enable tinyNeDO v3.
-
-```sh
-cargo run --locked --release -p human_preview --features tinynedo -- \
-  --human assets/humans/dressed-walk.human.json --package-root assets/packs --cloth-tinynedo
-```
-
-For a sprint, add `--animation ual.core/animations/in_place/Sprint_Loop`.
-The status text shows when cloth simulation is active. If the preview uses the skinned outfit, it shows the reason. See [cloth integration](docs/integration.md#optional-shirt-simulation).
-
-### Jelly in the preview
-
-Use the workspace build with `tinynedo`. Both examples select `Walk_Loop` and enable physics in the recipe.
-The second example adds two-way contact with the shirt.
-
-```sh
-cargo run --locked --release -p human_preview --features tinynedo -- \
-  --human assets/humans/jelly-mannequin.human.json --package-root assets/packs --watch
-cargo run --locked --release -p human_preview --features tinynedo -- \
-  --human assets/humans/jelly-tunic.human.json --package-root assets/packs --watch
-```
-
-To see a run, add `--animation ual.core/animations/in_place/Jog_Fwd_Loop`.
-Use `--jelly-tinynedo` to force Jelly with default multipliers. Use `--cloth-tinynedo` to force shirt simulation.
-Omit the switches to use the recipe values. Check the status text for the active mode and reset count.
-See [Jelly integration](docs/integration.md#optional-jelly-simulation).
+To move skirts, coats and cloaks, build with `cloth-motion` and set `physics.cloth.enabled` in the recipe.
+The status text shows when the garments move, or why they follow the skin.
+See [moving garments](docs/integration.md#moving-garments).
 
 ### Rewrite and import packages
 
@@ -359,8 +339,6 @@ The detailed architecture plan remains local in the ignored `plan/` directory.
 
 The Rust code of this repository has the [MIT license](LICENSE-MIT).
 The face programs in `assets/ips` and their compiled files are part of this repository and have the same license.
-
-The tinyNeDO shaders and pretrained weights use the Apache License, Version 2.0. See the [cloth source and notices](crates/bevy_human/src/cloth/upstream/README.md).
 
 The default feature `ips` of `bevy_human` compiles and links the Infinite Props runtime (the crate `infinite_props`).
 That runtime is a separate work with the MPL-2.0 license. Disable the feature if you cannot use it;

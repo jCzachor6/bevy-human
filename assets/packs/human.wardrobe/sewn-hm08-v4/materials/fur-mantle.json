@@ -1,0 +1,89 @@
+{
+  "id": "human.wardrobe/materials/fur-mantle",
+  "color_srgba": [
+    0.23529412,
+    0.1764706,
+    0.13333334,
+    1.0
+  ],
+  "roughness": 0.85,
+  "metallic": 0.0,
+  "double_sided": true,
+  "alpha_blend": false,
+  "color_texture": "textures/28ceef403b1df99b2bdf5885b6cc5e20d3e8861ab45cfef65a6344feaa985b16.png",
+  "normal_texture": "textures/0b0f24ef4eb82ae8143b017032ea535efdc377835d1caf6b60a96b3cc3e84bf3.png",
+  "garment": {
+    "fabrics": [
+      {
+        "dye": [
+          0.23529412,
+          0.1764706,
+          0.13333334
+        ],
+        "tile": "textures/1846ba8d5c021eeb8107ef05e56206d2a581d4203ce3ab4d36161ad5604a31da.png",
+        "size": 0.096,
+        "sheen": 0.55,
+        "metallic": 0.0,
+        "relief": 0.8,
+        "crease": 0.0,
+        "worn": [
+          0.5882353,
+          0.5019608,
+          0.40784314
+        ],
+        "polish": 0.0
+      },
+      {
+        "dye": [
+          0.23529412,
+          0.1764706,
+          0.13333334
+        ],
+        "tile": "textures/1846ba8d5c021eeb8107ef05e56206d2a581d4203ce3ab4d36161ad5604a31da.png",
+        "size": 0.096,
+        "sheen": 0.55,
+        "metallic": 0.0,
+        "relief": 0.8,
+        "crease": 0.0,
+        "worn": [
+          0.5882353,
+          0.5019608,
+          0.40784314
+        ],
+        "polish": 0.0
+      },
+      {
+        "dye": [
+          0.5882353,
+          0.5019608,
+          0.40784314
+        ],
+        "tile": "textures/1846ba8d5c021eeb8107ef05e56206d2a581d4203ce3ab4d36161ad5604a31da.png",
+        "size": 0.096,
+        "sheen": 0.55,
+        "metallic": 0.0,
+        "relief": 0.8,
+        "crease": 0.0,
+        "worn": [
+          0.5882353,
+          0.5019608,
+          0.40784314
+        ],
+        "polish": 0.0
+      }
+    ],
+    "sheet": [
+      0.64000005,
+      0.64000005
+    ],
+    "trims": [
+      "textures/514540cc23cc59d2f6cb5644590eb11f2890d0aa72dd06e4a22aa1fe03b29f6f.png",
+      "textures/d76f84d4929f035aca317e3e95a694803a82927725d3314bea3aebcaaee98f69.png"
+    ],
+    "grime": "textures/f6117c79bbcaf0c12c605fc50ce9515d70c1273efb8683b9c6606127e98b6574.png",
+    "crumple": "textures/29e498368080abade160de7dcb2d127d7a3f8deb8d4c3ba1609ab7e499be4452.png",
+    "wear": 0.0,
+    "dirt": 0.1
+  },
+  "diagnostics": []
+}

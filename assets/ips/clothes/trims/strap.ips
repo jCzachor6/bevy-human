@@ -1,0 +1,73 @@
+// A leather strap of the first fabric, 40 mm wide, with rounded edges and a seam of the third
+// fabric at both sides.
+asset Strap {
+  size 1024x128
+  output normal relief
+  output ao shade
+  output transmission trim
+  output clearcoat wear
+  output subsurface dirt
+
+  draw {
+    layer strokes(alpha = surface.source_over) { stitches() }
+    m = mask.from(strokes)
+    rect(0, 0, 1024, 128, #d8d8d8)
+    for i in 0..10 {
+      a = 130 - i * 13
+      rect(0, i, 1024, 1, rgba(80, 80, 80, a))
+      rect(0, 127 - i, 1024, 1, rgba(80, 80, 80, a))
+    }
+    surface.paint(m, #ececec, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #c0c0c0)
+      for i in 0..12 {
+        v = int(192.0 * sqrt(1.0 - pow(1.0 - float(i) / 12.0, 2.0)))
+        rect(0, i, 1024, 1, rgb(v, v, v))
+        rect(0, 127 - i, 1024, 1, rgb(v, v, v))
+      }
+      rect(0, 14, 1024, 2, #9c9c9c)
+      rect(0, 112, 1024, 2, #9c9c9c)
+      dents()
+      surface.paint(m, #f0f0f0)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(6.0, 1.2)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #ffffff)
+      surface.paint(mask.expand(m, 2).blur(1.0), #9c9c9c)
+      surface.paint(m, #ffffff)
+    }
+    shade = dark
+    layer thread(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #000000)
+      surface.paint(m, #ffffff)
+    }
+    trim = thread
+    layer rub(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #303030)
+      for i in 0..18 {
+        v = 245 - i * 11
+        rect(0, i, 1024, 1, rgb(v, v, v))
+        rect(0, 127 - i, 1024, 1, rgb(v, v, v))
+      }
+    }
+    wear = rub
+    layer soil(alpha = surface.source_over) { rect(0, 0, 1024, 128, #606060) }
+    dirt = soil
+  }
+
+  stitches() {
+    for i in 0..85 {
+      x = float(i) * 12.047
+      curve({x + 1.5, 21.0}, {x + 4.8, 20.4}, {x + 8.0, 21.0}, 2.6, #ffffff)
+      curve({x + 1.5, 106.0}, {x + 4.8, 105.4}, {x + 8.0, 106.0}, 2.6, #ffffff)
+    }
+  }
+  dents() {
+    for i in 0..85 {
+      x = float(i) * 12.047
+      oval(x + 0.4, 21.0, 2.0, 2.0, #303030c8)
+      oval(x + 0.4, 106.0, 2.0, 2.0, #303030c8)
+    }
+  }
+}

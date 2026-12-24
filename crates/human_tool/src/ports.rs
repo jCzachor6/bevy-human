@@ -10,7 +10,7 @@ use human_core::{
     animation::{ClipVariant, SourceClip},
     build::ResolvedHuman,
     catalog::HumanCatalog,
-    export::ExportNotice,
+    export::{ExportMesh, ExportNotice},
     recipe::Surface,
 };
 use std::path::Path;
@@ -74,11 +74,12 @@ pub trait ClipSource {
 pub trait MaterialSource {
     /// Only the body material receives the recipe `surface` values.
     /// The material of a face part and the painted skin are painted from the recipe
-    /// of `human`.
+    /// of `human`. A sewn garment becomes plain images, and `mesh` gets the texture
+    /// coordinates for them.
     fn material(
         &self,
         human: &ResolvedHuman,
-        id: &AssetId,
+        mesh: &mut ExportMesh,
         surface: Option<&Surface>,
     ) -> ToolResult<ResolvedMaterial>;
     fn notices(&self) -> ToolResult<Vec<ExportNotice>>;

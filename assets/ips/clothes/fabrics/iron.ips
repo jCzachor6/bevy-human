@@ -1,0 +1,70 @@
+// Forged iron with hammer marks, scratches and a little pitting. The tile covers 64 mm.
+asset Iron {
+  size 512x512
+  output normal relief
+  output roughness finish
+  output list rect traits
+  output list rect worn
+  // How much the fabric creases.
+  output list rect folds
+
+  draw {
+    traits = {64.0, 0.0, 1.0, 0.8}
+    folds = {0.0, 0.0, 0.0, 0.0}
+    worn = {214.0, 212.0, 206.0, -0.15}
+    layer tone(alpha = surface.source_over) { metal(0) }
+    surface.paint(tone)
+    layer height(alpha = surface.source_over) { metal(1) }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(4.0, 1.2)) }
+    relief = n
+    layer rough(alpha = surface.source_over) { metal(2) }
+    finish = rough
+  }
+
+  metal(pass: i32) {
+    base = #c4c4c4
+    if (pass == 1) { base = #909090 }
+    if (pass == 2) { base = #626262 }
+    rect(0, 0, 512, 512, base)
+    // Flat dents of the hammer.
+    for i in 0..230 {
+      stream.push(seed.initial().fork("dent").fork(i))
+      p = {0.0 to 512.0, 0.0 to 512.0}
+      r = {16.0 to 38.0, 14.0 to 32.0}
+      v = 90 to 230
+      stream.pop()
+      c = rgba(v, v, v, 30)
+      if (pass == 1) { c = rgba(v, v, v, 60) }
+      if (pass == 2) { c = rgba(130 - v / 3, 130 - v / 3, 130 - v / 3, 40) }
+      for dx in -1..2 { for dy in -1..2 { oval(p + {float(dx) * 512.0, float(dy) * 512.0}, r, c) } }
+    }
+    for i in 0..700 {
+      stream.push(seed.initial().fork("pit").fork(i))
+      p = {0.0 to 512.0, 0.0 to 512.0}
+      pit = 0.6 to 2.6 with beta(1.4, 4.0, 0.6, 2.6)
+      stream.pop()
+      c = #38302c8c
+      if (pass == 1) { c = #101010b4 }
+      if (pass == 2) { c = #d8d8d8b4 }
+      oval(p, pit, pit * 0.8, c)
+    }
+    for i in 0..420 {
+      stream.push(seed.initial().fork("scratch").fork(i))
+      p = {0.0 to 512.0, 0.0 to 512.0}
+      angle = -0.5 to 0.5
+      if (i % 3 == 0) { angle = 0.0 to 6.2831853 }
+      long = 14.0 to 80.0
+      stream.pop()
+      a = {cos(angle), sin(angle)} * long * 0.5
+      c = #f0f0f03c
+      if (pass == 1) { c = #30303046 }
+      if (pass == 2) { c = #8c8c8c50 }
+      for dx in 0..2 {
+        for dy in 0..2 {
+          q = p - {float(dx) * 512.0, float(dy) * 512.0}
+          if ((dx == 0 || q.x > -50.0) && (dy == 0 || q.y > -50.0)) { curve(q - a, q, q + a, 0.7, c) }
+        }
+      }
+    }
+  }
+}

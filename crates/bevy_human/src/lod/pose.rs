@@ -32,11 +32,7 @@ impl Display {
         self.sample = true;
     }
 
-    #[cfg(any(
-        feature = "tinynedo",
-        feature = "hair-motion",
-        feature = "cloth-motion"
-    ))]
+    #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
     pub fn suspended(&self) -> bool {
         self.level != Level::L0 || self.hidden
     }

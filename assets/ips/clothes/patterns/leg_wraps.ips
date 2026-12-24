@@ -1,0 +1,226 @@
+// Covers for the calf, from below the knee down into the shoe: strips of linen that are wound
+// around it, or a piece of soft leather that two crossing cords hold. All lengths are in
+// millimeters.
+import body from "body.ips"
+
+asset LegWraps {
+  size 512x512
+  // 1 takes the leather with the cords.
+  input f32 corded = 0.0
+  output list rect panels
+  output list rect traits
+  output list point sheet
+  output list circle place
+  output list circle fit
+  output list point motion
+  output list rect weaves
+  output list rect seams
+  output list rect spans
+  output list rect hems
+  output list rect finishes
+  output list point cut
+  output list point size
+  output list point limits
+  output list rect fabric
+  output list rect dyes
+  output list point used
+  output list rect frays
+  output list rect fray_looks
+  output list rect cords
+  output list rect cord_points
+  output normal relief
+  output ao shade
+  output clearcoat wear
+  output subsurface dirt
+
+  // Pixels for a millimeter of the sheet.
+  const f32 scale = 1.219
+  const i32 rows = 57
+  const f32 top = 350.0
+  const f32 low = 650.0
+  // The distance between two turns of the strip.
+  const f32 pitch = 39.0
+
+  draw {
+    laced = int(corded + 0.5)
+    weaves = {0.5, 10.0, 120.0, 120.0}
+    cut = {5.5, 0.0}
+    size = {420.0, 420.0}
+    limits = {6000, 40.0}
+    fabric = {3.0, 0.4, 0.9, 0.3}
+    if (laced == 1) {
+      dyes = {92.0, 66.0, 46.0, 3.0}
+    } else {
+      dyes = {128.0, 110.0, 84.0, 0.0}
+    }
+    dyes = {128.0, 110.0, 84.0, 0.0}
+    dyes = {136.0, 112.0, 78.0, 2.0}
+    used = {0.45, 0.60}
+    panels = {rows, 17, 1, 0}
+    traits = {1.0, 0.0, 0.0, 10.0}
+    for r in 0..rows {
+      for c in 0..17 {
+        a = float(c) / 16.0
+        t = float(r) / float(rows - 1)
+        first = top
+        // The leather is shorter, and its upper edge is torn.
+        if (laced == 1) { first = 424.0 + 7.0 * sin(a * 25.1327412 + 1.0) + 5.0 * sin(a * 62.8318531) }
+        at = lerp(first, low, t)
+        out = wound(a, at)
+        if (laced == 1) { out = bound(a, at) }
+        leg = body.Leg(along = at, turn = 0.5 + a, out = out)
+        sheet = {20.0 + 380.0 * a, 20.0 + (at - top) * 1.18}
+        place = {leg.x, leg.y, leg.z}
+        fit = {out, 1.0, 1.0}
+        // The strips are tight: they do not settle.
+        motion = {0.9, 0.0}
+      }
+    }
+    seams = {3, 1, 0, 0}
+    spans = {0, rows - 1, 0, rows - 1}
+    hems = {0, 0, 16, 0}
+    finishes = {3.0, 6.0, 0.0, 0}
+    frays = {0, 0, 16, 5.0}
+    fray_looks = {9.0, 1.4, 45.0, 100.0}
+    if (laced == 1) {
+      // The right leg lies one sheet further.
+      for half in 0..2 {
+        for way in 0..2 { cord(420.0 * float(half), way) }
+        knot(420.0 * float(half))
+      }
+    }
+    paint(laced)
+  }
+
+  // The leather bulges between the cords.
+  bound(a: f32, at: f32) -> f32 {
+    near = min(abs(cord_gap(a, at, 0)), abs(cord_gap(a, at, 1)))
+    return 4.4 + 4.2 * smoothstep(0.0, 0.5, near) * smoothstep(424.0, 440.0, at) + 5.0 * smoothstep(448.0, 424.0, at)
+  }
+  // How far a place is from a cord, as a part of the distance between two turns.
+  cord_gap(a: f32, at: f32, way: i32) -> f32 {
+    slope = 1.0 - 2.0 * float(way)
+    f = (at - 446.0) / 46.0 - slope * a + 0.5 * float(way) + 1.0
+    return f - floor(f + 0.5)
+  }
+  // Each turn of a cord ends at the seam behind the leg, where the next one begins.
+  cord(far: f32, way: i32) {
+    slope = 1.0 - 2.0 * float(way)
+    for k in 0..5 {
+      cords = {13, 102, 6, 3}
+      for i in 0..13 {
+        a = float(i) / 12.0
+        at = 446.0 + 46.0 * (float(k) + slope * a - 0.5 * float(way) + float(way))
+        cord_points = {20.0 + 380.0 * a + far, 20.0 + (clamp(at, 440.0, 648.0) - top) * 1.18, 1.2 + 1.0 * float(way), 2.0}
+      }
+    }
+  }
+  // The ends of the cords are tied below the upper edge, on the outside.
+  knot(far: f32) {
+    x = 20.0 + 380.0 * 0.30 + far
+    y = 20.0 + (452.0 - top) * 1.18
+    for k in 0..2 {
+      side = 1.0 - 2.0 * float(k)
+      cords = {5, 102, 6, 6}
+      cord_points = {x, y, 3.0, 2.2}
+      cord_points = {x + side * 9.0, y - 7.0, 6.0, 2.0}
+      cord_points = {x + side * 20.0, y - 3.0, 5.0, 2.0}
+      cord_points = {x + side * 13.0, y + 5.0, 4.4, 2.0}
+      cord_points = {x, y + 1.0, 4.6, 2.2}
+      cords = {4, 102, 6, 6}
+      cord_points = {x, y, 4.0, 2.0}
+      cord_points = {x + side * 5.0, y + 14.0, 4.0, 2.0}
+      cord_points = {x + side * 11.0, y + 34.0 + 8.0 * float(k), 3.0, 2.0}
+      cord_points = {x + side * 9.0, y + 52.0 + 10.0 * float(k), 3.0, 1.0}
+    }
+  }
+
+  // The place in a turn of the strip: 0 at its upper edge and 1 at its lower edge. The strip
+  // climbs around the leg, and each turn leans a little differently.
+  turn_of(a: f32, at: f32) -> f32 {
+    way = a * 6.2831853
+    return (at - top) / pitch + a + 0.13 * sin(way + 0.4) + 0.08 * sin(way * 2.0 + at * 0.021)
+  }
+  wound(a: f32, at: f32) -> f32 {
+    f = turn_of(a, at)
+    f = f - floor(f)
+    // Each turn goes over the one below it: thick at its lower edge, then a step down.
+    step = smoothstep(0.0, 0.12, f)
+    return 4.0 + 3.4 * f * step
+  }
+
+  paint(laced: i32) {
+    s = seed.initial()
+    cloud = noise.mask({0, 0}, {512, 512}, noise.mode_fbm, {0.012, 0.012}, 0.0, s.fork("cloud"), 5, 0.8, noise.above, 0.2)
+    stain = noise.mask({0, 0}, {512, 512}, noise.mode_fbm, {0.03, 0.022}, 0.10, s.fork("stain"), 4, 0.35, noise.above, 0.3)
+    layer lines(alpha = surface.source_over) { if (laced == 0) { edges() } }
+    edge = mask.from(lines)
+    layer folds(alpha = surface.source_over) { if (laced == 0) { pulls() } }
+    pull = mask.from(folds)
+    crease = noise.mask({0, 0}, {512, 512}, noise.mode_ridge, {0.02, 0.05}, 0.82, s.fork("crease"), 3, 0.12, noise.above, 0.4)
+    rect(0, 0, 512, 512, #cccccc)
+    surface.paint(cloud, #ececec8c, blend = surface.source_over)
+    surface.paint(stain, #8c8c8c96, blend = surface.source_over)
+    surface.paint(mask.offset(edge, 0, 4).blur(4.0), #6464649c, blend = surface.source_over)
+    surface.paint(edge, #484848b4, blend = surface.source_over)
+    surface.paint(pull.blur(1.4), #8282826e, blend = surface.source_over)
+    if (laced == 1) { surface.paint(crease, #6e6e6e78, blend = surface.source_over) }
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 512, 512, #808080)
+      surface.paint(mask.offset(edge, 0, -3).blur(1.4), #c0c0c0dc)
+      surface.paint(edge.blur(0.9), #181818)
+      surface.paint(pull.blur(1.2), #484848c8)
+      if (laced == 1) { surface.paint(crease.blur(1.0), #404040b4) }
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(4.0, 1.0)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 512, 512, #ffffff)
+      surface.paint(mask.offset(edge, 0, 4).blur(3.0), #5a5a5a)
+    }
+    shade = dark
+    layer rub(alpha = surface.source_over) {
+      rect(0, 0, 512, 512, #303030)
+      surface.paint(mask.offset(edge, 0, -3).blur(1.6), #c8c8c8)
+    }
+    wear = rub
+    layer soil(alpha = surface.source_over) {
+      rect(0, 0, 512, 512, #505050)
+      for i in 0..52 {
+        v = 70 + i * 3
+        rect(0, i * 10, 512, 10, rgb(v, v, v))
+      }
+      surface.paint(stain, #d2d2d296)
+    }
+    dirt = soil
+  }
+  // The lower edge of each turn, where the next one comes out from under it.
+  edges() {
+    for k in 0..10 {
+      for i in 0..40 {
+        a = float(i) / 40.0
+        b = float(i + 1) / 40.0
+        line({20.0 + 380.0 * a, line_y(a, float(k))} * scale, {20.0 + 380.0 * b, line_y(b, float(k))} * scale, 2, #ffffff)
+      }
+    }
+  }
+  line_y(a: f32, k: f32) -> f32 {
+    at = top + (k - a) * pitch
+    // Two steps find the place where the turn begins.
+    for i in 0..3 { at = at - (turn_of(a, at) - k) * pitch }
+    return 20.0 + (at - top) * 1.18
+  }
+  // Creases that pull across a strip.
+  pulls() {
+    for i in 0..90 {
+      stream.push(seed.initial().fork("pull").fork(i))
+      a = 0.0 to 0.94
+      k = 0.0 to 8.4
+      wide = 0.03 to 0.13
+      rise = -9.0 to 9.0
+      stream.pop()
+      y = line_y(a, floor(k)) + 6.0 + (k - floor(k)) * 34.0
+      line({20.0 + 380.0 * a, y} * scale, {20.0 + 380.0 * min(a + wide, 1.0), y + rise} * scale, 1, #ffffff)
+    }
+  }
+}

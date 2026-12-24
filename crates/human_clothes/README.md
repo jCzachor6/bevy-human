@@ -72,6 +72,14 @@ fn main() -> human_core::HumanResult<()> {
 }
 ```
 
+## Sewn garments
+
+`wardrobe::GARMENTS` lists the garments that the `tailor` module sews. Each one starts as an Infinite Props program
+with a real sewing pattern. The tailor cuts it, joins its seams, lets the cloth settle on a dress form, finishes the
+edges, adds straps, buckles, soles, fur and gloves, and binds each vertex to the body. `ClothingMesh::cloth` tells
+which parts swing. The feature `ips` runs the programs; a package build uses it, and a game does not need it.
+The [pattern format](https://github.com/jCzachor6/bevy-human/blob/main/docs/wardrobe.md) is in the repository.
+
 ## Walking outfit
 
 Use `generators::walking_outfit` with the hm08 reference body to make the five fitted parts of `generated-hm08-v3`.

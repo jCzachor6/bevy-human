@@ -1,0 +1,70 @@
+// A narrow braid of small lozenges and crosses between two lines, 14 mm wide.
+asset Braid {
+  size 1024x128
+  output normal relief
+  output ao shade
+  output transmission trim
+  output clearcoat wear
+  output subsurface dirt
+
+  draw {
+    layer strokes(alpha = surface.source_over) { motif() }
+    m = mask.from(strokes)
+    embroider(m)
+  }
+
+  motif() {
+    for y in 0..2 {
+      rect(0, 5.0 + float(y) * 33.0, 1024, 3, #ffffff)
+    }
+    for i in 0..33 {
+      x = float(i) * 32.0
+      // A small lozenge with an open middle, and a cross between two of them.
+      line(x, 12.0, x + 9.0, 23.0, 3, #ffffff)
+      line(x + 9.0, 23.0, x, 34.0, 3, #ffffff)
+      line(x, 34.0, x - 9.0, 23.0, 3, #ffffff)
+      line(x - 9.0, 23.0, x, 12.0, 3, #ffffff)
+      rect(x - 1.5, 21.5, 3, 3, #ffffff)
+      line(x + 12.0, 17.0, x + 20.0, 29.0, 2, #ffffff)
+      line(x + 20.0, 17.0, x + 12.0, 29.0, 2, #ffffff)
+    }
+  }
+
+  // Raised thread on the cloth of the garment.
+  embroider(m: mask) {
+    rect(0, 0, 1024, 128, #d8d8d8)
+    surface.paint(m, #dedede, blend = surface.source_over)
+    clip(m) { stitches(#6e6e6e78) }
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #505050)
+      surface.paint(m.blur(1.0), #e0e0e0)
+      clip(m) { stitches(#80808096) }
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(2.6, 0.6)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #ffffff)
+      surface.paint(mask.expand(m, 2).blur(1.0), #a8a8a8)
+      surface.paint(m, #ffffff)
+    }
+    shade = dark
+    layer thread(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #000000)
+      surface.paint(m, #ffffff)
+    }
+    trim = thread
+    layer rub(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #000000)
+      for i in 0..14 { v = 235 - i * 17; rect(0, i, 1024, 1, rgb(v, v, v)) }
+      surface.paint(m, #505050)
+    }
+    wear = rub
+    layer soil(alpha = surface.source_over) {
+      for i in 0..128 { v = 230 - i; rect(0, i, 1024, 1, rgb(v, v, v)) }
+    }
+    dirt = soil
+  }
+  stitches(c: color) {
+    for i in 0..290 { line(float(i) * 4.0 - 128.0, 0.0, float(i) * 4.0, 128.0, 1, c) }
+  }
+}

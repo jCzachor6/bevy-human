@@ -14,9 +14,12 @@ license.workspace = true
 [features]
 default = []
 glb-input = ["dep:gltf"]
+# Run the pattern programs with the Infinite Props runtime (C++, MPL-2.0).
+ips = ["dep:infinite_props"]
 
 [dependencies]
 human_core.workspace = true
+infinite_props = { workspace = true, optional = true }
 serde_json.workspace = true
 gltf = { version = "1.4.1", default-features = false, features = ["utils", "names"], optional = true }
 

@@ -1,0 +1,66 @@
+// Fur: long hair from the root (0) to the tips, 40 mm. The tips have the color of the third
+// fabric, because the second one of a leather garment is the iron of its rivets.
+asset Fur {
+  size 1024x128
+  output normal relief
+  output ao shade
+  output transmission third
+  output clearcoat wear
+  output subsurface dirt
+
+  draw {
+    rect(0, 0, 1024, 128, #505050)
+    layer hairs(alpha = surface.source_over) { strands(0) }
+    surface.paint(hairs, blend = surface.source_over)
+    // The root lies in the shadow of the hair above it.
+    for i in 0..46 {
+      a = int(200.0 * pow(1.0 - float(i) / 46.0, 1.4))
+      rect(0, i, 1024, 1, rgba(10, 10, 10, a))
+    }
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #303030)
+      strands(1)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(3.4, 1.0)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      for i in 0..128 {
+        v = 90 + min(i * 3, 165)
+        rect(0, i, 1024, 1, rgb(v, v, v))
+      }
+    }
+    shade = dark
+    layer light(alpha = surface.source_over) {
+      for i in 0..128 {
+        v = int(255.0 * smoothstep(0.34, 0.80, float(i) / 128.0) * 0.85)
+        rect(0, i, 1024, 1, rgb(v, v, v))
+      }
+    }
+    third = light
+    layer rub(alpha = surface.source_over) { rect(0, 0, 1024, 128, #000000) }
+    wear = rub
+    layer soil(alpha = surface.source_over) { rect(0, 0, 1024, 128, #383838) }
+    dirt = soil
+  }
+
+  strands(pass: i32) {
+    for i in 0..900 {
+      stream.push(seed.initial().fork("strand").fork(i))
+      x = 0.0 to 1024.0
+      top = -20.0 to 30.0
+      end = 100.0 to 150.0
+      sway = -9.0 to 9.0
+      bow = -5.0 to 5.0
+      tone = int(100.0 to 255.0)
+      thick = 1.4 to 3.2
+      stream.pop()
+      c = rgb(tone, tone, tone)
+      for k in -1..2 {
+        d = 1024.0 * float(k)
+        if (x + d > -20.0 && x + d < 1044.0) {
+          curve({x + d, top}, {x + d + sway * 0.5 + bow, (top + end) * 0.5}, {x + d + sway, end}, thick, c)
+        }
+      }
+    }
+  }
+}

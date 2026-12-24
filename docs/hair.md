@@ -174,9 +174,9 @@ at each knot and one set of bone influences for the bundle. A band belongs to it
 
 ## Roots
 
-The skin under the hair has the layer [`scalp`](skin.md#recipe) in the colour of the hair. It
-closes the small gaps between the locks and shades the skin at the outline and on both sides of
-the part. Its program shares the outline and the part with the hair
+The skin under the hair has the layer [`scalp`](skin.md#recipe) in the colour of the hair. It is
+almost as dark as the hair, so a gap between two locks does not show, and it gets lighter toward the
+outline and on both sides of the part. Its program shares the outline and the part with the hair
 programs and gets their seed. `human_core::hair::rooted_skin` fills in what the recipe does not
 set, so a new colour of the hair paints the skin again.
 
@@ -188,7 +188,8 @@ man has a sideburn, which meets the beard before the ear.
 The hair has no line where it begins. [hairline.ips](../assets/ips/hair/hairline.ips) draws the first
 two centimeters of long hair: strips whose fibers leave the skin one after another, and single short
 hairs before them. It combs them as the style does: away from the part or to the tie. The crop draws
-its own, with the flow out of its whorl. The locks of every style begin one after another behind
+its own, with the flow out of its whorl. At the forehead its hairs run side by side, and their tips lie evenly
+over the last centimeter, so the fringe has no teeth. The locks of every style begin one after another behind
 the outline, and narrow. The part wavers, and in places the hair crosses it.
 
 ## Fiber maps
@@ -299,7 +300,8 @@ share of covered texels, so the mask stays stable without MSAA.
   scalp does not show through.
 - Hair on its way to a tie lies flat on the head. The side strips of its locks have less than a third
   of the tilt and height of loose hair.
-- A single strand is 0.25 mm wide, less than a pixel from most distances. The color pass
+- A single strand is 0.24 mm wide on the scalp and 0.18 mm in a beard, less than a pixel from most distances. All of
+  them show the same tile, so the group value of its strip gives each one its gray rank and its tone. The color pass
   turns its strip to the viewer, makes it at least 1.1 pixels wide and lowers its coverage
   by the same ratio, in whole samples. Without MSAA it draws the same share of the strands
   instead, each as a whole line. Single strands are in no depth or shadow pass.

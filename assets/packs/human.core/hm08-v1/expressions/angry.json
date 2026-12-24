@@ -1,11 +1,18 @@
 {
   "id": "human.core/expressions/angry",
   "name": "Angry",
-  "description": "Native lowered brows and nose wrinkle.",
+  "description": "Lowered brows, narrow lids, pressed lips and wide nostrils.",
   "units": {
-    "ChinDown": 0.2,
-    "LeftBrowDown": 0.55,
-    "NoseWrinkler": 0.4,
-    "RightBrowDown": 0.55
+    "LeftBrowDown": 0.95,
+    "LeftCheekUp": 0.2,
+    "LeftLowerLidUp": 0.55,
+    "LeftUpperLidClosed": 0.12,
+    "LipsPress": 0.75,
+    "NoseWrinkler": 0.2,
+    "NostrilFlare": 0.8,
+    "RightBrowDown": 0.95,
+    "RightCheekUp": 0.2,
+    "RightLowerLidUp": 0.55,
+    "RightUpperLidClosed": 0.12
   }
 }

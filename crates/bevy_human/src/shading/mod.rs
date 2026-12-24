@@ -12,11 +12,12 @@
 //! A normal map can have two channels. A shader that samples one itself finds the direction with
 //! `direction_of` in `normal.wesl`.
 mod cloth;
+mod expression;
 mod eye;
 mod skin;
 mod strand;
 
-pub use cloth::{ClothMaterial, ClothShading};
+pub use cloth::{ClothMaterial, ClothShading, ClothValues};
 pub use eye::{EyeMaterial, EyeShading};
 pub use skin::{HumanSkinDetail, SkinMaterial, SkinShading, SkinValues};
 pub(crate) use skin::{has_fine_skin, pack, prepare_relief, shape};
@@ -41,6 +42,7 @@ impl Plugin for ShadingPlugin {
             bevy::shader::load_shader_library!(app, "normal.wesl");
         }
         skin::install(app, draws);
+        expression::install(app);
         eye::install(app, draws);
         strand::install(app, draws);
         cloth::install(app, draws);
