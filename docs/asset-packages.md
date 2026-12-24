@@ -22,13 +22,13 @@ Use the ZIP of the version of the crate: a release can move the package revision
 Extract it into the `assets` folder of a game: the packages are then in `assets/packs`.
 
 ```sh
-scripts/zip-packs.sh 0.6.0 dist
+scripts/zip-packs.sh 1.0.0 dist
 ```
 
 The script writes the ZIP and the `.sha256` file into the output folder; an existing ZIP is an error.
 The file list is sorted and the file times are fixed: the same packages and the same `zip` program give the same ZIP.
 The workflow `release-packs` runs the script when a release is published, and adds both files to the release.
-For an existing tag, start it by hand: `gh workflow run release-packs -f tag=v0.6.0`.
+For an existing tag, start it by hand: `gh workflow run release-packs -f tag=v1.0.0`.
 
 ## Rewrite in the current format
 
@@ -37,8 +37,8 @@ It decodes each binary payload and encodes it again. The other payloads keep the
 A later change of the package format uses this command, because it needs no source files.
 
 ```sh
-cargo run --locked -p human_tool -- repack assets/packs/human.wardrobe/generated-hm08-v3/manifest.human.pack.json \
-  --revision generated-hm08-v4 --output assets/packs/human.wardrobe/generated-hm08-v4
+cargo run --locked -p human_tool -- repack assets/packs/human.wardrobe/sewn-hm08-v4/manifest.human.pack.json \
+  --revision sewn-hm08-v5 --output assets/packs/human.wardrobe/sewn-hm08-v5
 ```
 
 Give `--lock <ID@REVISION>` to move a dependency lock, for example after a rewrite of the core package.

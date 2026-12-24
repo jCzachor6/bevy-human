@@ -397,8 +397,14 @@ impl HumanPackageRegistry {
     /// that the `human_tool` import commands write. The folder is read once.
     pub fn from_package_root(root: impl AsRef<Path>) -> HumanResult<Self> {
         let root = root.as_ref();
-        let source = PackageSource::disk(root).map_err(human_error)?;
         let failure = |message: String| HumanError::new(ErrorCode::HumanMissingAsset, "", message);
+        if !root.is_dir() {
+            return Err(failure(format!(
+                "package folder {} is not there",
+                root.display()
+            )));
+        }
+        let source = PackageSource::disk(root).map_err(human_error)?;
         let mut found = Vec::new();
         let packages = std::fs::read_dir(root)
             .map_err(|error| failure(format!("package folder {}: {error}", root.display())))?;

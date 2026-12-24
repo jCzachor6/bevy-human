@@ -251,7 +251,7 @@ It keeps the JSON schema and changes the semantic contract: the brow seed also s
 and the painted skin adds material maps and the inputs `lip_fullness`, `lip_gloss`, `lid_shade` and `under_eye`.
 [Convert older recipes and rebuild derived assets](exports.md#upgrade-to-06) before you switch packages.
 
-The next release line `0.7.x` replaces the scalp hair. Its first change removes the old hair:
+Release `1.0.0` includes the line `0.7.x`, which was never published by itself and replaces the scalp hair. Its first change removes the old hair:
 the attachment slot `hair`, `physics.hair`, the `human.hair` package, the hair of the wardrobe,
 and the hair solver. Recipes that select any of them fail with an error at the field.
 The wardrobe revision is `generated-hm08-v3`: the same five garments and proxy, without hair.

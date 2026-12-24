@@ -303,7 +303,7 @@ fn export_and_conversion_arguments_are_checked() {
         .code(),
         Some(2)
     );
-    // Only the releases 0.1.x to 0.5.x have a conversion. For a different release, the
+    // Only the releases 0.1.x to 0.6.x have a conversion. For a different release, the
     // command states that and writes nothing.
     let result = run(&[
         "convert-recipe",

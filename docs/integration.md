@@ -10,7 +10,7 @@ Use the [standalone example setup](#run-outside-the-repository) to work from sou
 ```toml
 [dependencies]
 bevy = "0.20.1"
-bevy_human = "=0.6.0"
+bevy_human = "=1.0.0"
 ```
 
 `bevy_human` uses the `bevy` and `glam` versions of your game: Bevy `0.20.1` or later in the `0.20` series, glam `0.33`.
@@ -58,12 +58,12 @@ Copy the same [game.toml](../crates/bevy_human/examples/game.toml) to `Cargo.tom
 Rust files to `examples/` and the complete `common` folder to `examples/common/`.
 Omit the local patch and the package copy. Download the matching ZIP and digest from
 [Releases](https://github.com/jCzachor6/bevy-human/releases) into the new game folder.
-For version 0.6.0, use the following commands.
+For version 1.0.0, use the following commands.
 
 ```sh
-shasum -a 256 -c bevy-human-packs-0.6.0.zip.sha256
+shasum -a 256 -c bevy-human-packs-1.0.0.zip.sha256
 mkdir -p assets
-unzip bevy-human-packs-0.6.0.zip -d assets
+unzip bevy-human-packs-1.0.0.zip -d assets
 ```
 
 Use the same commands for the examples in either game folder. You can replace `assets/packs`
@@ -129,7 +129,7 @@ Copy or link the folder into your game, or extract the ZIP into the `assets` fol
 
 ```text
 <game>/assets/packs/human.core/hm08-v1/manifest.human.pack.json
-<game>/assets/packs/human.wardrobe/generated-hm08-v3/manifest.human.pack.json
+<game>/assets/packs/human.wardrobe/sewn-hm08-v4/manifest.human.pack.json
 <game>/assets/packs/human.motion/people-v1/manifest.human.pack.json
 <game>/assets/packs/ual.core/desktop-ual1-v3/manifest.human.pack.json
 ```

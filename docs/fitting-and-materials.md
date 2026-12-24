@@ -40,7 +40,8 @@ blue-grey trousers with a drawstring, and tall brown boots. The belt and its met
 Use `clothes/shoes` for the boots. All five clothing IDs stay the same.
 Revision `generated-hm08-v3` has the same garments, proxy, and textures, byte for byte, and no hair:
 `hair/short` and `hair/afro` are gone with their materials and textures.
-Update the wardrobe revision in existing recipes to `generated-hm08-v3`.
+A recipe of an earlier release moves to `generated-hm08-v3` and keeps its clothes. For the sewn garments select `sewn-hm08-v4` and
+name them: the two revisions share no garment.
 
 To build a new copy of the sewn wardrobe, use an empty output path. The source wardrobe supplies the proxy, and with
 `--only` the garments that you do not name. A build with the same revision gives the same package.

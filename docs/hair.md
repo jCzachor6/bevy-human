@@ -48,8 +48,8 @@ each with its own tone and gray. The skin below has the layer [`stubble`](skin.m
 `human_core::hair::rooted_skin` switches on, so the border fades from a shadow over short hairs to full ones. A man
 without a beard has the faint shade of a shaved one, and a woman has none.
 
-A beard is a surface of its own, `HumanPart::Beard`, so a helmet can hide the hair and leave the beard. It has at most
-20,000 triangles and shares the fiber images with the hair of the same seed.
+A beard is a surface of its own, `HumanPart::Beard`, so a helmet can hide the hair and leave the beard. It has about
+20,000 triangles, the longest beard up to 25,400, and shares the fiber images with the hair of the same seed.
 
 ## Inspect the hair
 
@@ -325,7 +325,8 @@ the same color and the same main locks as the full hair, in the same places.
 | L2 | Joined strips. A coil becomes a curl on its axis | 5,000 | 768 px | Skinning |
 | L3 | Few wide strips without gaps | 900 | 384 px | Skinning |
 
-A beard has the same levels with at most 20,000, 7,000, 1,800 and 300 triangles.
+A beard has the same levels with 20,000, 7,000, 1,800 and 300 triangles. `long_beard` goes over the first: it has 23,000 to
+25,400 at L0.
 
 `levels::reduce` joins the strips that lie together, the nearest first, until the level fits its
 budget. A joined strip has the outline of its members and lies on their outer side. The order is the

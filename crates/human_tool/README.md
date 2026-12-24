@@ -11,6 +11,8 @@ human_tool --help
 | --- | --- |
 | `build-motion` | Write the motions of this project, such as the relaxed stands, as the package `human.motion` |
 | `import-ual`, `repack` | Make the animation package from the Universal Animation Library, or write a package again in the current package format. |
+| `build-wardrobe`, `fit-clothes` | Sew a wardrobe package from the patterns, or fit clothes of a GLB to the reference body. |
+| `validate-package`, `catalog`, `export-reference` | Check a package, list what is in it, or write its reference body as a GLB. |
 | `validate`, `canonical`, `schema` | Check a recipe, write canonical JSON, write the JSON Schema. |
 | `generate`, `animation-suite`, `measure` | Build a human without a window and report the result. |
 | `bake`, `export-glb` | Write a native baked file or a GLB with skin and clips. |

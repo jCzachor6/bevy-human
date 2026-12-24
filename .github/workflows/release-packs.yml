@@ -3,14 +3,14 @@ name: release-packs
 # Adds the asset packages of a release to its GitHub release page:
 # bevy-human-packs-<version>.zip and its SHA-256. The crates do not include the packages.
 # Runs when a release is published, or by hand for an existing tag:
-#   gh workflow run release-packs -f tag=v0.6.0
+#   gh workflow run release-packs -f tag=v1.0.0
 on:
   release:
     types: [published]
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag, for example v0.6.0
+        description: Release tag, for example v1.0.0
         required: true
 
 permissions:

@@ -47,7 +47,7 @@ pub enum ToolError {
     #[error("{0} is not a release version; expected MAJOR.MINOR.PATCH")]
     InvalidRelease(String),
     #[error(
-        "no recipe conversion exists from release {0}. A conversion exists from the releases 0.1.x to 0.5.x"
+        "no recipe conversion exists from release {0}. A conversion exists from the releases 0.1.x to 0.6.x"
     )]
     NoConversion(String),
     #[error("output already exists: {0}")]

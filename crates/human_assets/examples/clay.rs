@@ -322,7 +322,11 @@ fn main() -> Result<(), Failure> {
                 });
             }
             "--body" => body = args.next(),
-            "--keep" => keep = args.next().map(PathBuf::from),
+            "--keep" => {
+                let dir = PathBuf::from(args.next().ok_or("no folder")?);
+                std::fs::create_dir_all(&dir)?;
+                keep = Some(dir);
+            }
             "--programs" => folder = args.next().ok_or("no folder")?.into(),
             "--wire" => wire = true,
             name => names.push(name.to_string()),

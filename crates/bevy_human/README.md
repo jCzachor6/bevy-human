@@ -8,6 +8,7 @@ and the skin of the body from a seed.
 
 | `bevy_human` | Bevy |
 | --- | --- |
+| 1.0 | 0.20.1 or later in 0.20 |
 | 0.6 | 0.20.1 or later in 0.20 |
 | 0.5 | 0.20 |
 | 0.4 | 0.20 |
@@ -18,8 +19,8 @@ and the skin of the body from a seed.
 ## Quick start
 
 Use Rust 1.97.1 or later and Bevy 0.20.1. The window examples need a GPU for rendering
-and a C++ compiler for the built-in painter. The server needs neither. For the 0.6.0 source
-build, clone the repository or run the Cargo commands in your existing checkout.
+and a C++ compiler for the built-in painter. The server needs neither. For a build from the
+source, clone the repository or run the Cargo commands in your existing checkout.
 
 ```sh
 git clone https://github.com/jCzachor6/bevy-human
@@ -59,14 +60,14 @@ Use these dependencies for a windowed game.
 ```toml
 [dependencies]
 bevy = "0.20.1"
-bevy_human = "=0.6.0"
+bevy_human = "=1.0.0"
 ```
 
 Add `HumanPlugin` and then `HumanGamePlugin` after the Bevy plugins.
 Install a `HumanPackageRegistry` and spawn a `HumanRequest` with `HumanCharacter::player()` and
 `HumanMotionSet::people()`. The game moves the root and supplies the same velocity to `HumanMotion`.
 See [the starter systems](https://github.com/jCzachor6/bevy-human/blob/main/docs/integration.md#move-and-equip-the-player) and
-[the migration guide](https://github.com/jCzachor6/bevy-human/blob/main/docs/exports.md#upgrade-to-06).
+[the migration guide](https://github.com/jCzachor6/bevy-human/blob/main/docs/exports.md#upgrade-to-10).
 
 ### Eye contact and blinking
 

@@ -189,8 +189,9 @@ With `gpu4` it does not.
 
 An actor adds one surface for the hair and one for the beard: a draw call each in the color pass, and one for each shadow
 cascade that sees them. All actors with the same atlas share its images. With block compression they take 4.2 MB at L0,
-1.0 MB at L1, 0.3 MB at L2 and less than 0.1 MB at L3, and four times as much without it. No human goes over the limits
+1.0 MB at L1, 0.3 MB at L2 and less than 0.1 MB at L3, and four times as much without it. The aims are those
 of `levels::budgets`: 55,000, 18,000, 5,000 and 900 triangles for the hair, and 20,000, 7,000, 1,800 and 300 for the beard.
+Only `long_beard` goes over its first aim, with 23,000 to 25,400 triangles.
 
 ## Painted skin
 

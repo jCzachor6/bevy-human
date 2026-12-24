@@ -50,7 +50,7 @@ but it does not need them: any combination can be worn.
 | Folder in `assets/ips/clothes` | Contents |
 | --- | --- |
 | `patterns` | One program for each garment, and `body.ips`: the standard body that the programs measure |
-| `fabrics` | Tiles of linen, wool, thread, leather, iron, mail, fur and glass, and two tiles that break up wear and creases |
+| `fabrics` | Tiles of linen, wool, thread, leather, iron, mail, fur, glass and wood, and two tiles that break up wear and creases |
 | `trims` | Strips of 320 by 40 mm: hems, embroidered borders, straps, cords, the side of a sole, and hair of fur |
 
 `crates/human_clothes/src/wardrobe.rs` lists them. Run `scripts/build-ips.sh` after a change.

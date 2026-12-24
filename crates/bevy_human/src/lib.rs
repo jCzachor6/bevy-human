@@ -279,28 +279,30 @@ pub mod prelude {
     pub use crate::{
         HumanAction, HumanActionCancel, HumanActionClips, HumanActionMask, HumanActionSet,
         HumanActions, HumanActive, HumanAnimation, HumanAnimationEvent, HumanAnimationEventKind,
-        HumanBuildFocus, HumanBuildSource, HumanBuildState, HumanCameraCut, HumanCharacter,
-        HumanCharacterKind, HumanClock, HumanClockMode, HumanComplete, HumanCpuSkin,
-        HumanDiagnostics, HumanDimensions, HumanDimensionsOverride, HumanFaceMotion,
+        HumanBuildFocus, HumanBuildSource, HumanBuildState, HumanBuildTimes, HumanCameraCut,
+        HumanCharacter, HumanCharacterKind, HumanClock, HumanClockMode, HumanComplete,
+        HumanCpuSkin, HumanDiagnostics, HumanDimensions, HumanDimensionsOverride, HumanFaceMotion,
         HumanFacialPose, HumanFacing, HumanFailed, HumanFittedDimensions, HumanFoot,
         HumanGameDriven, HumanGameId, HumanGamePlugin, HumanGameSet, HumanHiddenParts,
         HumanHostPose, HumanInspection, HumanJoint, HumanJointRoles, HumanLocomotion, HumanLod,
         HumanLodLevel, HumanLodSettings, HumanLodShadows, HumanLodState, HumanLodView,
         HumanMeshRequired, HumanMotion, HumanMotionClip, HumanMotionClips, HumanMotionPlayback,
         HumanMotionSet, HumanMotionSettings, HumanMotionState, HumanOwned, HumanPackageRegistry,
-        HumanPart, HumanPlayInstance, HumanPlaybackSet, HumanPlugin, HumanProgressive, HumanReady,
-        HumanRecipeAsset, HumanRequest, HumanResourceLimits, HumanRestoreFailed, HumanRestoring,
-        HumanRigChange, HumanRootMotion, HumanSet, HumanShadowProxy, HumanSkeleton, HumanSkinning,
-        HumanSnapshot, HumanSocket, HumanSocketBinding, HumanSocketMissing, HumanStage, JointRole,
-        LocomotionRole, PackageLimits, PackageSource,
+        HumanPart, HumanPartner, HumanPlayInstance, HumanPlaybackSet, HumanPlugin,
+        HumanProgressive, HumanReady, HumanRecipeAsset, HumanRequest, HumanResourceLimits,
+        HumanRestoreFailed, HumanRestoring, HumanRigChange, HumanRootMotion, HumanSet,
+        HumanShadowProxy, HumanSkeleton, HumanSkinning, HumanSnapshot, HumanSocket,
+        HumanSocketBinding, HumanSocketMissing, HumanStage, JointRole, LocomotionRole,
+        PackageLimits, PackageSource,
     };
     #[cfg(feature = "cloth-motion")]
     pub use crate::{HumanClothMotion, HumanClothMotionStatus};
-    #[cfg(feature = "hair-motion")]
-    pub use crate::{HumanHairMotion, HumanHairMotionStatus};
     #[cfg(feature = "render")]
     pub use crate::{
-        HumanJelly, HumanSimulationReset, edit_human_image, edit_human_material, human_material,
+        HumanDiskCache, HumanJelly, HumanSimulationReset, edit_human_image, edit_human_material,
+        human_material,
     };
+    #[cfg(feature = "hair-motion")]
+    pub use crate::{HumanHairMotion, HumanHairMotionStatus};
     pub use human_core::{HumanError, HumanRecipe, recipe::ValidatedRecipe};
 }

@@ -18,7 +18,7 @@ Before a release, compare the generated schema and this semantic contract with t
 A first release establishes the baseline. `human_tool check-schema-release` enforces the rule.
 Recipes cannot identify their source release. A conversion between releases must receive
 the source release explicitly and write a separate output with a change report.
-`human_tool convert-recipe` converts a recipe of the releases `0.1.x`.
+`human_tool convert-recipe` converts a recipe of the releases `0.1.x` to `0.6.x`.
 Package revisions and binary format versions are separate identities.
 
 ## Input and identities
@@ -235,7 +235,7 @@ with `HUMAN_UNKNOWN_CONTROL`. Inputs follow the rules of the face parts.
 | `scalp` | `strength` | `[0,1]`: how dark the roots of the hair make the skin; `0` hides them |
 | `scalp` | `tint`, `gray` | Color of the hair, and the fraction of gray hair |
 | `scalp` | `part` | `[0,1]`: `0` for no part, `1` for a clear one |
-| `scalp` | `bald` | `[0,1]`: `0` for a full head, `1` for hair only at the sides and the back |
+| `scalp` | `bald` | `[0,1]`: `0` for a full head, `1` for hair only at the sides and the back. Reserved: the program of release `1.0.0` accepts it and paints the same scalp |
 | `dirt` | `amount` | `[0,1]`: from clean skin to thick grime |
 | `dirt` | `tint` | Color of the dirt |
 | `scalp` | `temples` | `[0,1]`: how far the outline of the hair goes back at the temples |

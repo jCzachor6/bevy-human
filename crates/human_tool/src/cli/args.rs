@@ -223,7 +223,7 @@ pub(super) enum Command {
         #[arg(long, value_enum)]
         root_motion: Option<RootPolicy>,
     },
-    /// Convert a recipe of an earlier release (0.1.x to 0.5.x). The source release is never detected.
+    /// Convert a recipe of an earlier release (0.1.x to 0.6.x). The source release is never detected.
     ConvertRecipe {
         recipe: PathBuf,
         /// Release that wrote the recipe, as MAJOR.MINOR.PATCH.

@@ -4,7 +4,7 @@ Scalp hair for [bevy_human](https://crates.io/crates/bevy_human). Embedded Infin
 where the guides grow on a scalp chart, the path of each guide, and the strand maps. The
 builder fits the guides to the head of a generated body. Bevy draws the result.
 
-Release 0.7 is in progress. All seven styles work for static, skinned and moving hair.
+There are seven hairstyles and six beards. All of them work for static, skinned and moving hair.
 
 ## Recipe
 
