@@ -2,15 +2,24 @@
 //! pigment of the recipe, a gradient from the root to the tip and the gray fibers.
 //! Neither the geometry nor the atlas depends on the colour, so a recolour keeps both.
 use crate::{
-    HairSpec,
+    HairKind, HairSpec,
     maps::{FiberImages, gray_share, linear_to_srgb, srgb_to_linear},
 };
 use human_core::ContentDigest;
 
 /// The colour of a gray fiber as sRGB: silver between dark hair, and nearly white on a head
 /// that has turned white.
-const SILVER: [u8; 3] = [0x93, 0x90, 0x8b];
+const SILVER: [u8; 3] = [0x86, 0x82, 0x7d];
 const WHITE: [u8; 3] = [0xc9, 0xc6, 0xc0];
+
+/// The width of a single hair as it is drawn, in meters. A few single hairs lie over the locks of
+/// the scalp, and they have to show. A beard is made of them, so they are as thin as real ones.
+pub fn strand_width(kind: HairKind) -> f32 {
+    match kind {
+        HairKind::Scalp => 0.00024,
+        HairKind::Beard => 0.00018,
+    }
+}
 
 /// How the material colours the fibers of one recipe.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,6 +30,8 @@ pub struct HairLook {
     pub gray_pigment: [f32; 3],
     /// The share of gray fibers, from 0 to 1.
     pub gray: f32,
+    /// The width of a single hair in meters: [`strand_width`].
+    pub strand: f32,
 }
 
 impl HairLook {
@@ -28,12 +39,18 @@ impl HairLook {
     pub fn new(spec: &HairSpec) -> Self {
         let linear = |color: [u8; 3]| color.map(|c| srgb_to_linear(f32::from(c) / 255.0));
         let (silver, white) = (linear(SILVER), linear(WHITE));
-        let turned = ((spec.gray - 0.5) / 0.5).clamp(0.0, 1.0);
+        let turned = ((spec.gray - 0.6) / 0.4).clamp(0.0, 1.0);
         let turned = turned * turned * (3.0 - 2.0 * turned);
+        // The gray hairs of a beard are white from the start.
+        let turned = match spec.style.kind() {
+            HairKind::Scalp => turned,
+            HairKind::Beard => turned.max(0.75),
+        };
         Self {
             pigment: linear(spec.tint),
             gray_pigment: std::array::from_fn(|c| silver[c] + (white[c] - silver[c]) * turned),
             gray: spec.gray.clamp(0.0, 1.0),
+            strand: strand_width(spec.style.kind()),
         }
     }
 
@@ -99,12 +116,12 @@ impl HairLook {
 
     /// The identity of the look, for caches of materials.
     pub fn key(&self) -> ContentDigest {
-        let mut bytes = Vec::with_capacity(28);
+        let mut bytes = Vec::with_capacity(32);
         for v in self
             .pigment
             .iter()
             .chain(&self.gray_pigment)
-            .chain([&self.gray])
+            .chain([&self.gray, &self.strand])
         {
             bytes.extend(v.to_le_bytes());
         }
@@ -115,11 +132,11 @@ impl HairLook {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use human_core::recipe::HairStyle;
+    use crate::{HairStyle, Style};
 
     fn spec(tint: [u8; 3], gray: f32) -> HairSpec {
         HairSpec {
-            style: HairStyle::LooseWaves,
+            style: Style::Hair(HairStyle::LooseWaves),
             seed: 7,
             length: 1.0,
             density: 1.0,

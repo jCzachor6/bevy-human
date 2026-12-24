@@ -26,7 +26,7 @@ use bevy::{
 use bevy_human::{
     HumanActive, HumanAnimation, HumanBuildState, HumanPackageRegistry, HumanPart, HumanRecipe,
     HumanRequest, HumanSkinning,
-    bevy_human_hair::HairMaterial,
+    bevy_human_hair::{HairKind, HairMaterial},
     human_core::{
         ContentDigest,
         recipe::{Animation, RootMotion, Skinning},
@@ -52,7 +52,8 @@ pub(crate) struct CaptureDetails<'w, 's> {
     pub target: Option<Res<'w, CaptureTarget>>,
     pub hair_view: Option<Res<'w, bevy_human::bevy_human_hair::HairView>>,
     pub samples: Query<'w, 's, &'static bevy::render::view::Msaa, With<Camera3d>>,
-    pub hair: Query<'w, 's, &'static Mesh3d, With<MeshMaterial3d<HairMaterial>>>,
+    pub hair:
+        Query<'w, 's, (&'static HumanPart, &'static Mesh3d), With<MeshMaterial3d<HairMaterial>>>,
     pub meshes: Res<'w, Assets<Mesh>>,
     #[cfg(feature = "hair-motion")]
     pub wind: Option<Res<'w, bevy_human::HumanWind>>,
@@ -381,7 +382,9 @@ fn submit_recipe(
                 warn!("Recipe physics needs the tinynedo feature. The preview will use skinning.");
             }
             #[cfg(not(feature = "hair-motion"))]
-            if recipe.hair.as_ref().is_some_and(|hair| hair.motion) {
+            let hair = recipe.hair.as_ref().is_some_and(|hair| hair.motion);
+            #[cfg(not(feature = "hair-motion"))]
+            if hair || recipe.beard.as_ref().is_some_and(|beard| beard.motion) {
                 warn!("Moving hair needs the hair-motion feature. The preview will use skinning.");
             }
             if let Some(asset) = &cfg.animation_override {
@@ -529,6 +532,17 @@ fn write_capture_report(
             })
         })
         .collect::<Vec<_>>();
+    let checked = recipe.clone().validate()?;
+    let hair = |kind| {
+        hair_report(
+            &checked,
+            kind,
+            inspection,
+            details,
+            #[cfg(feature = "hair-motion")]
+            _motion,
+        )
+    };
     let report = CaptureReport {
         release: env!("CARGO_PKG_VERSION"),
         recipe_path: cfg.path.clone(),
@@ -549,13 +563,8 @@ fn write_capture_report(
             .unwrap_or_default()
             .name()
             .into(),
-        hair: hair_report(
-            &recipe.clone().validate()?,
-            inspection,
-            details,
-            #[cfg(feature = "hair-motion")]
-            _motion,
-        ),
+        hair: hair(HairKind::Scalp),
+        beard: hair(HairKind::Beard),
         gaze_target: cfg.gaze_target,
         blink_seed: cfg.blink_seed,
         mode: format!("{:?}", details.inspection.mode),
@@ -622,23 +631,29 @@ fn write_capture_report(
     Ok(())
 }
 
-/// The hair with the values that its builder used, and what the frame shows of it.
+/// The hair or the beard with the values that its builder used, and what the frame shows of it.
 fn hair_report(
     recipe: &bevy_human::human_core::recipe::ValidatedRecipe,
+    kind: HairKind,
     inspection: Option<&bevy_human::HumanInspection>,
     details: &CaptureDetails,
     #[cfg(feature = "hair-motion")] motion: Option<&bevy_human::HumanHairMotionStatus>,
 ) -> serde_json::Value {
     use bevy_human::bevy_human_hair;
-    let Some(spec) = recipe.hair() else {
+    let Some(spec) = recipe.hair_of(kind) else {
         return serde_json::Value::Null;
     };
-    let used = [spec.style.name(), "fibers"];
+    let own = match kind {
+        HairKind::Scalp => spec.style.name(),
+        HairKind::Beard => "beard",
+    };
+    let used = [own, "fibers"];
     let programs = bevy_human_hair::programs().filter(|(name, _)| used.contains(name));
     let programs = programs.map(|(name, digest)| (name.to_string(), digest.to_string().into()));
-    let build = inspection.and_then(|human| human.hair.as_deref());
-    let drawn = details.hair.iter().next();
-    let drawn = drawn.and_then(|mesh| details.meshes.get(&mesh.0)?.indices());
+    let build = inspection.and_then(|human| human.hair.get(&kind));
+    let mut drawn = details.hair.iter();
+    let drawn = drawn.find(|(part, _)| part.hair() == Some(kind));
+    let drawn = drawn.and_then(|(_, mesh)| details.meshes.get(&mesh.0)?.indices());
     let hex = |[r, g, b]: [u8; 3]| format!("#{r:02x}{g:02x}{b:02x}");
     #[cfg(feature = "hair-motion")]
     let (motion, wind) = (

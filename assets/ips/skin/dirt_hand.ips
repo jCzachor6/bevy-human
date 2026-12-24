@@ -1,0 +1,280 @@
+// Grime on the hand, for one side, as colour: a dull film, more on the finger tips and over the
+// joints, dirt in the lines of the palm and in the creases of the joints, and a dark edge under
+// and around each nail. The lines are those of hand.ips, from the same streams. The canvas has
+// two pixels for each pixel of the region along an edge; the places below are in pixels of the
+// region. dirt_hand_maps.ips takes the shine away, dirt_body.ips goes on over the wrist.
+//
+// Inputs: `amount` from 0 to 1, `tint` (the colour of the dirt; transparent: dust and soot).
+// Variety: high
+enable mesh_regions
+import skin from "skin.ips"
+
+asset DirtHand {
+  size 806x778
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input f32 gender = 0.5
+  input f32 amount = 0.5
+  input color tint = #00000000
+  input mesh {
+    region chart
+    region little_nail
+    region ring_nail
+    region middle_nail
+    region index_nail
+    region thumb_nail
+  }
+
+  // The pixels of the canvas for each pixel of the region, along an edge.
+  const f32 K = 2.0
+  // The palm and the palm side of the fingers, and the palm side of the thumb: where the
+  // hanging hand faces the body. Traced from the directions of the surface of hm08. These two
+  // outlines are in pixels of the canvas.
+  const list<vec2> palm = [{248.0, 12.0}, {268.0, 22.0}, {302.0, 68.0}, {336.0, 138.0}, {386.0, 210.0}, {392.0, 232.0}, {388.0, 302.0}, {358.0, 340.0}, {304.0, 364.0}, {278.0, 406.0}, {192.0, 462.0}, {180.0, 458.0}, {178.0, 442.0}, {222.0, 396.0}, {242.0, 368.0}, {242.0, 356.0}, {218.0, 354.0}, {174.0, 386.0}, {84.0, 428.0}, {66.0, 422.0}, {66.0, 408.0}, {130.0, 358.0}, {194.0, 310.0}, {192.0, 292.0}, {170.0, 290.0}, {126.0, 304.0}, {58.0, 312.0}, {26.0, 312.0}, {14.0, 294.0}, {46.0, 274.0}, {78.0, 270.0}, {120.0, 252.0}, {154.0, 250.0}, {180.0, 228.0}, {180.0, 220.0}, {164.0, 206.0}, {46.0, 172.0}, {32.0, 162.0}, {32.0, 152.0}, {58.0, 144.0}, {148.0, 152.0}, {198.0, 166.0}, {220.0, 166.0}, {256.0, 150.0}, {286.0, 158.0}, {304.0, 154.0}, {316.0, 140.0}, {314.0, 124.0}, {276.0, 52.0}, {244.0, 18.0}]
+  const list<vec2> thumb_palm = [{708.0, 266.0}, {738.0, 274.0}, {752.0, 296.0}, {794.0, 312.0}, {792.0, 322.0}, {734.0, 346.0}, {714.0, 382.0}, {708.0, 490.0}, {748.0, 566.0}, {742.0, 590.0}, {732.0, 596.0}, {714.0, 582.0}, {702.0, 540.0}, {654.0, 480.0}, {644.0, 442.0}, {620.0, 410.0}, {606.0, 364.0}, {614.0, 346.0}, {630.0, 340.0}]
+  // For each finger: the middle of the ring of polygons of its nail, and the direction to
+  // its tip. From the little finger to the thumb.
+  const list<vec2> nail_at = [{100.0, 238.0}, {112.0, 312.0}, {177.0, 368.0}, {287.0, 365.0}, {362.0, 287.0}]
+  const list<vec2> nail_tip = [{-1.0, 0.09}, {-0.98, 0.22}, {-0.7, 0.72}, {0.05, 1.0}, {0.2, 0.98}]
+  // The plate of each nail on its disc, traced from the body: fourteen points around it. The
+  // first three are its free edge.
+  const list<vec2> little_plate = [{155.0, 124.1}, {159.8, 95.7}, {150.0, 66.8}, {125.5, 69.2}, {107.5, 81.5}, {96.8, 80.3}, {87.7, 84.3}, {64.4, 81.7}, {60.6, 107.1}, {72.3, 128.9}, {93.4, 118.9}, {104.4, 119.5}, {110.5, 117.0}, {129.9, 126.5}]
+  const list<vec2> ring_plate = [{139.5, 106.2}, {136.1, 82.8}, {120.5, 65.6}, {106.1, 60.5}, {101.5, 80.1}, {90.2, 82.6}, {81.0, 93.6}, {60.1, 102.4}, {63.7, 116.8}, {72.3, 128.9}, {93.1, 118.8}, {106.5, 118.9}, {118.5, 122.3}, {130.6, 125.8}]
+  const list<vec2> middle_plate = [{138.7, 89.8}, {128.5, 71.9}, {117.4, 64.0}, {111.4, 62.2}, {105.4, 60.4}, {90.8, 61.1}, {80.9, 64.9}, {85.6, 86.1}, {81.5, 92.3}, {90.7, 96.1}, {100.0, 100.0}, {109.7, 97.6}, {119.4, 95.2}, {129.0, 92.5}]
+  const list<vec2> index_plate = [{137.3, 114.3}, {138.5, 89.0}, {124.5, 68.3}, {113.5, 74.2}, {102.6, 80.2}, {94.8, 82.4}, {87.1, 84.7}, {83.8, 94.5}, {80.5, 104.3}, {86.2, 114.5}, {92.6, 117.2}, {99.0, 120.0}, {114.0, 114.3}, {125.6, 114.3}]
+  const list<vec2> thumb_plate = [{137.8, 113.1}, {138.3, 88.4}, {127.4, 70.8}, {117.4, 76.2}, {107.5, 81.5}, {100.2, 81.4}, {92.9, 81.3}, {80.7, 94.6}, {81.7, 108.1}, {91.6, 118.2}, {97.0, 119.0}, {102.5, 119.8}, {115.6, 112.5}, {126.7, 112.8}]
+  // The fingers of the palm side from the index finger to the little finger: tip and base.
+  const list<vec2> pad_tip = [{14.0, 80.0}, {9.0, 148.0}, {37.0, 208.0}, {93.0, 226.0}]
+  const list<vec2> pad_base = [{95.0, 99.0}, {99.0, 134.0}, {112.0, 166.0}, {128.0, 176.0}]
+
+  draw(chart, width = 806, height = 778, blend = surface.source_over) {
+    m = skin.Skin(base = skin_tone(tone))
+    soil = soil_of(tint)
+    level = thickness(amount)
+    film = film_of(m, soil)
+    dark = color.mix(film, soil, 0.62)
+    key = seed.initial().fork("dirt").fork(int(side))
+    if (level > 0.01) {
+      grime = noise.mask({0, 0}, {806, 778}, noise.mode_fbm, {0.030, 0.034} / K, 0.0, key.fork("grime"), octaves = 3, softness = 1.50, comparison = noise.above, warp_amount = 0.0)
+      // A part of the film lies evenly, the rest in patches.
+      layer whole(alpha = surface.source_over) { rect(0, 0, 806, 778, #ffffff) }
+      surface.paint(mask.from(whole), color.set_a(film, int(112.0 * level)), blend = surface.source_over)
+      surface.paint(grime, color.set_a(film, int(110.0 * level)), blend = surface.source_over)
+      worn = mask.from(worn_places())
+      surface.paint(worn, color.set_a(film, int(120.0 * level)), blend = surface.source_over)
+      clip(worn) {
+        surface.paint(grime, color.set_a(film, int(140.0 * level)), blend = surface.source_over)
+      }
+
+      layer palm_shape(alpha = surface.source_over) {
+        poly(palm, #ffffff)
+        poly(thumb_palm, #ffffff)
+      }
+      layer lines(alpha = surface.source_over) {
+        stream.push(seed.initial().fork("palm lines"))
+        palm_lines()
+        stream.pop()
+      }
+      layer folds(alpha = surface.source_over) {
+        stream.push(seed.initial().fork("joint creases"))
+        for i in 0..5 {
+          tip = vec2.normalize(nail_tip[i])
+          c = nail_at[i]
+          joint(c - tip * 14.0, tip, 5.4, 4, 1.7, 0.80)
+          joint(c - tip * 38.0, tip, 7.4, 7, 2.0, 0.95)
+        }
+        stream.pop()
+      }
+      creases = mask.union(mask.intersect(mask.from(lines), mask.from(palm_shape).blur(6.0)), mask.from(folds))
+      surface.paint(creases.blur(2.4), color.set_a(film, int(200.0 * level)), blend = surface.source_over)
+      surface.paint(creases.blur(0.8), color.set_a(dark, int(190.0 * level)), blend = surface.source_over)
+    }
+  }
+
+  draw(little_nail, width = 200, height = 200, blend = surface.source_over) {
+    surface.paint(dirty_nail(tone, side, amount, tint, 0, little_plate, 15.0), blend = surface.source_over)
+  }
+
+  draw(ring_nail, width = 200, height = 200, blend = surface.source_over) {
+    surface.paint(dirty_nail(tone, side, amount, tint, 1, ring_plate, 10.0), blend = surface.source_over)
+  }
+
+  draw(middle_nail, width = 200, height = 200, blend = surface.source_over) {
+    surface.paint(dirty_nail(tone, side, amount, tint, 2, middle_plate, 6.5), blend = surface.source_over)
+  }
+
+  draw(index_nail, width = 200, height = 200, blend = surface.source_over) {
+    surface.paint(dirty_nail(tone, side, amount, tint, 3, index_plate, 6.5), blend = surface.source_over)
+  }
+
+  draw(thumb_nail, width = 200, height = 200, blend = surface.source_over) {
+    surface.paint(dirty_nail(tone, side, amount, tint, 4, thumb_plate, 5.5), blend = surface.source_over)
+  }
+
+  // Where hands get the dirtiest: over the joints, on the finger tips, at the knuckles, and on the
+  // heel and the middle of the palm.
+  worn_places() -> layer {
+    layer worn(alpha = surface.source_over) {
+      for i in 0..5 {
+        c = nail_at[i]
+        tip = vec2.normalize(nail_tip[i])
+        spot(c - tip * 38.0, {16.0, 16.0}, 0.55)
+        spot(c - tip * 14.0, {12.0, 12.0}, 0.50)
+        spot(c + tip * 3.0, {12.0, 12.0}, 0.62)
+        if (i < 4) {
+          spot(c - tip * 78.0, {20.0, 20.0}, 0.50)
+          spot(pad_tip[i] + {5.0, 0.0}, {17.0, 13.0}, 0.80)
+        }
+      }
+      spot({126.0, 17.0}, {16.0, 16.0}, 0.80)
+      spot({166.0, 156.0}, {30.0, 26.0}, 0.52)
+      spot({160.0, 84.0}, {32.0, 24.0}, 0.44)
+    }
+    return worn
+  }
+
+  skin_tone(tone: color) -> color {
+    if (tone.a != 0) {
+      return color.set_a(tone, 255)
+    }
+    return #c89d85
+  }
+
+  soil_of(tint: color) -> color {
+    if (tint.a != 0) {
+      return color.set_a(tint, 255)
+    }
+    return #4b3d30
+  }
+
+  // Dirt gathers fast on clean skin and slowly on dirty skin.
+  thickness(amount: f32) -> f32 {
+    clean = 1.0 - clamp(amount, 0.0, 1.0)
+    return 1.0 - clean * clean
+  }
+
+  // The skin through thin dirt. See dirt_head.ips.
+  film_of(m: skin.Skin, soil: color) -> color {
+    return color.mix(color.mul(m.base, color.mix(#ffffff, color.scale(soil, 1.9), 0.86)), color.scale(soil, 1.5), 0.42 * (1.0 - m.light))
+  }
+
+  // The creases across the back of a finger, over a joint: short curves that open away from
+  // its middle. `tip` points to the end of the finger.
+  joint(at: vec2, tip: vec2, half: f32, count: i32, step: f32, strength: f32) {
+    across = {0.0 - tip.y, tip.x}
+    for k in 0..count {
+      off = (float(k) - float(count - 1) * 0.5) * step + (-0.4 to 0.4)
+      reach = half * (1.0 - 0.09 * abs(off) / step) * (0.74 to 1.05)
+      bow = off * 0.55
+      a = at + tip * (off + bow) - across * reach
+      c = at + tip * (off + bow) + across * reach
+      crease(a, at + tip * off, c, 0.85, strength * (0.45 to 1.0))
+    }
+  }
+
+  // The lines of the palm: around the thumb, across the middle and under the fingers, some
+  // short ones between them, and the folds of the fingers.
+  palm_lines() {
+    crease({107.0, 91.0}, {150.0, 104.0}, {190.0, 98.0 + (0.0 to 8.0)}, 1.6, 0.95)
+    crease({106.0, 94.0}, {138.0, 122.0}, {166.0, 152.0 + (0.0 to 8.0)}, 1.5, 0.90)
+    crease({105.0, 121.0}, {122.0, 138.0}, {142.0, 172.0}, 1.5, 0.90)
+    crease({130.0, 134.0}, {152.0, 128.0}, {186.0, 124.0}, 1.1, 0.50)
+    for k in 0..12 {
+      x = 112.0 to 176.0
+      y = 88.0 to 160.0
+      turn = -0.9 to 0.9
+      reach = 5.0 to 14.0
+      way = {cos(turn), sin(turn)}
+      crease({x, y} - way * reach, {x + (-1.6 to 1.6), y + (-1.6 to 1.6)}, {x, y} + way * reach, 0.8, 0.12 to 0.36)
+    }
+    for i in 0..4 {
+      a = pad_tip[i]
+      b = pad_base[i]
+      along_finger = vec2.normalize(b - a)
+      across = {0.0 - along_finger.y, along_finger.x}
+      for k in 0..3 {
+        at = a + (b - a) * (0.32 + 0.31 * float(k))
+        half = 6.4 + 1.2 * float(k)
+        crease(at - across * half, at + along_finger * 1.6, at + across * half, 1.3, 0.80)
+        if (k > 0) {
+          crease(at - across * half + along_finger * 2.4, at + along_finger * 3.8, at + across * half + along_finger * 2.4, 0.9, 0.42)
+        }
+      }
+    }
+  }
+
+  // The plate of a nail, with a soft edge.
+  plate(outline: list<vec2>, soft: f32) -> mask {
+    layer shape(alpha = surface.source_over) {
+      poly(outline, #ffffff)
+    }
+    return mask.from(shape).blur(soft)
+  }
+
+  // A line along the outline of a plate, from one of its points to another.
+  rim(outline: list<vec2>, first: i32, last: i32, width: f32, soft: f32) -> mask {
+    layer shape(alpha = surface.source_over) {
+      for i in first..last {
+        a = outline[i % 14]
+        b = outline[(i + 1) % 14]
+        curve(a, (a + b) * 0.5, b, width, #ffffff)
+      }
+    }
+    return mask.from(shape).blur(soft)
+  }
+
+  // The dirt of a nail on its canvas: the most under the free edge, where it shows through the
+  // plate, some in the fold around the plate, and a film on it. Each nail has its own amount.
+  dirty_nail(tone: color, side: f32, amount: f32, tint: color, finger: i32, outline: list<vec2>, edge: f32) -> layer {
+    m = skin.Skin(base = skin_tone(tone))
+    soil = soil_of(tint)
+    film = film_of(m, soil)
+    dark = color.mix(film, color.scale(soil, 0.5), 0.86)
+    level = thickness(amount)
+    stream.push(seed.initial().fork("dirt").fork("nails").fork(int(side)).fork(finger))
+    under = level * (0.66 to 1.0)
+    around = level * (0.40 to 0.80)
+    stream.pop()
+    layer look(alpha = surface.source_over) {
+      surface.paint(mask.union(plate(outline, 1.2), rim(outline, 0, 14, 12.0, 4.0)), color.set_a(film, int(110.0 * level)))
+      surface.paint(rim(outline, 2, 14, 7.0, 3.0), color.set_a(dark, int(170.0 * around)))
+      surface.paint(rim(outline, 0, 2, edge * 1.9, 2.4), color.set_a(dark, int(245.0 * under)))
+    }
+    return look
+  }
+
+  // A soft line in seven parts with an uneven course. Each part ends half way between two knots,
+  // so the parts meet without a corner. It is the widest and the deepest near its middle.
+  crease(a: vec2, b: vec2, c: vec2, width: f32, strength: f32) {
+    list<f32> part_width = [0.55, 0.85, 1.0, 1.0, 0.92, 0.72, 0.45]
+    list<f32> part_depth = [0.30, 0.68, 0.94, 1.0, 0.82, 0.50, 0.20]
+    span = c - a
+    across = vec2.normalize({0.0 - span.y, span.x}) * min(1.0, vec2.len(span) * 0.03)
+    start = a
+    knot = along(a, b, c, 0.5 / 7.0)
+    for i in 0..7 {
+      ahead = along(a, b, c, min((float(i) + 1.5) / 7.0, 1.0)) + across * (-1.0 to 1.0)
+      stop = (knot + ahead) * 0.5
+      curve(start * K, knot * K, stop * K, max(width * K * part_width[i], 1.0), color.set_a(#ffffff, int(255.0 * strength * part_depth[i])))
+      start = stop
+      knot = ahead
+    }
+  }
+
+  along(a: vec2, b: vec2, c: vec2, t: f32) -> vec2 {
+    return lerp(lerp(a, b, t), lerp(b, c, t), t)
+  }
+
+  // A soft spot: `strength` in the middle, nothing at the edge.
+  spot(at: vec2, radii: vec2, strength: f32) {
+    previous = 0.0
+    for step in 0..14 {
+      t = (float(step) + 1.0) / 14.0
+      coverage = clamp(strength, 0.0, 0.99) * smoothstep(0.0, 1.0, t)
+      alpha = (coverage - previous) / (1.0 - previous)
+      oval(at * K, radii * K * lerp(1.0, 0.12, t), color.set_a(#ffffff, int(255.0 * alpha + 0.5)))
+      previous = coverage
+    }
+  }
+}

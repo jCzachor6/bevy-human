@@ -11,6 +11,7 @@ asset ComplexionHead {
   input color tone = #00000000
   input f32 side = 0.0
   input f32 age = 0.0
+  input f32 gender = 0.5
   input f32 pores = -1.0
   input f32 oiliness = -1.0
   input f32 capillaries = -1.0
@@ -34,10 +35,11 @@ asset ComplexionHead {
     m = skin.Skin(base = base)
     key = seed.initial().fork("complexion")
     local = key.fork(int(side))
-    // 0 for a young adult (an `age` of 0.5), 1 from about 75 years.
+    // 0 for a young adult (an `age` of 0.5), 1 from about 75 years. The skin of a man has more
+    // marks than that of a woman.
     maturity = smoothstep(0.50, 0.90, age)
-    blood = level(capillaries, key.fork("blood"), 0.43 + 0.13 * maturity)
-    melanin = level(pigmentation, key.fork("pigment"), 0.5 + 0.13 * maturity)
+    blood = level(capillaries, key.fork("blood"), lerp(0.26, 0.56, gender) + 0.13 * maturity)
+    melanin = level(pigmentation, key.fork("pigment"), lerp(0.32, 0.66, gender) + 0.13 * maturity)
     area = face()
     layer marks(alpha = surface.source_over) {
       if (melanin > 0.0) {

@@ -171,10 +171,11 @@ fn encode_native(human: &ExportHuman, game: Option<&GameData>) -> AssetResult<Ve
             VEC3,
             data.positions.iter().flat_map(|p| p.to_array()),
         ));
-        // The guides behind the hair surface.
-        if let Some(guides) = &data.guides {
-            sections.push(u32_section(*b"HAIU", &guides.integers));
-            let floats = guides.floats.iter().copied();
+        // The guides behind the surfaces of the hair and the beard, one after the other.
+        if !data.guides.is_empty() {
+            let integers = data.guides.iter().flat_map(|g| g.integers.iter().copied());
+            sections.push(u32_section(*b"HAIU", &integers.collect::<Vec<_>>()));
+            let floats = data.guides.iter().flat_map(|g| g.floats.iter().copied());
             sections.push(floats_section(*b"HAIF", F32, floats));
         }
         sections.push(Section {
@@ -254,13 +255,22 @@ fn decode_native(
             .iter()
             .map(|&v| Vec3::from_array(v))
             .collect();
-        if data.hair.is_some() {
+        if !data.hair.is_empty() {
             // Fewer than one row for each vertex, and a little for each guide.
             let most = limits.vertices * 4;
-            data.guides = Some(bevy_human_hair::PackedHair {
-                integers: read_u32(c.get(*b"HAIU", U32)?, most)?,
-                floats: read_f32(c.get(*b"HAIF", F32)?, most)?,
-            });
+            let mut integers = &read_u32(c.get(*b"HAIU", U32)?, most)?[..];
+            let mut floats = &read_f32(c.get(*b"HAIF", F32)?, most)?[..];
+            for hair in &data.hair {
+                let [i, f] = hair.guides.map(|n| n as usize);
+                let short = || invalid("the hair has too few guides");
+                data.guides.push(bevy_human_hair::PackedHair {
+                    integers: integers.split_off(..i).ok_or_else(short)?.to_vec(),
+                    floats: floats.split_off(..f).ok_or_else(short)?.to_vec(),
+                });
+            }
+            if !integers.is_empty() || !floats.is_empty() {
+                return Err(invalid("the hair has too many guides"));
+            }
         }
         Some(data)
     } else {
