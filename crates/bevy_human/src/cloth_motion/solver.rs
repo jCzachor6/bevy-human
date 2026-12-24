@@ -2,7 +2,7 @@
 //! is on the GPU once for all actors with the same [`ClothRig`].
 use super::{
     limbs::{LimbPose, MOST_LIMBS, MOST_SOFT},
-    rig::ClothRig,
+    rig::{ClothDress, ClothRig},
 };
 use bevy::{
     math::{Mat3, Vec4},
@@ -49,11 +49,15 @@ const RESTS: [(usize, f32, f32); 2] = [(60, 1.5, 0.0), (24, 1.0, 1.0)];
 /// The part of its speed that the cloth loses in a second meanwhile, so that it falls into its
 /// place and does not swing there.
 const STILL: f32 = 5.0;
-/// The cloth starts again after a longer frame, in seconds.
+/// The cloth starts again after a longer frame, in seconds. A start can make a long frame itself, so
+/// the next frames take no notice of it.
 const LONGEST: f64 = 0.25;
+pub(super) const YOUNG: u32 = 8;
 /// The part of a change of the speed of the body that the cloth takes over at once. The clips
 /// bob more than a walker does, and all of it would throw a skirt up to the waist.
 const CARRIED: f32 = 0.4;
+
+const LITTLE_STORAGE: &str = "the device has too little storage for moving cloth";
 
 /// A pose for the cloth of one actor.
 #[derive(Clone, Debug, Default)]
@@ -116,24 +120,25 @@ impl Steps {
 #[derive(Default)]
 struct Clock(f64);
 
+/// Whether motion can bridge a frame of this length.
+fn within(delta: f32) -> bool {
+    (0.0..=LONGEST).contains(&f64::from(delta))
+}
+
 impl Clock {
-    /// `None` after an interruption that no motion can bridge.
-    fn advance(&mut self, delta: f64) -> Option<Steps> {
-        if !(0.0..=LONGEST).contains(&delta) {
-            return None;
-        }
-        let time = self.0 + delta;
+    fn advance(&mut self, delta: f64) -> Steps {
+        let time = self.0 + if delta > 0.0 { delta.min(LONGEST) } else { 0.0 };
         // A frame of exactly two steps has two steps, whatever its last digit is.
         let due = (time / STEP + 1e-4).floor() as usize;
         let count = due.min(MOST_STEPS);
         self.0 = (time - due as f64 * STEP).max(0.0);
         let share = |steps: usize| (steps as f64 * STEP / time.max(STEP * 1e-3)).min(1.0) as f32;
-        Some(Steps {
+        Steps {
             count,
             begin: share(due - count),
             each: share(1),
             blend: (self.0 / STEP).min(1.0) as f32,
-        })
+        }
     }
 }
 
@@ -141,6 +146,7 @@ impl Clock {
 #[derive(Clone, Copy, Debug, Default, ShaderType)]
 struct Step {
     root: Vec4,
+    turned: Vec4,
     rest_turn: Vec4,
     rest_place: Vec3,
     shift: Vec3,
@@ -365,74 +371,86 @@ fn filled(device: &RenderDevice, label: &str, contents: &[u8], usage: BufferUsag
     })
 }
 
-/// The rest data on the GPU.
+/// The rest data of a rig on the GPU.
 struct Shared {
     particles: Buffer,
     links: Buffer,
     skins: Buffer,
     fabrics: Buffer,
     maps: Buffer,
-    garments: Vec<SharedGarment>,
-}
-
-struct SharedGarment {
-    dressing: Buffer,
-    ties: Buffer,
-    rest: Buffer,
+    /// How the vertices of each garment move.
+    ties: Vec<Buffer>,
 }
 
 impl Shared {
     fn new(device: &RenderDevice, rig: &ClothRig) -> Self {
         let storage =
             |label: &str, contents: &[u8]| filled(device, label, contents, BufferUsages::STORAGE);
-        let garments = rig.garments.iter().zip(&rig.fabrics);
-        let garments = garments.map(|(garment, fabric)| {
-            let words_of = garment.words;
-            let dressing = Dressing {
-                vertices: garment.mesh.count_vertices() as u32,
-                stride: words_of.stride,
-                position: words_of.position,
-                normal: words_of.normal,
-                tangent: words_of.tangent.unwrap_or(u32::MAX),
-                maps: fabric.maps,
-            };
-            SharedGarment {
-                dressing: filled(
-                    device,
-                    "cloth garment",
-                    &bytes(&dressing),
-                    BufferUsages::UNIFORM,
-                ),
-                ties: storage("cloth ties", &words(&garment.ties)),
-                rest: storage(
-                    "cloth rest vertices",
-                    &garment.mesh.create_packed_vertex_buffer_data(),
-                ),
-            }
-        });
+        let ties = rig.garments.iter();
+        let ties = ties.map(|garment| storage("cloth ties", &words(&garment.ties)));
         Self {
             particles: storage("cloth particles", &bytes(&rig.particles)),
             links: storage("cloth links", &bytes(&rig.links)),
             skins: storage("cloth skins", &words(&rig.skins)),
             fabrics: storage("cloth fabrics", &bytes(&rig.fabrics)),
             maps: storage("cloth body", &words(&rig.maps)),
-            garments: garments.collect(),
+            ties: ties.collect(),
         }
     }
+}
+
+/// The meshes of one form on the GPU: the values of each garment, and its rest vertices.
+struct SharedDress(Vec<[Buffer; 2]>);
+
+impl SharedDress {
+    fn new(device: &RenderDevice, dress: &ClothDress) -> Self {
+        let garments = dress.meshes.iter().zip(&dress.rig.fabrics);
+        let garments = garments.map(|((mesh, words), fabric)| {
+            let dressing = Dressing {
+                vertices: mesh.count_vertices() as u32,
+                stride: words.stride,
+                position: words.position,
+                normal: words.normal,
+                tangent: words.tangent.unwrap_or(u32::MAX),
+                maps: fabric.maps,
+            };
+            let rest = mesh.create_packed_vertex_buffer_data();
+            [
+                filled(
+                    device,
+                    "cloth garment",
+                    &bytes(&dressing),
+                    BufferUsages::UNIFORM,
+                ),
+                filled(device, "cloth rest vertices", &rest, BufferUsages::STORAGE),
+            ]
+        });
+        Self(garments.collect())
+    }
+}
+
+/// The vertices of the garments of one actor in one form.
+struct Dressed {
+    dress: Arc<ClothDress>,
+    /// Other actors find the rest vertices through this one.
+    _shared: Arc<SharedDress>,
+    vertices: Vec<Buffer>,
+    groups: Vec<BindGroup>,
 }
 
 /// The moving garments of one actor.
 struct Actor {
     rig: Arc<ClothRig>,
     /// Other actors find the rest data through this one.
-    _shared: Arc<Shared>,
+    shared: Arc<Shared>,
     clock: Clock,
     /// The value of [`ClothFrame::start`] of the current start, and its count.
     start: Option<u64>,
     steps: u64,
     starts: u64,
-    /// The steps since the start.
+    /// The steps and the frames since the start.
     since: u64,
+    frames: u32,
     /// The poses of the parts of the body at the last step, and the root then.
     before: Vec<LimbPose>,
     root: Root,
@@ -443,14 +461,16 @@ struct Actor {
     uniforms: Buffer,
     body: Buffer,
     joints: Buffer,
+    near: Buffer,
+    shown: Buffer,
     fault: Buffer,
     readback: Buffer,
     health: Arc<AtomicU8>,
     /// The groups of all passes but the last one. The two groups of a pull swap its buffers.
     groups: [BindGroup; PASSES - 1],
     swapped: BindGroup,
-    vertices: Vec<Buffer>,
-    dresses: Vec<BindGroup>,
+    /// The forms that a view draws now.
+    dressed: Vec<Dressed>,
 }
 
 /// The place of an actor in the world: a turn, one scale and a translation.
@@ -499,10 +519,16 @@ pub(super) struct Gpu<'a> {
 #[derive(Clone)]
 pub(super) struct Input {
     pub actor: Entity,
-    pub rig: Arc<ClothRig>,
-    /// The mesh of each garment, which the solver writes.
-    pub meshes: Vec<AssetId<Mesh>>,
+    /// The forms that a view draws, with the mesh of each garment, which the solver writes. The one
+    /// that stays comes first. All of them have the same rig.
+    pub dresses: Vec<(Arc<ClothDress>, Vec<AssetId<Mesh>>)>,
     pub frame: ClothFrame,
+}
+
+impl Input {
+    pub fn rig(&self) -> &Arc<ClothRig> {
+        &self.dresses[0].0.rig
+    }
 }
 
 /// The solver of all actors.
@@ -511,7 +537,25 @@ pub(super) struct Solver {
     shader: Handle<Shader>,
     pipelines: Option<Pipelines>,
     shared: Vec<(Weak<ClothRig>, Weak<Shared>)>,
+    dresses: Vec<(Weak<ClothDress>, Weak<SharedDress>)>,
     actors: HashMap<Entity, Actor>,
+}
+
+/// The buffers of some rest data: those that an actor has already, or new ones.
+fn known<K, V>(
+    list: &mut Vec<(Weak<K>, Weak<V>)>,
+    key: &Arc<K>,
+    make: impl FnOnce() -> V,
+) -> Arc<V> {
+    let known = list.iter().find_map(|(of, value)| {
+        let same = of.as_ptr() == Arc::as_ptr(key);
+        same.then(|| value.upgrade()).flatten()
+    });
+    known.unwrap_or_else(|| {
+        let value = Arc::new(make());
+        list.push((Arc::downgrade(key), Arc::downgrade(&value)));
+        value
+    })
 }
 
 impl Solver {
@@ -520,6 +564,7 @@ impl Solver {
             shader,
             pipelines: None,
             shared: Vec::new(),
+            dresses: Vec::new(),
             actors: HashMap::new(),
         }
     }
@@ -527,10 +572,11 @@ impl Solver {
     /// Release the buffers of the actors that are no longer among the inputs.
     pub fn retain(&mut self, inputs: &[Input]) {
         self.actors.retain(|entity, actor| {
-            let same = |i: &Input| i.actor == *entity && Arc::ptr_eq(&i.rig, &actor.rig);
+            let same = |i: &Input| i.actor == *entity && Arc::ptr_eq(i.rig(), &actor.rig);
             inputs.iter().any(same)
         });
         self.shared.retain(|(_, shared)| shared.strong_count() > 0);
+        self.dresses.retain(|(_, shared)| shared.strong_count() > 0);
     }
 
     pub fn release(&mut self, entity: Entity) {
@@ -540,22 +586,9 @@ impl Solver {
     /// The moved vertices of each garment of an actor.
     #[cfg(any(test, feature = "hair-motion"))]
     pub fn vertices(&self, entity: Entity) -> &[Buffer] {
-        self.actors
-            .get(&entity)
-            .map_or(&[], |actor| &actor.vertices)
-    }
-
-    fn shared(&mut self, device: &RenderDevice, rig: &Arc<ClothRig>) -> Arc<Shared> {
-        let known = self.shared.iter().find_map(|(of, shared)| {
-            let same = of.as_ptr() == Arc::as_ptr(rig);
-            same.then(|| shared.upgrade()).flatten()
-        });
-        known.unwrap_or_else(|| {
-            let shared = Arc::new(Shared::new(device, rig));
-            let entry = (Arc::downgrade(rig), Arc::downgrade(&shared));
-            self.shared.push(entry);
-            shared
-        })
+        let actor = self.actors.get(&entity);
+        let first = actor.and_then(|actor| actor.dressed.first());
+        first.map_or(&[], |dressed| &dressed.vertices)
     }
 
     /// Whether the shaders are compiled. The first call asks for them.
@@ -566,12 +599,15 @@ impl Solver {
         Ok(pipelines.ready(cache)?.is_some())
     }
 
-    /// Advance the cloth of one actor to its frame and write its meshes.
+    /// Advance the cloth of one actor to its frame and write its meshes. `left` are the starts that
+    /// this frame has time for. A cloth that must start again waits for its turn, and goes on
+    /// meanwhile. One that is new does not wait: a view draws it.
     pub fn advance(
         &mut self,
         gpu: &Gpu,
         encoder: &mut CommandEncoder,
         input: &Input,
+        left: &mut usize,
     ) -> Result<Report, String> {
         let pipelines = self
             .pipelines
@@ -581,32 +617,50 @@ impl Solver {
             return Ok(Report::Pending);
         };
         let layouts = layouts.map(|l| gpu.cache.get_bind_group_layout(&l));
-        let rig = &input.rig;
-        let mut places = Vec::with_capacity(rig.garments.len());
-        for (garment, id) in rig.garments.iter().zip(&input.meshes) {
-            let (Some(mesh), Some(slice)) =
-                (gpu.meshes.get(*id), gpu.allocator.mesh_vertex_slice(id))
-            else {
-                return Ok(Report::Pending);
-            };
-            let stride = u64::from(garment.words.stride) * 4;
-            let count = garment.mesh.count_vertices();
-            if mesh.layout.0.layout().array_stride != stride || slice.range.len() != count {
-                return Err("the mesh is not the mesh of its garment".into());
+        let rig = input.rig();
+        let mut places = Vec::new();
+        for (dress, meshes) in &input.dresses {
+            for ((rest, words), id) in dress.meshes.iter().zip(meshes) {
+                let (Some(mesh), Some(slice)) =
+                    (gpu.meshes.get(*id), gpu.allocator.mesh_vertex_slice(id))
+                else {
+                    return Ok(Report::Pending);
+                };
+                let stride = u64::from(words.stride) * 4;
+                let count = rest.count_vertices();
+                if mesh.layout.0.layout().array_stride != stride || slice.range.len() != count {
+                    return Err("the mesh is not the mesh of its garment".into());
+                }
+                let start = u64::from(slice.range.start) * stride;
+                places.push((slice.buffer, start, count as u64 * stride));
             }
-            let start = u64::from(slice.range.start) * stride;
-            places.push((slice.buffer, start, count as u64 * stride));
         }
         if !self.actors.contains_key(&input.actor) {
-            let shared = self.shared(gpu.device, rig);
+            let shared = known(&mut self.shared, rig, || Shared::new(gpu.device, rig));
             let actor = Actor::new(gpu.device, rig.clone(), shared, &layouts)?;
             self.actors.insert(input.actor, actor);
         }
         let actor = self.actors.get_mut(&input.actor).expect("inserted above");
+        // The state goes on when the human changes its form.
+        let mut before = std::mem::take(&mut actor.dressed);
+        for (dress, _) in &input.dresses {
+            let same = |old: &Dressed| Arc::ptr_eq(&old.dress, dress);
+            let dressed = match before.iter().position(same) {
+                Some(at) => before.swap_remove(at),
+                None => {
+                    let make = || SharedDress::new(gpu.device, dress);
+                    let shared = known(&mut self.dresses, dress, make);
+                    actor.wear(gpu.device, dress.clone(), shared, &layouts)?
+                }
+            };
+            actor.dressed.push(dressed);
+        }
         actor.check_health(encoder)?;
-        let (offsets, started) = actor.update(gpu, &input.frame)?;
+        let (offsets, started) = actor.update(gpu, &input.frame, *left > 0)?;
+        *left = left.saturating_sub(started.into());
         actor.dispatch(encoder, &pipelines, &offsets, started);
-        for (vertices, (buffer, start, size)) in actor.vertices.iter().zip(places) {
+        let vertices = actor.dressed.iter().flat_map(|dressed| &dressed.vertices);
+        for (vertices, (buffer, start, size)) in vertices.zip(places) {
             encoder.copy_buffer_to_buffer(vertices, 0, buffer, start, size);
         }
         Ok(Report::Simulated {
@@ -624,12 +678,8 @@ impl Actor {
         layouts: &[BindGroupLayout; PASSES],
     ) -> Result<Self, String> {
         let limits = device.limits();
-        let most = rig.garments.iter().map(|g| g.mesh.get_vertex_buffer_size());
-        let most = most.max().unwrap_or(0) as u64;
-        if most > limits.max_storage_buffer_binding_size
-            || limits.max_storage_buffers_per_shader_stage < 8
-        {
-            return Err("the device has too little storage for moving cloth".into());
+        if limits.max_storage_buffers_per_shader_stage < 8 {
+            return Err(LITTLE_STORAGE.into());
         }
         let count = rig.particles.len() as u64;
         let empty = |label: &str, size: u64, usage: BufferUsages| {
@@ -666,72 +716,46 @@ impl Actor {
         let near = empty("cloth contacts", count * 8, none);
         let shown = empty("cloth shown", count * 32, none);
         let fault = empty("cloth fault", 16, BufferUsages::COPY_SRC);
-        let group = |pass: Pass, swap: bool, garment: Option<(&SharedGarment, &Buffer)>| {
+        let group = |pass: Pass, swap: bool| {
             let (from, to) = if swap { (1, 0) } else { (0, 1) };
-            let entries = pass
-                .slots()
-                .iter()
-                .map(|&binding| {
-                    let buffer = match binding {
-                        slot::STEP => {
-                            return BindGroupEntry {
-                                binding,
-                                resource: BindingResource::Buffer(BufferBinding {
-                                    buffer: &uniforms,
-                                    offset: 0,
-                                    size: Some(Step::min_size()),
-                                }),
-                            };
-                        }
-                        slot::PARTICLES => &shared.particles,
-                        slot::LINKS => &shared.links,
-                        slot::SKINS => &shared.skins,
-                        slot::FABRICS => &shared.fabrics,
-                        slot::MAPS => &shared.maps,
-                        slot::BODY => &body,
-                        slot::JOINTS => &joints,
-                        slot::GOALS => &goals,
-                        slot::STATE => &state,
-                        slot::GUESS => &guesses[from],
-                        // The forces give the first guess.
-                        slot::NEXT if pass == Pass::Fall => &guesses[0],
-                        slot::NEXT => &guesses[to],
-                        slot::NEAR => &near,
-                        slot::SHOWN => &shown,
-                        slot::FAULT => &fault,
-                        _ => {
-                            let (garment, vertices) = garment.expect("the last pass has one");
-                            match binding {
-                                slot::GARMENT => &garment.dressing,
-                                slot::TIES => &garment.ties,
-                                slot::REST => &garment.rest,
-                                _ => vertices,
-                            }
-                        }
-                    };
-                    BindGroupEntry {
-                        binding,
-                        resource: buffer.as_entire_binding(),
-                    }
-                })
-                .collect::<Vec<_>>();
+            let steps = BindingResource::Buffer(BufferBinding {
+                buffer: &uniforms,
+                offset: 0,
+                size: Some(Step::min_size()),
+            });
+            let buffer = |binding| match binding {
+                slot::PARTICLES => &shared.particles,
+                slot::LINKS => &shared.links,
+                slot::SKINS => &shared.skins,
+                slot::FABRICS => &shared.fabrics,
+                slot::MAPS => &shared.maps,
+                slot::JOINTS => &joints,
+                slot::GOALS => &goals,
+                slot::STATE => &state,
+                slot::GUESS => &guesses[from],
+                // The forces give the first guess.
+                slot::NEXT if pass == Pass::Fall => &guesses[0],
+                slot::NEXT => &guesses[to],
+                slot::NEAR => &near,
+                slot::SHOWN => &shown,
+                _ => &fault,
+            };
+            let entries = pass.slots().iter().map(|&binding| BindGroupEntry {
+                binding,
+                resource: match binding {
+                    slot::STEP => steps.clone(),
+                    _ => buffer(binding).as_entire_binding(),
+                },
+            });
+            let entries = entries.collect::<Vec<_>>();
             device.create_bind_group(pass.name(), &layouts[pass as usize], &entries)
         };
         // The turns come from what the pass before them wrote.
         let groups = std::array::from_fn(|i| {
             let pass = Pass::ALL[i];
-            group(pass, pass == Pass::Turn, None)
+            group(pass, pass == Pass::Turn)
         });
-        let swapped = group(Pass::Pull, true, None);
-        let vertices = rig.garments.iter().map(|garment| {
-            let size = garment.mesh.get_vertex_buffer_size() as u64;
-            empty("cloth vertices", size, BufferUsages::COPY_SRC)
-        });
-        let vertices = vertices.collect::<Vec<_>>();
-        let dresses = shared.garments.iter().zip(&vertices);
-        let dresses = dresses
-            .map(|pair| group(Pass::Dress, false, Some(pair)))
-            .collect();
+        let swapped = group(Pass::Pull, true);
         let readback = device.create_buffer(&BufferDescriptor {
             label: Some("cloth fault readback"),
             size: 4,
@@ -744,6 +768,7 @@ impl Actor {
             steps: 0,
             starts: 0,
             since: 0,
+            frames: 0,
             before: Vec::new(),
             root: Root {
                 turn: Quat::IDENTITY,
@@ -755,21 +780,80 @@ impl Actor {
             uniforms,
             body,
             joints,
+            near,
+            shown,
             fault,
             readback,
             health: Arc::default(),
             groups,
             swapped,
-            vertices,
-            dresses,
-            _shared: shared,
+            dressed: Vec::new(),
+            shared,
             rig,
+        })
+    }
+
+    /// The buffers for the meshes of a form.
+    fn wear(
+        &self,
+        device: &RenderDevice,
+        dress: Arc<ClothDress>,
+        shared: Arc<SharedDress>,
+        layouts: &[BindGroupLayout; PASSES],
+    ) -> Result<Dressed, String> {
+        let most = device.limits().max_storage_buffer_binding_size;
+        let sizes = dress.meshes.iter();
+        let sizes = sizes.map(|(mesh, _)| mesh.get_vertex_buffer_size() as u64);
+        if sizes.clone().any(|size| size > most) {
+            return Err(LITTLE_STORAGE.into());
+        }
+        let vertices = sizes.map(|size| {
+            device.create_buffer(&BufferDescriptor {
+                label: Some("cloth vertices"),
+                size: size.max(16),
+                usage: BufferUsages::COPY_SRC | BufferUsages::STORAGE,
+                mapped_at_creation: false,
+            })
+        });
+        let vertices = vertices.collect::<Vec<_>>();
+        let garments = shared.0.iter().zip(&self.shared.ties).zip(&vertices);
+        let groups = garments.map(|(([dressing, rest], ties), vertices)| {
+            let buffer = |binding| match binding {
+                slot::PARTICLES => &self.shared.particles,
+                slot::MAPS => &self.shared.maps,
+                slot::JOINTS => &self.joints,
+                slot::NEAR => &self.near,
+                slot::SHOWN => &self.shown,
+                slot::BODY => &self.body,
+                slot::GARMENT => dressing,
+                slot::TIES => ties,
+                slot::REST => rest,
+                _ => vertices,
+            };
+            let entries = Pass::Dress.slots().iter().map(|&binding| BindGroupEntry {
+                binding,
+                resource: buffer(binding).as_entire_binding(),
+            });
+            let entries = entries.collect::<Vec<_>>();
+            let layout = &layouts[Pass::Dress as usize];
+            device.create_bind_group(Pass::Dress.name(), layout, &entries)
+        });
+        Ok(Dressed {
+            groups: groups.collect(),
+            dress,
+            _shared: shared,
+            vertices,
         })
     }
 
     /// Take the pose of a frame, write the values of all parts of its steps and give their
     /// offsets. Also tells whether the cloth starts again.
-    fn update(&mut self, gpu: &Gpu, frame: &ClothFrame) -> Result<(Vec<u32>, bool), String> {
+    fn update(
+        &mut self,
+        gpu: &Gpu,
+        frame: &ClothFrame,
+        may_start: bool,
+    ) -> Result<(Vec<u32>, bool), String> {
         let rig = self.rig.clone();
         let root = Root::new(&frame.root).ok_or("moving cloth needs one scale on all axes")?;
         if frame.joints.len() != rig.joints || !frame.joints.iter().all(Mat4::is_finite) {
@@ -783,25 +867,41 @@ impl Actor {
             .iter()
             .map(|limb| LimbPose::new(limb, &(turned * frame.joints[limb.joint as usize])))
             .collect::<Vec<_>>();
-        let steps = self.clock.advance(f64::from(frame.delta));
         // The state is in units of the actor, so a root that grows needs no new start.
-        let same = self.start == Some(frame.start);
-        let started = !same || steps.is_none();
+        let long = !within(frame.delta);
+        let due = self.start != Some(frame.start) || long && self.frames >= YOUNG;
+        let started = self.start.is_none() || due && may_start;
+        let steps = self.clock.advance(f64::from(frame.delta));
+        // Without a start such a jump of the root takes the cloth along as it is.
+        let mut jump = Quat::IDENTITY;
+        if !started && (due || long) {
+            jump = root.turn * self.root.turn.inverse();
+            for pose in &mut self.before {
+                *pose = pose.turned(jump);
+            }
+            self.speed = jump * self.speed;
+            self.root = root;
+        }
         let rest = rig.rest(&(turned * frame.joints[rig.hips()]));
         if started {
             self.start = Some(frame.start);
             self.starts += 1;
             self.since = 0;
+            self.frames = 0;
             let limbs = rig.limbs.iter();
             self.before = limbs.map(|limb| LimbPose::new(limb, &rest)).collect();
             self.root = root;
             self.speed = frame.speed / root.scale;
             self.reached = 0.0;
         }
-        let steps = steps.filter(|_| !started).unwrap_or_else(|| {
-            self.clock = Clock::default();
-            Steps::spread(START_STEPS)
-        });
+        self.frames = self.frames.saturating_add(1);
+        let steps = match started {
+            true => {
+                self.clock = Clock::default();
+                Steps::spread(START_STEPS)
+            }
+            false => steps,
+        };
         let shift = (self.root.place - root.place) / root.scale;
         for pose in &mut self.before {
             *pose = pose.moved(shift);
@@ -849,6 +949,7 @@ impl Actor {
         };
         let common = Step {
             root: root.turn.into(),
+            turned: jump.into(),
             rest_turn: turn(&rest).into(),
             rest_place: rest.w_axis.truncate(),
             shift,
@@ -972,10 +1073,12 @@ impl Actor {
         run(&mut pass, Pass::Show, 0);
         run(&mut pass, Pass::Turn, 0);
         pass.set_pipeline(pipelines[Pass::Dress as usize]);
-        for (garment, group) in self.rig.garments.iter().zip(&self.dresses) {
-            pass.set_bind_group(0, group, &[]);
-            let count = garment.mesh.count_vertices() as u32;
-            pass.dispatch_workgroups(count.div_ceil(64), 1, 1);
+        for dressed in &self.dressed {
+            for ((mesh, _), group) in dressed.dress.meshes.iter().zip(&dressed.groups) {
+                pass.set_bind_group(0, group, &[]);
+                let count = mesh.count_vertices() as u32;
+                pass.dispatch_workgroups(count.div_ceil(64), 1, 1);
+            }
         }
     }
 
@@ -1017,7 +1120,7 @@ mod tests {
             let frames = (rate * 10.0) as usize;
             let count: usize = (0..frames)
                 .map(|_| {
-                    let steps = clock.advance(1.0 / rate).unwrap();
+                    let steps = clock.advance(1.0 / rate);
                     assert!((0.0..=1.0).contains(&steps.blend));
                     assert!(steps.begin >= 0.0 && steps.end() <= 1.0 + 1e-5, "{steps:?}");
                     steps.count
@@ -1027,9 +1130,9 @@ mod tests {
         }
         // A pause makes no step. A long frame starts again.
         let mut clock = Clock::default();
-        assert_eq!(clock.advance(0.0).unwrap().count, 0);
-        assert_eq!(clock.advance(0.2).unwrap().count, MOST_STEPS);
-        assert!(clock.advance(0.3).is_none() && clock.advance(f64::NAN).is_none());
+        assert_eq!(clock.advance(0.0).count, 0);
+        assert_eq!(clock.advance(0.2).count, MOST_STEPS);
+        assert!(within(0.0) && within(0.2) && !within(0.3) && !within(f32::NAN));
     }
 
     #[test]

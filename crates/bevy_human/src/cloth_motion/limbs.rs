@@ -680,6 +680,12 @@ impl LimbPose {
         }
     }
 
+    pub fn turned(mut self, by: Quat) -> Self {
+        self.origin = by * self.origin;
+        self.turn = (by * Quat::from_vec4(self.turn)).into();
+        self
+    }
+
     pub fn moved(mut self, by: Vec3) -> Self {
         self.origin += by;
         self

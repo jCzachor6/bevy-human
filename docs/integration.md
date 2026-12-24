@@ -257,14 +257,15 @@ renderer it appears in a simple form as soon as its shape is known, and gets its
 
 | `HumanStage` | What is there |
 | --- | --- |
-| `Simple` | The shape with its coarse triangles, the skeleton, the animation, the sockets and the clothes. The skin has its tone, a garment its image with a few pixels, and a cap in the colour of the hair stands for the strips. |
-| `Complete` | All that the recipe asks for. The hair and the garments start to move. |
+| `Simple` | The shape with its coarse triangles, the skeleton, the animation, the sockets and the clothes, which [move](#moving-garments) already. The skin has its tone, a garment its image with a few pixels, and a cap in the colour of the hair stands for the strips. |
+| `Complete` | All that the recipe asks for. The hair starts to move. |
 
 - `HumanBuildState::Ready` and the message `HumanReady` mean that a game can use the human: it stands, plays its clip and holds its
   items. They come once, with the first stage. The details keep the generation, the joints, the pose and the clip, and nothing changes its size.
 - `HumanComplete { entity, generation }` tells that all details are there. Wait for it to end a loading screen, to take a picture, or
   to change the images and the material of a surface: the surfaces of the simple form go away.
 - A human that is complete never gets simple again. It keeps its look until all of a new recipe is ready.
+- The garments hang from the first picture on, and nothing moves them when the details come: one solver serves both forms.
 - The complete human has the same bytes with and without the simple form.
 - A human that shows nothing yet is built before the details of others, and among equals the nearest one comes first.
 - A human has no simple form when all its images are there already: another human has them, or an earlier run
@@ -1240,6 +1241,14 @@ commands.entity(root).remove::<HumanClothMotion>();
   do not move, and a floor at the height of the root. The order of the layers in the package stays.
 - A garment keeps the shape that its maker gave it while the actor stands. Cloth that lies on an arm in the
   rest pose falls when the arm goes down.
+- No picture shows a start. In the frame of a start the solver brings the body from its rest pose into the pose of the
+  frame, and lets the cloth fall until it hangs still. So a human appears with clothes that hang, also
+  from the disk, in new clothes, and back from a reduced detail level.
+- A start takes much of one frame on the GPU, so one human with moving garments appears in a frame, and the others of a group
+  follow in the next ones.
+- The shaders of the solver compile from the first frame of the app on. The simple form never waits for them: if they are not
+  ready, its garments follow the skin. The complete form waits for up to 5 seconds, and the simple form stays in view
+  meanwhile. After that the human appears without moving garments.
 - The garments move at the detail level L0 while they are visible. At a reduced level and on a hidden
   human the solver releases its memory. It starts from the current pose when the garments come back.
 - The solver uses the clock of the actor, as the hair does. It makes 120 steps in a second at any frame rate.
@@ -1248,7 +1257,9 @@ commands.entity(root).remove::<HumanClothMotion>();
 - The root can turn, move and have one scale on all axes.
 - The solver counts against `HumanResourceLimits::mesh_bytes`.
 
-`HumanClothMotionStatus` on the root has the states of `HumanHairMotionStatus`: see [moving hair](#moving-hair).
+`HumanClothMotionStatus` on the root has the states of `HumanHairMotionStatus`: see [moving hair](#moving-hair). It is
+`Pending` in the first frame of a human, whose garments hang already. After you insert `HumanClothMotion` yourself, a task prepares the
+garments, and they follow the skin meanwhile.
 For the cost, see [performance](performance.md).
 
 ## 6. Use an exported file as an alternative

@@ -83,6 +83,8 @@ struct LimbPose {
 struct Step {
     // The turn of the root in the world, now.
     root: vec4<f32>,
+    // The turn that a jump of the root gives to all of the cloth.
+    turned: vec4<f32>,
     // What carries the rest shape to the hips, for a start.
     rest_turn: vec4<f32>,
     rest_place: vec3<f32>,
@@ -316,9 +318,13 @@ fn skin(@builtin(global_invocation_id) id: vec3<u32>) {
         goal.before = vec4(clock.rest_place + rotate(clock.rest_turn, particles[i].place), 0.0);
         goal.before_turn = clock.rest_turn;
     } else {
-        goal.before = mix(old.before, old.now, clock.reached) + vec4(clock.shift, 0.0);
-        goal.before_turn = between(old.before_turn, old.now_turn, clock.reached);
-        state[i].place += vec4(clock.shift, 0.0);
+        let last = mix(old.before.xyz, old.now.xyz, clock.reached);
+        goal.before = vec4(rotate(clock.turned, last) + clock.shift, 0.0);
+        let last_turn = between(old.before_turn, old.now_turn, clock.reached);
+        goal.before_turn = twice(clock.turned, last_turn);
+        state[i].place = vec4(rotate(clock.turned, state[i].place.xyz) + clock.shift, 0.0);
+        state[i].speed = vec4(rotate(clock.turned, state[i].speed.xyz), 0.0);
+        state[i].turn = twice(clock.turned, state[i].turn);
     }
     goals[i] = goal;
 }

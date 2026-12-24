@@ -15,8 +15,17 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-/// Bevy compiles the shaders of a frame before it draws it.
-const AT_ONCE: bool = cfg!(any(target_os = "macos", target_arch = "wasm32"));
+/// Whether a surface goes in the frame in which another one replaces it: where Bevy compiles the
+/// shaders of a frame before it draws it.
+#[derive(Resource)]
+pub(crate) struct AtOnce(pub bool);
+
+impl Default for AtOnce {
+    fn default() -> Self {
+        Self(cfg!(any(target_os = "macos", target_arch = "wasm32")))
+    }
+}
+
 /// The frames that a surface stays at least: the new one goes to the renderer, and is drawn.
 const LEAST: u32 = 3;
 /// The frames after which it goes even if a shader is on its way: another part of the app can
@@ -34,6 +43,7 @@ struct Compiling(Arc<AtomicBool>);
 pub(crate) fn plugin(app: &mut App) {
     let compiling = Compiling::default();
     app.insert_resource(compiling.clone())
+        .init_resource::<AtOnce>()
         .add_systems(Update, leave.after(crate::HumanSet::Commit));
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
         let watch = |cache: Res<PipelineCache>, compiling: Res<Compiling>| {
@@ -48,7 +58,7 @@ pub(crate) fn plugin(app: &mut App) {
 
 /// Let a replaced surface go soon. The host and the plugin find only the new one by its part.
 pub(crate) fn begin(world: &mut World, surface: Entity) {
-    if AT_ONCE {
+    if world.resource::<AtOnce>().0 {
         retire(world, surface);
         world.despawn(surface);
         return;

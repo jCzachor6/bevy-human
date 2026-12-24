@@ -1,40 +1,27 @@
-//! Moving garments as the views draw them, in an app with a renderer. The tests read the vertices
-//! back from the GPU, so they see what a player sees.
-#![cfg(all(feature = "cloth-motion", feature = "ips"))]
+//! Moving garments as the views draw them, in a whole app. The tests read the vertices back from the
+//! GPU, so they see what a player sees.
+use super::*;
+use crate::{
+    HumanBuildState, HumanPackageRegistry, HumanPlugin, HumanProgressive, HumanRecipe,
+    HumanRequest,
+    surfaces::leaving::{AtOnce, Leaving},
+};
 use bevy::{
     app::PluginsState,
-    mesh::{
-        VertexAttributeValues,
-        skinning::{SkinnedMesh, SkinnedMeshInverseBindposes},
-    },
-    prelude::*,
+    mesh::{VertexAttributeValues, skinning::SkinnedMeshInverseBindposes},
     render::{
-        RenderApp,
-        mesh::{
-            RenderMesh,
-            allocator::{MeshAllocator, MeshAllocatorSettings},
-        },
+        mesh::allocator::MeshAllocatorSettings,
         pipelined_rendering::PipelinedRenderingPlugin,
-        render_asset::RenderAssets,
         render_resource::{
             BufferDescriptor, BufferUsages, CommandEncoderDescriptor, MapMode, PollType,
         },
-        renderer::{RenderDevice, RenderQueue},
     },
     time::TimeUpdateStrategy,
     window::ExitCondition,
     winit::WinitPlugin,
 };
-use bevy_human::{
-    HumanBuildState, HumanClothMotionStatus, HumanInspection, HumanOwned, HumanPackageRegistry,
-    HumanPart, HumanPlugin, HumanProgressive, HumanRecipe, HumanRequest, HumanStage,
-    human_core::{AssetId, recipe},
-};
-use std::{
-    collections::BTreeMap,
-    path::PathBuf,
-    time::{Duration, Instant},
-};
+use human_core::{AssetId, recipe};
+use std::{collections::BTreeMap, path::PathBuf};
 
 type MeshId = bevy::asset::AssetId<Mesh>;
 /// The places of the free cloth of each moving garment.
@@ -256,16 +243,102 @@ fn most(ways: &[[f32; 2]]) -> [f32; 2] {
 
 #[test]
 #[ignore = "needs a GPU, the packages and the painter"]
-fn the_clothes_hang_in_the_first_picture_of_a_human() {
-    let mut app = app(false);
+fn the_clothes_hang_from_the_first_picture_of_a_human_on() {
+    // With the simple form before the complete one, and in one step as from the disk.
+    for progressive in [true, false] {
+        let mut app = app(progressive);
+        let request = HumanRequest::from_recipe(noblewoman(IDLE));
+        let root = app.world_mut().spawn(request).id();
+        for (id, ways) in watch(&mut app, root, 60) {
+            let [middle, most] = most(&ways);
+            println!("{progressive} {id}: {middle:.2} mm in the middle, {most:.2} mm at most");
+            // Without a rest before the first picture the gown and the cloak fall by 7 and 20 mm,
+            // and a start of the complete form throws them by 40 and 160 mm.
+            assert!(middle < 2.0 && most < 8.0, "{id}: {middle} {most}");
+        }
+        let status = app.world().get::<HumanClothMotionStatus>(root);
+        let once = matches!(
+            status,
+            Some(HumanClothMotionStatus::Simulated { resets: 1, .. })
+        );
+        assert!(once, "{status:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs a GPU, the packages and the painter"]
+fn the_old_surfaces_show_the_same_cloth_until_they_go() {
+    let mut app = app(true);
+    // As on a system that compiles shaders beside the frames.
+    app.insert_resource(AtOnce(false));
+    let request = HumanRequest::from_recipe(noblewoman(WALK));
+    let root = app.world_mut().spawn(request).id();
+    let mut pictures = 0;
+    let began = Instant::now();
+    loop {
+        app.update();
+        assert!(began.elapsed() < Duration::from_secs(120), "timed out");
+        let mut left = app.world_mut().query_filtered::<&Mesh3d, With<Leaving>>();
+        let left = left.iter(app.world()).map(|m| m.0.id()).collect::<Vec<_>>();
+        if left.is_empty() {
+            match pictures {
+                0 => continue,
+                _ => break,
+            }
+        }
+        pictures += 1;
+        let moving = app.world().get::<Moving>(root).unwrap();
+        let (_, parts) = moving.leaving.as_ref().expect("the old cloth stands still");
+        for (old, new) in parts.iter().zip(&moving.surfaces) {
+            assert!(
+                left.contains(&old.mesh.id()),
+                "the skin moves the old cloth"
+            );
+            let [old, new] = [old, new].map(|part| vertices(&app, part.mesh.id()).unwrap());
+            let far = old.iter().zip(&new).map(|(a, b)| a.distance(*b));
+            let far = far.fold(0.0, f32::max);
+            assert!(old.len() <= new.len() && far < 1e-5, "{far}");
+        }
+    }
+    println!("both forms were there in {pictures} pictures");
+    let moving = app.world().get::<Moving>(root).unwrap();
+    assert!(pictures > 2 && moving.leaving.is_none() && moving.shown);
+}
+
+#[test]
+#[ignore = "needs a GPU, the packages and the painter"]
+fn a_human_never_goes_away_while_the_shaders_of_the_solver_compile() {
+    let mut app = app(true);
+    // The shader of this solver never comes.
+    app.sub_app_mut(RenderApp)
+        .insert_resource(Solver::new(Handle::default()));
     let request = HumanRequest::from_recipe(noblewoman(IDLE));
     let root = app.world_mut().spawn(request).id();
-    for (id, ways) in watch(&mut app, root, 60) {
-        let [middle, most] = most(&ways);
-        println!("{id}: {middle:.2} mm in the middle, {most:.2} mm at most");
-        // Without a rest before the first picture the gown and the cloak fall by 7 and 20 mm.
-        assert!(middle < 2.0 && most < 8.0, "{id}: {middle} {most}");
+    let (began, mut simple, mut complete) = (Instant::now(), None, None);
+    while complete.is_none() {
+        app.update();
+        assert!(began.elapsed() < Duration::from_secs(60), "timed out");
+        let clothes = shown(&mut app, root);
+        if simple.is_none() && clothes.is_none() {
+            continue;
+        }
+        assert!(
+            clothes.is_some_and(|all| all.len() >= 3),
+            "the human is gone"
+        );
+        match app.world().get::<HumanStage>(root).unwrap() {
+            HumanStage::Simple => simple = simple.or(Some(began.elapsed())),
+            HumanStage::Complete => complete = Some(began.elapsed()),
+        }
+        std::thread::sleep(Duration::from_millis(5));
     }
+    let [simple, complete] = [simple, complete].map(|time| time.unwrap().as_secs_f32());
+    println!("simple after {simple:.2} s, complete after {complete:.2} s");
+    assert!(simple < complete - WAITS.as_secs_f32());
+    // Its garments follow the skin.
+    let status = app.world().get::<HumanClothMotionStatus>(root);
+    assert_eq!(status, Some(&HumanClothMotionStatus::Pending));
+    assert!(!app.world().get::<Moving>(root).unwrap().shown);
 }
 
 #[test]

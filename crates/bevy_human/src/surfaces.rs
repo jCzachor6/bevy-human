@@ -73,9 +73,10 @@ pub(crate) struct RenderCache {
     blocks: Blocks,
     /// The painted images of earlier runs.
     pub disk: Option<HumanDiskCache>,
-    /// The rest data of moving garments, and whether this world has a solver for them.
+    /// The rest data of moving garments, and whether a human of this build is near enough for a
+    /// solver.
     #[cfg(feature = "cloth-motion")]
-    pub cloth: Arc<crate::cloth_motion::Rested>,
+    cloth: Arc<crate::cloth_motion::Rested>,
     #[cfg(feature = "cloth-motion")]
     pub moves: bool,
 }
@@ -95,7 +96,7 @@ impl Default for RenderCache {
             blocks: Blocks::None,
             disk: None,
             #[cfg(feature = "cloth-motion")]
-            cloth: Arc::new(Cache::new(0)),
+            cloth: Arc::default(),
             #[cfg(feature = "cloth-motion")]
             moves: false,
         }
@@ -271,24 +272,30 @@ impl Prepared {
     pub fn fit_cloth(
         &mut self,
         variant: &crate::registry::Variant,
+        stage: HumanStage,
         skinning: Option<Skinning>,
         cache: &RenderCache,
     ) {
         if !cache.moves {
             return;
         }
-        let tangents = self
-            .surfaces
-            .iter()
-            .filter_map(|surface| match &surface.part {
-                HumanPart::Attachment(id) if surface.paint.needs_tangents() => Some(id.clone()),
-                _ => None,
-            });
+        let mesh = |part: &human_core::build::GeneratedPart| {
+            let id = HumanPart::Attachment(part.asset.clone());
+            let surface = self.surfaces.iter().find(|surface| surface.part == id)?;
+            match (stage, &surface.mesh.buffer) {
+                (HumanStage::Complete, _) => {
+                    garment_mesh(part, surface.paint.needs_tangents(), skinning).ok()
+                }
+                (_, MeshBuffer::Cpu { template, .. }) => Some(template.clone()),
+                // The simple form has meshes of its own, so they are not on the way to the GPU yet.
+                (_, MeshBuffer::Shared(mesh)) => mesh.copy(),
+            }
+        };
         let products = &variant.products;
         self.cloth = crate::cloth_motion::fit(
-            products.keys.coverage,
+            (products.keys.coverage, stage),
             (&products.generated, &variant.outfit),
-            &tangents.collect(),
+            mesh,
             skinning,
             &cache.cloth,
         );
