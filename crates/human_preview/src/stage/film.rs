@@ -319,6 +319,9 @@ impl Film {
         let backdrop = self.script.backdrop.as_deref();
         let lamps = &self.script.lamps;
         look::dress(world, self.camera, self.script.look, backdrop, lamps)?;
+        if let Some(platform) = self.script.platform {
+            set::platform(world, platform)?;
+        }
         if self.probes {
             look::probes(world, Vec3::from(self.script.actors[0].at));
         }
