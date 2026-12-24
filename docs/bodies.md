@@ -100,8 +100,8 @@ skin, hair, clothes and a rig. Their heads use only the modifiers of MakeHuman, 
 | `ilse` | A woman of 28, pale and freckled, with green eyes | Red waves | 1.69 m, slender. A herbalist with vials and shears at the belt |
 | `amara` | A woman of 29 of African origin | Dark coils | 1.66 m, full hips. A dancer in a red skirt and a blue bodice |
 | `mei` | A woman of 30 of East Asian origin | A high black tail | 1.61 m, slender. A noblewoman in dark blue, with a cloak and a circlet |
-| `leila` | A woman of 35 with olive skin, of mixed origin | Black waves | 1.67 m. A noblewoman in wine red, with a cloak and a circlet |
-| `runa` | A woman of 25, fair and athletic | A golden braid | 1.73 m, strong. A traveller in a long coat and a hood |
+| `leila` | A woman of 35 with olive skin, of mixed origin | Black waves, half of them tied back | 1.67 m. A noblewoman in wine red, with a cloak and a circlet |
+| `runa` | A woman of 25, fair and athletic | A low golden knot | 1.73 m, strong. A traveller in a long coat and a hood |
 | `sybil` | A woman of 54 with calm blue eyes | A braid that turns gray | 1.63 m, full hips. A villager with an apron |
 | `rafael` | A man of 30 with brown eyes | Long dark waves and a short beard | 1.81 m, strong. A hunter in leather and mail |
 | `kofi` | A man of 33 of African origin | Short coils and a goatee | 1.85 m, strong. A hunter in a blue coat |

@@ -112,26 +112,8 @@
     }
   },
   "makeup": {
-    "eyeliner": {
-      "inputs": {
-        "strength": 1.0,
-        "width": 0.5,
-        "wing": 0.6,
-        "lower": 0.5,
-        "smudge": 0.4
-      }
-    },
-    "eyeshadow": {
-      "inputs": {
-        "tint": "#40252d",
-        "lid": "#7d5259",
-        "strength": 0.8,
-        "height": 0.6,
-        "outer": 0.6,
-        "lower": 0.5,
-        "shimmer": 0.5
-      }
-    }
+    "eyeliner": {},
+    "eyeshadow": {}
   },
   "hair": {
     "style": "tied_tail",

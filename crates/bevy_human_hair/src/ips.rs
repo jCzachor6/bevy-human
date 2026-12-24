@@ -137,6 +137,8 @@ fn append(own: &mut PointLists, more: PointLists) {
 }
 
 const VARIANTS: usize = 4;
+static ATLASES: [OnceLock<HumanResult<Arc<FiberAtlas>>>; VARIANTS] =
+    [const { OnceLock::new() }; VARIANTS];
 
 /// Four shared fiber variants. Varying the head and the dye does not allocate
 /// more copies. Each variant contains all fiber types.
@@ -150,8 +152,6 @@ pub fn atlas_or(
     seed: u32,
     kept: impl FnOnce() -> Option<FiberAtlas>,
 ) -> HumanResult<Arc<FiberAtlas>> {
-    static ATLASES: [OnceLock<HumanResult<Arc<FiberAtlas>>>; VARIANTS] =
-        [const { OnceLock::new() }; VARIANTS];
     let variant = seed as usize % VARIANTS;
     ATLASES[variant]
         .get_or_init(|| {
@@ -160,6 +160,11 @@ pub fn atlas_or(
                 .map(Arc::new)
         })
         .clone()
+}
+
+/// Whether this process has the atlas of a seed already.
+pub fn has_atlas(seed: u32) -> bool {
+    ATLASES[seed as usize % VARIANTS].get().is_some()
 }
 
 /// What the atlas of a seed depends on, beside the version of the runtime.

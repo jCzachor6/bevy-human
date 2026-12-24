@@ -330,7 +330,6 @@ fn a_crowd_shares_its_hair_and_leaves_nothing() {
         }
         for _ in 0..30 {
             app.update();
-            std::thread::sleep(Duration::from_millis(1));
         }
         // The cache keeps idle meshes for the next actor. Which ones depends on the order in which
         // the actors finish: one that changes its hair gives up a mesh that another one may just
@@ -341,8 +340,12 @@ fn a_crowd_shares_its_hair_and_leaves_nothing() {
             image_bytes: 0,
             ..limits
         });
-        app.update();
-        app.update();
+        // A worker that prepares another level of an actor keeps its images until it ends.
+        let started = Instant::now();
+        while assets(&app) != empty && started.elapsed() < Duration::from_secs(20) {
+            app.update();
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert_eq!(assets(&app), empty, "crowd {cycle} leaves something");
         app.world_mut().insert_resource(limits);
     }

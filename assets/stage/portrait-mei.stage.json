@@ -3,7 +3,7 @@
   "size": [1080, 1350],
   "settle": 5,
   "actors": [
-    { "recipe": "../humans/cast/mei.human.json", "time": 2.2, "gaze": "camera" }
+    { "recipe": "../humans/cast/mei.human.json", "yaw": -18, "time": 2.2, "gaze": "camera" }
   ],
   "camera": [
     { "view": { "head": { "actor": 0, "yaw": 32, "height": 0.5, "drop": 0.08 } }, "fov": 12 }

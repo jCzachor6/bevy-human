@@ -387,6 +387,9 @@ The last eight bits of the tag say how far the lips are apart. The image has the
 where they meet. In an open mouth it would be a black line above the teeth, so the shader takes it away as the lips part. Closed
 lips look as they are painted.
 
+The mesh of the teeth has a tag too. It says how much of the upper teeth the lip covers, and the shader darkens the crowns below
+the edge of the lip. The strength of all shade in the mouth is `SkinValues::shelter`.
+
 ## Sharpness
 
 The plugin paints the color with 4096 by 4096 pixels for every human that is not an NPC (a root whose

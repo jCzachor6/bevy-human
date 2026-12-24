@@ -9,7 +9,7 @@ use crate::{
     HumanShadowProxy,
     lifecycle::swap_visuals,
     registry::BuiltBody,
-    surfaces::{Prepared, RenderCache, Spec, Uploads, prepare_level},
+    surfaces::{Prepared, RenderCache, Residency, Spec, Uploads, prepare_level},
 };
 use bevy::{
     camera::visibility::RenderLayers,
@@ -398,7 +398,12 @@ pub(crate) fn update(world: &mut World, slots: usize, uploads: &mut usize, commi
     let dt = world.resource::<Time>().delta_secs();
     world.resource_scope(|world, mut actors: Mut<Actors>| {
         let Actors { live, abandoned } = &mut *actors;
+        let busy = abandoned.len();
         abandoned.retain_mut(|task| poll(task).is_none());
+        if abandoned.len() < busy {
+            // Such a worker can be the last one that held the images of an actor.
+            world.resource_mut::<Residency>().set_changed();
+        }
         live.retain(|root, a| {
             let current = world
                 .get::<HumanActive>(*root)

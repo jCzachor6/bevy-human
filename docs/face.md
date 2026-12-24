@@ -149,7 +149,8 @@ of the part selects one, and the other half of the mouth has the next one.
 The generator sets the crowns side by side on the line of the fitted helper arch and lofts them. The size of the teeth follows the length of that arch. The lower teeth stand
 behind the upper ones, and the jaws of a calm face hang a little apart behind the closed lips. A gum with a thick margin lies around the necks and reaches between the crowns.
 
-The upper teeth follow the head and the lower ones the jaw. The image darkens the teeth from the canines to the molars: lips and cheeks keep the light out, and no lamp of a scene shows that.
+The upper teeth follow the head and the lower ones the jaw. The occlusion map darkens the teeth from the canines to the molars: lips and cheeks keep the light out, and no lamp of a
+scene shows that. The material of the [skin](skin.md#lines-of-an-expression) adds the soft shade of the upper lip, which moves with the expression.
 
 ### Brows and lashes
 
@@ -401,6 +402,7 @@ and the error tells you that the build has no painter.
 
 ## Known limits
 
+- The wide smile that shows the teeth does not look natural yet. The small smile with closed lips, which is half of the expression, does.
 - The body mesh has a small rim beside each corner of the mouth. A low lamp from the other side lights its inner wall, which leaves a small bright dot.
 - Strong values of `eyes/*-epicanthus-in|out` lift the skin at the inner corner of the eye off the ball, as in the raw shape. A gap shows there, also below a shut lid.
 - `sculpt/...` moves the skin within 3 mm of a corner of the mouth in one piece. It can move the corner, but not change its shape.
