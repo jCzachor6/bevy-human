@@ -27,7 +27,7 @@ The names preserve case, including `Head`. Leaf finger and toe joints remain in 
 
 Additional fitted joints follow the canonical slots.
 The selected hm08 body has 20 bones of MakeHuman, 24 [joints of the expressions](#joints-of-the-expressions), and
-20 [helpers](#helpers), for 129 fitted joints in total. The 20 bones keep their names, such as `jaw`, `eye.L`, and `tongue01`.
+20 [helpers](#helpers) and 12 [soft joints](#soft-joints), for 141 fitted joints in total. The 20 bones keep their names, such as `jaw`, `eye.L`, and `tongue01`.
 Their source parent is retained, or it resolves through a mapped canonical parent.
 Every source influence resolves to a target bone. An unresolved influence is a build error.
 
@@ -114,6 +114,27 @@ A helper has the parent and the place of the joint that it follows. `Helper::fol
 of that joint. Nothing else moves a helper: clips have no channels for it, `FittedRig::follow` completes a pose,
 the plugin does it in `HumanPlaybackSet::Helpers`, and a GLB has a track for each helper. So the skin has the same shape in
 `cpu_full`, in `gpu4`, and in any viewer of the file.
+
+## Soft joints
+
+Flesh follows the bone under it a little late. Twelve joints lie in the middle of the soft parts of the body, so that a host
+can move these parts by a few millimeters. The plugin does it in each frame, see
+[soft parts of the body](integration.md#soft-parts-of-the-body).
+
+| Joint | Under | Skin |
+| --- | --- | --- |
+| `soft_belly` | `spine_01` | The front of the waist, most at the navel |
+| `soft_chest_l`, `_r` | `breast.L`, `.R` | The skin of these bones |
+| `soft_seat_l`, `_r` | `hip_l`, `_r` | The back of the hips |
+| `soft_thigh_l`, `_r` | `thigh_l`, `_r` | The upper half of the thigh, most inside and behind |
+| `soft_upperarm_l`, `_r` | `upperarm_twist_02_l`, `_r` | The middle of the upper arm, most inside and below |
+| `soft_cheek_l`, `_r` | `jowl_l`, `_r` | The lower cheek beside the corner of the mouth |
+| `soft_chin` | `jaw` | The flesh behind the bone of the chin |
+
+A soft joint takes a smooth share of the skin of the joint above it, from a field on the base model. At rest it goes with that
+joint, so it changes the shape of no pose, with or without the plugin. Clips have no channels for it, and in a GLB it rests: another
+engine can hang a spring of its own on it. A clothing attachment gets the soft joints with the transferred weights, so the clothes go
+with the body under them. `FittedRig::soft_joints` lists them, and `softness` tells how soft each part of a body is.
 
 ## Joints of the expressions
 
@@ -258,7 +279,7 @@ attachment transfer, and negative-weight reporting.
 cargo test --locked -p human_core --test rig
 ```
 
-Real-package checks cover the canonical slots, 129 fitted joints, normalized complete weights,
+Real-package checks cover the canonical slots, 141 fitted joints, normalized complete weights,
 body and attachment bind identity, shoulder/elbow/wrist/hip/knee/finger/toe deformation,
 short/tall/heavy bodies, GPU4 mesh attributes, and CPU-full mesh updates.
 

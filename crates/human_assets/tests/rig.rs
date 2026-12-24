@@ -81,7 +81,7 @@ fn fitted_ual_rig_has_canonical_slots_normalized_weights_and_rest_identity() {
     let generated = build(default_recipe());
     let rig = generated.rig.as_ref().expect("selected rig was fitted");
     assert_eq!(rig.canonical_joints, UAL1_JOINT_COUNT);
-    assert_eq!(rig.bones.len(), 129);
+    assert_eq!(rig.bones.len(), 141);
     assert!(
         rig.bones[UAL1_JOINT_COUNT..]
             .iter()
