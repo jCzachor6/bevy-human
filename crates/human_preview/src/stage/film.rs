@@ -12,7 +12,7 @@ use bevy::{
     app::ScheduleRunnerPlugin,
     camera::{Hdr, RenderTarget},
     core_pipeline::prepass::{DepthPrepass, NormalPrepass},
-    light::DirectionalLightShadowMap,
+    light::{DirectionalLightShadowMap, cluster::GlobalClusterSettings},
     pbr::{ContactShadows, ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel},
     post_process::dof::{DepthOfField, DepthOfFieldMode},
     prelude::*,
@@ -171,7 +171,11 @@ pub(super) fn shoot(
         image_bytes: 6 << 30,
         mesh_bytes: 3 << 30,
     })
-    .add_plugins((HumanPlugin, HumanGamePlugin, backdrop::plugin));
+    .add_plugins((HumanPlugin, HumanGamePlugin, backdrop::plugin))
+    // On the GPU, some cells of a wide picture lose a lamp.
+    .add_systems(PreStartup, |mut clusters: ResMut<GlobalClusterSettings>| {
+        clusters.gpu_clustering = None;
+    });
     #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
     app.insert_resource(bevy_human::HumanWind(Vec3::from(script.wind)));
 
