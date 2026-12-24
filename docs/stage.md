@@ -100,8 +100,9 @@ A script is a JSON file. Paths of recipes are relative to it. Positions are in m
 An unknown field is an error.
 
 [`assets/stage`](../assets/stage) has the scripts of the pictures of the project: a portrait of each human of [the cast](bodies.md#the-cast)
-by the light of the tavern, all twelve in the courtyard, and `ilse-expressions`, a film of twelve seconds that repeats: a small smile, a
-glance aside, a small surprise and a frown. Hair and cloth hang only with the features `hair-motion` and `cloth-motion`.
+by the light of the tavern, all twelve in the courtyard, and two films that repeat. `ilse-expressions` has a small smile, a glance aside, a
+small surprise and a frown in twelve seconds. `couple-dance` is the dance of Jiro and Amara in 26 seconds. A program wrote the path of its
+camera, with a shot for each thirtieth of a second. Hair and cloth hang only with the features `hair-motion` and `cloth-motion`.
 
 ```sh
 target/release/human_stage film assets/stage/portrait-ilse.stage.json --at 0 -o ilse.png
