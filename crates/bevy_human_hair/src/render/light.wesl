@@ -9,8 +9,8 @@ import bevy_pbr::render::{
 };
 import bevy_render::maths::orthonormalize;
 import bevy_human_hair::render::fiber::{
-    Fiber, scatter, volume, through_hair, passed_on, cuticle, stained, toward_view,
-    PRIMARY, SECONDARY, TRANSMITTED, TWICE, ONCE,
+    Fiber, scatter, volume, through_hair, passed_on, seeped, cuticle, stained,
+    LUMA, PRIMARY, SECONDARY, TRANSMITTED, MATT, TWICE, ONCE,
 };
 
 @if(ENVIRONMENT_MAP) import bevy_pbr::light_probe::environment_map;
@@ -196,25 +196,27 @@ fn surroundings(
 ) -> Surroundings {
     var out: Surroundings;
     let sin_o = clamp(dot(V, f.T), -1.0, 1.0);
-    // The diffuse lobe looks toward the viewer, and the hair behind the fiber covers it from
-    // inside. Together they weigh the light like a matt surface that faces this way.
-    let facing = normalize(f.shell + 0.7 * toward_view(f, V, sin_o));
-    let open = mix(passed_on(f), 1.0, pow(max(f.buried, 1e-4), 1.4));
+    // The hair scatters the light like a matt surface that faces the way of its lock.
+    let facing = normalize(0.7 * f.shell + 0.6 * f.N + 0.2 * V);
+    let open = seeped(f, mix(passed_on(f), 1.0, pow(max(f.buried, 1e-4), 1.4)));
+    // Around a fiber lie others, which take much of the light that comes from everywhere. On dark
+    // hair the white reflection is most of what the eye sees.
+    let bright = PRIMARY * mix(1.5, 0.55, smoothstep(0.004, 0.05, dot(f.albedo, LUMA)));
     var known = false;
     @if(IRRADIANCE_VOLUME) {
         let light = irradiance_volume::irradiance_volume_light(P, facing, ranges);
-        out.diffuse = f.albedo * open * light;
+        out.diffuse = f.albedo * open * light * MATT;
         known = true;
         // Without an environment map the reflections show the same soft light. The numbers are
         // the shares of the two lobes outside the hair.
         @if(!ENVIRONMENT_MAP)
-        out.specular = light * (vec3(0.026) + 0.17 * stained(f.albedo, 1.0, TWICE))
-            * (f.gloss * open);
+        out.specular = light * (vec3(0.014) + 0.28 * stained(f.albedo, 1.0, TWICE))
+            * open * f.gloss;
     }
     @if(ENVIRONMENT_MAP) {
         if !known {
             let light = environment_map::compute_radiances(from_direction(facing, 1.0), ranges, P, false);
-            out.diffuse = f.albedo * open * light.irradiance;
+            out.diffuse = f.albedo * open * light.irradiance * MATT;
         }
         // The reflections of a fiber lie on a cone around it. Three samples cover the part of
         // the cone that is outside the hair: toward the viewer and 70 degrees to each side.
@@ -235,9 +237,9 @@ fn surroundings(
             let L = f.T * sin_i + (ahead * side.x + beside * side.y) * cos_i;
             let light = environment_map::compute_radiances(from_direction(L, 0.5), ranges, P, true);
             let fresnel = cuticle(sqrt(saturate(0.5 + 0.5 * dot(L, V))));
-            let share = vec3(PRIMARY * side.z * fresnel) + SECONDARY * side.w * twice;
-            out.specular += light.radiance * share
-                * (cos_i * f.gloss * volume(f, L) * through_hair(f, L));
+            let share = vec3(bright * side.z * fresnel) + SECONDARY * side.w * twice;
+            out.specular += light.radiance * share * seeped(f, volume(f, L) * through_hair(f, L))
+                * (cos_i * f.gloss);
         }
         // Bright surroundings behind a thin edge shine through it.
         if f.thin > 0.01 {
@@ -274,6 +276,6 @@ fn rect_light(id: u32, f: Fiber, V: vec3<f32>, P: vec3<f32>) -> vec3<f32> {
     let along = abs(dot(half_width, f.T)) + abs(dot(half_height, f.T));
     let spread = min(along * inverseSqrt(3.0 * square), 0.6);
     let falloff = pbr_lighting::getRangeFalloff(square, 1.0 / max(light.range * light.range, 1e-4));
-    return light.color.rgb * scatter(f, L, V, spread)
-        * (angle * falloff * volume(f, L) * through_hair(f, L));
+    return light.color.rgb * scatter(f, L, V, spread) * seeped(f, volume(f, L) * through_hair(f, L))
+        * (angle * falloff);
 }

@@ -727,13 +727,18 @@ fn sample_factor(times: &[f32], time: f32, index: usize) -> f32 {
 
 /// One native pose control channel at its full positive value.
 ///
-/// In a [`PoseLibrary`] the rotation is in model space, relative to the fitted
-/// parent bone. See [`fitted_pose_channels`]. A [`FaceLayer`] holds the same
-/// channel in the rest frame of its own bone.
+/// In a [`PoseLibrary`] the rotation and the translation are in model space, relative to the
+/// fitted parent bone. See [`fitted_pose_channels`]. A [`FaceLayer`] holds the same channel in
+/// the frames of its own rig.
 #[derive(Clone, Debug)]
 pub struct PoseChannel {
     pub bone: String,
     pub rotation: Quat,
+    /// The way of the bone in meters on a face of the usual size. Only a face unit moves a bone:
+    /// the joints of the body keep their lengths.
+    pub translation: Vec3,
+    /// How much longer the flesh of the bone gets along each axis. Lips get thin when they stretch.
+    pub scale: Vec3,
 }
 
 /// Native body or face pose unit. Values are normalized to the declared range.
@@ -767,6 +772,9 @@ impl PoseUnit {
             if channel.bone.is_empty()
                 || !channel.rotation.is_finite()
                 || (channel.rotation.length_squared() - 1.0).abs() > 1e-5
+                || !channel.translation.is_finite()
+                || !channel.scale.is_finite()
+                || channel.scale.min_element() < 0.1
             {
                 return Err(pose_error(format!(
                     "pose unit {} has an invalid channel",
@@ -821,7 +829,11 @@ pub struct PoseExpression {
     pub id: AssetId,
     pub name: String,
     pub description: String,
+    /// The values of the units at the full weight.
     pub units: BTreeMap<String, f32>,
+    /// The values at half of the weight, when they are not half of `units`: a small smile keeps the
+    /// lips closed, and a wide one shows the teeth.
+    pub half: BTreeMap<String, f32>,
 }
 
 impl PoseExpression {
@@ -831,7 +843,7 @@ impl PoseExpression {
             .iter()
             .map(|unit| unit.id.as_str())
             .collect::<BTreeSet<_>>();
-        for (id, value) in &self.units {
+        for (id, value) in self.units.iter().chain(&self.half) {
             if !names.contains(id.as_str()) || !value.is_finite() {
                 return Err(pose_error(format!(
                     "expression {} references an absent or invalid face unit",
@@ -841,11 +853,28 @@ impl PoseExpression {
         }
         Ok(())
     }
+
+    /// The values of the units at a weight from 0 to 1.
+    pub fn at(&self, weight: f32) -> BTreeMap<String, f32> {
+        let (half, full) = if self.half.is_empty() {
+            (0., weight)
+        } else {
+            let full = (2. * weight - 1.).max(0.);
+            ((2. * weight).min(1.) - full, full)
+        };
+        let mut values = BTreeMap::new();
+        for (units, share) in [(&self.half, half), (&self.units, full)] {
+            for (id, value) in units {
+                *values.entry(id.clone()).or_default() += value * share;
+            }
+        }
+        values
+    }
 }
 
 /// Runtime face layer. It starts from the current body/rest base and only
 /// rewrites the supplementary bones named by face controls.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct FaceLayer {
     /// Face units with channels in the rest frame of each fitted bone.
     pub units: Vec<PoseUnit>,
@@ -1001,8 +1030,8 @@ pub fn layered_face_values(
 ) -> BTreeMap<String, f32> {
     let mut values = face_values.clone();
     if let Some((expression, weight)) = expression {
-        for (id, value) in &expression.units {
-            *values.entry(id.clone()).or_default() += value * weight;
+        for (id, value) in expression.at(weight) {
+            *values.entry(id).or_default() += value;
         }
     }
     values
@@ -1011,31 +1040,40 @@ pub fn layered_face_values(
 /// Convert model-space channels to the rest frame of each fitted bone.
 ///
 /// A model-space rotation `D` of a bone with the rest rotation `F` is the
-/// bone-local rotation `inverse(F) * D * F`. The fitted frames follow the body
+/// bone-local rotation `inverse(F) * D * F`. A translation goes to the frame of
+/// the parent, and grows with the face. The fitted frames follow the body
 /// shape, so the same pose data is correct for each human.
 fn bone_local_units(
     rig: &FittedRig,
     indices: &BTreeMap<String, u32>,
     units: &[PoseUnit],
 ) -> HumanResult<Vec<PoseUnit>> {
+    let size = crate::profile::hm08::mimic::face_size(rig);
+    let turn = |index: usize| {
+        let global = rig.rest_globals.get(index)?;
+        Some(Quat::from_mat4(global).normalize()).filter(|rest| rest.is_finite())
+    };
     let convert = |unit: &PoseUnit, channels: &[PoseChannel]| {
         channels
             .iter()
             .map(|channel| {
-                let rest = indices
-                    .get(channel.bone.as_str())
-                    .and_then(|index| rig.rest_globals.get(*index as usize))
-                    .map(|global| Quat::from_mat4(global).normalize())
-                    .filter(|rest| rest.is_finite())
-                    .ok_or_else(|| {
-                        pose_error(format!(
-                            "pose unit {} targets absent bone {}",
-                            unit.id, channel.bone
-                        ))
-                    })?;
+                let absent = || {
+                    pose_error(format!(
+                        "pose unit {} targets absent bone {}",
+                        unit.id, channel.bone
+                    ))
+                };
+                let index = *indices.get(channel.bone.as_str()).ok_or_else(absent)? as usize;
+                let rest = turn(index).ok_or_else(absent)?;
+                let parent = match rig.bones[index].parent {
+                    Some(parent) => turn(parent as usize).ok_or_else(absent)?,
+                    None => Quat::IDENTITY,
+                };
                 Ok(PoseChannel {
                     bone: channel.bone.clone(),
                     rotation: (rest.inverse() * channel.rotation * rest).normalize(),
+                    translation: parent.inverse() * channel.translation * size,
+                    scale: channel.scale,
                 })
             })
             .collect::<HumanResult<Vec<_>>>()
@@ -1167,7 +1205,12 @@ pub fn fitted_pose_channels(
         .into_iter()
         // The vector part is exact near the identity; an angle from `acos` is not.
         .filter(|(_, rotation)| rotation.xyz().length() > 1e-5)
-        .map(|(bone, rotation)| PoseChannel { bone, rotation })
+        .map(|(bone, rotation)| PoseChannel {
+            bone,
+            rotation,
+            translation: Vec3::ZERO,
+            scale: Vec3::ONE,
+        })
         .collect())
 }
 
@@ -1213,6 +1256,8 @@ fn apply_units(
                 .get_mut(index as usize)
                 .ok_or_else(|| pose_error("pose target index is outside the rig"))?;
             transform.rotation = (transform.rotation * delta).normalize();
+            transform.translation += channel.translation * share;
+            transform.scale *= Vec3::ONE.lerp(channel.scale, share);
         }
         if allowed.is_none()
             && let Some(translation) = unit.translation

@@ -1,9 +1,10 @@
 //! The colour of the hair. The atlas holds neutral fibers; the material gives them the
-//! pigment of the recipe, a gradient from the root to the tip and the gray fibers.
+//! pigment of the recipe, dark roots, light ends and the gray fibers.
 //! Neither the geometry nor the atlas depends on the colour, so a recolour keeps both.
 use crate::{
     HairKind, HairSpec,
     maps::{FiberImages, gray_share, linear_to_srgb, srgb_to_linear},
+    strips::smooth,
 };
 use human_core::ContentDigest;
 
@@ -60,33 +61,30 @@ impl HairLook {
         0.2126 * r + 0.7152 * g + 0.0722 * b
     }
 
-    /// The exponent of the variation between fibers: dark hair keeps its variation by
-    /// spreading the luminance of the atlas further.
+    /// The exponent of the variation between fibers. It is soft, because the locks differ more
+    /// than the fibers in them. Dark hair keeps its variation by spreading the luminance of the
+    /// atlas further.
     pub fn contrast(&self) -> f32 {
-        1.0 + 0.9 * (1.0 - (self.luminance() / 0.12).min(1.0))
+        0.65 + 0.6 * (1.0 - (self.luminance() / 0.12).min(1.0))
     }
 
-    /// The linear colour of fibers at a row of their tile, from 0 at the root to 1 at the
-    /// tip. `lum` is the luminance of the atlas over its mean, and `gray` the share of gray
-    /// fibers there. The shader of the hair material makes the same colour.
-    pub fn albedo(&self, lum: f32, row: f32, gray: f32) -> [f32; 3] {
-        let smooth = |a: f32, b: f32, x: f32| {
-            let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-            t * t * (3.0 - 2.0 * t)
-        };
-        let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
-        let gradient =
-            lerp(0.88, 1.0, smooth(0.0, 0.35, row)) * lerp(1.0, 1.08, smooth(0.6, 1.0, row));
+    /// The linear colour of the fibers of a hair of `length` meters at a row of their tile, from 0
+    /// at the root to 1 at the tip. `lum` is the luminance of the atlas over its mean, and `gray`
+    /// the share of gray fibers there. The shader of the hair material makes the same colour, and
+    /// lets it vary from lock to lock.
+    pub fn albedo(&self, lum: f32, row: f32, length: f32, gray: f32) -> [f32; 3] {
         let lum = lum.max(1e-4);
+        let more = lum.powf(self.contrast()) * grown(row * length, length);
+        let dyed = pigmented(self.pigment, more);
         std::array::from_fn(|c| {
-            let dyed = self.pigment[c] * lum.powf(self.contrast()) * gradient;
             let grayed = self.gray_pigment[c] * lum * lerp(0.92, 1.0, row);
-            lerp(dyed, grayed, gray).min(0.8)
+            lerp(dyed[c], grayed, gray).min(0.8)
         })
     }
 
     /// The colour of the whole atlas as sRGB with the coverage in alpha, for files that
-    /// keep the colour in a texture, such as glTF.
+    /// keep the colour in a texture, such as glTF. All strips share it, so it has the roots and
+    /// the ends of hair of a middle length.
     pub fn paint(&self, images: &FiberImages) -> Vec<u8> {
         let (width, height) = images.atlas_size();
         let (w, h) = (width as usize, height as usize);
@@ -107,7 +105,8 @@ impl HairLook {
             let [tone, _, rank, _] = fiber.map(|v| f32::from(v) / 255.0);
             let spread = f32::from(flow[2]) / 255.0;
             let lum = tone * tone / mean;
-            let albedo = self.albedo(lum, rows[i], gray_share(rank, spread, self.gray));
+            let gray = gray_share(rank, spread, self.gray);
+            let albedo = self.albedo(lum, rows[i], 0.25, gray);
             pixels.extend(albedo.map(|v| (linear_to_srgb(v) * 255.0).round() as u8));
             pixels.push(fiber[3]);
         }
@@ -127,6 +126,28 @@ impl HairLook {
         }
         ContentDigest::of(&bytes)
     }
+}
+
+fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+/// How much lighter than the mean a hair of `length` meters is at a distance from its root: new
+/// hair is dark, and sun and wear bleach the ends of long hair.
+fn grown(arc: f32, length: f32) -> f32 {
+    let long = smooth(0.03, 0.15, length);
+    let (root, middle) = (lerp(0.85, 0.45, long), lerp(1.02, 0.9, long));
+    let reach = (0.4 * length).min(0.06);
+    lerp(root, middle, smooth(0.0, reach, arc)) * lerp(1.0, 1.42, smooth(0.04, 0.28, arc))
+}
+
+/// The colour of a fiber that is `more` times as bright as the mean one. Pigment takes light by
+/// its amount: more of the same pigment is darker and richer, less of it lighter and paler.
+fn pigmented(base: [f32; 3], more: f32) -> [f32; 3] {
+    let [r, g, b] = base;
+    let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    let amount = 1.0 + more.max(1e-4).ln() / luminance.clamp(1e-3, 0.35).ln();
+    base.map(|c| c.powf(amount.clamp(0.4, 2.5)))
 }
 
 #[cfg(test)]
@@ -167,13 +188,33 @@ mod tests {
         );
         // Dark hair keeps more of the variation of the atlas than its tint alone.
         let look = HairLook::new(&spec([0x1c, 0x14, 0x10], 0.0));
-        assert!(look.contrast() > 1.5);
-        let low = look.albedo(0.6, 0.5, 0.0)[0];
-        let high = look.albedo(1.4, 0.5, 0.0)[0];
-        assert!(high / low > (1.4f32 / 0.6).powf(1.5));
+        assert!(look.contrast() > 1.1);
+        let low = look.albedo(0.6, 0.5, 0.3, 0.0)[0];
+        let high = look.albedo(1.4, 0.5, 0.3, 0.0)[0];
+        assert!(high / low > (1.4f32 / 0.6).powf(1.0));
         // Light hair stays below the white point.
         let white = HairLook::new(&spec([255, 255, 255], 0.0));
-        assert!(white.albedo(2.0, 1.0, 0.0).iter().all(|&v| v <= 0.8));
+        assert!(white.albedo(2.0, 1.0, 0.3, 0.0).iter().all(|&v| v <= 0.8));
+    }
+
+    #[test]
+    fn hair_has_dark_roots_and_light_ends_around_its_tint() {
+        let red = HairLook::new(&spec([0x7a, 0x35, 0x18], 0.0));
+        for length in [0.01, 0.05, 0.12, 0.3, 0.45] {
+            let rows = (0..=40).map(|i| i as f32 / 40.0);
+            let along = rows.map(|row| red.albedo(1.0, row, length, 0.0));
+            let along = along.collect::<Vec<_>>();
+            assert!(along.windows(2).all(|w| w[1][0] >= w[0][0] - 1e-6));
+            let mean = along.iter().map(|c| c[0]).sum::<f32>() / along.len() as f32;
+            let off = mean / red.pigment[0];
+            assert!((0.85..1.15).contains(&off), "{length} m: {off}");
+        }
+        // The roots are richer in colour, the ends paler.
+        let share = |row| {
+            let [r, g, _] = red.albedo(1.0, row, 0.35, 0.0);
+            r / g
+        };
+        assert!(share(0.0) > 1.4 * share(1.0));
     }
 
     #[test]

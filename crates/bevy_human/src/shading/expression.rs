@@ -1,0 +1,95 @@
+//! The lines that an expression folds into the skin of a face: across the forehead with raised
+//! brows, and beside the eyes with a smile.
+use super::SkinMaterial;
+use crate::{HumanFacialPose, HumanOwned, HumanPart, HumanPlaybackSet, lifecycle::HumanRuntime};
+use bevy::{mesh::MeshTag, prelude::*};
+use human_core::skin::expression::strength;
+
+pub(super) fn install(app: &mut App) {
+    app.add_systems(PostUpdate, fold.after(HumanPlaybackSet::Face));
+}
+
+type Skin = (
+    Entity,
+    &'static HumanOwned,
+    &'static HumanPart,
+    Ref<'static, MeshMaterial3d<SkinMaterial>>,
+    Option<&'static MeshTag>,
+);
+
+/// Give the mesh of each body the strength of the lines on its face, for `skin.wesl`. The tag of
+/// a mesh belongs to its instance, so no material changes while a face moves.
+fn fold(
+    faces: Query<(Ref<HumanFacialPose>, Option<&HumanRuntime>)>,
+    skins: Query<Skin>,
+    mut commands: Commands,
+) {
+    for (entity, owned, part, material, tag) in &skins {
+        let face = faces.get(owned.root).ok();
+        let same = face
+            .as_ref()
+            .map_or(tag.is_none(), |(face, _)| !face.is_changed());
+        if *part != HumanPart::Body || same && !material.is_changed() {
+            continue;
+        }
+        let folds = face.map_or([0.0; 4], |(face, runtime)| {
+            let recipe = runtime.and_then(HumanRuntime::installed_recipe);
+            let age = recipe.map_or(0.5, |recipe| recipe.body.age as f32);
+            strength(&face.layer.values, age)
+        });
+        // The shader unpacks four parts of 255.
+        let value = u32::from_le_bytes(folds.map(|part| (part * 255.0).round() as u8));
+        if tag.map_or(0, |tag| tag.value) != value {
+            commands
+                .entity(entity)
+                .insert(MeshTag::with_type::<SkinMaterial>(value));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use human_core::animation::FaceLayer;
+
+    #[test]
+    fn a_smile_marks_the_skin_of_its_own_human_until_it_ends() {
+        let mut app = App::new();
+        app.add_systems(Update, fold);
+        let world = app.world_mut();
+        let [smiling, calm] = [(); 2].map(|()| world.spawn_empty().id());
+        let layer = |cheek: f32| {
+            let mut layer = FaceLayer::default();
+            layer.values.insert("LeftCheekUp".into(), cheek);
+            layer
+        };
+        world
+            .entity_mut(smiling)
+            .insert(HumanFacialPose::new(smiling, Vec::new(), layer(0.7)));
+        let [face, other, teeth] = [
+            (smiling, HumanPart::Body),
+            (calm, HumanPart::Body),
+            (smiling, HumanPart::Hair),
+        ]
+        .map(|(root, part)| {
+            let owned = HumanOwned {
+                root,
+                generation: 1,
+            };
+            let material = MeshMaterial3d::<SkinMaterial>(Handle::default());
+            world.spawn((owned, part, material)).id()
+        });
+        app.update();
+        let folds = |app: &App, skin| app.world().get::<MeshTag>(skin).map(|tag| tag.value);
+        // A quarter for each of the four parts: only that beside the left eye is set.
+        let tag = folds(&app, face).unwrap();
+        assert!(tag >> 24 > 30 && tag & 0x00ff_ffff == 0, "{tag:#x}");
+        assert_eq!([folds(&app, other), folds(&app, teeth)], [None; 2]);
+        app.world_mut()
+            .get_mut::<HumanFacialPose>(smiling)
+            .unwrap()
+            .layer = layer(0.0);
+        app.update();
+        assert_eq!(folds(&app, face), Some(0));
+    }
+}

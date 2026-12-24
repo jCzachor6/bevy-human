@@ -290,6 +290,11 @@ pub fn write_conversion(
     writeln!(out, "output: {}", output.display())
 }
 
+/// The most memory of the process, where the system tells it.
+pub fn write_peak_memory(bytes: Option<u64>, out: &mut impl Write) -> io::Result<()> {
+    bytes.map_or(Ok(()), |bytes| writeln!(out, "peak_memory_bytes: {bytes}"))
+}
+
 pub fn write_measure(
     report: &MeasureReport,
     host: &super::HostReport,

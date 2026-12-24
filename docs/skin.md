@@ -62,7 +62,7 @@ and all layers on.
 | `blush` | `strength` (`0` to `1`), `tint` (color) | The same on both sides | Redder cheeks, nose, ears, chin, shoulders, elbows, knees, buttocks, and knuckles. The seed rolls a light blush for most humans. |
 | `age` | `strength` (`0` to `1`) | Each side | Wrinkles as relief (forehead, between the brows, the corners of the eyes, under the eyes, from the nose to the mouth, from the mouth down, over the upper lip, the neck, the knuckles) and brown age spots on the face and the back of the hands. Without `strength`, the strength follows `body.age`: nothing for a `body.age` of `0.5` (a young adult), the full strength from `0.9`. |
 | `freckles` | `amount` (`0` to `1`), `tint` (color) | Each side | Freckles on the nose and the cheeks, the forehead, the arms, the shoulders, the upper back and chest, the backs of the hands, and the shins. Without `amount`, about half of the seeds have no freckles. |
-| `moles` | `amount` (`0` to `1`) | Each side | Small dark moles on the head and the body, most of them a little raised, and for about one seed in eight a birthmark on one side. |
+| `moles` | `amount` (`0` to `1`) | Each side | Small dark moles on the head and the body, most of them a little raised, and for about one seed in eight a birthmark on one side. The middle of the forehead stays free. |
 | `stubble` | `amount`, `lip`, `chin`, `length`, `gray` (`0` to `1`), `tint` (color) | The whole beard | A shaved beard on the chin, the jaw, the upper lip and the throat: the hair in the skin as a soft shade, a dot for each root, and short tips. `amount` sets how dense and how dark it is. `lip` and `chin` give the moustache and the goatee an amount of their own, for example `"amount": 0.3, "lip": 1` for the ground of a moustache in a shaved face. `length` goes from a point (`0`, shaved in the morning) to about 1 mm (`1`, three days). Up to an `amount` of `0.7` dark hair under light skin looks blue-gray. From there to `1` the shade takes the color of the hair, closes the skin and fades out over one to two centimeters: the ground of a grown beard. The denser the beard, the duller the skin in it. A `beard` in the recipe sets the layer, and a man without a beard has a faint one. For a woman it is off unless the recipe names it. |
 | `scalp` | `strength`, `gray`, `part`, `bald`, `temples` (`0` to `1`), `tint` (color) | The whole scalp | The roots of the hair in its color: a soft shade, a dot for each hair and short stubs at the outline, with the part as a thin line of skin. The [hair](hair.md#roots) sets the seed and the inputs that the recipe does not. Without hair the layer is off, unless the recipe names it: that is a shaved head. |
 | `dirt` | `amount` (`0` to `1`), `tint` (color) | Each side | Grime: a dull film on the face, dense on the neck, the forearms and the hands, the smears of dirty fingers, and dark lines in the folds of the face, the neck and the hands and under the nails. On dark skin it is a lighter dust. It takes the shine away. `tint` is the color of the dirt, a brown soot without it. The layer is off unless the recipe names it. |
@@ -366,6 +366,23 @@ The programs of the base and of the layers decide where a tile shows. They write
 inner cheeks have deep pores. The forehead, the skin around the eyes, the neck and the hands have more lines. The lips and
 the nails have none. The tiles are painted one time for each process.
 
+## Lines of an expression
+
+Raised brows fold the forehead, and a smile folds the skin beside the eyes. `expression.ips` paints these lines on one
+image for all humans, over the forehead and the eyes. The shader lays it over the face as deep as the expression is
+strong, and makes the folds of an older face deeper in the same place. The strength comes from the controls in
+`HumanFacialPose`:
+
+| Lines | Controls |
+| --- | --- |
+| The forehead over one brow | `LeftInnerBrowUp`, `LeftOuterBrowUp`, and the same with `Right` |
+| Beside one eye, and under its lower lid | `LeftCheekUp`, `LeftLowerLidUp`, and the same with `Right` |
+
+Young skin folds less: with a `body.age` of `0.5` the lines have less than half of the depth that they have from `0.8` on.
+A change of the controls moves the lines in the same frame. The plugin writes the four values into the `MeshTag` of the body,
+so the material stays the same: do not put a tag of your own on a body with painted skin. `SkinValues::folds` sets the depth
+for one human, and `0` turns the lines off. A mesh without a skeleton and an exported file have no such lines.
+
 ## Sharpness
 
 The plugin paints the color with 4096 by 4096 pixels for every human that is not an NPC (a root whose
@@ -445,6 +462,7 @@ The library `tissue.ips` supplies the path and transmission profile for the thre
 | `pores.ips`, `furrows.ips`, `swell.ips` | (tiles) | 1024 by 1024: 40 mm of fine relief |
 | `scalp.ips` | `scalp` | The scalp chart, on the head |
 | `dirt_head.ips`, `dirt_head_maps.ips`, `dirt_body.ips`, `dirt_hand.ips`, `dirt_hand_maps.ips` | `dirt` | Head, body, hand with the nails |
+| `expression.ips` | (one image) | 1024 by 1024: the forehead and the eyes, with both halves of the face |
 
 Rules for a program of the skin:
 

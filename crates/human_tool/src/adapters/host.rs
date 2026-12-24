@@ -20,6 +20,20 @@ fn command(program: &str, arguments: &[&str]) -> Option<String> {
     (output.status.success() && !text.is_empty()).then(|| text.to_owned())
 }
 
+/// The most memory that this process had so far, in bytes. A system can keep it to itself.
+pub fn peak_memory() -> Option<u64> {
+    if cfg!(target_os = "macos") {
+        let process = std::process::id().to_string();
+        let text = command("footprint", &["-f", "bytes", "-p", &process])?;
+        let (_, rest) = text.split_once("phys_footprint_peak:")?;
+        return rest.split_whitespace().next()?.parse().ok();
+    }
+    let text = std::fs::read_to_string("/proc/self/status").ok()?;
+    let line = text.lines().find(|line| line.starts_with("VmHWM:"))?;
+    let kilobytes: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kilobytes * 1024)
+}
+
 /// Read the host facts. A fact that the system does not supply is `unknown`.
 pub fn host() -> HostReport {
     let unknown = || "unknown".to_owned();

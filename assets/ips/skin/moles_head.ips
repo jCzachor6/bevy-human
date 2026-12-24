@@ -1,5 +1,6 @@
 // Moles of the head, for one side: a few small dark spots, most of them a little
-// raised. Not on the lips, the eyes and the nostrils.
+// raised. Not on the lips, the eyes and the nostrils, and not in the middle of the forehead:
+// one spot there is the first thing that one sees of a face.
 //
 // The number comes from a named stream without the side, so both sides have about the
 // same number; the places, sizes and colours of the moles depend on the side.
@@ -70,13 +71,19 @@ asset MolesHead {
     for i in 0..count {
       x = 330.0 to 688.0
       y = 60.0 to 700.0
-      radius = lerp(1.8, 4.6, 0.0 to 1.0 with gaussian(mean = 0.4, sigma = 0.2))
+      // From about one to three millimetres across, most of them below two.
+      radius = lerp(1.0, 3.3, 0.0 to 1.0 with gaussian(mean = 0.35, sigma = 0.2))
       shade = 0.0 to 1.0
       raised = chance(0.65)
       // Not on the lips, the eye, the nostril: a mole there moves to the cheek.
       inside = (x > 638.0 && y > 518.0 && y < 592.0) || (x > 588.0 && x < 658.0 && y > 392.0 && y < 428.0) || (x > 656.0 && y > 478.0 && y < 500.0)
       if (inside) {
         x = x - 70.0
+      }
+      // The middle of the forehead, down to the root of the nose: such a mole moves to the
+      // temple.
+      if (x > 590.0 && y > 170.0 && y < 392.0) {
+        x = x - 112.0
       }
       if (heights == 2) {
         if (raised == 1) {
@@ -88,7 +95,7 @@ asset MolesHead {
           oval(x, y, radius * 0.6, radius * 0.6, #c4c4c4)
         }
       } else {
-        tint = color.mix(dark, skin_base, shade * 0.45)
+        tint = color.mix(dark, skin_base, 0.12 + shade * 0.43)
         oval(x, y, radius + 1.0, radius + 1.0, color.set_a(tint, 52))
         oval(x, y, radius + 0.5, radius + 0.5, color.set_a(tint, 96))
         oval(x, y, radius, radius, tint)

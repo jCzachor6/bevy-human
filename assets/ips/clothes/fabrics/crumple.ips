@@ -1,0 +1,66 @@
+// Creases of worn cloth at two sizes, and long folds that pull at an angle. The tile covers one
+// meter and has no seam. A garment uses as much of it as its fabric creases.
+asset Crumple {
+  size 1024x1024
+  output normal relief
+  output roughness hollows
+
+  draw {
+    right = ramp_mask(0)
+    down = ramp_mask(1)
+    s = seed.initial()
+    crease = tiled(right, down, noise.mode_ridge, {0.0140, 0.0104}, 0.74, s.fork("crease"), 3, 0.36, 0.7)
+    fine = tiled(right, down, noise.mode_ridge, {0.040, 0.031}, 0.76, s.fork("fine"), 2, 0.36, 0.6)
+    pull = tiled(right, down, noise.mode_ridge, {0.0036, 0.0120}, 0.78, s.fork("pull"), 2, 0.34, 0.4)
+    slack = tiled(right, down, noise.mode_fbm, {0.0075, 0.0060}, 0.0, s.fork("slack"), 3, 0.9, 0.4)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #383838)
+      surface.paint(slack, #b0b0b0b4)
+      surface.paint(pull, #c8c8c878)
+      surface.paint(crease, #d8d8d8a0)
+      surface.paint(fine, #b8b8b85a)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(8.5, 1.5)) }
+    relief = n
+    // Raised places are rubbed and light, hollows are dark.
+    rect(0, 0, 1024, 1024, #808080)
+    surface.paint(slack, #9292926e, blend = surface.source_over)
+    surface.paint(crease, #b0b0b096, blend = surface.source_over)
+    surface.paint(fine, #a0a0a05a, blend = surface.source_over)
+    layer deep(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #d8d8d8)
+      surface.paint(slack, #ffffffb4)
+      surface.paint(crease, #ffffff)
+    }
+    hollows = deep
+  }
+
+  ramp_mask(axis: i32) -> mask {
+    layer rise(alpha = surface.source_over) {
+      for i in 0..200 {
+        c = rgba(255, 255, 255, int(smooth(float(i) / 199.0) * 255.0))
+        if (axis == 0) { rect(824 + i, 0, 1, 1024, c) } else { rect(0, 824 + i, 1024, 1, c) }
+      }
+    }
+    return mask.from(rise)
+  }
+
+  // Noise without a seam: toward the right and the lower side it turns into the noise that
+  // lies before the left and the upper side.
+  tiled(right: mask, down: mask, mode: i32, frequency: vec2, threshold: f32, key: seed, octaves: i32, soft: f32, warp: f32) -> mask {
+    layer all(alpha = surface.source_over) {
+      for dx in 0..2 {
+        for dy in 0..2 {
+          part = noise.mask({0.0 - 1024.0 * float(dx), 0.0 - 1024.0 * float(dy)}, {1024, 1024}, mode, frequency, threshold, key, octaves, soft, noise.above, warp)
+          part = mask.offset(part, 1024 * dx, 1024 * dy)
+          mx = right
+          if (dx == 0) { mx = mask.invert(right) }
+          my = down
+          if (dy == 0) { my = mask.invert(down) }
+          clip(mx) { clip(my) { surface.paint(part, #ffffff) } }
+        }
+      }
+    }
+    return mask.from(all)
+  }
+}

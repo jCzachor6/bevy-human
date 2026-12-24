@@ -17,7 +17,7 @@ fn each_part_paints_the_same_image_for_the_same_seed() {
         (FaceKind::Eyes, (1024, 1024)),
         (FaceKind::Lashes, strands::ATLAS),
         (FaceKind::Eyebrows, strands::ATLAS),
-        (FaceKind::Teeth, (256, 128)),
+        (FaceKind::Teeth, (512, 256)),
         (FaceKind::Tongue, (128, 256)),
     ] {
         let first = human_face::paint(kind, &face).expect("image");
@@ -166,44 +166,30 @@ fn the_seeds_give_brown_and_light_eyes() {
     assert!(brown > 12 && blue > 2, "{brown} brown, {blue} blue");
 }
 
-/// The teeth mesh cuts out the transparent pixels of the image, and it uses fixed rows
-/// for the tips. The tongue image is opaque: its mesh covers the whole image.
+/// The meshes of the teeth and of the tongue are solid, so their images are opaque. The mouth is dark at its
+/// back in any light, because the image of the teeth has this shade.
 #[test]
-fn the_teeth_image_has_a_cut_out_and_the_tongue_image_is_opaque() {
+fn the_images_of_the_mouth_are_opaque_and_the_molars_lie_in_the_dark() {
     for seed in [0, 7, 31] {
         let mut face = Face {
             seed,
             ..Face::default()
         };
         let teeth = human_face::paint(FaceKind::Teeth, &face).expect("teeth");
-        let alpha = |x: u32, y: u32| teeth.rgba[((y * teeth.width + x) * 4 + 3) as usize];
-        // Each pixel is fully opaque or fully transparent: a cut-out needs no blending.
-        assert!(
-            teeth
-                .rgba
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .all(|pixel| pixel[3] == 0 || pixel[3] == 255)
-        );
-        for x in 0..teeth.width {
-            // Gum at the top and at the bottom; nothing between the two rows of crowns.
-            assert_eq!((alpha(x, 2), alpha(x, 125)), (255, 255), "column {x}");
-            for y in 60..68 {
-                assert_eq!(alpha(x, y), 0, "column {x} row {y}");
-            }
-        }
-        // The mesh has the biting edge of the upper arch between the rows 58 and 59,
-        // and the biting edge of the lower arch between the rows 68 and 69. The middle
-        // of each crown is opaque there. Between two crowns the end is cut out.
-        for tooth in 0..8 {
-            let middle = 16 + tooth * 32;
-            for y in [50, 58, 59, 68, 69, 78] {
-                assert_eq!(alpha(middle, y), 255, "tooth {tooth} row {y}");
-            }
-        }
-        for boundary in 1..8 {
-            assert_eq!(alpha(boundary * 32, 58), 0, "boundary {boundary}");
+        assert!(teeth.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+        let at = |x: u32, y: u32| {
+            let first = ((y * teeth.width + x) * 4) as usize;
+            [0, 1, 2].map(|k| u32::from(teeth.rgba[first + k]))
+        };
+        for arch in [0, 128] {
+            // The cells from the first incisor at the right edge to the last molar.
+            let light: Vec<u32> = (0..7)
+                .map(|tooth| at(480 - 64 * tooth, arch + 80).iter().sum())
+                .collect();
+            assert!(light.is_sorted_by(|a, b| a > b), "{light:?}");
+            assert!(light[0] > 2 * light[6], "{light:?}");
+            let [red, green, _] = at(32, arch + 60);
+            assert!(red > green + 20, "the first column is the gum");
         }
 
         let tongue = human_face::paint(FaceKind::Tongue, &face).expect("tongue");
@@ -217,7 +203,7 @@ fn the_teeth_image_has_a_cut_out_and_the_tongue_image_is_opaque() {
         );
 
         // A tint is the tooth colour: more blue than the rolled ivory.
-        let crown = ((50 * 256 + 240) * 4) as usize;
+        let crown = ((80 * teeth.width + 480) * 4) as usize;
         let rolled = teeth.rgba[crown + 2];
         face.teeth
             .inputs
@@ -227,10 +213,10 @@ fn the_teeth_image_has_a_cut_out_and_the_tongue_image_is_opaque() {
     }
 }
 
-/// The geometry reads the hairs from the tables of `human_core`, without a runtime. The tables
-/// must be what the programs list on this machine.
+/// The geometry reads the hairs and the crowns from the tables of `human_core`, without a runtime. The
+/// tables must be what the programs list on this machine.
 #[test]
-fn the_tables_of_hairs_are_the_lists_of_the_programs() {
+fn the_tables_of_the_geometry_are_the_lists_of_the_programs() {
     for (kind, table) in [
         (
             FaceKind::Lashes,
@@ -239,6 +225,10 @@ fn the_tables_of_hairs_are_the_lists_of_the_programs() {
         (
             FaceKind::Eyebrows,
             include_str!("../../human_core/programs/eyebrows.hairs"),
+        ),
+        (
+            FaceKind::Teeth,
+            include_str!("../../human_core/programs/teeth.shapes"),
         ),
     ] {
         let program = infinite_props::Program::load(program(kind)).expect("program");

@@ -127,11 +127,6 @@
     "physics": {
       "$ref": "#/$defs/Physics",
       "default": {
-        "breasts": {
-          "damping": 1.0,
-          "enabled": false,
-          "stiffness": 1.0
-        },
         "cloth": {
           "enabled": false
         }
@@ -240,6 +235,10 @@
         "enabled": {
           "type": "boolean",
           "default": true
+        },
+        "inputs": {
+          "description": "Dyes, wear and dirt. The images of the garment stay shared.",
+          "$ref": "#/$defs/GarmentInputs"
         },
         "material": {
           "anyOf": [
@@ -425,31 +424,6 @@
       },
       "additionalProperties": false
     },
-    "BreastPhysics": {
-      "description": "Multipliers for the material of the fitted hm08 chest.",
-      "type": "object",
-      "properties": {
-        "damping": {
-          "type": "number",
-          "format": "double",
-          "default": 1.0,
-          "maximum": 2.0,
-          "minimum": 0.5
-        },
-        "enabled": {
-          "type": "boolean",
-          "default": false
-        },
-        "stiffness": {
-          "type": "number",
-          "format": "double",
-          "default": 1.0,
-          "maximum": 2.0,
-          "minimum": 0.5
-        }
-      },
-      "additionalProperties": false
-    },
     "ClothPhysics": {
       "type": "object",
       "properties": {
@@ -570,6 +544,62 @@
           "format": "uint32",
           "default": null,
           "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "GarmentInputs": {
+      "description": "The look of one garment. An absent value is the one of its material.",
+      "type": "object",
+      "properties": {
+        "dirt": {
+          "description": "How soiled the garment is: 0 is clean.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null,
+          "maximum": 1.0,
+          "minimum": 0.0
+        },
+        "primary": {
+          "description": "Dye of the first fabric as `#rrggbb`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "secondary": {
+          "description": "Dye of the second fabric.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "trim": {
+          "description": "Dye of the third fabric: embroidery, thread and fittings.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "wear": {
+          "description": "How much the garment is rubbed and faded: 0 is new.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null,
+          "maximum": 1.0,
+          "minimum": 0.0
         }
       },
       "additionalProperties": false
@@ -748,14 +778,6 @@
       "description": "Runtime simulation requests. They do not change the rest geometry.",
       "type": "object",
       "properties": {
-        "breasts": {
-          "$ref": "#/$defs/BreastPhysics",
-          "default": {
-            "damping": 1.0,
-            "enabled": false,
-            "stiffness": 1.0
-          }
-        },
         "cloth": {
           "$ref": "#/$defs/ClothPhysics",
           "default": {

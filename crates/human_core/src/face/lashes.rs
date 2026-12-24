@@ -301,9 +301,9 @@ pub(super) fn build(
             let t = row as f32 / TEARS.size.1 as f32;
             let v = TEARS_V[0] + (TEARS_V[1] - TEARS_V[0]) * t;
             let outer = shelf - way * (0.004 * radius) + out * (0.006 * radius);
-            // A wide film would mirror a whole window. It is about a millimetre wide.
+            // A wide film would mirror a whole window. It is less than a millimetre wide.
             let film = center + on_eye * (1.012 * radius) - outer;
-            let inner = outer + film.clamp_length_max(1.1e-3) * touch;
+            let inner = outer + film.clamp_length_max(0.85e-3) * touch;
             // Tears are hollow between their two edges.
             let hollow = (out + way) * (-0.006 * radius * 4.0 * t * (1.0 - t));
             let turn = 0.15 + 1.1 * t;

@@ -54,6 +54,25 @@ pub(crate) fn lid_channel_share(
     share
 }
 
+/// The bone of the lower jaw. The lower teeth and the lower lip go with it.
+pub const JAW: &str = "jaw";
+
+/// The bones of the source skeleton that turn the lips, the cheeks and the brows. The
+/// [joints of the expressions](super::hm08::mimic) take their place, so their skin goes to the bone
+/// that carries them: the head or the jaw.
+pub(crate) fn is_replaced(source: &str) -> bool {
+    [
+        "levator",
+        "oculi",
+        "oris",
+        "risorius",
+        "special",
+        "temporalis",
+    ]
+    .iter()
+    .any(|name| source.starts_with(name))
+}
+
 pub const CHEST: &str = "spine_03";
 pub const BREASTS: [&str; 2] = ["breast.L", "breast.R"];
 pub const TORSO: [&str; 3] = ["pelvis", "spine_01", "spine_02"];

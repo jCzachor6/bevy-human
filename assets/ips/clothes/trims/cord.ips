@@ -1,0 +1,61 @@
+// A braided cord of the third fabric. The upper and the lower side meet at the back of the cord.
+// The braid repeats every 10 mm along it.
+asset Cord {
+  size 1024x128
+  output normal relief
+  output ao shade
+  output transmission trim
+  output clearcoat wear
+  output subsurface dirt
+
+  draw {
+    rect(0, 0, 1024, 128, #707070)
+    strands(0)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #202020)
+      strands(1)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(6.0, 1.2)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 1024, 128, #585858)
+      strands(2)
+    }
+    shade = dark
+    layer thread(alpha = surface.source_over) { rect(0, 0, 1024, 128, #ffffff) }
+    trim = thread
+    layer rub(alpha = surface.source_over) { rect(0, 0, 1024, 128, #606060) }
+    wear = rub
+    layer soil(alpha = surface.source_over) { rect(0, 0, 1024, 128, #808080) }
+    dirt = soil
+  }
+
+  // Two sets of strands that cross, 32 pixels apart. Every second crossing changes the top.
+  strands(pass: i32) {
+    for i in -1..33 {
+      for j in -1..5 {
+        x = float(i) * 32.0
+        y = float(j) * 32.0
+        strand({x, y}, {x + 32.0, y + 32.0}, pass, i + j * 40)
+        strand({x + 32.0, y + 16.0}, {x, y + 48.0}, pass, 7000 + i + j * 40)
+      }
+    }
+  }
+  strand(a: vec2, b: vec2, pass: i32, id: i32) {
+    d = (b - a) * 0.5
+    c = a + d
+    own = roll(seed.initial().fork(id), -10.0, 10.0)
+    for k in 0..5 {
+      f = float(k) / 4.0
+      wide = 15.0 - f * 11.0
+      v = int(lerp(100.0, 214.0, f) + own)
+      if (pass == 1) { v = int(lerp(60.0, 235.0, f)) }
+      if (pass == 2) { v = int(lerp(110.0, 255.0, f)) }
+      curve(c - d * 0.62, c, c + d * 0.62, wide, rgb(v, v, v))
+    }
+    if (pass == 0) {
+      curve(c - d * 0.6 + {2.0, -2.0}, c + {2.0, -2.0}, c + d * 0.6 + {2.0, -2.0}, 1.0, #5a5a5a64)
+      curve(c - d * 0.6 - {2.0, -2.0}, c - {2.0, -2.0}, c + d * 0.6 - {2.0, -2.0}, 1.0, #5a5a5a64)
+    }
+  }
+}
