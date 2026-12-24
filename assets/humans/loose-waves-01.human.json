@@ -39,7 +39,7 @@
   ],
   "body": {
     "gender": 0.04,
-    "age": 0.36,
+    "age": 0.5,
     "weight": 0.44,
     "muscle": 0.509,
     "phenotype": {
