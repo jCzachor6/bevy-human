@@ -73,6 +73,11 @@ pub(crate) struct RenderCache {
     blocks: Blocks,
     /// The painted images of earlier runs.
     pub disk: Option<HumanDiskCache>,
+    /// The rest data of moving garments, and whether this world has a solver for them.
+    #[cfg(feature = "cloth-motion")]
+    pub cloth: Arc<crate::cloth_motion::Rested>,
+    #[cfg(feature = "cloth-motion")]
+    pub moves: bool,
 }
 
 impl Default for RenderCache {
@@ -89,6 +94,10 @@ impl Default for RenderCache {
             fine_skin: false,
             blocks: Blocks::None,
             disk: None,
+            #[cfg(feature = "cloth-motion")]
+            cloth: Arc::new(Cache::new(0)),
+            #[cfg(feature = "cloth-motion")]
+            moves: false,
         }
     }
 }
@@ -99,6 +108,8 @@ impl RenderCache {
         Self {
             blocks: Blocks::of_device(world),
             disk: world.get_resource::<HumanDiskCache>().cloned(),
+            #[cfg(feature = "cloth-motion")]
+            moves: crate::cloth_motion::runs(world),
             ..world.resource::<Self>().clone()
         }
     }
@@ -249,6 +260,39 @@ pub(crate) struct Prepared {
     pub spec: Spec,
     surfaces: Vec<PreparedSurface>,
     binds: Option<Arc<Upload<SkinnedMeshInverseBindposes>>>,
+    /// What the solver of the garments needs.
+    #[cfg(feature = "cloth-motion")]
+    pub cloth: Option<crate::cloth_motion::Fit>,
+}
+
+#[cfg(feature = "cloth-motion")]
+impl Prepared {
+    /// Make what the solver of the garments needs. A human appears with it.
+    pub fn fit_cloth(
+        &mut self,
+        variant: &crate::registry::Variant,
+        skinning: Option<Skinning>,
+        cache: &RenderCache,
+    ) {
+        if !cache.moves {
+            return;
+        }
+        let tangents = self
+            .surfaces
+            .iter()
+            .filter_map(|surface| match &surface.part {
+                HumanPart::Attachment(id) if surface.paint.needs_tangents() => Some(id.clone()),
+                _ => None,
+            });
+        let products = &variant.products;
+        self.cloth = crate::cloth_motion::fit(
+            products.keys.coverage,
+            (&products.generated, &variant.outfit),
+            &tangents.collect(),
+            skinning,
+            &cache.cloth,
+        );
+    }
 }
 
 /// The brows and the lashes. Their hairs are finer than a shadow map, and the strips below them
@@ -487,6 +531,8 @@ pub(crate) fn prepare(
         binds,
         source,
         spec: Spec::default(),
+        #[cfg(feature = "cloth-motion")]
+        cloth: None,
     })
 }
 

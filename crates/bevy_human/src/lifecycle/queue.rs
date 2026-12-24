@@ -493,6 +493,12 @@ pub(crate) fn commit(world: &mut World) {
                 },
                 Err(error) => Err(error),
             };
+            #[cfg(feature = "cloth-motion")]
+            if let Ok(body) = &result
+                && !crate::cloth_motion::admits(world, sub.root, body.surfaces.cloth.as_ref())
+            {
+                return true;
+            }
             commits -= 1;
             let rest = match result {
                 Ok(body) => (body.stage != HumanStage::Complete).then(|| job.registry.clone()),

@@ -39,13 +39,18 @@ const PARTS: usize = 4;
 const PULLS: usize = 4;
 /// The most steps in a frame. The skin carries the cloth through the time beyond them.
 const MOST_STEPS: usize = 8;
-/// The steps of the first frame of a start. They carry the body from its rest pose into the pose
-/// of the frame.
+/// The steps in which a start carries the body from its rest pose into the pose of the frame.
 const START_STEPS: usize = 24;
+/// Then the body stands, and the cloth comes to rest before a view shows it: the steps, the length
+/// of each as a part of a usual one, and the part of its friction that the cloth has. Without
+/// friction it slides off an arm at once, where it would creep for a second. The last steps are
+/// usual ones, so nothing changes with the first step after the start.
+const RESTS: [(usize, f32, f32); 2] = [(60, 1.5, 0.0), (24, 1.0, 1.0)];
+/// The part of its speed that the cloth loses in a second meanwhile, so that it falls into its
+/// place and does not swing there.
+const STILL: f32 = 5.0;
 /// The cloth starts again after a longer frame, in seconds.
 const LONGEST: f64 = 0.25;
-/// The steps in which the cloth finds its folds in the first pose, before a view shows it.
-const SETTLES: u64 = 40;
 /// The part of a change of the speed of the body that the cloth takes over at once. The clips
 /// bob more than a walker does, and all of it would throw a skirt up to the waist.
 const CARRIED: f32 = 0.4;
@@ -61,6 +66,8 @@ pub(crate) struct ClothFrame {
     pub delta: f32,
     /// The velocity of the air in meters per second, in the world.
     pub wind: Vec3,
+    /// The velocity of the root in meters per second, in the world. A start gives it to the cloth.
+    pub speed: Vec3,
     /// The cloth starts again from the pose of this frame when the value changes.
     pub start: u64,
 }
@@ -141,6 +148,10 @@ struct Step {
     wind: Vec3,
     unit: f32,
     carry: Vec3,
+    ride: Vec3,
+    leave: Vec3,
+    still: f32,
+    grip: f32,
     begin: f32,
     end: f32,
     delta: f32,
@@ -422,8 +433,6 @@ struct Actor {
     starts: u64,
     /// The steps since the start.
     since: u64,
-    /// True when the cloth found its folds after the first start.
-    settled: bool,
     /// The poses of the parts of the body at the last step, and the root then.
     before: Vec<LimbPose>,
     root: Root,
@@ -549,6 +558,14 @@ impl Solver {
         })
     }
 
+    /// Whether the shaders are compiled. The first call asks for them.
+    pub fn ready(&mut self, cache: &PipelineCache) -> Result<bool, String> {
+        let pipelines = self
+            .pipelines
+            .get_or_insert_with(|| Pipelines::new(cache, &self.shader));
+        Ok(pipelines.ready(cache)?.is_some())
+    }
+
     /// Advance the cloth of one actor to its frame and write its meshes.
     pub fn advance(
         &mut self,
@@ -592,9 +609,6 @@ impl Solver {
         for (vertices, (buffer, start, size)) in actor.vertices.iter().zip(places) {
             encoder.copy_buffer_to_buffer(vertices, 0, buffer, start, size);
         }
-        if !actor.settled {
-            return Ok(Report::Pending);
-        }
         Ok(Report::Simulated {
             steps: actor.steps,
             starts: actor.starts,
@@ -631,7 +645,7 @@ impl Actor {
         let part = Step::min_size().get().next_multiple_of(align);
         let uniforms = device.create_buffer(&BufferDescriptor {
             label: Some("cloth steps"),
-            size: (START_STEPS.max(MOST_STEPS) * PARTS) as u64 * part,
+            size: (START_STEPS * PARTS + 2 * RESTS.len() + 1) as u64 * part,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -730,7 +744,6 @@ impl Actor {
             steps: 0,
             starts: 0,
             since: 0,
-            settled: false,
             before: Vec::new(),
             root: Root {
                 turn: Quat::IDENTITY,
@@ -782,13 +795,12 @@ impl Actor {
             let limbs = rig.limbs.iter();
             self.before = limbs.map(|limb| LimbPose::new(limb, &rest)).collect();
             self.root = root;
-            self.speed = Vec3::ZERO;
+            self.speed = frame.speed / root.scale;
             self.reached = 0.0;
         }
-        let follows = !started && self.settled;
-        let steps = steps.filter(|_| follows).unwrap_or_else(|| {
+        let steps = steps.filter(|_| !started).unwrap_or_else(|| {
             self.clock = Clock::default();
-            Steps::spread(if started { START_STEPS } else { MOST_STEPS })
+            Steps::spread(START_STEPS)
         });
         let shift = (self.root.place - root.place) / root.scale;
         for pose in &mut self.before {
@@ -822,7 +834,7 @@ impl Actor {
 
         // The cloth takes over a part of each jolt of the body.
         let mut carry = Vec3::ZERO;
-        if steps.count > 0 && follows && !now.is_empty() {
+        if steps.count > 0 && !started && !now.is_empty() {
             let time = STEP as f32 / steps.each;
             let speed = (now[0].origin - self.before[0].origin) / time;
             carry = (speed - self.speed) * CARRIED;
@@ -830,6 +842,11 @@ impl Actor {
         }
 
         let unit = root.scale.recip();
+        let ride = if started {
+            frame.speed * unit
+        } else {
+            Vec3::ZERO
+        };
         let common = Step {
             root: root.turn.into(),
             rest_turn: turn(&rest).into(),
@@ -837,7 +854,9 @@ impl Actor {
             shift,
             reached: self.reached,
             wind: frame.wind * unit,
+            ride,
             unit,
+            grip: 1.0,
             delta: (STEP / PARTS as f64) as f32,
             blend: steps.blend,
             start: started.into(),
@@ -848,6 +867,7 @@ impl Actor {
         };
         let align = u64::from(gpu.device.limits().min_uniform_buffer_offset_alignment);
         let mut uniforms = DynamicUniformBuffer::new_with_alignment(Vec::new(), align);
+        let mut write = |step: &Step| uniforms.write(step).expect("a vector grows") as u32;
         let mut offsets = Vec::with_capacity(steps.count.max(1) * PARTS);
         let each = steps.each / PARTS as f32;
         for k in 0..(steps.count * PARTS).max(1) {
@@ -866,7 +886,38 @@ impl Actor {
                 step.before[i] = before.mix(now, step.begin);
                 step.after[i] = before.mix(now, step.end);
             }
-            offsets.push(uniforms.write(&step).expect("a vector grows") as u32);
+            offsets.push(write(&step));
+        }
+        offsets.truncate(steps.count * PARTS);
+        let mut count = steps.count;
+        if started {
+            // The body stands in its pose now, and the cloth falls until it hangs still.
+            let mut stands = Step {
+                begin: 1.0,
+                end: 1.0,
+                start: 0,
+                still: STILL,
+                ..common
+            };
+            for (i, now) in now.iter().enumerate() {
+                (stands.before[i], stands.after[i]) = (*now, *now);
+            }
+            for (steps, long, grip) in RESTS {
+                stands.delta = common.delta * long;
+                stands.grip = grip;
+                let [part, last] = [0, 1].map(|last| write(&Step { last, ..stands }));
+                for _ in 0..steps {
+                    offsets.extend((1..PARTS).map(|_| part).chain([last]));
+                }
+                count += steps;
+            }
+            let leaves = Step {
+                last: 1,
+                leave: ride,
+                ..stands
+            };
+            offsets.pop();
+            offsets.push(write(&leaves));
         }
         gpu.queue
             .write_buffer(&self.uniforms, 0, &uniforms.into_inner());
@@ -875,10 +926,8 @@ impl Actor {
             *before = before.mix(now, self.reached);
         }
         self.root = root;
-        self.steps += steps.count as u64;
-        self.since += steps.count as u64;
-        self.settled |= self.since >= SETTLES;
-        offsets.truncate(steps.count * PARTS);
+        self.steps += count as u64;
+        self.since += count as u64;
         Ok((offsets, started))
     }
 
@@ -955,7 +1004,7 @@ impl Actor {
     }
 }
 
-const _: () = assert!(PULLS.is_multiple_of(2));
+const _: () = assert!(PULLS.is_multiple_of(2) && MOST_STEPS <= START_STEPS);
 
 #[cfg(test)]
 mod tests {

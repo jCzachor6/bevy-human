@@ -369,6 +369,10 @@ impl Actor {
             if !work.uploads.advance(world, root, &body, uploads)? {
                 return Ok(None);
             }
+            #[cfg(feature = "cloth-motion")]
+            if !crate::cloth_motion::admits(world, root, body.surfaces.cloth.as_ref()) {
+                return Ok(None);
+            }
             Ok(Some(body))
         });
         match result {
