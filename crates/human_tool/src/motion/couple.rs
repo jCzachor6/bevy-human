@@ -347,9 +347,10 @@ fn keys(woman: bool, left: bool) -> Vec<Key> {
     if left {
         keys.push(free(16.6, 23.1));
         if !woman {
-            // He turns to the front before he takes her hand, and the hand goes around the ends of the sash.
-            let around = At::Body(hanging(0.310, 0.130, 0.240, 30.0));
-            keys.push(key(24.1, 24.3, around, 30.0, PALM));
+            // He turns to the front before he takes her hand. The ends of his sash fly out in the turn, so the
+            // hand comes from above.
+            let above = At::Body(hanging(0.330, 0.170, 0.430, 50.0));
+            keys.push(key(24.0, 24.6, above, 50.0, PALM));
         }
     } else {
         keys.push(key(16.7, 23.3, At::Floor(star), 40.0, GRIP));
