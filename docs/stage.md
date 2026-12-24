@@ -80,6 +80,7 @@ A script is a JSON file. Paths of recipes are relative to it. Positions are in m
 | `loops` | `false` | `true` for a film that repeats: while the clips settle, the actors do what they do at the end, so the last picture leads to the first one. The length of the film is then a whole number of turns of each clip. |
 | `wind` | `[0, 0, 0]` | The velocity of the air in meters per second. It needs the feature `hair-motion`. |
 | `lamps` | None | Lamps beside those of the look: `from` and `aim` in meters, `lux` at the aim, `color`, `radius` of the front (`0.4`) and `shadows` (`false`). |
+| `platform` | None | A low platform of boards for a second row: `at` is the middle of its place on the floor, and `size` is its width, height and depth. An actor on it has its height in `at`. |
 | `actors[].at`, `yaw` | The origin, `0` | With `0` the human faces the camera, toward +Z. |
 | `actors[].clip`, `time`, `speed` | The clip of the recipe or an idle, `0`, `1` | `time` is the time of the clip in the first picture. The clip loops. |
 | `actors[].gaze` | `ahead` | `ahead`, `camera`, `{ "point": [x, y, z] }` or `{ "actor": index }`. |

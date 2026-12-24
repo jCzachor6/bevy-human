@@ -38,6 +38,9 @@ pub struct Script {
     /// Lamps beside those of the look.
     #[serde(default)]
     pub lamps: Vec<Lamp>,
+    /// A low platform of boards, for a second row that looks over the first.
+    #[serde(default)]
+    pub platform: Option<Platform>,
     /// The film begins when the actors are asked for, and runs in real time: it shows how they
     /// appear and get their details.
     #[serde(default)]
@@ -131,6 +134,15 @@ pub struct Lamp {
     pub radius: f32,
     #[serde(default)]
     pub shadows: bool,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Platform {
+    /// The middle of the platform on the floor, in meters. An actor on it has its height in `at`.
+    pub at: [f32; 3],
+    /// Its width, height and depth in meters.
+    pub size: [f32; 3],
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -343,6 +355,7 @@ impl Script {
             loops: false,
             wind: [0.0; 3],
             lamps: Vec::new(),
+            platform: None,
             appears: false,
             progressive: true,
             actors,

@@ -6,6 +6,6 @@
     { "recipe": "../humans/cast/osric.human.json", "time": 1.5, "gaze": "camera" }
   ],
   "camera": [
-    { "view": { "head": { "actor": 0, "yaw": -12, "height": 0.52, "drop": 0.085 } }, "fov": 12 }
+    { "view": { "head": { "actor": 0, "yaw": -36, "height": 0.52, "drop": 0.085 } }, "fov": 12 }
   ]
 }
