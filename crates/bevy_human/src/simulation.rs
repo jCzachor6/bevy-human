@@ -31,9 +31,10 @@ pub(crate) struct Seen {
 }
 
 impl Seen {
-    pub fn new(epoch: &SimulationEpoch, animation: Option<&HumanAnimation>) -> Self {
+    /// `epoch` is a count of [`SimulationEpoch`].
+    pub fn new(epoch: u64, animation: Option<&HumanAnimation>) -> Self {
         Self {
-            epoch: epoch.count,
+            epoch,
             playback: animation.map_or(0, |a| a.playback.discontinuity()),
             policy: animation.map(|a| a.playback.root_motion),
             clip: animation.map(|a| a.clip.clone()),
@@ -95,6 +96,8 @@ const WIDEST: f32 = 1.3;
 #[derive(Component, Default)]
 pub(crate) struct SimulationEpoch {
     pub count: u64,
+    /// The jumps of the root. Its pose goes on as if nothing had happened.
+    pub jumps: u64,
     /// The place and the turn of the root in the last frame.
     last: Option<(Vec3, Quat)>,
     /// The velocity of the root in meters per second, as a mean of the last frames.
@@ -105,6 +108,11 @@ impl SimulationEpoch {
     /// Start the solvers again from the pose of this frame.
     pub fn next(&mut self) {
         self.count = self.count.wrapping_add(1);
+    }
+
+    /// The count for a solver that also starts again after a jump.
+    pub fn with_jumps(&self) -> u64 {
+        self.count.wrapping_add(self.jumps)
     }
 }
 
@@ -157,8 +165,10 @@ pub(crate) fn watch(mut commands: Commands, time: Res<Time>, mut roots: Query<Ro
             let jumped = last.is_some_and(|(place, last)| {
                 at.distance(place) > FARTHEST || turn.angle_between(last) > WIDEST
             });
-            if reset || jumped {
+            if reset {
                 epoch.next();
+            } else if jumped {
+                epoch.jumps = epoch.jumps.wrapping_add(1);
             } else if let Some((place, _)) = last
                 && delta > 0.0
             {

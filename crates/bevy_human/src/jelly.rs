@@ -286,7 +286,7 @@ fn swing_parts(
         } else {
             time.delta_secs()
         };
-        let seen = epoch.map(|epoch| Seen::new(epoch, animation));
+        let seen = epoch.map(|epoch| Seen::new(epoch.with_jumps(), animation));
         let begins = body.seen.is_none();
         let broken = begins || !matches!((&body.seen, &seen), (Some(a), Some(b)) if a.same(b));
         body.seen = seen.filter(|_| runs);

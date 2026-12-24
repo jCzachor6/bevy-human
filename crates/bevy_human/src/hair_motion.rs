@@ -456,7 +456,7 @@ fn advance(
                 } else {
                     time.delta_secs()
                 };
-                let seen = Seen::new(epoch, animation);
+                let seen = Seen::new(epoch.with_jumps(), animation);
                 let mut frame = HairFrame {
                     joints: pose,
                     root: transform.to_matrix(),
