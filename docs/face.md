@@ -69,10 +69,10 @@ Brows and lashes belong to the hair and to the body of the human. Where the reci
 | `lashes` | `lower` | `0` to `1.5` | How much of the lower lashes there is: their number, length, and width. |
 | `eyebrows` | `tint` | Color | Color of the brow hairs. |
 | `eyebrows` | `gray` | `0` to `1` | Fraction of gray hairs. |
-| `eyebrows` | `thickness` | `0.5` to `1.5` | Scale of the height of the brow. `1` is the usual brow of the body: slim for a woman, and broader for a man. |
-| `eyebrows` | `arch` | `0` to `1.5` | Scale of the height of the arch. `0` is a straight brow, and `1` the usual one of the body. |
+| `eyebrows` | `thickness` | `0.25` to `1.5` | Scale of the height of the brow. `1` is the usual brow of the body: slim for a woman, and broader for a man. |
+| `eyebrows` | `arch` | `0` to `2` | Scale of the height of the arch. `0` is a straight brow, and `1` the usual one of the body. |
 | `eyebrows` | `height` | `-1` to `1` | How far the brow sits above its usual place. `1` is 3 mm. |
-| `eyebrows` | `fullness` | `0.5` to `1.5` | Scale of the usual number of hairs. |
+| `eyebrows` | `fullness` | `0.2` to `1.5` | Scale of the usual number of hairs. |
 | `teeth` | `tint` | Color | Color of the teeth. The gums keep their color. |
 | `tongue` | `tint` | Color | Color of the tongue. |
 
@@ -100,7 +100,7 @@ see [build outputs and conversion](exports.md#recipe-conversion-between-releases
 | --- | --- | --- |
 | Eyes | The groups `helper-r-eye` and `helper-l-eye` | A sphere on its fitted helper group, with a diameter of about 32 mm for an adult, and a cornea that stands out by 5% of the radius. It has 19 circles of 48 vertices and two poles. The gaze axis is `+Z`. The image center is on that axis. |
 | Lashes | The fitted eyelids of `hm08` | About 220 upper and 85 lower lashes for each eye of a woman, 110 and 20 for a man, and four strips: the shade of each lid on the eye, the line of the roots, and the tears. |
-| Eyebrows | The skin triangles above each eye | About 600 hairs on each side over a strip on the skin that holds the shade between them. |
+| Eyebrows | The skin triangles above each eye | About 280 hairs on each side of a woman and 430 on that of a man, over a strip on the skin that holds the shade between them. |
 | Teeth | The groups `helper-upper-teeth` and `helper-lower-teeth` | Each arch is a grid of 7 rows by 17 columns: the outer wall from the gum to the biting edge, the biting face, and the inner face, each with its own normals. The edge of the lower front teeth is higher than the helper strip by 17% of the height of the wall, and further in by 7% of it, so that the lower teeth show in an open mouth. `u` is 1 at the center and 0 at the last molar; the upper arch uses the top half of the image. |
 | Tongue | The group `helper-tongue` | The helper volume: 226 vertices, 224 quads. The image is projected from above on the rest positions; the center line of the tongue is the right edge of the image. |
 
@@ -144,7 +144,8 @@ the face has the next one.
 A brow hair starts at its place along the brow line and follows the skin. The generator finds the triangle of the rest
 head at each of the five knots of the hair and uses the same three barycentric weights for the fitted position,
 the normal, and the joint influences. The hair rises up to 1.5 mm. Beside the nose the hairs stand up. Along the
-brow, the lower hairs rise and the upper hairs lie down, so both meet above the middle.
+brow, the lower hairs rise and the upper hairs lie down, so both meet above the middle. The first hairs beside the nose and the last
+ones of the tail are few and fine, so a brow has no drawn end.
 
 A lash grows from the edge of its fitted lid, in a few rows half a millimeter deep. It goes to the front first, then most
 of its turn follows in the last half. Lashes near the nose lean to the nose, and those near the temple to the temple.
