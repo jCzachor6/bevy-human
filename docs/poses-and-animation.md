@@ -229,7 +229,7 @@ to which they are together. `human_core::reach::join` closes the gap in the pose
 - The hands meet in the middle between both, or as near to it as both arms reach. An arm never gets longer.
 - Shoulder and elbow turn, and the elbow keeps its axis. Nothing else of the pose moves.
 - In a grip of the `palms` the hands turn until the palms face each other. In a grip of the `fingers` each hand keeps its direction,
-  so one human can turn under the arm of the other.
+  and hands above the shoulders go over both heads. So one human can turn under the arm of the other.
 - The hands come together and part within the `fade` of the hold, and a hold can go on over the end of a loop.
 
 `human_core::reach::reach` brings one palm to a point of the world, for example to a door handle.

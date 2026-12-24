@@ -2,6 +2,7 @@
 //! breath and planted feet, solved on the skeleton of the library.
 pub mod body;
 pub mod clips;
+pub mod couple;
 pub mod dance;
 
 use body::Skeleton;
@@ -26,6 +27,7 @@ pub fn header(revision: &str) -> MotionHeader {
         sources: vec![
             file("motion/body.rs", include_str!("body.rs")),
             file("motion/clips.rs", include_str!("clips.rs")),
+            file("motion/couple.rs", include_str!("couple.rs")),
             file("motion/dance.rs", include_str!("dance.rs")),
         ],
     }

@@ -179,6 +179,15 @@ impl Turn {
         Self { yaw, pitch, roll }
     }
 
+    /// Both turns together, value by value.
+    pub fn and(self, more: Self) -> Self {
+        Self::new(
+            self.yaw + more.yaw,
+            self.pitch + more.pitch,
+            self.roll + more.roll,
+        )
+    }
+
     fn rotation(self) -> Quat {
         Quat::from_rotation_y(self.yaw.to_radians())
             * Quat::from_rotation_x(self.pitch.to_radians())
