@@ -56,8 +56,9 @@ pub enum HumanBuildState {
     Loading,
     /// A build of the request runs. The installed human, if any, stays.
     Building,
-    /// The installed human is what the request asks for. A root whose request was removed
-    /// is `Ready` too, if a human is installed.
+    /// The installed human is what the request asks for, and a game can use it: it has its
+    /// skeleton, its animation and its surfaces. [`HumanStage`] tells whether all details are there.
+    /// A root whose request was removed is `Ready` too, if a human is installed.
     Ready,
     /// The latest attempt failed. The plugin does not try the request again until the host
     /// writes it again.
@@ -88,13 +89,54 @@ pub struct HumanFailed {
 }
 
 /// Emitted after a generation is installed. With the `render` feature its surfaces can be drawn.
-/// Without it the generation has its skeleton and drivers but no surfaces.
+/// Without it the generation has its skeleton and drivers but no surfaces. A human that gets its
+/// details later sends it once, in its first [`HumanStage`], and [`HumanComplete`] at the end.
 /// Only the build that the request of the root still asks for sends it. A cancelled build does not.
 ///
 /// The root already has the components of the generation when a system reads this message, so
 /// [`HumanActive::rig_change`] tells whether the joints of the generation before it carry on.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct HumanReady {
+    pub entity: Entity,
+    pub generation: u64,
+}
+
+/// How much of a human is there. With [`HumanProgressive`] a human appears in a simple form as
+/// soon as its shape is known, and gets its details while the game runs. The plugin writes this on
+/// the root with each installation.
+///
+/// The skeleton, the animation, the sockets, the clothes and the size are those of the complete
+/// human from the first stage on, so a game can use the human at once. Where the details matter, as
+/// for a portrait, wait for [`HumanStage::Complete`].
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum HumanStage {
+    /// The shape in plain colours. A cap stands for the hair, and no garment moves by itself.
+    Simple,
+    /// All that the recipe asks for.
+    #[default]
+    Complete,
+}
+
+/// Whether a human appears in a simple form until its details are there. It is on by default.
+///
+/// It changes only when a human appears, and not what it becomes: the complete human has the same
+/// bytes. It has no effect in an app without a renderer. A human that is complete already never
+/// gets simple again: it keeps its look until all of a new recipe is ready.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HumanProgressive(pub bool);
+
+impl Default for HumanProgressive {
+    fn default() -> Self {
+        Self(true)
+    }
+}
+
+/// Emitted when all of a generation is there: the installation with [`HumanStage::Complete`]. A
+/// human that needs no simple form sends it together with [`HumanReady`]. Wait for it to take a
+/// picture, to end a loading screen, or to change the material of a surface: the surfaces of the
+/// simple form go away.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct HumanComplete {
     pub entity: Entity,
     pub generation: u64,
 }
@@ -818,6 +860,7 @@ mod tests {
             times: vec![0.0, 2.0],
             samples,
             rest_root: LocalTransform::default(),
+            holds: Vec::new(),
         })
     }
 

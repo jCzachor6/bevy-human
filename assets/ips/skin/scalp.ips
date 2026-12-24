@@ -10,7 +10,8 @@
 // Inputs: `strength` from 0 to 1 (how dark the skin under the hair is), `tint` (the colour of
 // the hair), `gray` (the share of gray hair), `part` (0: none, 1: a clear part), `bald` (0: a
 // full head, 1: hair only at the sides and the back), `temples` (how far the outline goes back
-// there).
+// there), `bays` (how far the outline moves in and out: 0 below hair that hides it, 1 for hair that
+// is combed back).
 // Variety: medium
 enable mesh_regions
 import chart from "../hair/layout.ips"
@@ -27,6 +28,7 @@ asset Scalp {
   input f32 part = 0.0
   input f32 bald = 0.0
   input f32 temples = 0.3
+  input f32 bays = 0.0
   input mesh {
     region chart optional
     region scalp optional
@@ -44,10 +46,11 @@ asset Scalp {
     at = pick(-1.0, 1.0) * (0.06 to 0.24)
     stream.pop()
 
+    wave = lerp(0.035, 0.055, bays)
     // The area of the hair, a little inside its outline, with a soft edge. It is almost as dark as
     // the hair, because every gap between two locks shows it.
-    layer area { outline(-0.065, bald, temples) }
-    layer wide { outline(0.012, bald, temples) }
+    layer area { outline(-0.065, bald, temples, wave) }
+    layer wide { outline(lerp(0.012, -0.045, bays), bald, temples, wave) }
     shade = mask.from(area).blur(17.0)
     near = mask.from(wide).blur(4.0)
     // The line of the part: thin, uneven, and gone at the crown.
@@ -65,19 +68,22 @@ asset Scalp {
       bank = mask.intersect(mask.subtract(mask.from(beside).blur(4.0), gap), near)
       surface.paint(bank, color.set_a(ink, dark * 2 / 5), blend = surface.source_over)
     }
-    // The hairs leave the skin in groups of one to three, 1.2 millimeters apart.
+    // The hairs leave the skin in groups of one to three, 1.2 millimeters apart. Hair that is
+    // combed back shows the skin before it: there the roots end inside the outline and are faint.
+    dot = dark * 4 / 5
+    if (bays > 0.0) { dot = int(float(dark) * lerp(0.8, 0.5, bays)) }
     dots = noise.mask({0, 0}, {1536, 1536}, noise.mode_cell, {0.27, 0.27}, 0.31, seed.initial().fork("roots"), octaves = 1, softness = 0.10, comparison = noise.below, warp_amount = 0.25)
-    surface.paint(mask.intersect(dots, near), color.set_a(ink, dark * 4 / 5), blend = surface.source_over)
-    stubs(ink, dark, at, part, bald, temples)
+    surface.paint(mask.intersect(dots, near), color.set_a(ink, dot), blend = surface.source_over)
+    stubs(ink, dark, at, part, bald, temples, wave)
   }
 
   // The outline of the hair, `more` radians past the hairline.
-  outline(more: f32, bald: f32, temples: f32) {
+  outline(more: f32, bald: f32, temples: f32, wave: f32) {
     x = middle
     y = middle - unit
     for i in 0..181 {
       a = float(i) / 180.0 * 6.2831853
-      b = edge(a, temples) + more
+      b = edge(a, temples, wave) + more
       nx = middle + sin(a) * b * unit
       ny = middle - cos(a) * b * unit
       if (i > 0) { poly(middle, middle, x, y, nx, ny, #ffffff) }
@@ -86,11 +92,11 @@ asset Scalp {
   }
 
   // The hairline with small irregular bays, in radians from the crown.
-  edge(a: f32, temples: f32) -> f32 {
+  edge(a: f32, temples: f32, wave: f32) -> f32 {
     turn = a
     if (turn > 3.14159265) { turn = 6.2831853 - turn }
-    bays = noise.fbm({sin(a) * 7.0, cos(a) * 7.0}, 2, seed.initial().fork("bays"))
-    line = chart.Hairline(angle = turn, temples = temples, bays = bays)
+    moves = noise.fbm({sin(a) * 7.0, cos(a) * 7.0}, 2, seed.initial().fork("bays"))
+    line = chart.Hairline(angle = turn, temples = temples, bays = moves, wave = wave)
     return line.limit
   }
 
@@ -110,12 +116,12 @@ asset Scalp {
   }
 
   // Short hairs that point back from the forehead, down at the sides, and away from the part.
-  stubs(ink: color, dark: i32, at: f32, part: f32, bald: f32, temples: f32) {
+  stubs(ink: color, dark: i32, at: f32, part: f32, bald: f32, temples: f32, wave: f32) {
     layer hairs(alpha = surface.source_over) {
       stream.push(seed.initial().fork("stubs"))
       for i in 0..2600 {
         a = -3.1415 to 3.1415
-        b = edge(a + 6.2831853 * float(a < 0.0), temples) - (0.0 to 1.0) * (0.0 to 1.0) * 0.16 + 0.012
+        b = edge(a + 6.2831853 * float(a < 0.0), temples, wave) - (0.0 to 1.0) * (0.0 to 1.0) * 0.16 + lerp(0.012, -0.030, smoothstep(0.035, 0.055, wave))
         long = 4.0 to 9.0
         // Back at the forehead, down behind the ears.
         way = a + 3.14159265 * smoothstep(1.7, 1.0, abs(a)) + (-0.5 to 0.5)

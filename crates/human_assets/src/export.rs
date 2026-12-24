@@ -133,7 +133,7 @@ impl PaintedMaps {
 pub fn body_material(resolved: &ResolvedHuman) -> AssetId {
     let recipe = resolved.recipe.recipe();
     recipe.surface.material.clone().unwrap_or_else(|| {
-        if skin::layout(&resolved.model).is_ok() {
+        if skin::check(&resolved.model).is_ok() {
             skin::material()
         } else {
             resolved.catalog.models[&recipe.model]

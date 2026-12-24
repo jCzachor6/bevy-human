@@ -39,6 +39,7 @@ fn clip_of(name: &str, duration: f32, samples: [Vec<LocalTransform>; 2]) -> Arc<
         times: vec![0.0, duration],
         samples: samples.to_vec(),
         rest_root: LocalTransform::default(),
+        holds: Vec::new(),
     })
 }
 

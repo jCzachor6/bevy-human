@@ -66,7 +66,7 @@ A seed rolls each property in a stream of its own. An input that is set does not
 | `eyebrows.ips` | `hairs` | The hairs. |
 | `eyebrows.ips` | `clumps` | Waves in the direction of the hairs. |
 | `eyebrows.ips` | `peak` | The place of the top of the arch. |
-| `teeth.ips` | `shade` | The tooth color (ivory to white) and the gum color. |
+| `teeth.ips` | `shade` | The tooth color, a light ivory, and the gum color. |
 | `teeth.ips` | `teeth` | The shade of each crown. |
 | `teeth.ips` | `shapes` | The size of all teeth, and how each one stands. |
 | `teeth.ips` | `stripes`, `stipple` | The stripes of the enamel and the dots of the gum. |
@@ -122,7 +122,7 @@ The check renders the seeds 1 to 200. `seeds.txt` lists the seeds of the review 
 `teeth.ips` and `tongue.ips` paint to the edges of the canvas, and `tongue.ips` has one outline. Their `edge` warnings and the
 `silhouette` warning of `tongue.ips` are thus correct too.
 
-Compile the programs with `ipc` of the Infinite Props SDK 2.1.2, then run the tests:
+Compile the programs with `ipc` of the Infinite Props SDK 2.2.0, then run the tests:
 
 ```sh
 scripts/build-ips.sh path/to/sdk/bin/ipc

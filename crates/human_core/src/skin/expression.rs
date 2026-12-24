@@ -77,6 +77,28 @@ pub fn windows() -> [Window; 3] {
     ]
 }
 
+/// The left top and the right bottom corner of the lips on the skin image, in texture coordinates.
+pub fn lips() -> [Vec2; 2] {
+    let island = ISLANDS.iter().find(|island| island.1 == Region::Lips);
+    let ([left, top, right, bottom], _) = island.expect("an island of the table");
+    [Vec2::new(*left, *top), Vec2::new(*right, *bottom)].map(|corner| corner / SIZE as f32)
+}
+
+/// How far the lips are apart for the controls of a face, from 0 to 1. The skin image has the shade
+/// of closed lips along the line where they meet. Light falls on it in an open mouth.
+pub fn parted(controls: &BTreeMap<String, f32>) -> f32 {
+    let of = |name: &str| controls.get(name).copied().unwrap_or(0.0);
+    let both = |name: &str| of(&format!("Left{name}")) + of(&format!("Right{name}"));
+    let lower = of("LowerLipDown");
+    // The way between the middles of the lips in millimeters.
+    let gap = 28.0 * of("JawDrop").max(0.0)
+        + 2.4 * both("UpperLipUp")
+        + 0.6 * both("SmileWide")
+        + lower * if lower > 0.0 { 5.0 } else { 2.4 };
+    let share = ((gap - 1.0) / 2.5).clamp(0.0, 1.0);
+    share * share * (3.0 - 2.0 * share)
+}
+
 /// How strong the lines are for the controls of a face, from 0 to 1: over the right and the left
 /// brow, and beside the right and the left eye. Raised brows fold the forehead. A smile raises
 /// the cheek and the lower lid, which folds the skin beside the eye. Young skin is thick and
@@ -128,6 +150,25 @@ mod tests {
         }
         let middle = head.low + (head.high - head.low) * 0.5;
         assert!((at(&head, middle).x - 0.5).abs() < 2.0 / EDGE);
+    }
+
+    #[test]
+    fn light_falls_on_the_inner_edge_of_parted_lips_only() {
+        let [low, high] = lips();
+        assert!(low.x < high.x && low.y < high.y && high.max_element() <= 1.0);
+        let of = |parts: &[(&str, f32)]| {
+            let owned = parts.iter().map(|(name, value)| ((*name).into(), *value));
+            parted(&owned.collect())
+        };
+        // The lips of a small smile rise together.
+        let small = [
+            ("LeftUpperLipUp", 0.42),
+            ("RightUpperLipUp", 0.42),
+            ("LowerLipDown", -0.56),
+        ];
+        assert_eq!([of(&[]), of(&small), of(&[("LipsPress", 1.0)])], [0.0; 3]);
+        assert_eq!(of(&[("JawDrop", 0.4)]), 1.0);
+        assert!((0.1..0.9).contains(&of(&[("JawDrop", 0.08)])));
     }
 
     #[test]

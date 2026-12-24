@@ -229,6 +229,7 @@ pub fn parse_ual(
             source_digest: rig.source_digest,
             duration,
             tracks,
+            holds: Vec::new(),
         };
         codec::animation::validate_clip(&clip, Some(&rig), limits)?;
         clips.push(clip);

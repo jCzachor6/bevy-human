@@ -2778,6 +2778,11 @@
           "max": 1.0,
           "default": 0.0
         },
+        "LeftSmileWide": {
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
         "LeftUpperLidClosed": {
           "min": -1.0,
           "max": 1.0,
@@ -2864,6 +2869,11 @@
           "default": 0.0
         },
         "RightSmileCorner": {
+          "min": -1.0,
+          "max": 1.0,
+          "default": 0.0
+        },
+        "RightSmileWide": {
           "min": -1.0,
           "max": 1.0,
           "default": 0.0

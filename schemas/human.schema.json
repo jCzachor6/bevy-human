@@ -140,6 +140,9 @@
       "default": {
         "cloth": {
           "enabled": false
+        },
+        "jelly": {
+          "strength": 1.0
         }
       }
     },
@@ -723,8 +726,25 @@
         "textured_crop",
         "woven_braid",
         "tied_tail",
-        "tight_coils"
+        "tight_coils",
+        "low_knot",
+        "half_tail"
       ]
+    },
+    "JellyPhysics": {
+      "description": "The soft parts of an adult body follow its movement a little late: more on a heavy human, and\nnearly nothing on a lean one.",
+      "type": "object",
+      "properties": {
+        "strength": {
+          "description": "1 is natural, and 0 is none.",
+          "type": "number",
+          "format": "double",
+          "default": 1.0,
+          "maximum": 2.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false
     },
     "Makeup": {
       "description": "Makeup over the painted skin, each part drawn by programs of this project. A part that is\nnot here is not worn. `human_core::makeup::LAYERS` gives the inputs of each part.",
@@ -744,6 +764,18 @@
         },
         "eyeshadow": {
           "description": "Shades on the upper lid, in its crease and at the outer corner of the eye.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SkinLayer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "lipstick": {
+          "description": "Colour on the red of the lips, matt or glossy.",
           "anyOf": [
             {
               "$ref": "#/$defs/SkinLayer"
@@ -834,6 +866,12 @@
           "$ref": "#/$defs/ClothPhysics",
           "default": {
             "enabled": false
+          }
+        },
+        "jelly": {
+          "$ref": "#/$defs/JellyPhysics",
+          "default": {
+            "strength": 1.0
           }
         }
       },

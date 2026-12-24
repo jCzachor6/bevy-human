@@ -8,7 +8,7 @@
     },
     {
       "id": "human.wardrobe",
-      "revision": "generated-hm08-v3"
+      "revision": "sewn-hm08-v4"
     },
     {
       "id": "ual.core",
@@ -41,23 +41,27 @@
   "attachments": [
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/tunic"
+      "asset": "human.wardrobe/clothes/patched-trousers"
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/trousers"
+      "asset": "human.wardrobe/clothes/corded-gaiters"
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/shoes"
+      "asset": "human.wardrobe/clothes/low-boots"
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/belt"
+      "asset": "human.wardrobe/clothes/rolled-shirt"
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/buckle"
+      "asset": "human.wardrobe/clothes/torn-vest"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/rope-girdle"
     }
   ],
   "body": {

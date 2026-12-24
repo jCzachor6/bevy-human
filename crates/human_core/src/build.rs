@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 /// Bump when a fitted body, its rig or its surfaces change for the same inputs.
 /// This versions derived products only. Keep the recipe and export identity stable.
-pub const GEOMETRY_CACHE_VERSION: u32 = 14;
+pub const GEOMETRY_CACHE_VERSION: u32 = 15;
 
 /// Bump when image processing changes independently of the embedded paint programs.
 pub const PAINT_CACHE_VERSION: u32 = 2;
@@ -98,7 +98,7 @@ impl ResolvedHuman {
             .map(|kind| (kind.name(), crate::face::program_digest(kind)))
             .collect();
         // The programs of the painted skin, for a model that can have it.
-        let skin_programs = crate::skin::layout(&model)
+        let skin_programs = crate::skin::check(&model)
             .is_ok()
             .then(crate::skin::programs_digest);
         // The capability check above requires a generator for a recipe with hair.
@@ -390,7 +390,7 @@ pub fn generate_reusing(
     // The body has the painted skin when the recipe names no material. A model with
     // another texture layout keeps its default material.
     if recipe.surface.material.is_none()
-        && let Err(reason) = crate::skin::layout(&request.model).as_ref()
+        && let Err(reason) = crate::skin::check(&request.model)
     {
         generated.diagnostics.push(HumanError::new(
             ErrorCode::HumanIncompatibleAsset,

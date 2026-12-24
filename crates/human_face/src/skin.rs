@@ -159,15 +159,16 @@ struct Run<'a> {
 
 /// The plain skin: the colour and the material maps of the tone program. A pixel that no
 /// region owns has it.
-struct Plain {
-    color: [u8; 3],
-    maps: Vec<(MapKind, u8)>,
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tone {
+    pub color: [u8; 3],
+    pub maps: Vec<(MapKind, u8)>,
 }
 
-impl Plain {
+impl Tone {
     /// The value of a map of the plain skin: the value of the tone program, or the
     /// neutral value of the kind.
-    fn value(&self, kind: MapKind) -> u8 {
+    pub fn value(&self, kind: MapKind) -> u8 {
         self.maps
             .iter()
             .find(|(known, _)| *known == kind)
@@ -190,6 +191,41 @@ fn pointer(layers: &[Layer], layer: usize) -> String {
     }
 }
 
+/// The colour of the plain skin of one human, and the values of its material maps. Every program
+/// of the skin starts from them.
+pub fn tone(skin: &Skin, face_seed: u32, gender: f64) -> HumanResult<Tone> {
+    let inputs = typed_inputs("/skin/inputs", INPUTS, &skin.inputs)?;
+    plain(TONE, seed(skin, face_seed), &inputs, gender, &run)
+}
+
+/// Run the program of the tone.
+fn plain(
+    program: &[u8],
+    seed: u32,
+    inputs: &[(&str, PaintInput)],
+    gender: f64,
+    runner: Runner<'_>,
+) -> HumanResult<Tone> {
+    let gender = ("gender", PaintInput::Number(gender as f32));
+    let tone = inputs.iter().copied().filter(|(name, _)| *name == "tone");
+    let inputs = tone.chain([gender]).collect::<Vec<_>>();
+    let painted = runner(&PaintJob {
+        name: "skin/tone",
+        program,
+        digest: ContentDigest::of(program),
+        seed,
+        inputs: &inputs,
+        mesh: None,
+        size: None,
+    })
+    .map_err(|failure| failure.at("/skin", "skin tone"))?;
+    let maps = painted.maps.iter();
+    Ok(Tone {
+        color: painted.rgba[..3].try_into().expect("an image has a pixel"),
+        maps: maps.map(|(kind, rgba)| (*kind, rgba[0])).collect(),
+    })
+}
+
 /// Paint the skin of one human.
 pub fn paint(request: &SkinRequest<'_>) -> HumanResult<SkinImage> {
     let layers: Vec<Layer> = layers().copied().collect();
@@ -210,34 +246,9 @@ fn paint_with(
     let skin_inputs = typed_inputs("/skin/inputs", INPUTS, &request.skin.inputs)?;
 
     // The tone comes first: each other program gets it.
-    let gender = ("gender", PaintInput::Number(request.gender as f32));
-    let tone_inputs: Vec<_> = skin_inputs
-        .iter()
-        .copied()
-        .filter(|(name, _)| *name == "tone")
-        .chain([gender])
-        .collect();
-    let painted_tone = runner(&PaintJob {
-        name: "skin/tone",
-        program: table.tone,
-        digest: ContentDigest::of(table.tone),
-        seed: skin_seed,
-        inputs: &tone_inputs,
-        mesh: None,
-        size: None,
-    })
-    .map_err(|failure| failure.at("/skin", "skin tone"))?;
-    let plain = Plain {
-        color: painted_tone.rgba[..3]
-            .try_into()
-            .expect("an image has a pixel"),
-        maps: painted_tone
-            .maps
-            .iter()
-            .map(|(kind, rgba)| (*kind, rgba[0]))
-            .collect(),
-    };
+    let plain = plain(table.tone, skin_seed, &skin_inputs, request.gender, runner)?;
     let tone = plain.color;
+    let gender = ("gender", PaintInput::Number(request.gender as f32));
 
     let common = [
         ("tone", PaintInput::Color([tone[0], tone[1], tone[2], 255])),
@@ -735,8 +746,33 @@ impl Grid<'_> {
         }
     }
 
-    /// The painted pixels of a larger island at the place of a pixel of the head island. The
-    /// pixel shows their mean, so a proxy body has the same paint there.
+    /// Give each pixel of the head island at the place of the lids and the lips the mean of the
+    /// larger island there, in the first `channels` channels. A proxy body shows those pixels, so
+    /// it has the same paint. Returns them.
+    fn reduce(self, image: &mut [u8], channels: usize, painted: &[bool]) -> Vec<usize> {
+        let (size, scale) = (self.size(), self.scale);
+        let mut filled = Vec::new();
+        for reduced in self.layout.reduced() {
+            let sources = self.larger(reduced, painted);
+            if sources.is_empty() {
+                continue;
+            }
+            let mut means = [0; 4];
+            for (channel, value) in means[..channels].iter_mut().enumerate() {
+                *value = mean(image, &sources, channel);
+            }
+            let (x, y) = (reduced.pixel % SIZE, reduced.pixel / SIZE);
+            for part in 0..scale * scale {
+                let (column, row) = (x as usize * scale, y as usize * scale);
+                let pixel = (row + part / scale) * size + column + part % scale;
+                image[pixel * 4..][..channels].copy_from_slice(&means[..channels]);
+                filled.push(pixel);
+            }
+        }
+        filled
+    }
+
+    /// The painted pixels of a larger island at the place of a pixel of the head island.
     fn larger(self, reduced: &Reduced, painted: &[bool]) -> Vec<usize> {
         let size = self.size();
         let zoom = reduced.zoom as usize * self.scale;
@@ -808,24 +844,7 @@ fn compose_color(layout: &Layout, scale: usize, tone: [u8; 3], runs: &[Vec<Run<'
             *own = shaded(*own, head, tone[channel]);
         }
     });
-    let mut filled = Vec::new();
-    for reduced in layout.reduced() {
-        let sources = grid.larger(reduced, &painted);
-        if sources.is_empty() {
-            continue;
-        }
-        let [red, green, blue] = [0, 1, 2].map(|channel| mean(&color, &sources, channel));
-        let (x, y) = (
-            reduced.pixel as usize % SIZE as usize,
-            reduced.pixel as usize / SIZE as usize,
-        );
-        for part in 0..scale * scale {
-            let pixel = (y * scale + part / scale) * grid.size() + x * scale + part % scale;
-            color[pixel * 4..pixel * 4 + 3].copy_from_slice(&[red, green, blue]);
-            filled.push(pixel);
-        }
-    }
-    for pixel in filled {
+    for pixel in grid.reduce(&mut color, 3, &painted) {
         painted[pixel] = true;
     }
     let margin = grid.margins(&mut painted);
@@ -857,6 +876,9 @@ fn compose_color(layout: &Layout, scale: usize, tone: [u8; 3], runs: &[Vec<Run<'
         .any(|run| run.over_seams)
     {
         grid.stitch(&mut color, 3);
+    }
+    if runs.iter().flatten().any(|run| run.covers) {
+        grid.reduce(&mut color, 3, &painted);
     }
     color
 }
@@ -924,7 +946,7 @@ fn doubled(image: &[u8], width: usize) -> Vec<u8> {
 /// and keeps the larger value of a map whose neutral value is 0. A layer that lies on the skin
 /// makes it rougher: see `Layer::dulls`. Where it paints nothing, it changes nothing. Makeup lies
 /// over the skin: it replaces a map as far as its colour covers.
-fn compose_maps(layout: &Layout, plain: &Plain, runs: &[Vec<Run<'_>>]) -> (Vec<u8>, MaterialMaps) {
+fn compose_maps(layout: &Layout, plain: &Tone, runs: &[Vec<Run<'_>>]) -> (Vec<u8>, MaterialMaps) {
     let grid = Grid { layout, scale: 1 };
     let pixels = grid.size() * grid.size();
     let mapped = |run: &&Run<'_>| run.paints != Paints::Color;
@@ -1102,6 +1124,11 @@ fn compose_maps(layout: &Layout, plain: &Plain, runs: &[Vec<Run<'_>>]) -> (Vec<u
     {
         for (_, image) in &mut packed {
             grid.stitch(image, 4);
+        }
+    }
+    if runs.iter().flatten().any(|run| run.covers) {
+        for (_, image) in &mut packed {
+            grid.reduce(image, 4, &painted);
         }
     }
     let mut maps = MaterialMaps {

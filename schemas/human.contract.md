@@ -178,6 +178,7 @@ Reject a value of the incorrect kind and a number outside its range with `HUMAN_
 | `eyebrows` | `fullness` | `[0.2,1.5]`, scale of the number of hairs |
 | `eyebrows` | `length` | `[0.5,1.6]`, scale of the length of the hairs |
 | `teeth` | `tint` | Color of the teeth |
+| `teeth` | `wear` | `[0,1]`, the age of the teeth. By default it follows from `body.age` |
 | `tongue` | `tint` | Color of the tongue |
 
 ### Dyes, wear and dirt
@@ -238,6 +239,7 @@ with `HUMAN_UNKNOWN_CONTROL`. Inputs follow the rules of the face parts.
 | `dirt` | `amount` | `[0,1]`: from clean skin to thick grime |
 | `dirt` | `tint` | Color of the dirt |
 | `scalp` | `temples` | `[0,1]`: how far the outline of the hair goes back at the temples |
+| `scalp` | `bays` | `[0,1]`: how far the outline of the hair moves in and out; `1` for hair that is combed back |
 
 The layer `scalp` shows the roots of the hair. With a `hair` object, its seed and each input that the recipe
 does not set follow the hair. Without a `hair` object the layer is off, unless `skin.layers` names it: that is
@@ -253,7 +255,7 @@ The same skin values give the same images on each supported platform, with any n
 ## Makeup
 
 The optional `makeup` object paints makeup over the painted skin. Without it the face wears none.
-It has the parts `eyeshadow` and `eyeliner`, painted in this order after all layers of the skin.
+It has the parts `eyeshadow`, `eyeliner` and `lipstick`, painted in this order after all layers of the skin.
 A part that the object does not name is not worn. A part has `enabled` (default `true`), `seed` (default `null`)
 and `inputs` (default empty), as a layer of the skin has. A part without a seed uses `makeup.seed`, and if that
 is `null`, the seed of the skin. An input that the recipe does not set is rolled for a natural look.
@@ -274,9 +276,14 @@ Inputs follow the rules of the face parts. Their errors have the pointer `/makeu
 | `eyeliner` | `wing` | `[0,1]`: how long the wing at the outer corner is |
 | `eyeliner` | `lower` | `[0,1]`: how strong the line below the eye is, and how far it goes toward the nose |
 | `eyeliner` | `smudge` | `[0,1]`: from a sharp line to a smoky one |
+| `lipstick` | `tint` | Color of the lips |
+| `lipstick` | `strength` | `[0,1]`: how dense the color is |
+| `lipstick` | `gloss` | `[0,1]`: from matt to wet |
+| `lipstick` | `fullness` | `[0,1]`: how far the color goes, as `lip_fullness` of the skin, which it follows when the recipe sets only that |
 
-The makeup lies on the fitted lids of the body, so its images belong to that body. It covers the skin: its color,
-roughness, occlusion and clear coat replace those of the skin as far as it covers it. Both eyes have the same makeup.
+The makeup covers the skin: its color, roughness, occlusion and clear coat replace those of the skin as far as it
+covers it. Both sides of the face have the same makeup. Eyeshadow and eyeliner lie on the fitted lids of the body,
+so the images of a skin that wears them belong to that body.
 
 ## Scalp hair
 
@@ -286,7 +293,7 @@ The package ID `human.hair` is reserved. Reject it in `packages`.
 
 | Field | Default | Range or rule |
 | --- | --- | --- |
-| `hair.style` | Required | `loose_waves`, `textured_crop`, `woven_braid`, `tied_tail`, or `tight_coils` |
+| `hair.style` | Required | `loose_waves`, `textured_crop`, `woven_braid`, `tied_tail`, `tight_coils`, `low_knot`, or `half_tail` |
 | `hair.seed` | `null`, use `face.seed` | Integer from `0` to `4294967295` |
 | `hair.length` | `1` | `[0.7,1.3]`, scale of the length of the locks |
 | `hair.density` | `1` | `[0.6,1.4]`, scale of the number of locks and strands |
@@ -295,8 +302,8 @@ The package ID `human.hair` is reserved. Reject it in `packages`.
 | `hair.gray` | `0` | `[0,1]`, the fraction of gray strands |
 | `hair.motion` | `false` | Boolean. Moving hair requires a `rig`; a static portrait does not. |
 
-The curl of a style is `0.35` for `loose_waves`, `0.20` for `textured_crop`, `0.25` for `woven_braid`,
-`0.30` for `tied_tail`, and `0.85` for `tight_coils`.
+The curl of a style is `0.35` for `loose_waves` and `half_tail`, `0.20` for `textured_crop`, `0.25` for `woven_braid`,
+`0.30` for `tied_tail` and `low_knot`, and `0.85` for `tight_coils`.
 Reject an unknown field of `hair` with `HUMAN_UNKNOWN_FIELD`, and a missing `style`, an unknown style, or a value
 of the incorrect kind with `HUMAN_STRUCTURE`. Reject a number outside its range and a tint that is not `#rrggbb`
 with `HUMAN_RANGE`, and `motion` without a rig with `HUMAN_RIG_REQUIRED`. Each pointer is the field under `/hair`.
@@ -308,7 +315,7 @@ The tint, gray, and motion do not change the rest geometry.
 The hair grows on a scalp chart of the body topology of `hm08`. Reject a model with another body topology
 with `HUMAN_INCOMPATIBLE_ASSET` at `/hair`. A build of hair needs the identity of its generator, which the
 asset layer supplies. A build without it rejects the recipe with `HUMAN_UNSUPPORTED_FEATURE` at `/hair`.
-The embedded generator builds all five styles. A build without the programs gives a bare scalp, and the result has a diagnostic at `/hair`.
+The embedded generator builds all seven styles. A build without the programs gives a bare scalp, and the result has a diagnostic at `/hair`.
 
 ## Beards
 
@@ -363,12 +370,16 @@ All fields in this object are optional. Reject unknown keys in each object.
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `physics.cloth.enabled` | Boolean | `false` | Move the garments that have free cloth: skirts, coats, cloaks and straps. |
+| `physics.jelly.strength` | Number, 0 to 2 inclusive | `1.0` | Let the soft parts of the body follow its movement a little late. `1` is natural, and `0` is none. |
 
 Version `0.7.0` removes `physics.hair`. Reject it as an unknown field, also when it is disabled or empty.
 Moving hair is `hair.motion` (see "Scalp hair").
-Version `1.0.0` removes `physics.breasts`, the soft body of the chest. Reject it as an unknown field too.
-If the switch is on, require a `rig`.
+Version `1.0.0` replaces `physics.breasts`, the soft body of the chest, with `physics.jelly`. Reject the old field as an unknown field too.
+If the cloth switch is on, require a `rig`.
 The package of a garment says which cloth is free. A garment without free cloth follows the skin.
+The soft parts are the belly, the chest, the seat, the thighs, the upper arms, the cheeks and the flesh under the chin.
+How far each one goes comes from the body: farther with more `weight`, `age`, `sculpt/belly` and the fat modifiers of the limbs, less with more `muscle`.
+A lean body shows nearly nothing at any strength. Below `body.age` `0.5` and without a rig of all its joints there are no soft parts, and the strength has no effect.
 The host can override the requests. A missing capability leaves the applicable skinned mesh in use.
 Physics does not change the rest geometry, package selection, or exported mesh.
 

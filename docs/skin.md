@@ -65,7 +65,7 @@ and all layers on.
 | `freckles` | `amount` (`0` to `1`), `tint` (color) | Each side | Freckles on the nose and the cheeks, the forehead, the arms, the shoulders, the upper back and chest, the backs of the hands, and the shins. Without `amount`, about half of the seeds have no freckles. |
 | `moles` | `amount` (`0` to `1`) | Each side | Small dark moles on the head and the body, most of them a little raised, and for about one seed in eight a birthmark on one side. The middle of the forehead stays free. |
 | `stubble` | `amount`, `lip`, `chin`, `length`, `gray` (`0` to `1`), `tint` (color) | The whole beard | A shaved beard on the chin, the jaw, the upper lip and the throat: the hair in the skin as a soft shade, a dot for each root, and short tips. `amount` sets how dense and how dark it is. `lip` and `chin` give the moustache and the goatee an amount of their own, for example `"amount": 0.3, "lip": 1` for the ground of a moustache in a shaved face. `length` goes from a point (`0`, shaved in the morning) to about 1 mm (`1`, three days). Up to an `amount` of `0.7` dark hair under light skin looks blue-gray. From there to `1` the shade takes the color of the hair, closes the skin and fades out over one to two centimeters: the ground of a grown beard. The denser the beard, the duller the skin in it. A `beard` in the recipe sets the layer, and a man without a beard has a faint one. For a woman it is off unless the recipe names it. |
-| `scalp` | `strength`, `gray`, `part`, `bald`, `temples` (`0` to `1`), `tint` (color) | The whole scalp | The roots of the hair in its color: a soft shade, a dot for each hair and short stubs at the outline, with the part as a thin line of skin. The [hair](hair.md#roots) sets the seed and the inputs that the recipe does not. Without hair the layer is off, unless the recipe names it: that is a shaved head. |
+| `scalp` | `strength`, `gray`, `part`, `bald`, `temples`, `bays` (`0` to `1`), `tint` (color) | The whole scalp | The roots of the hair in its color: a soft shade, a dot for each hair and short stubs at the outline, with the part as a thin line of skin. The [hair](hair.md#roots) sets the seed and the inputs that the recipe does not. Without hair the layer is off, unless the recipe names it: that is a shaved head. |
 | `dirt` | `amount` (`0` to `1`), `tint` (color) | Each side | Grime: a dull film on the face, dense on the neck, the forearms and the hands, the smears of dirty fingers, and dark lines in the folds of the face, the neck and the hands and under the nails. On dark skin it is a lighter dust. It takes the shine away. `tint` is the color of the dirt, a brown soot without it. The layer is off unless the recipe names it. |
 
 A layer that is painted for each side has a second run for the left side, with other places
@@ -191,8 +191,7 @@ at 0 and 1 with `material-maps` to compare the dry and wet surfaces. To inspect 
 line separately, disable `face.teeth.enabled` and use `--view lips`.
 
 With `body.gender` the red changes from that of a woman to that of a man. It takes 16% of the tone of the skin for a woman and
-45% for a man, and his lips are drier, with a softer border. The skin beside the corner of the mouth has a small rim in the body
-mesh. The occlusion map closes it for a lamp from the side, which would leave a bright dot there.
+45% for a man, and his lips are drier, with a softer border.
 
 On the head island the mouth of `hm08` is about 66 pixels wide. That is too few pixels for a close view,
 so the lips have an island of their own. The polygons around the mouth opening are a grid: rings of
@@ -381,8 +380,12 @@ strong, and makes the folds of an older face deeper in the same place. The stren
 
 Young skin folds less: with a `body.age` of `0.5` the lines have less than half of the depth that they have from `0.8` on.
 A change of the controls moves the lines in the same frame. The plugin writes the four values into the `MeshTag` of the body,
-so the material stays the same: do not put a tag of your own on a body with painted skin. `SkinValues::folds` sets the depth
+in six bits each, so the material stays the same: do not put a tag of your own on a body with painted skin. `SkinValues::folds` sets the depth
 for one human, and `0` turns the lines off. A mesh without a skeleton and an exported file have no such lines.
+
+The last eight bits of the tag say how far the lips are apart. The image has the shade of closed lips along the line
+where they meet. In an open mouth it would be a black line above the teeth, so the shader takes it away as the lips part. Closed
+lips look as they are painted.
 
 ## Sharpness
 
@@ -409,7 +412,9 @@ tone mapping. It needs no pass of its own.
   edge between light and shade is soft and warm, and a small part such as the nose is softer than the forehead. The plugin
   writes the bend at each vertex into `UV_1`. Red light also sees less of the relief than blue light.
 - **The edge of a shadow** is as wide as the lamp makes it, and red light goes farther into the shade. Give each
-  lamp a `radius`: a lamp of the size of a point gives hard shadows.
+  lamp a `radius`: a lamp of the size of a point gives hard shadows. For each lamp the shader takes 11 samples of the shadow map,
+  and 16 more where the edge of a shadow is near. To know how far away an object is, a point lamp needs the feature
+  `experimental_pbr_pcss` of Bevy. Without it the shader takes the distance of a nose, 2 cm.
 - **Two highlights.** The oil on the skin gives a tight highlight over a wide soft one, with a reflectance of
   0.028. The tight one is white. The wide one has some of the color of the skin, so it does not lie on dark skin like
   dust. Where the relief changes inside one pixel, the highlight gets wider and does not flicker.
@@ -420,6 +425,9 @@ tone mapping. It needs no pass of its own.
   that reflects at a flat angle and meets the body finds no surroundings, so no bright line runs along a lip or the jaw.
 - **The wet film** of the lips, the edges of the eyelids, the inside of the mouth, the teeth and the tongue reflects as a
   smooth layer over the tissue.
+
+In a close-up at 1920 x 1080 with three lamps, where a head fills the height of the picture, the skin takes about 1.1 ms on the GPU of an
+Apple M5. A standard material takes 0.6 ms. [Performance](performance.md#painted-skin) tells how this was measured.
 
 `SkinValues` has the numbers behind this: `SkinValues::BODY` and `SkinValues::MOUTH`. A host can change them for one
 human in its `SkinMaterial` asset.

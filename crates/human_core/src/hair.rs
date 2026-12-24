@@ -323,11 +323,19 @@ pub fn rooted_skin(recipe: &HumanRecipe) -> Skin {
         let dense = hair.density - 1.0;
         let (name, own) = match hair.style {
             Style::Hair(style) => {
-                let parted = [HairStyle::LooseWaves, HairStyle::WovenBraid].contains(&style);
+                let parted = [
+                    HairStyle::LooseWaves,
+                    HairStyle::WovenBraid,
+                    HairStyle::LowKnot,
+                    HairStyle::HalfTail,
+                ];
+                let parted = parted.contains(&style);
                 let own = vec![
                     ("strength", number(0.62 + 0.3 * dense)),
                     ("part", number(f32::from(u8::from(parted)))),
                     ("temples", number(hair.temples)),
+                    // Hair that is combed back shows its outline.
+                    ("bays", number(f32::from(u8::from(style == HairStyle::TiedTail)))),
                 ];
                 (SCALP, own)
             }
@@ -663,5 +671,11 @@ mod tests {
             (Some(9), &FaceInput::Number(0.0))
         );
         assert_eq!(set.inputs["tint"], own.inputs["tint"]);
+        // Only hair that is combed back has the large bays of the outline.
+        for style in HairStyle::ALL {
+            let bays = f64::from(u8::from(style == HairStyle::TiedTail));
+            let own = recipe(&format!(r#","hair":{{"style":"{}"}}"#, style.name()));
+            assert_eq!(layer(&own).inputs["bays"], FaceInput::Number(bays));
+        }
     }
 }

@@ -110,6 +110,8 @@ pub(crate) struct Subscriber {
     pub root: Entity,
     pub generation: u64,
     age: u64,
+    /// The root shows the simple form of this generation and waits for the rest.
+    completes: bool,
     #[cfg(feature = "render")]
     pub uploads: crate::surfaces::Uploads,
     #[cfg(feature = "render")]
@@ -126,6 +128,8 @@ enum Stage {
 
 struct Job {
     recipe: Arc<HumanRecipe>,
+    /// What this job builds.
+    wanted: HumanStage,
     registry: HumanPackageRegistry,
     subscribers: Vec<Subscriber>,
     // Keep diagnostics for a cancelled actor only while its worker is still running.
@@ -149,6 +153,30 @@ impl Job {
 pub(crate) struct BuildJobs {
     jobs: Vec<Job>,
     reporting: BTreeSet<Entity>,
+    /// The roots that show a simple form, with the registry that made it.
+    simple: BTreeMap<Entity, HumanPackageRegistry>,
+}
+
+/// The stage in which a new build of a root appears: never less than what the root shows.
+fn first_stage(world: &World, root: Entity) -> HumanStage {
+    let progressive = world.get_resource::<HumanProgressive>().copied();
+    let complete = world.get(root) == Some(&HumanStage::Complete);
+    if progressive.unwrap_or_default().0 && draws(world) && !complete {
+        HumanStage::Simple
+    } else {
+        HumanStage::Complete
+    }
+}
+
+/// A simple form is for the eyes. Without a renderer it only costs time.
+fn draws(world: &World) -> bool {
+    #[cfg(feature = "render")]
+    return world.contains_resource::<crate::surfaces::Draws>();
+    #[cfg(not(feature = "render"))]
+    {
+        let _ = world;
+        false
+    }
 }
 
 pub(super) fn enqueue(
@@ -159,6 +187,49 @@ pub(super) fn enqueue(
 ) {
     forget_failure(world, root);
     let generation = next_generation(world, root);
+    let wanted = first_stage(world, root);
+    subscribe(world, registry, root, fingerprint, generation, wanted);
+}
+
+/// Build the rest of each human that shows a simple form, unless a build for it runs already. It
+/// stays the same generation, so its skeleton, its pose, its clip and its items go on.
+fn complete(world: &mut World) {
+    if world.resource::<BuildJobs>().simple.is_empty() {
+        return;
+    }
+    let mut simple = std::mem::take(&mut world.resource_mut::<BuildJobs>().simple);
+    simple.retain(|root, registry| {
+        let Some(runtime) = world.get::<HumanRuntime>(*root) else {
+            return false;
+        };
+        let shown = world.get::<HumanStage>(*root);
+        let Some(installed) = &runtime.installed else {
+            return false;
+        };
+        if shown != Some(&HumanStage::Simple) {
+            return false;
+        }
+        if runtime.pending.is_none() {
+            let (generation, fingerprint) = (installed.generation, installed.fingerprint.clone());
+            let wanted = HumanStage::Complete;
+            subscribe(world, registry, *root, fingerprint, generation, wanted);
+        }
+        true
+    });
+    world.resource_mut::<BuildJobs>().simple = simple;
+}
+
+fn subscribe(
+    world: &mut World,
+    registry: &HumanPackageRegistry,
+    root: Entity,
+    fingerprint: Fingerprint,
+    generation: u64,
+    wanted: HumanStage,
+) {
+    let completes = world
+        .get::<HumanActive>(root)
+        .is_some_and(|active| active.generation == generation);
     let recipe = fingerprint.shared();
     world.get_mut::<HumanRuntime>(root).unwrap().pending = Some(Pending {
         generation,
@@ -173,6 +244,7 @@ pub(super) fn enqueue(
         .any(|job| matches!(job.stage, Stage::Waiting));
     let job = if let Some(job) = jobs.jobs.iter_mut().find(|job| {
         !job.subscribers.is_empty()
+            && job.wanted == wanted
             && (!matches!(job.stage, Stage::Ready(_))
                 || (!waiting && matches!(job.stage, Stage::Ready(Ok(_)))))
             && job.registry.same_source(registry)
@@ -185,6 +257,7 @@ pub(super) fn enqueue(
     } else {
         jobs.jobs.push(Job {
             recipe,
+            wanted,
             registry: registry.clone(),
             subscribers: Vec::new(),
             running: BTreeSet::new(),
@@ -199,6 +272,7 @@ pub(super) fn enqueue(
         root,
         generation,
         age: 0,
+        completes,
         #[cfg(feature = "render")]
         uploads: default(),
         #[cfg(feature = "render")]
@@ -210,7 +284,9 @@ pub(super) fn enqueue(
         job.running.insert(root);
         HumanBuildState::Building
     };
-    world.entity_mut(root).insert(state);
+    if !completes {
+        world.entity_mut(root).insert(state);
+    }
 }
 
 fn subscribed(world: &World, sub: &Subscriber) -> bool {
@@ -239,12 +315,15 @@ fn foci(world: &mut World) -> Vec<Vec3> {
     vec![Vec3::ZERO]
 }
 
-fn priority(distance: f32, age: u64) -> i128 {
-    // At most 120 frames of distance advantage, even for an endless stream at the camera.
-    i128::from(age) - i128::from(distance.clamp(0., 120.).ceil() as u32)
+fn priority(distance: f32, age: u64, completes: bool) -> i128 {
+    // At most 120 frames of distance advantage, even for an endless stream at the camera. A human
+    // that shows nothing yet goes before the details of another one, but not for ever.
+    let shown = if completes { 600 } else { 0 };
+    i128::from(age) - i128::from(distance.clamp(0., 120.).ceil() as u32) - shown
 }
 
 pub(super) fn dispatch(world: &mut World) {
+    complete(world);
     if world.resource::<BuildJobs>().jobs.is_empty() {
         return;
     }
@@ -268,7 +347,7 @@ pub(super) fn dispatch(world: &mut World) {
                     .map(|focus| focus.distance(t.translation()))
                     .fold(f32::INFINITY, f32::min)
             });
-            std::cmp::Reverse(priority(distance, sub.age))
+            std::cmp::Reverse(priority(distance, sub.age, sub.completes))
         };
         for job in &mut jobs {
             job.subscribers.sort_by_cached_key(rank);
@@ -294,7 +373,9 @@ pub(super) fn dispatch(world: &mut World) {
     {
         for sub in &job.subscribers {
             job.running.insert(sub.root);
-            world.entity_mut(sub.root).insert(HumanBuildState::Building);
+            if !sub.completes {
+                world.entity_mut(sub.root).insert(HumanBuildState::Building);
+            }
         }
         let Some(pool) = AsyncComputeTaskPool::try_get() else {
             job.stage = Stage::Ready(Err(HumanError::new(
@@ -307,6 +388,7 @@ pub(super) fn dispatch(world: &mut World) {
         let cancelled = job.cancelled.clone();
         let recipe = job.recipe.clone();
         let registry = job.registry.clone();
+        let wanted = job.wanted;
         #[cfg(feature = "render")]
         let render = {
             let mut render = crate::surfaces::RenderCache::of(world);
@@ -320,6 +402,7 @@ pub(super) fn dispatch(world: &mut World) {
             registry
                 .build(
                     (*recipe).clone().validate()?,
+                    wanted,
                     &cancelled,
                     #[cfg(feature = "render")]
                     &render,
@@ -346,6 +429,7 @@ pub(crate) fn commit(world: &mut World) {
     #[cfg(feature = "render")]
     let mut budget = limits.max_uploads_per_frame;
     let mut commits = limits.max_commits_per_frame;
+    let mut simple = Vec::new();
     let mut jobs = std::mem::take(&mut world.resource_mut::<BuildJobs>().jobs);
     for job in &mut jobs {
         if let Stage::Running(task) = &mut job.stage
@@ -374,7 +458,8 @@ pub(crate) fn commit(world: &mut World) {
                 .pending
                 .as_ref()
                 .unwrap();
-            if !pending.fingerprint.current(world, sub.root) {
+            // A host can take its request away: the human that is there still gets its details.
+            if !sub.completes && !pending.fingerprint.current(world, sub.root) {
                 cancel_pending(world, sub.root);
                 return false;
             }
@@ -409,6 +494,12 @@ pub(crate) fn commit(world: &mut World) {
                 Err(error) => Err(error),
             };
             commits -= 1;
+            let rest = match result {
+                Ok(body) => (body.stage != HumanStage::Complete).then(|| job.registry.clone()),
+                // A failure of the rest leaves the simple form, and no second try.
+                Err(_) => None,
+            };
+            simple.push((sub.root, rest));
             apply(world, sub, result);
             false
         });
@@ -417,6 +508,13 @@ pub(crate) fn commit(world: &mut World) {
     #[cfg(feature = "render")]
     let slots = limits.max_active_builds.saturating_sub(jobs.len());
     world.resource_mut::<BuildJobs>().jobs = jobs;
+    let waiting = &mut world.resource_mut::<BuildJobs>().simple;
+    for (root, registry) in simple {
+        match registry {
+            Some(registry) => waiting.insert(root, registry),
+            None => waiting.remove(&root),
+        };
+    }
     refresh(world);
     #[cfg(feature = "render")]
     crate::lod::update(world, slots, &mut budget, &mut commits);

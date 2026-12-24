@@ -117,6 +117,45 @@ material Sweep {
   z = az * a + bz * b
 }
 
+// The way of tied hair over the head: from a root at azimuth `a` and polar angle `b` to a place at
+// `ga` and `gb`. From the forehead it goes around the side of the head and hangs lower than the
+// straight way by `sag`: most above the ear with `late` = 0.7, most behind it with 1.4. From the
+// crown and the back it takes the shortest way.
+material Route {
+  base = #ffffff
+  a = 0.0
+  b = 1.0
+  ga = 3.1415927
+  gb = 1.0
+  sag = 0.0
+  late = 1.0
+  t = 0.0
+  ax = sin(a) * sin(b)
+  ay = cos(b)
+  az = cos(a) * sin(b)
+  bx = sin(ga) * sin(gb)
+  by = cos(gb)
+  bz = cos(ga) * sin(gb)
+  dot = clamp(ax * bx + ay * by + az * bz, -0.9999, 0.9999)
+  sn = sqrt(1.0 - dot * dot)
+  angle = atan2({dot, sn})
+  u = sin((1.0 - t) * angle) / sn
+  v = sin(t * angle) / sn
+  turn = a + (ga - a) * t
+  low = b + (gb - b) * t + sag * sin(pow(t, late) * 3.14159265)
+  beside = smoothstep(-0.05, 0.45, az)
+  mx = lerp(ax * u + bx * v, sin(turn) * sin(low), beside)
+  my = lerp(ay * u + by * v, cos(low), beside)
+  mz = lerp(az * u + bz * v, cos(turn) * sin(low), beside)
+  size = sqrt(mx * mx + my * my + mz * mz) + 0.00001
+  y = my / size
+  // Below its widest place hair hangs down and does not follow the head inward.
+  round = sqrt(max(0.0001, 1.0 - y * y))
+  hangs = lerp(1.0, lerp(round, 1.0, 0.75) / round, clamp(-y * 1000.0, 0.0, 1.0)) / size
+  x = mx * hangs
+  z = mz * hangs
+}
+
 // Hair that leaves the head in a direction (tx, ty, tz) and turns down: the way from there after
 // a length `d`. It has turned most of the way after a length `bend`.
 material Fall {
@@ -175,7 +214,9 @@ palette even = [0.000, 0.127, 0.254, 0.378, 0.504, 0.635, 0.761, 0.853, 0.917, 0
 // The outline of the hair as a root sees it: around the forehead, back at the temple, down before
 // the ear, over the ear and down to the nape. `temples` tells from 0 to 1 how far it goes back at
 // the temples: a little on a woman, up to two centimeters on an old man. `bays` moves it at this
-// azimuth, from -1 to 1, so that it is no even line and not the same on both sides.
+// azimuth, from -1 to 1, so that it is no even line and not the same on both sides. `wave` is the
+// size of the bays: about three millimeters below hair that falls over the outline, and five where
+// hair is combed back and shows it.
 //
 // The outline is steep at the temple, beside the sideburn and behind the ear: a step of one
 // across it is a step of `steep` away from the crown. `inside` is the distance of the root.
@@ -185,12 +226,13 @@ material Hairline {
   polar = 0.0
   temples = 0.3
   bays = 0.0
+  wave = 0.035
   at = abs(angle) / 1.6
   after = at + 0.0125
   before = at - 0.0125
   man = smoothstep(0.36, 0.50, temples)
   nape = clamp((abs(angle) - 1.78) / 0.54, 0.0, 1.0)
-  limit = ramp(rim, at) - temples * ramp(bay, at) + man * ramp(burn, at) + 0.56 * nape * nape * (3.0 - 2.0 * nape) + 0.11 * smoothstep(2.3, 3.14, abs(angle)) + 0.035 * bays
+  limit = ramp(rim, at) - temples * ramp(bay, at) + man * ramp(burn, at) + 0.56 * nape * nape * (3.0 - 2.0 * nape) + 0.11 * smoothstep(2.3, 3.14, abs(angle)) + wave * bays
   slope = (ramp(rim, after) - ramp(rim, before) - temples * (ramp(bay, after) - ramp(bay, before)) + man * (ramp(burn, after) - ramp(burn, before))) / 0.04 + 6.2 * nape * (1.0 - nape)
   steep = min(3.0, sqrt(1.0 + slope * slope))
   inside = (limit - polar) / steep

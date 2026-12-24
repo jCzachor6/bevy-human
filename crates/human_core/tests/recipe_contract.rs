@@ -478,6 +478,17 @@ fn makeup_is_worn_by_part_and_checked_as_the_skin_is() {
         assert_eq!(error.code, ErrorCode::HumanUnknownControl);
     }
     assert!(with(json!({"moustache": {}})).is_err());
+    // The colour of a lipstick goes as far as the red of the lips, or as far as the recipe says.
+    let ends = |own: Value| {
+        let lips = altered(|v| {
+            v["skin"] = json!({"inputs": {"lip_fullness": 0.8}});
+            v["makeup"] = json!({"lipstick": {"inputs": own}});
+        });
+        let layers = skin::resolved(lips.unwrap().recipe()).layers;
+        layers["makeup/lipstick"].inputs["fullness"].clone()
+    };
+    assert_eq!(ends(json!({})), FaceInput::Number(0.8));
+    assert_eq!(ends(json!({"fullness": 0.3})), FaceInput::Number(0.3));
 }
 
 #[test]
@@ -812,6 +823,7 @@ fn physics_is_optional_and_excluded_from_rest_geometry() {
     assert_eq!(base.recipe().physics, Physics::default());
     let mut recipe = base.clone().into_recipe();
     recipe.physics.cloth.enabled = true;
+    recipe.physics.jelly.strength = 0.5;
     let active = recipe.validate().unwrap();
     assert_eq!(
         base.geometry_digest().unwrap(),
@@ -823,6 +835,10 @@ fn physics_is_optional_and_excluded_from_rest_geometry() {
     );
     // Moving cloth needs a rig.
     assert!(altered(|v| v["physics"]["cloth"]["enabled"] = json!(true)).is_err());
+    for strength in [-0.1, 2.1] {
+        let error = altered(|v| v["physics"]["jelly"]["strength"] = json!(strength)).unwrap_err();
+        assert_eq!(error.pointer, "/physics/jelly/strength");
+    }
     let error = altered(|v| v["physics"]["breasts"] = json!({"enabled": false})).unwrap_err();
     assert_eq!(error.pointer, "/physics/breasts");
 }

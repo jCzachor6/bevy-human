@@ -77,16 +77,19 @@ A script is a JSON file. Paths of recipes are relative to it. Positions are in m
 | `look`, `backdrop` | `studio`, the colour of the look | See [looks](#looks). |
 | `size`, `fps`, `seconds` | `[1280, 720]`, `30`, `0` | A film needs `seconds`. |
 | `settle` | `1` | The clips run for this many seconds before the first picture, so that moving hair settles. |
+| `loops` | `false` | `true` for a film that repeats: while the clips settle, the actors do what they do at the end, so the last picture leads to the first one. The length of the film is then a whole number of turns of each clip. |
 | `wind` | `[0, 0, 0]` | The velocity of the air in meters per second. It needs the feature `hair-motion`. |
 | `lamps` | None | Lamps beside those of the look: `from` and `aim` in meters, `lux` at the aim, `color`, `radius` of the front (`0.4`) and `shadows` (`false`). |
 | `actors[].at`, `yaw` | The origin, `0` | With `0` the human faces the camera, toward +Z. |
 | `actors[].clip`, `time`, `speed` | The clip of the recipe or an idle, `0`, `1` | `time` is the time of the clip in the first picture. The clip loops. |
 | `actors[].gaze` | `ahead` | `ahead`, `camera`, `{ "point": [x, y, z] }` or `{ "actor": index }`. |
+| `actors[].partner` | None | The index of the actor who dances with this one. The hands of both meet [when their clips hold them](poses-and-animation.md#two-humans-who-hold-hands). Give both the same `at`, `yaw` and `time`. |
 | `actors[].blink` | No blinks | The seed of the blinks. |
 | `actors[].lod` | Full detail | A detail level from 0 to 3. |
 | `actors[].moves` | Empty | Later places as `{ "t", "at", "yaw" }`. The actor moves at an even pace between them. |
 | `actors[].walks` | `false` | Stand, walk and run by the speed of the moves, blended as in a game, in place of one clip. The recipe pins `ual.core` and `human.motion`. |
-| `actors[].faces` | Empty | Expressions as `{ "t", "units" }` with facial units and their values, in place of the expression of the recipe. The face changes smoothly between them, and a list without units is a face at rest. The recipe needs a rig. |
+| `actors[].faces` | Empty | Expressions as `{ "t", "units" }` with facial units and their values, in place of the expression of the recipe. The face changes smoothly between them, [the brows and the lids first](poses-and-animation.md#a-face-that-changes), and a list without units is a face at rest. The recipe needs a rig. |
+| `actors[].looks` | Empty | `{ "t", "gaze", "head" }`, in place of `gaze`. From `t` on, the eyes look at `gaze`. `head` turns the head at `t` to the left of the actor, down, and toward its right shoulder, in degrees on top of the clip. Between two looks it turns smoothly. |
 | `camera[].view` | Required | `fixed` with `eye` and `target`, `head` with `actor`, `yaw`, `pitch`, `height` and `drop`, or `stage` with `height`, `middle`, `yaw` and `pitch`. |
 | `camera[].t`, `fov`, `f_stop` | `0`, `24`, all in focus | The camera moves smoothly from one shot to the next. |
 | `camera[].cut` | `false` | `true` jumps to this shot at its time. |

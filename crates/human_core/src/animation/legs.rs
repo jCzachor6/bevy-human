@@ -1,8 +1,9 @@
 //! The legs of an adapted clip. Two bodies have other proportions of thigh and calf, other
 //! ankles and other hips, so copied leg rotations put the feet somewhere near their places:
-//! they slide, float or sink. Here the ankles of the body take the scaled path of the ankles of
-//! the source, and hip and knee follow. A foot that stands still in the source stands still on
-//! each body, and a sole on the ground is on the ground.
+//! they slide, float or sink. Here the ball of each foot takes the scaled path of that of the
+//! source, and hip and knee follow. A foot that stands still in the source stands still on each
+//! body, also while it rolls or turns on its ball, and a sole on the ground is on the ground. A foot
+//! that points away from the ground, as in a crawl, takes the path of the ankle.
 use super::animation_error;
 use crate::{
     HumanResult, Quat, Vec3,
@@ -18,6 +19,10 @@ const LEGS: [[usize; 3]; 2] = [[55, 56, 57], [60, 61, 62]];
 const REACH: f32 = 0.9995;
 /// The hips go down by no more than this for a foot out of reach, on the source body.
 const DROP: f32 = 0.05;
+/// The ball leads a foot whose sole looks down by more than this (the cosine of 55 degrees), and the
+/// ankle one whose sole looks to the side. The feet of two bodies have other lengths, so the ball of a
+/// foot that points along a straight leg can be out of reach. The ankle never is.
+const FLAT: f32 = 0.57;
 
 pub(super) struct Legs {
     /// The length of the legs of the body in units of the legs of the source.
@@ -35,12 +40,18 @@ struct Leg {
     source_hip: Vec3,
     /// The hip of the body when it stands like the source in its rest pose.
     hip: Vec3,
+    /// The frame of the foot of the source in its rest pose.
+    source_foot: Quat,
+    /// By how much the way from the ankle to the ground below the ball is longer on the scaled
+    /// source than on the body. The ankles of two bodies lie several centimeters apart in the same sole.
+    ball: Vec3,
 }
 
-/// The hips and the ankles of a source pose, relative to its root and turned back with it.
+/// The hips and the feet of a source pose, relative to its root and turned back with it.
 pub(super) struct Steps {
     hips: Vec3,
-    ankles: [Vec3; 2],
+    /// The place of each ankle, and the direction of the foot.
+    feet: [(Vec3, Quat); 2],
     /// The turn of the root from its rest pose. The root of the body has the same.
     root: Quat,
 }
@@ -52,7 +63,8 @@ impl Steps {
         let [left, right] = LEGS;
         Self {
             hips: local((places[left[0]] + places[right[0]]) * 0.5),
-            ankles: [left, right].map(|leg| local(places[leg[2]])),
+            feet: [left, right]
+                .map(|leg| (local(places[leg[2]]), root.inverse() * rotations[leg[2]])),
             root,
         }
     }
@@ -77,12 +89,18 @@ impl Legs {
             let [thigh, calf] = bones(&target, joints);
             // Both soles are on the ground in the rest poses.
             let height = target(ankle).y + (source(hip).y - source(ankle).y) * scale;
+            // From an ankle to the ground below the ball. The next joint after the ankle is the ball.
+            let sole =
+                |at: &dyn Fn(usize) -> Vec3| (at(ankle + 1) - at(ankle)).with_y(-at(ankle).y);
+            let ball = sole(&source) * scale - sole(&target);
             Leg {
                 joints,
                 thigh,
                 calf,
                 source_hip: source(hip),
                 hip: target(hip).with_y(height),
+                source_foot: Quat::from_mat4(&profile.source_rest_global[ankle]).normalize(),
+                ball,
             }
         });
         let middle = (target(LEGS[0][0]) + target(LEGS[1][0])) * 0.5;
@@ -107,9 +125,13 @@ impl Legs {
         let mut pelvis = steps.root * hips - pelvis_turn * self.middle;
         let mut ways = [Vec3::ZERO; 2];
         let mut drop = 0.0f32;
-        for ((leg, ankle), way) in self.sides.iter().zip(steps.ankles).zip(&mut ways) {
+        for ((leg, (ankle, foot)), way) in self.sides.iter().zip(steps.feet).zip(&mut ways) {
             let hip = pelvis + pelvis_turn * local[leg.joints[0]].translation;
-            let place = leg.hip + (ankle - leg.source_hip) * self.scale;
+            // Where the ankle has to be for the ball to be in its place.
+            let tilt = foot * leg.source_foot.inverse();
+            let flat = ((tilt * Vec3::Y).y / FLAT).clamp(0.0, 1.0);
+            let turned = (tilt * leg.ball - leg.ball) * (flat * flat * (3.0 - 2.0 * flat));
+            let place = leg.hip + (ankle - leg.source_hip) * self.scale + turned;
             *way = steps.root * place - hip;
             // Wider hips need longer legs for the same step. The hips go down when a foot
             // under them is out of reach.

@@ -8,7 +8,7 @@
     },
     {
       "id": "human.wardrobe",
-      "revision": "generated-hm08-v3"
+      "revision": "sewn-hm08-v4"
     },
     {
       "id": "ual.core",
@@ -42,23 +42,33 @@
   "attachments": [
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/tunic"
+      "asset": "human.wardrobe/clothes/linen-underdress",
+      "inputs": {
+        "trim": "#7a3a34"
+      }
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/trousers"
+      "asset": "human.wardrobe/clothes/wool-dress",
+      "inputs": {
+        "primary": "#5e2229",
+        "trim": "#c4a970"
+      }
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/shoes"
+      "asset": "human.wardrobe/clothes/leather-boots",
+      "inputs": {
+        "primary": "#3d2c21"
+      }
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/belt"
+      "asset": "human.wardrobe/clothes/silver-circlet"
     },
     {
       "slot": "clothes",
-      "asset": "human.wardrobe/clothes/buckle"
+      "asset": "human.wardrobe/clothes/silver-necklace"
     }
   ],
   "body": {
@@ -128,6 +138,13 @@
         "wing": 0.7,
         "lower": 0.65,
         "smudge": 0.4
+      }
+    },
+    "lipstick": {
+      "inputs": {
+        "tint": "#5f1a30",
+        "strength": 0.9,
+        "gloss": 0.4
       }
     }
   },

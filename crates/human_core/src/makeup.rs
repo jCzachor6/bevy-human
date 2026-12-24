@@ -3,7 +3,8 @@
 //! Each part of the makeup is a layer of the painted skin (see [`Layer`]) with programs of its
 //! own, from `assets/ips/makeup`. A part that a recipe does not name is not worn. Makeup lies on
 //! the skin: where it covers a half of it, the colour, the gloss and the shade are half those of
-//! the makeup. The makeup around the eyes is painted on the fitted lids: see [`EyeChart`].
+//! the makeup. The makeup around the eyes is painted on the fitted lids: see [`EyeChart`]. The
+//! lipstick is painted on the rings of the lips, as the lips of the skin are.
 mod eyes;
 
 pub use eyes::{CANVAS, EYE, EyeChart};
@@ -78,6 +79,23 @@ pub const LAYERS: &[Layer] = &[
         ],
         programs: around_eyes!("eyeliner"),
     },
+    Layer {
+        name: "makeup/lipstick",
+        each_side: false,
+        over_seams: true,
+        dulls: false,
+        on_request: true,
+        inputs: &[
+            ("tint", InputKind::Color),
+            ("strength", PART),
+            ("gloss", PART),
+            ("fullness", PART),
+        ],
+        programs: &[
+            program!("lipstick", "lipstick", Lips, Color),
+            program!("lipstick_maps", "lipstick", Lips, Maps),
+        ],
+    },
 ];
 
 /// The parts that a recipe names, with their names.
@@ -85,6 +103,7 @@ pub fn parts(makeup: &Makeup) -> impl Iterator<Item = (&'static str, &SkinLayer)
     [
         ("eyeshadow", &makeup.eyeshadow),
         ("eyeliner", &makeup.eyeliner),
+        ("lipstick", &makeup.lipstick),
     ]
     .into_iter()
     .filter_map(|(name, part)| Some((name, part.as_ref()?)))
@@ -120,6 +139,13 @@ pub(crate) fn put_on(mut skin: Skin, makeup: Option<&Makeup>) -> Skin {
     for (name, part) in parts(makeup) {
         let mut part = part.clone();
         part.seed = part.seed.or(makeup.seed);
+        // A lipstick ends where the red of the lips ends, unless the recipe says otherwise.
+        if name == "lipstick"
+            && let Some(red) = skin.inputs.get("lip_fullness")
+        {
+            let own = part.inputs.entry("fullness".into());
+            own.or_insert_with(|| red.clone());
+        }
         skin.layers.insert(format!("{PREFIX}{name}"), part);
     }
     skin

@@ -4,7 +4,7 @@ Scalp hair for [bevy_human](https://crates.io/crates/bevy_human). Embedded Infin
 where the guides grow on a scalp chart, the path of each guide, and the strand maps. The
 builder fits the guides to the head of a generated body. Bevy draws the result.
 
-Release 0.7 is in progress. All five styles work for static, skinned and moving hair.
+Release 0.7 is in progress. All seven styles work for static, skinned and moving hair.
 
 ## Recipe
 
@@ -27,7 +27,7 @@ The optional `hair` object of a recipe selects the hair. Without it the scalp is
 
 | Field | Default | Value |
 | --- | --- | --- |
-| `style` | Required | `loose_waves`, `textured_crop`, `woven_braid`, `tied_tail`, or `tight_coils` |
+| `style` | Required | `loose_waves`, `textured_crop`, `woven_braid`, `tied_tail`, `tight_coils`, `low_knot`, or `half_tail` |
 | `seed` | `face.seed` | Integer from 0 to 4294967295 |
 | `length` | `1` | 0.7 to 1.3 |
 | `density` | `1` | 0.6 to 1.4 |

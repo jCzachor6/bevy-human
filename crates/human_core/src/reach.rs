@@ -1,0 +1,411 @@
+//! Hands that reach a point, and two humans who hold hands.
+//!
+//! A clip is made for one body, and a dance for one couple. On other bodies the hands of the same
+//! clips miss each other by a hand's breadth. Here the arms of a pose close that gap: a shoulder and
+//! an elbow turn, the elbow keeps its axis, and the hand turns only as far as a grip needs it. A
+//! hand that is already in its place stays there.
+use crate::{
+    Mat4, Quat, Vec3,
+    animation::bend,
+    rig::{LocalTransform, UAL1_JOINT_COUNT, UAL1_JOINT_NAMES, UAL1_JOINT_PARENTS},
+};
+
+/// The left or the right side of a human.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    Left,
+    Right,
+}
+
+/// How two hands hold each other.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Grip {
+    /// Palm on palm. The hands turn until the palms face each other.
+    #[default]
+    Palms,
+    /// At the fingers. Each hand keeps its direction, so one human can turn under the arm of the other.
+    Fingers,
+}
+
+/// A time in which a hand of one human holds a hand of the partner.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Hold {
+    /// The hand of the human who plays the clip, and the hand of the partner.
+    pub own: Side,
+    pub other: Side,
+    pub grip: Grip,
+    /// The hands are together from here to here, in seconds of the clip.
+    pub from: f32,
+    pub to: f32,
+    /// They come together in this time before, and part in this time after it.
+    pub fade: f32,
+}
+
+impl Hold {
+    /// Whether the hold lies in a clip of this length.
+    pub fn is_valid(&self, duration: f32) -> bool {
+        (0.0..=self.to).contains(&self.from)
+            && self.to <= duration + 1e-3
+            && self.fade.is_finite()
+            && self.fade >= 0.0
+    }
+
+    /// How firmly the hands hold each other at a time of a clip, from 0 to 1. A looping clip has a
+    /// `length`: a hold at its end goes on at its start.
+    pub fn weight(&self, time: f32, length: Option<f32>) -> f32 {
+        let at = |time: f32| {
+            let away = (self.from - time).max(time - self.to).max(0.0);
+            let near = (1.0 - away / self.fade.max(1e-4)).clamp(0.0, 1.0);
+            near * near * (3.0 - 2.0 * near)
+        };
+        match length {
+            Some(length) => at(time).max(at(time - length)).max(at(time + length)),
+            None => at(time),
+        }
+    }
+}
+
+/// The holds that count at a time of a clip, with their weights. A looping clip has a `length`. Two
+/// holds of the same hands, such as those at the end and at the start of a loop, count once, with the
+/// larger weight.
+pub fn due(holds: &[Hold], time: f32, length: Option<f32>) -> Vec<(Hold, f32)> {
+    let mut due: Vec<(Hold, f32)> = Vec::new();
+    for hold in holds {
+        let weight = hold.weight(time, length);
+        if weight <= 0.0 {
+            continue;
+        }
+        let hands = |hold: &Hold| (hold.own, hold.other, hold.grip);
+        match due
+            .iter_mut()
+            .find(|(other, _)| hands(other) == hands(hold))
+        {
+            Some((_, most)) => *most = most.max(weight),
+            None => due.push((*hold, weight)),
+        }
+    }
+    due
+}
+
+/// The palm lies at this part of the way from the wrist to the knuckle of the middle finger, and its
+/// skin this far before the bones, in meters of a hand of 10 cm from the wrist to that knuckle.
+const PALM: f32 = 0.80;
+/// The fingers hold at this part of that way.
+const FINGERS: f32 = 1.35;
+const SKIN: f32 = 0.016;
+/// An arm gets no straighter than this part of its length.
+const STRETCH: f32 = 0.995;
+/// The widest turn of a hand toward the other palm, as the tangent of half of the angle: 60 degrees.
+const TURN: f32 = 0.58;
+/// The length of the difference of the directions of two palms from which on it tells where they meet. It
+/// is 2 for palms that face each other.
+const CLEAR: f32 = 0.8;
+
+fn joint(name: &str) -> usize {
+    let is = |joint: &&str| *joint == name;
+    UAL1_JOINT_NAMES
+        .iter()
+        .position(is)
+        .expect("a canonical joint")
+}
+
+/// One arm of a pose in the space of the world.
+struct Arm {
+    joints: [usize; 4],
+    /// The turns of the collar bone, both bones of the arm and the hand.
+    turns: [Quat; 4],
+    shoulder: Vec3,
+    elbow: Vec3,
+    wrist: Vec3,
+    /// From the wrist to the middle of the palm, and the way out of the palm.
+    palm: Vec3,
+    out: Vec3,
+}
+
+impl Arm {
+    /// `root` is the transform of the human. `None` when the pose has no complete canonical rig.
+    fn of(pose: &[LocalTransform], root: &Mat4, side: Side, grip: Grip) -> Option<Self> {
+        if pose.len() < UAL1_JOINT_COUNT {
+            return None;
+        }
+        let (end, sign) = match side {
+            Side::Left => ("l", 1.0),
+            Side::Right => ("r", -1.0),
+        };
+        let own = |name: &str| joint(&format!("{name}_{end}"));
+        let joints = ["clavicle", "upperarm", "lowerarm", "hand"].map(own);
+        let (scale, turn, place) = root.to_scale_rotation_translation();
+        // From the root down to the hand.
+        let mut chain = vec![joints[3]];
+        while let Some(parent) = UAL1_JOINT_PARENTS[chain[chain.len() - 1]] {
+            chain.push(parent as usize);
+        }
+        let mut frame = (turn, place);
+        let mut frames = Vec::with_capacity(chain.len());
+        for index in chain.iter().rev() {
+            let local = &pose[*index];
+            frame = (
+                (frame.0 * local.rotation).normalize(),
+                frame.1 + frame.0 * (local.translation * scale),
+            );
+            frames.push((*index, frame));
+        }
+        let at = |index: usize| {
+            frames
+                .iter()
+                .find(|(own, _)| *own == index)
+                .map(|(_, f)| *f)
+        };
+        let [collar, upper, lower, hand] = joints.map(at);
+        let (collar, upper, lower, hand) = (collar?, upper?, lower?, hand?);
+        let knuckle = pose[own("middle_01")].translation * scale;
+        let out = hand.0 * (Vec3::X * sign);
+        let part = match grip {
+            Grip::Palms => PALM,
+            Grip::Fingers => FINGERS,
+        };
+        Some(Self {
+            joints,
+            turns: [collar.0, upper.0, lower.0, hand.0],
+            shoulder: upper.1,
+            elbow: lower.1,
+            wrist: hand.1,
+            palm: hand.0 * knuckle * part + out * (SKIN * knuckle.length() / 0.10),
+            out,
+        })
+    }
+
+    fn length(&self) -> f32 {
+        self.shoulder.distance(self.elbow) + self.elbow.distance(self.wrist)
+    }
+
+    /// Turn the hand about the wrist.
+    fn turn(&mut self, turn: Quat) {
+        self.turns[3] = (turn * self.turns[3]).normalize();
+        self.palm = turn * self.palm;
+        self.out = turn * self.out;
+    }
+
+    /// Bring the wrist to a point, and write the arm back into the pose.
+    fn place(&self, pose: &mut [LocalTransform], wrist: Vec3) {
+        let bones = [self.elbow - self.shoulder, self.wrist - self.elbow];
+        let most = self.length() * STRETCH;
+        let away = (wrist - self.shoulder).clamp_length_max(most);
+        let Some([upper, lower]) = bend(
+            away,
+            bones.map(Vec3::length),
+            bones.map(|bone| bone.normalize_or_zero()),
+            self.turns[1] * Vec3::X,
+        ) else {
+            return;
+        };
+        let [collar, old_upper, old_lower, hand] = self.turns;
+        let (upper, lower) = (upper * old_upper, lower * old_lower);
+        let [_, shoulder, elbow, end] = self.joints;
+        pose[shoulder].rotation = (collar.inverse() * upper).normalize();
+        pose[elbow].rotation = (upper.inverse() * lower).normalize();
+        pose[end].rotation = (lower.inverse() * hand).normalize();
+    }
+}
+
+/// The turn from one direction to another one, a part of it, and no more than [`TURN`]. It has no sine,
+/// so it is the same on each platform.
+fn toward(from: Vec3, to: Vec3, share: f32) -> Quat {
+    // Opposite directions have no axis.
+    let half = from.cross(to) / (1.0 + from.dot(to)).max(0.05);
+    let half = (half * share).clamp_length_max(TURN);
+    Quat::from_vec4(half.extend(1.0)).normalize()
+}
+
+/// The joints that [`reach`] and [`join`] turn: both arms from the shoulder to the wrist.
+pub fn joints() -> [usize; 6] {
+    [
+        "upperarm_l",
+        "lowerarm_l",
+        "hand_l",
+        "upperarm_r",
+        "lowerarm_r",
+        "hand_r",
+    ]
+    .map(joint)
+}
+
+/// Bring a palm of a pose to a point of the world. `root` is the transform of the human, and `weight`
+/// goes from 0, which keeps the pose, to 1. The result is how far the palm is from the point: an
+/// arm does not get longer.
+pub fn reach(
+    pose: &mut [LocalTransform],
+    root: &Mat4,
+    side: Side,
+    point: Vec3,
+    weight: f32,
+) -> Option<f32> {
+    let arm = Arm::of(pose, root, side, Grip::Palms)?;
+    let wrist = arm.wrist.lerp(point - arm.palm, weight.clamp(0.0, 1.0));
+    arm.place(pose, wrist);
+    let palm = Arm::of(pose, root, side, Grip::Palms).map(|arm| arm.wrist + arm.palm)?;
+    Some(palm.distance(point))
+}
+
+/// Join a hand of one human with a hand of another one, in the middle between both hands or as near
+/// to it as both arms reach. `weight` goes from 0 to 1. The result is the gap that stays between them.
+pub fn join(
+    poses: [&mut [LocalTransform]; 2],
+    roots: [&Mat4; 2],
+    sides: [Side; 2],
+    grip: Grip,
+    weight: f32,
+) -> Option<f32> {
+    let weight = weight.clamp(0.0, 1.0);
+    let [first, second] = poses;
+    let mut arms = [
+        Arm::of(first, roots[0], sides[0], grip)?,
+        Arm::of(second, roots[1], sides[1], grip)?,
+    ];
+    if grip == Grip::Palms {
+        // The palms face each other: one looks along this line, the other one against it.
+        let way = arms[1].wrist + arms[1].palm - arms[0].wrist - arms[0].palm;
+        let line = arms[0].out - arms[1].out + way.normalize_or_zero() * 0.3;
+        // Two palms that look the same way have no such line. Near to it a small move of a hand turns the
+        // line far, so the hands follow it less.
+        let share = weight * (line.length() / CLEAR).min(1.0);
+        let line = line.normalize_or(arms[0].out);
+        let turns = [
+            toward(arms[0].out, line, share),
+            toward(arms[1].out, -line, share),
+        ];
+        for (arm, turn) in arms.iter_mut().zip(turns) {
+            arm.turn(turn);
+        }
+    }
+    // The nearest point to the middle that both arms reach.
+    let mut point = arms
+        .iter()
+        .map(|arm| (arm.wrist + arm.palm) * 0.5)
+        .sum::<Vec3>();
+    for _ in 0..12 {
+        for arm in &arms {
+            let away = point - arm.palm - arm.shoulder;
+            point += away.clamp_length_max(arm.length() * STRETCH) - away;
+        }
+    }
+    let poses = [first, second];
+    for (arm, pose) in arms.iter().zip(poses) {
+        arm.place(pose, arm.wrist.lerp(point - arm.palm, weight));
+    }
+    let gap = arms.iter().map(|arm| {
+        let away = point - arm.palm - arm.shoulder;
+        (away.length() - arm.length() * STRETCH).max(0.0)
+    });
+    Some(gap.sum())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Arms of 54 cm that hang from shoulders 1.4 m above the ground, lifted to the front. The hands are
+    /// a little rolled.
+    fn human(size: f32) -> Vec<LocalTransform> {
+        let mut pose = vec![LocalTransform::default(); UAL1_JOINT_COUNT];
+        for (end, sign) in [("l", 1.0), ("r", -1.0)] {
+            let mut set = |name: &str, at: Vec3, turn: Quat| {
+                let own = &mut pose[joint(&format!("{name}_{end}"))];
+                own.translation = at * size;
+                own.rotation = turn;
+            };
+            set("clavicle", Vec3::new(0.18 * sign, 1.4, 0.0), Quat::IDENTITY);
+            let lifted = Quat::from_rotation_x(-0.5);
+            set("upperarm", Vec3::ZERO, lifted);
+            set("lowerarm", Vec3::NEG_Y * 0.28, lifted);
+            set("hand", Vec3::NEG_Y * 0.26, Quat::from_rotation_y(0.5));
+            set("middle_01", Vec3::NEG_Y * 0.1, Quat::IDENTITY);
+        }
+        pose
+    }
+
+    fn palm(pose: &[LocalTransform], root: &Mat4, side: Side, grip: Grip) -> (Vec3, Vec3) {
+        let arm = Arm::of(pose, root, side, grip).unwrap();
+        (arm.wrist + arm.palm, arm.out)
+    }
+
+    #[test]
+    fn the_hands_of_two_sizes_meet_and_nothing_else_moves() {
+        let mut man = human(1.1);
+        let mut woman = human(0.85);
+        let before = [man.clone(), woman.clone()];
+        // They face each other somewhere in the world.
+        let place = Mat4::from_rotation_y(0.6) * Mat4::from_translation(Vec3::new(3.0, 0.2, -1.0));
+        let away = |z: f32, turn: f32| {
+            place * Mat4::from_translation(Vec3::Z * z) * Mat4::from_rotation_y(turn)
+        };
+        let roots = [away(-0.42, 0.0), away(0.42, std::f32::consts::PI)];
+        let sides = [Side::Left, Side::Left];
+        for grip in [Grip::Fingers, Grip::Palms] {
+            let gap = join(
+                [&mut man, &mut woman],
+                [&roots[0], &roots[1]],
+                sides,
+                grip,
+                1.0,
+            );
+            assert!(gap.unwrap() < 1e-5, "{gap:?}");
+            let [(a, out), (b, back)] =
+                [(&man, 0), (&woman, 1)].map(|(pose, i)| palm(pose, &roots[i], sides[i], grip));
+            assert!(a.distance(b) < 1e-4, "{grip:?}: {a} {b}");
+            // Only a grip of palms turns the hands.
+            assert_eq!(out.dot(back) < -0.99, grip == Grip::Palms, "{out} {back}");
+        }
+        for (pose, before) in [&man, &woman].into_iter().zip(&before) {
+            for (index, name) in UAL1_JOINT_NAMES.iter().enumerate() {
+                let own = joints().contains(&index) && name.ends_with("_l");
+                assert_eq!(pose[index] != before[index], own, "{name}");
+            }
+        }
+        // Hands out of reach come as near as the arms allow, and a weight of zero keeps the pose.
+        let far = away(1.6, std::f32::consts::PI);
+        let mut kept = before[1].clone();
+        let gap = |woman: &mut [LocalTransform], weight| {
+            let mut man = before[0].clone();
+            let roots = [&roots[0], &far];
+            join([&mut man, woman], roots, sides, Grip::Fingers, weight).unwrap()
+        };
+        assert!(gap(&mut kept, 0.0) > 0.5 && kept == before[1]);
+        assert!(gap(&mut kept, 1.0) > 0.5 && kept != before[1]);
+    }
+
+    #[test]
+    fn a_hold_over_the_end_of_a_loop_counts_once_and_stays_firm() {
+        let hold = |from: f32, to: f32| Hold {
+            own: Side::Left,
+            other: Side::Right,
+            grip: Grip::Palms,
+            from,
+            to,
+            fade: 0.4,
+        };
+        let holds = [hold(0.0, 3.0), hold(9.0, 10.0)];
+        for time in [0.0, 0.2, 9.0, 9.9, 10.0] {
+            assert_eq!(
+                due(&holds, time, Some(10.0)),
+                [(hold_at(&holds, time), 1.0)]
+            );
+        }
+        assert!(due(&holds, 5.0, Some(10.0)).is_empty());
+        let [(_, fading)] = due(&holds, 3.2, Some(10.0))[..] else {
+            panic!("one hold fades");
+        };
+        assert!((fading - 0.5).abs() < 1e-4);
+        assert!(!hold(9.0, 11.0).is_valid(10.0) && !hold(2.0, 1.0).is_valid(10.0));
+    }
+
+    /// The first hold that counts at all at a time.
+    fn hold_at(holds: &[Hold], time: f32) -> Hold {
+        let counts = |hold: &&Hold| hold.weight(time, Some(10.0)) > 0.0;
+        *holds.iter().find(counts).unwrap()
+    }
+}

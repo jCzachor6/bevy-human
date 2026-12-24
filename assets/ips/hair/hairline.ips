@@ -4,8 +4,9 @@
 // begins. A style combs them by four
 // angles: at the forehead, the temples, before the ears and at the nape. An angle of 0 leads up
 // to the crown, a quarter turn to the back of the head, a half turn down. With a part, the hair
-// beside it leaves it to both sides. Tied hair is long there, lies close and runs to the tie. The
-// part and the tie are those of the programs of the styles: they share their streams.
+// beside it leaves it to both sides. Tied hair is long there, lies close and runs to the tie. Hair
+// that a low knot gathers does so at the sides and the nape. The part and the tie are those of
+// the programs of the styles: they share their streams.
 import chart from "layout.ips"
 
 asset Hairline {
@@ -18,7 +19,7 @@ asset Hairline {
   input f32 temple = 1.3
   input f32 side = 2.4
   input f32 nape = 3.0
-  // 0 coils, 1 parted, 2 tied
+  // 0 coils, 1 parted, 2 tied, 3 parted with a low knot
   input i32 mode = 0
   output list point roots
   output list point groups
@@ -33,28 +34,49 @@ asset Hairline {
     stream.pop()
     first = 0
     // The strips. Those of the forehead stand closer, because everybody looks there.
-    for i in 0..176 {
+    // Hair that is combed back shows its whole outline: there the bays are larger, and more strips
+    // and single hairs begin in it.
+    wave = 0.035
+    strips = 176
+    fine = 96.0
+    if (mode == 2) { wave = 0.055; strips = 380; fine = 200.0 }
+    for i in 0..strips {
       stream.push(seed.initial().fork("soft").fork(i))
-      place = chart.Along(t = (float(i) + (0.0 to 1.0)) / 176.0 * 2.0 - 1.0)
+      place = chart.Along(t = (float(i) + (0.0 to 1.0)) / float(strips) * 2.0 - 1.0)
       a = place.angle
-      line = chart.Hairline(angle = a, temples = temples, bays = bays(a))
-      // Below hair that stands up at the forehead only the first centimeter shows.
+      line = chart.Hairline(angle = a, temples = temples, bays = bays(a), wave = wave)
       stands = standing(a, front, mode)
-      b = line.limit + line.steep * (0.030 - lerp(0.150, 0.080, stands) * (0.0 to 1.0))
-      size = (0.15 to 0.25) * length * lerp(1.0, 0.45, stands)
+      deep = 0.0 to 1.0
+      b = line.limit + line.steep * (0.030 - 0.150 * deep)
+      size = (0.15 to 0.25) * length
       width = (0.036 to 0.052) * sqrt(fullness)
-      stream.pop()
       tile = 8
+      if (stands > 0.3) {
+        // Beside a part everybody sees the first hairs. They have all lengths, and before the outline
+        // only a few of them stand alone.
+        b = line.limit + line.steep * (0.016 - 0.130 * pow(deep, 0.8))
+        size = (0.07 + 0.20 * pow(0.0 to 1.0, 1.5)) * length
+        width = width * 0.62
+        if (deep < 0.30) { tile = 11 }
+      }
+      if (mode == 2) {
+        // It gets denser over the first centimeter: a few hairs, then narrow strips, then wide ones.
+        b = line.limit + line.steep * (0.018 - 0.170 * deep)
+        size = (0.10 + 0.15 * pow(0.0 to 1.0, 0.8)) * length
+        width = width * lerp(0.42, 1.10, smoothstep(0.15, 0.75, deep))
+        if (deep < 0.20) { tile = 11 }
+      }
+      stream.pop()
       if (mode == 0) { tile = 3; size = size * 0.55 }
       grow(4194304 + i, 2, tile, first, a, b, size, width, front, temple, side, nape, 0.16, curl, part, mode)
       first = first + 1
     }
     // Single hairs before the outline. Every fourth is a few hairs together.
-    for i in 0..int(96.0 * fullness) {
+    for i in 0..int(fine * fullness) {
       stream.push(seed.initial().fork("fine").fork(i))
       place = chart.Along(t = -1.0 to 1.0)
       a = place.angle
-      line = chart.Hairline(angle = a, temples = temples, bays = bays(a))
+      line = chart.Hairline(angle = a, temples = temples, bays = bays(a), wave = wave)
       b = line.limit + line.steep * (0.065 - 0.100 * sqrt(0.0 to 1.0))
       size = 0.05 to 0.17
       stream.pop()
@@ -73,7 +95,7 @@ asset Hairline {
   // Whether the hair stands up at an azimuth: at the forehead of a style with a part that combs
   // it back there.
   standing(a: f32, front: f32, mode: i32) -> f32 {
-    if (mode != 1) { return 0.0 }
+    if (mode != 1 && mode != 3) { return 0.0 }
     return smoothstep(1.2, 0.6, front) * smoothstep(1.0, 0.3, abs(a))
   }
 
@@ -93,7 +115,27 @@ asset Hairline {
     stream.pop()
     goal = chart.Scalp(azimuth = 3.14159265 + tie.x, polar = tie.y)
     long = size
-    if (mode == 2) { long = size * 2.3; own = own * 0.35; bend = bend * 0.2; rise = rise * 0.16 }
+    if (mode == 2) {
+      // Most hair runs to the tie. Every third single hair is too short for it: it stands off a
+      // little and curls.
+      if (kind == 3 && id % 3 == 0) {
+        own = own * 1.4
+        bend = bend * 1.5
+        rise = rise * 0.6
+      } else {
+        long = size * 2.3
+        own = own * 0.5
+        bend = bend * 0.3
+        rise = rise * 0.2
+      }
+    }
+    if (mode == 3) {
+      close = smoothstep(0.7, 1.3, far)
+      long = size * lerp(1.0, 1.7, close)
+      own = own * lerp(1.0, 0.4, close)
+      bend = bend * lerp(1.0, 0.3, close)
+      rise = rise * lerp(1.0, 0.3, close)
+    }
     roots = {s.u, s.v}
     groups = {float(id), float(id)}
     ranges = {float(order * 5), 5.0}
@@ -101,14 +143,16 @@ asset Hairline {
     oval(s.u * 512.0, s.v * 256.0, 1.5, 1.5, #e8c8a0)
     turned = -1.0
     if (a < 0.0) { turned = 1.0 }
-    if (mode == 1) {
+    if (mode == 1 || mode == 3) {
       // Away from the part. Beside it the hair lies down to its side at once.
       stands = standing(a, front, mode)
       half = chart.Side(at = part, polar = b, sx = s.sx, sz = s.sz)
       turned = -half.sign
       beside = abs(s.sx * s.down - half.line)
-      way = max(way, lerp(lerp(1.35, 0.85, stands), 0.0, smoothstep(0.02, 0.30, beside)))
-      rise = rise + 0.45 * stands
+      // It lies along the hair that is combed over it, and each hair a little otherwise.
+      way = max(way, lerp(1.35, 1.0 * stands, smoothstep(0.02, 0.45, beside)))
+      own = own * lerp(1.0, 2.6, stands)
+      rise = rise * lerp(1.0, 0.8, stands)
     }
     x = s.px
     y = s.py

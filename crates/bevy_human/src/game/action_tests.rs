@@ -63,6 +63,7 @@ fn clip_of(
         times,
         samples,
         rest_root: LocalTransform::default(),
+        holds: Vec::new(),
     })
 }
 

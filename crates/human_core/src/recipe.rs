@@ -326,6 +326,8 @@ pub struct Makeup {
     pub eyeshadow: Option<SkinLayer>,
     /// A dark line along the lashes, with or without a wing.
     pub eyeliner: Option<SkinLayer>,
+    /// Colour on the red of the lips, matt or glossy.
+    pub lipstick: Option<SkinLayer>,
 }
 
 /// Scalp hair that this project generates from its own programs. The style, seed, length,
@@ -451,15 +453,19 @@ pub enum HairStyle {
     WovenBraid,
     TiedTail,
     TightCoils,
+    LowKnot,
+    HalfTail,
 }
 
 impl HairStyle {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::LooseWaves,
         Self::TexturedCrop,
         Self::WovenBraid,
         Self::TiedTail,
         Self::TightCoils,
+        Self::LowKnot,
+        Self::HalfTail,
     ];
 
     /// The name in a recipe.
@@ -470,6 +476,8 @@ impl HairStyle {
             Self::WovenBraid => "woven_braid",
             Self::TiedTail => "tied_tail",
             Self::TightCoils => "tight_coils",
+            Self::LowKnot => "low_knot",
+            Self::HalfTail => "half_tail",
         }
     }
 
@@ -479,8 +487,9 @@ impl HairStyle {
             Self::LooseWaves => 0.35,
             Self::TexturedCrop => 0.20,
             Self::WovenBraid => 0.25,
-            Self::TiedTail => 0.30,
+            Self::TiedTail | Self::LowKnot => 0.30,
             Self::TightCoils => 0.85,
+            Self::HalfTail => 0.35,
         }
     }
 }
@@ -599,12 +608,29 @@ pub struct Animation {
 #[serde(default, deny_unknown_fields)]
 pub struct Physics {
     pub cloth: ClothPhysics,
+    pub jelly: JellyPhysics,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ClothPhysics {
     pub enabled: bool,
+}
+
+/// The soft parts of an adult body follow its movement a little late: more on a heavy human, and
+/// nearly nothing on a lean one.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct JellyPhysics {
+    /// 1 is natural, and 0 is none.
+    #[schemars(range(min = 0.0, max = 2.0))]
+    pub strength: f64,
+}
+
+impl Default for JellyPhysics {
+    fn default() -> Self {
+        Self { strength: 1.0 }
+    }
 }
 
 /// Hard caps for untrusted recipes. Callers may select smaller limits.
