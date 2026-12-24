@@ -70,8 +70,8 @@ movement a little late, as they do in life.
 
 ![A human appears in a simple form, and the details follow](docs/images/appear.webp)
 
-A human [stands in the world after 0.4 seconds](docs/integration.md#a-human-appears-at-once) and has all details after three, while
-the game runs. The next time it comes from the disk: complete in a quarter of a second. (Measured on an Apple M5; see
+A human [stands in the world after half a second](docs/integration.md#a-human-appears-at-once), with clothes that hang, and has all
+details after three, while the game runs. The next time it comes from the disk: complete in a third of a second. (Measured on an Apple M5; see
 [Performance](docs/performance.md).) Detail levels are there for crowds, and a server needs no renderer.
 
 ### And out again
