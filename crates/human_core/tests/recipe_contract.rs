@@ -592,6 +592,19 @@ fn the_face_takes_its_colours_from_the_hair_and_its_brows_from_the_body() {
     let of = |face: &human_core::recipe::Face, name: &str| number(&face.eyebrows.inputs[name]);
     assert!(of(&woman, "thickness") < of(&man, "thickness"));
     assert!(of(&woman, "height") > of(&man, "height"));
+    // Men have bushy brows, women groomed ones, and a recipe can ask for the other kind. The hairs of
+    // an old man are longer.
+    assert_eq!([&woman, &man].map(|face| of(face, "bushy")), [0.0, 1.0]);
+    let wild = face(|v| {
+        v["body"]["gender"] = json!(0);
+        v["face"] = json!({"eyebrows": {"inputs": {"bushy": 1}}});
+    });
+    assert_eq!(of(&wild, "thickness"), of(&man, "thickness"));
+    let old = face(|v| {
+        v["body"]["gender"] = json!(1);
+        v["body"]["age"] = json!(0.8);
+    });
+    assert!(of(&old, "length") > 1.2 * of(&man, "length"));
     assert!(number(&woman.lashes.inputs["lower"]) > number(&man.lashes.inputs["lower"]));
     // What the recipe sets stays, and nothing changes the recipe itself. It measures the shape of
     // the brows by the usual ones of the body.

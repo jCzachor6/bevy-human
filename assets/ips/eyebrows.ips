@@ -1,6 +1,9 @@
-// One brow. The generator plants a hair on the face for each entry of the two lists, and
+// One brow. The generator plants a hair on the face for each entry of the lists, and
 // the image gives the colours. `x` runs along the brow from the nose (0) to the tail (1).
 // `y` runs across it from the lower edge (-1) to the upper edge (1).
+//
+// There are two kinds: a groomed brow with even edges and a fine tail, and a bushy one with
+// longer, wilder hairs, no clean edge and a blunt tail. `bushy` mixes them.
 // Variety: medium
 asset Eyebrows {
   size 1024x512
@@ -8,6 +11,8 @@ asset Eyebrows {
   input color tint = #4a3524
   // The share of gray hairs.
   input f32 gray = 0.0
+  // 0 is the groomed brow, and 1 the bushy one.
+  input f32 bushy = 0.0
   // The line of the brow on the reference head, at even steps from the nose to the tail: the
   // distance from the middle of the face, the height above the eye, half of the height of the
   // brow and the rise of its arch, in micrometers.
@@ -18,17 +23,23 @@ asset Eyebrows {
   // How far the hair turns up to its tip in tenths of a degree, the height of the tip above
   // the skin and the width in micrometers, and the tone in thousandths.
   output list rect shapes
+  // The same three lists for the bushy brow.
+  output list rect bushy_line
+  output list rect bushy_roots
+  output list rect bushy_shapes
 
   const distribution typical = gaussian(mean = 0.0, sigma = 0.45)
 
   draw {
+    wild = clamp(bushy, 0.0, 1.0)
     // The top half is the bed: the hairs and their shade on the skin, from above the brow
     // to below it. It shows between the raised hairs, and alone from afar.
     layer bed(alpha = surface.source_over) {
-      groom(tint, gray)
+      groom(tint, gray, 1.0 - wild)
+      bush(tint, gray, wild)
     }
     shade = color.mix(color.shade(tint, -2), #6e6862, 0.7 * gray)
-    surface.paint(mask.from(bed).blur(11.0), color.set_a(shade, 84), blend = surface.source_over)
+    surface.paint(mask.from(bed).blur(11.0), color.set_a(shade, int(lerp(84.0, 128.0, wild))), blend = surface.source_over)
     surface.paint(bed.blur(0.7), blend = surface.source_over)
 
     // The bottom half holds eight rows of hair colour from dark to light, each from the root at
@@ -46,6 +57,7 @@ asset Eyebrows {
     }
     surface.paint(rows, blend = surface.source_over)
     outline()
+    bushy_outline()
   }
 
   // The brow of a calm face rests nearly level. A head that drops toward the nose looks stern,
@@ -59,6 +71,19 @@ asset Eyebrows {
       x = float(i) / 16.0
       rise = 0.32 + 0.68 * smoothstep(-0.05, peak, x) - 0.92 * smoothstep(peak - 0.04, 1.15, x)
       line = {round(1000.0 * (10.5 + 49.0 * x - 3.2 * x * x * x * x)), 15600, round(4900.0 * height(x)), round(4300.0 * rise)}
+    }
+  }
+
+  // A bushy brow is nearly straight. Its body is as high at the nose as at the arch, and half of
+  // that height is left at the tail.
+  bushy_outline() {
+    stream.push(seed.initial().fork("bushy peak"))
+    peak = 0.50 to 0.62
+    stream.pop()
+    for i in 0..17 {
+      x = float(i) / 16.0
+      rise = 600.0 + 900.0 * smoothstep(0.0, 0.5, x) - 3000.0 * smoothstep(peak, 1.05, x)
+      bushy_line = {round(1000.0 * (9.6 + 47.0 * x - 2.4 * x * x * x * x)), 15600, round(4600.0 * bulk(x)), round(rise)}
     }
   }
 
@@ -78,12 +103,18 @@ asset Eyebrows {
     return (0.70 + 0.30 * smoothstep(0.0, 0.18, x)) * (1.0 - 0.84 * smoothstep(0.44, 1.03, x))
   }
 
+  // The same for a bushy brow.
+  bulk(x: f32) -> f32 {
+    return (0.62 + 0.38 * smoothstep(0.0, 0.24, x)) * (1.0 - 0.46 * smoothstep(0.55, 1.0, x))
+  }
+
   // A place on the bed in pixels.
   at(x: f32, y: f32) -> vec2 {
     return {(x + 0.05) / 1.12 * 1024.0, 128.0 - y * 88.0}
   }
 
-  groom(ink: color, share: f32) {
+  // The hairs of a groomed brow. All are listed, and the first `drawn` of them are on the bed.
+  groom(ink: color, share: f32, drawn: f32) {
     clumps = seed.initial().fork("clumps")
     stream.push(seed.initial().fork("hairs"))
     for i in 0..820 {
@@ -115,10 +146,93 @@ asset Eyebrows {
         width = width * (0.66 + 0.34 * fine)
         roots = {round(x * 1000.0), round(y * 1000.0), round(angle * 10.0), round(length * 1000.0)}
         shapes = {round(turn * 10.0), round(lift * 1000.0), round(width * 1000.0), round(tone * 999.0)}
-        stroke(x, y, angle, turn, length, width, color.shade(hair(int(tone * 7.99), ink, share), -1))
+        if (float(i) < 820.0 * drawn) {
+          stroke(x, y, angle, turn, length, width, color.shade(hair(int(tone * 7.99), ink, share), -1))
+        }
       }
     }
     stream.pop()
+  }
+
+  // The hairs of a bushy brow. They differ in length, width and direction, some cross the others,
+  // and they stand off the skin. The edges are uneven, and a few hairs stand alone between the
+  // brows and below the arch.
+  bush(ink: color, share: f32, drawn: f32) {
+    clumps = seed.initial().fork("bushy clumps")
+    stream.push(seed.initial().fork("bushy hairs"))
+    for i in 0..1100 {
+      step = 0.17 + float(i) * 0.61803399
+      along = step - floor(step)
+      x = 1.0 - pow(1.0 - along, 0.74)
+      nose = 1.0 - smoothstep(0.0, 0.26, x)
+      // Dense in the middle, and loose toward both edges.
+      y = 1.04 * (-1.0 to 1.0 with typical)
+      if (chance(0.22)) { y = -1.15 to 1.15 }
+      edge = noise.fbm(x * 9.0, 4.0, 3, clumps)
+      if (y < 0.0) { edge = noise.fbm(x * 9.0, 11.0, 3, clumps) }
+      y = clamp(y * (1.0 + 0.45 * edge) * (1.0 - 0.18 * nose) - 0.02 - 0.20 * nose, -1.35, 1.35)
+      low = clamp(0.5 - 0.5 * y, 0.0, 1.0)
+      side = lerp(-15.0, 42.0, low) * (1.0 - 0.5 * smoothstep(0.35, 0.95, x))
+      angle = lerp(side, 84.0, pow(nose, 0.85))
+      angle = angle + 36.0 * (1.0 - 0.3 * nose) * noise.fbm(x * 13.0, y * 1.5, 2, clumps) + (-13.0 to 13.0)
+      if (chance(0.14)) { angle = angle + (-38.0 to 38.0) * (1.0 - 0.4 * nose) }
+      turn = lerp(lerp(8.0, -16.0, low), -32.0, nose) + (-16.0 to 16.0)
+      length = lerp(9.2, 6.6, smoothstep(0.55, 1.0, x)) * (1.0 - 0.42 * nose) * (1.0 - 0.14 * low)
+      length = length * (0.60 to 1.18)
+      if (chance(0.06)) { length = length * 1.35 }
+      lift = lerp(1.05, 1.45, nose) * (0.55 to 1.6)
+      width = (0.070 to 0.120) * (1.0 - 0.22 * nose)
+      tone = 0.0 to 1.0
+      // The brow begins and ends with single hairs, and it is not even in between.
+      patch = clamp(0.80 + 0.70 * noise.fbm(x * 7.0, y * 1.3, 2, clumps.fork(1)), 0.25, 1.0)
+      kept = (0.0 to 1.0) < (0.10 + 0.90 * smoothstep(-0.06, 0.28, x)) * (1.0 - 0.70 * smoothstep(0.78, 1.0, x)) * patch
+      alone = 0.0 to 1.0
+      if (alone < 0.016) {
+        // Between the brows.
+        kept = true
+        x = -0.17 to 0.0
+        y = -0.9 to 0.3
+        angle = 58.0 to 118.0
+        length = 2.2 to 4.4
+        width = 0.045 to 0.065
+      } else if (alone < 0.045) {
+        // Below the arch.
+        kept = true
+        x = 0.28 to 0.92
+        y = -1.85 to -1.15
+        angle = 5.0 to 50.0
+        length = 2.4 to 4.6
+        width = 0.045 to 0.07
+      }
+      if (kept) {
+        bushy_roots = {round(x * 1000.0), round(y * 1000.0), round(angle * 10.0), round(length * 1000.0)}
+        bushy_shapes = {round(turn * 10.0), round(lift * 1000.0), round(width * 1000.0), round(tone * 999.0)}
+        if (float(i) < 1100.0 * drawn) {
+          bristle(x, y, angle, turn, length, width, color.shade(hair(int(tone * 7.99), ink, share), -1))
+        }
+      }
+    }
+    stream.pop()
+  }
+
+  // One hair of the bushy brow on the bed. A millimeter along the brow has 19.4 pixels, and one
+  // across it as many as the height of the brow leaves.
+  bristle(x: f32, y: f32, angle: f32, turn: f32, length: f32, width: f32, ink: color) {
+    a = at(x, y)
+    unit = {19.4, 88.0 / (4.6 * bulk(clamp(x, 0.0, 1.0)))}
+    first = (angle + turn * 0.25) * 0.01745329
+    last = (angle + turn * 0.75) * 0.01745329
+    // No hair reaches the border of the bed, or the strip would end in a cut.
+    up = (sin(first) + sin(last)) * unit.y * length * 0.5
+    fits = 1.0
+    if (up > a.y - 10.0) { fits = max(a.y - 10.0, 0.0) / up }
+    if (-up > 246.0 - a.y) { fits = max(246.0 - a.y, 0.0) / -up }
+    b = a + {cos(first) * unit.x, -sin(first) * unit.y} * length * 0.5 * fits
+    c = b + {cos(last) * unit.x, -sin(last) * unit.y} * length * 0.5 * fits
+    ab = (a + b) * 0.5
+    bc = (b + c) * 0.5
+    curve(a, ab, b, width * 24.0, color.set_a(ink, 185))
+    curve(b, bc, c, width * 15.0, color.set_a(ink, 125))
   }
 
   // One hair on the bed, which has 17.6 pixels for a millimeter.
