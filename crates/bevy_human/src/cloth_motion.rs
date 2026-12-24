@@ -68,9 +68,9 @@ use std::{
 /// ordinary skinning.
 ///
 /// The garments move at the detail level L0 while they are visible. Their solver follows the
-/// clock of the actor, so a pause freezes them. A seek, another clip, a teleport and
-/// [`HumanSimulationReset`](crate::HumanSimulationReset) start them again: in the frame of a start
-/// they hang still in the current pose already.
+/// clock of the actor, so a pause freezes them. A teleport takes them along as they hang. A seek,
+/// another clip and [`HumanSimulationReset`](crate::HumanSimulationReset) start them again: in the
+/// frame of a start they hang still in the current pose already.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[require(HumanClothMotionStatus, SimulationEpoch)]
 pub struct HumanClothMotion;
@@ -651,13 +651,14 @@ fn advance(
             } else {
                 time.delta_secs()
             };
-            let seen = Seen::new(epoch, animation);
+            let seen = Seen::new(epoch.count, animation);
             let mut frame = ClothFrame {
                 joints: pose,
                 root: transform.to_matrix(),
                 delta,
                 wind: wind.0,
                 speed: epoch.speed,
+                jumps: epoch.jumps,
                 start: 0,
             };
             let stop = |commands: &mut Commands, reason: String, waits| {

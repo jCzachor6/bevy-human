@@ -1278,7 +1278,8 @@ commands.entity(root).remove::<HumanClothMotion>();
 - The garments move at the detail level L0 while they are visible. At a reduced level and on a hidden
   human the solver releases its memory. It starts from the current pose when the garments come back.
 - The solver uses the clock of the actor, as the hair does. It makes 120 steps in a second at any frame rate.
-  A pause freezes the garments.
+  A pause freezes the garments, and a teleport takes them along as they hang. A seek, another clip, another root-motion
+  policy and `HumanSimulationReset` start them again.
 - `HumanWind` moves the garments and the hair.
 - The root can turn, move and have one scale on all axes.
 - The solver counts against `HumanResourceLimits::mesh_bytes`.

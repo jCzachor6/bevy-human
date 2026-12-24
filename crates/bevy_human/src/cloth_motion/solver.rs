@@ -41,14 +41,11 @@ const PULLS: usize = 4;
 const MOST_STEPS: usize = 8;
 /// The steps in which a start carries the body from its rest pose into the pose of the frame.
 const START_STEPS: usize = 24;
-/// Then the body stands, and the cloth comes to rest before a view shows it: the steps, the length
-/// of each as a part of a usual one, and the part of its friction that the cloth has. Without
-/// friction it slides off an arm at once, where it would creep for a second. The last steps are
-/// usual ones, so nothing changes with the first step after the start.
-const RESTS: [(usize, f32, f32); 2] = [(60, 1.5, 0.0), (24, 1.0, 1.0)];
-/// The part of its speed that the cloth loses in a second meanwhile, so that it falls into its
-/// place and does not swing there.
-const STILL: f32 = 5.0;
+/// Then the body stands for so many steps, and the cloth comes to rest before a view shows it. It
+/// loses this part of its speed in a second meanwhile, so that it falls into its place and does not
+/// swing there. With less the panels of a cloak fall behind the arms.
+const REST_STEPS: usize = 120;
+const STILL: f32 = 6.0;
 /// The cloth starts again after a longer frame, in seconds. A start can make a long frame itself, so
 /// the next frames take no notice of it.
 const LONGEST: f64 = 0.25;
@@ -72,6 +69,8 @@ pub(crate) struct ClothFrame {
     pub wind: Vec3,
     /// The velocity of the root in meters per second, in the world. A start gives it to the cloth.
     pub speed: Vec3,
+    /// The root jumped when this value changes. The cloth goes along as it is.
+    pub jumps: u64,
     /// The cloth starts again from the pose of this frame when the value changes.
     pub start: u64,
 }
@@ -157,7 +156,6 @@ struct Step {
     ride: Vec3,
     leave: Vec3,
     still: f32,
-    grip: f32,
     begin: f32,
     end: f32,
     delta: f32,
@@ -446,6 +444,8 @@ struct Actor {
     clock: Clock,
     /// The value of [`ClothFrame::start`] of the current start, and its count.
     start: Option<u64>,
+    /// The last value of [`ClothFrame::jumps`].
+    jumps: u64,
     steps: u64,
     starts: u64,
     /// The steps and the frames since the start.
@@ -695,7 +695,7 @@ impl Actor {
         let part = Step::min_size().get().next_multiple_of(align);
         let uniforms = device.create_buffer(&BufferDescriptor {
             label: Some("cloth steps"),
-            size: (START_STEPS * PARTS + 2 * RESTS.len() + 1) as u64 * part,
+            size: (START_STEPS * PARTS + 3) as u64 * part,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -765,6 +765,7 @@ impl Actor {
         Ok(Self {
             clock: Clock::default(),
             start: None,
+            jumps: 0,
             steps: 0,
             starts: 0,
             since: 0,
@@ -872,9 +873,10 @@ impl Actor {
         let due = self.start != Some(frame.start) || long && self.frames >= YOUNG;
         let started = self.start.is_none() || due && may_start;
         let steps = self.clock.advance(f64::from(frame.delta));
-        // Without a start such a jump of the root takes the cloth along as it is.
+        // Without a start a jump of the root takes the cloth along as it is.
+        let jumped = std::mem::replace(&mut self.jumps, frame.jumps) != frame.jumps;
         let mut jump = Quat::IDENTITY;
-        if !started && (due || long) {
+        if !started && (due || long || jumped) {
             jump = root.turn * self.root.turn.inverse();
             for pose in &mut self.before {
                 *pose = pose.turned(jump);
@@ -957,7 +959,6 @@ impl Actor {
             wind: frame.wind * unit,
             ride,
             unit,
-            grip: 1.0,
             delta: (STEP / PARTS as f64) as f32,
             blend: steps.blend,
             start: started.into(),
@@ -1003,15 +1004,11 @@ impl Actor {
             for (i, now) in now.iter().enumerate() {
                 (stands.before[i], stands.after[i]) = (*now, *now);
             }
-            for (steps, long, grip) in RESTS {
-                stands.delta = common.delta * long;
-                stands.grip = grip;
-                let [part, last] = [0, 1].map(|last| write(&Step { last, ..stands }));
-                for _ in 0..steps {
-                    offsets.extend((1..PARTS).map(|_| part).chain([last]));
-                }
-                count += steps;
+            let [part, last] = [0, 1].map(|last| write(&Step { last, ..stands }));
+            for _ in 0..REST_STEPS {
+                offsets.extend((1..PARTS).map(|_| part).chain([last]));
             }
+            count += REST_STEPS;
             let leaves = Step {
                 last: 1,
                 leave: ride,

@@ -102,10 +102,8 @@ struct Step {
     // more in the last part of the start, which gives it to the cloth.
     ride: vec3<f32>,
     leave: vec3<f32>,
-    // The part of its speed that it loses in a second at a start, and the part of its friction that
-    // it has.
+    // The part of its speed that it loses in a second at a start, beside the usual one.
     still: f32,
-    grip: f32,
     // Where this part begins and ends between the two poses.
     begin: f32,
     end: f32,
@@ -604,7 +602,7 @@ fn pull(@builtin(global_invocation_id) id: vec3<u32>) {
         p -= way * ((far - particle.reach) / far * 0.8);
     }
     let was = state[i].place.xyz;
-    let rough = FRICTION * clock.grip * (2.0 - old.w);
+    let rough = FRICTION * (2.0 - old.w);
     for (var slot = 0u; slot < 2u; slot++) {
         let below = near[i][slot];
         if below != NONE {
@@ -722,7 +720,7 @@ fn touch(@builtin(global_invocation_id) id: vec3<u32>) {
         let first = fabric.maps + LIMBS;
         soft = clock.soft;
         let free = p - was;
-        let rough = FRICTION * clock.grip * (2.0 - guess[i].w);
+        let rough = FRICTION * (2.0 - guess[i].w);
         var planes: array<Plane, 3>;
         var count = 0u;
         for (var k = 0u; k < clock.limbs; k++) {

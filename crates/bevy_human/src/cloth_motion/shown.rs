@@ -2,7 +2,7 @@
 //! GPU, so they see what a player sees.
 use super::*;
 use crate::{
-    HumanBuildState, HumanPackageRegistry, HumanPlugin, HumanProgressive, HumanRecipe,
+    HumanActive, HumanBuildState, HumanPackageRegistry, HumanPlugin, HumanProgressive, HumanRecipe,
     HumanRequest,
     surfaces::leaving::{AtOnce, Leaving},
 };
@@ -235,6 +235,14 @@ fn watch(app: &mut App, root: Entity, after: usize) -> Ways {
     ways
 }
 
+/// How often the solver of a human started.
+fn starts(app: &App, root: Entity) -> Option<u64> {
+    match app.world().get(root)? {
+        HumanClothMotionStatus::Simulated { resets, .. } => Some(*resets),
+        _ => None,
+    }
+}
+
 /// The greatest way of the middle vertex, and that of all but one of a hundred.
 fn most(ways: &[[f32; 2]]) -> [f32; 2] {
     ways.iter()
@@ -256,13 +264,77 @@ fn the_clothes_hang_from_the_first_picture_of_a_human_on() {
             // and a start of the complete form throws them by 40 and 160 mm.
             assert!(middle < 2.0 && most < 8.0, "{id}: {middle} {most}");
         }
-        let status = app.world().get::<HumanClothMotionStatus>(root);
-        let once = matches!(
-            status,
-            Some(HumanClothMotionStatus::Simulated { resets: 1, .. })
-        );
-        assert!(once, "{status:?}");
+        assert_eq!(starts(&app, root), Some(1));
     }
+}
+
+#[test]
+#[ignore = "needs a GPU, the packages and the painter"]
+fn a_teleport_takes_the_clothes_along_as_they_hang() {
+    let mut app = app(false);
+    let request = HumanRequest::from_recipe(noblewoman(IDLE));
+    let root = app.world_mut().spawn(request).id();
+    watch(&mut app, root, 60);
+    let before = shown(&mut app, root).unwrap();
+    let mut place = app.world_mut().get_mut::<Transform>(root).unwrap();
+    *place = Transform::from_xyz(30.0, 0.0, -7.0).with_rotation(Quat::from_rotation_y(2.5));
+    app.update();
+    let after = shown(&mut app, root).unwrap();
+    for (id, before) in &before {
+        let [middle, most] = moved(before, &after[id]);
+        println!("{id}: {middle:.2} mm in the middle, {most:.2} mm at most");
+        assert!(middle < 2.0 && most < 8.0, "{id}: {middle} {most}");
+    }
+    for (id, ways) in watch(&mut app, root, 30) {
+        let [middle, most] = most(&ways);
+        assert!(middle < 2.0 && most < 8.0, "{id}: {middle} {most}");
+    }
+    assert_eq!(starts(&app, root), Some(1));
+}
+
+#[test]
+#[ignore = "needs a GPU, the packages and the painter"]
+fn new_clothes_hang_from_their_first_picture_on() {
+    let mut app = app(true);
+    let request = HumanRequest::from_recipe(noblewoman(IDLE));
+    let root = app.world_mut().spawn(request).id();
+    watch(&mut app, root, 60);
+    // She takes off the cloak. What she keeps on is another set of clothes for the solver.
+    let mut recipe = noblewoman(IDLE);
+    let all = recipe.attachments.len();
+    recipe
+        .attachments
+        .retain(|worn| !worn.asset.as_str().ends_with("cloak"));
+    assert_eq!(recipe.attachments.len(), all - 1);
+    app.world_mut()
+        .entity_mut(root)
+        .insert(HumanRequest::from_recipe(recipe));
+    let generation = |app: &App| app.world().get::<HumanActive>(root).unwrap().generation;
+    let old = generation(&app);
+    let (began, mut last) = (Instant::now(), shown(&mut app, root).unwrap());
+    let mut left = 60;
+    while left > 0 {
+        app.update();
+        assert!(began.elapsed() < Duration::from_secs(120), "timed out");
+        let now = shown(&mut app, root).expect("the human is gone");
+        let new = generation(&app) != old;
+        for (id, places) in &now {
+            let [middle, most] = moved(&last[id], places);
+            // A new solver lays the folds of what she keeps on a little elsewhere, in one picture.
+            let [least, far] = if new && left == 60 {
+                [25.0, 90.0]
+            } else {
+                [3.0, 8.0]
+            };
+            assert!(middle < least && most < far, "{id}: {middle} {most}");
+            if new && left == 60 {
+                println!("{id}: the change moves it by {middle:.1} and {most:.1} mm");
+            }
+        }
+        left -= usize::from(new);
+        last = now;
+    }
+    assert_eq!(last.len(), 2);
 }
 
 #[test]
