@@ -59,13 +59,13 @@ asset Teeth {
   // 0 is an incisor, 1 a canine, 2 a premolar and 3 a molar.
   const list<i32> kinds = [0, 0, 1, 2, 2, 3, 3]
   // How much light finds its way to each tooth of an open mouth.
-  const list<f32> light = [1.0, 0.95, 0.84, 0.68, 0.53, 0.40, 0.30]
+  const list<f32> light = [1.0, 0.98, 0.93, 0.84, 0.72, 0.56, 0.42]
 
   draw {
     shapes()
 
     stream.push(seed.initial().fork("shade"))
-    ivory = #d4c8ab to #ebe5d8 with typical
+    ivory = #e2dbca to #f1ece2 with typical
     gum = #a9515a to #c4767a with typical
     stream.pop()
     if (tint.a != 0) { ivory = color.set_a(tint, 255) }

@@ -6,9 +6,11 @@
 //! source channel equal to the rest pose, and every static scale channel, is discarded.
 //! The legs are solved for the feet: each ankle takes the scaled path of the source ankle.
 //! Elbows and knees bend as hinges, and the collar bones follow the arms.
+mod expression;
 mod legs;
 mod limbs;
 
+pub use expression::changing_face;
 pub(crate) use legs::bend;
 
 use crate::{

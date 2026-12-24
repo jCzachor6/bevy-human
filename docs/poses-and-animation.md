@@ -94,6 +94,20 @@ its weight: half of the smile is a friendly one with closed lips, and only the w
 
 A test wears every expression and each unit at both ends on eight people and looks for a tooth in a lip.
 
+### A face that changes
+
+A game changes the face of a character through the values of its `HumanFacialPose`. `changing_face` gives the units on
+the way from one expression to another one:
+
+```rust,ignore
+// `share` goes evenly from 0 to 1 in about half a second.
+let units = changing_face(&rest, &surprise, share);
+face.layer.set_values(units);
+```
+
+On a person the parts of a face do not move together. The brows and the lids begin, the nose and the cheeks follow, and the
+mouth comes last. The left side is a little ahead of the right one. A blink of `HumanFaceMotion` goes on top.
+
 Examples:
 
 - `assets/humans/posed.human.json` applies body units, face units, and a smile.
