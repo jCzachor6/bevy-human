@@ -28,7 +28,7 @@
     "measure/measure-underbust-circ-decr|incr": 0.75,
     "measure/measure-waist-circ-decr|incr": 0.65,
     "sculpt/belly": 0.5,
-    "sculpt/stoop": 0.85,
+    "sculpt/stoop": 0.4,
     "torso/torso-muscle-dorsi-decr|incr": 0.05,
     "torso/torso-muscle-pectoral-decr|incr": -0.15
   }

@@ -79,7 +79,7 @@
     "measure/measure-waist-circ-decr|incr": 0.43,
     "measure/measure-wrist-circ-decr|incr": 0.13,
     "sculpt/belly": 0.35,
-    "sculpt/stoop": 0.75
+    "sculpt/stoop": 0.3
   },
   "hair": {
     "style": "textured_crop",

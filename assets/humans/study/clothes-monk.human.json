@@ -53,7 +53,7 @@
     "measure/measure-waist-circ-decr|incr": 0.43,
     "measure/measure-wrist-circ-decr|incr": 0.13,
     "sculpt/belly": 0.35,
-    "sculpt/stoop": 0.75,
+    "sculpt/stoop": 0.3,
     "head/head-square": 0.3,
     "cheek/l-cheek-bones-decr|incr": 0.4,
     "cheek/r-cheek-bones-decr|incr": 0.4,
