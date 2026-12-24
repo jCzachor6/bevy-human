@@ -1,0 +1,10 @@
+{
+  "look": "day",
+  "size": [1500, 600],
+  "actors": [
+    { "recipe": "person.human.json", "at": [-0.5, 0, 0], "yaw": -22 },
+    { "recipe": "person.human.json", "at": [0, 0, 0], "yaw": -90 },
+    { "recipe": "person.human.json", "at": [0.5, 0, 0], "yaw": 180 }
+  ],
+  "camera": [{ "view": { "stage": { "height": 0.64, "middle": 1.45 } }, "fov": 12 }]
+}

@@ -1,0 +1,136 @@
+// Layout 1. Distances are in head widths. Hair cut with clippers: about 12 millimeters on top,
+// shorter toward the outline. It lies away from a whorl at the crown, and its first hairs leave
+// the skin one after another.
+import chart from "layout.ips"
+
+asset BuzzCut {
+  size 512x256
+  input f32 length = 1.0
+  input f32 fullness = 1.0
+  input f32 curl = 0.1
+  input f32 temples = 0.3
+  output list point roots
+  output list point groups
+  output list point ranges
+  output list point shape
+  output list point path
+  output list point profile
+
+  // The knots of each guide.
+  const i32 whole = 4
+
+  draw {
+    stream.push(seed.initial().fork("crown"))
+    whorl = chart.Scalp(azimuth = 3.1416 + (-0.5 to 0.5), polar = 0.34 to 0.50)
+    stream.pop()
+    first = 0
+    // Two even lattices over the head. The bed closes the scalp, and the short locks above it give
+    // the hair its depth.
+    for row in 0..2 {
+      count = 600
+      if (row == 1) { count = 1500 }
+      for i in 0..count {
+        id = row * 10000 + i
+        stream.push(seed.initial().fork("root").fork(id))
+        level = 1.0 - (float(i) + (0.2 to 0.8)) / float(count) * 1.71
+        a = float(i) * 2.399963 + float(row) + (-0.05 to 0.05)
+        rank = 0.0 to 1.0
+        stream.pop()
+        a = a - floor((a + 3.14159265) / 6.2831853) * 6.2831853
+        b = atan2({level, sqrt(max(0.0, 1.0 - level * level))})
+        line = chart.Hairline(angle = a, polar = b, temples = temples, bays = bays(a))
+        // Both begin behind the first hairs of the outline, the locks one after another.
+        keep = line.inside > 0.11
+        if (row == 1) { keep = rank < (0.45 + 0.4 * fullness) * smoothstep(0.02, 0.22, line.inside) }
+        if (keep) {
+          s = chart.Scalp(azimuth = a, polar = b)
+          grow(s, whorl, id, row, first, line.inside, length, fullness, curl)
+          first = first + 1
+        }
+      }
+    }
+    // Hair that leads away from a point leaves it bare. Strips of the bed run across it.
+    for i in 0..16 {
+      turn = float(i) * 2.399963
+      p = whorl.flat + (0.06 + 0.007 * float(i)) * {sin(turn), cos(turn)}
+      s = chart.Scalp(azimuth = atan2(p.x, p.y), polar = vec2.len(p))
+      grow(s, whorl, 3000 + i, 0, first, 0.6, length, fullness, curl)
+      first = first + 1
+    }
+    // The outline: strips whose fibers leave the skin one after another, then single hairs.
+    for i in 0..620 {
+      kind = 2
+      deep = 0.020 - 0.190 * (float(i % 11) / 10.0)
+      if (i >= 420) { kind = 3; deep = 0.050 - 0.110 * (float(i % 11) / 10.0) }
+      stream.push(seed.initial().fork("rim").fork(i))
+      t = -1.0 to 1.0
+      stream.pop()
+      place = chart.Along(t = t)
+      line = chart.Hairline(angle = place.angle, temples = temples, bays = bays(place.angle))
+      s = chart.Scalp(azimuth = place.angle, polar = line.limit + line.steep * deep)
+      grow(s, whorl, 20000 + i, kind, first, 0.0, length, fullness, curl)
+      first = first + 1
+    }
+  }
+
+  // The small bays of the outline at an azimuth. All programs and the scalp draw the same.
+  bays(a: f32) -> f32 {
+    return noise.fbm({sin(a) * 7.0, cos(a) * 7.0}, 2, seed.initial().fork("bays"))
+  }
+
+  // One guide. It leaves the skin away from the whorl and lies down again.
+  grow(s: chart.Scalp, whorl: chart.Scalp, id: i32, kind: i32, order: i32, inside: f32, size: f32, volume: f32, curl: f32) {
+    stream.push(seed.initial().fork("hair").fork(id))
+    // A cut of 7 millimeters at the outline and of 12 on top.
+    reach = lerp(0.047, 0.080, smoothstep(0.05, 0.60, inside)) * (0.85 to 1.15) * size
+    lean = -0.25 to 0.25
+    bend = (-1.0 to 1.0) * curl
+    rise = 0.35 to 0.65
+    width = (0.020 to 0.030) * sqrt(volume)
+    tile = 6
+    if (kind == 0) {
+      // The bed lies on the skin and ends before the outline. Nobody sees its length.
+      tile = 5
+      width = 0.085
+      reach = min(0.19, 0.08 + 0.5 * inside) * (0.5 + 0.5 * size)
+      rise = 0.05
+      lean = lean * 0.3
+    }
+    if (kind == 2) { tile = 8; width = 0.018 to 0.030; reach = 0.070 to 0.120; rise = 0.10 to 0.30 }
+    if (kind == 3) { tile = 4; reach = reach * (0.7 to 1.2) }
+    stream.pop()
+    // The point that the hair leads away from: the whorl, or for the strips across it a place behind
+    // their root.
+    middle = whorl.flat
+    if (id >= 3000 && id < 3100) { middle = s.flat + (s.flat - middle) * 4.0 }
+    start = chart.Scalp(azimuth = atan2(middle.x, middle.y), polar = vec2.len(middle))
+    roots = {s.u, s.v}
+    groups = {float(id), float(id / 4)}
+    ranges = {float(order * whole), float(whole)}
+    shape = {float(kind), float(tile)}
+    oval(s.u * 512.0, s.v * 256.0, 1.5, 1.5, #d2b48c)
+    x = s.px
+    y = s.py
+    z = s.pz
+    for k in 0..whole {
+      t = float(k) / float(whole - 1)
+      if (k == 0) {
+        path = {0.0, 0.0}
+        profile = {0.0, width * 0.8}
+      } else {
+        way = chart.Way(sx = s.sx, sz = s.sz, down = s.down, up = s.up, dx = x - s.px, dy = y - s.py, dz = z - s.pz)
+        path = {way.across, way.along}
+        profile = {way.lift, width * (1.0 - 0.45 * t)}
+      }
+      n = chart.Out(px = x, py = y, pz = z)
+      f = chart.Flow(nx = n.x, ny = n.y, nz = n.z, dx = -start.x, dy = -start.up, dz = -start.z, turn = lean + bend * t)
+      // The angle to the skin, from the root to the tip.
+      angle = lerp(rise, -0.10, t)
+      along = cos(angle) * reach / float(whole - 1)
+      out = sin(angle) * reach / float(whole - 1)
+      x = x + f.x * along + n.x * out
+      y = y + f.y * along + n.y * out
+      z = z + f.z * along + n.z * out
+    }
+  }
+}
