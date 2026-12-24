@@ -60,10 +60,11 @@ asset Hairline {
         if (deep < 0.30) { tile = 11 }
       }
       if (mode == 2) {
-        // It gets denser over the first centimeter: a few hairs, then narrow strips, then wide ones.
+        // At the forehead it gets denser over the first centimeter: a few hairs, then narrow strips,
+        // then wide ones. From the temples on the outline turns, and wide strips close it.
         b = line.limit + line.steep * (0.018 - 0.170 * deep)
         size = (0.10 + 0.15 * pow(0.0 to 1.0, 0.8)) * length
-        width = width * lerp(0.42, 1.10, smoothstep(0.15, 0.75, deep))
+        width = width * lerp(lerp(0.42, 1.25, smoothstep(0.15, 0.60, deep)), 1.25, smoothstep(0.8, 1.3, abs(a)))
         if (deep < 0.20) { tile = 11 }
       }
       stream.pop()
