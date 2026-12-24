@@ -26,7 +26,8 @@ struct StrandValues {
     light: vec2<f32>,
     // The cover of the strips on the skin, as a factor of their image.
     bed: f32,
-    // The first row of the tears in the image. No row of a brow is below it.
+    // The first row of the tears in the image, which have a sixteenth of its height. No row of a
+    // brow is below it.
     tears: f32,
     // The roughness of the tears.
     film: f32,
@@ -127,12 +128,17 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         pbr.specular_occlusion *= light;
         out.color = apply_pbr_lighting(pbr);
     } else if in.uv.y > values.tears {
-        // Only the reflections of the tears show. Their brightness is their cover.
+        // Only the reflections of the tears show. Their brightness is their cover. The film goes
+        // over into the wet surface of the eye, which has a reflection of its own: so it begins
+        // without an edge there, and it ends before both corners.
+        let from_eye = 16.0 * (in.uv.y - values.tears);
+        let film = smoothstep(0.2, 0.75, from_eye)
+            * smoothstep(0.02, 0.16, min(in.uv.x, 1.0 - in.uv.x));
         pbr.material.base_color = vec4(0.0, 0.0, 0.0, 1.0);
         pbr.material.perceptual_roughness = values.film;
 @if(STANDARD_MATERIAL_ANISOTROPY)
         pbr.anisotropy_strength = 0.0;
-        let light = apply_pbr_lighting(pbr).rgb;
+        let light = apply_pbr_lighting(pbr).rgb * film;
         let cover = clamp(max(light.r, max(light.g, light.b)), 0.01, 1.0);
         out.color = vec4(light / cover, cover);
     } else {

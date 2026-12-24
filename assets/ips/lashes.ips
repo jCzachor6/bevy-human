@@ -121,7 +121,7 @@ asset Lashes {
     layer ends(alpha = surface.source_over) {
       for column in 0..1024 {
         u = (float(column) + 0.5) / 1024.0
-        cover = smoothstep(0.0, 0.10, u) * (1.0 - smoothstep(0.92, 1.0, u))
+        cover = smoothstep(0.0, 0.10, u) * (1.0 - smoothstep(0.965, 1.0, u))
         rect(column, top, 1, rows, color.set_a(#ffffff, int(255.0 * cover)))
       }
     }
