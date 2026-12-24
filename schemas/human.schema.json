@@ -129,6 +129,9 @@
       "default": {
         "cloth": {
           "enabled": false
+        },
+        "jelly": {
+          "strength": 1.0
         }
       }
     },
@@ -655,6 +658,21 @@
         "tight_coils"
       ]
     },
+    "JellyPhysics": {
+      "description": "The soft parts of an adult body follow its movement a little late: more on a heavy human, and\nnearly nothing on a lean one.",
+      "type": "object",
+      "properties": {
+        "strength": {
+          "description": "1 is natural, and 0 is none.",
+          "type": "number",
+          "format": "double",
+          "default": 1.0,
+          "maximum": 2.0,
+          "minimum": 0.0
+        }
+      },
+      "additionalProperties": false
+    },
     "Origin": {
       "type": "string",
       "enum": [
@@ -722,6 +740,12 @@
           "$ref": "#/$defs/ClothPhysics",
           "default": {
             "enabled": false
+          }
+        },
+        "jelly": {
+          "$ref": "#/$defs/JellyPhysics",
+          "default": {
+            "strength": 1.0
           }
         }
       },

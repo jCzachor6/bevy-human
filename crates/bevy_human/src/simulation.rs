@@ -1,6 +1,9 @@
 //! What the solvers of an actor share: the wind, the pose, and what makes them start again: the
 //! marker of the host, and a jump of the root.
-use crate::{HumanAnimation, HumanSkeleton};
+use crate::HumanAnimation;
+#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
+use crate::HumanSkeleton;
+#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
 use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
 use bevy::prelude::*;
 use human_core::{animation::AdaptedClip, recipe::RootMotion};
@@ -9,10 +12,12 @@ use std::sync::Arc;
 /// The velocity of the air in meters per second, in world space. It moves the hair and the
 /// garments of every actor that has moving ones. The solvers add the changes of a natural wind
 /// to it.
+#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct HumanWind(pub Vec3);
 
 /// The inverse bind pose of a mesh that follows the root alone.
+#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
 #[derive(Resource)]
 pub(crate) struct RootBind(pub Handle<SkinnedMeshInverseBindposes>);
 
@@ -48,6 +53,7 @@ impl Seen {
 }
 
 /// The skin matrices of the joints, in the space of the root.
+#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
 pub(crate) fn pose(
     skeleton: &HumanSkeleton,
     root: &GlobalTransform,
@@ -114,6 +120,7 @@ type NoGarments = ();
 pub(crate) struct EpochSystems;
 
 pub(crate) fn install(app: &mut App) {
+    #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
     {
         let bind = app
             .world_mut()
@@ -156,12 +163,16 @@ pub(crate) fn watch(mut commands: Commands, mut roots: Query<Root, Watched>) {
     }
 }
 
+type Idle = (
+    With<SimulationEpoch>,
+    Without<crate::HumanJelly>,
+    NoHair,
+    NoGarments,
+);
+
 /// Removing a marker leaves its required components on the entity. Check the final state, so
 /// that a remove and an insert in the same frame keep the epoch.
-fn retire(
-    mut commands: Commands,
-    idle: Query<Entity, (With<SimulationEpoch>, NoHair, NoGarments)>,
-) {
+fn retire(mut commands: Commands, idle: Query<Entity, Idle>) {
     for entity in &idle {
         commands.entity(entity).remove::<SimulationEpoch>();
     }

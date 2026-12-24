@@ -318,12 +318,16 @@ All fields in this object are optional. Reject unknown keys in each object.
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `physics.cloth.enabled` | Boolean | `false` | Move the garments that have free cloth: skirts, coats, cloaks and straps. |
+| `physics.jelly.strength` | Number, 0 to 2 inclusive | `1.0` | Let the soft parts of the body follow its movement a little late. `1` is natural, and `0` is none. |
 
 Version `0.7.0` removes `physics.hair`. Reject it as an unknown field, also when it is disabled or empty.
 Moving hair is `hair.motion` (see "Scalp hair").
-Version `1.0.0` removes `physics.breasts`, the soft body of the chest. Reject it as an unknown field too.
-If the switch is on, require a `rig`.
+Version `1.0.0` replaces `physics.breasts`, the soft body of the chest, with `physics.jelly`. Reject the old field as an unknown field too.
+If the cloth switch is on, require a `rig`.
 The package of a garment says which cloth is free. A garment without free cloth follows the skin.
+The soft parts are the belly, the chest, the seat, the thighs, the upper arms, the cheeks and the flesh under the chin.
+How far each one goes comes from the body: farther with more `weight`, `age`, `sculpt/belly` and the fat modifiers of the limbs, less with more `muscle`.
+A lean body shows nearly nothing at any strength. Below `body.age` `0.5` and without a rig of all its joints there are no soft parts, and the strength has no effect.
 The host can override the requests. A missing capability leaves the applicable skinned mesh in use.
 Physics does not change the rest geometry, package selection, or exported mesh.
 

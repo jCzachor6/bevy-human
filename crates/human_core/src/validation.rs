@@ -342,6 +342,12 @@ impl HumanRecipe {
                 ));
             }
         }
+        range(
+            "/physics/jelly/strength",
+            self.physics.jelly.strength,
+            0.,
+            2.,
+        )?;
         if self.physics.cloth.enabled && self.rig.is_none() {
             return Err(error(
                 Code::HumanRigRequired,
