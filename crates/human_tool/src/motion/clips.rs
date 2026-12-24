@@ -4,7 +4,7 @@
 //! have a whole number of turns in the loop and all key poses close it, so no loop has a seam.
 use super::{
     body::{Arm, Foot, Hand, Mix, Pose, Shoulder, Side, Turn},
-    dance,
+    couple,
 };
 use human_core::{Vec3, reach::Hold};
 use std::f32::consts::TAU;
@@ -38,18 +38,8 @@ pub const MOTIONS: &[Motion] = &[
     motion("Listen_F_Loop", 10.0, |at| listen(at, WOMAN)),
     motion("Talk_Loop", 11.0, |at| talk(at, MAN)),
     motion("Talk_F_Loop", 11.0, |at| talk(at, WOMAN)),
-    dancing(
-        "Couple_Dance_Loop",
-        dance::SECONDS,
-        dance::man,
-        dance::man_holds,
-    ),
-    dancing(
-        "Couple_Dance_F_Loop",
-        dance::SECONDS,
-        dance::woman,
-        dance::woman_holds,
-    ),
+    dancing("Couple_Dance_Loop", couple::SECONDS, couple::man).with(couple::man_holds),
+    dancing("Couple_Dance_F_Loop", couple::SECONDS, couple::woman).with(couple::woman_holds),
 ];
 
 const fn motion(name: &'static str, seconds: f32, pose: fn(f32) -> Pose) -> Motion {
@@ -62,16 +52,16 @@ const fn motion(name: &'static str, seconds: f32, pose: fn(f32) -> Pose) -> Moti
     }
 }
 
-const fn dancing(
-    name: &'static str,
-    seconds: f32,
-    pose: fn(f32) -> Pose,
-    holds: fn() -> Vec<Hold>,
-) -> Motion {
+const fn dancing(name: &'static str, seconds: f32, pose: fn(f32) -> Pose) -> Motion {
     Motion {
         keys: 60.0,
-        holds,
         ..motion(name, seconds, pose)
+    }
+}
+
+impl Motion {
+    const fn with(self, holds: fn() -> Vec<Hold>) -> Self {
+        Self { holds, ..self }
     }
 }
 
@@ -140,6 +130,10 @@ struct Key {
     from: f32,
     to: f32,
     pose: Pose,
+}
+
+const fn key(from: f32, to: f32, pose: Pose) -> Key {
+    Key { from, to, pose }
 }
 
 /// Move through the poses of a loop. The hips lead, the chest and the head follow, and the arms
@@ -335,22 +329,7 @@ const WOMAN_SHIFTED: Pose = Pose {
 
 /// A human who changes the leg that carries the weight, and changes back.
 fn shift(at: f32, first: Pose, second: Pose) -> Pose {
-    let pose = through(
-        at,
-        0.05,
-        &[
-            Key {
-                from: 0.0,
-                to: 0.36,
-                pose: first,
-            },
-            Key {
-                from: 0.50,
-                to: 0.86,
-                pose: second,
-            },
-        ],
-    );
+    let pose = through(at, 0.05, &[key(0.0, 0.36, first), key(0.50, 0.86, second)]);
     alive(at, 4, pose)
 }
 
@@ -451,7 +430,6 @@ fn talk(at: f32, base: Pose) -> Pose {
     aside.spine.yaw += 7.0;
     aside.head.yaw += 14.0;
     aside.head.roll += 2.0;
-    let key = |from: f32, to: f32, pose: Pose| Key { from, to, pose };
     let mut pose = through(
         at,
         0.022,

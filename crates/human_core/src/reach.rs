@@ -27,7 +27,8 @@ pub enum Grip {
     /// Palm on palm. The hands turn until the palms face each other.
     #[default]
     Palms,
-    /// At the fingers. Each hand keeps its direction, so one human can turn under the arm of the other.
+    /// At the fingers. Each hand keeps its direction, and hands above the shoulders go over both heads. So
+    /// one human can turn under the arm of the other.
     Fingers,
 }
 
@@ -99,6 +100,9 @@ const FINGERS: f32 = 1.35;
 const SKIN: f32 = 0.016;
 /// An arm gets no straighter than this part of its length.
 const STRETCH: f32 = 0.995;
+/// From the joint of the head to fingers that pass over it, with room for hair, in meters. The crown is
+/// 0.16 above that joint.
+const OVER: f32 = 0.27;
 /// The widest turn of a hand toward the other palm, as the tangent of half of the angle: 60 degrees.
 const TURN: f32 = 0.58;
 /// The length of the difference of the directions of two palms from which on it tells where they meet. It
@@ -118,6 +122,7 @@ struct Arm {
     joints: [usize; 4],
     /// The turns of the collar bone, both bones of the arm and the hand.
     turns: [Quat; 4],
+    head: Vec3,
     shoulder: Vec3,
     elbow: Vec3,
     wrist: Vec3,
@@ -139,29 +144,21 @@ impl Arm {
         let own = |name: &str| joint(&format!("{name}_{end}"));
         let joints = ["clavicle", "upperarm", "lowerarm", "hand"].map(own);
         let (scale, turn, place) = root.to_scale_rotation_translation();
-        // From the root down to the hand.
-        let mut chain = vec![joints[3]];
-        while let Some(parent) = UAL1_JOINT_PARENTS[chain[chain.len() - 1]] {
-            chain.push(parent as usize);
-        }
-        let mut frame = (turn, place);
-        let mut frames = Vec::with_capacity(chain.len());
-        for index in chain.iter().rev() {
-            let local = &pose[*index];
-            frame = (
-                (frame.0 * local.rotation).normalize(),
-                frame.1 + frame.0 * (local.translation * scale),
-            );
-            frames.push((*index, frame));
-        }
+        // The turn and the place of a joint in the world, from the root down to it.
         let at = |index: usize| {
-            frames
-                .iter()
-                .find(|(own, _)| *own == index)
-                .map(|(_, f)| *f)
+            let mut chain = vec![index];
+            while let Some(parent) = UAL1_JOINT_PARENTS[chain[chain.len() - 1]] {
+                chain.push(parent as usize);
+            }
+            chain.iter().rev().fold((turn, place), |frame, index| {
+                let local = &pose[*index];
+                (
+                    (frame.0 * local.rotation).normalize(),
+                    frame.1 + frame.0 * (local.translation * scale),
+                )
+            })
         };
         let [collar, upper, lower, hand] = joints.map(at);
-        let (collar, upper, lower, hand) = (collar?, upper?, lower?, hand?);
         let knuckle = pose[own("middle_01")].translation * scale;
         let out = hand.0 * (Vec3::X * sign);
         let part = match grip {
@@ -171,6 +168,7 @@ impl Arm {
         Some(Self {
             joints,
             turns: [collar.0, upper.0, lower.0, hand.0],
+            head: at(joint("Head")).1,
             shoulder: upper.1,
             elbow: lower.1,
             wrist: hand.1,
@@ -190,18 +188,24 @@ impl Arm {
         self.out = turn * self.out;
     }
 
-    /// Bring the wrist to a point, and write the arm back into the pose.
-    fn place(&self, pose: &mut [LocalTransform], wrist: Vec3) {
+    /// The place that holds.
+    fn hold(&self) -> Vec3 {
+        self.wrist + self.palm
+    }
+
+    /// Bring the hand to a point as far as the arm reaches, and write the arm back into the pose. The
+    /// result is where the hand holds then.
+    fn place(&self, pose: &mut [LocalTransform], point: Vec3) -> Vec3 {
         let bones = [self.elbow - self.shoulder, self.wrist - self.elbow];
         let most = self.length() * STRETCH;
-        let away = (wrist - self.shoulder).clamp_length_max(most);
+        let away = (point - self.palm - self.shoulder).clamp_length_max(most);
         let Some([upper, lower]) = bend(
             away,
             bones.map(Vec3::length),
             bones.map(|bone| bone.normalize_or_zero()),
             self.turns[1] * Vec3::X,
         ) else {
-            return;
+            return self.hold();
         };
         let [collar, old_upper, old_lower, hand] = self.turns;
         let (upper, lower) = (upper * old_upper, lower * old_lower);
@@ -209,6 +213,7 @@ impl Arm {
         pose[shoulder].rotation = (collar.inverse() * upper).normalize();
         pose[elbow].rotation = (upper.inverse() * lower).normalize();
         pose[end].rotation = (lower.inverse() * hand).normalize();
+        self.shoulder + away + self.palm
     }
 }
 
@@ -235,7 +240,7 @@ pub fn joints() -> [usize; 6] {
 }
 
 /// Bring a palm of a pose to a point of the world. `root` is the transform of the human, and `weight`
-/// goes from 0, which keeps the pose, to 1. The result is how far the palm is from the point: an
+/// goes from 0, which keeps the pose, to 1. The result is how far the palm is from the point then: an
 /// arm does not get longer.
 pub fn reach(
     pose: &mut [LocalTransform],
@@ -245,14 +250,16 @@ pub fn reach(
     weight: f32,
 ) -> Option<f32> {
     let arm = Arm::of(pose, root, side, Grip::Palms)?;
-    let wrist = arm.wrist.lerp(point - arm.palm, weight.clamp(0.0, 1.0));
-    arm.place(pose, wrist);
-    let palm = Arm::of(pose, root, side, Grip::Palms).map(|arm| arm.wrist + arm.palm)?;
+    let mut palm = arm.hold();
+    if weight > 0.0 {
+        palm = arm.place(pose, palm.lerp(point, weight.min(1.0)));
+    }
     Some(palm.distance(point))
 }
 
 /// Join a hand of one human with a hand of another one, in the middle between both hands or as near
-/// to it as both arms reach. `weight` goes from 0 to 1. The result is the gap that stays between them.
+/// to it as both arms reach. `weight` goes from 0, which keeps both poses, to 1. The result is the gap
+/// between the hands then.
 pub fn join(
     poses: [&mut [LocalTransform]; 2],
     roots: [&Mat4; 2],
@@ -260,15 +267,18 @@ pub fn join(
     grip: Grip,
     weight: f32,
 ) -> Option<f32> {
-    let weight = weight.clamp(0.0, 1.0);
     let [first, second] = poses;
     let mut arms = [
         Arm::of(first, roots[0], sides[0], grip)?,
         Arm::of(second, roots[1], sides[1], grip)?,
     ];
+    if weight <= 0.0 {
+        return Some(arms[0].hold().distance(arms[1].hold()));
+    }
+    let weight = weight.min(1.0);
     if grip == Grip::Palms {
         // The palms face each other: one looks along this line, the other one against it.
-        let way = arms[1].wrist + arms[1].palm - arms[0].wrist - arms[0].palm;
+        let way = arms[1].hold() - arms[0].hold();
         let line = arms[0].out - arms[1].out + way.normalize_or_zero() * 0.3;
         // Two palms that look the same way have no such line. Near to it a small move of a hand turns the
         // line far, so the hands follow it less.
@@ -283,25 +293,31 @@ pub fn join(
         }
     }
     // The nearest point to the middle that both arms reach.
-    let mut point = arms
-        .iter()
-        .map(|arm| (arm.wrist + arm.palm) * 0.5)
-        .sum::<Vec3>();
+    let mut point = arms[0].hold().midpoint(arms[1].hold());
+    if grip == Grip::Fingers {
+        // It goes up with the hands: not at all at the shoulders, and all the way at the heads.
+        let up = roots[0].y_axis.truncate().normalize_or(Vec3::Y);
+        let highest = |place: fn(&Arm) -> Vec3| {
+            arms.iter()
+                .map(|arm| place(arm).dot(up))
+                .fold(f32::MIN, f32::max)
+        };
+        let (heads, shoulders) = (highest(|arm| arm.head), highest(|arm| arm.shoulder));
+        let raised = (point.dot(up) - shoulders) / (heads - shoulders).max(0.05);
+        let raised = raised.clamp(0.0, 1.0);
+        let lift = (heads + OVER - point.dot(up)).max(0.0);
+        point += up * (lift * raised * raised * (3.0 - 2.0 * raised));
+    }
     for _ in 0..12 {
         for arm in &arms {
             let away = point - arm.palm - arm.shoulder;
             point += away.clamp_length_max(arm.length() * STRETCH) - away;
         }
     }
-    let poses = [first, second];
-    for (arm, pose) in arms.iter().zip(poses) {
-        arm.place(pose, arm.wrist.lerp(point - arm.palm, weight));
-    }
-    let gap = arms.iter().map(|arm| {
-        let away = point - arm.palm - arm.shoulder;
-        (away.length() - arm.length() * STRETCH).max(0.0)
-    });
-    Some(gap.sum())
+    let [a, b] = &arms;
+    let a = a.place(first, a.hold().lerp(point, weight));
+    let b = b.place(second, b.hold().lerp(point, weight));
+    Some(a.distance(b))
 }
 
 #[cfg(test)]
@@ -330,7 +346,7 @@ mod tests {
 
     fn palm(pose: &[LocalTransform], root: &Mat4, side: Side, grip: Grip) -> (Vec3, Vec3) {
         let arm = Arm::of(pose, root, side, grip).unwrap();
-        (arm.wrist + arm.palm, arm.out)
+        (arm.hold(), arm.out)
     }
 
     #[test]
@@ -374,8 +390,40 @@ mod tests {
             let roots = [&roots[0], &far];
             join([&mut man, woman], roots, sides, Grip::Fingers, weight).unwrap()
         };
-        assert!(gap(&mut kept, 0.0) > 0.5 && kept == before[1]);
-        assert!(gap(&mut kept, 1.0) > 0.5 && kept != before[1]);
+        let apart = gap(&mut kept, 0.0);
+        assert!(kept == before[1], "a weight of zero keeps the pose");
+        let left = gap(&mut kept, 1.0);
+        assert!(0.5 < left && left < apart - 0.1, "{left} of {apart}");
+    }
+
+    #[test]
+    fn raised_fingers_pass_over_both_heads() {
+        let turn = Mat4::from_rotation_y(std::f32::consts::PI);
+        let roots = [
+            Mat4::from_translation(Vec3::Z * -0.25),
+            Mat4::from_translation(Vec3::Z * 0.25) * turn,
+        ];
+        let sides = [Side::Right, Side::Left];
+        let height = |lift: f32| {
+            let [mut man, mut woman] = [1.0, 0.95].map(|size| {
+                let mut pose = human(size);
+                pose[joint("Head")].translation = Vec3::Y * 1.55 * size;
+                for arm in ["upperarm_l", "upperarm_r"] {
+                    pose[joint(arm)].rotation = Quat::from_rotation_x(lift);
+                }
+                pose
+            });
+            let poses: [&mut [LocalTransform]; 2] = [&mut man, &mut woman];
+            let gap = join(poses, [&roots[0], &roots[1]], sides, Grip::Fingers, 1.0).unwrap();
+            assert!(gap < 1e-5, "{gap}");
+            palm(&man, &roots[0], Side::Right, Grip::Fingers).0.y
+        };
+        // Hands before the chest stay there, and those at the height of the eyes go over the heads.
+        let (low, high) = (height(-0.9), height(-2.0));
+        assert!(
+            low < 1.4 && (high - 1.55 - OVER).abs() < 1e-3,
+            "{low} {high}"
+        );
     }
 
     #[test]
