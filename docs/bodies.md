@@ -62,6 +62,9 @@ The generator adds three modifiers with the prefix `sculpt/` for them, beside [t
 | `sculpt/stoop` | The upper back bends by 17 degrees. The head comes 8 cm forward and stays level | A very straight back |
 | `sculpt/trapezius` | A thick slope from the neck to the shoulders, 13 mm higher | A flat, slim one |
 
+The girth of the chest, `measure/measure-bust-circ`, pushes out the back as far as the breast, and a large value makes a hump. For a broad
+chest take `torso/torso-scale-horiz` and `torso/torso-muscle-pectoral`, and a small `measure-bust-circ` for the rest.
+
 They are smooth fields on the base model ([figure.rs](../crates/human_core/src/profile/hm08/figure.rs)) and move the joints and the eyes with the skin, so a bent
 back stays bent in each clip.
 

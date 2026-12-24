@@ -5,6 +5,9 @@ edition = "2024"
 rust-version = "1.97.1"
 publish = false
 
+# A project of its own, also below the folder of another one.
+[workspace]
+
 [dependencies]
 bevy = "0.20.1"
 bevy_human = { version = "=1.0.0", features = ["hair-motion", "cloth-motion"] }

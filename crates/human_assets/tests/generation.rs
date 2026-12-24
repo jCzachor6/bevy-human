@@ -297,6 +297,97 @@ fn an_average_adult_has_the_sizes_of_people() {
     }
 }
 
+/// The upper back of a standing adult bends by 20 to 45 degrees, and that of an old one by some
+/// more. A measure of the chest can push out the back behind it, and then it looks like a hump.
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported human.core package"]
+fn no_ready_body_has_a_hump() {
+    use human_core::Vec3;
+    let package = ValidatedPackage::open(
+        &package_root().join("human.core/hm08-v1/manifest.human.pack.json"),
+        &PackageLimits::default(),
+    )
+    .unwrap();
+    let model_id = "human.core/models/hm08".parse().unwrap();
+    let imported = package.load_model(&model_id).unwrap();
+    let targets = package.load_targets(&model_id).unwrap();
+    let assets = body_assets(&imported, &targets).unwrap();
+    let catalog = Arc::new(merge_catalogs(std::slice::from_ref(&package)).unwrap());
+    let model = Arc::new(imported.base.clone());
+    let joint = |name: &str| {
+        let ids = &model.groups[&format!("joint-{name}")];
+        let places = ids.iter().map(|id| model.logical_positions[*id as usize]);
+        places.sum::<Vec3>() / ids.len() as f32
+    };
+    // The middle line of the back, from the neck down to the pelvis.
+    let (top, low) = (joint("neck").y + 0.045, joint("pelvis").y - 0.02);
+    let front = joint("spine-2").z - 0.025;
+    let mut line: Vec<usize> = (0..13380)
+        .filter(|id| {
+            let p = model.logical_positions[*id];
+            p.x.abs() < 1e-4 && p.y > low && p.y < top && p.z < front
+        })
+        .collect();
+    let height = |id: &usize| model.logical_positions[*id].y;
+    line.sort_by(|a, b| height(b).total_cmp(&height(a)));
+    let person =
+        HumanRecipe::from_json(include_str!("../../../assets/humans/default.human.json")).unwrap();
+    for folder in ["bodies", "cast"] {
+        let folder = format!(
+            "{}/../../assets/humans/{folder}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        for file in std::fs::read_dir(folder).unwrap() {
+            let path = file.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap();
+            let whole: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            let figure =
+                serde_json::json!({ "body": whole["body"], "modifiers": whole["modifiers"] });
+            let recipe = person
+                .recipe()
+                .clone()
+                .with_fragment(&figure.to_string())
+                .unwrap();
+            let old = recipe.recipe().body.age > 0.8;
+            let resolved = ResolvedHuman::with_body(
+                recipe,
+                catalog.clone(),
+                model.clone(),
+                assets.clone(),
+                &Capabilities::body_generation(),
+            )
+            .unwrap();
+            let points = generate(&resolved).unwrap().logical_positions;
+            let back: Vec<Vec3> = line.iter().map(|id| points[*id]).collect();
+            let mut way = vec![0.0];
+            for pair in back.windows(2) {
+                way.push(way[way.len() - 1] + pair[0].distance(pair[1]));
+            }
+            let length = way[way.len() - 1];
+            let at = |place: f32| {
+                let k = way.partition_point(|w| *w < place).clamp(1, way.len() - 1);
+                let share = (place - way[k - 1]) / (way[k] - way[k - 1]);
+                back[k - 1].lerp(back[k], share.clamp(0.0, 1.0))
+            };
+            // How steeply the line goes to the back on the way down, over 5 cm.
+            let slope = |part: i32| {
+                let middle = part as f32 / 100.0 * length;
+                let (a, b) = (at(middle - 0.025), at(middle + 0.025));
+                (a.z - b.z).atan2(a.y - b.y).to_degrees()
+            };
+            let out = (5..45).map(slope).fold(f32::MIN, f32::max);
+            let back_in = (30..90).map(slope).fold(f32::MAX, f32::min);
+            let bend = out - back_in;
+            let most = if old { 55.0 } else { 45.0 };
+            assert!(
+                (20.0..most).contains(&bend),
+                "{name}: the back bends by {bend} degrees"
+            );
+        }
+    }
+}
+
 #[test]
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported human.core package"]
 fn hair_keys_follow_the_shape_and_the_generator() {

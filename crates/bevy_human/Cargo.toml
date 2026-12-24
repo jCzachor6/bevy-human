@@ -49,7 +49,7 @@ required-features = ["example-window", "ips"]
 [features]
 default = ["render", "ips"]
 # Keep window and glTF support out of the server, including its dev dependencies.
-example-window = ["render", "bevy/bevy_log", "bevy/bevy_winit", "bevy/x11"]
+example-window = ["render", "bevy/bevy_winit", "bevy/x11"]
 example-gltf = [
     "render",
     "bevy/bevy_gltf",
@@ -62,6 +62,7 @@ example-gltf = [
 ips = ["human_assets/ips", "human_face/ips"]
 render = [
     "bevy_human_hair/render",
+    "bevy/bevy_log",
     "bevy/png",
     "dep:miniz_oxide",
     "bevy/bevy_pbr",
@@ -72,9 +73,9 @@ render = [
     "bevy/bevy_mesh",
 ]
 # Move the scalp hair on the GPU.
-hair-motion = ["render", "bevy/bevy_log", "bevy_human_hair/motion"]
+hair-motion = ["render", "bevy_human_hair/motion"]
 # Move the garments on the GPU: skirts, coats, cloaks and straps.
-cloth-motion = ["render", "bevy/bevy_log"]
+cloth-motion = ["render"]
 # Show the clear coat, specular, subsurface, thickness and anisotropy maps of the
 # painted skin and face parts. The roughness and occlusion maps need no feature. These
 # Bevy features add texture bindings to each StandardMaterial of the app.

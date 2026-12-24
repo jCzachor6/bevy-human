@@ -167,7 +167,7 @@ fn the_seeds_give_brown_and_light_eyes() {
 }
 
 /// The meshes of the teeth and of the tongue are solid, so their images are opaque. The mouth is dark at its
-/// back in any light, because the image of the teeth has this shade.
+/// back in any light, because the image and the occlusion map of the teeth have this shade.
 #[test]
 fn the_images_of_the_mouth_are_opaque_and_the_molars_lie_in_the_dark() {
     for seed in [0, 7, 31] {
@@ -182,12 +182,18 @@ fn the_images_of_the_mouth_are_opaque_and_the_molars_lie_in_the_dark() {
             [0, 1, 2].map(|k| u32::from(teeth.rgba[first + k]))
         };
         for arch in [0, 128] {
-            // The cells from the first incisor at the right edge to the last molar.
+            // The cells from the first incisor at the right edge to the last molar. The first
+            // channel of the surface is the occlusion.
+            let surface = teeth.maps.surface.as_ref().expect("an occlusion map");
             let light: Vec<u32> = (0..7)
-                .map(|tooth| at(480 - 64 * tooth, arch + 80).iter().sum())
+                .map(|tooth| {
+                    let (x, y) = (480 - 64 * tooth, arch + 80);
+                    let open = surface[((y * teeth.width + x) * 4) as usize];
+                    at(x, y).iter().sum::<u32>() * u32::from(open) / 255
+                })
                 .collect();
             assert!(light.is_sorted_by(|a, b| a > b), "{light:?}");
-            assert!(light[0] > 2 * light[6], "{light:?}");
+            assert!(light[0] > 5 * light[6], "{light:?}");
             let [red, green, _] = at(32, arch + 60);
             assert!(red > green + 20, "the first column is the gum");
         }
