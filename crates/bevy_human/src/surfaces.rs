@@ -56,6 +56,8 @@ pub(crate) struct RenderCache {
     meshes: Arc<Cache<MeshKey, RestMesh>>,
     /// The fabrics and the trims of all garments, by package path. The path has the digest.
     shared: Arc<Cache<String, garment::SharedImage>>,
+    /// What the simple form shows of the materials of the packages.
+    swatches: Arc<Cache<(AssetId, ContentDigest), simple::Swatch>>,
     binds: Arc<Cache<ContentDigest, Upload<SkinnedMeshInverseBindposes>>>,
     /// The skin of this build has a colour image of 4096 pixels. See `HumanSkinDetail`.
     pub fine_skin: bool,
@@ -70,6 +72,8 @@ impl Default for RenderCache {
             archives: None,
             meshes: Arc::new(Cache::new(0)),
             shared: Arc::new(Cache::new(0)),
+            // A swatch has 16 KB at most.
+            swatches: Arc::new(Cache::new(256)),
             binds: Arc::new(Cache::new(0)),
             fine_skin: false,
             blocks: Blocks::None,

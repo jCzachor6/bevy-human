@@ -46,6 +46,7 @@ pub(crate) fn prepare(
             mesh: Arc::new(mesh),
             paint,
             look: None,
+            dress: None,
         });
         Ok(())
     };
@@ -61,7 +62,8 @@ pub(crate) fn prepare(
         let plain = plain(&body_id, linear(tone.color), rough);
         (plain, Some(zones.collect()))
     } else {
-        (garment(materials, &body_id, cache)?, None)
+        let (paint, _) = packaged(materials, &body_id, &GarmentInputs::default(), cache)?;
+        (paint, None)
     };
     add(
         HumanPart::Body,
@@ -77,7 +79,7 @@ pub(crate) fn prepare(
         if HairKind::of_material(&part.material).is_some() {
             continue;
         }
-        let geometry = part.geometry.unrefined();
+        let mut geometry = part.geometry.unrefined();
         let id = &part.material;
         let (paint, colors) = match FaceKind::from_material(id) {
             Some(FaceKind::Eyes) => {
@@ -95,7 +97,19 @@ pub(crate) fn prepare(
             Some(FaceKind::Tongue) => (plain(id, [0.38, 0.12, 0.10], 0.5), None),
             // Thinner than a pixel at any distance from which the simple form is good enough.
             Some(FaceKind::Lashes) => continue,
-            None => (garment(materials, id, cache)?, None),
+            None => {
+                let mut worn = recipe.attachments.iter();
+                let worn = worn.find(|worn| worn.enabled && worn.asset == part.asset);
+                let inputs = worn.map(|worn| worn.inputs.clone()).unwrap_or_default();
+                let (paint, sewn) = packaged(materials, id, &inputs, cache)?;
+                if sewn {
+                    let geometry = geometry.to_mut();
+                    for uv in &mut geometry.uvs {
+                        *uv = garment::crowd_uv(*uv);
+                    }
+                }
+                (paint, None)
+            }
         };
         let name = HumanPart::Attachment(part.asset.clone());
         add(name, paint, &geometry, &part.skin_weights, colors)?;
@@ -144,6 +158,7 @@ fn plain(id: &AssetId, color: [f32; 3], roughness: f32) -> Arc<Paint> {
             occlusion_texture: None,
             alpha_cutoff: None,
             flip_normal_y: false,
+            garment: None,
             diagnostics: Vec::new(),
         },
         images: [const { None }; 7],
@@ -151,6 +166,7 @@ fn plain(id: &AssetId, color: [f32; 3], roughness: f32) -> Arc<Paint> {
         bytes: 0,
         decode_cost: 0,
         hair: None,
+        garment: None,
     })
 }
 
@@ -197,63 +213,131 @@ fn color_of(spec: &HairSpec) -> [f32; 3] {
     })
 }
 
-/// The material of a package with its colour image at a few pixels. Humans with the same garment
-/// share it.
-fn garment(
-    materials: &Materials<'_>,
-    id: &AssetId,
-    cache: &RenderCache,
-) -> HumanResult<Arc<Paint>> {
-    let owner = materials
-        .packages
-        .iter()
-        .find(|p| p.catalog.materials.contains(id))
-        .ok_or_else(|| error("material package is absent").with_asset(id))?;
-    let key = PaintKey {
-        version: human_core::build::PAINT_CACHE_VERSION,
-        level: Level::L0,
-        id: id.clone(),
-        source: owner.manifest.content_digest,
-        body: false,
-        blocks: Blocks::None,
-        stage: HumanStage::Simple,
-    };
-    cache.paints.get_or_build(key, || {
-        let failed = |e: human_assets::AssetError| error(e.to_string()).with_asset(id);
-        let mut material = owner.load_material(id).map_err(failed)?;
-        material.normal_texture = None;
-        material.occlusion_texture = None;
-        let mut images = [const { None }; 7];
-        let mut bytes = 0;
-        if let Some(path) = &material.color_texture {
-            let texture = human_assets::export::MaterialTexture {
-                path: path.clone(),
-                image: TextureImage::Png(owner.read_payload(path).map_err(failed)?),
-            };
-            let mut budget = usize::MAX;
-            let image = small(&pixels(texture, Content::Color, &mut budget)?);
-            bytes = image.data.as_ref().map_or(0, Vec::len);
-            images[0] = Some(Upload::new(image));
-        }
-        Ok(Paint {
-            material,
-            images,
-            kinds: BTreeSet::new(),
-            bytes,
-            decode_cost: 0,
-            hair: None,
-        })
-    })
+/// A material of a package with the few pixels of its colour image that the simple form shows. The
+/// sheet of a sewn garment has data in them: where each fabric is.
+pub(super) struct Swatch {
+    material: NativeMaterial,
+    pixels: Vec<[u8; 4]>,
+    size: [usize; 2],
+    sampler: ImageSampler,
 }
 
-/// The mean of the pixels of an image in linear light, on [`SIDE`] pixels along each edge.
-fn small(image: &Image) -> Image {
+impl Swatch {
+    fn new(package: &human_assets::ValidatedPackage, id: &AssetId) -> HumanResult<Self> {
+        let failed = |e: human_assets::AssetError| error(e.to_string()).with_asset(id);
+        let mut material = package.load_material(id).map_err(failed)?;
+        material.normal_texture = None;
+        material.occlusion_texture = None;
+        let mut swatch = Self {
+            material,
+            pixels: Vec::new(),
+            size: [0; 2],
+            sampler: ImageSampler::linear(),
+        };
+        if let Some(path) = &swatch.material.color_texture {
+            let texture = MaterialTexture {
+                path: path.clone(),
+                image: TextureImage::Png(package.read_payload(path).map_err(failed)?),
+            };
+            let content = content(0, swatch.material.garment.is_some());
+            let image = pixels(texture, content, &mut usize::MAX.clone())?;
+            (swatch.size, swatch.pixels) = means(&image, content == Content::Color);
+            swatch.sampler = image.sampler;
+        }
+        Ok(swatch)
+    }
+
+    fn at(&self, uv: Vec2) -> [u8; 4] {
+        let [width, height] = self.size;
+        let place = |at: f32, count: usize| ((at * count as f32) as usize).min(count - 1);
+        match self.pixels.is_empty() {
+            true => [255; 4],
+            false => self.pixels[place(uv.y, height) * width + place(uv.x, width)],
+        }
+    }
+
+    /// The image on one actor. The dyes of the recipe colour a sewn garment.
+    fn image(&self, inputs: &GarmentInputs) -> Option<Image> {
+        let (size, pixels) = match &self.material.garment {
+            Some(sewn) => {
+                let look = sewn.look(inputs);
+                let place = |i: usize| Vec2::new((i % SIDE) as f32, (i / SIDE) as f32);
+                let places = (0..SIDE * SIDE).map(|i| (place(i) + 0.5) / SIDE as f32);
+                let color = |uv| garment::crowd(&look, &[], uv, |uv| self.at(uv));
+                ([SIDE; 2], places.map(color).collect())
+            }
+            None if self.pixels.is_empty() => return None,
+            None => (self.size, self.pixels.clone()),
+        };
+        let mut image = Image::new(
+            Extent3d {
+                width: size[0] as u32,
+                height: size[1] as u32,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            pixels.concat(),
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::RENDER_WORLD,
+        );
+        image.sampler = match self.material.garment {
+            Some(_) => ImageSampler::linear(),
+            None => self.sampler.clone(),
+        };
+        Some(image)
+    }
+}
+
+/// The paint of a surface with a package material, and whether it is a sewn garment, whose texture
+/// coordinates need [`garment::crowd_uv`].
+fn packaged(
+    materials: &Materials<'_>,
+    id: &AssetId,
+    inputs: &GarmentInputs,
+    cache: &RenderCache,
+) -> HumanResult<(Arc<Paint>, bool)> {
+    let mut packages = materials.packages.iter();
+    let package = packages
+        .find(|p| p.catalog.materials.contains(id))
+        .ok_or_else(|| error("material package is absent").with_asset(id))?;
+    let key = (id.clone(), package.manifest.content_digest);
+    let swatch = cache
+        .swatches
+        .get_or_build(key, || Swatch::new(package, id))?;
+    let mut material = swatch.material.clone();
+    let sewn = material.garment.take().is_some();
+    if sewn {
+        // The image has the dyes.
+        material.color_srgba = [1.0; 4];
+    }
+    let mut images = [const { None }; 7];
+    let image = swatch.image(inputs);
+    let bytes = image.as_ref().and_then(|image| image.data.as_ref());
+    let bytes = bytes.map_or(0, Vec::len);
+    images[0] = image.map(Upload::new);
+    let paint = Paint {
+        material,
+        images,
+        kinds: BTreeSet::new(),
+        bytes,
+        decode_cost: 0,
+        hair: None,
+        garment: None,
+    };
+    Ok((Arc::new(paint), sewn))
+}
+
+/// The means of an image on at most [`SIDE`] pixels along each edge. Colours mix as light.
+fn means(image: &Image, color: bool) -> ([usize; 2], Vec<[u8; 4]>) {
     let size = image.texture_descriptor.size;
     let (width, height) = (size.width as usize, size.height as usize);
     let pixels = image.data.as_deref().unwrap_or_default().as_chunks::<4>().0;
     let sides = [SIDE.min(width), SIDE.min(height)];
-    let light: [f32; 256] = std::array::from_fn(|v| linear([v as u8; 3])[0]);
-    let mut data = Vec::with_capacity(sides[0] * sides[1] * 4);
+    let light: [f32; 256] = std::array::from_fn(|v| match color {
+        true => linear([v as u8; 3])[0],
+        false => v as f32 / 255.0,
+    });
+    let mut means = Vec::with_capacity(sides[0] * sides[1]);
     for y in 0..sides[1] {
         let rows = y * height / sides[1]..(y + 1) * height / sides[1];
         for x in 0..sides[0] {
@@ -262,7 +346,11 @@ fn small(image: &Image) -> Image {
             // Every second pixel is enough for a mean.
             for row in rows.clone().step_by(2) {
                 for pixel in pixels[row * width..][columns.clone()].iter().step_by(2) {
-                    let share = f32::from(pixel[3]) / 255.0;
+                    let share = if color {
+                        f32::from(pixel[3]) / 255.0
+                    } else {
+                        1.0
+                    };
                     for (sum, value) in sum.iter_mut().zip(pixel) {
                         *sum += light[usize::from(*value)] * share;
                     }
@@ -270,24 +358,20 @@ fn small(image: &Image) -> Image {
                     count += 1.0;
                 }
             }
-            let mean = sum.map(|sum| human_assets::export::linear_to_srgb(sum / alpha.max(1e-6)));
-            data.extend(mean.map(|value| (value * 255.0).round() as u8));
-            data.push((alpha / count.max(1.0) * 255.0).round() as u8);
+            let [red, green, blue] = sum.map(|sum| {
+                let mean = sum / alpha.max(1e-6);
+                let mean = if color {
+                    human_assets::export::linear_to_srgb(mean)
+                } else {
+                    mean
+                };
+                (mean * 255.0).round() as u8
+            });
+            let alpha = (alpha / count.max(1.0) * 255.0).round() as u8;
+            means.push([red, green, blue, alpha]);
         }
     }
-    let mut small = Image::new(
-        Extent3d {
-            width: sides[0] as u32,
-            height: sides[1] as u32,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        data,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::RENDER_WORLD,
-    );
-    small.sampler = image.sampler.clone();
-    small
+    (sides, means)
 }
 
 /// A cap over the scalp in place of the hair, with the skin weights of the head. It rises
