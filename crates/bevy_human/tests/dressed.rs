@@ -704,3 +704,56 @@ fn whole_character_lod_keeps_the_walking_actor() {
     let restored = human_material(app.world(), distant).unwrap();
     assert_eq!(restored.base_color_texture.as_ref(), Some(&local));
 }
+
+/// The sheet of a sewn garment tells where each fabric is. With a standard material these data
+/// would show as colours: every garment bright red.
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with hm08, wardrobe and UAL"]
+fn sewn_garments_keep_their_dyes_at_every_level() {
+    use HumanLodLevel::*;
+    use bevy_human::prelude::*;
+    let packs = PathBuf::from(std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").unwrap());
+    let recipe = include_str!("../examples/common/walker.human.json");
+    let recipe = HumanRecipe::from_json(recipe).unwrap().into_recipe();
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        bevy::transform::TransformPlugin,
+        AssetPlugin::default(),
+        HumanPlugin,
+        HumanGamePlugin,
+    ))
+    .insert_resource(HumanPackageRegistry::from_package_root(packs).unwrap());
+    let roots = [L0, L1, L2, L3].map(|level| {
+        let human = (
+            HumanRequest::from_recipe(recipe.clone()),
+            HumanCharacter::npc(),
+            HumanLod::Fixed(level),
+            HumanProgressive(false),
+            Transform::default(),
+        );
+        (level, app.world_mut().spawn(human).id())
+    });
+    pump(&mut app, &roots.map(|(_, root)| root));
+    for (level, root) in roots {
+        assert_ready(&app, root);
+        assert_eq!(
+            app.world().get::<HumanLodState>(root).unwrap().active,
+            level
+        );
+        let mut query =
+            app.world_mut()
+                .query::<(&HumanOwned, &HumanPart, Has<MeshMaterial3d<ClothMaterial>>)>();
+        let sewn: Vec<_> = query
+            .iter(app.world())
+            .filter(|(owned, part, _)| {
+                owned.root == root
+                    && matches!(part, HumanPart::Attachment(id) if id.as_str().starts_with("human.wardrobe/"))
+            })
+            .map(|(_, _, cloth)| cloth)
+            .collect();
+        // The nearest three draw their garments, and the last one has a small image of colours.
+        assert_eq!(sewn.is_empty(), level == L3, "{level:?}");
+        assert!(sewn.iter().all(|cloth| *cloth), "{level:?}");
+    }
+}

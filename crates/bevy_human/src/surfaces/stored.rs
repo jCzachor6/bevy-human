@@ -479,7 +479,8 @@ mod tests {
         let one = fs::metadata(cache.path(key("a"))).unwrap().len();
         let strange = folder.0.join("strange.txt");
         fs::write(&strange, vec![0; 10 * one as usize]).unwrap();
-        let cache = HumanDiskCache::new(&folder.0, 3 * one);
+        // The files differ by some bytes, because each one has its own key in the note.
+        let cache = HumanDiskCache::new(&folder.0, 3 * one + one / 2);
         cache.write(key("d"), &(), [Pixels::from(&image)].into_iter());
         let left = ["a", "b", "c", "d"].map(|name| cache.has(key(name)));
         assert_eq!(left, [true, false, true, true]);

@@ -464,7 +464,9 @@ impl Uploads {
                         };
                         let base = material(&part.binding);
                         match (&surface.paint.garment, &surface.dress) {
-                            (Some(garment), Some(look)) if shading == Shading::Cloth => {
+                            // At each level: the sheet of a sewn garment holds data in place of
+                            // colours, and only this material can read them.
+                            (Some(garment), Some(look)) => {
                                 let relief = part.binding.image(1);
                                 let material = garment.material(base, relief, look);
                                 SurfaceMaterial::Cloth(

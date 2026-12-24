@@ -89,6 +89,7 @@ pub(crate) enum Shading {
 
 impl Shading {
     /// A distant surface has a standard material: its own shading would not be visible.
+    /// A sewn garment does not ask here: it keeps the cloth material as long as it has a sheet.
     /// So has a body with a package material, because the host chose its look.
     pub fn of(part: &HumanPart, material: &AssetId, level: Level) -> Self {
         if level >= Level::L2 {
