@@ -62,7 +62,10 @@ asset LooseWaves {
       side = float(i % 2 * 2 - 1)
       stream.push(seed.initial().fork("bank").fork(i))
       b = 0.03 + (float(i / 2) + (0.0 to 0.9)) * 0.0275
-      row = chart.Part(at = part, polar = b, beside = side * (-0.050 to 0.004))
+      // Toward the crown the hair of the wide side starts farther across and closes the part.
+      cross = 0.0
+      if (side * part < 0.0) { cross = (0.0 to 0.15) * smoothstep(0.62, 0.25, b) }
+      row = chart.Part(at = part, polar = b, beside = side * ((-0.050 to 0.004) - cross))
       a = row.azimuth
       stream.pop()
       s = chart.Scalp(azimuth = a, polar = b)
@@ -279,7 +282,8 @@ asset LooseWaves {
     // The hair of the part goes back over the whorl, so that of the whorl lies below it.
     source = source + 0.22 * smoothstep(0.04, -0.10, s.z)
     rise = (0.028 + 0.107 * pow(1.0 - min(1.0, source / 0.95), 1.5)) * lerp(0.74, 1.0, swell) * sqrt(volume)
-    if (toward != 0.0) { rise = rise * lerp(1.05, 1.25, swell) }
+    // At the crown itself all hair lies close: a lock that stood up there would show as a loop.
+    if (toward != 0.0) { rise = rise * lerp(1.05, 1.25, swell) * lerp(0.42, 1.0, smoothstep(0.08, 0.55, s.polar)) }
     if (under) { rise = rise * lerp(0.35, 0.62, swell) }
     // At the forehead the hair grows up and back before it turns to its side.
     crest = roll(seed.initial().fork("crest").fork(id), 0.06, 0.11) * smoothstep(1.15, 0.45, abs(s.azimuth)) * smoothstep(0.50, 0.05, inside)
