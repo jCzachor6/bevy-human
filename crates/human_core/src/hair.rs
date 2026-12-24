@@ -323,7 +323,13 @@ pub fn rooted_skin(recipe: &HumanRecipe) -> Skin {
         let dense = hair.density - 1.0;
         let (name, own) = match hair.style {
             Style::Hair(style) => {
-                let parted = [HairStyle::LooseWaves, HairStyle::WovenBraid].contains(&style);
+                let parted = [
+                    HairStyle::LooseWaves,
+                    HairStyle::WovenBraid,
+                    HairStyle::LowKnot,
+                    HairStyle::HalfTail,
+                ];
+                let parted = parted.contains(&style);
                 let own = vec![
                     ("strength", number(0.62 + 0.3 * dense)),
                     ("part", number(f32::from(u8::from(parted)))),

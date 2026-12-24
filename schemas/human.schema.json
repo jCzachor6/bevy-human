@@ -723,7 +723,9 @@
         "textured_crop",
         "woven_braid",
         "tied_tail",
-        "tight_coils"
+        "tight_coils",
+        "low_knot",
+        "half_tail"
       ]
     },
     "Makeup": {

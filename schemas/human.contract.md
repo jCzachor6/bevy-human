@@ -291,7 +291,7 @@ The package ID `human.hair` is reserved. Reject it in `packages`.
 
 | Field | Default | Range or rule |
 | --- | --- | --- |
-| `hair.style` | Required | `loose_waves`, `textured_crop`, `woven_braid`, `tied_tail`, or `tight_coils` |
+| `hair.style` | Required | `loose_waves`, `textured_crop`, `woven_braid`, `tied_tail`, `tight_coils`, `low_knot`, or `half_tail` |
 | `hair.seed` | `null`, use `face.seed` | Integer from `0` to `4294967295` |
 | `hair.length` | `1` | `[0.7,1.3]`, scale of the length of the locks |
 | `hair.density` | `1` | `[0.6,1.4]`, scale of the number of locks and strands |
@@ -300,8 +300,8 @@ The package ID `human.hair` is reserved. Reject it in `packages`.
 | `hair.gray` | `0` | `[0,1]`, the fraction of gray strands |
 | `hair.motion` | `false` | Boolean. Moving hair requires a `rig`; a static portrait does not. |
 
-The curl of a style is `0.35` for `loose_waves`, `0.20` for `textured_crop`, `0.25` for `woven_braid`,
-`0.30` for `tied_tail`, and `0.85` for `tight_coils`.
+The curl of a style is `0.35` for `loose_waves` and `half_tail`, `0.20` for `textured_crop`, `0.25` for `woven_braid`,
+`0.30` for `tied_tail` and `low_knot`, and `0.85` for `tight_coils`.
 Reject an unknown field of `hair` with `HUMAN_UNKNOWN_FIELD`, and a missing `style`, an unknown style, or a value
 of the incorrect kind with `HUMAN_STRUCTURE`. Reject a number outside its range and a tint that is not `#rrggbb`
 with `HUMAN_RANGE`, and `motion` without a rig with `HUMAN_RIG_REQUIRED`. Each pointer is the field under `/hair`.
@@ -313,7 +313,7 @@ The tint, gray, and motion do not change the rest geometry.
 The hair grows on a scalp chart of the body topology of `hm08`. Reject a model with another body topology
 with `HUMAN_INCOMPATIBLE_ASSET` at `/hair`. A build of hair needs the identity of its generator, which the
 asset layer supplies. A build without it rejects the recipe with `HUMAN_UNSUPPORTED_FEATURE` at `/hair`.
-The embedded generator builds all five styles. A build without the programs gives a bare scalp, and the result has a diagnostic at `/hair`.
+The embedded generator builds all seven styles. A build without the programs gives a bare scalp, and the result has a diagnostic at `/hair`.
 
 ## Beards
 

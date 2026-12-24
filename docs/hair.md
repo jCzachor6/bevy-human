@@ -1,6 +1,6 @@
 # Hair and beards
 
-Five hairstyles and six beards fit any head of the hm08 model. A static portrait needs no rig. With a
+Seven hairstyles and six beards fit any head of the hm08 model. A static portrait needs no rig. With a
 rig, the hair follows the head and a beard follows the face, and with `hair.motion` or `beard.motion` the
 [solver](#motion) moves long hair on the GPU. The hair material of `bevy_human_hair` shades the strips.
 
@@ -8,11 +8,13 @@ rig, the hair follows the head and a beard follows the face, and with `hair.moti
 
 | `hair.style` | Curl | Structure that every seed and curl keeps | Example |
 | --- | --- | --- | --- |
-| `loose_waves` | 0.35 | A part beside the middle. Waves split into locks that end at different heights and frame the cheeks. An inner layer closes the gaps between the waves. | `hair-loose-waves` |
+| `loose_waves` | 0.35 | A part beside the middle that falling hair closes at the crown. The hair stands one to two centimeters above the head and hangs in locks before and behind the shoulders. Thin locks frame the face. | `hair-loose-waves` |
 | `textured_crop` | 0.20 | A whorl near the crown. Many thin locks run to the front together; the sides, the sideburns and the nape are short. | `hair-textured-crop` |
 | `woven_braid` | 0.25 | A part, a fringe beside the brow, and three strands that cross in turn down to a band and a loose tuft. | `hair-woven-braid` |
 | `tied_tail` | 0.30 | Roots that point to a high tie. The tail opens below its band. Short hairs stay loose at the ears. | `hair-tied-tail` |
 | `tight_coils` | 0.85 | Clusters of coils with their own radius, pitch, phase and length around a dense middle. | `hair-tight-coils` |
+| `low_knot` | 0.30 | A part beside the middle. The hair sweeps in loose arcs over the temples and the ears to a low tie at the nape, with a short full tail. Thin locks escape at the temples, the ears and the nape. | `hair-low-knot` |
+| `half_tail` | 0.35 | A part beside the middle. The hair of the upper head falls to the temples and goes back above the ears to a tie. The rest hangs loose before and behind the shoulders, and three full, softly waved locks on each side frame the face. | `hair-half-tail` |
 
 The examples are recipes in `assets/humans/`. Each one walks, wears the casual suit and asks
 for hair motion. The seed varies the part, the groups, the ends and the stray hairs. The
@@ -225,11 +227,13 @@ not need the face `material-maps` feature.
   surroundings alike: `light.wesl` samples the environment map on the cone of the reflections
   and weighs each sample like a lamp in that direction.
 - Each fiber has a narrow white reflection, a broader reflection in the color of the
-  hair, and a little transmitted light at thin edges against the light. Roughness,
-  cuticle tilt and shine vary most between bunches of fibers, and less between small locks and
-  groups of strips, so a highlight breaks up into thin strands. Where a
-  pixel holds fibers with different directions or tilts, the reflection widens instead
-  of flickering.
+  hair, and a little transmitted light at thin edges against the light. The rest comes back
+  matt, from the side of each lock that faces the light, so a head of hair has a bright and a
+  dark side. The surroundings give a hair less white shine than a lamp does, because the hairs
+  around it take much of it. Dark hair keeps more: the shine is most of what the eye sees there.
+  Roughness, cuticle tilt and shine vary between bunches of fibers, small locks and strips, so a
+  highlight breaks up into strands. Where a pixel holds fibers with different directions or
+  tilts, the reflection widens instead of flickering.
 - The atlas direction passes through the fitted frame of each strip: U across the strip,
   V from the root to the tip. Both faces use the frame of the front face.
 - `strand_attributes` recovers the frame, the distance from the root and a group value
@@ -240,7 +244,8 @@ not need the face `material-maps` feature.
   The vertex color holds the shell normal in the frame of the vertex, so it follows
   skinning, and the light that reaches the vertex through the hair above it. A map of the
   shell with cells of 4 mm holds the height of the outer hair within 6 mm of each cell.
-  Half of the light remains 9 mm below that height, and fibers pass a part of the rest on.
+  Half of the light remains 6 mm below that height, and fibers pass a part of the rest on. That
+  part takes the color of the hair, so the depths of brown and red hair are warm.
 - Strips lie at an angle to the hair around them, often by more than a reflection is
   wide. `strand_attributes` turns the frame of each strip toward the direction of the hair
   within 12 mm, so a highlight crosses the strips. A strip that lies across the hair around
@@ -255,10 +260,13 @@ not need the face `material-maps` feature.
 
 Color: the tint of the recipe; without one, the tint of the brows; without that, a
 color of the brow palette rolled from the brow seed. The hair never changes the brows or
-the lashes. Each fiber keeps one value of the atlas along its whole length. The material
-adds a gentle gradient from the root to the tip, spreads the variation of dark hair so it
-keeps visible fibers, and keeps light hair below 0.8 linear. The GLB bakes the same color
-into its texture, without the variation between strips.
+the lashes. The tint is the mean of the hair. Its roots are darker and its ends lighter, by almost a
+third on hair longer than 30 cm and hardly on short hair. The darkest locks are less than half as
+bright as the lightest. The small locks inside them differ less, and the fibers least: each keeps
+one value of the atlas along its whole length. Pigment takes light by its amount: a dark place has
+more of the same pigment and is richer in color, a light one has less and is paler. The material
+keeps light hair below 0.8 linear. The GLB bakes the same color into its texture for hair of a
+middle length, without the variation between strips.
 
 Gray fibers: a fiber is gray when its rank is below `gray` × 256. The average rank of
 several fibers is not the rank of any of them, so the maps hold two values for each fiber,
@@ -364,7 +372,8 @@ nothing skins it twice. The [host guide](integration.md#moving-hair) tells how `
 | `loose_waves` | The locks below the crown, each on its own |
 | `textured_crop` | The tips, a few millimeters |
 | `woven_braid` | The braid as one piece, and the fringe |
-| `tied_tail` | The hair past the tie, and the short hair at the ears |
+| `tied_tail`, `low_knot` | The hair past the tie, and the loose hair at the face and the nape |
+| `half_tail` | The hair past the tie, and the locks below the crown, each on its own |
 | `tight_coils` | The outside of the coils, a few millimeters |
 | `long_beard` | The locks below the jaw. They follow the chin and lie on the chest |
 

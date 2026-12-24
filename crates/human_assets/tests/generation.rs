@@ -625,7 +625,7 @@ fn check_levels(
     }
 }
 
-/// Five styles on one head. A style changes nothing but the hair.
+/// Every style on one head. A style changes nothing but the hair.
 #[cfg(feature = "ips")]
 #[test]
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported human.core package"]
@@ -706,7 +706,7 @@ fn every_style_fits_the_head_and_leaves_the_rest_of_the_human() {
                 let lift = guide.knots[0].distance(root);
                 assert!(lift < 0.002, "{style}: guide {} at {lift}", guide.id);
             }
-            let tied = matches!(style, "tied_tail" | "woven_braid");
+            let tied = ["tied_tail", "woven_braid", "low_knot", "half_tail"].contains(&style);
             assert_eq!(hair.bundles.len(), usize::from(tied), "{style}");
             check_levels(hair, last, seed, style);
             let (bare, turn, down) = bare_patch(hair, last);
