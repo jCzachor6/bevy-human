@@ -19,7 +19,10 @@ use bevy::{
 use human_assets::export::{COAT_ROUGHNESS, MaterialTexture, PaintedMaps, TextureImage};
 use human_core::{
     geometry::RenderGeometry,
-    skin::{RELIEF_EDGE, expression::windows},
+    skin::{
+        RELIEF_EDGE,
+        expression::{lips, windows},
+    },
 };
 use human_face::{MapKind, skin::ReliefTile};
 use std::{
@@ -256,10 +259,13 @@ struct FaceWindow {
 struct SkinUniform {
     values: SkinValues,
     face: [FaceWindow; 3],
+    /// The left top and the right bottom corner of the lips on the skin image.
+    lips: Vec4,
 }
 
 impl From<&SkinShading> for SkinUniform {
     fn from(shading: &SkinShading) -> Self {
+        let [low, high] = lips();
         Self {
             values: SkinValues {
                 film: if shading.tissue.is_some() { 1.0 } else { 0.0 },
@@ -272,6 +278,7 @@ impl From<&SkinShading> for SkinUniform {
                 scale: window.scale,
                 offset: window.offset,
             }),
+            lips: Vec4::new(low.x, low.y, high.x, high.y),
         }
     }
 }

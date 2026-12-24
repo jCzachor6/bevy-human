@@ -86,7 +86,8 @@ const BROW_INPUTS: &[(&str, InputKind)] = &[
     ("fullness", number(0.2, 1.5)),
     ("length", number(0.5, 1.6)),
 ];
-const TEETH_INPUTS: &[(&str, InputKind)] = &[("tint", InputKind::Color)];
+const TEETH_INPUTS: &[(&str, InputKind)] =
+    &[("tint", InputKind::Color), ("wear", number(0.0, 1.0))];
 const TONGUE_INPUTS: &[(&str, InputKind)] = &[("tint", InputKind::Color)];
 
 /// The compiled Infinite Props program that paints one part. The sources are in
@@ -125,9 +126,10 @@ pub fn image_key(kind: FaceKind, face: &Face) -> HumanResult<ContentDigest> {
 }
 
 /// The face of a recipe with the values that follow from its hair and its body: brows and
-/// lashes in the colour of the hair, gray brows with gray hair, and the usual brows and lashes
-/// of a man or a woman. What the recipe sets stays, except the shape of the brows: a recipe
-/// measures it by the usual brows, and the result has the shape for the mesh.
+/// lashes in the colour of the hair, gray brows with gray hair, the usual brows and lashes
+/// of a man or a woman, and teeth as old as the body. What the recipe sets stays, except the
+/// shape of the brows: a recipe measures it by the usual brows, and the result has the shape for
+/// the mesh.
 pub fn resolved(recipe: &HumanRecipe) -> Face {
     let mut face = recipe.face.clone();
     let hair = recipe.hair.as_ref();
@@ -202,6 +204,10 @@ pub fn resolved(recipe: &HumanRecipe) -> Face {
     ] {
         face.lashes.inputs.entry(name.into()).or_insert(value);
     }
+    // The enamel gets thinner and darker over the years, and the edges get flat.
+    let wear = ((recipe.body.age - 0.5) / 0.4).clamp(0.0, 1.0).powf(1.3);
+    let wear = FaceInput::Number(wear);
+    face.teeth.inputs.entry("wear".into()).or_insert(wear);
     face
 }
 
@@ -266,7 +272,7 @@ impl FaceKind {
         let values = match self {
             Self::Eyebrows => eyebrows::BrowShape::from_face(face).values(),
             Self::Lashes => lashes::LashShape::from_face(face).values(),
-            Self::Teeth => Vec::new(),
+            Self::Teeth => teeth::values(face),
             _ => return None,
         };
         Some((self.seed(face), values))

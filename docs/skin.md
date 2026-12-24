@@ -380,8 +380,12 @@ strong, and makes the folds of an older face deeper in the same place. The stren
 
 Young skin folds less: with a `body.age` of `0.5` the lines have less than half of the depth that they have from `0.8` on.
 A change of the controls moves the lines in the same frame. The plugin writes the four values into the `MeshTag` of the body,
-so the material stays the same: do not put a tag of your own on a body with painted skin. `SkinValues::folds` sets the depth
+in six bits each, so the material stays the same: do not put a tag of your own on a body with painted skin. `SkinValues::folds` sets the depth
 for one human, and `0` turns the lines off. A mesh without a skeleton and an exported file have no such lines.
+
+The last eight bits of the tag say how far the lips are apart. The image has the shade of closed lips along the line
+where they meet. In an open mouth it would be a black line above the teeth, so the shader takes it away as the lips part. Closed
+lips look as they are painted.
 
 ## Sharpness
 

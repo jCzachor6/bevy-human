@@ -119,7 +119,7 @@ fn all_240_cases_stream_from_one_prepared_session() {
             .all(|variant| variant.cases == 120 && variant.min_duration > 0.0)
     );
     let pose = report.pose_units.unwrap();
-    assert_eq!((pose.body, pose.face), (57, 39));
+    assert_eq!((pose.body, pose.face), (57, 41));
 }
 
 #[test]

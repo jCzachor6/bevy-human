@@ -65,6 +65,8 @@ struct SkinValues {
     fine: vec4<f32>,
     // The head, which lies on its side, and the lids of the right and of the left eye.
     face: array<FaceWindow, 3>,
+    // The left top and the right bottom corner of the lips on the skin image.
+    lips: vec4<f32>,
 }
 
 // With bindless materials, the slot of the instance selects a row of the index table, and
@@ -249,14 +251,14 @@ struct Folds {
 }
 
 // The tag of the mesh says how strongly a face folds: over the right and the left brow, and
-// beside the right and the left eye.
+// beside the right and the left eye, in six bits each. The last eight bits are the opening of the lips.
 fn folds_at(in: VertexOutput, values: SkinValues, du: vec2<f32>, dv: vec2<f32>) -> Folds {
     var folds = Folds(vec2(0.0), 0.0, 0.0, 0.0);
     let tag = mesh[in.instance_index].tag;
-    if tag == 0u {
+    if (tag & 0xffffffu) == 0u {
         return folds;
     }
-    let parts = unpack4x8unorm(tag);
+    let parts = vec4<f32>((vec4(tag) >> vec4(0u, 6u, 12u, 18u)) & vec4(63u)) / 63.0;
     for (var i = 0; i < 3; i++) {
         let window = values.face[i];
         if any(in.uv < window.low) || any(in.uv > window.high) {
@@ -297,6 +299,19 @@ fn fold(in: VertexOutput, at: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f
 @else {
     return textureSampleGrad(folds_texture, relief_sampler, at, dx, dy);
 }
+}
+
+// The paint has the shade of closed lips along the line where they meet. Light falls there when they
+// part, and the shade of the open mouth is on the teeth.
+fn part_lips(in: VertexOutput, values: SkinValues, closed: Maps) -> Maps {
+    var maps = closed;
+    let parted = f32(mesh[in.instance_index].tag >> 24u) / 255.0;
+    if parted > 0.0 && all(in.uv > values.lips.xy) && all(in.uv < values.lips.zw) {
+        let shade = parted * (1.0 - smoothstep(0.25, 0.8, maps.surface.r));
+        maps.surface.r = mix(maps.surface.r, 0.85, shade);
+        maps.color = vec4(maps.color.rgb * (1.0 + 1.1 * shade), maps.color.a);
+    }
+    return maps;
 }
 
 // The skin at one point.
@@ -452,7 +467,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let values = values_of(in);
 @if(VISIBILITY_RANGE_DITHER)
     pbr_functions::visibility_range_dither(in.position, in.visibility_range_dither);
-    let maps = maps_at(in, values);
+    let maps = part_lips(in, values, maps_at(in, values));
     let double_sided = (maps.flags & pbr_types::STANDARD_MATERIAL_FLAGS_DOUBLE_SIDED_BIT) != 0u;
     var pbr = pbr_input_from_vertex_output(in, is_front, double_sided);
     pbr.material.flags = maps.flags;

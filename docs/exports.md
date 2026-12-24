@@ -233,6 +233,32 @@ Release `1.0.0` removes these parts:
 - `physics.breasts` in a recipe. It fails at its field, also when it is disabled, and `convert-recipe` removes it.
   [`physics.jelly`](integration.md#soft-parts-of-the-body) takes its place: it moves all soft parts of the body, and it is on by default.
 - The recipes `jelly-mannequin` and `jelly-tunic`.
+- 20 face units of MakeHuman, which turned the lips about points deep in the skull. The package `human.core` has
+  18 others, which move the [joints of the expressions](rig-and-skinning.md#joints-of-the-expressions). A recipe or a
+  game that names an old unit fails with `HUMAN_INCOMPATIBLE_ASSET`, so change the names:
+
+  | Old unit | In its place |
+  | --- | --- |
+  | `MouthLeftPullVertical`, `MouthRightPullVertical` | `LeftSmileCorner`, `RightSmileCorner` |
+  | `MouthLeftPullSide`, `MouthRightPullSide` | `LeftLipStretch`, `RightLipStretch` |
+  | `MouthLeftPlatysma`, `MouthRightPlatysma` | `LeftSmileCorner`, `RightSmileCorner` below 0 |
+  | `MouthMove` | `MouthSide` |
+  | `UpperLipUp` | `LeftUpperLipUp` and `RightUpperLipUp` |
+  | `UpperLipStretched` | `LeftLipStretch` and `RightLipStretch` with `LeftUpperLipUp` and `RightUpperLipUp` |
+  | `UpperLipDepth` | `LipsForward`, for both lips |
+  | `lowerLipVertical` | `LowerLipDown` with the opposite sign |
+  | `lowerLipDepth` | `LowerLipOut` |
+  | `LipsKiss` | `LipsForward` with `LeftLipStretch` and `RightLipStretch` below 0 |
+  | `JawDropStretched` | `JawDrop` with `LeftLipStretch` and `RightLipStretch` |
+  | `ChinDown` | `JawDrop` at 0.3 of the value |
+  | `ChinForward`, `ChinRotate` | `JawForward`, `JawSide` |
+  | `CheeksPump` | `CheeksPuff` |
+  | `CheeksSuck` | `CheeksPuff` with the opposite sign |
+  | `NasolabialDeepener` | `NoseWrinkler` at a small value |
+
+  `LipsPress`, `ChinUp`, `NostrilFlare`, `LeftSmileWide` and `RightSmileWide` had no old unit. The other 23 units keep
+  their names. The values are not equal, so look at the face again: [the table of the units](poses-and-animation.md#face-units)
+  tells what each one does.
 
 ## Upgrade to 0.7
 

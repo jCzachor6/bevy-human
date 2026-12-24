@@ -299,7 +299,7 @@ impl Columns {
 /// the lips of an open mouth then part in a round corner, and not in a long, sharp one.
 fn along(place: f32) -> [f32; 3] {
     let middle = 1. - smooth(place / 0.66);
-    let corner = ((place - 0.36) / 0.64).clamp(0., 1.).powf(1.7);
+    let corner = ((place - 0.36) / 0.64).clamp(0., 1.).powf(2.2);
     let sum = (middle + corner).max(1.);
     [middle / sum, 1. - (middle + corner) / sum, corner / sum]
 }

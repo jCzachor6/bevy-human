@@ -76,6 +76,7 @@ Brows and lashes belong to the hair and to the body of the human. Where the reci
 | `eyebrows` | `fullness` | `0.2` to `1.5` | Scale of the usual number of hairs. |
 | `eyebrows` | `length` | `0.5` to `1.6` | Scale of the usual length of the hairs. The bushy brows of an old man have longer ones. |
 | `teeth` | `tint` | Color | Color of the teeth. The gums keep their color. |
+| `teeth` | `wear` | `0` to `1` | The age of the teeth: darker enamel, shorter crowns and flat edges. Without it, it follows from `body.age`. |
 | `tongue` | `tint` | Color | Color of the tongue. |
 
 A color is the string `#rrggbb`. Recipe validation finds these errors before a build starts:
@@ -103,7 +104,7 @@ see [build outputs and conversion](exports.md#recipe-conversion-between-releases
 | Eyes | The groups `helper-r-eye` and `helper-l-eye` | A sphere on its fitted helper group, with a diameter of about 32 mm for an adult, and a cornea that stands out by 5% of the radius. It has 19 circles of 48 vertices and two poles. The gaze axis is `+Z`. The image center is on that axis. |
 | Lashes | The fitted eyelids of `hm08` | About 220 upper and 85 lower lashes for each eye of a woman, 110 and 20 for a man, and four strips: the shade of each lid on the eye, the line of the roots, and the tears. |
 | Eyebrows | The skin triangles above each eye | About 280 hairs on each side of a woman and 540 on that of a man, over a strip on the skin that holds the shade between them. |
-| Teeth | The groups `helper-upper-teeth` and `helper-lower-teeth` | 28 closed crowns, each with 8 rings of 12 vertices, and the gums of both arches. See [the teeth](#the-teeth). |
+| Teeth | The groups `helper-upper-teeth` and `helper-lower-teeth` | 28 closed crowns, each with 10 rings of 16 vertices, and the gums of both arches. See [the teeth](#the-teeth). |
 | Tongue | The group `helper-tongue` | The helper volume: 226 vertices, 224 quads. The image is projected from above on the rest positions; the center line of the tongue is the right edge of the image. |
 
 The generator builds the parts from the fitted positions, after the body controls and the detail modifiers.
@@ -139,8 +140,10 @@ The normals of the mesh are those of the sphere. A viewer without the eye materi
 
 ### The teeth
 
-The program `teeth.ips` lists the teeth of an adult in millimeters: the width, the height, and the depth of each crown, how it leans, and eight rings for each
-kind of tooth, from the root to the middle of the biting face. `build-ips.sh` keeps the lists of four variants in `human_core`. The seed
+The program `teeth.ips` lists the teeth of an adult in millimeters: the width, the height, and the depth of each crown, how it leans, and ten rings for each
+kind of tooth, from the root to the middle of the biting face. The front teeth are broad and flat, and they touch each other near the lips, so
+the lines between them are shallow. The corners of their edges get rounder toward the side, which leaves small gaps in the shape of a V. The edges
+of the upper arch lie on a curve that rises to the back. `build-ips.sh` keeps the lists of four variants in `human_core`. The seed
 of the part selects one, and the other half of the mouth has the next one.
 
 The generator sets the crowns side by side on the line of the fitted helper arch and lofts them. The size of the teeth follows the length of that arch. The lower teeth stand

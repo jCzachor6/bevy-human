@@ -1,9 +1,9 @@
-//! The lines that an expression folds into the skin of a face: across the forehead with raised
-//! brows, and beside the eyes with a smile.
+//! What an expression does to the skin of a face: it folds lines across the forehead with raised
+//! brows and beside the eyes with a smile, and open lips have no shade where they met.
 use super::SkinMaterial;
 use crate::{HumanFacialPose, HumanOwned, HumanPart, HumanPlaybackSet, lifecycle::HumanRuntime};
 use bevy::{mesh::MeshTag, prelude::*};
-use human_core::skin::expression::strength;
+use human_core::skin::expression::{parted, strength};
 
 pub(super) fn install(app: &mut App) {
     app.add_systems(PostUpdate, fold.after(HumanPlaybackSet::Face));
@@ -17,8 +17,8 @@ type Skin = (
     Option<&'static MeshTag>,
 );
 
-/// Give the mesh of each body the strength of the lines on its face, for `skin.wesl`. The tag of
-/// a mesh belongs to its instance, so no material changes while a face moves.
+/// Give the mesh of each body the strength of the lines on its face and the opening of its lips, for
+/// `skin.wesl`. The tag of a mesh belongs to its instance, so no material changes while a face moves.
 fn fold(
     faces: Query<(Ref<HumanFacialPose>, Option<&HumanRuntime>)>,
     skins: Query<Skin>,
@@ -32,13 +32,15 @@ fn fold(
         if *part != HumanPart::Body || same && !material.is_changed() {
             continue;
         }
-        let folds = face.map_or([0.0; 4], |(face, runtime)| {
+        let value = face.map_or(0, |(face, runtime)| {
             let recipe = runtime.and_then(HumanRuntime::installed_recipe);
             let age = recipe.map_or(0.5, |recipe| recipe.body.age as f32);
-            strength(&face.layer.values, age)
+            let values = &face.layer.values;
+            // The shader unpacks four parts of 63 for the lines, then one of 255 for the lips.
+            let [a, b, c, d] = strength(values, age).map(|part| (part * 63.0).round() as u32);
+            let lips = (parted(values) * 255.0).round() as u32;
+            a | b << 6 | c << 12 | d << 18 | lips << 24
         });
-        // The shader unpacks four parts of 255.
-        let value = u32::from_le_bytes(folds.map(|part| (part * 255.0).round() as u8));
         if tag.map_or(0, |tag| tag.value) != value {
             commands
                 .entity(entity)
@@ -81,9 +83,12 @@ mod tests {
         });
         app.update();
         let folds = |app: &App, skin| app.world().get::<MeshTag>(skin).map(|tag| tag.value);
-        // A quarter for each of the four parts: only that beside the left eye is set.
+        // Six bits for each of the four parts: only that beside the left eye is set. The lips are closed.
         let tag = folds(&app, face).unwrap();
-        assert!(tag >> 24 > 30 && tag & 0x00ff_ffff == 0, "{tag:#x}");
+        assert!(
+            tag >> 24 == 0 && tag >> 18 > 7 && tag & 0x3_ffff == 0,
+            "{tag:#x}"
+        );
         assert_eq!([folds(&app, other), folds(&app, teeth)], [None; 2]);
         app.world_mut()
             .get_mut::<HumanFacialPose>(smiling)
@@ -91,5 +96,13 @@ mod tests {
             .layer = layer(0.0);
         app.update();
         assert_eq!(folds(&app, face), Some(0));
+        let mut open = layer(0.0);
+        open.values.insert("JawDrop".into(), 1.0);
+        app.world_mut()
+            .get_mut::<HumanFacialPose>(smiling)
+            .unwrap()
+            .layer = open;
+        app.update();
+        assert_eq!(folds(&app, face), Some(255 << 24));
     }
 }
