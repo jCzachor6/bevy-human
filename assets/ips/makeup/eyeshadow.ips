@@ -1,0 +1,184 @@
+// Eyeshadow: a soft shade on the upper lid up to its fold, a deeper one in the crease and in the
+// socket above it, which is the strongest at the outer corner, and a dark haze at the lashes. A
+// part of it can go below the eye. The canvas is the front view of the right eye of the chart of
+// the eyes: 8 pixels for a millimetre, the temple at the left, the pupil at 288,208.
+// Inputs: `tint` (the deeper shade), `lid` (the shade on the lid); `strength`, `height` (how far up
+// it blends: 0 is 7 mm above the lashes, 1 is 14 mm), `outer` (how far past the outer corner),
+// `lower` (below the eye) and `shimmer` (0 is dry powder, 1 satin), all from 0 to 1. -1 rolls a
+// value of a natural look. A transparent colour follows from the tone of the skin.
+// Variety: low
+enable mesh_regions
+import skin from "../skin/skin.ips"
+
+asset MakeupEyeshadow {
+  size 512x368
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input f32 gender = 0.5
+  input color tint = #00000000
+  input color lid = #00000000
+  input f32 strength = -1.0
+  input f32 height = -1.0
+  input f32 outer = -1.0
+  input f32 lower = -1.0
+  input f32 shimmer = -1.0
+  input mesh { region eye }
+  output roughness finish
+  output ao occluded
+  output clearcoat wet
+
+  const distribution typical = gaussian(mean = 0.5, sigma = 0.18)
+  // The roots of the lashes in millimetres from the pupil, to the nose and up, from the outer
+  // corner of the eye to the inner one. `LASH_LINE` of the chart has the same places.
+  const list<vec2> UPPER = [{-17.34, -2.02}, {-15.61, -0.08}, {-13.43, 1.36}, {-11.10, 2.60}, {-8.72, 3.65}, {-6.22, 4.43}, {-3.64, 4.89}, {-1.04, 4.92}, {1.56, 4.55}, {4.05, 3.77}, {6.35, 2.54}, {8.44, 0.96}, {10.20, -0.97}, {12.01, -2.86}, {13.43, -4.99}]
+  const list<vec2> LOWER = [{-17.34, -2.02}, {-15.50, -3.30}, {-13.38, -4.10}, {-11.17, -4.73}, {-8.98, -5.24}, {-6.72, -5.66}, {-4.47, -6.02}, {-2.22, -6.30}, {0.04, -6.53}, {2.31, -6.71}, {4.56, -6.77}, {6.84, -6.64}, {9.07, -6.24}, {11.30, -5.75}, {13.43, -4.99}]
+
+  // The fold of the upper lid, in millimetres above the lashes. It is nearly the same on all heads.
+  const f32 FOLD = 3.4
+
+  draw(eye, width = 512, height = 368, blend = surface.source_over) {
+    m = skin.Skin(base = tone_of(tone))
+    // A cool brown, which takes the red out of the socket. On dark skin it is nearly black.
+    deep = color.mix(color.scale(m.base, 0.42), color.mix(#1f1012, #5a413b, m.light), 0.60)
+    if (tint.a != 0) { deep = color.set_a(tint, 255) }
+    // A mauve lid on light skin, and a bronze one, lighter than the skin, on dark skin.
+    pale = color.mix(m.base, color.mix(#a8704c, #94706a, m.light), 0.60)
+    if (lid.a != 0) { pale = color.set_a(lid, 255) }
+    // Dark powder shows less on dark skin, so a natural look has more of it there.
+    more = 0.20 * (1.0 - smoothstep(0.25, 0.65, m.light))
+    cover = level(strength, seed.initial().fork("strength"), 0.50 + more, 0.70 + more)
+    high = lerp(7.0, 14.0, level(height, seed.initial().fork("height"), 0.25, 0.55))
+    past = lerp(1.5, 10.0, level(outer, seed.initial().fork("outer"), 0.25, 0.50))
+    below = level(lower, seed.initial().fork("lower"), 0.20, 0.45)
+    satin = level(shimmer, seed.initial().fork("shimmer"), 0.05, 0.35)
+
+    // The lid up to its fold.
+    layer plate(alpha = surface.source_over) { band(UPPER, -0.6, FOLD + 0.4, 0.02, 0.98, 0.80, 0.70) }
+    surface.paint(mask.from(plate).blur(6.0), color.set_a(pale, int(255.0 * min(1.0, 1.15 * cover))), blend = surface.source_over)
+
+    // The socket: wide and soft up to the brow, then the crease, then the outer corner.
+    layer wide(alpha = surface.source_over) { veil(UPPER, FOLD - 0.6, high, past, 0.0, 0.92, 1.0, 0.45) }
+    surface.paint(mask.from(wide).blur(12.0), color.set_a(deep, int(240.0 * cover)), blend = surface.source_over)
+    layer crease(alpha = surface.source_over) { band(UPPER, FOLD - 0.4, FOLD + 2.2, 0.0, 0.90, 1.0, 0.30) }
+    surface.paint(mask.from(crease).blur(8.0), color.set_a(color.scale(deep, 0.72), int(215.0 * cover)), blend = surface.source_over)
+    layer corner(alpha = surface.source_over) { veil(UPPER, 0.0, FOLD + 2.4, past * 0.62, 0.0, 0.42, 1.0, 0.0) }
+    surface.paint(mask.from(corner).blur(9.0), color.set_a(color.scale(deep, 0.78), int(235.0 * cover)), blend = surface.source_over)
+
+    // The haze at the lashes.
+    layer smoke(alpha = surface.source_over) { band(UPPER, -0.6, 2.0, 0.0, 0.95, 1.0, 0.45) }
+    surface.paint(mask.from(smoke).blur(7.0), color.set_a(color.scale(deep, 0.60), int(200.0 * cover)), blend = surface.source_over)
+    if (below > 0.01) {
+      layer under(alpha = surface.source_over) { veil(LOWER, 0.0, lerp(1.8, 4.4, below), past * 0.4, 0.0, lerp(0.45, 0.98, below), 1.0, 0.0) }
+      surface.paint(mask.from(under).blur(7.0), color.set_a(deep, int(225.0 * cover * lerp(0.4, 1.0, below))), blend = surface.source_over)
+    }
+
+    // Powder is dry. Satin powder has a wide, soft shine.
+    layer powder { rect(0, 0, 512, 368, color.mix(#b2b2b2, #6c6c6c, satin)) }
+    finish = powder
+    // Light that comes through the skin makes the fold of a bare lid red. Powder holds it back:
+    // its colour is the shade there, and the map has none.
+    layer closed { rect(0, 0, 512, 368, #ffffff) }
+    occluded = closed
+    layer dry { rect(0, 0, 512, 368, #000000) }
+    wet = dry
+  }
+
+  // Pigment along a line of the lashes from the place `first` to `last`, between two distances
+  // from it in millimetres. `start` and `end` are its density at both ends of the line.
+  band(line: list<vec2>, low: f32, high: f32, first: f32, last: f32, start: f32, end: f32) {
+    for i in 0..36 {
+      a = lerp(first, last, float(i) / 36.0)
+      b = lerp(first, last, float(i + 1) / 36.0)
+      dense = lerp(start, end, smoothstep(0.25, 1.0, (float(i) + 0.5) / 36.0))
+      quad(line, a, b, low * rise(a), low * rise(b), high * rise(a), high * rise(b), int(255.0 * dense))
+    }
+  }
+
+  // The same, but it is the densest at `low` and thins out toward `high`. At the outer corner it
+  // goes around to `past` millimetres.
+  veil(line: list<vec2>, low: f32, high: f32, past: f32, first: f32, last: f32, start: f32, end: f32) {
+    for k in 0..9 {
+      share = float(k + 1) / 9.0
+      top = lerp(low, high, share)
+      alpha = 0.27
+      for i in 0..36 {
+        a = lerp(first, last, float(i) / 36.0)
+        b = lerp(first, last, float(i + 1) / 36.0)
+        dense = lerp(start, end, smoothstep(0.25, 1.0, (float(i) + 0.5) / 36.0))
+        quad(line, a, b, (low - 0.7) * rise(a), (low - 0.7) * rise(b), top * rise(a), top * rise(b), int(255.0 * alpha * dense))
+      }
+      if (past > 0.0) { fan(line, top * rise(0.0), past * share, int(255.0 * alpha * start)) }
+    }
+  }
+
+  // The outline of the shade over the lid: the highest over the outer third.
+  rise(t: f32) -> f32 {
+    return lerp(0.72, 1.0, smoothstep(0.0, 0.26, t)) * lerp(1.0, 0.52, smoothstep(0.42, 1.0, t))
+  }
+
+  // The part around the outer corner, from the direction away from the lid to the temple.
+  fan(line: list<vec2>, high: f32, past: f32, alpha: i32) {
+    middle = along(line, 0.0)
+    root = away(line, 0.0)
+    up = 1.0
+    if (line[7].y < 0.0) { up = -1.0 }
+    for i in 0..8 {
+      a = float(i) / 8.0
+      b = float(i + 1) / 8.0
+      poly([canvas(middle), canvas(middle + spoke(root, a, up) * lerp(high, past, smoothstep(0.0, 0.7, a))), canvas(middle + spoke(root, b, up) * lerp(high, past, smoothstep(0.0, 0.7, b)))], color.set_a(#ffffff, alpha))
+    }
+  }
+
+  // A direction from `root` to the temple, which rises a little toward the end of the brow.
+  spoke(root: vec2, t: f32, up: f32) -> vec2 {
+    return vec2.normalize(lerp(root, {-0.94, 0.20 * up - 0.10}, t))
+  }
+
+  quad(line: list<vec2>, a: f32, b: f32, low_a: f32, low_b: f32, high_a: f32, high_b: f32, alpha: i32) {
+    pa = along(line, a)
+    pb = along(line, b)
+    na = away(line, a)
+    nb = away(line, b)
+    poly([canvas(pa + na * low_a), canvas(pa + na * high_a), canvas(pb + nb * high_b), canvas(pb + nb * low_b)], color.set_a(#ffffff, alpha))
+  }
+
+  canvas(p: vec2) -> vec2 {
+    return {288.0 + p.x * 8.0, 208.0 - p.y * 8.0}
+  }
+
+  // A place on a smooth line through the points, from 0 to 1.
+  along(line: list<vec2>, t: f32) -> vec2 {
+    last = list.len(line) - 1
+    place = clamp(t, 0.0, 1.0) * float(last)
+    i = min(int(place), last - 1)
+    f = place - float(i)
+    a = line[max(i - 1, 0)]
+    b = line[i]
+    c = line[i + 1]
+    d = line[min(i + 2, last)]
+    return b + ((c - a) * f + (a * 2.0 - b * 5.0 + c * 4.0 - d) * (f * f) + (b * 3.0 - a - c * 3.0 + d) * (f * f * f)) * 0.5
+  }
+
+  // The direction away from the eye.
+  away(line: list<vec2>, t: f32) -> vec2 {
+    step = along(line, t + 0.02) - along(line, t - 0.02)
+    out = vec2.normalize({-step.y, step.x})
+    if (line[7].y < 0.0) { return -out }
+    return out
+  }
+
+  tone_of(tone: color) -> color {
+    if (tone.a != 0) { return color.set_a(tone, 255) }
+    return #c58c6a
+  }
+
+  // An input from 0 to 1, or a roll between two usual values when it is below 0.
+  level(chosen: f32, rolls: seed, low: f32, high: f32) -> f32 {
+    if (chosen >= 0.0) { return clamp(chosen, 0.0, 1.0) }
+    stream.push(rolls)
+    rolled = lerp(low, high, 0.0 to 1.0 with typical)
+    stream.pop()
+    return rolled
+  }
+}

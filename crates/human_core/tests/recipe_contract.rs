@@ -401,6 +401,96 @@ fn skin_inputs_and_layers_are_checked_by_name_and_kind() {
     assert_eq!(skin::seed(&painted.recipe().skin, 7), 9);
 }
 
+/// The examples of the guide in docs/makeup.md.
+#[test]
+fn the_evening_looks_are_valid_recipes_of_adults() {
+    for (skin, text) in [
+        (
+            "light",
+            include_str!("../../../assets/humans/makeup-evening-light.human.json"),
+        ),
+        (
+            "medium",
+            include_str!("../../../assets/humans/makeup-evening-medium.human.json"),
+        ),
+        (
+            "dark",
+            include_str!("../../../assets/humans/makeup-evening-dark.human.json"),
+        ),
+    ] {
+        let recipe = HumanRecipe::from_json(text).expect(skin);
+        let recipe = recipe.recipe();
+        assert_eq!(recipe.id, format!("makeup-evening-{skin}"));
+        assert!(recipe.body.age >= 0.5 && !recipe.attachments.is_empty());
+        let makeup = recipe.makeup.as_ref().expect("makeup");
+        assert_eq!(
+            human_core::makeup::parts(makeup).count(),
+            human_core::makeup::LAYERS.len()
+        );
+    }
+}
+
+/// A recipe names each part of the makeup in `makeup`. It changes the images and not the shape.
+#[test]
+fn makeup_is_worn_by_part_and_checked_as_the_skin_is() {
+    use human_core::{face::InputKind, makeup, recipe::FaceInput, skin};
+    let with = |value: Value| altered(|v| v["makeup"] = value);
+    let bare = HumanRecipe::from_json(MINIMAL).unwrap();
+    assert_eq!(skin::resolved(bare.recipe()), bare.recipe().skin);
+    assert!(!bare.canonical_json().unwrap().contains("makeup"));
+    for layer in makeup::LAYERS {
+        let part = layer.name.strip_prefix("makeup/").unwrap();
+        let worn = with(json!({"seed": 6, part: {}})).unwrap();
+        assert_eq!(
+            bare.geometry_digest().unwrap(),
+            worn.geometry_digest().unwrap()
+        );
+        assert!(!worn.recipe().same_build_inputs(bare.recipe()));
+        let layers = skin::resolved(worn.recipe()).layers;
+        assert_eq!((layers.len(), layers[layer.name].seed), (1, Some(6)));
+        assert!(layer.paints(layers.get(layer.name)));
+        // A part that is off, and one with a seed of its own.
+        let off = with(json!({part: {"enabled": false, "seed": 2}})).unwrap();
+        let layers = skin::resolved(off.recipe()).layers;
+        assert_eq!(layers[layer.name].seed, Some(2));
+        assert!(!layer.paints(layers.get(layer.name)));
+        for (name, input) in layer.inputs {
+            let (good, bad) = match input {
+                InputKind::Color => (json!("#5A2030"), json!(0.5)),
+                InputKind::Number { max, .. } => (json!(max), json!(max + 0.01)),
+            };
+            let good = with(json!({part: {"inputs": {*name: good}}})).unwrap();
+            let layers = skin::resolved(good.recipe()).layers;
+            assert!(matches!(
+                (&layers[layer.name].inputs[*name], input),
+                (FaceInput::Color(_), InputKind::Color)
+                    | (FaceInput::Number(_), InputKind::Number { .. })
+            ));
+            let error = with(json!({part: {"inputs": {*name: bad}}})).unwrap_err();
+            assert_eq!(error.code, ErrorCode::HumanRange);
+            assert_eq!(error.pointer, format!("/makeup/{part}/inputs/{name}"));
+        }
+        let error = with(json!({part: {"inputs": {"none": 1}}})).unwrap_err();
+        assert_eq!(error.code, ErrorCode::HumanUnknownControl);
+        assert_eq!(error.pointer, format!("/makeup/{part}/inputs/none"));
+        // The layer belongs to the makeup, so the skin does not know it.
+        let error = altered(|v| v["skin"] = json!({"layers": {layer.name: {}}})).unwrap_err();
+        assert_eq!(error.code, ErrorCode::HumanUnknownControl);
+    }
+    assert!(with(json!({"moustache": {}})).is_err());
+    // The colour of a lipstick goes as far as the red of the lips, or as far as the recipe says.
+    let ends = |own: Value| {
+        let lips = altered(|v| {
+            v["skin"] = json!({"inputs": {"lip_fullness": 0.8}});
+            v["makeup"] = json!({"lipstick": {"inputs": own}});
+        });
+        let layers = skin::resolved(lips.unwrap().recipe()).layers;
+        layers["makeup/lipstick"].inputs["fullness"].clone()
+    };
+    assert_eq!(ends(json!({})), FaceInput::Number(0.8));
+    assert_eq!(ends(json!({"fullness": 0.3})), FaceInput::Number(0.3));
+}
+
 #[test]
 fn canonical_hash_uses_shape_and_preserves_meaningful_array_order() {
     let base = HumanRecipe::from_json(MINIMAL).unwrap();
@@ -594,6 +684,19 @@ fn the_face_takes_its_colours_from_the_hair_and_its_brows_from_the_body() {
     let of = |face: &human_core::recipe::Face, name: &str| number(&face.eyebrows.inputs[name]);
     assert!(of(&woman, "thickness") < of(&man, "thickness"));
     assert!(of(&woman, "height") > of(&man, "height"));
+    // Men have bushy brows, women groomed ones, and a recipe can ask for the other kind. The hairs of
+    // an old man are longer.
+    assert_eq!([&woman, &man].map(|face| of(face, "bushy")), [0.0, 1.0]);
+    let wild = face(|v| {
+        v["body"]["gender"] = json!(0);
+        v["face"] = json!({"eyebrows": {"inputs": {"bushy": 1}}});
+    });
+    assert_eq!(of(&wild, "thickness"), of(&man, "thickness"));
+    let old = face(|v| {
+        v["body"]["gender"] = json!(1);
+        v["body"]["age"] = json!(0.8);
+    });
+    assert!(of(&old, "length") > 1.2 * of(&man, "length"));
     assert!(number(&woman.lashes.inputs["lower"]) > number(&man.lashes.inputs["lower"]));
     // What the recipe sets stays, and nothing changes the recipe itself. It measures the shape of
     // the brows by the usual ones of the body.
@@ -720,6 +823,7 @@ fn physics_is_optional_and_excluded_from_rest_geometry() {
     assert_eq!(base.recipe().physics, Physics::default());
     let mut recipe = base.clone().into_recipe();
     recipe.physics.cloth.enabled = true;
+    recipe.physics.jelly.strength = 0.5;
     let active = recipe.validate().unwrap();
     assert_eq!(
         base.geometry_digest().unwrap(),
@@ -731,6 +835,10 @@ fn physics_is_optional_and_excluded_from_rest_geometry() {
     );
     // Moving cloth needs a rig.
     assert!(altered(|v| v["physics"]["cloth"]["enabled"] = json!(true)).is_err());
+    for strength in [-0.1, 2.1] {
+        let error = altered(|v| v["physics"]["jelly"]["strength"] = json!(strength)).unwrap_err();
+        assert_eq!(error.pointer, "/physics/jelly/strength");
+    }
     let error = altered(|v| v["physics"]["breasts"] = json!({"enabled": false})).unwrap_err();
     assert_eq!(error.pointer, "/physics/breasts");
 }
@@ -1203,4 +1311,31 @@ fn a_fragment_changes_its_values_and_keeps_the_rest_of_the_recipe() {
         count += 1;
     }
     assert_eq!(count, 8);
+}
+
+#[test]
+fn the_cast_is_adult_dressed_and_keeps_the_head_of_the_model() {
+    let cast = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/humans/cast");
+    let mut names = BTreeSet::new();
+    for file in std::fs::read_dir(cast).unwrap() {
+        let path = file.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let recipe = HumanRecipe::from_json(&text)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+            .into_recipe();
+        let name = path.file_name().unwrap().to_str().unwrap();
+        assert_eq!(name, format!("{}.human.json", recipe.id));
+        assert!(recipe.body.age >= 0.5, "{name}");
+        assert!(recipe.attachments.iter().any(|part| part.enabled), "{name}");
+        assert!(recipe.rig.is_some(), "{name}");
+        assert!(recipe.physics.cloth.enabled, "{name}");
+        // The face has only the modifiers of MakeHuman. Those of the figure may shape the body.
+        let figure = ["sculpt/belly", "sculpt/stoop", "sculpt/trapezius"];
+        for modifier in recipe.modifiers.keys() {
+            let own = modifier.starts_with("sculpt/") && !figure.contains(&modifier.as_str());
+            assert!(!own, "{name}: {modifier}");
+        }
+        names.insert(recipe.id);
+    }
+    assert_eq!(names.len(), 12);
 }

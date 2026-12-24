@@ -75,6 +75,9 @@ pub struct HumanRecipe {
     /// Without it, the face is clean shaven.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub beard: Option<Beard>,
+    /// Without it, the face wears no makeup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub makeup: Option<Makeup>,
     #[serde(default)]
     pub geometry: Geometry,
     #[serde(default)]
@@ -312,6 +315,21 @@ impl Default for SkinLayer {
     }
 }
 
+/// Makeup over the painted skin, each part drawn by programs of this project. A part that is
+/// not here is not worn. `human_core::makeup::LAYERS` gives the inputs of each part.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Makeup {
+    /// Seed of each part that has no seed of its own. The default is the seed of the skin.
+    pub seed: Option<u32>,
+    /// Shades on the upper lid, in its crease and at the outer corner of the eye.
+    pub eyeshadow: Option<SkinLayer>,
+    /// A dark line along the lashes, with or without a wing.
+    pub eyeliner: Option<SkinLayer>,
+    /// Colour on the red of the lips, matt or glossy.
+    pub lipstick: Option<SkinLayer>,
+}
+
 /// Scalp hair that this project generates from its own programs. The style, seed, length,
 /// density and curl give the shape. The tint, gray and motion do not change it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -435,15 +453,19 @@ pub enum HairStyle {
     WovenBraid,
     TiedTail,
     TightCoils,
+    LowKnot,
+    HalfTail,
 }
 
 impl HairStyle {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::LooseWaves,
         Self::TexturedCrop,
         Self::WovenBraid,
         Self::TiedTail,
         Self::TightCoils,
+        Self::LowKnot,
+        Self::HalfTail,
     ];
 
     /// The name in a recipe.
@@ -454,6 +476,8 @@ impl HairStyle {
             Self::WovenBraid => "woven_braid",
             Self::TiedTail => "tied_tail",
             Self::TightCoils => "tight_coils",
+            Self::LowKnot => "low_knot",
+            Self::HalfTail => "half_tail",
         }
     }
 
@@ -463,8 +487,9 @@ impl HairStyle {
             Self::LooseWaves => 0.35,
             Self::TexturedCrop => 0.20,
             Self::WovenBraid => 0.25,
-            Self::TiedTail => 0.30,
+            Self::TiedTail | Self::LowKnot => 0.30,
             Self::TightCoils => 0.85,
+            Self::HalfTail => 0.35,
         }
     }
 }
@@ -583,12 +608,29 @@ pub struct Animation {
 #[serde(default, deny_unknown_fields)]
 pub struct Physics {
     pub cloth: ClothPhysics,
+    pub jelly: JellyPhysics,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ClothPhysics {
     pub enabled: bool,
+}
+
+/// The soft parts of an adult body follow its movement a little late: more on a heavy human, and
+/// nearly nothing on a lean one.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct JellyPhysics {
+    /// 1 is natural, and 0 is none.
+    #[schemars(range(min = 0.0, max = 2.0))]
+    pub strength: f64,
+}
+
+impl Default for JellyPhysics {
+    fn default() -> Self {
+        Self { strength: 1.0 }
+    }
 }
 
 /// Hard caps for untrusted recipes. Callers may select smaller limits.
@@ -665,7 +707,9 @@ impl ValidatedRecipe {
     pub fn geometry_digest(&self) -> HumanResult<ContentDigest> {
         let mut value = serde_json::to_value(&self.0).map_err(serialization_error)?;
         let object = value.as_object_mut().expect("recipe object");
-        for key in ["id", "metadata", "surface", "skin", "pose", "physics"] {
+        for key in [
+            "id", "metadata", "surface", "skin", "makeup", "pose", "physics",
+        ] {
             object.remove(key);
         }
         // Keep the enabled flags and the same resolved shapes as the fitter.
@@ -746,6 +790,7 @@ impl HumanRecipe {
             skin,
             hair,
             beard,
+            makeup,
             geometry,
             rig,
             pose,
@@ -763,6 +808,7 @@ impl HumanRecipe {
             && *skin == other.skin
             && *hair == other.hair
             && *beard == other.beard
+            && *makeup == other.makeup
             && *geometry == other.geometry
             && *rig == other.rig
             && *pose == other.pose

@@ -1,7 +1,10 @@
 mod flesh;
 mod helpers;
 
-pub use crate::profile::hm08::mimic::moves_flesh;
+pub use crate::profile::hm08::{
+    mimic::moves_flesh,
+    soft::{SoftJoint, SoftPart, soft_joints},
+};
 pub use flesh::FleshNormals;
 pub use helpers::{Helper, helpers};
 
@@ -330,6 +333,11 @@ impl FittedRig {
     pub fn helpers(&self) -> Vec<Helper> {
         let bones = self.bones.iter();
         helpers(bones.map(|bone| (bone.name.as_str(), bone.rest_local)))
+    }
+    /// The joints of the soft parts of the body. They rest under the joints that carry the parts, and
+    /// a host can let them follow late.
+    pub fn soft_joints(&self) -> Vec<SoftJoint> {
+        soft_joints(self.bones.iter().map(|bone| bone.name.as_str()))
     }
     /// Let the helpers follow the joints of a pose. `locals` has a transform for each bone.
     pub fn follow(&self, locals: &mut [LocalTransform]) {
@@ -1084,6 +1092,16 @@ pub(crate) fn fit_with_model(
             positions,
             &mut weights,
         )?;
+        if let Some(model) = model {
+            crate::profile::hm08::soft::add(
+                model,
+                positions,
+                &mut bones,
+                &mut rest_globals,
+                &mut inverse_binds,
+                &mut weights,
+            )?;
+        }
     }
     let signature = fit_signature(assets, body_digest, &bones, &inverse_binds, &weights);
     let rig = FittedRig {

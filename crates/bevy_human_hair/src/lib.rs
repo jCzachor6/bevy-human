@@ -68,10 +68,12 @@ const PROGRAMS: &[(&str, &[u8])] = &[
     ("beard", include_bytes!("../programs/beard.iprop")),
     ("fibers", FIBERS),
     ("hairline", include_bytes!("../programs/hairline.iprop")),
+    ("half_tail", include_bytes!("../programs/half_tail.iprop")),
     (
         "loose_waves",
         include_bytes!("../programs/loose_waves.iprop"),
     ),
+    ("low_knot", include_bytes!("../programs/low_knot.iprop")),
     (
         "textured_crop",
         include_bytes!("../programs/textured_crop.iprop"),
@@ -160,7 +162,7 @@ mod tests {
         assert_eq!(
             ContentDigest::of(&bytes).to_string(),
             include_str!("../programs/sources.sha256").trim(),
-            "run scripts/build-ips.sh with SDK 2.1.2"
+            "run scripts/build-ips.sh with SDK 2.2.0"
         );
     }
 }

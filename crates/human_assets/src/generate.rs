@@ -56,6 +56,18 @@ impl std::ops::Deref for Assembled {
     }
 }
 
+/// The human without its hair and its beard, which take most of the time: for a view that shows it
+/// before they are there. Give the result to [`assemble`] as `previous` to add them.
+pub fn assemble_bald(
+    request: &ResolvedHuman,
+    previous: Option<&Assembled>,
+) -> HumanResult<Assembled> {
+    Ok(Assembled {
+        core: generate_reusing(request, previous.map(|p| &p.core))?,
+        hair: HairBuilds::new(),
+    })
+}
+
 /// Preview, games, bakes and GLB export share one assembly path.
 pub fn assemble(request: &ResolvedHuman, previous: Option<&Assembled>) -> HumanResult<Assembled> {
     assemble_with(request, previous, |spec| {
@@ -341,22 +353,32 @@ pub fn rig_assets(
         .iter()
         .find(|package| package.catalog.rigs.contains_key(&selected.asset))
         .ok_or_else(|| AssetError::data(&selected.asset, "required rig package is absent"))?;
-    let in_place = rig_package.load_ual_rig("in_place")?;
-    let root_motion = rig_package.load_ual_rig("root_motion")?;
-    let profile = ual_profile(&in_place, &root_motion)?;
     let model_package = packages
         .iter()
         .find(|package| package.catalog.models.contains_key(&model.id))
         .ok_or_else(|| AssetError::data(&model.id, "required model package is absent"))?;
-    let landmarks = model_package.load_landmarks(&model.id)?;
+    read_rig(rig_package, &selected.asset, model_package, model).map(Some)
+}
+
+/// Read a rig of one package for a model of another one.
+pub fn read_rig(
+    rig_package: &crate::ValidatedPackage,
+    rig: &human_core::AssetId,
+    model_package: &crate::ValidatedPackage,
+    model: &human_core::geometry::BaseModel,
+) -> AssetResult<RigAssets> {
+    let in_place = rig_package.load_ual_rig("in_place")?;
+    let root_motion = rig_package.load_ual_rig("root_motion")?;
+    let profile = ual_profile(&in_place, &root_motion)?;
+    let landmarks = model_package.landmarks_of(model)?;
     if landmarks.base_digest != model.digest {
         return Err(AssetError::data(
             &model.id,
             "landmarks belong to a different model digest",
         ));
     }
-    Ok(Some(RigAssets {
-        id: selected.asset.clone(),
+    Ok(RigAssets {
+        id: rig.clone(),
         base_digest: model.digest,
         profile,
         joints: landmarks.joints,
@@ -385,7 +407,7 @@ pub fn rig_assets(
                     .collect()
             })
             .collect(),
-    }))
+    })
 }
 
 /// Resolve the native body/face pose library associated with the selected rig.
@@ -714,6 +736,16 @@ pub fn outfit_assets(
     outfit_assets_reusing(packages, recipe, model, |_| None)
 }
 
+/// Read one garment or one proxy of a package for a model.
+pub fn garment(
+    package: &crate::ValidatedPackage,
+    id: &human_core::AssetId,
+    model: &human_core::geometry::BaseModel,
+) -> AssetResult<human_core::attachment::AttachmentDefinition> {
+    let vertices = model.logical_positions.len();
+    attachment_definition(&package.load_attachment(id, model.digest, vertices)?)
+}
+
 /// Read only the definitions that the caller cannot supply from the same package and model.
 pub fn outfit_assets_reusing<'a>(
     packages: &[crate::ValidatedPackage],
@@ -740,9 +772,7 @@ pub fn outfit_assets_reusing<'a>(
             .ok_or_else(|| {
                 AssetError::data(&part.asset, "required attachment package is absent")
             })?;
-        let imported =
-            package.load_attachment(&part.asset, model.digest, model.logical_positions.len())?;
-        let mut definition = attachment_definition(&imported)?;
+        let mut definition = garment(package, &part.asset, model)?;
         definition.slot = part.slot;
         result.attachments.insert(part.asset.clone(), definition);
     }
@@ -755,11 +785,7 @@ pub fn outfit_assets_reusing<'a>(
             .iter()
             .find(|p| p.catalog.proxies.contains_key(id))
             .ok_or_else(|| AssetError::data(id, "required proxy package is absent"))?;
-        result.proxy = Some(attachment_definition(&package.load_attachment(
-            id,
-            model.digest,
-            model.logical_positions.len(),
-        )?)?);
+        result.proxy = Some(garment(package, id, model)?);
     }
     Ok(result)
 }

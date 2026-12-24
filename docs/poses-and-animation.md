@@ -71,6 +71,7 @@ the fitted face. Each unit has a range from `-1` to `1`. The ways of several uni
 | `JawDrop` | The jaw opens by 20 degrees, and the corners of the mouth go along | - |
 | `JawForward`, `JawSide` | The jaw goes forward, or to the left | Back, or to the right |
 | `LeftSmileCorner`, `RightSmileCorner` | The corner of the mouth goes up and out, the cheek rises | The corner goes down |
+| `LeftSmileWide`, `RightSmileWide` | The rest of the way to a wide smile, on top of the others: the lips draw back from the teeth, and the cheek gets round | - |
 | `LeftLipStretch`, `RightLipStretch` | The corner goes to the side | The corner goes to the middle, as for a round mouth |
 | `LeftUpperLipUp`, `RightUpperLipUp` | The upper lip rises from the teeth | It covers them |
 | `LowerLipDown` | The lower lip bares the lower teeth | It follows a raised upper lip, so the mouth stays closed |
@@ -93,6 +94,20 @@ its weight: half of the smile is a friendly one with closed lips, and only the w
 | `human.core/expressions/angry` | Low brows, narrow lids, pressed lips, and wide nostrils |
 
 A test wears every expression and each unit at both ends on eight people and looks for a tooth in a lip.
+
+### A face that changes
+
+A game changes the face of a character through the values of its `HumanFacialPose`. `changing_face` gives the units on
+the way from one expression to another one:
+
+```rust,ignore
+// `share` goes evenly from 0 to 1 in about half a second.
+let units = changing_face(&rest, &surprise, share);
+face.layer.set_values(units);
+```
+
+On a person the parts of a face do not move together. The brows and the lids begin, the nose and the cheeks follow, and the
+mouth comes last. The left side is a little ahead of the right one. A blink of `HumanFaceMotion` goes on top.
 
 Examples:
 

@@ -327,7 +327,8 @@ impl Builder<'_> {
         };
         let mesh = self.cache.meshes.get_or_build(key, || {
             let build = |g: &RenderGeometry, w: &[Vec<Influence>]| {
-                prepare_mesh(&first.paint.id, g, w, self.skinning, tangents, hair)
+                let extras = Extras::Full { tangents, hair };
+                prepare_mesh(&first.paint.id, g, w, self.skinning, extras)
             };
             if level == Level::L0 && !proxy {
                 let (g, w) = self.original(group[0]);

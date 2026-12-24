@@ -95,7 +95,7 @@ fn fade(share: f32) -> f32 {
     t * t * t
 }
 
-fn smooth(t: f32) -> f32 {
+pub(super) fn smooth(t: f32) -> f32 {
     let t = t.clamp(0., 1.);
     t * t * (3. - 2. * t)
 }
@@ -106,14 +106,21 @@ fn arm(p: Vec3) -> f32 {
     smooth((p.x.abs() - edge + 0.02) / 0.05) * smooth((p.y - 0.10) / 0.05)
 }
 
-/// A dome from the end of the breastbone to the pubic bone. It is fullest at the navel and widens the
-/// flanks. The back stays where it is.
+/// 1 at the height of the navel, and 0 at the end of the breastbone and at the pubic bone.
+fn waist(p: Vec3) -> f32 {
+    smooth((p.y + 0.035) / 0.165) * (1. - smooth((p.y - 0.165) / 0.205))
+}
+
+/// A dome over the front of the waist. It is fullest at the navel.
+pub(super) fn front(p: Vec3) -> f32 {
+    let round = (1. - (p.x.abs() / 0.21).powi(2)).max(0.);
+    waist(p) * round * round.sqrt() * smooth((p.z + 0.04) / 0.12)
+}
+
+/// The dome, and wider flanks. The back stays where it is.
 fn belly(p: Vec3) -> Vec3 {
-    let across = p.x.abs();
-    let height = smooth((p.y + 0.035) / 0.165) * (1. - smooth((p.y - 0.165) / 0.205));
-    let round = (1. - (across / 0.21).powi(2)).max(0.);
-    let front = height * round * round.sqrt() * smooth((p.z + 0.04) / 0.12);
-    let flank = height * smooth((across - 0.02) / 0.13) * smooth((p.z + 0.07) / 0.09);
+    let front = front(p);
+    let flank = waist(p) * smooth((p.x.abs() - 0.02) / 0.13) * smooth((p.z + 0.07) / 0.09);
     Vec3::new(0.026 * p.x.signum() * flank, -0.014 * front, 0.092 * front) * (1. - arm(p))
 }
 

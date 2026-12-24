@@ -130,6 +130,7 @@ pub(crate) fn run(job: &PaintJob<'_>) -> Result<Painted, String> {
 mod tests {
     use super::*;
     use human_core::face::{FaceKind, InputKind, program, program_digest};
+    use std::collections::BTreeSet;
 
     /// The recipe validator reads the inputs from a table in `human_core`. The table
     /// and the compiled programs must agree on each name and kind, in order.
@@ -357,6 +358,105 @@ mod tests {
                     _ => &[MapKind::Ao],
                 };
                 assert_eq!(kinds, expected, "{}", program.name);
+            }
+        }
+    }
+
+    /// Each program of the makeup has the inputs of its part, and paints on the chart of the eyes or
+    /// on the strips of the lips. Also the strongest makeup ends before the border of its canvas:
+    /// past it, nothing paints on with it.
+    #[test]
+    fn the_makeup_programs_agree_with_the_table() {
+        use human_core::{
+            makeup::{CANVAS, EYE, LAYERS, around_eyes},
+            skin::{COMMON_INPUTS, mesh::RegionMesh},
+        };
+        for layer in LAYERS {
+            // The regions, one above the other, each with its whole canvas. A place with paint.
+            let (regions, (width, height), maps, middle): (&[&str], _, &[MapKind], _) =
+                if around_eyes(layer) {
+                    let maps = &[MapKind::Ao, MapKind::Roughness, MapKind::Clearcoat];
+                    // Above the pupil the paint begins at the roots of the lashes.
+                    (&[EYE], CANVAS, maps, (288, 165))
+                } else {
+                    let maps = &[
+                        MapKind::Roughness,
+                        MapKind::Clearcoat,
+                        MapKind::ClearcoatRoughness,
+                    ];
+                    // The middle of the lower lip.
+                    (&["upper_lip", "lower_lip"], (256, 144), maps, (230, 205))
+                };
+            let count = regions.len() as f32;
+            let mut mesh = RegionMesh::default();
+            let corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+            for (index, region) in regions.iter().enumerate() {
+                for triangle in [[0, 1, 2], [0, 2, 3]] {
+                    let local = triangle.map(|corner| corners[corner]);
+                    let on_image = local.map(|[x, y]: [f32; 2]| [x, (index as f32 + y) / count]);
+                    mesh.push(region, on_image, local);
+                }
+            }
+            let size = (width, height * regions.len() as u32);
+
+            let bytes = layer.programs[0].bytes;
+            let strongest: Vec<_> = layer
+                .inputs
+                .iter()
+                .filter(|(_, kind)| *kind != InputKind::Color)
+                .map(|(name, _)| (*name, PaintInput::Number(1.0)))
+                .collect();
+            for seed in 0..3 {
+                let job = PaintJob {
+                    name: layer.name,
+                    program: bytes,
+                    digest: ContentDigest::of(bytes),
+                    seed,
+                    inputs: if seed == 0 { &strongest } else { &[] },
+                    mesh: Some(&mesh),
+                    size: Some(size),
+                };
+                let program = loaded(&job).expect(layer.name);
+                let declared: BTreeMap<_, _> = program
+                    .inputs()
+                    .iter()
+                    .map(|input| {
+                        let color = matches!(input.default, InputValue::Color(_));
+                        (input.name.clone(), color)
+                    })
+                    .collect();
+                let common = COMMON_INPUTS.map(|name| (name.to_string(), name == "tone"));
+                let own = layer
+                    .inputs
+                    .iter()
+                    .map(|(name, kind)| ((*name).to_string(), *kind == InputKind::Color));
+                assert_eq!(declared, common.into_iter().chain(own).collect());
+
+                let image = run(&job).expect(layer.name);
+                assert_eq!((image.width, image.height), size, "{}", layer.name);
+                let kinds: BTreeSet<_> = image.maps.iter().map(|(kind, _)| *kind).collect();
+                assert_eq!(kinds, maps.iter().copied().collect(), "{}", layer.name);
+                assert!(image.normal.is_none());
+                let alpha = |x: u32, y: u32| image.rgba[((y * size.0 + x) * 4 + 3) as usize];
+                // The strips of the lips go on at the centre line of the face.
+                for x in 0..size.0 {
+                    assert_eq!(
+                        (alpha(x, 0), alpha(x, size.1 - 1)),
+                        (0, 0),
+                        "{}",
+                        layer.name
+                    );
+                }
+                for y in (0..size.1).filter(|_| around_eyes(layer)) {
+                    assert_eq!(
+                        (alpha(0, y), alpha(size.0 - 1, y)),
+                        (0, 0),
+                        "{}",
+                        layer.name
+                    );
+                }
+                let paint = alpha(middle.0, middle.1);
+                assert!(paint > 90, "{}: {paint}", layer.name);
             }
         }
     }

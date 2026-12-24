@@ -154,36 +154,49 @@ impl GarmentPaint {
         uv: Vec2,
         sheet: impl Fn(Vec2) -> [u8; 4],
     ) -> [u8; 4] {
-        // The mean of the sheet and of the trims shows the dye as it is at this brightness.
-        const NEUTRAL: f32 = 214.;
-        let data = if uv.y < CROWD_SHEET {
-            sheet(Vec2::new(uv.x, uv.y / CROWD_SHEET))
-        } else {
-            let at = Vec2::new(uv.x, (uv.y - CROWD_SHEET) / (1. - CROWD_SHEET));
-            let at = (at * CELLS.as_vec2()).as_uvec2().min(CELLS - 1);
-            let cell = at.y * CELLS.x + at.x;
-            let plain = CELLS.x * CELLS.y - 3;
-            if cell >= plain {
-                let part = |k| if cell == plain + k { 255 } else { 0 };
-                [NEUTRAL as u8, part(1), part(2), 255]
-            } else {
-                let means = &self.trims[0].means;
-                means.get(cell as usize).copied().unwrap_or([255; 4])
-            }
-        };
-        let [light, second, third] = [data[0], data[1], data[2]].map(f32::from);
-        let parts = [(255. - second - third).max(0.), second, third];
-        let sum = parts.iter().sum::<f32>().max(1.);
-        std::array::from_fn(|c| {
-            if c == 3 {
-                return data[3];
-            }
-            let dye = |k: usize| human_assets::export::srgb_to_linear(look.dyes[k][c]);
-            let color: f32 = (0..3).map(|k| dye(k) * parts[k] / sum).sum();
-            let color = human_assets::export::linear_to_srgb((color * light / NEUTRAL).min(1.));
-            (color * 255. + 0.5) as u8
-        })
+        crowd(look, &self.trims[0].means, uv, sheet)
     }
+}
+
+/// The mean of the sheet and of the trims shows the dye as it is at this brightness.
+const NEUTRAL: f32 = 214.;
+/// A trim whose image is not there: all of it has the dye of the trims.
+const TRIM: [u8; 4] = [NEUTRAL as u8, 0, 255, 255];
+
+/// The sRGB color of a place in the small image of a garment. `sheet` reads the sheet, and `trims`
+/// has the mean of each trim.
+pub(super) fn crowd(
+    look: &GarmentLook,
+    trims: &[[u8; 4]],
+    uv: Vec2,
+    sheet: impl Fn(Vec2) -> [u8; 4],
+) -> [u8; 4] {
+    let data = if uv.y < CROWD_SHEET {
+        sheet(Vec2::new(uv.x, uv.y / CROWD_SHEET))
+    } else {
+        let at = Vec2::new(uv.x, (uv.y - CROWD_SHEET) / (1. - CROWD_SHEET));
+        let at = (at * CELLS.as_vec2()).as_uvec2().min(CELLS - 1);
+        let cell = at.y * CELLS.x + at.x;
+        let plain = CELLS.x * CELLS.y - 3;
+        if cell >= plain {
+            let part = |k| if cell == plain + k { 255 } else { 0 };
+            [NEUTRAL as u8, part(1), part(2), 255]
+        } else {
+            trims.get(cell as usize).copied().unwrap_or(TRIM)
+        }
+    };
+    let [light, second, third] = [data[0], data[1], data[2]].map(f32::from);
+    let parts = [(255. - second - third).max(0.), second, third];
+    let sum = parts.iter().sum::<f32>().max(1.);
+    std::array::from_fn(|c| {
+        if c == 3 {
+            return data[3];
+        }
+        let dye = |k: usize| human_assets::export::srgb_to_linear(look.dyes[k][c]);
+        let color: f32 = (0..3).map(|k| dye(k) * parts[k] / sum).sum();
+        let color = human_assets::export::linear_to_srgb((color * light / NEUTRAL).min(1.));
+        (color * 255. + 0.5) as u8
+    })
 }
 
 fn sampler(v: ImageAddressMode) -> ImageSampler {

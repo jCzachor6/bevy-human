@@ -1,6 +1,10 @@
 //! The solver on the GPU. A human wears the tunic of the wardrobe, lengthened to a full skirt that
 //! hangs from the belt over the trousers and the boots.
-use super::{solver::ClothFrame, *};
+use super::{
+    limbs::{Limbs, ROWS, Skin, TURNS},
+    solver::ClothFrame,
+    *,
+};
 use crate::{HumanPackageRegistry, HumanPlugin, HumanRecipe, HumanRequest};
 use bevy::{
     app::PluginsState,
@@ -418,6 +422,64 @@ fn pairs(part: &GeneratedPart, indices: &[u32], free: &[f32]) -> Vec<[usize; 2]>
         }
     }
     pairs
+}
+
+#[test]
+#[ignore = "needs the packages"]
+fn the_parts_of_the_body_hold_the_dressed_limbs_in_a_jog() {
+    let mut player = Player::new(Some(JOG));
+    let human = player.human();
+    let generated = &human.generated;
+    let limbs = Limbs::new(generated.rig.as_ref().unwrap());
+    let body = Skin {
+        places: &generated.body.positions,
+        weights: &generated.body_weights,
+        indices: &generated.body.indices,
+    };
+    // The clothes hide most of the body: it has no triangles there.
+    let mut skins = vec![body];
+    let worn = generated.attachments.iter();
+    skins.extend(worn.map(|part| Skin {
+        places: &part.geometry.positions,
+        weights: &part.skin_weights,
+        indices: &part.geometry.indices,
+    }));
+    let shape = limbs.shape(body, &skins, &[]);
+    let maps = shape.maps.chunks(TURNS * ROWS).collect::<Vec<_>>();
+    // The skin of the arms and the legs. Fingers and toes curl out of their parts.
+    let bones = &generated.rig.as_ref().unwrap().bones;
+    let limb = |w: &Influence| {
+        let name = &bones[w.bone as usize].name;
+        let limbs = ["thigh", "calf", "hip", "knee", "arm", "elbow", "shoulder"];
+        limbs.iter().any(|limb| name.contains(limb))
+    };
+    let points = skins.iter().flat_map(|skin| {
+        let corners = skin.indices.iter().step_by(7).map(|i| *i as usize);
+        corners.map(|i| (skin.places[i], &skin.weights[i]))
+    });
+    let points = points.filter(|(_, weights)| weights.iter().all(limb));
+    let points = points.collect::<Vec<_>>();
+    let mut out = Vec::new();
+    for _ in 0..20 {
+        let joints = player.pose(1.0 / 30.0);
+        let back = limbs.list.iter();
+        let back = back.map(|limb| joints[limb.joint as usize].inverse());
+        let back = back.collect::<Vec<_>>();
+        for (place, weights) in &points {
+            let moved = weights.iter();
+            let moved = moved.map(|w| joints[w.bone as usize].transform_point3(*place) * w.weight);
+            let moved = moved.sum::<Vec3>();
+            let limbs = limbs.list.iter().zip(&back).enumerate();
+            let below = limbs.filter_map(|(k, (limb, back))| {
+                limb.below(maps[k], shape.most[k], back.transform_point3(moved), 0.3)
+            });
+            out.push(below.map(|below| below.height).fold(1.0, f32::min));
+        }
+    }
+    // Without the skin of the helper joints it is 60 mm.
+    let most = out.into_iter().fold(0.0, f32::max) * 1e3;
+    println!("the farthest point stands out by {most:.1} mm");
+    assert!(most < 40.0, "{most}");
 }
 
 #[test]

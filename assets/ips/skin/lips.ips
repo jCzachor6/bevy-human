@@ -10,6 +10,7 @@
 // a soft, uneven border; dark where the lips meet, lighter on the round middle of the lower
 // lip, with patches of more and of less blood. Grooves run across the lips. Between them the
 // lip is a row of soft cushions, which break the highlight. No relief on the skin around.
+// The red of a man (`gender` 1) is closer to his skin, drier, and has a softer border.
 // Inputs: `lips` (a colour, or transparent: the same roll as head.ips), `lip_fullness`
 // from 0 to 1 (how far the red goes, -1 rolls it), `lip_gloss` from 0 to 1 (-1 rolls it).
 // Maps: smooth cushions with a moist film on the lower lip, dry grooves, and shade without any
@@ -49,7 +50,7 @@ asset SkinLips {
   // The skin around the lips, on the canvas of the island.
   draw(chart, width = 225, height = 347) {
     m = skin.Skin(base = skin_tone(tone))
-    mo = skin.Mouth(base = lip_color(m.lip, lips))
+    mo = skin.Mouth(base = lip_color(m.lip, lips, m.base, gender))
     rect(0, 0, 225, 347, m.base)
     // The same patches as on the head, four times as large.
     warm = noise.mask({0, 0}, {225, 347}, noise.mode_fbm, {0.00275, 0.00275}, 0.12, seed.initial().fork("warm"), octaves = 3, softness = 0.5, comparison = noise.above, warp_amount = 0.0)
@@ -90,22 +91,22 @@ asset SkinLips {
   }
 
   draw(upper_lip, width = 256, height = 144) {
-    one_lip(1.0, tone, lips, lip_fullness, lip_gloss, thickness, subsurface)
+    one_lip(1.0, tone, clamp(gender, 0.0, 1.0), lips, lip_fullness, lip_gloss, thickness, subsurface)
   }
 
   draw(lower_lip, width = 256, height = 144) {
-    one_lip(0.0, tone, lips, lip_fullness, lip_gloss, thickness, subsurface)
+    one_lip(0.0, tone, clamp(gender, 0.0, 1.0), lips, lip_fullness, lip_gloss, thickness, subsurface)
   }
 
-  one_lip(upper: f32, tone: color, chosen: color, fullness: f32, gloss: f32, thickness: f32, subsurface: f32) {
+  one_lip(upper: f32, tone: color, male: f32, chosen: color, fullness: f32, gloss: f32, thickness: f32, subsurface: f32) {
     m = skin.Skin(base = skin_tone(tone))
-    lip = lip_color(m.lip, chosen)
+    lip = lip_color(m.lip, chosen, m.base, male)
     mo = skin.Mouth(base = lip)
     full = edge_ring(fullness)
-    level = gloss_level(gloss)
+    level = gloss_level(gloss, male)
 
     layer red(alpha = surface.source_over) {
-      outline(upper, full)
+      outline(upper, full, 1.0 + 0.3 * male)
     }
     cover = mask.from(red)
     layer lines(alpha = surface.source_over) {
@@ -114,7 +115,7 @@ asset SkinLips {
     valley = mask.from(lines).blur(0.8)
 
     layer fill(alpha = surface.source_over) {
-      paint(upper, lip, m.base, mo.mucosa, m.light)
+      paint(upper, lip, m.base, mo.mucosa, m.light, male)
       surface.paint(valley, color.set_a(color.scale(lip, 0.62), 118), blend = surface.source_over)
     }
     // The skin beside the corner of the mouth lies in its shade.
@@ -206,8 +207,8 @@ asset SkinLips {
   }
 
   // The colour of the lips: the colour of the recipe, or the lip tone of the skin with a
-  // small roll. head.ips and mouth.ips make the same roll from the same named stream.
-  lip_color(tone_lip: color, chosen: color) -> color {
+  // small roll. mouth.ips makes the same roll from the same named stream.
+  lip_color(tone_lip: color, chosen: color, base: color, male: f32) -> color {
     stream.push(seed.initial().fork("lips"))
     shade = 0.0 to 1.0 with typical
     red = 0.0 to 1.0 with typical
@@ -223,7 +224,7 @@ asset SkinLips {
     } else {
       result = color.mix(result, #8a5648, (0.5 - red) * 0.4)
     }
-    return result
+    return color.mix(result, base, lerp(0.16, 0.45, clamp(male, 0.0, 1.0)))
   }
 
   // The ring where the red of the lips ends, away from the corner of the mouth. On the
@@ -239,14 +240,14 @@ asset SkinLips {
     return 6.3 + 1.4 * clamp(part, 0.0, 1.0)
   }
 
-  gloss_level(gloss: f32) -> f32 {
+  gloss_level(gloss: f32, male: f32) -> f32 {
     stream.push(seed.initial().fork("lip gloss"))
     rolled = 0.0 to 1.0 with typical
     stream.pop()
     if (gloss >= 0.0) {
       return clamp(gloss, 0.0, 1.0)
     }
-    return 0.65 * clamp(rolled, 0.0, 1.0)
+    return lerp(0.65, 0.25, male) * clamp(rolled, 0.0, 1.0)
   }
 
   // The canvas row of a ring of the mesh.
@@ -271,12 +272,12 @@ asset SkinLips {
 
   // The cover of the red, one column at a time. The border is a little uneven, and sharper in
   // the middle of the mouth than beside it.
-  outline(upper: f32, full: f32) {
+  outline(upper: f32, full: f32, spread: f32) {
     ragged = seed.initial().fork("lip edge")
     for column in 0..256 {
       u = (float(column) + 0.5) / 256.0
       end = edge(u, full, upper) + 0.55 * noise.fbm(u * 8.0, 0.5 + upper * 7.0, 3, ragged)
-      soft = lerp(2.4, 1.5, smoothstep(0.3, 1.0, u))
+      soft = spread * lerp(2.4, 1.5, smoothstep(0.3, 1.0, u))
       inner = max(end - soft * 0.60, 0.0)
       last = int(inner * 16.0)
       if (upper > 0.5) {
@@ -355,7 +356,7 @@ asset SkinLips {
   }
 
   // One lip in colour, without its grooves.
-  paint(upper: f32, lip: color, base: color, mucosa: color, light: f32) {
+  paint(upper: f32, lip: color, base: color, mucosa: color, light: f32, male: f32) {
     deep = color.mix(color.scale(lip, 0.52), #4e1410, 0.45)
     inner = color.mix(mucosa, lip, 0.35)
     // The upper lip is darker than the lower lip, and light skin shows more blood.
@@ -376,7 +377,7 @@ asset SkinLips {
     pale = noise.mask({0, 0}, {256, 144}, noise.mode_fbm, {0.03, 0.06}, 0.08, patches.fork(1), octaves = 3, softness = 0.7, comparison = noise.above, warp_amount = 0.0)
     surface.paint(pale, color.set_a(color.mix(lip, #ffd9cc, 0.5), 52), blend = surface.source_over)
     if (upper < 0.5) {
-      glow(226.0, row(4.2, upper), 118.0, 38.0, color.mix(lip, #f6b0a4, 0.30 + 0.12 * light), 176)
+      glow(226.0, row(4.2, upper), 118.0, 38.0, color.mix(lip, #f6b0a4, 0.30 + 0.12 * light), int(lerp(176.0, 90.0, male)))
     }
     // Shade toward the corner of the mouth.
     glow(0.0, row(line, upper), 104.0, 62.0, deep, 176)

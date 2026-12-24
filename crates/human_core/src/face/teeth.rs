@@ -10,7 +10,7 @@ use crate::{
     geometry::BaseModel,
     lod::DetailLevel,
     profile::hm08::{LOWER_TEETH, UPPER_TEETH},
-    recipe::Face,
+    recipe::{Face, FaceInput},
 };
 use std::{
     f32::consts::{PI, TAU},
@@ -19,12 +19,12 @@ use std::{
 
 /// The teeth of one half of an arch.
 const TEETH: usize = 7;
-const RINGS: usize = 8;
+const RINGS: usize = 10;
 /// The vertices of a ring. The first half is the side of the lip.
-const AROUND: usize = 12;
+const AROUND: usize = 16;
 const CROWN: usize = RINGS * AROUND + 1;
 /// The columns of the gum for each tooth, and its rows on each side of the teeth.
-const COLUMNS: usize = 4;
+const COLUMNS: usize = 6;
 const ROWS: usize = 5;
 const GUM_COLUMNS: usize = 2 * TEETH * COLUMNS + 1;
 const VERTICES: usize = 2 * (2 * TEETH * CROWN + 2 * ROWS * GUM_COLUMNS);
@@ -58,12 +58,14 @@ struct Crown {
 #[derive(Debug, Default)]
 struct Shapes {
     crowns: Vec<Crown>,
-    /// Eight rings for each kind of tooth: the height, half of the width, the front and the back, as
+    /// Ten rings for each kind of tooth: the height, half of the width, the front and the back, as
     /// shares of the crown.
     rings: Vec<[f32; 4]>,
-    /// For each kind: the number of points of its edge, how far the edge goes back beside them, and
-    /// the exponent of its outline.
-    edges: Vec<[f32; 3]>,
+    /// For each kind: the number of points of its edge, how far the edge goes back at the side of the
+    /// middle of the face and at the other side, and the exponent of its outline.
+    edges: Vec<[f32; 4]>,
+    /// For each kind: how near to the front its sides touch the next crowns.
+    sides: Vec<f32>,
     /// For each arch: how far the gum reaches between two crowns, the thickness of its margin,
     /// its height, and how far it swells over the roots.
     gums: Vec<[f32; 4]>,
@@ -73,8 +75,15 @@ fn shapes(variant: usize) -> &'static Shapes {
     static SHAPES: OnceLock<[Shapes; strands::VARIANTS]> = OnceLock::new();
     let all = SHAPES.get_or_init(|| {
         let table = include_str!("../../programs/teeth.shapes");
-        let [mut crowns, mut places, mut rings, mut edges, mut gums] =
-            ["crowns", "places", "rings", "edges", "gums"].map(|name| strands::lists(table, name));
+        let [
+            mut crowns,
+            mut places,
+            mut rings,
+            mut edges,
+            mut sides,
+            mut gums,
+        ] = ["crowns", "places", "rings", "edges", "sides", "gums"]
+            .map(|name| strands::lists(table, name));
         let four = |row: &Vec<f32>| [row[0], row[1], row[2], row[3]];
         std::array::from_fn(|variant| {
             let places = std::mem::take(&mut places[variant]);
@@ -99,7 +108,11 @@ fn shapes(variant: usize) -> &'static Shapes {
                     .collect(),
                 edges: std::mem::take(&mut edges[variant])
                     .iter()
-                    .map(|row| [row[0], row[1] / 100., row[2] / 100.])
+                    .map(|row| [row[0], row[1] / 100., row[2] / 100., row[3] / 100.])
+                    .collect(),
+                sides: std::mem::take(&mut sides[variant])
+                    .iter()
+                    .map(|row| row[0] / 1000.)
                     .collect(),
                 gums: std::mem::take(&mut gums[variant])
                     .iter()
@@ -197,11 +210,20 @@ struct Stand {
     /// Half of the width, the height and half of the depth in meters.
     size: Vec3,
     kind: usize,
+    /// How near to the front the sides touch the next crowns.
+    sides: f32,
 }
 
 impl Stand {
     /// `tip` is the height of the edge of the first tooth, and `up` the direction to the gum.
-    fn new(crown: &Crown, line: &Line, length: f32, side: f32, tip: f32, up: f32, mm: f32) -> Self {
+    fn new(
+        crown: &Crown,
+        sides: f32,
+        line: &Line,
+        length: f32,
+        side: f32,
+        [tip, up, mm]: [f32; 3],
+    ) -> Self {
         let mm = 0.001 * mm;
         let size = mm * Vec3::new(0.5 * crown.width, crown.height, 0.5 * crown.depth);
         let (place, along) = line.at(length);
@@ -221,6 +243,7 @@ impl Stand {
             down,
             size,
             kind: crown.kind,
+            sides,
         }
     }
 
@@ -228,26 +251,44 @@ impl Stand {
     /// next tooth (1), and `front` from the tongue (-1) to the lips (1).
     fn point(&self, ring: &[f32; 4], across: f32, front: f32, back: f32) -> Vec3 {
         let [height, half, lips, tongue] = *ring;
-        let reach = if front > 0. { lips } else { tongue };
+        // The widest place lies near the lips, so the lines between two teeth are shallow.
+        let side = self.sides * lips;
+        let reach = if front > 0. { lips } else { tongue + 2. * side };
+        let out = side + front * (reach - side);
         self.neck
             + self.along * (across * half * self.size.x)
-            + self.out * (front * reach * self.size.z)
+            + self.out * (out * self.size.z)
             + self.down * (height * self.size.y - back)
     }
 }
 
-/// How far the edge of a crown goes back at a place across it, from its middle (0) to its sides: not at
-/// its points, and all the way between and beside them.
-fn edge(points: f32, across: f32) -> f32 {
-    match points as u32 {
-        0 => across.powi(6),
+/// How far the edge of a crown goes back at a place across it, from the side of the middle of the face (-1)
+/// to the other one: not at its points, and all the way between and beside them.
+fn edge([points, near, far, _]: [f32; 4], across: f32) -> f32 {
+    let way = if across < 0. { near } else { far };
+    way * match points as u32 {
+        0 => across.powi(4),
         1 => across.abs().powf(1.4),
         _ => 1. - (PI * across).sin().abs(),
     }
 }
 
+/// How worn the teeth are, from 0 to 1: see [`resolved`](super::resolved).
+fn wear(face: &Face) -> f32 {
+    match face.teeth.inputs.get("wear") {
+        Some(FaceInput::Number(wear)) => *wear as f32,
+        _ => 0.,
+    }
+}
+
+/// The numbers that change the mesh.
+pub(super) fn values(face: &Face) -> Vec<(&'static str, f32)> {
+    vec![("wear", wear(face))]
+}
+
 pub(super) fn build(model: &BaseModel, positions: &[Vec3], face: &Face) -> HumanResult<Surface> {
     let seed = super::FaceKind::Teeth.seed(face) as usize;
+    let wear = wear(face);
     // Each half of the mouth has teeth of its own.
     let shapes = [0, 1].map(|half| shapes(seed + half));
     let (columns, tip) = arch(model, positions)?;
@@ -289,9 +330,15 @@ pub(super) fn build(model: &BaseModel, positions: &[Vec3], face: &Face) -> Human
             for (k, crown) in shapes.crowns[jaw * TEETH..][..TEETH].iter().enumerate() {
                 let width = 0.001 * mm * crown.width;
                 let place = length + 0.5 * CONTACT * width;
-                let stand = Stand::new(crown, &line, place, side, tip, up, mm);
+                // Long use takes a part of the edge away. The tooth grows after it.
+                let crown = Crown {
+                    height: crown.height * (1. - 0.08 * wear),
+                    ..*crown
+                };
+                let sides = shapes.sides[crown.kind];
+                let stand = Stand::new(&crown, sides, &line, place, side, [tip, up, mm]);
                 length += CONTACT * width;
-                loft(&mut surface, shapes, &stand, [jaw, k], source);
+                loft(&mut surface, shapes, &stand, [jaw, k], wear, source);
                 stands.push(stand);
             }
         }
@@ -348,12 +395,14 @@ fn loft(
     shapes: &Shapes,
     stand: &Stand,
     [jaw, place]: [usize; 2],
+    wear: f32,
     source: u32,
 ) {
     let first = surface.positions.len();
     let first_index = surface.indices.len();
     let rings = &shapes.rings[stand.kind * RINGS..][..RINGS];
-    let [points, back, square] = shapes.edges[stand.kind];
+    let own = shapes.edges[stand.kind];
+    let square = own[3];
     let uv = |across: f32, height: f32| {
         // The side of the middle of the face is the right edge of the cell.
         let u = (TEETH - place) as f32 + 0.5 - 0.46 * across;
@@ -366,8 +415,9 @@ fn loft(
             let (sin, cos) = (TAU * i as f32 / AROUND as f32).sin_cos();
             let round = |v: f32| v.signum() * v.abs().powf(2. / square);
             let (across, front) = (round(cos), if sin.abs() < 1e-5 { 0. } else { round(sin) });
-            // The list has the way for a crown of 10 mm.
-            let way = 0.1 * back * edge(points, across * ring[1]) * edge_share * stand.size.y;
+            // The list has the way for a crown of 10 mm, and a worn edge is flat.
+            let way = edge(own, across * ring[1]) * edge_share * (1. - 0.6 * wear);
+            let way = 0.1 * way * stand.size.y;
             surface.push(
                 stand.point(ring, across, front, way),
                 uv(across * ring[1], ring[0]),
@@ -432,9 +482,11 @@ fn gum(
         let column = |stand: &Stand, across: f32| -> [Vec3; ROWS] {
             let ring = &shapes.rings[stand.kind * RINGS + 1];
             let side = across.abs();
-            // The gum goes over the neck of a crown and fills the space between two crowns.
+            // The gum goes over the neck of a crown and fills the space between two crowns, as far
+            // to the front as they touch each other.
             let rise = between * side.powf(2.4);
-            let bow = (1. - 0.62 * side.powf(2.6)).max(0.);
+            let touch = if front > 0. { stand.sides + 0.08 } else { 0.38 };
+            let bow = 1. - (1. - touch) * side.powf(2.6);
             let reach = if front > 0. { ring[2] } else { ring[3] } * stand.size.z;
             let at = |down: f32, out: f32| {
                 stand.neck
@@ -503,9 +555,9 @@ pub(crate) fn reduced(vertices: usize, indices: &[u32], level: DetailLevel) -> O
     // The rings, the vertices around a ring, and the teeth of a half that stay.
     let (rings, around, teeth): (&[usize], &[usize], usize) = match level {
         DetailLevel::L0 => return Some(indices.to_vec()),
-        DetailLevel::L1 => (&[1, 3, 5, 7], &[0, 1, 2, 3, 4, 5, 6, 8, 10], TEETH),
-        DetailLevel::L2 => (&[1, 4, 6], &[0, 2, 4, 6], 5),
-        DetailLevel::L3 => (&[1, 6], &[0, 3, 6], 3),
+        DetailLevel::L1 => (&[1, 4, 7, 9], &[0, 1, 3, 4, 5, 7, 8, 11, 13], TEETH),
+        DetailLevel::L2 => (&[1, 5, 8], &[0, 3, 5, 8], 5),
+        DetailLevel::L3 => (&[1, 8], &[0, 4, 8], 3),
     };
     let closed = level == DetailLevel::L1;
     let mut out = Vec::new();
@@ -546,7 +598,7 @@ pub(crate) fn reduced(vertices: usize, indices: &[u32], level: DetailLevel) -> O
     }
     if level <= DetailLevel::L2 {
         // The gum of the lips.
-        let step = if level == DetailLevel::L1 { 2 } else { COLUMNS };
+        let step = if level == DetailLevel::L1 { 3 } else { COLUMNS };
         for jaw in 0..2 {
             let first = 4 * TEETH * CROWN + 2 * jaw * ROWS * GUM_COLUMNS;
             for pair in [0, 2, 4].windows(2) {
@@ -618,13 +670,13 @@ mod tests {
     }
 
     #[test]
-    fn the_lists_have_fourteen_crowns_and_eight_rings_for_each_kind() {
+    fn the_lists_have_fourteen_crowns_and_ten_rings_for_each_kind() {
         for variant in 0..strands::VARIANTS {
             let shapes = shapes(variant);
             assert_eq!(shapes.crowns.len(), 2 * TEETH);
-            assert_eq!((shapes.edges.len(), shapes.gums.len()), (4, 2));
-            assert_eq!(shapes.rings.len(), 4 * RINGS);
-            assert!(shapes.crowns.iter().all(|crown| crown.kind < 4));
+            assert_eq!((shapes.edges.len(), shapes.sides.len()), (5, 5));
+            assert_eq!((shapes.rings.len(), shapes.gums.len()), (5 * RINGS, 2));
+            assert!(shapes.crowns.iter().all(|crown| crown.kind < 5));
         }
     }
 

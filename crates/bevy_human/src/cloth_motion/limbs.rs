@@ -16,6 +16,10 @@ pub(super) const SHAFT: usize = 12;
 pub(super) const ROWS: usize = 2 * CAP + SHAFT + 1;
 /// The most parts. The shader has the same number.
 pub(super) const MOST_LIMBS: usize = 16;
+/// The most soft joints of a rig.
+pub(super) const MOST_SOFT: usize = 12;
+/// The greatest distance in a map for the shader, in meters.
+pub(super) const RANGE: f32 = 1.0;
 
 /// A part of the body: the bone at its start and at its end, and other bones that move it.
 struct Part {
@@ -136,6 +140,8 @@ pub(super) struct Limbs {
     of_joint: Vec<[f32; MOST_LIMBS]>,
     /// The skin matrices of the joints in some bends.
     bends: Vec<Vec<Mat4>>,
+    /// The soft joints, and the joint above each of them.
+    pub soft: Vec<[u32; 2]>,
 }
 
 /// The shares of a joint that has the skin of one part.
@@ -146,6 +152,9 @@ fn alone(limb: usize) -> [f32; MOST_LIMBS] {
 /// The surface of the parts for one garment: [`TURNS`] by [`ROWS`] distances for each part.
 pub(super) struct Shape {
     pub maps: Vec<f32>,
+    /// The soft joint that moves the surface at each distance: its place in [`Limbs::soft`], and its
+    /// share of the skin.
+    pub soft: Vec<(u8, f32)>,
     /// The greatest distance in each map. It is 0 for a part without a surface.
     pub most: Vec<f32>,
 }
@@ -208,10 +217,13 @@ impl Limbs {
                 _ => above,
             });
         }
+        let soft = rig.soft_joints().into_iter().take(MOST_SOFT);
+        let soft = soft.filter_map(|soft| Some([soft.joint as u32, rig.bones[soft.joint].parent?]));
         Self {
             list,
             of_joint,
             bends: BENDS.iter().map(|bend| bent(rig, bend)).collect(),
+            soft: soft.collect(),
         }
     }
 
@@ -240,23 +252,30 @@ impl Limbs {
         };
         let mut inside = vec![f32::INFINITY; self.list.len() * texels];
         if !over.is_empty() {
-            self.walk(garment, None, |limb, at| {
+            self.walk(garment, None, |limb, at, _| {
                 let least = &mut inside[nearest(limb, &at)];
                 *least = least.min(at.radius);
             });
         }
         let mut maps = vec![0.0f32; self.list.len() * texels];
+        let mut soft = vec![(0, 0.0); maps.len()];
         let mut points = Vec::new();
         for (skins, all) in [(under, true), (over, false)] {
             for skin in skins {
-                self.walk(*skin, None, |limb, at| {
+                self.walk(*skin, None, |limb, at, share| {
                     let i = nearest(limb, &at);
                     if all || at.radius < inside[i] {
-                        maps[i] = maps[i].max(at.radius);
+                        if at.radius > maps[i] {
+                            maps[i] = at.radius;
+                            soft[i] = share;
+                        }
                         points.push((limb, at.turn, at.row, at.radius));
                     }
                 });
             }
+        }
+        for (map, soft) in maps.chunks(texels).zip(soft.chunks_mut(texels)) {
+            fill_soft(map, soft);
         }
         maps.chunks_mut(texels).for_each(complete);
         // A bow of laces is narrower than a texel. Raise the four texels around it.
@@ -278,7 +297,7 @@ impl Limbs {
         for bend in &self.bends {
             for (skins, all) in [(under, true), (over, false)] {
                 for skin in skins {
-                    self.walk(*skin, Some(bend), |limb, at| {
+                    self.walk(*skin, Some(bend), |limb, at, _| {
                         let i = nearest(limb, &at);
                         if all || at.radius < inside[i] {
                             maps[i] = maps[i].max(at.radius.min(rest[i] + FOLDS));
@@ -291,13 +310,20 @@ impl Limbs {
         let most = maps.chunks(texels);
         let most = most.map(|map| map.iter().copied().fold(0.0, f32::max));
         let most = most.collect();
-        Shape { maps, most }
+        Shape { maps, soft, most }
     }
 
     /// Visit points of a surface, a centimeter apart, once for each part of the body that they
-    /// belong to. They leave no gap in a map. In a bend, visit only what lies between two parts:
-    /// the rest does not change.
-    fn walk(&self, skin: Skin, bend: Option<&[Mat4]>, mut found: impl FnMut(usize, At)) {
+    /// belong to, with the soft joint that moves them most. They leave no gap in a map. In a bend,
+    /// visit only what lies between two parts: the rest does not change.
+    fn walk(&self, skin: Skin, bend: Option<&[Mat4]>, mut found: impl FnMut(usize, At, (u8, f32))) {
+        let softs = skin.weights.iter().map(|weights| {
+            let of = |soft: &[u32; 2]| weights.iter().find(|w| w.bone == soft[0]);
+            let all = (0u8..).zip(&self.soft);
+            let all = all.map(|(i, soft)| (i, of(soft).map_or(0.0, |w| w.weight)));
+            all.fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a })
+        });
+        let softs = softs.collect::<Vec<_>>();
         // The share of each part in the weights of a vertex.
         let shares = skin.weights.iter().map(|weights| {
             let mut shares = [0.0f32; MOST_LIMBS];
@@ -343,12 +369,19 @@ impl Limbs {
                     let (u, v) = (i as f32 / steps as f32, j as f32 / steps as f32);
                     let w = [1.0 - u - v, u, v];
                     let place = a * w[0] + b * w[1] + c * w[2];
+                    // Two soft joints share no triangle, or nearly none.
+                    let soft = ids.map(|i| softs[i]);
+                    let main = soft
+                        .iter()
+                        .fold(soft[0], |a, b| if b.1 > a.1 { *b } else { a });
+                    let sum = soft.iter().zip(&w).filter(|(s, _)| s.0 == main.0);
+                    let soft = (main.0, sum.map(|(s, w)| s.1 * w).sum::<f32>());
                     for (k, limb) in self.list.iter().enumerate() {
                         let share = (0..3).map(|n| shares[ids[n]][k] * w[n]).sum::<f32>();
                         if share >= least {
                             let back = posed.as_ref().map(|(_, back)| back[k]);
                             let place = back.map_or(place, |back| back.transform_point3(place));
-                            found(k, limb.at(place));
+                            found(k, limb.at(place), soft);
                         }
                     }
                 }
@@ -369,6 +402,26 @@ fn corners(turn: f32, row: f32) -> ([usize; 4], [f32; 4]) {
         [t, next, t + TURNS, next + TURNS].map(|i| r * TURNS + i),
         [(1.0 - x) * (1.0 - y), x * (1.0 - y), (1.0 - x) * y, x * y],
     )
+}
+
+/// Give the texels without a surface the soft joint of a neighbor, with a smaller share.
+fn fill_soft(map: &[f32], soft: &mut [(u8, f32)]) {
+    let mut known = map.iter().map(|v| *v > 0.0).collect::<Vec<_>>();
+    if !known.contains(&true) {
+        return;
+    }
+    while known.contains(&false) {
+        let (old, before) = (soft.to_vec(), known.clone());
+        for i in (0..map.len()).filter(|i| !before[*i]) {
+            let (row, turn) = (i / TURNS, i % TURNS);
+            let beside = [turn + 1, turn + TURNS - 1].map(|t| row * TURNS + t % TURNS);
+            let above = [row.saturating_sub(1), (row + 1).min(ROWS - 1)].map(|r| r * TURNS + turn);
+            let near = beside.into_iter().chain(above).filter(|k| before[*k]);
+            if let Some(k) = near.max_by(|a, b| old[*a].1.total_cmp(&old[*b].1)) {
+                (soft[i], known[i]) = ((old[k].0, 0.8 * old[k].1), true);
+            }
+        }
+    }
 }
 
 /// Fill the texels without a surface from their neighbors, and soften the steps between texels.
@@ -478,6 +531,18 @@ impl Limb {
     }
 }
 
+impl Shape {
+    /// The maps for the shader: a distance with 16 bits, a share with 12 and its soft joint with 4.
+    pub fn packed(&self) -> impl Iterator<Item = u32> + '_ {
+        let texels = self.maps.iter().zip(&self.soft);
+        texels.map(|(radius, (joint, share))| {
+            let radius = ((radius / RANGE).clamp(0.0, 1.0) * 65535.0).round() as u32;
+            let share = (share.clamp(0.0, 1.0) * 4095.0).round() as u32;
+            radius | share << 16 | u32::from(*joint) << 28
+        })
+    }
+}
+
 /// Where a part of the body is in a step.
 #[derive(Clone, Copy, Debug, Default, ShaderType)]
 pub(super) struct LimbPose {
@@ -575,6 +640,7 @@ mod tests {
             list: vec![BONE],
             of_joint: vec![alone(0)],
             bends: Vec::new(),
+            soft: Vec::new(),
         };
         let under = under.iter().map(|c| c.skin()).collect::<Vec<_>>();
         let over = over.iter().map(|c| c.skin()).collect::<Vec<_>>();
@@ -673,6 +739,7 @@ mod tests {
                 list: vec![bone(0, 0.0), bone(1, 0.4)],
                 of_joint: vec![alone(0), alone(1)],
                 bends,
+                soft: Vec::new(),
             };
             let shape = limbs.shape(column.skin(), &[column.skin()], &[]);
             let maps = shape.maps.chunks(TURNS * ROWS).collect::<Vec<_>>();

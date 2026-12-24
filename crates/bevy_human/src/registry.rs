@@ -1,5 +1,5 @@
 //! Host-selected packages. The plugin does not scan source folders.
-use crate::cache::Cache;
+use crate::{HumanStage, cache::Cache};
 use bevy::prelude::Resource;
 use human_assets::{
     AssetError, PackageLimits, PackageSource, ValidatedPackage,
@@ -9,10 +9,13 @@ use human_assets::{
 use human_core::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult,
     animation::{ANIMATION_ADAPTER_VERSION, AdaptedClip, adapt_clip},
+    attachment::AttachmentDefinition,
     build::{ProductKeys, ResolvedHuman},
+    catalog::HumanCatalog,
     deform::visible_body_minimum_y,
     geometry::BaseModel,
     recipe::{PackagePin, Skinning, ValidatedRecipe},
+    rig::RigAssets,
 };
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -81,10 +84,7 @@ impl CachedModel {
         if let Some(assets) = &*slot {
             return Ok(assets.clone());
         }
-        let targets = self
-            .package
-            .load_targets(&self.base.id)
-            .map_err(human_error)?;
+        let targets = self.package.targets_of(&self.base).map_err(human_error)?;
         let assets = Arc::new(
             self.topology
                 .clone()
@@ -116,10 +116,157 @@ impl Prebuilt {
 
 // The geometry key omits paint. A registered bake must also pass its own
 // dependency checks, even when an actor with different paint is already live.
-type VariantKey = (ContentDigest, Option<ContentDigest>);
+type VariantKey = (ContentDigest, Option<ContentDigest>, HumanStage);
+
+/// The packages of a set of pins, with their catalogs in one.
+struct Selection {
+    packages: Vec<ValidatedPackage>,
+    catalog: Arc<HumanCatalog>,
+}
+
+/// An asset of a package.
+type AssetKey = (AssetId, ContentDigest);
+
+/// What builds read from the packages. Every human with the same garments, rig or pins shares it.
+#[derive(Clone)]
+struct Reads {
+    selections: Arc<Cache<Vec<ContentDigest>, Selection>>,
+    garments: Arc<Cache<(AssetKey, ContentDigest), AttachmentDefinition>>,
+    /// The rig and its package, and the package of the model.
+    rigs: Arc<Cache<(AssetKey, ContentDigest), RigAssets>>,
+}
+
+impl Reads {
+    fn new(count: usize) -> Self {
+        Self {
+            selections: Arc::new(Cache::new(count)),
+            // The clothes of some different outfits.
+            garments: Arc::new(Cache::new(count * 8)),
+            rigs: Arc::new(Cache::new(count)),
+        }
+    }
+
+    fn selection(&self, packages: &[Arc<ValidatedPackage>]) -> HumanResult<Arc<Selection>> {
+        let digests = packages
+            .iter()
+            .map(|package| package.manifest.content_digest);
+        self.selections.get_or_build(digests.collect(), || {
+            let packages = packages.iter().map(|package| (**package).clone());
+            let packages = packages.collect::<Vec<_>>();
+            let catalog = Arc::new(merge_catalogs(&packages).map_err(human_error)?);
+            Ok(Selection { packages, catalog })
+        })
+    }
+
+    /// The garments and the proxy of a recipe that its packages have. Several threads read them.
+    fn garments(
+        &self,
+        packages: &[ValidatedPackage],
+        recipe: &ValidatedRecipe,
+        model: &BaseModel,
+    ) -> HumanResult<Vec<Arc<AttachmentDefinition>>> {
+        let recipe = recipe.recipe();
+        let worn = recipe.attachments.iter().filter(|part| part.enabled);
+        let worn = worn.map(|part| &part.asset).chain(&recipe.geometry.proxy);
+        let found = worn.filter_map(|id| {
+            let has = |package: &&ValidatedPackage| {
+                let catalog = &package.catalog;
+                catalog.attachments.contains_key(id) || catalog.proxies.contains_key(id)
+            };
+            Some((id, packages.iter().find(has)?))
+        });
+        let found = found.collect::<Vec<_>>();
+        let read = |(id, package): &(&AssetId, &ValidatedPackage)| {
+            let key = ((*id).clone(), package.manifest.content_digest);
+            self.garments.get_or_build((key, model.digest), || {
+                human_assets::generate::garment(package, id, model).map_err(human_error)
+            })
+        };
+        each(&found, read)
+    }
+
+    fn rig(
+        &self,
+        packages: &[ValidatedPackage],
+        recipe: &ValidatedRecipe,
+        model: &BaseModel,
+    ) -> HumanResult<Option<Arc<RigAssets>>> {
+        let read = || human_assets::generate::rig_assets(packages, recipe, model);
+        let owner = |has: &dyn Fn(&HumanCatalog) -> bool| {
+            let package = packages.iter().find(|package| has(&package.catalog))?;
+            Some(package.manifest.content_digest)
+        };
+        let rig = recipe.recipe().rig.as_ref().map(|rig| &rig.asset);
+        let Some((rig, own, body)) = rig.and_then(|rig| {
+            let own = owner(&|catalog| catalog.rigs.contains_key(rig))?;
+            let body = owner(&|catalog| catalog.models.contains_key(&model.id))?;
+            Some((rig, own, body))
+        }) else {
+            return Ok(read().map_err(human_error)?.map(Arc::new));
+        };
+        let missing = || HumanError::new(ErrorCode::HumanRig, "/rig", "the package has no rig");
+        let rigs = &self.rigs;
+        let rig = rigs.get_or_build(((rig.clone(), own), body), || {
+            read().map_err(human_error)?.ok_or_else(missing)
+        })?;
+        Ok(Some(rig))
+    }
+}
+
+impl Reads {
+    /// Read the rig that most humans have.
+    fn usual_rig(&self, packages: &[Arc<ValidatedPackage>], model: &CachedModel) {
+        let id: AssetId = human_core::profile::ual1::RIG
+            .parse()
+            .expect("the name of the rig is valid");
+        let owner = packages.iter();
+        let owner = owner.filter(|package| package.catalog.rigs.contains_key(&id));
+        for package in owner {
+            let digest = package.manifest.content_digest;
+            let key = ((id.clone(), digest), model.package.manifest.content_digest);
+            let _ = self.rigs.get_or_build(key, || {
+                human_assets::generate::read_rig(package, &id, &model.package, &model.base)
+                    .map_err(human_error)
+            });
+        }
+    }
+}
+
+/// Work on each item, on as many threads as the skin uses. The results have the order of the
+/// items.
+fn each<T: Sync, R: Send>(
+    items: &[T],
+    work: impl Fn(&T) -> HumanResult<R> + Sync,
+) -> HumanResult<Vec<R>> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let results = Mutex::new(items.iter().map(|_| None).collect::<Vec<_>>());
+    let run = || {
+        loop {
+            let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let Some(item) = items.get(index) else {
+                break;
+            };
+            let result = work(item);
+            results.lock().unwrap_or_else(|e| e.into_inner())[index] = Some(result);
+        }
+    };
+    std::thread::scope(|scope| {
+        for _ in 1..human_assets::export::paint_threads().min(items.len()) {
+            // A platform without threads does all of it on this one.
+            let _ = std::thread::Builder::new().spawn_scoped(scope, run);
+        }
+        run();
+    });
+    let results = results.into_inner().unwrap_or_else(|e| e.into_inner());
+    let results = results.into_iter();
+    results
+        .map(|result| result.expect("each item has a result"))
+        .collect()
+}
 
 #[derive(Clone)]
 struct RegistryInner {
+    reads: Reads,
     prebuilt: BTreeMap<ContentDigest, Prebuilt>,
     packages: Vec<Arc<ValidatedPackage>>,
     cache: Arc<Cache<(AssetId, ContentDigest), CachedModel>>,
@@ -337,6 +484,7 @@ impl HumanPackageRegistry {
         }
         Ok(Self {
             inner: RegistryInner {
+                reads: Reads::new(4),
                 prebuilt: BTreeMap::new(),
                 packages: packages.into_iter().map(Arc::new).collect(),
                 cache: Arc::new(Cache::new(4)),
@@ -348,6 +496,42 @@ impl HumanPackageRegistry {
                 skins: Arc::new(human_face::skin::SkinCache::new(SKIN_CACHE_BYTES)),
             },
         })
+    }
+
+    /// Prepare what every human needs on a thread of its own: the body with its targets, the usual
+    /// rig, the units of the face and the layout of the painted skin, and then `more`. A build that
+    /// comes earlier waits for it and reads nothing twice. A fault shows in the build that needs
+    /// the data.
+    pub(crate) fn read_ahead(&self, more: impl FnOnce() + Send + 'static) {
+        let registry = self.clone();
+        let read = move || {
+            let packages = &registry.inner.packages;
+            let models = packages.iter().flat_map(|package| {
+                let models = package.catalog.models.keys();
+                models.map(move |id| (package, id))
+            });
+            for (package, id) in models {
+                let Ok(model) = registry.cached(package, id) else {
+                    continue;
+                };
+                std::thread::scope(|scope| {
+                    let _ = std::thread::Builder::new()
+                        .spawn_scoped(scope, || registry.inner.reads.usual_rig(packages, &model));
+                    let _ = model.for_generation();
+                });
+                for package in packages {
+                    for id in package.catalog.pose_sets.keys() {
+                        let _ = registry.face_units(package, id);
+                    }
+                }
+                // A simple human needs no layout, so it comes last.
+                let _ = human_core::skin::layout(&model.base);
+            }
+            more();
+        };
+        let thread = std::thread::Builder::new().name("human packages".into());
+        // A platform without threads reads it with the first human.
+        let _ = thread.spawn(read);
     }
 
     /// Register a runtime bake for this recipe. The worker checks dependencies
@@ -382,6 +566,7 @@ impl HumanPackageRegistry {
     pub fn with_variant_limit(mut self, count: usize) -> Self {
         self.inner.variants = Arc::new(Cache::new(count));
         self.inner.cache = Arc::new(Cache::new(count));
+        self.inner.reads = Reads::new(count);
         self
     }
 
@@ -496,6 +681,7 @@ impl HumanPackageRegistry {
     pub(crate) fn build(
         &self,
         recipe: ValidatedRecipe,
+        stage: HumanStage,
         cancelled: &std::sync::atomic::AtomicBool,
         #[cfg(feature = "render")] render: &crate::surfaces::RenderCache,
     ) -> HumanResult<BuiltBody> {
@@ -505,10 +691,9 @@ impl HumanPackageRegistry {
         let capabilities = human_assets::generate::capabilities();
         recipe.check_capabilities(&capabilities)?;
         let selected = self.selected(&recipe)?;
-        let owned: Vec<ValidatedPackage> =
-            selected.iter().map(|package| (**package).clone()).collect();
-        let catalog = merge_catalogs(&owned).map_err(human_error)?;
-        recipe.validate_catalog(&catalog, &capabilities)?;
+        let selection = timed(&mut times.data, || self.inner.reads.selection(&selected))?;
+        let Selection { packages, catalog } = &*selection;
+        recipe.validate_catalog(catalog, &capabilities)?;
         let model_id = recipe.recipe().model.clone();
         let owner = selected
             .iter()
@@ -523,12 +708,8 @@ impl HumanPackageRegistry {
             })?;
         let cached = timed(&mut times.data, || self.cached(owner, &model_id))?;
         let skinning = recipe.recipe().rig.as_ref().map(|rig| rig.skinning);
-        let mut resolved = ResolvedHuman::new(
-            recipe,
-            Arc::new(catalog),
-            cached.base.clone(),
-            &capabilities,
-        )?;
+        let mut resolved =
+            ResolvedHuman::new(recipe, catalog.clone(), cached.base.clone(), &capabilities)?;
         let keys = resolved.product_keys()?;
         check_cancelled(cancelled)?;
         let prebuilt = if self.inner.prebuilt.is_empty() {
@@ -538,7 +719,20 @@ impl HumanPackageRegistry {
                 .prebuilt
                 .get_key_value(&prebuilt_key(&resolved.recipe)?)
         };
-        let variant_key = (keys.variant, prebuilt.map(|(key, _)| *key));
+        // A bake has the hair already, and so has a variant that is here.
+        let mut variant_key = (
+            keys.variant,
+            prebuilt.map(|(key, _)| *key),
+            HumanStage::Complete,
+        );
+        if stage != HumanStage::Complete
+            && prebuilt.is_none()
+            && !keys.hair.is_empty()
+            && !self.inner.variants.contains(&variant_key)
+        {
+            variant_key.2 = stage;
+        }
+        let bald = variant_key.2 != HumanStage::Complete;
         let variant = self.inner.variants.get_or_build(variant_key, || {
             let previous = self.inner.variants.best(|old| {
                 let prior = &old.products.keys;
@@ -561,11 +755,13 @@ impl HumanPackageRegistry {
             });
             build_variant(
                 &mut resolved,
-                &owned,
+                packages,
+                &self.inner.reads,
                 &cached,
                 &keys,
                 previous.as_deref(),
                 prebuilt.map(|(_, bake)| bake),
+                bald,
                 &mut times,
             )
         })?;
@@ -612,23 +808,25 @@ impl HumanPackageRegistry {
                 )
             });
         #[cfg(feature = "render")]
-        let surfaces = crate::surfaces::prepare(
-            &human_assets::export::Materials {
-                packages: &owned,
+        let surfaces = {
+            let materials = human_assets::export::Materials {
+                packages,
                 human: &resolved,
                 skins: Some(&self.inner.skins),
                 fine_skin: render.fine_skin,
                 threads: human_assets::export::paint_threads(),
-            },
-            &variant.products,
-            skinning,
-            render,
-            cancelled,
-        )?;
+            };
+            let prepare = match stage {
+                HumanStage::Simple => crate::surfaces::simple::prepare,
+                HumanStage::Complete => crate::surfaces::prepare,
+            };
+            prepare(&materials, &variant.products, skinning, render, cancelled)?
+        };
         #[cfg(feature = "render")]
         times.add(&surfaces.times);
         Ok(BuiltBody {
             variant,
+            stage,
             times,
             skinning,
             animation,
@@ -791,11 +989,7 @@ impl HumanPackageRegistry {
                 if entry.rig != rig.id || !entry.models.contains(&model.digest) {
                     continue;
                 }
-                let key = (id.clone(), package.manifest.content_digest);
-                let units = self.inner.face_units.get_or_build(key, || {
-                    let set = package.load_pose_set(id).map_err(human_error)?;
-                    human_assets::generate::convert_pose_set(set).map_err(human_error)
-                })?;
+                let units = self.face_units(package, id)?;
                 units.validate(rig)?;
                 let mut layer = human_core::animation::FaceLayer::new(
                     rig,
@@ -808,6 +1002,18 @@ impl HumanPackageRegistry {
             }
         }
         Ok(None)
+    }
+
+    fn face_units(
+        &self,
+        package: &ValidatedPackage,
+        id: &AssetId,
+    ) -> HumanResult<Arc<human_core::animation::PoseLibrary>> {
+        let key = (id.clone(), package.manifest.content_digest);
+        self.inner.face_units.get_or_build(key, || {
+            let set = package.load_pose_set(id).map_err(human_error)?;
+            human_assets::generate::convert_pose_set(set).map_err(human_error)
+        })
     }
 
     fn cached(
@@ -869,13 +1075,16 @@ fn prebuilt_key(recipe: &ValidatedRecipe) -> HumanResult<ContentDigest> {
     ))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_variant(
     resolved: &mut ResolvedHuman,
     packages: &[ValidatedPackage],
+    reads: &Reads,
     cached: &CachedModel,
     keys: &ProductKeys,
     previous: Option<&Variant>,
     prebuilt: Option<&Prebuilt>,
+    bald: bool,
     times: &mut HumanBuildTimes,
 ) -> HumanResult<Variant> {
     let begin = Instant::now();
@@ -885,17 +1094,17 @@ fn build_variant(
     let same_coverage = same_rig.filter(|old| old.products.keys.coverage == keys.coverage);
     let outfit = match same_coverage {
         Some(old) => old.outfit.clone(),
-        None => Arc::new(
-            human_assets::generate::outfit_assets_reusing(packages, recipe, &cached.base, |id| {
-                let old =
-                    previous.filter(|old| old.products.keys.fits.get(id) == keys.fits.get(id))?;
-                old.outfit
-                    .attachments
-                    .get(id)
-                    .or_else(|| old.outfit.proxy.as_ref().filter(|proxy| &proxy.id == id))
-            })
-            .map_err(human_error)?,
-        ),
+        None => {
+            let worn = reads.garments(packages, recipe, &cached.base)?;
+            let known = |id: &AssetId| worn.iter().find(|of| of.id == *id).map(|of| &**of);
+            let outfit = human_assets::generate::outfit_assets_reusing(
+                packages,
+                recipe,
+                &cached.base,
+                known,
+            );
+            Arc::new(outfit.map_err(human_error)?)
+        }
     };
     resolved.outfit = Some(outfit.clone());
     let pose = &recipe.recipe().pose;
@@ -927,13 +1136,16 @@ fn build_variant(
             resolved.body = Some(cached.for_generation()?);
             resolved.rig = match same_rig {
                 Some(old) => old.rig.clone(),
-                None => human_assets::generate::rig_assets(packages, recipe, &cached.base)
-                    .map_err(human_error)?
-                    .map(Arc::new),
+                None => reads.rig(packages, recipe, &cached.base)?,
             };
             times.data += begin.elapsed();
             let products = timed(&mut times.shape, || {
-                human_assets::generate::assemble(resolved, previous.map(|old| &old.products))
+                let previous = previous.map(|old| &old.products);
+                if bald {
+                    human_assets::generate::assemble_bald(resolved, previous)
+                } else {
+                    human_assets::generate::assemble(resolved, previous)
+                }
             })?;
             match rejected {
                 Some(Err(error)) => (products, HumanBuildSource::Rebuilt, Some(error.to_string())),
@@ -976,6 +1188,7 @@ fn build_variant(
     let skin_stats = match same_coverage.filter(|old| {
         old.products.keys.face == keys.face
             && old.products.keys.hair == keys.hair
+            && old.products.hair.len() == products.hair.len()
             && old.skin_stats.mode == skinning
     }) {
         Some(old) => old.skin_stats.clone(),
@@ -1003,6 +1216,7 @@ fn build_variant(
 #[derive(Clone)]
 pub(crate) struct BuiltBody {
     pub variant: Arc<Variant>,
+    pub stage: HumanStage,
     pub times: HumanBuildTimes,
     pub skinning: Option<Skinning>,
     pub animation: Option<Arc<AdaptedClip>>,

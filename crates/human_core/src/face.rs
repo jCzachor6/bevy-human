@@ -29,9 +29,9 @@ pub const PACKAGE: &str = "human.face";
 /// Iris radius in the eye image, as a part of the image width. `pupil.ips` draws an
 /// iris of 256 pixels on a canvas of 1024.
 pub const IRIS_UV_RADIUS: f32 = 256.0 / 1024.0;
-/// Angle from the gaze axis that the iris covers on the eyeball, in radians: an iris of 11.8 mm
-/// on the ball of an adult, which has 31.8 mm in hm08.
-pub const IRIS_ANGLE: f32 = 0.38;
+/// The radius of the iris in meters. It is nearly the same in all people, but the eyeballs of hm08 have
+/// from 27 mm in some East Asian faces to 32 mm.
+const IRIS_RADIUS: f32 = 0.0059;
 /// Angle from the gaze axis at the border of the eye image. The back of the eyeball shows it.
 pub const EYE_IMAGE_ANGLE: f32 = 1.7;
 /// How far the middle of the cornea stands out of the eyeball, in radii. The lids are thicker,
@@ -69,7 +69,7 @@ const EYE_INPUTS: &[(&str, InputKind)] = &[
     ("limbus", number(0.0, 1.0)),
     ("redness", number(0.0, 1.0)),
 ];
-// The first input of the lashes and the first two of the brows are those of their programs.
+// The first input of the lashes and the first three of the brows are those of their programs.
 const LASH_INPUTS: &[(&str, InputKind)] = &[
     ("tint", InputKind::Color),
     ("length", number(0.5, 1.4)),
@@ -79,12 +79,15 @@ const LASH_INPUTS: &[(&str, InputKind)] = &[
 const BROW_INPUTS: &[(&str, InputKind)] = &[
     ("tint", InputKind::Color),
     ("gray", number(0.0, 1.0)),
+    ("bushy", number(0.0, 1.0)),
     ("thickness", number(0.25, 1.5)),
     ("arch", number(0.0, 2.0)),
     ("height", number(-1.0, 1.0)),
     ("fullness", number(0.2, 1.5)),
+    ("length", number(0.5, 1.6)),
 ];
-const TEETH_INPUTS: &[(&str, InputKind)] = &[("tint", InputKind::Color)];
+const TEETH_INPUTS: &[(&str, InputKind)] =
+    &[("tint", InputKind::Color), ("wear", number(0.0, 1.0))];
 const TONGUE_INPUTS: &[(&str, InputKind)] = &[("tint", InputKind::Color)];
 
 /// The compiled Infinite Props program that paints one part. The sources are in
@@ -123,9 +126,10 @@ pub fn image_key(kind: FaceKind, face: &Face) -> HumanResult<ContentDigest> {
 }
 
 /// The face of a recipe with the values that follow from its hair and its body: brows and
-/// lashes in the colour of the hair, gray brows with gray hair, and the usual brows and lashes
-/// of a man or a woman. What the recipe sets stays, except the shape of the brows: a recipe
-/// measures it by the usual brows, and the result has the shape for the mesh.
+/// lashes in the colour of the hair, gray brows with gray hair, the usual brows and lashes
+/// of a man or a woman, and teeth as old as the body. What the recipe sets stays, except the
+/// shape of the brows: a recipe measures it by the usual brows, and the result has the shape for
+/// the mesh.
 pub fn resolved(recipe: &HumanRecipe) -> Face {
     let mut face = recipe.face.clone();
     let hair = recipe.hair.as_ref();
@@ -156,8 +160,18 @@ pub fn resolved(recipe: &HumanRecipe) -> Face {
     ] {
         brows.entry(name.into()).or_insert(value);
     }
+    // Men have bushy brows, and everybody whose recipe asks for them.
+    let bushy = match brows.get("bushy") {
+        Some(FaceInput::Number(value)) => *value,
+        _ => f64::from(strands::smooth(0.15, 0.85, male as f32)),
+    };
+    brows.insert("bushy".into(), FaceInput::Number(bushy));
+    let kind = |groomed: f64, wild: f64| groomed + (wild - groomed) * bushy;
+    // The hairs of old brows grow long and wiry. East Asian brows are a little less dense.
+    let old = ((recipe.body.age - 0.5) / 0.5).clamp(0.0, 1.0);
+    let dense = 0.80 * (1.0 - 0.16 * recipe.body.phenotype.asian);
     // The shape in a recipe is relative to the usual brows of the body: thin, high and arched for
-    // a woman, and low and nearly straight for a man.
+    // a woman, and high, low over the eye and nearly straight for a man.
     let mut relative = |name: &str, usual: f64, own: f64, scale: bool| {
         let own = match brows.get(name) {
             Some(FaceInput::Number(value)) => *value,
@@ -169,9 +183,15 @@ pub fn resolved(recipe: &HumanRecipe) -> Face {
             brows.insert(name.into(), FaceInput::Number(value.clamp(*min, *max)));
         }
     };
-    relative("thickness", between(0.55, 0.78), 1.0 + vary(0, 0.12), true);
-    relative("arch", between(1.2, 0.5), 1.0 + vary(2, 0.2), true);
-    relative("fullness", between(0.5, 0.85), 1.0 + vary(4, 0.1), true);
+    relative("thickness", kind(0.50, 0.94), 1.0 + vary(0, 0.12), true);
+    relative("arch", kind(1.2, 1.0), 1.0 + vary(2, 0.2), true);
+    relative("fullness", kind(0.48, dense), 1.0 + vary(4, 0.1), true);
+    relative(
+        "length",
+        kind(1.0, 1.0 + 0.45 * old),
+        1.0 + bushy * vary(8, 0.1),
+        true,
+    );
     relative("height", between(0.6, -0.15), vary(6, 0.2), false);
     // The lashes of a woman are long, dense and nearly black beside hair of any colour: from the
     // distance of a portrait they are the line that gives the eye its shape.
@@ -184,6 +204,10 @@ pub fn resolved(recipe: &HumanRecipe) -> Face {
     ] {
         face.lashes.inputs.entry(name.into()).or_insert(value);
     }
+    // The enamel gets thinner and darker over the years, and the edges get flat.
+    let wear = ((recipe.body.age - 0.5) / 0.4).clamp(0.0, 1.0).powf(1.3);
+    let wear = FaceInput::Number(wear);
+    face.teeth.inputs.entry("wear".into()).or_insert(wear);
     face
 }
 
@@ -248,7 +272,7 @@ impl FaceKind {
         let values = match self {
             Self::Eyebrows => eyebrows::BrowShape::from_face(face).values(),
             Self::Lashes => lashes::LashShape::from_face(face).values(),
-            Self::Teeth => Vec::new(),
+            Self::Teeth => teeth::values(face),
             _ => return None,
         };
         Some((self.seed(face), values))
@@ -272,7 +296,7 @@ impl FaceKind {
     pub fn painted_inputs(self) -> &'static [(&'static str, InputKind)] {
         match self {
             Self::Lashes => &LASH_INPUTS[..1],
-            Self::Eyebrows => &BROW_INPUTS[..2],
+            Self::Eyebrows => &BROW_INPUTS[..3],
             _ => self.inputs(),
         }
     }
@@ -506,33 +530,47 @@ pub(crate) const LIMBUS_RING: usize = 6;
 pub(crate) const EYE_SEGMENTS: usize = 48;
 pub(crate) const EYE_VERTICES: usize = (EYE_RINGS - 1) * EYE_SEGMENTS + 2;
 
+/// The angle from the gaze axis to the edge of the iris on an eyeball of this radius, in radians.
+fn iris_angle(radius: f32) -> f32 {
+    (IRIS_RADIUS / radius.max(1e-5)).clamp(0.2, 0.7).asin()
+}
+
 /// The angle of a ring from the gaze axis. The rings of the cornea are even. Behind the limbus
 /// they get wider toward the back.
-fn ring_angle(ring: usize) -> f32 {
+fn ring_angle(ring: usize, iris: f32) -> f32 {
     if ring <= LIMBUS_RING {
-        return IRIS_ANGLE * ring as f32 / LIMBUS_RING as f32;
+        return iris * ring as f32 / LIMBUS_RING as f32;
     }
     let t = (ring - LIMBUS_RING) as f32 / (EYE_RINGS - LIMBUS_RING) as f32;
-    IRIS_ANGLE + (std::f32::consts::PI - IRIS_ANGLE) * t.powf(1.35)
+    iris + (std::f32::consts::PI - iris) * t.powf(1.35)
 }
 
 /// The height of the clear cornea over the eyeball at an angle from the gaze axis, in radii. It
 /// leaves the sphere without an edge.
-fn cornea(angle: f32) -> f32 {
-    let t = (angle / IRIS_ANGLE).min(1.0);
+fn cornea(angle: f32, iris: f32) -> f32 {
+    let t = (angle / iris).min(1.0);
     CORNEA_HEIGHT * (1.0 - t * t).powi(2)
 }
 
-/// The tangents of an eyeball: the direction to the left side of the character along the sphere,
-/// and the side of the image that shows the nose. With the normal and the place in the image they
-/// give the eye shader the frame of the eyeball in every pose.
+/// The tangents of an eyeball: the direction to the left side of the character along the sphere.
+/// The sign of the fourth value is the side of the image that shows the nose, and its size is the angle
+/// from the gaze axis to the edge of the iris. With the normal and the place in the image they give
+/// the eye shader the frame and the shape of the eyeball in every pose.
 pub fn eye_tangents(eyes: &RenderGeometry) -> Vec<[f32; 4]> {
+    // The normals at the edge of the iris stand at its angle. Every detail level keeps some of them.
+    let iris = eyes
+        .normals
+        .iter()
+        .zip(&eyes.uvs)
+        .filter(|(_, uv)| (uv.distance(Vec2::splat(0.5)) - IRIS_UV_RADIUS).abs() < 1e-4)
+        .map(|(normal, _)| normal.z.clamp(-1.0, 1.0).acos())
+        .fold(0.0, f32::max);
     eyes.positions
         .iter()
         .zip(&eyes.normals)
         .map(|(p, n)| {
             let along = (Vec3::X - *n * n.x).normalize_or(Vec3::Z);
-            along.extend(p.x.signum()).to_array()
+            along.extend(iris.copysign(p.x)).to_array()
         })
         .collect()
 }
@@ -563,6 +601,7 @@ fn eyes(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
     for (side, sign) in SIDES {
         let helper = group(model, side)?;
         let (center, radius) = globe(positions, helper);
+        let iris = iris_angle(radius);
         // All vertices of one helper have the same skin weights; the first names them.
         let pole = helper[0];
         // The eyes look straight to the front in the rest pose.
@@ -573,11 +612,11 @@ fn eyes(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
             let direction =
                 axis * angle.cos() + (right * turn.cos() + up * turn.sin()) * angle.sin();
             // The iris takes `IRIS_UV_RADIUS` of the image; the white takes the rest.
-            let reach = if angle <= IRIS_ANGLE {
-                angle / IRIS_ANGLE * IRIS_UV_RADIUS
+            let reach = if angle <= iris {
+                angle / iris * IRIS_UV_RADIUS
             } else {
                 // Spread the warm rim of the sclera over the visible corners.
-                let t = ((angle - IRIS_ANGLE) / (EYE_IMAGE_ANGLE - IRIS_ANGLE)).min(1.0);
+                let t = ((angle - iris) / (EYE_IMAGE_ANGLE - iris)).min(1.0);
                 IRIS_UV_RADIUS + (t * (2. - t)) * (0.5 - IRIS_UV_RADIUS)
             };
             // `right` is the direction of +X, which is the right of the image for an
@@ -586,7 +625,7 @@ fn eyes(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
             // The normals are those of the sphere. The eye shader bends them for the cornea.
             surface.normals.push(direction);
             surface.push(
-                center + direction * (radius * (1.0 + cornea(angle))),
+                center + direction * (radius * (1.0 + cornea(angle, iris))),
                 uv,
                 pole,
             )
@@ -594,7 +633,7 @@ fn eyes(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
         let front = vertex(&mut surface, 0.0, 0.0);
         let mut rings = Vec::new();
         for ring in 1..RINGS {
-            let angle = ring_angle(ring);
+            let angle = ring_angle(ring, iris);
             rings.push(
                 (0..SEGMENTS)
                     .map(|segment| {
@@ -882,6 +921,44 @@ mod tests {
     }
 
     #[test]
+    fn the_iris_has_one_size_on_small_and_on_large_eyes() {
+        for radius in [0.0136, 0.0160] {
+            let centers = [Vec3::new(-0.03, 1.6, 0.1), Vec3::new(0.03, 1.6, 0.1)];
+            let axes = [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z];
+            let ball = |center: Vec3| axes.map(|axis| center + axis * radius);
+            let positions = centers.map(ball).concat();
+            let helpers = [
+                ("helper-r-eye", (0..6).collect()),
+                ("helper-l-eye", (6..12).collect()),
+            ];
+            let base = model(positions.clone(), Vec::new(), &helpers);
+            let surface = eyes(&base, &positions).expect("eyes");
+            let geometry = RenderGeometry {
+                positions: surface.positions,
+                normals: surface.normals,
+                uvs: surface.uvs,
+                indices: surface.indices,
+                ..RenderGeometry::default()
+            };
+            let tangents = eye_tangents(&geometry);
+            let mut rim = 0;
+            for ((p, uv), [.., angle]) in
+                geometry.positions.iter().zip(&geometry.uvs).zip(&tangents)
+            {
+                let center = centers[usize::from(p.x > 0.0)];
+                assert!((radius * angle.abs().sin() - IRIS_RADIUS).abs() < 1e-6);
+                assert_eq!(*angle > 0.0, p.x > 0.0);
+                if (uv.distance(Vec2::splat(0.5)) - IRIS_UV_RADIUS).abs() < 1e-5 {
+                    rim += 1;
+                    let from_axis = (*p - center).truncate().length();
+                    assert!((from_axis - IRIS_RADIUS).abs() < 1e-6, "{from_axis}");
+                }
+            }
+            assert_eq!(rim, 2 * EYE_SEGMENTS);
+        }
+    }
+
+    #[test]
     fn each_eye_is_a_ball_on_its_helper_with_the_gaze_axis_at_the_image_centre() {
         // Six points on a sphere of radius 0.012 around each eye centre.
         let ball = |center: Vec3| {
@@ -1001,7 +1078,7 @@ mod tests {
             // The skin is at z = 0.
             if uv.y <= 0.5 {
                 bed += 1;
-                assert!((p.z - 0.0002).abs() < 1e-6);
+                assert!((p.z - 0.00034).abs() < 1e-6);
             } else {
                 assert!((0.00014..0.0016).contains(&p.z), "{p}");
                 tips = tips.max(p.z);
@@ -1039,8 +1116,15 @@ mod tests {
         assert_eq!(right.len(), left.len());
         let mirrored = |(a, b): (&Vec3, &Vec3)| (*a * Vec3::new(-1.0, 1.0, 1.0)).distance(*b);
         assert!(right.iter().zip(left).map(mirrored).fold(0.0, f32::max) > 0.002);
-        for seed in [0, 7, 12, 31, u32::MAX] {
+        for (seed, bushy) in [0, 7, 12, 31, u32::MAX]
+            .into_iter()
+            .flat_map(|seed| [0.0, 1.0].map(|bushy| (seed, bushy)))
+        {
             face.eyebrows.seed = Some(seed);
+            for (name, value) in [("bushy", bushy), ("length", 1.0 + 0.6 * bushy)] {
+                let value = FaceInput::Number(value);
+                face.eyebrows.inputs.insert(name.into(), value);
+            }
             let mut shape = |values: [(&str, f64); 4]| {
                 for (name, value) in values {
                     face.eyebrows
@@ -1061,7 +1145,9 @@ mod tests {
             let (wide, high) = (brow(0.0, 1.5, 0.0, 1.0), brow(0.0, 0.5, 1.0, 1.0));
             let (thin, full) = (brow(0.0, 0.5, 0.0, 0.5), brow(1.5, 1.5, 1.0, 1.5));
             let top = |p: &[Vec3]| p.iter().map(|p| p.y).fold(0.0, f32::max);
-            assert!(top(&arched) > top(&flat) + 0.002);
+            // The line of a bushy brow is nearly straight.
+            let least = if bushy > 0.0 { 0.0008 } else { 0.002 };
+            assert!(top(&arched) > top(&flat) + least);
             assert!(top(&wide) > top(&flat) + 0.002);
             assert!(top(&high) > top(&flat) + 0.002);
             assert!(thin.len() < flat.len() && flat.len() < full.len());

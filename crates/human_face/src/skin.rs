@@ -19,10 +19,11 @@ use crate::{
 };
 use human_core::{
     ContentDigest, ErrorCode, HumanError, HumanResult,
+    makeup::{self, EyeChart},
     recipe::{FaceInput, Skin},
     skin::{
-        FADE, INPUTS, LAYERS, Layer, Layout, NO_OWNER, PLACEMENTS, Paints, Program, Region, SIZE,
-        STITCH, SeamPixel, TONE, image_key, on_head,
+        FADE, INPUTS, Layer, Layout, NO_OWNER, PLACEMENTS, Paints, Program, Region, SIZE, STITCH,
+        SeamPixel, TONE, image_key, layers, on_head,
         paint::{Paint, Reduced, Side},
         seed,
     },
@@ -71,6 +72,9 @@ pub struct SkinRequest<'a> {
     /// The gender of the body, from 0 for a woman to 1 for a man.
     pub gender: f64,
     pub layout: &'a Layout,
+    /// The eyes of the fitted body, for a skin with makeup around them. Without the chart such
+    /// makeup is left out.
+    pub eyes: Option<&'a EyeChart>,
     /// Paint the colour with twice the pixels along each edge, for a human near the camera.
     pub fine: bool,
     /// The largest number of programs that run at the same time. The images do not
@@ -82,6 +86,7 @@ impl SkinRequest<'_> {
     /// The identity of the images of this request: the programs, the layout, and each
     /// value that a program gets. The number of threads is not a part of it.
     pub fn key(&self) -> HumanResult<ContentDigest> {
+        let body = self.eyes.map(EyeChart::key);
         image_key(
             self.skin,
             self.face_seed,
@@ -89,7 +94,16 @@ impl SkinRequest<'_> {
             self.gender,
             self.layout,
             self.fine,
+            body,
         )
+    }
+
+    /// The rectangle and the mesh of a run.
+    fn paint(&self, task: &Task<'_>) -> Option<&Paint> {
+        if task.on_eyes {
+            return self.eyes?.paint(task.program.region);
+        }
+        self.layout.paint(task.program.name, task.side)
     }
 }
 
@@ -109,6 +123,8 @@ struct Task<'a> {
     program: &'a Program,
     /// The side of the run: a layer that is painted for each side has two runs.
     side: Side,
+    /// The run paints on the chart of the eyes.
+    on_eyes: bool,
     seed: u32,
     inputs: Vec<(&'a str, PaintInput)>,
     /// The pixels of the colour for each pixel of the layout, along an edge.
@@ -136,20 +152,23 @@ struct Run<'a> {
     over_seams: bool,
     /// See `Layer::dulls`.
     dulls: bool,
+    /// See `makeup::covers`.
+    covers: bool,
     painted: Painted,
 }
 
 /// The plain skin: the colour and the material maps of the tone program. A pixel that no
 /// region owns has it.
-struct Plain {
-    color: [u8; 3],
-    maps: Vec<(MapKind, u8)>,
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tone {
+    pub color: [u8; 3],
+    pub maps: Vec<(MapKind, u8)>,
 }
 
-impl Plain {
+impl Tone {
     /// The value of a map of the plain skin: the value of the tone program, or the
     /// neutral value of the kind.
-    fn value(&self, kind: MapKind) -> u8 {
+    pub fn value(&self, kind: MapKind) -> u8 {
         self.maps
             .iter()
             .find(|(known, _)| *known == kind)
@@ -165,21 +184,56 @@ fn failed(pointer: &str, message: impl Into<String>) -> HumanError {
 fn pointer(layers: &[Layer], layer: usize) -> String {
     if layer == 0 {
         "/skin".into()
+    } else if makeup::covers(&layers[layer]) {
+        format!("/{}", layers[layer].name)
     } else {
         format!("/skin/layers/{}", layers[layer].name)
     }
 }
 
+/// The colour of the plain skin of one human, and the values of its material maps. Every program
+/// of the skin starts from them.
+pub fn tone(skin: &Skin, face_seed: u32, gender: f64) -> HumanResult<Tone> {
+    let inputs = typed_inputs("/skin/inputs", INPUTS, &skin.inputs)?;
+    plain(TONE, seed(skin, face_seed), &inputs, gender, &run)
+}
+
+/// Run the program of the tone.
+fn plain(
+    program: &[u8],
+    seed: u32,
+    inputs: &[(&str, PaintInput)],
+    gender: f64,
+    runner: Runner<'_>,
+) -> HumanResult<Tone> {
+    let gender = ("gender", PaintInput::Number(gender as f32));
+    let tone = inputs.iter().copied().filter(|(name, _)| *name == "tone");
+    let inputs = tone.chain([gender]).collect::<Vec<_>>();
+    let painted = runner(&PaintJob {
+        name: "skin/tone",
+        program,
+        digest: ContentDigest::of(program),
+        seed,
+        inputs: &inputs,
+        mesh: None,
+        size: None,
+    })
+    .map_err(|failure| failure.at("/skin", "skin tone"))?;
+    let maps = painted.maps.iter();
+    Ok(Tone {
+        color: painted.rgba[..3].try_into().expect("an image has a pixel"),
+        maps: maps.map(|(kind, rgba)| (*kind, rgba[0])).collect(),
+    })
+}
+
 /// Paint the skin of one human.
 pub fn paint(request: &SkinRequest<'_>) -> HumanResult<SkinImage> {
-    paint_with(
-        request,
-        &Table {
-            tone: TONE,
-            layers: LAYERS,
-        },
-        &run,
-    )
+    let layers: Vec<Layer> = layers().copied().collect();
+    let table = Table {
+        tone: TONE,
+        layers: &layers,
+    };
+    paint_with(request, &table, &run)
 }
 
 fn paint_with(
@@ -192,34 +246,9 @@ fn paint_with(
     let skin_inputs = typed_inputs("/skin/inputs", INPUTS, &request.skin.inputs)?;
 
     // The tone comes first: each other program gets it.
-    let gender = ("gender", PaintInput::Number(request.gender as f32));
-    let tone_inputs: Vec<_> = skin_inputs
-        .iter()
-        .copied()
-        .filter(|(name, _)| *name == "tone")
-        .chain([gender])
-        .collect();
-    let painted_tone = runner(&PaintJob {
-        name: "skin/tone",
-        program: table.tone,
-        digest: ContentDigest::of(table.tone),
-        seed: skin_seed,
-        inputs: &tone_inputs,
-        mesh: None,
-        size: None,
-    })
-    .map_err(|failure| failure.at("/skin", "skin tone"))?;
-    let plain = Plain {
-        color: painted_tone.rgba[..3]
-            .try_into()
-            .expect("an image has a pixel"),
-        maps: painted_tone
-            .maps
-            .iter()
-            .map(|(kind, rgba)| (*kind, rgba[0]))
-            .collect(),
-    };
+    let plain = plain(table.tone, skin_seed, &skin_inputs, request.gender, runner)?;
     let tone = plain.color;
+    let gender = ("gender", PaintInput::Number(request.gender as f32));
 
     let common = [
         ("tone", PaintInput::Color([tone[0], tone[1], tone[2], 255])),
@@ -239,7 +268,8 @@ fn paint_with(
             (skin_seed, inputs)
         } else {
             let chosen = request.skin.layers.get(layer.name);
-            if !layer.paints(chosen) {
+            let on_eyes = makeup::around_eyes(layer);
+            if !layer.paints(chosen) || (on_eyes && request.eyes.is_none()) {
                 continue;
             }
             let inputs = typed_inputs(
@@ -274,6 +304,7 @@ fn paint_with(
                     layer: index,
                     program,
                     side: *side,
+                    on_eyes: makeup::around_eyes(layer),
                     seed: layer_seed,
                     inputs,
                     scale: 1 + u32::from(request.fine),
@@ -281,15 +312,14 @@ fn paint_with(
             }
         }
     }
-    let painted = run_all(&tasks, request.layout, request.threads, runner);
+    let painted = run_all(&tasks, request, runner);
     // The images of each layer, each on its rectangle of the skin image.
     let mut runs: Vec<Vec<Run<'_>>> = layers.iter().map(|_| Vec::new()).collect();
     for (task, painted) in tasks.iter().zip(painted) {
         let place = pointer(layers, task.layer);
         let painted = painted.map_err(|failure| failure.at(&place, task.program.name))?;
         let paint = request
-            .layout
-            .paint(task.program.name, task.side)
+            .paint(task)
             .filter(|paint| task.size(paint) == (painted.width, painted.height))
             .ok_or_else(|| {
                 failed(
@@ -305,6 +335,7 @@ fn paint_with(
             paints: task.program.paints,
             over_seams: layers[task.layer].over_seams,
             dulls: layers[task.layer].dulls,
+            covers: makeup::covers(&layers[task.layer]),
             painted,
         });
     }
@@ -327,12 +358,11 @@ fn paint_with(
     })
 }
 
-/// Run each task. At most `threads` programs run at the same time; the results have
+/// Run each task. At most `request.threads` programs run at the same time; the results have
 /// the order of the tasks.
 fn run_all(
     tasks: &[Task<'_>],
-    layout: &Layout,
-    threads: usize,
+    request: &SkinRequest<'_>,
     runner: Runner<'_>,
 ) -> Vec<Result<Painted, Failure>> {
     let next = AtomicUsize::new(0);
@@ -345,7 +375,7 @@ fn run_all(
                 break;
             };
             let name = format!("skin/{}", task.program.name);
-            let paint = layout.paint(task.program.name, task.side);
+            let paint = request.paint(task);
             let result = runner(&PaintJob {
                 name: &name,
                 program: task.program.bytes,
@@ -367,7 +397,7 @@ fn run_all(
         }
     };
     std::thread::scope(|scope| {
-        for _ in 1..threads.min(tasks.len()) {
+        for _ in 1..request.threads.min(tasks.len()) {
             // A platform without threads runs each task on this thread.
             let _ = std::thread::Builder::new().spawn_scoped(scope, work);
         }
@@ -467,6 +497,117 @@ impl Grid<'_> {
         margin
     }
 
+    /// The pixels of the base at the border of an island that a run misses, each with the pixel of
+    /// the run that lends it its paint. The base can have pixels of twice the size of those of a
+    /// fine run. The outermost of them then lie outside of each triangle, up to two in a row. A
+    /// pixel that a triangle has and that has no paint is transparent, as the skin between two
+    /// marks is, and stays so.
+    fn gaps(
+        self,
+        paint: &Paint,
+        margin: &[(u32, u32)],
+        shows: impl Fn(usize) -> bool,
+    ) -> BTreeMap<u32, usize> {
+        const LENT: u8 = 1;
+        const MISSED: u8 = 2;
+        let size = self.size() as i64;
+        let (width, height) = (
+            paint.size.0 as usize * self.scale,
+            paint.size.1 as usize * self.scale,
+        );
+        // The pixels of the run around one of the image.
+        let around = |pixel: u32, reach: i64| {
+            let (x, y) = (i64::from(pixel) % size, i64::from(pixel) / size);
+            (-reach..=reach)
+                .flat_map(move |dy| (-reach..=reach).map(move |dx| (x + dx, y + dy)))
+                .filter(move |(x, y)| (0..size).contains(x) && (0..size).contains(y))
+                .filter_map(move |(x, y)| {
+                    let pixel = (y * size + x) as usize;
+                    Some((pixel as u32, self.index_of(paint, pixel)?))
+                })
+        };
+        let mut state = vec![0; width * height];
+        for (pixel, _) in margin {
+            if let Some(index) = self.index_of(paint, *pixel as usize) {
+                state[index] = LENT;
+            }
+        }
+        // The pixels without paint beside the margin.
+        let mut missed = Vec::new();
+        for (pixel, source) in margin {
+            let beside = |a: u32, b: u32| (i64::from(a) - i64::from(b)).abs() <= 1;
+            let side = SIZE * self.scale as u32;
+            if !beside(pixel % side, source % side) || !beside(pixel / side, source / side) {
+                continue;
+            }
+            for (pixel, index) in around(*source, 2) {
+                if state[index] == 0 && !shows(index) {
+                    state[index] = MISSED;
+                    missed.push((pixel, index));
+                }
+            }
+        }
+        // Those that a triangle has at their centre are transparent.
+        const TILE: usize = 16;
+        let across = width / TILE + 1;
+        let mut tiles = vec![false; across * (height / TILE + 1)];
+        for (_, index) in &missed {
+            tiles[index / width / TILE * across + index % width / TILE] = true;
+        }
+        let extent = human_core::Vec2::new(width as f32, height as f32);
+        for (index, _) in paint.mesh.regions.iter().flat_map(|known| &known.triangles) {
+            let at = *index as usize * 3;
+            let [a, b, c] = [0, 1, 2]
+                .map(|corner| human_core::Vec2::from(paint.mesh.corners[at + corner]) * extent);
+            let area = (b - a).perp_dot(c - a);
+            let low = a.min(b).min(c).floor().max(human_core::Vec2::ZERO);
+            let high = a.max(b).max(c).ceil().min(extent);
+            let (low, high) = ([low.x, low.y], [high.x, high.y]);
+            let ([left, top], [right, bottom]) =
+                (low.map(|v| v as usize), high.map(|v| v as usize));
+            if area == 0.0 || right <= left || bottom <= top {
+                continue;
+            }
+            let near = (top / TILE..=(bottom - 1) / TILE)
+                .any(|row| tiles[row * across..][left / TILE..=(right - 1) / TILE].contains(&true));
+            if !near {
+                continue;
+            }
+            for index in (top..bottom).flat_map(|y| (left..right).map(move |x| y * width + x)) {
+                if state[index] != MISSED {
+                    continue;
+                }
+                let (x, y) = ((index % width) as f32 + 0.5, (index / width) as f32 + 0.5);
+                let point = human_core::Vec2::new(x, y);
+                let inside = [(a, b), (b, c), (c, a)]
+                    .iter()
+                    .all(|(from, to)| (*to - *from).perp_dot(point - *from) / area >= 0.0);
+                if inside {
+                    state[index] = 0;
+                }
+            }
+        }
+        missed.retain(|(_, index)| state[*index] == MISSED);
+        // Each takes the paint of a pixel beside it, step by step from the painted ones.
+        let mut gaps = BTreeMap::new();
+        for _ in 0..3 {
+            let next: Vec<(u32, usize)> = missed
+                .iter()
+                .filter(|(pixel, _)| !gaps.contains_key(pixel))
+                .filter_map(|(pixel, _)| {
+                    around(*pixel, 1)
+                        .find_map(|(near, index)| {
+                            let lent = gaps.get(&near).copied();
+                            lent.or_else(|| shows(index).then_some(index))
+                        })
+                        .map(|index| (*pixel, index))
+                })
+                .collect();
+            gaps.extend(next);
+        }
+        gaps
+    }
+
     /// Call `change` for each pixel that a run of a layer over the base reaches: the pixel of
     /// the image, the pixel of the run, and how much of the layer shows there, from 1 to `FADE`.
     /// A pixel of the margin has the layer of the pixel that lent it its paint. `shows` tells
@@ -480,38 +621,18 @@ impl Grid<'_> {
     ) {
         let fade = self.layout.fade();
         let paint = run.paint;
-        // The base has a pixel more than a fine program at some borders of an island, because it
-        // can have pixels of twice the size there. Such a pixel, and the margin beside it, has the
-        // paint of the next pixel inside. A layer that fades at the border needs none.
-        let mut inside = BTreeMap::new();
-        for (pixel, source) in margin.iter().filter(|_| run.over_seams) {
-            let size = self.size() as i64;
-            let at = |pixel: u32| (i64::from(pixel) % size, i64::from(pixel) / size);
-            let ((x, y), (px, py)) = (at(*source), at(*pixel));
-            let (dx, dy) = (x - px, y - py);
-            let empty = |index: usize| !shows(index);
-            if dx.abs().max(dy.abs()) > 1
-                || inside.contains_key(source)
-                || !self.index_of(paint, *source as usize).is_some_and(empty)
-            {
-                continue;
-            }
-            let next = (1..=2)
-                .map(|step| (x + dx * step, y + dy * step))
-                .filter(|(x, y)| (0..size).contains(x) && (0..size).contains(y))
-                .filter_map(|(x, y)| self.index_of(paint, (y * size + x) as usize))
-                .find(|index| shows(*index));
-            if let Some(index) = next {
-                inside.insert(*source, index);
-            }
-        }
+        // A layer that fades at the border needs no paint there, and at the scale of the layout
+        // all programs have the same pixels.
+        let gaps = if run.over_seams && self.scale > 1 {
+            self.gaps(paint, margin, shows)
+        } else {
+            BTreeMap::new()
+        };
         let count = paint.size.0 as usize * paint.size.1 as usize * self.scale * self.scale;
         let own = (0..count).map(|index| (self.pixel_of(paint, index), index));
-        let border = inside
-            .iter()
-            .map(|(pixel, index)| (*pixel as usize, *index));
+        let border = gaps.iter().map(|(pixel, index)| (*pixel as usize, *index));
         let lent = margin.iter().filter_map(|(pixel, source)| {
-            let index = inside.get(source).copied();
+            let index = gaps.get(source).copied();
             let index = index.or_else(|| self.index_of(paint, *source as usize))?;
             Some((*pixel as usize, index))
         });
@@ -625,8 +746,33 @@ impl Grid<'_> {
         }
     }
 
-    /// The painted pixels of a larger island at the place of a pixel of the head island. The
-    /// pixel shows their mean, so a proxy body has the same paint there.
+    /// Give each pixel of the head island at the place of the lids and the lips the mean of the
+    /// larger island there, in the first `channels` channels. A proxy body shows those pixels, so
+    /// it has the same paint. Returns them.
+    fn reduce(self, image: &mut [u8], channels: usize, painted: &[bool]) -> Vec<usize> {
+        let (size, scale) = (self.size(), self.scale);
+        let mut filled = Vec::new();
+        for reduced in self.layout.reduced() {
+            let sources = self.larger(reduced, painted);
+            if sources.is_empty() {
+                continue;
+            }
+            let mut means = [0; 4];
+            for (channel, value) in means[..channels].iter_mut().enumerate() {
+                *value = mean(image, &sources, channel);
+            }
+            let (x, y) = (reduced.pixel % SIZE, reduced.pixel / SIZE);
+            for part in 0..scale * scale {
+                let (column, row) = (x as usize * scale, y as usize * scale);
+                let pixel = (row + part / scale) * size + column + part % scale;
+                image[pixel * 4..][..channels].copy_from_slice(&means[..channels]);
+                filled.push(pixel);
+            }
+        }
+        filled
+    }
+
+    /// The painted pixels of a larger island at the place of a pixel of the head island.
     fn larger(self, reduced: &Reduced, painted: &[bool]) -> Vec<usize> {
         let size = self.size();
         let zoom = reduced.zoom as usize * self.scale;
@@ -698,24 +844,7 @@ fn compose_color(layout: &Layout, scale: usize, tone: [u8; 3], runs: &[Vec<Run<'
             *own = shaded(*own, head, tone[channel]);
         }
     });
-    let mut filled = Vec::new();
-    for reduced in layout.reduced() {
-        let sources = grid.larger(reduced, &painted);
-        if sources.is_empty() {
-            continue;
-        }
-        let [red, green, blue] = [0, 1, 2].map(|channel| mean(&color, &sources, channel));
-        let (x, y) = (
-            reduced.pixel as usize % SIZE as usize,
-            reduced.pixel as usize / SIZE as usize,
-        );
-        for part in 0..scale * scale {
-            let pixel = (y * scale + part / scale) * grid.size() + x * scale + part % scale;
-            color[pixel * 4..pixel * 4 + 3].copy_from_slice(&[red, green, blue]);
-            filled.push(pixel);
-        }
-    }
-    for pixel in filled {
+    for pixel in grid.reduce(&mut color, 3, &painted) {
         painted[pixel] = true;
     }
     let margin = grid.margins(&mut painted);
@@ -747,6 +876,9 @@ fn compose_color(layout: &Layout, scale: usize, tone: [u8; 3], runs: &[Vec<Run<'
         .any(|run| run.over_seams)
     {
         grid.stitch(&mut color, 3);
+    }
+    if runs.iter().flatten().any(|run| run.covers) {
+        grid.reduce(&mut color, 3, &painted);
     }
     color
 }
@@ -812,9 +944,9 @@ fn doubled(image: &[u8], width: usize) -> Vec<u8> {
 ///
 /// A layer moves a map toward its own value: it multiplies a map whose neutral value is 255,
 /// and keeps the larger value of a map whose neutral value is 0. A layer that lies on the skin
-/// makes it rougher: see `Layer::dulls`. Where it paints nothing, it
-/// changes nothing.
-fn compose_maps(layout: &Layout, plain: &Plain, runs: &[Vec<Run<'_>>]) -> (Vec<u8>, MaterialMaps) {
+/// makes it rougher: see `Layer::dulls`. Where it paints nothing, it changes nothing. Makeup lies
+/// over the skin: it replaces a map as far as its colour covers.
+fn compose_maps(layout: &Layout, plain: &Tone, runs: &[Vec<Run<'_>>]) -> (Vec<u8>, MaterialMaps) {
     let grid = Grid { layout, scale: 1 };
     let pixels = grid.size() * grid.size();
     let mapped = |run: &&Run<'_>| run.paints != Paints::Color;
@@ -939,6 +1071,10 @@ fn compose_maps(layout: &Layout, plain: &Plain, runs: &[Vec<Run<'_>>]) -> (Vec<u
     }
     let fade = u32::from(FADE);
     for run in runs[1..].iter().flatten().filter(mapped) {
+        if run.covers {
+            cover_maps(grid, run, &margin, &places, &mut packed);
+            continue;
+        }
         // At the scale of the layout, all programs have the same pixels.
         grid.over(
             run,
@@ -990,6 +1126,11 @@ fn compose_maps(layout: &Layout, plain: &Plain, runs: &[Vec<Run<'_>>]) -> (Vec<u
             grid.stitch(image, 4);
         }
     }
+    if runs.iter().flatten().any(|run| run.covers) {
+        for (_, image) in &mut packed {
+            grid.reduce(image, 4, &painted);
+        }
+    }
     let mut maps = MaterialMaps {
         kinds,
         ..MaterialMaps::default()
@@ -998,6 +1139,35 @@ fn compose_maps(layout: &Layout, plain: &Plain, runs: &[Vec<Run<'_>>]) -> (Vec<u
         maps.set(image, pixels);
     }
     (direction, maps)
+}
+
+/// Lay the maps of makeup over those of the skin, as far as its colour covers.
+fn cover_maps(
+    grid: Grid<'_>,
+    run: &Run<'_>,
+    margin: &[(u32, u32)],
+    places: &BTreeMap<MapKind, (usize, usize)>,
+    packed: &mut [(Packed, Vec<u8>)],
+) {
+    // The colour can have more pixels than the maps.
+    let colors = run.painted.rgba.as_chunks::<4>().0;
+    let (width, height) = (run.paint.size.0 as usize, run.paint.size.1 as usize);
+    let scale = (colors.len() / (width * height)).isqrt();
+    let cover = |index: usize| {
+        let pixel = (index / width * scale * width + index % width) * scale;
+        u32::from(colors[pixel][3])
+    };
+    let shows = |index: usize| cover(index) > 0;
+    grid.over(run, margin, shows, |pixel, index, near| {
+        let cover = cover(index) * near / u32::from(FADE);
+        for (kind, map) in run.painted.maps.iter().filter(|_| cover > 0) {
+            if let Some((image, channel)) = places.get(kind) {
+                let out = &mut packed[*image].1[pixel * 4 + channel];
+                let mixed = u32::from(map[index * 4]) * cover + u32::from(*out) * (255 - cover);
+                *out = ((mixed + 127) / 255) as u8;
+            }
+        }
+    });
 }
 
 /// Add the relief of a layer to a direction: the slopes add. A flat layer changes

@@ -14,6 +14,10 @@ mod game;
 mod hair_motion;
 #[cfg(feature = "hair-motion")]
 pub use hair_motion::{HumanHairMotion, HumanHairMotionStatus};
+#[cfg(feature = "render")]
+mod jelly;
+#[cfg(feature = "render")]
+pub use jelly::HumanJelly;
 mod lifecycle;
 #[cfg(feature = "render")]
 mod lod;
@@ -21,10 +25,12 @@ mod partner;
 pub use partner::HumanPartner;
 mod playback;
 mod registry;
-#[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
+#[cfg(feature = "render")]
 mod simulation;
+#[cfg(feature = "render")]
+pub use simulation::HumanSimulationReset;
 #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
-pub use simulation::{HumanSimulationReset, HumanWind};
+pub use simulation::HumanWind;
 #[cfg(feature = "render")]
 pub mod shading;
 #[cfg(feature = "render")]
@@ -135,6 +141,8 @@ impl Plugin for HumanPlugin {
             .init_asset_loader::<assets::HumanRecipeLoader>()
             .add_message::<HumanFailed>()
             .add_message::<HumanReady>()
+            .add_message::<HumanComplete>()
+            .init_resource::<HumanProgressive>()
             .init_resource::<HumanResourceLimits>()
             .init_resource::<lifecycle::RequestChanges>()
             .init_resource::<lifecycle::BuildJobs>()
@@ -208,6 +216,10 @@ impl Plugin for HumanPlugin {
             {
                 app.init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>();
             }
+            if app.get_sub_app(bevy::render::RenderApp).is_some() {
+                app.init_resource::<surfaces::Draws>();
+            }
+            surfaces::leaving::plugin(app);
             app.add_plugins(shading::ShadingPlugin);
             // A host may add the hair plugin itself, with its own order of plugins.
             if !app.is_plugin_added::<bevy_human_hair::HairPlugin>() {
@@ -242,8 +254,11 @@ impl Plugin for HumanPlugin {
                     .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
             );
         }
-        #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
-        simulation::install(app);
+        #[cfg(feature = "render")]
+        {
+            simulation::install(app);
+            jelly::plugin(app);
+        }
         #[cfg(feature = "hair-motion")]
         hair_motion::plugin(app);
         #[cfg(feature = "cloth-motion")]
@@ -259,31 +274,33 @@ impl Plugin for HumanPlugin {
 }
 
 pub mod prelude {
+    #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
+    pub use crate::HumanWind;
     pub use crate::{
         HumanAction, HumanActionCancel, HumanActionClips, HumanActionMask, HumanActionSet,
         HumanActions, HumanActive, HumanAnimation, HumanAnimationEvent, HumanAnimationEventKind,
         HumanBuildFocus, HumanBuildSource, HumanBuildState, HumanCameraCut, HumanCharacter,
-        HumanCharacterKind, HumanClock, HumanClockMode, HumanCpuSkin, HumanDiagnostics,
-        HumanDimensions, HumanDimensionsOverride, HumanFaceMotion, HumanFacialPose, HumanFacing,
-        HumanFailed, HumanFittedDimensions, HumanFoot, HumanGameDriven, HumanGameId,
-        HumanGamePlugin, HumanGameSet, HumanHiddenParts, HumanHostPose, HumanInspection,
-        HumanJoint, HumanJointRoles, HumanLocomotion, HumanLod, HumanLodLevel, HumanLodSettings,
-        HumanLodShadows, HumanLodState, HumanLodView, HumanMeshRequired, HumanMotion,
-        HumanMotionClip, HumanMotionClips, HumanMotionPlayback, HumanMotionSet,
-        HumanMotionSettings, HumanMotionState, HumanOwned, HumanPackageRegistry, HumanPart,
-        HumanPlayInstance, HumanPlaybackSet, HumanPlugin, HumanReady, HumanRecipeAsset,
-        HumanRequest, HumanResourceLimits, HumanRestoreFailed, HumanRestoring, HumanRigChange,
-        HumanRootMotion, HumanSet, HumanShadowProxy, HumanSkeleton, HumanSkinning, HumanSnapshot,
-        HumanSocket, HumanSocketBinding, HumanSocketMissing, JointRole, LocomotionRole,
-        PackageLimits, PackageSource,
+        HumanCharacterKind, HumanClock, HumanClockMode, HumanComplete, HumanCpuSkin,
+        HumanDiagnostics, HumanDimensions, HumanDimensionsOverride, HumanFaceMotion,
+        HumanFacialPose, HumanFacing, HumanFailed, HumanFittedDimensions, HumanFoot,
+        HumanGameDriven, HumanGameId, HumanGamePlugin, HumanGameSet, HumanHiddenParts,
+        HumanHostPose, HumanInspection, HumanJoint, HumanJointRoles, HumanLocomotion, HumanLod,
+        HumanLodLevel, HumanLodSettings, HumanLodShadows, HumanLodState, HumanLodView,
+        HumanMeshRequired, HumanMotion, HumanMotionClip, HumanMotionClips, HumanMotionPlayback,
+        HumanMotionSet, HumanMotionSettings, HumanMotionState, HumanOwned, HumanPackageRegistry,
+        HumanPart, HumanPlayInstance, HumanPlaybackSet, HumanPlugin, HumanProgressive, HumanReady,
+        HumanRecipeAsset, HumanRequest, HumanResourceLimits, HumanRestoreFailed, HumanRestoring,
+        HumanRigChange, HumanRootMotion, HumanSet, HumanShadowProxy, HumanSkeleton, HumanSkinning,
+        HumanSnapshot, HumanSocket, HumanSocketBinding, HumanSocketMissing, HumanStage, JointRole,
+        LocomotionRole, PackageLimits, PackageSource,
     };
     #[cfg(feature = "cloth-motion")]
     pub use crate::{HumanClothMotion, HumanClothMotionStatus};
     #[cfg(feature = "hair-motion")]
     pub use crate::{HumanHairMotion, HumanHairMotionStatus};
-    #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
-    pub use crate::{HumanSimulationReset, HumanWind};
     #[cfg(feature = "render")]
-    pub use crate::{edit_human_image, edit_human_material, human_material};
+    pub use crate::{
+        HumanJelly, HumanSimulationReset, edit_human_image, edit_human_material, human_material,
+    };
     pub use human_core::{HumanError, HumanRecipe, recipe::ValidatedRecipe};
 }

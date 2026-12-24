@@ -192,7 +192,8 @@ unavailable, loading fails.
 A recipe is a JSON file with the extension `.human.json`. It names the packages, the body shape,
 the clothes, the face parts, the skin, the rig, and an optional clip. The `face` section gives each human its own eyes,
 eyelashes, eyebrows, teeth, and tongue from a seed; see [face parts](face.md). The `skin` section gives each human
-its own painted skin: a tone, freckles, moles, blush, and age marks; see [painted skin](skin.md).
+its own painted skin: a tone, freckles, moles, blush, and age marks; see [painted skin](skin.md). The `makeup` section
+paints makeup over it; see [makeup](makeup.md).
 See the [example recipes](../assets/humans),
 the [JSON Schema](../schemas/human.schema.json), and the [semantic contract](../schemas/human.contract.md).
 
@@ -219,6 +220,7 @@ one mesh entity for each surface (`HumanPart`) and one entity for each joint (`H
 | Component on the root | Function |
 | --- | --- |
 | `HumanBuildState` | `Pending`, `Loading`, `Building`, `Ready`, or `Failed`. |
+| `HumanStage` | `Simple` or `Complete`: whether [the details are there](#a-human-appears-at-once). |
 | `HumanActive` | The generation that is shown, with bounds and counts. |
 | `HumanSkeleton` | Joint entities and names. The first `canonical_joints` entries belong to the selected rig profile. |
 | `HumanAnimation` | Clip playback. Present when the human plays a clip. |
@@ -227,7 +229,7 @@ one mesh entity for each surface (`HumanPart`) and one entity for each joint (`H
 | `HumanInspection` | The generated data: rest geometry, fitted rig, weights. |
 | `HumanHiddenParts` | Parts that stay hidden through rebuilds and when the root is shown again. Hiding the root hides every part. |
 
-The messages `HumanReady` and `HumanFailed` report each result.
+The messages `HumanReady` and `HumanFailed` report each result, and `HumanComplete` reports that all details are there.
 The human stands on the origin of the root, in meters, with `+Y` up, and faces `+Z`.
 Move, rotate, or parent the root as an ordinary entity. Despawn the root to remove the human.
 To change the body or the clothes, insert a new `HumanRequest` on the same root.
@@ -246,6 +248,25 @@ A request that failed is not tried again by itself. To retry, submit the request
 or take it mutably, even with an equal value. The retry is a new generation. If a recipe file did not load,
 the plugin loads the file again. Submitting the request of a human that is installed or that is building builds nothing.
 A request that found no `HumanPackageRegistry` made no attempt, so a registry that you insert later starts its build.
+
+### A human appears at once
+
+The images of a skin and the strips of the hair take a few seconds. A human does not wait for them. In an app with a
+renderer it appears in a simple form as soon as its shape is known, and gets its details while the game runs.
+
+| `HumanStage` | What is there |
+| --- | --- |
+| `Simple` | The shape with its coarse triangles, the skeleton, the animation, the sockets and the clothes. The skin has its tone, a garment its image with a few pixels, and a cap in the colour of the hair stands for the strips. |
+| `Complete` | All that the recipe asks for. The hair and the garments start to move. |
+
+- `HumanBuildState::Ready` and the message `HumanReady` mean that a game can use the human: it stands, plays its clip and holds its
+  items. They come once, with the first stage. The details keep the generation, the joints, the pose and the clip, and nothing changes its size.
+- `HumanComplete { entity, generation }` tells that all details are there. Wait for it to end a loading screen, to take a picture, or
+  to change the images and the material of a surface: the surfaces of the simple form go away.
+- A human that is complete never gets simple again. It keeps its look until all of a new recipe is ready.
+- The complete human has the same bytes with and without the simple form.
+- A human that shows nothing yet is built before the details of others, and among equals the nearest one comes first.
+- Insert `HumanProgressive(false)` as a resource to show only complete humans. An app without a renderer has no simple form.
 
 ### Resource reuse and limits
 
@@ -1013,7 +1034,7 @@ prepares the next level. The `projected_height` field gives the height in physic
 
 | Level | Initial height | Visual set | Display samples |
 | --- | --- | --- | --- |
-| L0 | 650 px or more | Authored surfaces and maps, moving hair and garments | Each frame |
+| L0 | 650 px or more | Authored surfaces and maps, moving hair, garments and soft parts | Each frame |
 | L1 | 240 to below 650 px | Reduced body and outfit, fewer brow clusters, hair of up to 18,000 triangles, skin up to 1024 px | 30 Hz |
 | L2 | 90 to below 240 px | Coarser surfaces, curved brow strips, hair of up to 5,000 triangles, packed maps, skin up to 512 px and a shadow proxy | 15 Hz |
 | L3 | Below 90 px | Merged opaque surfaces and a 256 px atlas with facial marks, and hair of up to 900 triangles | 8 Hz |
@@ -1105,6 +1126,30 @@ The plugin takes the marker once, and the moving hair and garments start again f
 A seek, another clip, a new build, a root that moves more than 1 m and one that turns more than 75 degrees
 in one frame do the same.
 
+### Soft parts of the body
+
+Flesh follows the bone under it a little late, and settles when the bone stops. In a walk, a stop, a landing and a dance
+this makes a body look alive. `HumanPlugin` moves the belly, the chest, the seat, the thighs, the upper arms, the cheeks and the
+flesh under the chin of every adult with the UAL1 rig. No feature is necessary, and `cpu_full` and `gpu4` both work.
+
+It is on by default, and subtle. How far a part goes comes from the body: the belly of a heavy human swings by 6 mm in
+a walk and by 15 mm in a landing, and no part of a lean body moves by a millimeter. Set `physics.jelly.strength` in the recipe, from `0` for
+none over `1` to `2`, or change it on the root:
+
+```rust,ignore
+commands.entity(root).insert(HumanJelly { strength: 0.5 });
+commands.entity(root).remove::<HumanJelly>();
+```
+
+- Each part has a joint of its own, such as `soft_belly`, under the joint that carries it. The plugin owns
+  the transforms of these joints. They change the shape of no pose while they rest, so an exported file has the same shape.
+- The clothes over a part go with it, and moving [hair](#moving-hair) and [garments](#moving-garments) see it.
+- Gravity pulls at a part when the body leans or lies.
+- The result hardly depends on the frame rate. A pause freezes it. A seek, another clip, a teleport and
+  `HumanSimulationReset` throw nothing about.
+- The parts move at the detail level L0 while the human is visible. This takes a few microseconds of CPU time for a human,
+  and no pass on the GPU.
+
 ### Moving hair
 
 Enable the `hair-motion` feature. `HumanPlugin` then moves the scalp hair of each recipe with
@@ -1115,7 +1160,7 @@ use bevy_human::prelude::*;
 
 app.add_plugins(HumanPlugin).insert_resource(HumanWind(Vec3::new(3.0, 0.0, 0.0)));
 // Move the hair of a recipe that does not ask for it, and stop it again.
-commands.entity(root).insert(HumanHairMotion);
+commands.entity(root).insert(HumanHairMotion::default());
 commands.entity(root).remove::<HumanHairMotion>();
 ```
 

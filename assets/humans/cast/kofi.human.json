@@ -1,0 +1,225 @@
+{
+  "format": "bevy-human",
+  "id": "kofi",
+  "packages": [
+    {
+      "id": "human.core",
+      "revision": "hm08-v1"
+    },
+    {
+      "id": "human.motion",
+      "revision": "people-v1"
+    },
+    {
+      "id": "human.wardrobe",
+      "revision": "sewn-hm08-v4"
+    },
+    {
+      "id": "ual.core",
+      "revision": "desktop-ual1-v3"
+    }
+  ],
+  "model": "human.core/models/hm08",
+  "body": {
+    "gender": 0.97,
+    "age": 0.56,
+    "weight": 0.47,
+    "muscle": 0.72,
+    "height": 0.539,
+    "phenotype": {
+      "african": 0.94,
+      "asian": 0.02,
+      "caucasian": 0.04
+    }
+  },
+  "modifiers": {
+    "armslegs/l-lowerarm-fat-decr|incr": 0.06,
+    "armslegs/l-lowerarm-muscle-decr|incr": 0.33,
+    "armslegs/l-lowerleg-muscle-decr|incr": 0.1,
+    "armslegs/l-upperarm-fat-decr|incr": 0.06,
+    "armslegs/l-upperarm-muscle-decr|incr": 0.34,
+    "armslegs/l-upperarm-shoulder-muscle-decr|incr": 0.29,
+    "armslegs/l-upperleg-fat-decr|incr": 0.19,
+    "armslegs/l-upperleg-muscle-decr|incr": 0.38,
+    "armslegs/r-lowerarm-fat-decr|incr": 0.06,
+    "armslegs/r-lowerarm-muscle-decr|incr": 0.33,
+    "armslegs/r-lowerleg-muscle-decr|incr": 0.1,
+    "armslegs/r-upperarm-fat-decr|incr": 0.06,
+    "armslegs/r-upperarm-muscle-decr|incr": 0.34,
+    "armslegs/r-upperarm-shoulder-muscle-decr|incr": 0.29,
+    "armslegs/r-upperleg-fat-decr|incr": 0.19,
+    "armslegs/r-upperleg-muscle-decr|incr": 0.38,
+    "cheek/l-cheek-bones-decr|incr": 0.175,
+    "cheek/r-cheek-bones-decr|incr": 0.175,
+    "chin/chin-bones-decr|incr": 0.1,
+    "chin/chin-prominent-decr|incr": 0.1,
+    "chin/chin-width-decr|incr": 0.125,
+    "eyebrows/eyebrows-angle-down|up": 0.12,
+    "eyebrows/eyebrows-trans-down|up": -0.025,
+    "eyes/l-eye-eyefold-down|up": 0.3,
+    "eyes/l-eye-height1-decr|incr": 0.3,
+    "eyes/l-eye-height2-decr|incr": 0.3,
+    "eyes/r-eye-eyefold-down|up": 0.3,
+    "eyes/r-eye-height1-decr|incr": 0.3,
+    "eyes/r-eye-height2-decr|incr": 0.3,
+    "head/head-fat-decr|incr": -0.1,
+    "measure/measure-ankle-circ-decr|incr": 0.09,
+    "measure/measure-bust-circ-decr|incr": 0.36,
+    "measure/measure-hips-circ-decr|incr": 0.04,
+    "measure/measure-knee-circ-decr|incr": -0.1,
+    "measure/measure-lowerleg-height-decr|incr": -0.1,
+    "measure/measure-neck-circ-decr|incr": -0.03,
+    "measure/measure-shoulder-dist-decr|incr": 0.39,
+    "measure/measure-underbust-circ-decr|incr": 0.36,
+    "measure/measure-upperleg-height-decr|incr": -0.14,
+    "measure/measure-waist-circ-decr|incr": 0.25,
+    "measure/measure-wrist-circ-decr|incr": -0.04,
+    "sculpt/trapezius": 0.4,
+    "torso/torso-muscle-dorsi-decr|incr": 0.08,
+    "torso/torso-muscle-pectoral-decr|incr": 0.11
+  },
+  "face": {
+    "seed": 606,
+    "eyes": {
+      "inputs": {
+        "iris": "#2f1d13",
+        "pupil": 0.42
+      }
+    },
+    "eyebrows": {
+      "inputs": {
+        "tint": "#0f0a09",
+        "arch": 1.0,
+        "thickness": 1.25
+      }
+    },
+    "lashes": {
+      "inputs": {
+        "tint": "#1c1214",
+        "fullness": 0.9,
+        "length": 0.8
+      }
+    }
+  },
+  "skin": {
+    "inputs": {
+      "tone": "#5a3a29",
+      "lip_fullness": 0.5,
+      "lip_gloss": 0.2,
+      "under_eye": 0.25
+    },
+    "layers": {
+      "blush": {
+        "inputs": {
+          "strength": 0.08
+        }
+      },
+      "moles": {
+        "inputs": {
+          "amount": 0.15
+        }
+      }
+    }
+  },
+  "hair": {
+    "style": "tight_coils",
+    "tint": "#120d0c",
+    "length": 0.75,
+    "seed": 5
+  },
+  "beard": {
+    "style": "goatee",
+    "seed": 5
+  },
+  "attachments": [
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/wool-trousers",
+      "inputs": {
+        "primary": "#3d3b38"
+      }
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/linen-shirt"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/cuffed-boots",
+      "inputs": {
+        "primary": "#3f3026"
+      }
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/quilted-coat",
+      "inputs": {
+        "primary": "#4c5c6e",
+        "secondary": "#43342a"
+      }
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/mail-skirt",
+      "inputs": {
+        "secondary": "#3e2f27"
+      }
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/leather-cuirass",
+      "inputs": {
+        "primary": "#3a2c25",
+        "trim": "#8a7a5e"
+      }
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/leather-bracers",
+      "inputs": {
+        "primary": "#3b2c25",
+        "trim": "#2b2320"
+      }
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/fur-mantle",
+      "inputs": {
+        "primary": "#3f3d3b",
+        "trim": "#a39d94"
+      }
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/crossed-straps",
+      "inputs": {
+        "primary": "#5a3e2a"
+      }
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/hunter-belt",
+      "inputs": {
+        "primary": "#563a28"
+      }
+    }
+  ],
+  "rig": {
+    "asset": "ual.core/rigs/ual1",
+    "skinning": "cpu_full"
+  },
+  "physics": {
+    "cloth": {
+      "enabled": true
+    }
+  },
+  "pose": {
+    "expression": {
+      "asset": "human.core/expressions/smile",
+      "weight": 0.5
+    },
+    "animation": {
+      "asset": "human.motion/animations/in_place/Stand_Relaxed_Loop"
+    }
+  }
+}

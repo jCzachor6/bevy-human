@@ -44,7 +44,7 @@ impl Interior {
 
     /// Place the edge of the upper front teeth just below the line of the lips and the arches just
     /// behind the skin of the lips. The helpers of the raw shapes lie anywhere between
-    /// the lips and the throat, and their arches are a tenth wider than those of people.
+    /// the lips and the throat, and the front of their arches is a tenth wider than that of people.
     /// Both arches move together, so the bite stays.
     pub fn fit(&self, points: &mut [Vec3], model: &BaseModel, seam: &[usize]) {
         let mid = 0.5 * (points[seam[0]] + points[seam[lips::HALF]]);
@@ -53,9 +53,13 @@ impl Interior {
         let [Some(upper), Some(lower)] = arches else {
             return;
         };
+        let side = |p: Vec3| (p.x - mid.x).abs();
+        let widest = upper.iter().map(|&i| side(points[i as usize]));
+        let widest = widest.fold(1e-6, f32::max);
         for &i in upper.iter().chain(lower) {
             let p = &mut points[i as usize];
-            p.x = mid.x + (p.x - mid.x) * 0.9;
+            // A wide smile shows the premolars, so the arch gets narrower at the front teeth alone.
+            p.x = mid.x + (p.x - mid.x) * (0.9 + 0.08 * smooth(side(*p) / widest));
         }
         let Ok((line, tip)) = crate::face::teeth::arch(model, points) else {
             return;
@@ -81,7 +85,7 @@ impl Interior {
         if room == f32::MAX {
             return;
         }
-        let way = Vec3::new(0., mid.y - 0.105 * width - tip, room - 0.045 * width);
+        let way = Vec3::new(0., mid.y - 0.14 * width - tip, room - 0.045 * width);
         for &i in upper.iter().chain(lower) {
             points[i as usize] += way;
         }

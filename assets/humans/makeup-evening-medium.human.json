@@ -1,0 +1,152 @@
+{
+  "format": "bevy-human",
+  "id": "makeup-evening-medium",
+  "packages": [
+    {
+      "id": "human.core",
+      "revision": "hm08-v1"
+    },
+    {
+      "id": "human.wardrobe",
+      "revision": "sewn-hm08-v4"
+    },
+    {
+      "id": "ual.core",
+      "revision": "desktop-ual1-v3"
+    }
+  ],
+  "model": "human.core/models/hm08",
+  "face": {
+    "seed": 303,
+    "eyes": {
+      "inputs": {
+        "iris": "#3b2618",
+        "pupil": 0.42
+      }
+    },
+    "eyebrows": {
+      "inputs": {
+        "tint": "#1c1413",
+        "arch": 1.0,
+        "thickness": 1.2
+      }
+    },
+    "lashes": {
+      "inputs": {
+        "tint": "#1c1214",
+        "fullness": 1.25,
+        "length": 1.15
+      }
+    }
+  },
+  "attachments": [
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/linen-underdress"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/wool-dress"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/leather-boots"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/silver-circlet"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/silver-necklace"
+    }
+  ],
+  "body": {
+    "gender": 0.04,
+    "age": 0.54,
+    "weight": 0.42,
+    "muscle": 0.47,
+    "phenotype": {
+      "african": 0.02,
+      "asian": 0.94,
+      "caucasian": 0.04
+    }
+  },
+  "modifiers": {
+    "head/head-oval": 0.25,
+    "cheek/l-cheek-bones-decr|incr": 0.125,
+    "cheek/r-cheek-bones-decr|incr": 0.125,
+    "chin/chin-width-decr|incr": -0.125,
+    "nose/nose-scale-horiz-decr|incr": -0.05
+  },
+  "rig": {
+    "asset": "ual.core/rigs/ual1",
+    "skinning": "cpu_full"
+  },
+  "pose": {
+    "expression": {
+      "asset": "human.core/expressions/smile",
+      "weight": 0.5
+    }
+  },
+  "skin": {
+    "inputs": {
+      "tone": "#b07f5c",
+      "lips": "#94523f",
+      "lip_fullness": 0.55,
+      "lip_gloss": 0.35,
+      "under_eye": 0.2
+    },
+    "layers": {
+      "blush": {
+        "inputs": {
+          "strength": 0.25
+        }
+      },
+      "freckles": {
+        "inputs": {
+          "amount": 0.0
+        }
+      },
+      "moles": {
+        "inputs": {
+          "amount": 0.12
+        }
+      }
+    }
+  },
+  "makeup": {
+    "eyeshadow": {
+      "inputs": {
+        "tint": "#45211f",
+        "lid": "#8d5449",
+        "strength": 0.95,
+        "height": 0.75,
+        "outer": 0.7,
+        "lower": 0.7,
+        "shimmer": 0.5
+      }
+    },
+    "eyeliner": {
+      "inputs": {
+        "strength": 1.0,
+        "width": 0.55,
+        "wing": 0.7,
+        "lower": 0.65,
+        "smudge": 0.4
+      }
+    },
+    "lipstick": {
+      "inputs": {
+        "tint": "#8c2f2c",
+        "strength": 0.85,
+        "gloss": 0.4
+      }
+    }
+  },
+  "hair": {
+    "style": "tied_tail",
+    "tint": "#17110f",
+    "seed": 6
+  }
+}

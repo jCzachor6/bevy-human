@@ -133,7 +133,7 @@ impl PaintedMaps {
 pub fn body_material(resolved: &ResolvedHuman) -> AssetId {
     let recipe = resolved.recipe.recipe();
     recipe.surface.material.clone().unwrap_or_else(|| {
-        if skin::layout(&resolved.model).is_ok() {
+        if skin::check(&resolved.model).is_ok() {
             skin::material()
         } else {
             resolved.catalog.models[&recipe.model]
@@ -341,13 +341,18 @@ fn skin_material(
     let layout = found.as_ref().as_ref().map_err(|reason| {
         AssetError::data(&id, format!("the model has no painted skin: {reason}"))
     })?;
-    let skin = human_core::hair::rooted_skin(recipe);
+    let failed = |error: human_core::HumanError| {
+        AssetError::new(error.code.as_str(), error.pointer, error.message)
+    };
+    let skin = skin::resolved(recipe);
+    let eyes = materials.human.eye_chart().map_err(failed)?;
     let request = SkinRequest {
         skin: &skin,
         face_seed: recipe.face.seed,
         age: recipe.body.age,
         gender: recipe.body.gender,
         layout,
+        eyes: eyes.as_ref(),
         fine: materials.fine_skin,
         threads: materials.threads,
     };
@@ -355,7 +360,7 @@ fn skin_material(
         Some(kept) => kept.paint(&request),
         None => human_face::skin::paint(&request),
     }
-    .map_err(|error| AssetError::new(error.code.as_str(), error.pointer, error.message))?;
+    .map_err(failed)?;
     let mut material = NativeMaterial {
         id,
         color_srgba: [1.0; 4],

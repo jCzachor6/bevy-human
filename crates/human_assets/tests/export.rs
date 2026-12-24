@@ -523,7 +523,7 @@ fn a_real_baked_human_keeps_complete_weights_rig_and_provenance() {
         assert!(brows.uvs.iter().any(|uv| half.contains(&uv.y)));
     }
     let rig = reopened.rig.as_ref().unwrap();
-    assert_eq!(rig.names.len(), 129);
+    assert_eq!(rig.names.len(), 141);
     assert_eq!(&rig.names[..65], &UAL1_JOINT_NAMES[..]);
     assert_eq!(reopened.identity.packages.len(), 4);
     assert_eq!(reopened.identity.notices.len(), 4);

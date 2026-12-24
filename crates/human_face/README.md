@@ -67,7 +67,7 @@ Several threads can call the painter at the same time.
 For a program with regions, pass `job.mesh` to the runtime. Use the image size of the
 program unless `job.size` gives a different size. The brow program uses its own size.
 Return the RGBA pixels, the optional normal map, and the material maps in `Painted`.
-The programs use `ipc` 2.1.2 and require Infinite Props runtime 2.1.2.
+The programs use `ipc` 2.2.0 and require Infinite Props runtime 2.2.0.
 
 ## License
 

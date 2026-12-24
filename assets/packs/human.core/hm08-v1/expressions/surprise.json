@@ -9,12 +9,14 @@
     "LeftLowerLidUp": -0.2,
     "LeftOuterBrowUp": 0.75,
     "LeftUpperLidClosed": -0.55,
+    "LeftUpperLipUp": 0.2,
     "LipsForward": 0.1,
     "LowerLipDown": -0.3,
     "RightInnerBrowUp": 1.0,
     "RightLipStretch": -0.6,
     "RightLowerLidUp": -0.2,
     "RightOuterBrowUp": 0.75,
-    "RightUpperLidClosed": -0.55
+    "RightUpperLidClosed": -0.55,
+    "RightUpperLipUp": 0.2
   }
 }

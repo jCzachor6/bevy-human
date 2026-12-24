@@ -24,7 +24,7 @@ import bevy_pbr::render::{
 };
 import bevy_human::shading::normal::direction_of;
 import bevy_human::shading::skin_shadow::{
-    Seen, spot_place, directional_place, visible, way_through, point_visible,
+    spot_place, directional_place, visible, way_through, point_visible,
 };
 
 @if(BINDLESS)
@@ -65,6 +65,8 @@ struct SkinValues {
     fine: vec4<f32>,
     // The head, which lies on its side, and the lids of the right and of the left eye.
     face: array<FaceWindow, 3>,
+    // The left top and the right bottom corner of the lips on the skin image.
+    lips: vec4<f32>,
 }
 
 // With bindless materials, the slot of the instance selects a row of the index table, and
@@ -205,43 +207,38 @@ struct Fine {
 
 // Lay the tiles over the skin at one scale in millimeters. `repeats` is the power of two that
 // gives this scale. The tile shows at the two nearest whole powers, so its scale stays the same
-// where the texture stretches, and the two together do not repeat visibly. The second is turned
-// by a right angle.
+// where the texture stretches, and the two together do not repeat visibly.
 fn fine_relief(in: VertexOutput, repeats: f32, depth: vec2<f32>, du: vec2<f32>, dv: vec2<f32>) -> Fine {
-    var fine = Fine(vec2(0.0), 0.0, 0.0);
+    if depth.x + depth.y < 0.004 {
+        return Fine(vec2(0.0), 0.0, 0.0);
+    }
     let first = floor(repeats);
     let share = repeats - first;
     let parts = vec2(1.0 - share, share) * inverseSqrt((1.0 - share) * (1.0 - share) + share * share);
-    for (var octave = 0; octave < 2; octave++) {
-        let level = first + f32(octave);
-        let size = exp2(level);
-        let turned = (i32(level) & 1) != 0;
-        var uv = in.uv * size + fract(level * 0.37);
-        var dx = du * size;
-        var dy = dv * size;
-        if turned {
-            uv = vec2(-uv.y, uv.x);
-            dx = vec2(-dx.y, dx.x);
-            dy = vec2(-dy.y, dy.x);
-        }
-        for (var kind = 0; kind < 2; kind++) {
-            let k = depth[kind] * parts[octave];
-            if k < 0.004 {
-                continue;
-            }
-            let t = tile(in, kind == 1, uv, dx, dy);
-            let xy = t.rg * 2.0 - 1.0;
-            var slope = xy * inverseSqrt(max(1.0 - dot(xy, xy), 0.05));
-            if turned {
-                slope = vec2(-slope.y, slope.x);
-            }
-            fine.slope += slope * k;
-            fine.lost += 0.25 * t.a * t.a * k * k;
-            fine.pit += saturate((0.62 - t.b) * 2.4) * k;
-        }
-    }
-    fine.pit = saturate(fine.pit);
-    return fine;
+    let a = tiles(in, first, depth * parts.x, du, dv);
+    let b = tiles(in, first + 1.0, depth * parts.y, du, dv);
+    return Fine(a.slope + b.slope, a.lost + b.lost, saturate(a.pit + b.pit));
+}
+
+// The pores and the fine lines at one whole power. Every other power is turned by a right angle.
+fn tiles(in: VertexOutput, level: f32, depth: vec2<f32>, du: vec2<f32>, dv: vec2<f32>) -> Fine {
+    let size = exp2(level);
+    let turned = (i32(level) & 1) != 0;
+    let at = in.uv * size + fract(level * 0.37);
+    let uv = select(at, vec2(-at.y, at.x), turned);
+    let dx = select(du, vec2(-du.y, du.x), turned) * size;
+    let dy = select(dv, vec2(-dv.y, dv.x), turned) * size;
+    let pores = tile(in, false, uv, dx, dy);
+    let lines = tile(in, true, uv, dx, dy);
+    let slope = slope_of_tile(pores) * depth.x + slope_of_tile(lines) * depth.y;
+    let steep = vec2(pores.a, lines.a) * depth;
+    let pit = saturate((0.62 - vec2(pores.b, lines.b)) * 2.4);
+    return Fine(select(slope, vec2(-slope.y, slope.x), turned), 0.25 * dot(steep, steep), dot(pit, depth));
+}
+
+fn slope_of_tile(texel: vec4<f32>) -> vec2<f32> {
+    let xy = texel.rg * 2.0 - 1.0;
+    return xy * inverseSqrt(max(1.0 - dot(xy, xy), 0.05));
 }
 
 // The folds of an expression at one point.
@@ -254,14 +251,14 @@ struct Folds {
 }
 
 // The tag of the mesh says how strongly a face folds: over the right and the left brow, and
-// beside the right and the left eye.
+// beside the right and the left eye, in six bits each. The last eight bits are the opening of the lips.
 fn folds_at(in: VertexOutput, values: SkinValues, du: vec2<f32>, dv: vec2<f32>) -> Folds {
     var folds = Folds(vec2(0.0), 0.0, 0.0, 0.0);
     let tag = mesh[in.instance_index].tag;
-    if tag == 0u {
+    if (tag & 0xffffffu) == 0u {
         return folds;
     }
-    let parts = unpack4x8unorm(tag);
+    let parts = vec4<f32>((vec4(tag) >> vec4(0u, 6u, 12u, 18u)) & vec4(63u)) / 63.0;
     for (var i = 0; i < 3; i++) {
         let window = values.face[i];
         if any(in.uv < window.low) || any(in.uv > window.high) {
@@ -283,8 +280,7 @@ fn folds_at(in: VertexOutput, values: SkinValues, du: vec2<f32>, dv: vec2<f32>) 
         let dx = select(du, du.yx, turned) * window.scale;
         let dy = select(dv, dv.yx, turned) * window.scale;
         let t = fold(in, at, dx, dy);
-        let xy = t.rg * 2.0 - 1.0;
-        let slope = xy * inverseSqrt(max(1.0 - dot(xy, xy), 0.05));
+        let slope = slope_of_tile(t);
         let k = folds.strength * values.fine.w;
         folds.slope = select(slope, vec2(-slope.y, slope.x), turned) * k;
         folds.lost = 0.25 * t.a * t.a * k * k;
@@ -303,6 +299,19 @@ fn fold(in: VertexOutput, at: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f
 @else {
     return textureSampleGrad(folds_texture, relief_sampler, at, dx, dy);
 }
+}
+
+// The paint has the shade of closed lips along the line where they meet. Light falls there when they
+// part, and the shade of the open mouth is on the teeth.
+fn part_lips(in: VertexOutput, values: SkinValues, closed: Maps) -> Maps {
+    var maps = closed;
+    let parted = f32(mesh[in.instance_index].tag >> 24u) / 255.0;
+    if parted > 0.0 && all(in.uv > values.lips.xy) && all(in.uv < values.lips.zw) {
+        let shade = parted * (1.0 - smoothstep(0.25, 0.8, maps.surface.r));
+        maps.surface.r = mix(maps.surface.r, 0.85, shade);
+        maps.color = vec4(maps.color.rgb * (1.0 + 1.1 * shade), maps.color.a);
+    }
+    return maps;
 }
 
 // The skin at one point.
@@ -458,7 +467,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let values = values_of(in);
 @if(VISIBILITY_RANGE_DITHER)
     pbr_functions::visibility_range_dither(in.position, in.visibility_range_dither);
-    let maps = maps_at(in, values);
+    let maps = part_lips(in, values, maps_at(in, values));
     let double_sided = (maps.flags & pbr_types::STANDARD_MATERIAL_FLAGS_DOUBLE_SIDED_BIT) != 0u;
     var pbr = pbr_input_from_vertex_output(in, is_front, double_sided);
     pbr.material.flags = maps.flags;
@@ -585,16 +594,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
         let shadowed = receives && ((*light).flags & mesh_view_types::POINT_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u;
         // The light turns around the edge of the lit side a little; past that, nothing arrives.
-        let faces = dot(s.G, L) > -0.35 || dot(s.soft, L) > -0.35;
+        let edge = -2.6 * max(s.angle.r, 0.5 * radius / distance);
+        let faces = dot(s.G, L) > edge || dot(s.soft, L) > edge;
         var seen = vec3(1.0);
         if shadowed && faces {
             let lamp = radius / distance;
             if spot && near {
-                seen = visible(spot_place(id, s.P, s.G, 1.0), lamp, s.width, in.position.xy).light;
+                seen = visible(spot_place(id, s.P, s.G, 1.0), lamp, s.width, in.position.xy);
             } else if spot {
                 seen = vec3(shadows::fetch_spot_shadow(id, in.world_position, s.G, (*light).shadow_map_near_z, in.position.xy));
             } else if near {
-                seen = point_visible(id, s.P, s.G, lamp, s.width, in.position.xy).light;
+                seen = point_visible(id, s.P, s.G, lamp, s.width, in.position.xy);
             } else {
                 seen = vec3(shadows::fetch_point_shadow(id, in.world_position, s.G, in.position.xy));
             }
@@ -606,12 +616,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
 }
         let E = (*light).color_inverse_square_range.rgb * energy;
-        if faces {
+        if faces && seen.r > 0.0 {
             let lit = respond(s, reach, radius, seen);
             diffuse += E * lit.diffuse;
             specular += E * lit.specular;
         }
-        if s.thin > 0.01 && dot(s.soft, L) < 0.35 {
+        if s.thin > 0.05 && dot(s.soft, L) < 0.35 {
             var way = s.thickness;
             if shadowed && spot {
                 way = way_through(spot_place(id, s.P - s.G * 0.0015, s.G, 0.0), in.position.xy);
@@ -629,14 +639,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // Between two cascades, take the mean that Bevy takes.
         let inner = mapped && near
             && -view_z < (*light).cascades[index].far_bound * (1.0 - (*light).cascades_overlap_proportion);
-        let faces = dot(s.G, L) > -0.35 || dot(s.soft, L) > -0.35;
+        let faces = dot(s.G, L) > -2.6 * s.angle.r || dot(s.soft, L) > -2.6 * s.angle.r;
         var seen = vec3(1.0);
         if mapped && faces {
             if inner {
                 let at = directional_place(i, index, s.P, s.G, 1.0);
                 if at.inside {
                     // The disc of the sun covers half a degree.
-                    seen = visible(at.place, 0.0047, s.width, in.position.xy).light;
+                    seen = visible(at.place, 0.0047, s.width, in.position.xy);
                 }
             } else {
                 seen = vec3(shadows::fetch_directional_shadow(i, in.world_position, s.G, view_z, in.position.xy));
@@ -650,12 +660,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
 }
         let E = (*light).color.rgb;
-        if faces {
+        if faces && seen.r > 0.0 {
             let lit = respond(s, L * 100.0, 0.47, seen);
             diffuse += E * lit.diffuse;
             specular += E * lit.specular;
         }
-        if s.thin > 0.01 && dot(s.soft, L) < 0.35 {
+        if s.thin > 0.05 && dot(s.soft, L) < 0.35 {
             var way = s.thickness;
             if inner {
                 let at = directional_place(i, index, s.P - s.G * 0.0015, s.G, 0.0);
@@ -741,7 +751,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         mirrored = mirrored * (1.0 - film_share) + wet.radiance * film_share;
         indirect *= 1.0 - film_share;
     }
-    if s.thin > 0.01 {
+    if s.thin > 0.05 {
         // Light from behind a thin part.
         let behind = environment_map::compute_radiances(
             lighting::LayerLightingInput(-s.soft, -s.soft, 1.0, 1.0, 1.0), &ranges, s.P, false);
@@ -758,6 +768,29 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     return out;
 }
 
+// How far a ray runs behind what the camera sees there, in meters, at four distances from its
+// start. Negative before it. As in `skin_shadow.wesl`, the samples stand in straight code.
+@if(DEPTH_PREPASS)
+fn under_seen(begin: vec3<f32>, way: vec3<f32>, at: vec4<f32>) -> vec4<f32> {
+    let start = transforms::position_world_to_clip(begin);
+    let step = view_bindings::view.clip_from_world * vec4(way, 0.0);
+    let w = start.w + step.w * at;
+    let x = (start.x + step.x * at) / w;
+    let y = (start.y + step.y * at) / w;
+    let port = view_bindings::view.viewport;
+    let u = vec4<i32>(port.x + (0.5 + 0.5 * x) * port.z);
+    let v = vec4<i32>(port.y + (0.5 - 0.5 * y) * port.w);
+    let near = transforms::position_world_to_view(begin).z;
+    let away = (view_bindings::view.view_from_world * vec4(way, 0.0)).z;
+    return vec4(depth_seen(u.x, v.x), depth_seen(u.y, v.y), depth_seen(u.z, v.z), depth_seen(u.w, v.w))
+        - (near + away * at);
+}
+
+@if(DEPTH_PREPASS)
+fn depth_seen(x: i32, y: i32) -> f32 {
+    return transforms::depth_ndc_to_view_z(textureLoad(view_bindings::depth_prepass_texture, vec2(x, y), 0));
+}
+
 // The shadows of the last millimeters, such as those of a lid or a lash, which the bias of a
 // shadow map hides. The march on the screen stays that short: over a longer way, a nose that
 // stands before the cheek on the screen shades it like a wall. The tissue passes red light on.
@@ -766,20 +799,17 @@ fn contact(s: Skin, frag: vec2<f32>, L: vec3<f32>) -> vec3<f32> {
     let reach = min(view_bindings::contact_shadows_settings.length, 0.008);
     let begin = s.P + s.G * 0.0005;
     let jitter = utils::interleaved_gradient_noise(frag, view_bindings::globals.frame_count);
-    var shade = 0.0;
-    for (var i = 0; i < 8; i++) {
-        let part = (f32(i) + jitter) / 8.0;
-        let at = transforms::position_world_to_ndc(begin + L * reach * part);
-        let pixel = vec2<i32>(view_bindings::view.viewport.xy
-            + (at.xy * vec2(0.5, -0.5) + 0.5) * view_bindings::view.viewport.zw);
-        let seen = textureLoad(view_bindings::depth_prepass_texture, pixel, 0);
-        // How far the ray runs behind what the camera sees there, in meters.
-        let under = transforms::depth_ndc_to_view_z(seen) - transforms::depth_ndc_to_view_z(at.z);
-        if under < 0.007 {
-            shade = max(shade, smoothstep(0.0003, 0.0014, under) * (1.0 - 0.6 * part));
-        }
-    }
-    return 1.0 - shade * vec3(0.62, 0.90, 0.96);
+    let first = (vec4(0.0, 1.0, 2.0, 3.0) + jitter) / 8.0;
+    let shade = max(shade_at(begin, L * reach, first), shade_at(begin, L * reach, first + 0.5));
+    let most = max(max(shade.x, shade.y), max(shade.z, shade.w));
+    return 1.0 - most * vec3(0.62, 0.90, 0.96);
+}
+
+@if(CONTACT_SHADOWS && DEPTH_PREPASS)
+fn shade_at(begin: vec3<f32>, way: vec3<f32>, part: vec4<f32>) -> vec4<f32> {
+    let under = under_seen(begin, way, part);
+    let shade = smoothstep(vec4(0.0003), vec4(0.0014), under) * (1.0 - 0.6 * part);
+    return select(vec4(0.0), shade, under < vec4(0.007));
 }
 
 // The share of a reflected ray that passes the body. At a flat angle the lower edge of a lip
@@ -789,20 +819,15 @@ fn contact(s: Skin, frag: vec2<f32>, L: vec3<f32>) -> vec3<f32> {
 fn passed(s: Skin, frag: vec2<f32>, R: vec3<f32>) -> f32 {
     let jitter = utils::interleaved_gradient_noise(frag, view_bindings::globals.frame_count);
     let begin = s.P + s.G * 0.0005;
-    var open = 1.0;
-    for (var i = 0; i < 6; i++) {
-        let part = (f32(i) + jitter) / 6.0;
-        let at = transforms::position_world_to_ndc(begin + R * (0.003 + 0.077 * part * part));
-        let pixel = vec2<i32>(view_bindings::view.viewport.xy
-            + (at.xy * vec2(0.5, -0.5) + 0.5) * view_bindings::view.viewport.zw);
-        let seen = textureLoad(view_bindings::depth_prepass_texture, pixel, 0);
-        // How far the ray runs behind what the camera sees there, in meters.
-        let under = transforms::depth_ndc_to_view_z(seen) - transforms::depth_ndc_to_view_z(at.z);
-        if under < 0.08 {
-            open = min(open, 1.0 - smoothstep(0.0004, 0.0024, under));
-        }
-    }
-    return open;
+    let first = (vec4(0.0, 1.0, 2.0, 3.0) + jitter) / 8.0;
+    let hit = max(blocked(begin, R, first), blocked(begin, R, first + 0.5));
+    return 1.0 - max(max(hit.x, hit.y), max(hit.z, hit.w));
+}
+
+@if(DEPTH_PREPASS)
+fn blocked(begin: vec3<f32>, R: vec3<f32>, part: vec4<f32>) -> vec4<f32> {
+    let under = under_seen(begin, R, 0.003 + 0.077 * part * part);
+    return select(vec4(0.0), smoothstep(vec4(0.0004), vec4(0.0024), under), under < vec4(0.08));
 }
 
 // The light of a rectangular lamp: its diffuse part as one direction with the strength of the
@@ -839,7 +864,7 @@ fn panel(s: Skin, light: mesh_view_types::RectLight) -> Lit {
     // The panel covers a cone of about this angle.
     let cone = 0.5 * sqrt(strength);
     lit.diffuse = E * s.albedo * around(cosine, sqrt(s.angle * s.angle + cone * cone)) * strength * seen;
-    if s.thin > 0.01 {
+    if s.thin > 0.05 {
         lit.diffuse += E * through(s, L, s.thickness) * PI * strength;
     }
     let a = panel_highlight(s, sqrt(s.tight), s.N, s.n_dot_v, s.f0, corners);

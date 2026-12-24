@@ -101,6 +101,8 @@ thiserror.workspace = true
 futures-lite.workspace = true
 
 [dev-dependencies]
+# `hair_motion` switches the window backend off, which another crate of the same build can bring in.
+bevy = { workspace = true, features = ["bevy_winit", "x11"] }
 # The timestamps of `skin_cost`.
 wgpu = { version = "30.0.2", default-features = false, features = ["wgsl"] }
 
