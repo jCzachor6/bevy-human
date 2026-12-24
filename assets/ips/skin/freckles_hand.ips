@@ -2,8 +2,7 @@
 // The same family rolls as freckles_head.ips; only the places of the freckles depend on
 // the side.
 //
-// Inputs: `amount` from 0 to 1 (-1 rolls it), `tint` (transparent: a brown of the tone).
-// Maps: each freckle reflects a little less light.
+// Inputs: `amount` from 0 to 1 (-1 rolls it), `tint` (transparent: more melanin in the tone).
 // Variety: high
 enable mesh_regions
 import skin from "skin.ips"
@@ -13,12 +12,12 @@ asset FrecklesHand {
   input color tone = #00000000
   input f32 side = 0.0
   input f32 age = 0.0
+  input f32 gender = 0.5
   input f32 amount = -1.0
   input color tint = #00000000
   input mesh {
     region chart
   }
-  output specular shine
 
   // The palm as in hand.ips.
   const list<vec2> palm = [{124.0, 6.0}, {134.0, 11.0}, {151.0, 34.0}, {168.0, 69.0}, {193.0, 105.0}, {196.0, 116.0}, {194.0, 151.0}, {179.0, 170.0}, {152.0, 182.0}, {139.0, 203.0}, {96.0, 231.0}, {90.0, 229.0}, {89.0, 221.0}, {111.0, 198.0}, {121.0, 184.0}, {121.0, 178.0}, {109.0, 177.0}, {87.0, 193.0}, {42.0, 214.0}, {33.0, 211.0}, {33.0, 204.0}, {65.0, 179.0}, {97.0, 155.0}, {96.0, 146.0}, {85.0, 145.0}, {63.0, 152.0}, {29.0, 156.0}, {13.0, 156.0}, {7.0, 147.0}, {23.0, 137.0}, {39.0, 135.0}, {60.0, 126.0}, {77.0, 125.0}, {90.0, 114.0}, {90.0, 110.0}, {82.0, 103.0}, {23.0, 86.0}, {16.0, 81.0}, {16.0, 76.0}, {29.0, 72.0}, {74.0, 76.0}, {99.0, 83.0}, {110.0, 83.0}, {128.0, 75.0}, {143.0, 79.0}, {152.0, 77.0}, {158.0, 70.0}, {157.0, 62.0}, {138.0, 26.0}, {122.0, 9.0}]
@@ -29,7 +28,7 @@ asset FrecklesHand {
   const list<vec2> thumb_palm = [{354.0, 133.0}, {369.0, 137.0}, {376.0, 148.0}, {397.0, 156.0}, {396.0, 161.0}, {367.0, 173.0}, {357.0, 191.0}, {354.0, 245.0}, {374.0, 283.0}, {371.0, 295.0}, {366.0, 298.0}, {357.0, 291.0}, {351.0, 270.0}, {327.0, 240.0}, {322.0, 221.0}, {310.0, 205.0}, {303.0, 182.0}, {307.0, 173.0}, {315.0, 170.0}]
 
   draw(chart, width = 403, height = 389, blend = surface.source_over) {
-    base = #c58c6a
+    base = #c89d85
     if (tone.a != 0) {
       base = color.set_a(tone, 255)
     }
@@ -53,13 +52,16 @@ asset FrecklesHand {
           oval(c.x, c.y, reach, reach, #ffffff)
         }
       }
-      marks = mask.subtract(mask.subtract(mask.intersect(cells, keep), mask.from(palms).blur(3.0)), mask.from(nails))
-      surface.paint(marks, color.set_a(dot, int(70.0 + 110.0 * share)), blend = surface.source_over)
-      // A freckle reflects a little less light.
-      layer pigment(alpha = surface.source_over) {
-        surface.paint(marks, color.set_a(m.shine_freckle, int(70.0 + 110.0 * share)), blend = surface.source_over)
+      // Most lie on the back of the hand, few on the fingers.
+      layer back(alpha = surface.source_over) {
+        rect(0, 0, 403, 389, #ffffff52)
+        for i in 0..14 {
+          t = 1.0 - float(i) / 14.0
+          oval(258.0, 250.0, 118.0 * t, 96.0 * t, #ffffff24)
+        }
       }
-      shine = pigment
+      marks = mask.subtract(mask.subtract(mask.intersect(cells, keep), mask.from(palms).blur(3.0)), mask.from(nails))
+      surface.paint(mask.intersect(marks, mask.from(back)), color.set_a(dot, int(30.0 + 52.0 * share)), blend = surface.source_over)
     }
   }
 
@@ -85,6 +87,6 @@ asset FrecklesHand {
     if (chosen.a != 0) {
       return color.set_a(chosen, 255)
     }
-    return color.mix(tone_base, #6a3418, 0.3 + 0.25 * shade)
+    return color.mul(tone_base, color.mix(#c88f68, #a06a48, shade))
   }
 }

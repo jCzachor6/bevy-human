@@ -3,22 +3,26 @@
 //! look of the recipe goes to the material.
 use super::*;
 use bevy::{
-    image::ImageSampler,
+    image::{ImageSampler, ImageSamplerDescriptor},
     render::render_resource::{TextureViewDescriptor, TextureViewDimension},
 };
-use bevy_human_hair::{FiberImages, HairLook, HairMaterial, HairView, StrandAttributes};
+use bevy_human_hair::{
+    FiberAtlas, FiberImages, HairKind, HairLook, HairMaterial, HairSpec, HairView, StrandAttributes,
+};
 
 /// The fiber images of a hair surface, ready to upload.
 pub(crate) struct HairPaint {
     atlas: Arc<FiberImages>,
-    /// Colour, surface data and flow, as [`FiberImages`] names them.
-    images: [Upload<Image>; 3],
+    /// Fibers and flow, as [`FiberImages`] names them, in the blocks of the device.
+    images: [Upload<Image>; 2],
+    pub blocks: Blocks,
+    bytes: usize,
 }
 
 impl HairPaint {
-    pub fn new(atlas: Arc<FiberImages>) -> Self {
+    pub fn new(atlas: Arc<FiberImages>, blocks: Blocks) -> Self {
         let (width, height) = atlas.layer_size();
-        let image = |data: &[u8], srgb: bool| {
+        let image = |data: &[u8]| {
             let mut image = Image::new_uninit(
                 Extent3d {
                     width,
@@ -26,11 +30,7 @@ impl HairPaint {
                     depth_or_array_layers: atlas.tiles().len() as u32,
                 },
                 TextureDimension::D2,
-                if srgb {
-                    TextureFormat::Rgba8UnormSrgb
-                } else {
-                    TextureFormat::Rgba8Unorm
-                },
+                TextureFormat::Rgba8Unorm,
                 // The atlas keeps the pixels for every level. No system edits them.
                 RenderAssetUsages::RENDER_WORLD,
             );
@@ -43,17 +43,29 @@ impl HairPaint {
                 dimension: Some(TextureViewDimension::D2Array),
                 ..default()
             });
-            image.sampler = ImageSampler::linear();
-            Upload::new(image)
+            // On the outline of the hair the strips are seen from the side: many fibers across a
+            // pixel, but no change along them. A plain sampler would take a block of the map
+            // there and break the fibers into dashes.
+            image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+                anisotropy_clamp: 8,
+                ..ImageSamplerDescriptor::linear()
+            });
+            blocks::compress(&mut image, Content::Data, blocks, blocks::threads());
+            image
         };
+        let images = [image(&atlas.fibers), image(&atlas.flow)];
+        let size = |image: &Image| image.data.as_ref().map_or(0, Vec::len);
         Self {
-            images: [
-                image(&atlas.color, true),
-                image(&atlas.surface, false),
-                image(&atlas.flow, false),
-            ],
+            bytes: images.iter().map(size).sum(),
+            images: images.map(Upload::new),
+            blocks,
             atlas,
         }
+    }
+
+    /// The memory that the images take on the GPU.
+    pub fn bytes(&self) -> usize {
+        self.bytes
     }
 
     pub fn atlas(&self) -> &Arc<FiberImages> {
@@ -67,8 +79,8 @@ impl HairPaint {
 
     /// The material for these images. Call after [`Self::advance`] returned true.
     pub fn material(&self, world: &World, look: HairLook) -> HairMaterial {
-        let [color, surface, flow] = self.images.each_ref().map(|image| image.handle());
-        let mut material = HairMaterial::new(look, &self.atlas, color, surface, flow);
+        let [fibers, flow] = self.images.each_ref().map(|image| image.handle());
+        let mut material = HairMaterial::new(look, &self.atlas, fibers, flow);
         material.view = world
             .get_resource::<HairView>()
             .copied()
@@ -77,13 +89,14 @@ impl HairPaint {
     }
 }
 
-/// The fiber atlas of the hair of the recipe.
-pub(super) fn atlas(materials: &Materials<'_>) -> HumanResult<Arc<bevy_human_hair::FiberAtlas>> {
-    let spec = materials
-        .human
-        .recipe
-        .hair()
-        .ok_or_else(|| error("hair needs a recipe"))?;
+/// The hair or the beard of the recipe.
+pub(super) fn spec(materials: &Materials<'_>, kind: HairKind) -> HumanResult<HairSpec> {
+    let spec = materials.human.recipe.hair_of(kind);
+    spec.ok_or_else(|| error("hair needs a recipe"))
+}
+
+/// The fiber atlas of a hair.
+pub(super) fn atlas(spec: &HairSpec) -> HumanResult<Arc<FiberAtlas>> {
     #[cfg(feature = "ips")]
     return bevy_human_hair::ips::atlas(spec.seed);
     #[cfg(not(feature = "ips"))]
@@ -93,27 +106,15 @@ pub(super) fn atlas(materials: &Materials<'_>) -> HumanResult<Arc<bevy_human_hai
     }
 }
 
-/// The look of the hair of the recipe.
-pub(super) fn look(materials: &Materials<'_>) -> HumanResult<HairLook> {
-    let spec = materials
-        .human
-        .recipe
-        .hair()
-        .ok_or_else(|| error("hair needs a recipe"))?;
-    Ok(HairLook::new(&spec))
-}
-
 /// The paint of a hair surface. It holds no images of a standard material.
-pub(super) fn paint(atlas: &bevy_human_hair::FiberAtlas) -> Paint {
-    let images = FiberImages::shared(atlas);
-    let hair = HairPaint::new(images);
-    let bytes = hair.atlas.bytes();
+pub(super) fn paint(id: &AssetId, atlas: &FiberAtlas, blocks: Blocks) -> Paint {
+    let hair = HairPaint::new(FiberImages::shared(atlas), blocks);
     Paint {
-        material: native(),
+        material: native(id.clone()),
         images: std::array::from_fn(|_| None),
         kinds: BTreeSet::new(),
-        bytes,
-        decode_cost: bytes,
+        bytes: hair.bytes(),
+        decode_cost: hair.atlas.bytes(),
         hair: Some(hair),
         garment: None,
     }
@@ -121,9 +122,9 @@ pub(super) fn paint(atlas: &bevy_human_hair::FiberAtlas) -> Paint {
 
 /// A description of the hair material for code that reads paints: masked and seen
 /// from both sides.
-fn native() -> NativeMaterial {
+fn native(id: AssetId) -> NativeMaterial {
     NativeMaterial {
-        id: bevy_human_hair::material(),
+        id,
         color_srgba: [1.0; 4],
         roughness: 0.6,
         metallic: 0.0,
@@ -143,6 +144,7 @@ fn native() -> NativeMaterial {
 /// normals of the mesh are those of `attributes`.
 pub(super) fn add_strand_attributes(mesh: &mut Mesh, attributes: StrandAttributes) {
     mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, attributes.tangents);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, attributes.places);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, attributes.strands);
     // The hair material reads the shell of the hair from the colour of the vertices.
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, attributes.shells);

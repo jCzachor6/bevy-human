@@ -10,7 +10,7 @@ use human_assets::{
     PackageLimits, ValidatedPackage, body_assets,
     export::{Materials, ResolvedMaterial, garment, notices, resolve_material},
     generate::{outfit_assets, pose_data, rig_assets, source_clip},
-    package::{merge_catalogs, packages_for_recipe},
+    package::{load_clip_and_rig, merge_catalogs, packages_for_recipe},
 };
 use human_core::{
     AssetId, HumanRecipe, RecipeLimits, ValidatedRecipe,
@@ -167,13 +167,12 @@ impl ClipSource for LocalClips {
     }
 
     fn clip(&self, id: &AssetId) -> ToolResult<SourceClip> {
-        let package = self
-            .packages
-            .iter()
-            .find(|package| package.catalog.animations.contains_key(id))
-            .ok_or_else(|| ToolError::MissingClip(id.clone()))?;
-        let rig = package.load_ual_rig(package.clip_variant(id)?)?;
-        Ok(source_clip(&rig, package.load_clip_with_rig(id, &rig)?)?)
+        let known = |package: &ValidatedPackage| package.catalog.animations.contains_key(id);
+        if !self.packages.iter().any(known) {
+            return Err(ToolError::MissingClip(id.clone()));
+        }
+        let (rig, clip) = load_clip_and_rig(&self.packages, id)?;
+        Ok(source_clip(&rig, clip)?)
     }
 }
 

@@ -1,18 +1,29 @@
-// Four groups, one single strand, and three locks with a shape of their own: bound hair,
-// tufts and coils. Each 256 by 512 cell has a gutter. All passes use the same geometry.
-// The host packs the gray selection rank into occlusion G.
+// The fibers of all hair: twelve tiles of 240 by 496 pixels in cells of 256 by 512, with the
+// root at the top. A tile holds small locks: groups of fibers that lie together, meet toward
+// their tip and end at their own length. The fibers lie at three depths. Dark ones close the
+// tile from below, and few bright ones run on top, so a strip looks like a lock of hair and not
+// like a ribbon. Some fibers leave their lock and cross the others.
+//
+// Fibers side by side form bunches. A bunch has a common tone, depth and grain, and weaves a
+// little. It is what the eye takes for a strand of hair where a single fiber is too fine to see.
+//
+// Each pass draws the same fibers and shows another value of them: the brightness, the lean of
+// the round surface, the depth, the direction, and three random values: the gray rank of the
+// fiber, the grain, most of which is that of its bunch, and the value of its lock. The host packs
+// the values.
 asset Fibers {
-  size 2048x512
+  size 3072x512
   output normal relief
-  output roughness finish
-  output ao occlusion
+  output ao depth
   output specular rank
+  output thickness lock
+  output subsurface grain
   output anisotropy flow
   output list point origin_uv
   output list point extent_uv
 
   draw {
-    for cell in 0..8 {
+    for cell in 0..12 {
       if (cell == 4) {
         origin_uv = {1144.0, 8.0}
         extent_uv = {16.0, 496.0}
@@ -23,147 +34,211 @@ asset Fibers {
     }
     layer strands(alpha = surface.source_over) { fibers(0) }
     surface.paint(strands, blend = surface.source_over)
-    layer height(alpha = surface.source_over) {
-      rect(0, 0, 2048, 512, #808080)
-      fibers(1)
-    }
-    layer n(encoding = surface.normal) {
-      surface.paint(height.normal(0.83, 0.65))
-    }
-    relief = n
-    layer micro(alpha = surface.source_over) {
-      rect(0, 0, 2048, 512, #999999)
-      fibers(2)
-    }
-    finish = micro
-    layer shade(alpha = surface.source_over) {
-      rect(0, 0, 2048, 512, #ffffff)
+    layer lean(encoding = surface.normal) { fibers(1) }
+    relief = lean
+    layer deep(alpha = surface.source_over) { rect(0, 0, 3072, 512, #ffffff) fibers(2) }
+    depth = deep
+    layer along(encoding = surface.normal) {
+      rect(0, 0, 3072, 512, color.anisotropy(0.0, 1.0, 0.62))
       fibers(3)
     }
-    occlusion = shade
-    layer selection(alpha = surface.source_over) { fibers(5) }
-    rank = selection
-    layer along(encoding = surface.normal) {
-      rect(0, 0, 2048, 512, color.anisotropy(0.0, 1.0, 0.62))
-      fibers(4)
-    }
     flow = along
+    layer ranks(alpha = surface.source_over) { fibers(4) }
+    rank = ranks
+    layer grains(alpha = surface.source_over) { fibers(5) }
+    grain = grains
+    layer locks(alpha = surface.source_over) { fibers(6) }
+    lock = locks
   }
 
+  // The tiles: 0 a dense lock, 1 a lock that splits, 2 a few separate hairs, 3 loose curls,
+  // 4 a single strand, 5 bound hair, 6 tufts, 7 the ribbon of a coil, 8 the hairline, 9 the
+  // straight hair of a beard, 10 its coiled hair, 11 stray hairs.
   fibers(pass: i32) {
-    for cell in 0..8 {
-      count = 214
-      steps = 12
-      if (cell == 1) { count = 62 }
-      if (cell == 2) { count = 7 }
-      if (cell == 3) { count = 128; steps = 40 }
-      if (cell == 4) { count = 1 }
-      if (cell == 5) { count = 236 }
-      if (cell == 6) { count = 154 }
-      if (cell == 7) { count = 150; steps = 24 }
-      for i in 0..count {
-        id = cell * 512 + i
-        stream.push(seed.initial().fork("pigment").fork(id))
-        value = 130 to 247
-        gray = 0 to 255
-        rough = 124 to 175
-        bump = 146 to 196
-        stream.pop()
-        stream.push(seed.initial().fork("fibers").fork(id))
-        center = float(cell * 256 + 128)
-        root = (float(i) + (0.0 to 1.0)) / float(count) * 2.0 - 1.0
-        start = root * 94.0
-        end = root * 70.0 + (-24.0 to 24.0)
-        wave = -14.0 to 14.0
-        rate = 3.2 to 6.5
-        phase = -1.6 to 1.6
-        width = 1.38 to 2.96
-        tip = 418.0 to 502.0
-        // Where a strand joins its neighbors, along its length.
-        meet = 1.0
-        if (cell == 1) {
-          end = 73.0 + (-19.0 to 19.0)
-          if (root < 0.0) { end = -end }
-        }
-        if (cell == 2) {
-          width = 2.6 to 4.4
-          start = start * 0.41
-          wave = -34.0 to 34.0
-        }
-        if (cell == 3) {
-          // Loose curls for the inside of dense hair.
-          start = root * 88.0
-          end = root * 82.0 + (-20.0 to 20.0)
-          wave = 9.0 to 21.0
-          rate = 17.0 to 31.0
-          phase = -3.1 to 3.1
-          width = 1.5 to 3.0
-        }
-        if (cell == 4) {
-          start = 0.0; end = 0.0; wave = 0.0; tip = 502.0; width = 12.0
-        }
-        if (cell == 5) {
-          // Bound hair lies side by side and covers its strip.
-          start = root * 105.0
-          end = root * 100.0 + (-7.0 to 7.0)
-          wave = -5.0 to 5.0
-          width = 1.7 to 3.3
-          tip = 452.0 to 503.0
-        }
-        if (cell == 6) {
-          // Seven tufts. The strands of each one meet at their own tip.
-          tuft = i % 7
-          stream.push(seed.initial().fork("tufts").fork(tuft))
-          middle = (float(tuft) - 3.0) * 30.0 + (-9.0 to 9.0)
-          lean = -20.0 to 20.0
-          last = 372.0 to 496.0
-          stream.pop()
-          across = -1.0 to 1.0
-          start = clamp(middle + across * 27.0, -106.0, 106.0)
-          end = clamp(middle + lean + across * 7.0, -106.0, 106.0)
-          tip = last - abs(across) * (6.0 to 110.0)
-          wave = -5.0 to 5.0
-          width = 1.7 to 3.5
-          meet = 0.84
-        }
-        if (cell == 7) {
-          // A ribbon for coils: dense in its middle, with a few strands off its edge.
-          start = root * 80.0
-          end = root * 58.0 + (-10.0 to 10.0)
-          wave = -9.0 to 9.0
-          rate = 7.0 to 15.0
-          width = 1.6 to 3.1
-          tip = 404.0 to 502.0
-          if (i % 13 == 0) { wave = wave * 3.0; start = start * 1.2 }
-        }
-        stream.pop()
-        x = center + start
-        y = 10.0
-        if (cell == 1) { y = 10.0 + 6.0 * abs(root) + roll(seed.initial().fork("edges").fork(id), 0.0, 9.0) }
-        root_y = y
-        for k in 0..steps {
-          t = float(k + 1) / float(steps)
-          bow = wave * sin(t * rate + phase) * sin(t * 3.14159265)
-          if (cell == 3) { bow = wave * sin(t * rate + phase) * smoothstep(0.0, 0.14, t) }
-          join = t
-          if (cell == 6) { join = smoothstep(0.0, meet, t) }
-          next_x = center + clamp(lerp(start, end, join) + bow, -108.0, 108.0)
-          next_y = lerp(root_y, tip, t)
-          taper = width * (1.0 - 0.8 * smoothstep(0.62, 1.03, t))
-          shade = int(float(value) * (0.60 + 0.40 * smoothstep(0.0, 0.62, t)))
-          ink = rgb(shade, shade, shade)
-          if (pass == 1) { ink = rgb(bump, bump, bump) }
-          if (pass == 2) { ink = rgb(rough, rough, rough) }
-          if (pass == 3) {
-            ao = int(172.0 + 74.0 * t)
-            ink = rgb(ao, ao, ao)
-          }
-          if (pass == 4) { ink = color.anisotropy(next_x - x, next_y - y, 0.42) }
-          if (pass == 5) { ink = rgb(gray, gray, gray) }
-          curve({x, y}, {(x + next_x) * 0.5 + bow * 0.06, (y + next_y) * 0.5}, {next_x, next_y}, taper, ink)
-          x = next_x; y = next_y
-        }
+    for cell in 0..12 {
+      for level in 0..3 {
+        // How many fibers lie at this depth, and their width.
+        count = 104 - level * 20
+        wide = 3.7 - float(level) * 0.5
+        locks = 8
+        if (cell == 1) { count = 74 - level * 17; locks = 5 }
+        if (cell == 2) { count = 3 + level * 4; wide = 2.9; locks = 4 }
+        if (cell == 3) { count = 52 - level * 10; wide = 4.2 - float(level) * 0.5; locks = 9 }
+        if (cell == 4) { count = level / 2; wide = 12.0; locks = 1 }
+        if (cell == 5) { count = 112 - level * 20; locks = 9 }
+        if (cell == 6) { count = 96 - level * 19; wide = 3.5 - float(level) * 0.4; locks = 9 }
+        if (cell == 7) { count = 60 - level * 12; locks = 6 }
+        if (cell == 8) { count = 34 + level * 10; wide = 3.1 - float(level) * 0.2; locks = 13 }
+        // A strip of a beard is seven millimeters wide and has 21 hairs, a sixth of a millimeter
+        // thick, with space between them. Several strips lie over each other.
+        if (cell == 9) { count = 7; wide = 5.8 }
+        if (cell == 10) { count = 7; wide = 5.6 }
+        if (cell == 11) { count = 2 + level * 2; wide = 2.9; locks = 4 }
+        for i in 0..count { fiber(pass, cell, level, i, count, wide, locks) }
       }
+    }
+  }
+
+  // One fiber from its root to its tip.
+  fiber(pass: i32, cell: i32, level: i32, i: i32, count: i32, wide: f32, locks: i32) {
+    id = cell * 4096 + level * 1024 + i
+    own = seed.initial().fork("fibers").fork(id)
+    // An even spread over the tile, with some disorder.
+    stream.push(own.fork("place"))
+    place = (float(i) + (0.0 to 1.0)) / float(count)
+    if (cell == 9 || cell == 10) { place = (float(i * 3 + level) + (0.1 to 0.9)) / 21.0 }
+    stream.pop()
+    bunches = 26
+    if (cell == 3) { bunches = 18 }
+    if (cell == 5 || cell == 8) { bunches = 31 }
+    stream.push(seed.initial().fork("bunches").fork(cell * 1024 + level * 128 + int(place * float(bunches))))
+    lit = -0.26 to 0.26 with gaussian(mean = 0.0, sigma = 0.115)
+    sink = -0.13 to 0.10
+    grain_of = 0.0 to 1.0
+    gray_of = 0 to 255
+    weave = -1.0 to 1.0
+    swell = 3.0 to 8.0
+    from_there = 0.0 to 6.2831853
+    stream.pop()
+
+    stream.push(own.fork("value"))
+    // The upper fibers are brighter.
+    tone = clamp(0.58 + 0.07 * float(level) + lit + (-0.2 to 0.2 with gaussian(mean = 0.0, sigma = 0.075)), 0.22, 1.0)
+    // Most fibers turn gray together with their bunch, so dark strands stay between gray ones.
+    gray = 0 to 255
+    if ((0.0 to 1.0) < 0.72 && cell != 9 && cell != 10) { gray = gray_of }
+    // Each hair of a beard has a tone of its own. Together they are as bright as the other tiles.
+    if (cell == 9 || cell == 10) { tone = 0.28 to 0.84 }
+    speck = int(255.0 * clamp(0.74 * grain_of + 0.26 * (0.0 to 1.0), 0.0, 1.0))
+    stream.pop()
+
+    stream.push(own.fork("shape"))
+    group = min(int(place * float(locks)), locks - 1)
+    stray = 0.0 to 1.0
+    across = -1.0 to 1.0
+    wave = -1.0 to 1.0
+    phase = -1.6 to 1.6
+    rate = 2.4 to 5.2
+    thick = wide * (0.72 to 1.24)
+    early = 0.0 to 1.0
+    first = 0.0 to 4.0
+    turn = -1.0 to 1.0
+    loose = 0.0 to 1.0
+    stream.pop()
+
+    // The lock of the fiber: its middle at the root and at the tip, where it ends, its bend.
+    stream.push(seed.initial().fork("locks").fork(cell * 64 + group))
+    middle = (float(group) + 0.5 + (-0.25 to 0.25)) / float(locks) * 2.0 - 1.0
+    drift = -0.16 to 0.16
+    last = 0.80 to 1.0
+    bow = -0.07 to 0.07
+    beat = 2.0 to 4.0
+    late = -1.6 to 1.6
+    shade = 0 to 255
+    stream.pop()
+
+    root = place * 2.0 - 1.0
+    // The half width of the tile at the root, of the locks at the root and at the tip.
+    reach = 104.0
+    body = 1.15 / float(locks)
+    point = 0.20 / float(locks)
+    // Where a fiber joins its lock, along its length.
+    meet = 0.55
+    steps = 9
+    sway = 3.0
+    strays = 0.10
+    if (cell == 1) {
+      // Five locks with gaps between them.
+      middle = middle * 0.94; drift = drift * 1.5; point = 0.05; meet = 0.72; last = last - 0.06
+    }
+    if (cell == 2 || cell == 11) {
+      strays = 0.6; sway = 16.0; body = 0.36; point = 0.30; meet = 1.0
+      if (cell == 11) { sway = 34.0; rate = rate * 1.5; strays = 1.0; steps = 13 }
+    }
+    if (cell == 3) {
+      sway = 9.0 to 20.0; rate = rate * 5.6; steps = 30; point = 0.8 / float(locks); strays = 0.2
+    }
+    if (cell == 5) {
+      // Bound hair fills its strip from side to side.
+      reach = 112.0; middle = middle * 1.02; point = 0.85 / float(locks); drift = drift * 0.3; strays = 0.05; sway = 2.0; last = 0.94 + last * 0.06
+    }
+    if (cell == 6) { last = last - 0.10; point = 0.07; meet = 0.85 }
+    if (cell == 7) {
+      reach = 84.0; point = 0.5 / float(locks); steps = 16; sway = 7.0; rate = rate * 2.2
+    }
+    // Hair that leaves the skin all over the upper part of its tile: the hairline and beards.
+    // The hairs of a beard are about half as long as their tile.
+    begin = 0.0
+    if (cell == 8) {
+      // They start all over the first quarter. Between the first ones the skin shows. The locks
+      // cross and end one after another, so that no strip looks like a comb.
+      begin = 0.25 * early; last = 0.95 - 2.1 * (1.0 - last); drift = drift * 1.9; point = 0.36 / float(locks); body = 1.5 / float(locks); strays = 0.26; sway = 6.0
+    }
+    if (cell == 9) { begin = 0.48 * early; last = min(1.0, begin + (0.42 to 0.54)); sway = 3.0; strays = 1.0 }
+    if (cell == 10) { begin = 0.48 * early; last = min(1.0, begin + (0.40 to 0.52)); sway = 2.0; strays = 1.0; steps = 46 }
+    if (cell == 4) { root = 0.0; middle = 0.0; drift = 0.0; bow = 0.0; sway = 0.0; body = 0.0; point = 0.0; first = 0.0; last = 1.0; tone = 0.62; thick = 12.0 }
+
+    // The sides of a strip are no lines: most fibers there cover only a part of the length.
+    ragged = (cell < 2 || cell == 5 || cell == 6) && loose < 0.9 * smoothstep(0.60, 0.95, abs(root))
+    if (cell == 8) { ragged = loose < 0.9 * smoothstep(0.35, 0.95, abs(root)) }
+    if (ragged) { begin = 0.62 * early; last = min(last, begin + (0.20 to 0.46)) }
+
+    free = stray < strays
+    if (free) { sway = sway * 2.2 + 3.0; body = body + 0.10 }
+    // The tips of a lock lie around its end.
+    tip = clamp(last - 0.13 * pow(early, 2.0) * float(cell != 9 && cell != 10) - 0.03 * abs(across), 0.2, 1.0)
+    // A fiber at the side of its lock lies lower than one in its middle.
+    deep = 0.36 + 0.29 * float(level) + 0.06 * (1.0 - abs(across)) + sink
+    from_x = root * reach
+    if (cell == 4) { from_x = 0.0 }
+    center = float(cell * 256 + 128)
+    x = center + clamp(from_x, -114.0, 114.0)
+    y = 9.0 + first + begin * 486.0
+    root_y = y
+    // The strokes join halfway between two points, so that a fiber has no corners.
+    pen = {x, y}
+    for k in 0..steps {
+      t = float(k + 1) / float(steps)
+      f = begin + (tip - begin) * t
+      // From its own root the fiber moves to its place in the lock.
+      join = smoothstep(0.0, meet, t)
+      axis = middle + drift * f + bow * sin(f * beat + late)
+      half = lerp(body, point, smoothstep(0.35, 1.0, t))
+      aim = (axis + across * half) * reach
+      if (free) { aim = lerp(aim, root * reach + turn * 46.0 * f, 0.7) }
+      bend = wave * sway * sin(t * rate + phase) * smoothstep(0.0, 0.25, t)
+      if (cell != 4) { bend = bend + 3.6 * weave * sin(f * swell + from_there) * smoothstep(0.0, 0.2, t) }
+      if (cell == 9 || cell == 10) {
+        // Side by side, but no two quite parallel, with a slight bow. Coiled hair winds sixteen times in a tile.
+        aim = root * reach + turn * 34.0 * t
+        bend = bend + across * 16.0 * t * t
+        if (cell == 10) { bend = bend + (7.5 + 1.5 * wave) * sin(f * 98.0 + phase * 2.0) * smoothstep(0.0, 0.1, t) }
+      }
+      next_x = center + clamp(lerp(from_x, aim, join) + bend, -114.0, 114.0)
+      next_y = lerp(root_y, 8.0 + tip * 494.0, t)
+      // Thinner at the tip, but never less than two pixels: a finer line would break into dots
+      // where the fiber is drawn small. The hairs of the hairline and of a beard also begin thin.
+      line = max(2.1, thick * (1.0 - 0.66 * smoothstep(0.66, 1.0, t)))
+      if (ragged || (cell >= 8 && cell <= 10)) { line = max(2.0, line * lerp(0.55, 1.0, smoothstep(0.0, 0.2, t))) }
+      goal = {(x + next_x) * 0.5, (y + next_y) * 0.5}
+      if (k == steps - 1) { goal = {next_x, next_y} }
+      if (pass == 1) {
+        // Two halves that lean apart make a round fiber.
+        side = {line * 0.22, 0.0}
+        curve(pen - side, {x, y} - side, goal - side, line * 0.6, color.normal(-0.55, 0.0, 0.83))
+        curve(pen + side, {x, y} + side, goal + side, line * 0.6, color.normal(0.55, 0.0, 0.83))
+      } else {
+        ink = #ffffff
+        if (pass == 0) { b = int(255.0 * tone); ink = rgb(b, b, b) }
+        if (pass == 2) { b = int(255.0 * min(deep, 1.0)); ink = rgb(b, b, b) }
+        if (pass == 3) { ink = color.anisotropy(goal.x - pen.x, goal.y - pen.y + 0.01, 0.42) }
+        if (pass == 4) { ink = rgb(gray, gray, gray) }
+        if (pass == 5) { ink = rgb(speck, speck, speck) }
+        if (pass == 6) { ink = rgb(shade, shade, shade) }
+        curve(pen, {x, y}, goal, line, ink)
+      }
+      pen = goal
+      x = next_x; y = next_y
     }
   }
 }

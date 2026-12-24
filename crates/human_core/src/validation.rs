@@ -156,6 +156,29 @@ fn skin_inputs(skin: &Skin) -> HumanResult<()> {
     Ok(())
 }
 
+/// The values of a hair or a beard: its length, density, curl and gray, and its tint.
+fn hair_inputs(pointer: &str, numbers: [Option<f64>; 4], tint: Option<&str>) -> HumanResult<()> {
+    let ranges = [
+        ("length", 0.7, 1.3),
+        ("density", 0.6, 1.4),
+        ("curl", 0.0, 1.0),
+        ("gray", 0.0, 1.0),
+    ];
+    for ((name, low, high), value) in ranges.into_iter().zip(numbers) {
+        if let Some(value) = value {
+            range(&format!("{pointer}/{name}"), value, low, high)?;
+        }
+    }
+    if tint.is_some_and(|tint| parse_color(tint).is_none()) {
+        return Err(error(
+            Code::HumanRange,
+            &format!("{pointer}/tint"),
+            "expected a colour as #rrggbb",
+        ));
+    }
+    Ok(())
+}
+
 impl HumanRecipe {
     pub fn validate_with_limits(mut self, limits: &RecipeLimits) -> HumanResult<ValidatedRecipe> {
         if self.id.chars().count() > 128 {
@@ -257,40 +280,38 @@ impl HumanRecipe {
         face_inputs(&self.face)?;
         skin_inputs(&self.skin)?;
         if let Some(hair) = &self.hair {
-            range("/hair/length", hair.length, 0.7, 1.3)?;
-            range("/hair/density", hair.density, 0.6, 1.4)?;
-            if let Some(curl) = hair.curl {
-                range("/hair/curl", curl, 0.0, 1.0)?;
-            }
-            range("/hair/gray", hair.gray, 0.0, 1.0)?;
-            if hair
-                .tint
-                .as_deref()
-                .is_some_and(|tint| parse_color(tint).is_none())
-            {
-                return Err(error(
-                    Code::HumanRange,
-                    "/hair/tint",
-                    "expected a colour as #rrggbb",
-                ));
-            }
-            if hair.motion && self.rig.is_none() {
+            let numbers = [
+                Some(hair.length),
+                Some(hair.density),
+                hair.curl,
+                Some(hair.gray),
+            ];
+            hair_inputs("/hair", numbers, hair.tint.as_deref())?;
+        }
+        if let Some(beard) = &self.beard {
+            let numbers = [
+                Some(beard.length),
+                Some(beard.density),
+                beard.curl,
+                beard.gray,
+            ];
+            hair_inputs("/beard", numbers, beard.tint.as_deref())?;
+        }
+        let moves = [
+            ("/hair/motion", self.hair.as_ref().is_some_and(|h| h.motion)),
+            (
+                "/beard/motion",
+                self.beard.as_ref().is_some_and(|b| b.motion),
+            ),
+        ];
+        for (pointer, moves) in moves {
+            if moves && self.rig.is_none() {
                 return Err(error(
                     Code::HumanRigRequired,
-                    "/hair/motion",
+                    pointer,
                     "hair motion requires a rig",
                 ));
             }
-        }
-        if self.geometry.subdivision > crate::refine::MAX_SUBDIVISION {
-            return Err(error(
-                Code::HumanRange,
-                "/geometry/subdivision",
-                format!(
-                    "expected 0, 1 or 2 steps; received {}",
-                    self.geometry.subdivision
-                ),
-            ));
         }
         if self.attachments.len() > 128 {
             return Err(error(
@@ -532,6 +553,12 @@ impl ValidatedRecipe {
                 capabilities.hair_generator.is_some(),
                 "/hair",
                 "hair styles",
+            ),
+            (
+                recipe.beard.is_some(),
+                capabilities.hair_generator.is_some(),
+                "/beard",
+                "beards",
             ),
         ] {
             if needed && !supported {

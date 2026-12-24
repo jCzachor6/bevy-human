@@ -8,7 +8,7 @@ use human_core::{
     AssetId, HumanRecipe, Vec2,
     build::{ResolvedHuman, generate},
     skin::{
-        Layout, NO_OWNER, PLACEMENTS, Region, SIZE, guide_triangles, layout,
+        Layout, NO_OWNER, PLACEMENTS, Region, SIZE, guide_triangles, island_boxes, layout,
         paint::{CHART, Side},
     },
 };
@@ -372,7 +372,9 @@ fn the_painted_skin_of_the_real_body_is_whole_and_the_same_with_each_number_of_t
         skin: &skin,
         face_seed: 0,
         age: 0.5,
+        gender: 0.5,
         layout,
+        fine: false,
         threads,
     };
     let image = paint(&request(4)).unwrap();
@@ -707,5 +709,269 @@ fn the_paint_of_a_feature_on_a_plane_ends_inside_its_region() {
                 inside + outside
             );
         }
+    }
+}
+
+/// A shaved beard on the real body goes on from the head to the neck and to the skin around the
+/// lips. It is on the chin, the jaw, the throat and over the lip, not on the forehead, the
+/// cheekbone or the red of the lips. With the full amount it closes the skin and makes it matt.
+#[cfg(feature = "ips")]
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core"]
+fn a_shaved_beard_keeps_to_its_place_on_the_real_body() {
+    use human_core::{hair::BeardChart, recipe::Skin, skin::paint::BEARD};
+    use human_face::skin::{SkinRequest, paint};
+    let packages = packages();
+    let id: AssetId = "human.core/models/hm08".parse().unwrap();
+    let base = packages[0].load_model(&id).unwrap().base;
+    let found = layout(&base);
+    let layout: &Layout = found.as_ref().as_ref().expect("layout");
+    let mesh = &layout.paint("stubble", Side::Both).expect("a mesh").mesh;
+    let regions: Vec<_> = mesh.regions.iter().map(|region| region.name).collect();
+    assert_eq!(regions, [BEARD]);
+    let image = |amount: f32, fine: bool| {
+        let skin: Skin = serde_json::from_str(&format!(
+            r##"{{ "inputs": {{ "tone": "#c58c6a" }}, "layers": {{ "stubble":
+                {{ "inputs": {{ "amount": {amount}, "tint": "#1c1511" }} }} }} }}"##
+        ))
+        .unwrap();
+        let request = SkinRequest {
+            skin: &skin,
+            face_seed: 3,
+            age: 0.5,
+            gender: 0.5,
+            layout,
+            fine,
+            threads: 4,
+        };
+        paint(&request).unwrap()
+    };
+    let [plain, shaved, ground] = [0.0, 0.7, 1.0].map(|amount| image(amount, false));
+    // The mean light at the corners of the polygons that `at` picks.
+    let light = |pixels: &[u8], at: &dyn Fn(u32, Vec2) -> bool| {
+        let values: Vec<f32> = base
+            .polygons
+            .iter()
+            .flat_map(|polygon| &polygon.corners)
+            .map(|corner| {
+                (
+                    corner.logical_vertex,
+                    base.uvs[corner.uv as usize] * SIZE as f32,
+                )
+            })
+            .filter(|(vertex, point)| at(*vertex, *point))
+            .map(|(_, point)| {
+                let pixel = (point.y as usize * SIZE as usize + point.x as usize) * 4;
+                pixels[pixel..pixel + 3]
+                    .iter()
+                    .map(|c| f32::from(*c))
+                    .sum::<f32>()
+                    / 3.0
+            })
+            .collect();
+        assert!(values.len() > 3, "{} places", values.len());
+        values.iter().sum::<f32>() / values.len() as f32
+    };
+    // The chin, both sides of the jaw, the throat and the skin over the lip.
+    let chart = BeardChart::hm08();
+    for (x, y) in [
+        (0.0, 0.2),
+        (0.35, 0.32),
+        (-0.35, 0.32),
+        (0.2, 0.45),
+        (0.12, -0.07),
+    ] {
+        let near = |vertex: u32, _: Vec2| {
+            let place = chart.place(vertex);
+            place.is_some_and(|at| at.distance(Vec2::new(x, y)) < 0.05)
+        };
+        let [none, some, full] = [&plain, &shaved, &ground].map(|skin| light(&skin.color, &near));
+        assert!(
+            some < none - 8.0 && full < 0.75 * none,
+            "({x}, {y}): {none} {some} {full}"
+        );
+    }
+    // The roughness at the corner of the jaw: the denser the beard, the duller the skin.
+    let rough = |skin: &human_face::skin::SkinImage| {
+        let surface = skin.maps.surface.as_ref().unwrap();
+        let mut values: Vec<u8> = Vec::new();
+        for corner in base.polygons.iter().flat_map(|polygon| &polygon.corners) {
+            let place = chart.place(corner.logical_vertex);
+            if place.is_some_and(|at| at.distance(Vec2::new(0.35, 0.32)) < 0.05) {
+                let point = base.uvs[corner.uv as usize] * SIZE as f32;
+                values.push(surface[(point.y as usize * SIZE as usize + point.x as usize) * 4 + 1]);
+            }
+        }
+        values.sort_unstable();
+        values[values.len() / 2]
+    };
+    let [none, some, full] = [&plain, &shaved, &ground].map(rough);
+    assert!(some > none + 20 && full > 225, "{none} {some} {full}");
+    // The forehead and the cheekbone on the head, and the red of the upper lip on its island.
+    for spot in [[1580.0, 1058.0], [1790.0, 1160.0], [1788.0, 100.0]] {
+        let near = |_: u32, point: Vec2| point.distance(spot.into()) < 14.0;
+        assert_eq!(
+            light(&plain.color, &near),
+            light(&ground.color, &near),
+            "{spot:?}"
+        );
+    }
+    // The beard of the fine image is as dark on the island of the lips as on the head beside it:
+    // a difference along their seam would show as a line over the lip.
+    let fine = image(1.0, true).color;
+    let value = |point: Vec2| -> f32 {
+        let (x, y) = ((point.x * 2.0) as usize, (point.y * 2.0) as usize);
+        let pixel = (y * 2 * SIZE as usize + x) * 4;
+        fine[pixel..pixel + 3]
+            .iter()
+            .map(|c| f32::from(*c))
+            .sum::<f32>()
+            / 3.0
+    };
+    let [left, top, right, bottom] = island_boxes()[9];
+    let steps: Vec<f32> = layout
+        .seams()
+        .iter()
+        .filter(|seam| seam.weight == 255)
+        .filter(|seam| (left..right).contains(&seam.own.x) && (top..bottom).contains(&seam.own.y))
+        .map(|seam| value(seam.own) - value(seam.twin))
+        .collect();
+    let mean = steps.iter().sum::<f32>() / steps.len() as f32;
+    assert!(
+        steps.len() > 500 && mean.abs() < 3.0,
+        "{} {mean}",
+        steps.len()
+    );
+}
+
+/// Dirt on the real body: the neck on both islands and both hands are darker and duller, the free
+/// edge of a nail is the darkest place, and the two halves of the face differ.
+#[cfg(feature = "ips")]
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core"]
+fn dirt_lies_on_the_neck_and_the_hands_of_the_real_body_and_under_its_nails() {
+    use human_core::recipe::Skin;
+    use human_face::skin::{SkinImage, SkinRequest, paint};
+    let packages = packages();
+    let id: AssetId = "human.core/models/hm08".parse().unwrap();
+    let base = packages[0].load_model(&id).unwrap().base;
+    let found = layout(&base);
+    let layout: &Layout = found.as_ref().as_ref().expect("layout");
+    // The run of each side has the hand and the five nails of its own side.
+    let [right, left] = [Side::Right, Side::Left].map(|side| {
+        let paint = layout.paint("dirt_hand", side).expect("a mesh");
+        assert_eq!(paint.mesh.regions.len(), 6);
+        paint.origin.0
+    });
+    assert_ne!(right, left);
+    let [plain, dirty] = [0.0, 1.0].map(|amount| {
+        let skin: Skin = serde_json::from_str(&format!(
+            r##"{{ "inputs": {{ "tone": "#c58c6a" }}, "layers": {{ "dirt":
+                {{ "inputs": {{ "amount": {amount} }} }} }} }}"##
+        ))
+        .unwrap();
+        paint(&SkinRequest {
+            skin: &skin,
+            face_seed: 3,
+            age: 0.5,
+            gender: 0.5,
+            layout,
+            fine: false,
+            threads: 4,
+        })
+        .unwrap()
+    });
+    // The mean light and the mean roughness of the islands in a box of the image.
+    let look = |skin: &SkinImage, [left, top, right, bottom]: [u32; 4]| {
+        let surface = skin.maps.surface.as_ref().unwrap();
+        let (mut light, mut rough, mut count) = (0.0, 0.0, 0.0);
+        for pixel in (top..bottom).flat_map(|y| (left..right).map(move |x| y * SIZE + x)) {
+            if layout.owners()[pixel as usize] != NO_OWNER {
+                let at = pixel as usize * 4;
+                light += skin.color[at..at + 3]
+                    .iter()
+                    .map(|c| f32::from(*c))
+                    .sum::<f32>()
+                    / 3.0;
+                rough += f32::from(surface[at + 1]);
+                count += 1.0;
+            }
+        }
+        [light / count, rough / count]
+    };
+    for area in [
+        [740, 1645, 1135, 2024],
+        [1168, 1646, 1562, 2025],
+        [1985, 940, 2030, 1180],
+        [330, 70, 440, 130],
+    ] {
+        let ([light, rough], [darker, duller]) = (look(&plain, area), look(&dirty, area));
+        assert!(
+            darker < 0.85 * light && duller > rough + 20.0,
+            "{area:?}: {light} {darker} {rough} {duller}"
+        );
+    }
+    // The dirt under the nail of each index finger, and the lighter plate behind it.
+    let lost = |x: u32, y: u32| {
+        let at = ((y * SIZE + x) * 4) as usize;
+        let sum = |skin: &SkinImage| {
+            skin.color[at..at + 3]
+                .iter()
+                .map(|c| i32::from(*c))
+                .sum::<i32>()
+        };
+        sum(&plain) - sum(&dirty)
+    };
+    for x in [1023, 1279] {
+        let edge = (2004..2020).map(|y| lost(x, y)).max().unwrap();
+        assert!(
+            edge > 200 && edge > lost(x, 2003) + 60,
+            "{edge} {}",
+            lost(x, 2003)
+        );
+    }
+    // A point of the face and its mirror image: 1058 is the row of the centre line.
+    let differ =
+        (20..120).filter(|off| (lost(1780, 1058 + off) - lost(1780, 1058 - off)).abs() > 20);
+    assert!(differ.count() > 10);
+}
+
+/// Prints how long the skin of the real body takes, for `docs/performance.md`:
+/// `cargo test --release ... -- --ignored --nocapture paint_time`.
+#[cfg(feature = "ips")]
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core, and a quiet machine"]
+fn paint_time_of_the_real_body() {
+    use human_core::recipe::Skin;
+    use human_face::skin::{SkinRequest, paint, relief};
+    use std::time::Instant;
+    let packages = packages();
+    let id: AssetId = "human.core/models/hm08".parse().unwrap();
+    let base = packages[0].load_model(&id).unwrap().base;
+    let found = layout(&base);
+    let layout: &Layout = found.as_ref().as_ref().expect("layout");
+    let begin = Instant::now();
+    relief().unwrap();
+    println!("the relief tiles: {:.0?}", begin.elapsed());
+    let skin: Skin =
+        serde_json::from_str(r#"{ "layers": { "freckles": { "inputs": { "amount": 0.8 } } } }"#)
+            .unwrap();
+    for fine in [false, true, false, true] {
+        let request = SkinRequest {
+            skin: &skin,
+            face_seed: 3,
+            age: 0.8,
+            gender: 0.5,
+            layout,
+            fine,
+            threads: 4,
+        };
+        let begin = Instant::now();
+        let image = paint(&request).unwrap();
+        println!(
+            "fine {fine}: {:.0?}, {} MiB",
+            begin.elapsed(),
+            image.bytes() >> 20
+        );
     }
 }

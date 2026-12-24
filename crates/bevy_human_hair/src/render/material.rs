@@ -22,11 +22,12 @@ use bevy::{
 };
 
 /// The most tiles of an atlas that the shader tells apart.
-const MAX_TILES: usize = 8;
+const MAX_TILES: usize = 16;
 
 /// How fine each tile of the fiber atlas is, in the order of [`tile`]. Fine fibers let
 /// more light through and take softer shadows.
-const TILE_FINENESS: [f32; tile::COUNT as usize] = [0.0, 0.45, 1.0, 0.3, 1.0, 0.0, 0.1, 0.15];
+const TILE_FINENESS: [f32; tile::COUNT as usize] =
+    [0.0, 0.35, 1.0, 0.3, 1.0, 0.0, 0.1, 0.15, 0.7, 0.9, 0.9, 1.0];
 
 /// What the hair material shows. Every view other than [`HairView::Shaded`] is for
 /// inspection and keeps the coverage of the shaded hair.
@@ -83,21 +84,15 @@ impl HairView {
 pub struct HairMaterial {
     pub look: HairLook,
     pub view: HairView,
-    /// Each tile in texture coordinates of the atlas: left, top, width, height.
-    tiles: Vec<[f32; 4]>,
     /// Each tile in texture coordinates of its layer: left, top, width, height.
     places: Vec<[f32; 4]>,
     /// The mean linear pigment of the covered fibers of the atlas.
     mean: f32,
-    /// The neutral pigment as sRGB with the coverage in alpha.
+    /// The two images of [`FiberImages`], as linear data.
     #[texture(1, dimension = "2d_array")]
     #[sampler(2)]
-    pub color: Handle<Image>,
-    /// Roughness, occlusion and the two gray values of each fiber, as linear data.
+    pub fibers: Handle<Image>,
     #[texture(3, dimension = "2d_array")]
-    pub surface: Handle<Image>,
-    /// The direction of the fibers and the relief, as linear data.
-    #[texture(4, dimension = "2d_array")]
     pub flow: Handle<Image>,
 }
 
@@ -107,28 +102,16 @@ impl HairMaterial {
     pub fn new(
         look: HairLook,
         atlas: &FiberImages,
-        color: Handle<Image>,
-        surface: Handle<Image>,
+        fibers: Handle<Image>,
         flow: Handle<Image>,
     ) -> Self {
-        let (w, h) = atlas.atlas_size();
-        let share = |[x, y, tw, th]: [u32; 4]| {
-            [
-                x as f32 / w as f32,
-                y as f32 / h as f32,
-                tw as f32 / w as f32,
-                th as f32 / h as f32,
-            ]
-        };
         let count = atlas.tiles().len().min(MAX_TILES);
         Self {
             look,
             view: HairView::Shaded,
-            tiles: (0..count).map(|i| share(atlas.tiles()[i])).collect(),
             places: (0..count).map(|i| atlas.place_in_layer(i)).collect(),
             mean: atlas.mean(),
-            color,
-            surface,
+            fibers,
             flow,
         }
     }
@@ -142,8 +125,6 @@ pub struct HairUniform {
     pigment: Vec4,
     /// The colour of a gray fiber, linear, and the share of gray fibers.
     gray: Vec4,
-    /// Each tile in the atlas: left, top, width, height.
-    tiles: [Vec4; MAX_TILES],
     /// Each tile in its layer: left, top, width, height.
     places: [Vec4; MAX_TILES],
     /// The fineness of each tile, four to a vector.
@@ -153,6 +134,8 @@ pub struct HairUniform {
     cutoff: f32,
     mean: f32,
     strand_tile: u32,
+    /// The width of a single hair in meters.
+    strand_width: f32,
 }
 
 impl AsBindGroupShaderType<HairUniform> for HairMaterial {
@@ -163,16 +146,16 @@ impl AsBindGroupShaderType<HairUniform> for HairMaterial {
         let mut uniform = HairUniform {
             pigment: Vec3::from(self.look.pigment).extend(contrast),
             gray: Vec3::from(self.look.gray_pigment).extend(self.look.gray),
-            tile_count: self.tiles.len() as u32,
+            tile_count: self.places.len() as u32,
             view: self.view as u32,
             cutoff: CUTOFF,
             mean: self.mean.max(1e-3),
             // The renderer keeps the strips of single strands a pixel wide or more.
             strand_tile: tile::STRAND,
+            strand_width: self.look.strand,
             ..default()
         };
-        for (i, (tile, place)) in self.tiles.iter().zip(&self.places).enumerate() {
-            uniform.tiles[i] = Vec4::from(*tile);
+        for (i, place) in self.places.iter().enumerate() {
             uniform.places[i] = Vec4::from(*place);
             uniform.fine[i / 4][i % 4] = TILE_FINENESS.get(i).copied().unwrap_or(0.0);
         }

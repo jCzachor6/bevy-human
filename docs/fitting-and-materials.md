@@ -153,7 +153,8 @@ They are not represented as an equivalent source shader.
 The face parts have materials of their own, which no package holds; see [face parts](face.md#geometry).
 
 The body gets the painted skin `human.skin/materials/body` when the recipe has no `surface.material`:
-a color image, a normal image, and material maps of 2048 by 2048 pixels, and metallic `0`. See [painted skin](skin.md).
+a color image of 4096 by 4096 pixels (2048 by 2048 for an NPC), a normal image and material maps of 2048 by
+2048 pixels, and metallic `0`. See [painted skin](skin.md).
 `surface.material` selects a package material for the body in place of the painted skin.
 `surface.tint_srgba`, `surface.roughness`, and `surface.metallic` apply to both.
 Tint multiplies the preset color in linear light.
@@ -165,7 +166,7 @@ An attachment's `material` replaces only that attachment's preset. Omitted value
 Each instance owns its meshes, materials, and decoded image handles.
 Package bytes and source model data can be shared. Mutable material handles are not shared across humans.
 The worker checks PNG data, decodes textures, and prepares tangents before installation.
-Its texture budget is `576 MiB`. The painted skin takes 107 MiB of it with its mip levels.
+Its texture budget is `576 MiB`. With its mip levels the painted skin takes 149 MiB of it, or 85 MiB for an NPC.
 A package texture counts as twice its expanded RGBA8/RGBA16 size.
 At most two build jobs can hold generation buffers, including obsolete jobs.
 An error retains the previous surfaces and reports the failed request.
@@ -223,7 +224,7 @@ Local screenshots and reports remain ignored. They are inspection evidence, not 
 
 Focused mathematical cases cover single and triple references, negative weights, scale, common translation,
 UV copies, conservative body masks, and contributing-reference masks.
-The real package check covers the selected body cases, the face parts, their symmetry, the brow atlas,
+The real package check covers the selected body cases, the face parts, their symmetry, the hairs of brows and lashes,
 proxy retention, disabled data, and layer order.
 The plugin check covers tangent bases, sRGB/linear images, alpha/culling, overrides, two independent instances,
 rebuild cleanup, despawn, and retention after an invalid request.

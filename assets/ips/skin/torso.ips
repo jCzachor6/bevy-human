@@ -12,8 +12,9 @@
 // well before the edge of the canvas: a polygon that reaches past the edge is not in
 // the region.
 //
-// Features: the tone with large patches, the areola and the nipple, the navel, a redder
-// elbow, a darker armpit, and pores and the wrinkles of the elbow as relief.
+// Features: the tone with patches of blood and specks of melanin, a neck and a forearm that see
+// the sun, the areola and the nipple, the navel, a redder elbow, a darker armpit, and the
+// wrinkles of the elbow as relief. The fine lines come from a tile: the map `grain` says where.
 // Maps: the plain skin, a drier elbow, and shade in the navel and the armpit.
 // Variety: low
 enable mesh_regions
@@ -24,6 +25,7 @@ asset SkinTorso {
   input color tone = #00000000
   input f32 side = 0.0
   input f32 age = 0.0
+  input f32 gender = 0.5
   input color lips = #00000000
   input mesh {
     region chart
@@ -40,33 +42,45 @@ asset SkinTorso {
   const distribution typical = gaussian(mean = 0.5, sigma = 0.18)
 
   draw(chart, width = 766, height = 1051) {
-    base = #c58c6a
+    base = #c89d85
     if (tone.a != 0) {
       base = color.set_a(tone, 255)
     }
     m = skin.Skin(base = base)
 
-    rect(0, 0, 766, 1051, m.base)
-    warm = noise.mask({0, 0}, {766, 1051}, noise.mode_fbm, {0.02, 0.02}, 0.12, seed.initial().fork("warm"), octaves = 3, softness = 0.5, comparison = noise.above, warp_amount = 0.0)
-    surface.paint(warm, color.set_a(m.warm, 30), blend = surface.source_over)
-    dark = noise.mask({0, 0}, {766, 1051}, noise.mode_fbm, {0.03, 0.03}, 0.18, seed.initial().fork("dark"), octaves = 3, softness = 0.5, comparison = noise.above, warp_amount = 0.0)
-    surface.paint(dark, color.set_a(m.shadow, 20), blend = surface.source_over)
+    // A fine grain, so that a soft shade does not show as rings on dark skin. See head.ips.
+    rect(0, 0, 766, 1051, color.scale(m.base, 0.965))
+    dither = noise.mask({0, 0}, {766, 1051}, noise.mode_value, {0.83, 0.77}, 0.5, seed.initial().fork("dither"), octaves = 1, softness = 1.0, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(dither, color.set_a(color.scale(m.base, 1.10), 140), blend = surface.source_over)
+    // The neck and the forearm see the sun: head.ips and hand.ips have the same shade there.
+    for y in 0..230 {
+      rect(400, y, 366, 1, color.set_a(m.sun, int(158.0 * (1.0 - smoothstep(110.0, 230.0, float(y))))))
+    }
+    for x in 0..250 {
+      rect(x, 170, 1, 290, color.set_a(m.sun, int(158.0 * (1.0 - smoothstep(110.0, 250.0, float(x))))))
+    }
+    // Melanin hides the blood of dark skin.
+    flow = lerp(0.15, 1.0, smoothstep(0.24, 0.58, m.light))
+    // Blood in patches, the most on the neck and the upper chest, and specks of melanin.
+    broad = noise.mask({0, 0}, {766, 1051}, noise.mode_fbm, {0.024, 0.026}, 0.0, seed.initial().fork("broad"), octaves = 3, softness = 0.52, comparison = noise.above, warp_amount = 0.3)
+    patches = noise.mask({0, 0}, {766, 1051}, noise.mode_fbm, {0.072, 0.078}, 0.04, seed.initial().fork("patches"), octaves = 3, softness = 0.6, comparison = noise.above, warp_amount = 0.4)
+    clip(patches) {
+      glow(700.0, 160.0, 120.0, 90.0, m.blood, int(9.0 * flow))
+      glow(720.0, 300.0, 130.0, 110.0, m.blood, int(17.0 * flow))
+      glow(470.0, 230.0, 110.0, 80.0, m.blood, int(20.0 * flow))
+      glow(250.0, 260.0, 130.0, 70.0, m.blood, int(18.0 * flow))
+    }
+    surface.paint(broad, color.set_a(m.blood, int(8.0 * flow)), blend = surface.source_over)
+    surface.paint(mask.invert(broad), color.set_a(m.gold, 30), blend = surface.source_over)
+    surface.paint(patches, color.set_a(m.blood, int(8.0 * flow)), blend = surface.source_over)
+    specks = noise.mask({0, 0}, {766, 1051}, noise.mode_fbm, {0.36, 0.40}, 0.12, seed.initial().fork("specks"), octaves = 2, softness = 0.28, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(specks, color.set_a(m.brown, 26), blend = surface.source_over)
 
     layer spots(alpha = surface.source_over) {
       // The armpit.
       glow(327.0, 499.0, 26.0, 20.0, m.shadow, 60)
     }
     surface.paint(spots, blend = surface.source_over)
-
-    layer height(alpha = surface.source_over) {
-      rect(0, 0, 766, 1051, #808080)
-      pores = noise.mask({0, 0}, {766, 1051}, noise.mode_value, {0.7, 0.7}, 0.6, seed.initial().fork("pores"), octaves = 1, softness = 0.2, comparison = noise.above, warp_amount = 0.0)
-      surface.paint(pores, #767676)
-    }
-    layer directions(encoding = surface.normal) {
-      surface.paint(height.normal(1.0))
-    }
-    relief = directions
 
     // Material maps, with the greys of skin.ips.
     layer fine(alpha = surface.source_over) {
@@ -90,7 +104,7 @@ asset SkinTorso {
   // The areola and the nipple, and as relief the nipple and small bumps around the edge
   // of the areola.
   draw(areola, width = 192, height = 192) {
-    base = #c58c6a
+    base = #c89d85
     if (tone.a != 0) {
       base = color.set_a(tone, 255)
     }
@@ -109,8 +123,6 @@ asset SkinTorso {
 
     layer height(alpha = surface.source_over) {
       rect(0, 0, 192, 192, #808080)
-      pores = noise.mask({0, 0}, {192, 192}, noise.mode_value, {0.35, 0.35}, 0.6, seed.initial().fork("areola pores"), octaves = 1, softness = 0.2, comparison = noise.above, warp_amount = 0.0)
-      surface.paint(pores, #767676)
       glow(96.0, 96.0, 10.0, 10.0, #c0c0c0, 255)
       stream.push(seed.initial().fork("bumps"))
       for i in 0..9 {
@@ -136,7 +148,7 @@ asset SkinTorso {
   // The navel, on a canvas of 96 by 96 pixels and 40 mm at each side. The middle of the
   // canvas is on the centre line of the body: each side shows the left half of the canvas.
   draw(navel, width = 96, height = 96) {
-    base = #c58c6a
+    base = #c89d85
     if (tone.a != 0) {
       base = color.set_a(tone, 255)
     }
@@ -153,7 +165,7 @@ asset SkinTorso {
 
   // The back of the elbow: redder and drier skin, and wrinkles across it as relief.
   draw(elbow, width = 192, height = 192) {
-    base = #c58c6a
+    base = #c89d85
     if (tone.a != 0) {
       base = color.set_a(tone, 255)
     }
@@ -165,8 +177,6 @@ asset SkinTorso {
     surface.paint(spots, blend = surface.source_over)
     layer height(alpha = surface.source_over) {
       rect(0, 0, 192, 192, #808080)
-      pores = noise.mask({0, 0}, {192, 192}, noise.mode_value, {0.35, 0.35}, 0.6, seed.initial().fork("elbow pores"), octaves = 1, softness = 0.2, comparison = noise.above, warp_amount = 0.0)
-      surface.paint(pores, #767676)
       stream.push(seed.initial().fork("elbow"))
       for i in 0..5 {
         x = 76.0 + float(i) * 10.0 + (-1.0 to 1.0) * 2.0

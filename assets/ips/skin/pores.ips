@@ -109,10 +109,15 @@ asset SkinPores {
   }
 
   rows(key: seed, top: i32) -> layer {
+    // Only the band is needed from the noise behind an edge.
+    high = 1024
+    if (top > 0) {
+      high = BAND
+    }
     layer row(alpha = surface.source_over) {
-      speckle(key, 0, top)
+      speckle(key, 0, top, 1024, high)
       layer over(alpha = surface.source_over) {
-        speckle(key, 1024, top)
+        speckle(key, 1024, top, BAND, high)
       }
       clip(band(1, 0)) {
         surface.paint(over)
@@ -121,15 +126,15 @@ asset SkinPores {
     return row
   }
 
-  // The grain of the tile that begins at `left` and `top`.
-  speckle(key: seed, left: i32, top: i32) {
+  // The grain of the tile that begins at `left` and `top`, in its left top corner.
+  speckle(key: seed, left: i32, top: i32, wide: i32, high: i32) {
     rect(0, 0, 1024, 1024, #b4b4b4)
     // Fields of a third of a millimeter with soft borders, and speckles on them.
-    fields = noise.mask({left, top}, {1024, 1024}, noise.mode_cell_edge, {0.088, 0.098}, 0.10, key.fork(2), octaves = 1, softness = 0.34, comparison = noise.below, warp_amount = 0.35)
+    fields = noise.mask({left, top}, {wide, high}, noise.mode_cell_edge, {0.088, 0.098}, 0.10, key.fork(2), octaves = 1, softness = 0.34, comparison = noise.below, warp_amount = 0.35)
     surface.paint(mask.offset(fields, 0 - left, 0 - top), #6c6c6c5c)
-    fine = noise.mask({left, top}, {1024, 1024}, noise.mode_value, {0.19, 0.22}, 0.5, key, octaves = 1, softness = 0.9, comparison = noise.above, warp_amount = 0.0)
+    fine = noise.mask({left, top}, {wide, high}, noise.mode_value, {0.19, 0.22}, 0.5, key, octaves = 1, softness = 0.9, comparison = noise.above, warp_amount = 0.0)
     surface.paint(mask.offset(fine, 0 - left, 0 - top), #d2d2d270)
-    broad = noise.mask({left, top}, {1024, 1024}, noise.mode_fbm, {0.045, 0.052}, 0.0, key.fork(1), octaves = 2, softness = 0.9, comparison = noise.above, warp_amount = 0.0)
+    broad = noise.mask({left, top}, {wide, high}, noise.mode_fbm, {0.045, 0.052}, 0.0, key.fork(1), octaves = 2, softness = 0.9, comparison = noise.above, warp_amount = 0.0)
     surface.paint(mask.offset(broad, 0 - left, 0 - top), #8e8e8e70)
   }
 

@@ -1,0 +1,96 @@
+{
+  "format": "bevy-human",
+  "id": "core-curvy-woman",
+  "packages": [
+    {
+      "id": "human.core",
+      "revision": "hm08-v1"
+    },
+    {
+      "id": "human.motion",
+      "revision": "people-v1"
+    },
+    {
+      "id": "human.wardrobe",
+      "revision": "generated-hm08-v3"
+    },
+    {
+      "id": "ual.core",
+      "revision": "desktop-ual1-v3"
+    }
+  ],
+  "model": "human.core/models/hm08",
+  "body": {
+    "gender": 0.0,
+    "age": 0.56,
+    "muscle": 0.45,
+    "weight": 0.66,
+    "height": 0.506,
+    "breast_size": 0.72,
+    "breast_firmness": 0.5,
+    "phenotype": {
+      "african": 0.45,
+      "asian": 0.15,
+      "caucasian": 0.4
+    }
+  },
+  "attachments": [
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/tunic"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/trousers"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/shoes"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/belt"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/buckle"
+    }
+  ],
+  "rig": {
+    "asset": "ual.core/rigs/ual1",
+    "skinning": "gpu4"
+  },
+  "modifiers": {
+    "armslegs/l-lowerarm-fat-decr|incr": 0.12,
+    "armslegs/l-lowerleg-fat-decr|incr": 0.27,
+    "armslegs/l-lowerleg-muscle-decr|incr": 0.08,
+    "armslegs/l-upperarm-fat-decr|incr": 0.33,
+    "armslegs/l-upperarm-shoulder-muscle-decr|incr": 0.07,
+    "armslegs/l-upperleg-fat-decr|incr": 0.46,
+    "armslegs/r-lowerarm-fat-decr|incr": 0.12,
+    "armslegs/r-lowerleg-fat-decr|incr": 0.27,
+    "armslegs/r-lowerleg-muscle-decr|incr": 0.08,
+    "armslegs/r-upperarm-fat-decr|incr": 0.33,
+    "armslegs/r-upperarm-shoulder-muscle-decr|incr": 0.07,
+    "armslegs/r-upperleg-fat-decr|incr": 0.46,
+    "measure/measure-ankle-circ-decr|incr": 0.13,
+    "measure/measure-bust-circ-decr|incr": 0.19,
+    "measure/measure-hips-circ-decr|incr": 0.23,
+    "measure/measure-knee-circ-decr|incr": -0.09,
+    "measure/measure-lowerleg-height-decr|incr": 0.11,
+    "measure/measure-neck-circ-decr|incr": 0.24,
+    "measure/measure-underbust-circ-decr|incr": 0.34,
+    "measure/measure-upperleg-height-decr|incr": 0.1,
+    "measure/measure-waist-circ-decr|incr": 0.27,
+    "measure/measure-wrist-circ-decr|incr": -0.08,
+    "sculpt/trapezius": -0.3
+  },
+  "hair": {
+    "style": "woven_braid",
+    "tint": "#3a2519",
+    "seed": 105
+  },
+  "face": {
+    "seed": 45
+  }
+}

@@ -1,13 +1,15 @@
-//! Scalp hair of a recipe after defaults, and the scalp that the hair supports. The
-//! `bevy_human_hair` crate generates the hair.
+//! The hair and the beard of a recipe after defaults, and the charts of the head on which they
+//! grow. The `bevy_human_hair` crate generates both.
 use crate::{
-    ContentDigest, ErrorCode, HumanError, HumanResult, ValidatedRecipe, Vec2, Vec3,
+    AssetId, ContentDigest, ErrorCode, HumanError, HumanResult, ValidatedRecipe, Vec2, Vec3,
     face::{FaceKind, parse_color},
     geometry::BaseModel,
     profile::hm08::BODY,
-    recipe::{Face, FaceInput, HairStyle, HumanRecipe, Skin},
+    recipe::{BeardStyle, Body, Face, FaceInput, HairStyle, HumanRecipe, Skin},
+    skin::STUBBLE,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, sync::OnceLock};
 
 /// The package ID of the hair. No package has it.
 pub const PACKAGE: &str = "human.hair";
@@ -20,16 +22,117 @@ const HM08_SCALP: ContentDigest = ContentDigest([
     0xa6, 0xf0, 0xb8, 0xb6, 0x4f, 0x0c, 0x10, 0xe0, 0xbf, 0x7d, 0x59, 0xc0, 0x38, 0x9b, 0x59, 0xc3,
 ]);
 
-/// The hair of a recipe after defaults.
+/// The two hairs that a human can have. Each is a surface of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HairKind {
+    /// The hair on the scalp.
+    Scalp,
+    Beard,
+}
+
+impl HairKind {
+    pub const ALL: [Self; 2] = [Self::Scalp, Self::Beard];
+
+    /// The field of the recipe.
+    pub fn field(self) -> &'static str {
+        match self {
+            Self::Scalp => "hair",
+            Self::Beard => "beard",
+        }
+    }
+
+    /// The pointer of the field in a recipe.
+    pub fn pointer(self) -> &'static str {
+        match self {
+            Self::Scalp => "/hair",
+            Self::Beard => "/beard",
+        }
+    }
+
+    fn id(self, folder: &str) -> AssetId {
+        let name = match self {
+            Self::Scalp => "scalp",
+            Self::Beard => "beard",
+        };
+        AssetId::new(format!("{PACKAGE}/{folder}/{name}")).expect("constant hair identifier")
+    }
+
+    /// The generated part of a human. The ID is not a package dependency.
+    pub fn part(self) -> AssetId {
+        self.id("parts")
+    }
+
+    pub fn of_part(part: &AssetId) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.part() == *part)
+    }
+
+    /// The material of the part. The colour of a beard can differ from that of the hair.
+    pub fn material(self) -> AssetId {
+        self.id("materials")
+    }
+
+    pub fn of_material(material: &AssetId) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.material() == *material)
+    }
+}
+
+/// The style of a hair or of a beard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(untagged)]
+pub enum Style {
+    Hair(HairStyle),
+    Beard(BeardStyle),
+}
+
+impl Style {
+    pub fn kind(self) -> HairKind {
+        match self {
+            Self::Hair(_) => HairKind::Scalp,
+            Self::Beard(_) => HairKind::Beard,
+        }
+    }
+
+    /// The name in a recipe.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Hair(style) => style.name(),
+            Self::Beard(style) => style.name(),
+        }
+    }
+
+    /// The curl of a recipe that gives none.
+    pub fn default_curl(self) -> f64 {
+        match self {
+            Self::Hair(style) => style.default_curl(),
+            Self::Beard(style) => style.default_curl(),
+        }
+    }
+
+    /// Whether the solver can move the hair. A short beard stays on the skin.
+    pub fn moves(self) -> bool {
+        match self {
+            Self::Hair(_) => true,
+            Self::Beard(style) => style == BeardStyle::LongBeard,
+        }
+    }
+}
+
+/// The hair or the beard of a recipe after defaults.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HairSpec {
-    pub style: HairStyle,
+    pub style: Style,
     /// The seed of the hair, or of the face when the hair has none.
     pub seed: u32,
     pub length: f32,
     pub density: f32,
     /// The curl of the hair, or of its style when the hair has none.
     pub curl: f32,
+    /// How far the outline of the hair goes back at the temples, from 0 to 1. The body gives
+    /// it: a little on a woman, more on a man, and more with age. A beard has 0.
+    pub temples: f32,
     /// The colour as sRGB: that of the recipe, or that of the brows.
     pub tint: [u8; 3],
     pub gray: f32,
@@ -39,27 +142,49 @@ pub struct HairSpec {
 /// The inputs of the rest geometry of the hair. Colour and motion are not among them.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct HairShape {
-    pub style: HairStyle,
+    pub style: Style,
     pub seed: u32,
     pub length: f32,
     pub density: f32,
     pub curl: f32,
+    pub temples: f32,
 }
 
 impl HairSpec {
-    fn of(recipe: &HumanRecipe) -> Option<Self> {
-        let hair = recipe.hair.as_ref()?;
-        Some(Self {
-            style: hair.style,
-            seed: hair.seed.unwrap_or(recipe.face.seed),
-            length: hair.length as f32,
-            density: hair.density as f32,
-            curl: hair.curl.unwrap_or(hair.style.default_curl()) as f32,
-            tint: (hair.tint.as_deref().and_then(parse_color))
-                .unwrap_or_else(|| default_tint(&recipe.face)),
-            gray: hair.gray as f32,
-            motion: hair.motion,
-        })
+    /// The hair or the beard that a recipe asks for. A tint that is no colour counts as absent.
+    pub fn of(recipe: &HumanRecipe, kind: HairKind) -> Option<Self> {
+        let tint = |tint: &Option<String>| tint.as_deref().and_then(parse_color);
+        let own = recipe.hair.as_ref();
+        let color = || own.and_then(|hair| tint(&hair.tint));
+        let color = || color().unwrap_or_else(|| default_tint(&recipe.face));
+        match kind {
+            HairKind::Scalp => own.map(|hair| Self {
+                style: Style::Hair(hair.style),
+                seed: hair.seed.unwrap_or(recipe.face.seed),
+                length: hair.length as f32,
+                density: hair.density as f32,
+                curl: hair.curl.unwrap_or(hair.style.default_curl()) as f32,
+                temples: temples(&recipe.body),
+                tint: color(),
+                gray: hair.gray as f32,
+                motion: hair.motion,
+            }),
+            HairKind::Beard => recipe.beard.as_ref().map(|beard| Self {
+                style: Style::Beard(beard.style),
+                seed: beard.seed.unwrap_or(recipe.face.seed),
+                length: beard.length as f32,
+                density: beard.density as f32,
+                curl: beard.curl.unwrap_or(match own.map(|hair| hair.style) {
+                    // Coiled hair comes with a coiled beard.
+                    Some(HairStyle::TightCoils) => 0.8,
+                    _ => beard.style.default_curl(),
+                }) as f32,
+                temples: 0.0,
+                tint: tint(&beard.tint).unwrap_or_else(|| warmer(color())),
+                gray: beard.gray.or(own.map(|hair| hair.gray)).unwrap_or(0.0) as f32,
+                motion: beard.motion,
+            }),
+        }
     }
 
     pub fn shape(&self) -> HairShape {
@@ -69,14 +194,44 @@ impl HairSpec {
             length: self.length,
             density: self.density,
             curl: self.curl,
+            temples: self.temples,
         }
     }
+}
+
+/// The colour of a beard whose recipe gives none, from that of the hair: a little lighter and
+/// warmer, as beards are. Below black hair the beard stays nearly black.
+fn warmer(tint: [u8; 3]) -> [u8; 3] {
+    let share = [0.08, 0.045, 0.02];
+    let brightest = f32::from(tint[0].max(tint[1]).max(tint[2]));
+    let much = (brightest / 40.0).clamp(0.3, 1.0);
+    std::array::from_fn(|c| {
+        let value = f32::from(tint[c]);
+        (value + (255.0 - value) * share[c] * much).round() as u8
+    })
+}
+
+/// How far the outline of the hair goes back at the temples of a body.
+fn temples(body: &Body) -> f32 {
+    let aged = ((body.age - 0.5) / 0.5).clamp(0.0, 1.0);
+    let (woman, man) = (0.18 + 0.2 * aged, 0.5 + 0.7 * aged);
+    (woman + (man - woman) * body.gender).clamp(0.0, 1.0) as f32
 }
 
 impl ValidatedRecipe {
     /// The hair after defaults, or `None` for a bare scalp.
     pub fn hair(&self) -> Option<HairSpec> {
-        HairSpec::of(self.recipe())
+        self.hair_of(HairKind::Scalp)
+    }
+
+    /// The beard after defaults, or `None` for a clean shaven face.
+    pub fn beard(&self) -> Option<HairSpec> {
+        self.hair_of(HairKind::Beard)
+    }
+
+    /// The hair or the beard after defaults.
+    pub fn hair_of(&self, kind: HairKind) -> Option<HairSpec> {
+        HairSpec::of(self.recipe(), kind)
     }
 }
 
@@ -153,32 +308,96 @@ fn mix(seed: u32) -> u64 {
     x ^ (x >> 31)
 }
 
-/// The skin of a recipe with the roots of its hair. The layer [`SCALP`] takes the seed, the
-/// colour and the shape of the hair, unless the recipe sets them. Without hair the layer is
-/// off, unless the recipe names it: that is the skin of a shaved head.
+/// The skin of a recipe with the roots of its hair and its beard: the layers [`SCALP`] and
+/// [`STUBBLE`]. Each takes the seed, the colour and the shape of its hair, unless the recipe
+/// sets them. Without hair the scalp is bare, unless the recipe names its layer: that is the skin
+/// of a shaved head. A man without a beard has shaved it.
 pub fn rooted_skin(recipe: &HumanRecipe) -> Skin {
     let mut skin = recipe.skin.clone();
-    let Some(hair) = HairSpec::of(recipe) else {
-        return skin;
-    };
-    let layer = skin.layers.entry(SCALP.into()).or_default();
-    layer.seed.get_or_insert(hair.seed);
-    let [r, g, b] = hair.tint;
-    let parted = matches!(hair.style, HairStyle::LooseWaves | HairStyle::WovenBraid);
-    let number = |value: f32| FaceInput::Number(f64::from(value));
-    for (name, value) in [
-        ("tint", FaceInput::Color(format!("#{r:02x}{g:02x}{b:02x}"))),
-        ("gray", number(hair.gray)),
+    let number = |value: f32| FaceInput::Number(f64::from(value.clamp(0.0, 1.0)));
+    for kind in HairKind::ALL {
+        let Some(hair) = HairSpec::of(recipe, kind) else {
+            continue;
+        };
         // Thin hair shows more of the skin.
-        (
-            "strength",
-            number((0.62 + 0.3 * (hair.density - 1.0)).clamp(0.0, 1.0)),
-        ),
-        ("part", number(f32::from(u8::from(parted)))),
+        let dense = hair.density - 1.0;
+        let (name, own) = match hair.style {
+            Style::Hair(style) => {
+                let parted = [HairStyle::LooseWaves, HairStyle::WovenBraid].contains(&style);
+                let own = vec![
+                    ("strength", number(0.62 + 0.3 * dense)),
+                    ("part", number(f32::from(u8::from(parted)))),
+                    ("temples", number(hair.temples)),
+                ];
+                (SCALP, own)
+            }
+            Style::Beard(style) => {
+                // How dark the skin is, and how long the stubs are. A grown beard needs the
+                // whole ground, which closes the skin between its hairs. A moustache and a goatee
+                // need it only at their place: the face around them has a shaved beard.
+                let (amount, length) = match style {
+                    BeardStyle::Stubble => (0.8, 1.0),
+                    BeardStyle::ShortBeard | BeardStyle::FullBeard | BeardStyle::LongBeard => {
+                        (1.0, 0.8)
+                    }
+                    BeardStyle::Moustache => (0.25, 0.15),
+                    BeardStyle::Goatee => (0.3, 0.2),
+                };
+                let mut own = vec![
+                    ("amount", number(amount + 0.3 * dense)),
+                    ("length", number(length)),
+                ];
+                if matches!(style, BeardStyle::Moustache | BeardStyle::Goatee) {
+                    own.push(("lip", number(1.0 + 0.3 * dense)));
+                }
+                if style == BeardStyle::Goatee {
+                    own.push(("chin", number(1.0 + 0.3 * dense)));
+                }
+                (STUBBLE, own)
+            }
+        };
+        let [r, g, b] = hair.tint;
+        let color = FaceInput::Color(format!("#{r:02x}{g:02x}{b:02x}"));
+        let layer = skin.layers.entry(name.into()).or_default();
+        layer.seed.get_or_insert(hair.seed);
+        let shared = [("tint", color), ("gray", number(hair.gray))];
+        for (name, value) in shared.into_iter().chain(own) {
+            layer.inputs.entry(name.into()).or_insert(value);
+        }
+    }
+    if HairSpec::of(recipe, HairKind::Beard).is_none() {
+        shave(recipe, &mut skin);
+    }
+    skin
+}
+
+/// A man without a beard has shaved it: the roots show through the skin of his jaw and his upper
+/// lip, the more the darker his hair is. The recipe can set the layer, or switch it off.
+fn shave(recipe: &HumanRecipe, skin: &mut Skin) {
+    let man = ((recipe.body.gender as f32 - 0.55) / 0.3).clamp(0.0, 1.0);
+    if man == 0.0 && !skin.layers.contains_key(STUBBLE) {
+        return;
+    }
+    let hair = HairSpec::of(recipe, HairKind::Scalp);
+    let (tint, gray) = match &hair {
+        Some(hair) => (hair.tint, hair.gray),
+        None => (default_tint(&recipe.face), 0.0),
+    };
+    let [r, g, b] = tint;
+    let light = (0.30 * f32::from(r) + 0.59 * f32::from(g) + 0.11 * f32::from(b)) / 255.0;
+    let seed = skin.seed.unwrap_or(recipe.face.seed);
+    let rolled = (mix(seed ^ 0x5348_4156) % 1024) as f32 / 1023.0;
+    let shows = (1.2 - 1.4 * light).clamp(0.3, 1.1) * (1.0 - 0.4 * gray);
+    let number = |value: f32| FaceInput::Number(f64::from(value.clamp(0.0, 1.0)));
+    let layer = skin.layers.entry(STUBBLE.into()).or_default();
+    for (name, value) in [
+        ("amount", number(man * shows * (0.25 + 0.10 * rolled))),
+        ("length", number(0.05 + 0.10 * rolled)),
+        ("tint", FaceInput::Color(format!("#{r:02x}{g:02x}{b:02x}"))),
+        ("gray", number(gray)),
     ] {
         layer.inputs.entry(name.into()).or_insert(value);
     }
-    skin
 }
 
 /// The layer of the skin that shows the roots of the hair.
@@ -229,13 +448,13 @@ impl ScalpChart {
     }
 
     /// Whether a polygon with these directions lies on the scalp. The face, the neck and the
-    /// folds of the ears do not. One ring of polygons past the hairline does.
+    /// folds of the ears do not. One ring of polygons past the hairline does, and the skin
+    /// before the ear, where a sideburn grows.
     pub fn holds(rays: &[Vec3]) -> bool {
         !rays.iter().any(|p| {
-            p.y < -1.02
-                || p.x.abs() > 1.055
-                || (p.y < -0.23 && p.z > -0.20)
-                || (p.y < 0.04 && p.z > 0.48)
+            let before_ear = p.x.abs() > 0.80 && p.y > -0.60 && p.z > 0.02 && p.z < 0.52;
+            let low = (p.y < -0.23 && p.z > -0.20) || (p.y < 0.04 && p.z > 0.48);
+            p.y < -1.02 || p.x.abs() > 1.055 || (low && !before_ear)
         })
     }
 
@@ -246,9 +465,141 @@ impl ScalpChart {
     }
 }
 
+/// The chart of the beard: the lower face of the reference head of `hm08`, unrolled flat like a
+/// mask. The mouth is a hole in it. The x axis runs to the left of the human and the y axis from
+/// the nose over the chin and the throat to the neck. The unit is the width of the head, and a
+/// length on the chart is about the length on the skin: a part of the skin gets longer or
+/// shorter by a third at most. `scripts/beard-chart.py` made the table.
+#[derive(Debug)]
+pub struct BeardChart(BTreeMap<u32, Vec2>);
+
+impl BeardChart {
+    /// The first corner of the unit square of the chart, and its size.
+    const CORNER: Vec2 = Vec2::new(-1.2, -0.2);
+    const SIZE: Vec2 = Vec2::new(2.4, 1.3);
+
+    pub fn hm08() -> &'static Self {
+        static CHART: OnceLock<BeardChart> = OnceLock::new();
+        CHART.get_or_init(|| {
+            let table = include_bytes!("profile/hm08/beard.bin").as_chunks::<6>().0;
+            let rows = table.iter().map(|&[a, b, c, d, e, f]| {
+                let at = [[c, d], [e, f]].map(|v| f32::from(i16::from_le_bytes(v)) / 16384.0);
+                (u32::from(u16::from_le_bytes([a, b])), Vec2::from(at))
+            });
+            Self(rows.collect())
+        })
+    }
+
+    /// The place of a vertex of the body, or `None` for a vertex outside the chart.
+    pub fn place(&self, vertex: u32) -> Option<Vec2> {
+        self.0.get(&vertex).copied()
+    }
+
+    /// The place of a point of the unit square, which roots and canvases use.
+    pub fn from_unit(at: Vec2) -> Vec2 {
+        Self::CORNER + at * Self::SIZE
+    }
+
+    pub fn to_unit(place: Vec2) -> Vec2 {
+        (place - Self::CORNER) / Self::SIZE
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_beard_chart_is_the_same_on_both_sides() {
+        let chart = BeardChart::hm08();
+        assert_eq!(chart.0.len(), 1089);
+        let places = chart.0.values().copied().collect::<Vec<_>>();
+        for place in &places {
+            let unit = BeardChart::to_unit(*place);
+            assert!(unit.cmpge(Vec2::ZERO).all() && unit.cmple(Vec2::ONE).all());
+            assert!(BeardChart::from_unit(unit).distance(*place) < 1e-6);
+            let twin = *place * Vec2::new(-1.0, 1.0);
+            assert!(places.iter().any(|p| p.distance(twin) < 1e-4), "{place}");
+        }
+    }
+
+    #[test]
+    fn a_beard_takes_what_it_does_not_set_from_the_hair() {
+        let of = |text: &str| HairSpec::of(&recipe(text), HairKind::Beard).unwrap();
+        let hair = r##","hair":{"style":"loose_waves","seed":7,"tint":"#a06030","gray":0.4}"##;
+        let both = of(&format!(r##"{hair},"beard":{{"style":"full_beard"}}"##));
+        // The beard is a little lighter and warmer.
+        assert_eq!((both.tint, both.gray), ([0xa8, 0x67, 0x34], 0.4));
+        assert_eq!(both.style, Style::Beard(BeardStyle::FullBeard));
+        assert_eq!(both.curl, BeardStyle::FullBeard.default_curl() as f32);
+        let own = r##"{"style":"goatee","tint":"#102030","gray":0}"##;
+        let own = of(&format!(r##"{hair},"beard":{own}"##));
+        assert_eq!((own.tint, own.gray), ([0x10, 0x20, 0x30], 0.0));
+    }
+
+    #[test]
+    fn a_beard_has_a_shadow_on_the_skin() {
+        let skin = |text: &str| rooted_skin(&recipe(text));
+        let beard = |style: &str| {
+            let layers = skin(&format!(
+                r##","beard":{{"style":"{style}","tint":"#a06030"}}"##
+            ))
+            .layers;
+            assert!(!layers.contains_key(SCALP));
+            layers[STUBBLE].clone()
+        };
+        let amount = |style| match beard(style).inputs["amount"] {
+            FaceInput::Number(amount) => amount,
+            _ => panic!("a number"),
+        };
+        assert_eq!(
+            beard("full_beard").inputs["tint"],
+            FaceInput::Color("#a06030".into())
+        );
+        // A grown beard needs the whole ground. Around a goatee the face is shaved.
+        assert!(amount("full_beard") > amount("stubble"));
+        assert!(amount("stubble") > 2.0 * amount("goatee"));
+        let whole = |style, place| beard(style).inputs.get(place) == Some(&FaceInput::Number(1.0));
+        let places = |style| (whole(style, "lip"), whole(style, "chin"));
+        assert_eq!(places("moustache"), (true, false));
+        assert_eq!(places("goatee"), (true, true));
+        assert_eq!(places("full_beard"), (false, false));
+        // A recipe can set each value, or switch the layer off.
+        let mut own = recipe(r##","beard":{"style":"stubble"}"##);
+        let layer = own.skin.layers.entry(STUBBLE.into()).or_default();
+        let set = FaceInput::Number(0.1);
+        layer.inputs.insert("amount".into(), set.clone());
+        layer.enabled = false;
+        let layer = &rooted_skin(&own).layers[STUBBLE];
+        assert_eq!((layer.enabled, &layer.inputs["amount"]), (false, &set));
+        assert!(layer.inputs.contains_key("tint"));
+    }
+
+    #[test]
+    fn a_man_without_a_beard_has_shaved_it() {
+        let of = |gender: f64, more: &str| {
+            let body = format!(r#","body":{{"gender":{gender}}}"#);
+            rooted_skin(&recipe(&(body + more)))
+        };
+        let amount = |skin: &Skin| match skin.layers[STUBBLE].inputs["amount"] {
+            FaceInput::Number(amount) => amount,
+            FaceInput::Color(_) => panic!("a number"),
+        };
+        assert!(!of(0.0, "").layers.contains_key(STUBBLE));
+        let hair = |tint: &str| {
+            let hair = format!(r#","hair":{{"style":"textured_crop","tint":"{tint}"}}"#);
+            amount(&of(1.0, &hair))
+        };
+        let (dark, fair) = (hair("#1c1511"), hair("#b89a6a"));
+        assert!(
+            (0.2..0.45).contains(&dark) && fair < 0.7 * dark,
+            "{dark} {fair}"
+        );
+        // The recipe has the last word.
+        let own = r#","skin":{"layers":{"stubble":{"enabled":false,"inputs":{"amount":0.5}}}}"#;
+        let own = of(1.0, own);
+        assert!(!own.layers[STUBBLE].enabled && amount(&own) == 0.5);
+    }
 
     fn recipe(hair: &str) -> HumanRecipe {
         let text = format!(

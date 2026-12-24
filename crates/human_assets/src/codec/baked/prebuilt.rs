@@ -1,33 +1,38 @@
 //! Runtime bake. Retain the original vertex order for LOD, inspection and
 //! simulation. Bind the geometry to the exact package, paint and clip inputs.
 use super::*;
-use crate::{export::body_material, generate::Assembled};
-use bevy_human_hair::{HairBuild, PackedHair};
+use crate::{
+    export::body_material,
+    generate::{Assembled, HairBuilds},
+};
+use bevy_human_hair::{HairBuild, HairKind, PackedHair};
 use human_core::{
     animation::ANIMATION_ADAPTER_VERSION,
     build::{GeneratedHuman, GeneratedPart, GenerationProducts, ProductKeys, ResolvedHuman},
-    face::{
-        self, FaceKind,
-        eyebrows::{ATLAS, BrowShape},
-    },
+    face::{self, FaceKind},
     geometry::RenderGeometry,
     rig::{BoneDefinition, FittedRig},
     skin,
 };
 
-/// Version 4 has refined surfaces with the triangles of their logical mesh.
-pub const PREBUILT_VERSION: u32 = 4;
+/// Version 4 has refined surfaces with the triangles of their logical mesh. Version 5 has no
+/// version of the brow image any more: the hairs of brows and lashes are in the build key.
+/// Version 6 has the guides of the hair and of the beard beside their surfaces.
+pub const PREBUILT_VERSION: u32 = 6;
 
-/// The hair that a file was baked with.
+/// The hair or the beard that a file was baked with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PrebuiltHair {
+    pub kind: HairKind,
     /// The programs and the builder that made the hair.
     pub generator: ContentDigest,
     /// The shape of the hair on the fitted head.
     pub fit: ContentDigest,
     /// The fiber atlas of its texture coordinates.
     pub atlas: ContentDigest,
+    /// How many integers and floats of the guide sections belong to it.
+    pub guides: [u32; 2],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,8 +41,6 @@ pub struct PrebuiltDependencies {
     pub variant: ContentDigest,
     /// Material ID and the selected package digest or procedural image key.
     pub materials: Vec<(AssetId, ContentDigest)>,
-    /// Width, height and layout version of the brow atlas.
-    pub brow_atlas: Option<(u32, u32, u32)>,
     /// Clip asset, source revision digest and animation adapter version.
     pub clip: Option<(AssetId, ContentDigest, u32)>,
 }
@@ -53,9 +56,10 @@ pub(super) struct GameData {
     landmarks: Vec<Vec<u32>>,
     source_to_target: Vec<u32>,
     diagnostics: Vec<human_core::HumanError>,
-    pub(super) hair: Option<PrebuiltHair>,
+    pub(super) hair: Vec<PrebuiltHair>,
+    /// The guides of each hair, in the order of `hair`.
     #[serde(skip)]
-    pub(super) guides: Option<PackedHair>,
+    pub(super) guides: Vec<PackedHair>,
     #[serde(skip)]
     pub(super) positions: Vec<Vec3>,
     #[serde(skip)]
@@ -94,40 +98,28 @@ fn dependencies(
     for kind in keys.face.keys() {
         expected.push((Some(kind.asset()), kind.material()));
     }
-    if let Some(spec) = request.recipe.hair()
-        && bevy_human_hair::STYLES.contains(&spec.style)
-    {
-        expected.push((Some(bevy_human_hair::asset()), bevy_human_hair::material()));
+    for kind in keys.hair.keys() {
+        expected.push((Some(kind.part()), kind.material()));
     }
     if expected.len() != meshes.len() {
         return Err(invalid("surface count changed"));
     }
     let mut materials = Vec::new();
-    let mut brow_atlas = None;
+    let resolved = face::resolved(r);
     for ((asset, id), mesh) in expected.into_iter().zip(meshes) {
         if asset != mesh.asset || mesh.material != id {
             return Err(invalid("prebuilt surface or material changed"));
         }
         let digest = if let Some(kind) = FaceKind::from_material(&id) {
-            if kind == FaceKind::Eyebrows {
-                if !BrowShape::from_face(&r.face).matches_atlas(&mesh.uvs, &mesh.indices) {
-                    return Err(invalid("brow mesh does not match the current atlas"));
-                }
-                brow_atlas = Some((ATLAS.0, ATLAS.1, face::eyebrows::ATLAS_VERSION));
-            }
-            face::image_key(kind, &r.face)?
-        } else if id == bevy_human_hair::material() {
-            bevy_human_hair::image_key(
-                &request
-                    .recipe
-                    .hair()
-                    .ok_or_else(|| invalid("missing hair recipe"))?,
-            )
+            face::image_key(kind, &resolved)?
+        } else if let Some(kind) = HairKind::of_material(&id) {
+            let spec = request.recipe.hair_of(kind);
+            bevy_human_hair::image_key(&spec.ok_or_else(|| invalid("missing hair recipe"))?)
         } else if id == skin::material() {
             let layout = skin::layout(&request.model);
             let layout = layout.as_ref().as_ref().map_err(|why| invalid(why))?;
             let skin = human_core::hair::rooted_skin(r);
-            skin::image_key(&skin, r.face.seed, r.body.age, layout)?
+            skin::image_key(&skin, r.face.seed, r.body.age, r.body.gender, layout, false)?
         } else {
             package(&id)?
         };
@@ -144,24 +136,23 @@ fn dependencies(
     Ok(PrebuiltDependencies {
         variant: keys.variant,
         materials,
-        brow_atlas,
         clip,
     })
 }
 
 /// Check that a hair was made for this request by the generator of this crate.
 fn current(hair: &PrebuiltHair, keys: &ProductKeys) -> bool {
-    hair.generator == bevy_human_hair::generator() && Some(hair.fit) == keys.hair
+    hair.generator == bevy_human_hair::generator() && Some(&hair.fit) == keys.hair.get(&hair.kind)
 }
 
 /// Write a runtime variant. The ordinary baked reader still returns the compact
 /// export. GLB writers continue to consume that same portable representation.
-/// `hair` is the build behind the hair surface of the human. A moving hair has no state in
-/// the file.
+/// `hair` has the builds behind the surfaces of the hair and the beard. Moving hair has no
+/// state in the file.
 pub fn encode_prebuilt(
     request: &ResolvedHuman,
     generated: &GeneratedHuman,
-    hair: Option<&HairBuild>,
+    hair: &HairBuilds,
     human: &ExportHuman,
 ) -> AssetResult<Vec<u8>> {
     if generated.build_key != request.build_key
@@ -170,22 +161,28 @@ pub fn encode_prebuilt(
     {
         return Err(invalid("export and fitted character differ"));
     }
-    let surface = generated
-        .attachments
-        .iter()
-        .find(|part| part.asset == bevy_human_hair::asset());
-    if surface.map(|part| part.geometry.positions.len()) != hair.map(HairBuild::vertices) {
-        return Err(invalid("the hair surface has other guides"));
+    for kind in HairKind::ALL {
+        let mut parts = generated.attachments.iter();
+        let surface = parts.find(|part| part.asset == kind.part());
+        let guides = hair.get(&kind).map(|hair| hair.vertices());
+        if surface.map(|part| part.geometry.positions.len()) != guides {
+            return Err(invalid("the hair surface has other guides"));
+        }
     }
-    let baked = hair.map(|hair| PrebuiltHair {
-        generator: bevy_human_hair::generator(),
-        fit: hair.key,
-        atlas: hair.atlas,
+    let guides = hair.values().map(|hair| hair.pack()).collect::<Vec<_>>();
+    let baked = hair.iter().zip(&guides).map(|((kind, hair), guides)| {
+        let count = |n: usize| u32::try_from(n).map_err(|_| AssetError::limit("hair guides"));
+        Ok(PrebuiltHair {
+            kind: *kind,
+            generator: bevy_human_hair::generator(),
+            fit: hair.key,
+            atlas: hair.atlas,
+            guides: [count(guides.integers.len())?, count(guides.floats.len())?],
+        })
     });
-    if !baked
-        .iter()
-        .all(|h| request.product_keys().is_ok_and(|keys| current(h, &keys)))
-    {
+    let baked = baked.collect::<AssetResult<Vec<_>>>()?;
+    let keys = request.product_keys()?;
+    if !baked.iter().all(|hair| current(hair, &keys)) {
         return Err(invalid("the hair belongs to another request"));
     }
     let mut raw = human.clone();
@@ -222,7 +219,7 @@ pub fn encode_prebuilt(
         weights: rig.map(|r| r.weights.clone()).unwrap_or_default(),
         diagnostics: generated.diagnostics.clone(),
         hair: baked,
-        guides: hair.map(HairBuild::pack),
+        guides,
     };
     encode_native(&raw, Some(&data))
 }
@@ -272,10 +269,14 @@ pub fn decode_prebuilt(
     {
         return Err(invalid("stale prebuilt character or dependency"));
     }
-    let wanted = r.hair.as_ref().map(|hair| hair.style);
-    let wanted = wanted.is_some_and(|style| bevy_human_hair::STYLES.contains(&style));
     let keys = request.product_keys()?;
-    if data.hair.is_some() != wanted || !data.hair.iter().all(|hair| current(hair, &keys)) {
+    if !data
+        .hair
+        .iter()
+        .map(|hair| hair.kind)
+        .eq(keys.hair.keys().copied())
+        || !data.hair.iter().all(|hair| current(hair, &keys))
+    {
         return Err(invalid("stale prebuilt hair"));
     }
     if data.render_to_logical.len() != raw.meshes.len()
@@ -341,7 +342,7 @@ pub fn decode_prebuilt(
                     .map_or(Ok(0), own)?,
                 Some(_)
                     if FaceKind::from_material(&mesh.material).is_some()
-                        || mesh.material == bevy_human_hair::material() =>
+                        || HairKind::of_material(&mesh.material).is_some() =>
                 {
                     mesh.positions.len()
                 }
@@ -381,18 +382,15 @@ pub fn decode_prebuilt(
             })
         })
         .collect::<AssetResult<Vec<_>>>()?;
-    let hair = match (&data.hair, &data.guides) {
-        (Some(known), Some(guides)) => {
-            let mut surfaces = parts.iter();
-            let surface = surfaces.find(|part| part.asset == bevy_human_hair::asset());
-            let surface = surface.ok_or_else(|| invalid("missing hair surface"))?;
-            let joints = rig.as_ref().map_or(0, |rig| rig.bones.len());
-            let sizes = (data.positions.len(), joints);
-            let build = HairBuild::unpack(guides, surface, sizes, [known.fit, known.atlas])?;
-            Some(std::sync::Arc::new(build))
-        }
-        _ => None,
-    };
+    let mut hair = HairBuilds::new();
+    for (known, guides) in data.hair.iter().zip(&data.guides) {
+        let surface = parts.iter().find(|part| part.asset == known.kind.part());
+        let surface = surface.ok_or_else(|| invalid("missing hair surface"))?;
+        let joints = rig.as_ref().map_or(0, |rig| rig.bones.len());
+        let sizes = (data.positions.len(), joints);
+        let build = HairBuild::unpack(guides, surface, sizes, [known.fit, known.atlas])?;
+        hair.insert(known.kind, std::sync::Arc::new(build));
+    }
     let geometry = human_core::build::PrebuiltGeometry {
         positions: data.positions,
         body,

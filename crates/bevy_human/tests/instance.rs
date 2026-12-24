@@ -12,7 +12,7 @@ use bevy::{
 use bevy_human::human_core::{self, Capabilities, ErrorCode, HumanRecipe};
 use bevy_human::{
     HumanActive, HumanBuildState, HumanDiagnostics, HumanFailed, HumanOwned, HumanPackageRegistry,
-    HumanPart, HumanPlugin, HumanRequest,
+    HumanPart, HumanPlugin, HumanRequest, shading::SkinMaterial,
 };
 use std::{
     path::PathBuf,
@@ -65,9 +65,9 @@ fn default_recipe() -> HumanRecipe {
         .into_recipe()
 }
 
-fn age_zero() -> HumanRecipe {
+fn oldest() -> HumanRecipe {
     let mut recipe = default_recipe();
-    recipe.body.age = 0.0;
+    recipe.body.age = 1.0;
     recipe
 }
 
@@ -169,9 +169,9 @@ fn assert_ready_body(app: &mut App, entity: Entity, transform: Transform) {
     assert_finite_mesh(app.world(), &handles[0]);
     let child = body_child(app, entity);
     let material = bevy_human::human_material(app.world(), child).expect("material");
-    // The body has the painted skin: a colour image, a normal image and material maps of
-    // 2048 x 2048. The roughness map gives the roughness, and the occlusion is in the same
-    // image.
+    // The body has the painted skin: a colour image, a normal image and two images of material
+    // maps. The roughness map gives the roughness, and the occlusion is in the same image. The
+    // wet film and the thickness are in the image that only the shader of the skin reads.
     assert_eq!(material.base_color, Color::srgba(1.0, 1.0, 1.0, 1.0));
     assert_eq!(material.perceptual_roughness, 1.0);
     assert_eq!(
@@ -179,48 +179,55 @@ fn assert_ready_body(app: &mut App, entity: Entity, transform: Transform) {
         material.metallic_roughness_texture
     );
     assert!(!material.flip_normal_map_y);
-    // The wet lips, and the light through the ears, the nose and the fingers.
-    #[cfg(feature = "material-maps")]
-    {
-        assert_eq!(
-            material.specular_texture,
-            material.metallic_roughness_texture
-        );
-        assert_eq!(material.clearcoat, 1.0);
-        assert!(material.diffuse_transmission > 0.0);
-        assert_eq!(
-            material.diffuse_transmission_texture,
-            material.clearcoat_texture
-        );
-        assert!(
-            app.world()
-                .get::<bevy::light::TransmittedShadowReceiver>(child)
-                .is_some()
-        );
-    }
+    assert_eq!(
+        (material.clearcoat, material.diffuse_transmission),
+        (0., 0.)
+    );
+    let skin = app
+        .world()
+        .get::<MeshMaterial3d<SkinMaterial>>(child)
+        .expect("the material of the skin");
+    let skin = app
+        .world()
+        .resource::<Assets<SkinMaterial>>()
+        .get(skin)
+        .expect("material asset");
+    // The tiles of the fine relief are there with the first skin.
+    assert!(skin.extension.pores.is_some() && skin.extension.furrows.is_some());
+    // A root that is no NPC has the fine colour.
+    let fine = 2 * human_core::skin::SIZE;
+    let plain = human_core::skin::SIZE;
     let textures = [
-        (&material.base_color_texture, TextureFormat::Rgba8UnormSrgb),
-        (&material.normal_map_texture, TextureFormat::Rgba8Unorm),
+        (
+            &material.base_color_texture,
+            TextureFormat::Rgba8UnormSrgb,
+            fine,
+        ),
+        (
+            &material.normal_map_texture,
+            TextureFormat::Rgba8Unorm,
+            plain,
+        ),
         (
             &material.metallic_roughness_texture,
             TextureFormat::Rgba8Unorm,
+            plain,
         ),
-        #[cfg(feature = "material-maps")]
-        (&material.clearcoat_texture, TextureFormat::Rgba8Unorm),
-        #[cfg(feature = "material-maps")]
-        (&material.thickness_texture, TextureFormat::Rgba8Unorm),
+        (&skin.extension.tissue, TextureFormat::Rgba8Unorm, plain),
     ];
     let images = app.world().resource::<Assets<Image>>();
-    for (texture, format) in textures {
+    for (texture, format, size) in textures {
         let image = images
             .get(texture.as_ref().expect("skin image"))
             .expect("image asset");
-        assert_eq!(image.width(), human_core::skin::SIZE);
-        assert_eq!(image.height(), human_core::skin::SIZE);
+        assert_eq!((image.width(), image.height()), (size, size));
         assert_eq!(image.texture_descriptor.format, format);
-        // The mip levels from 2048 to 1 follow the pixels.
-        assert_eq!(image.texture_descriptor.mip_level_count, 12);
-        let pixels: usize = (0..12).map(|level| (2048usize >> level).pow(2) * 4).sum();
+        // The mip levels from the full size to 1 follow the pixels.
+        let levels = size.ilog2() + 1;
+        assert_eq!(image.texture_descriptor.mip_level_count, levels);
+        let pixels: usize = (0..levels)
+            .map(|level| (size as usize >> level).pow(2) * 4)
+            .sum();
         assert_eq!(image.data.as_ref().expect("pixels").len(), pixels);
     }
 }
@@ -326,7 +333,7 @@ fn real_package_installs_reloads_and_isolates_humans() {
     );
     app.world_mut()
         .entity_mut(stale)
-        .insert(HumanRequest::from_recipe(age_zero()));
+        .insert(HumanRequest::from_recipe(oldest()));
     app.update();
     let inline = app
         .world_mut()
@@ -346,7 +353,7 @@ fn real_package_installs_reloads_and_isolates_humans() {
     let reference = app
         .world_mut()
         .spawn((
-            HumanRequest::from_recipe(age_zero()),
+            HumanRequest::from_recipe(oldest()),
             Transform::from_xyz(-2.0, 0.0, 1.0),
         ))
         .id();

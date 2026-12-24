@@ -60,7 +60,25 @@ The UAL selection pins both GLB hashes, joint names, parent names, skin order, a
 The importer accepts only embedded GLB buffers and LINEAR TRS tracks for this profile.
 It never opens glTF URLs or reads the FBX variants.
 
-A rewrite and an import write to an owned temporary directory next to the destination.
+## The motions of this project
+
+```sh
+cargo run --locked --release -p human_tool -- build-motion \
+  --rig-package assets/packs/ual.core/desktop-ual1-v3/manifest.human.pack.json \
+  --revision people-v1 --output assets/packs/human.motion/people-v1
+```
+
+`human.motion` holds loops of people who stand at ease. They come from code, `human_tool/src/motion`:
+`body.rs` turns a pose in the words of an animator (the weight on a leg, the turn of the hips, the place of a hand) into the
+joints of the UAL skeleton, and `clips.rs` has the poses of each clip and what moves between them. Every wave has a whole
+number of turns in the loop, so no loop has a seam. The package has no rig: it locks `ual.core` and moves its joints.
+A recipe that plays a clip of it pins both packages.
+
+A new or changed motion needs a new revision of the package, and each pin moves to it.
+
+## How a package is written
+
+A rewrite, an import, and a build write to an owned temporary directory next to the destination.
 The runtime decoder reopens and validates it before the directory is renamed.
 An existing destination is an error. The output must be outside all source roots. Source files are read only.
 
@@ -96,7 +114,8 @@ S6 uses the anatomical data to fit UAL1 and apply the native skin-weight rules.
 
 `ual.core` contains both source node hierarchies, rest TRS values, inverse binds,
 65 canonical skin slots, and all 240 separately identified clip payloads.
-Ordinary clips use `ual.core/animations/in_place/<name>`.
+Ordinary clips use `ual.core/animations/in_place/<name>`, and those of `human.motion` use
+`human.motion/animations/in_place/<name>`.
 Motion clips use `ual.core/animations/root_motion/<name>`.
 Source-static offsets and all scale tracks are retained for the fitted-rig adapter.
 S7 adapts selected clips lazily and does not reinterpret MakeHuman geometry from the clips.

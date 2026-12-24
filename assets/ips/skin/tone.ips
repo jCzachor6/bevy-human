@@ -3,7 +3,8 @@
 //
 // A recipe sets the tone with the input `tone`. Without it the seed rolls a tone from
 // very light to very dark skin, all with the same probability, and a small shift of
-// the undertone to yellow or to pink.
+// the undertone to yellow or to pink. The skin of a man (`gender` 1) is a little darker and
+// redder than that of a woman with the same roll.
 //
 // Maps: the roughness and the reflections of the plain skin. bevy-human gives them to
 // each pixel that no region owns, as it gives the tone.
@@ -13,11 +14,13 @@ import skin from "skin.ips"
 asset SkinTone {
   size 1x1
   input color tone = #00000000
+  input f32 gender = 0.5
   output roughness finish
   output specular shine
 
-  // From very light to very dark skin.
-  palette depth = [#f3dbcb, #e9c3a7, #dcaa88, #c99271, #b17a57, #94613f, #764b30, #583725, #3e271c]
+  // From very light to very dark skin, after measured skin: the lightness L* goes from 79 to
+  // 23 and the chroma stays between 12 and 22. Skin is less yellow than most painters make it.
+  palette depth = [#dcbeac, #d2ad99, #c69d87, #b68d76, #a37b64, #8d6752, #745342, #5d4235, #47342b]
 
   draw {
     // Roll in one named stream, whatever the input, so a tone that a recipe sets does
@@ -28,10 +31,11 @@ asset SkinTone {
     stream.pop()
     base = ramp(depth, t)
     if (under > 0.0) {
-      base = color.mix(base, #c4a058, under * 0.14)
+      base = color.mix(base, color.mul(base, #fff2cc), under * 0.7)
     } else {
-      base = color.mix(base, #d07c78, (0.0 - under) * 0.14)
+      base = color.mix(base, color.mul(base, #fde0dc), (0.0 - under) * 0.7)
     }
+    base = color.mul(base, color.mix(#ffffff, #f2e5e0, clamp(gender, 0.0, 1.0)))
     if (tone.a != 0) {
       base = tone
     }

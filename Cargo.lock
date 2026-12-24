@@ -3103,6 +3103,7 @@ dependencies = [
  "infinite_props",
  "serde",
  "serde_json",
+ "wgpu",
 ]
 
 [[package]]

@@ -5,7 +5,7 @@ import bevy_pbr::{
     render::{mesh_bindings::mesh, pbr_functions},
 };
 import bevy_human_hair::render::common::{
-    hair, strand_at, sample_color, sample_surface, strand_coverage, sharpen,
+    hair, strand_at, sample_fiber, sample_flow, strand_coverage, sharpen,
     NO_STRAND,
 };
 
@@ -25,8 +25,8 @@ fn cut(in: VertexOutput) {
     let light = in.color.w;
     @if(!VERTEX_COLORS)
     let light = 1.0;
-    let fiber = sample_surface(strand).ba;
-    let alpha = strand_coverage(sample_color(strand).a, strand, fiber, light);
+    let flow = sample_flow(strand);
+    let alpha = strand_coverage(strand, sample_fiber(strand), flow, light);
     let sharp = sharpen(alpha);
     // A single strand is thinner than a texel of a shadow map and would leave a row of
     // dots. The color pass moves its sides, so it writes the depth of the strand itself.
@@ -37,7 +37,7 @@ fn cut(in: VertexOutput) {
     // pixel. Write depth only where it covers all of them, so that the hair behind
     // shows through the other samples.
     @if(HAIR_MULTISAMPLED)
-    if sharp * covered_samples(strand, 1.0) < 1.0 {
+    if sharp * covered_samples(strand, 1.0, flow.w) < 1.0 {
         discard;
     }
     @if(!HAIR_MULTISAMPLED)

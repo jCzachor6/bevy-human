@@ -27,6 +27,7 @@ asset SkinLids {
   input color tone = #00000000
   input f32 side = 0.0
   input f32 age = 0.0
+  input f32 gender = 0.5
   input color lips = #00000000
   input f32 lid_shade = -1.0
   input f32 under_eye = -1.0
@@ -102,14 +103,14 @@ asset SkinLids {
     mo = skin.Mouth(base = m.lip)
     shade = level(lid_shade, seed.initial().fork("lid shade"))
     lash = color.mix(m.shadow, #211515, 0.75)
-    // A darker lid is browner, toward the colour of a fold.
-    lid = color.mix(m.lid, color.mix(m.shadow, #532925, 0.35), 0.38 + 0.55 * shade)
+    // A darker lid is a little browner, toward the colour of a fold.
+    lid = color.mix(m.lid, color.mix(m.shadow, #532925, 0.22), 0.30 + 0.50 * shade)
 
     layer tint(alpha = surface.source_over) {
       // The lid is darker and redder up to its fold.
-      band(1.0, 1.0, 6.4, 1.8, lid, 80.0 + 150.0 * shade, MIDDLE)
+      band(1.0, 1.0, 6.4, 1.8, lid, 40.0 + 85.0 * shade, MIDDLE)
       // The fold of the lid.
-      band(1.0, 6.9, 7.6, 1.25, color.mix(m.shadow, #532925, 0.42), 70.0 + 105.0 * shade, FOLD)
+      band(1.0, 6.9, 7.6, 1.25, color.mix(m.shadow, #532925, 0.25), 45.0 + 65.0 * shade, FOLD)
       // The line where the lashes grow.
       band(1.0, 2.7, 4.05, 1.15, lash, 138.0, UPPER_LASHES)
       band(1.0, 2.96, 3.72, 0.68, lash, 213.0, UPPER_LASHES)
@@ -238,15 +239,16 @@ asset SkinLids {
   // Use the unpainted skin tone. The colours describe tissue only.
   // The film gets all of its highlights from the surface normals and lights.
   waterline(upper: f32, base: color, lid: color, shadow: color, mucosa: color) {
-    pink = color.mix(base, #ce7777, 0.34)
-    inside = color.mix(lid, mucosa, 0.51)
-    margin(upper, color.mix(pink, shadow, 0.63 * upper), color.mix(inside, shadow, 0.58 * upper))
+    pink = color.mix(base, #cf8078, 0.26)
+    inside = color.mix(lid, mucosa, 0.36)
+    margin(upper, color.mix(pink, shadow, 0.55 * upper), color.mix(inside, shadow, 0.48 * upper))
     glow(0.0, row(0.0, upper), 30.0, 45.0, shadow, 95)
-    // The soft fold in the lacrimal lake straddles both charts.
-    tissue = color.mix(pink, mucosa, 0.62)
-    glow(256.0, row(1.9, upper), 49.0, 44.0, tissue, 255)
-    glow(254.0, row(2.0, upper), 18.0, 14.0, color.mix(tissue, #ad5554, 0.24), 210)
-    glow(256.0, row(2.63, upper), 20.0, 8.0, color.mix(mucosa, shadow, 0.38), 136)
+    // The moist tissue beside the tear duct straddles both charts.
+    tissue = color.mix(base, #d98079, 0.42)
+    glow(256.0, row(1.2, upper), 78.0, 46.0, tissue, 255)
+    glow(256.0, row(1.9, upper), 49.0, 40.0, tissue, 200)
+    glow(254.0, row(2.0, upper), 18.0, 14.0, color.mix(tissue, #b9605a, 0.22), 170)
+    glow(256.0, row(2.7, upper), 20.0, 8.0, color.mix(tissue, shadow, 0.45), 120)
   }
 
   // The relief of one lid. The curved margin of the mesh needs no pore relief. The fold of the upper lid is a soft groove,
@@ -293,6 +295,7 @@ asset SkinLids {
       band(upper, 1.0, 2.5, 2.0, rough_smooth, 48.0, MIDDLE)
       margin(upper, #575757, #343434)
       glow(256.0, row(2.0, upper), 46.0, 42.0, rough_wet, 220)
+      moist(upper, #747474)
     }
     finish = rough
     layer reflection(alpha = surface.source_over) {
@@ -302,7 +305,7 @@ asset SkinLids {
     shine = reflection
     layer film(alpha = surface.source_over) {
       margin(upper, #454545, #c0c0c0)
-      glow(256.0, row(2.0, upper), 46.0, 42.0, coat_wet, 110)
+      moist(upper, #242424)
     }
     wet = film
     layer film_finish(alpha = surface.source_over) {
@@ -317,6 +320,15 @@ asset SkinLids {
       glow(0.0, row(0.0, upper), 30.0, 40.0, shade_fold, 255)
     }
     occluded = occlusion
+  }
+
+  // The mounds at both corners stand off the eye. They are moist and have no film of tears, which
+  // would give a white spark for each lamp.
+  moist(upper: f32, value: color) {
+    for i in 0..3 {
+      glow(256.0, row(1.0, upper), 74.0, 44.0, value, 255)
+      glow(0.0, row(1.0, upper), 44.0, 44.0, value, 255)
+    }
   }
 
   // A soft spot: the full alpha in the middle, nothing at the edge. Eight ovals, each

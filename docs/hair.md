@@ -1,15 +1,15 @@
-# Scalp hair
+# Hair and beards
 
-Five styles fit any head of the hm08 model. A static portrait needs no rig. With a rig, the
-hair follows the head, and with `hair.motion` the [solver](#motion) moves it on the GPU. The
-hair material of `bevy_human_hair` shades the strips.
+Five hairstyles and six beards fit any head of the hm08 model. A static portrait needs no rig. With a
+rig, the hair follows the head and a beard follows the face, and with `hair.motion` or `beard.motion` the
+[solver](#motion) moves long hair on the GPU. The hair material of `bevy_human_hair` shades the strips.
 
 ## Styles
 
 | `hair.style` | Curl | Structure that every seed and curl keeps | Example |
 | --- | --- | --- | --- |
 | `loose_waves` | 0.35 | A part beside the middle. Waves split into locks that end at different heights and frame the cheeks. An inner layer closes the gaps between the waves. | `hair-loose-waves` |
-| `textured_crop` | 0.20 | A whorl near the crown. Tufts fan to the front; the sides, the sideburns and the nape are short. | `hair-textured-crop` |
+| `textured_crop` | 0.20 | A whorl near the crown. Many thin locks run to the front together; the sides, the sideburns and the nape are short. | `hair-textured-crop` |
 | `woven_braid` | 0.25 | A part, a fringe beside the brow, and three strands that cross in turn down to a band and a loose tuft. | `hair-woven-braid` |
 | `tied_tail` | 0.30 | Roots that point to a high tie. The tail opens below its band. Short hairs stay loose at the ears. | `hair-tied-tail` |
 | `tight_coils` | 0.85 | Clusters of coils with their own radius, pitch, phase and length around a dense middle. | `hair-tight-coils` |
@@ -19,8 +19,35 @@ for hair motion. The seed varies the part, the groups, the ends and the stray ha
 length, density and curl of the recipe act within the style. A recolor keeps the seed and the
 geometry. A change of the hair keeps the body, the face and every other image.
 
-A build has 400 to 512 guides and at most 60,000 triangles, whatever its seed, length, density
+A build has 500 to 1,300 guides and at most 55,000 triangles, whatever its seed, length, density
 and curl are. Much long hair has the rows of its strips farther apart to stay in this budget.
+
+### Beards
+
+`beard` has the fields of `hair` and styles of its own. Without it the face is clean shaven. A beard takes the
+gray of the hair and its colour, a little lighter and warmer, unless it sets them. Below coiled hair it is coiled.
+
+| `beard.style` | Curl | What grows |
+| --- | --- | --- |
+| `stubble` | 0.00 | Hairs of 2 mm on the cheeks, the chin, the lip and the throat |
+| `short_beard` | 0.10 | A trimmed beard: 10 mm at the chin, 6 mm on the jaw, 2 mm at the borders |
+| `full_beard` | 0.20 | Up to 21 mm at the chin, with a moustache over the edge of the lip |
+| `long_beard` | 0.30 | A full beard with locks that hang before the chest. With `beard.motion` the solver moves them |
+| `moustache` | 0.10 | From the nose to the lip and past the corners of the mouth |
+| `goatee` | 0.10 | The moustache, the chin and the line between them |
+
+It is the growth of an adult man: closed, high on the cheek, with a sideburn of two to three centimeters that joins the
+hair of the head, and down the throat to the Adam's apple with a rough border. A `density` below 1 makes it thinner,
+lower on the cheek and patchy, with bare places beside the tuft under the lip.
+
+The hairs follow one flow: down and slightly back on the cheeks and the chin, and from the middle to both sides over the
+lip. Below lie strips with 21 separate hairs each, flat on the skin. Over them grow up to three thousand single hairs,
+each with its own tone and gray. The skin below has the layer [`stubble`](skin.md#recipe), which
+`human_core::hair::rooted_skin` switches on, so the border fades from a shadow over short hairs to full ones. A man
+without a beard has the faint shade of a shaved one, and a woman has none.
+
+A beard is a surface of its own, `HumanPart::Beard`, so a helmet can hide the hair and leave the beard. It has at most
+20,000 triangles and shares the fiber images with the hair of the same seed.
 
 ## Inspect the hair
 
@@ -48,7 +75,8 @@ Labels identify a sample of the guides. The dots on each line show the fitted kn
 Use `--mode hair --hair-guide 1027` to follow one guide.
 
 Use `--part human.hair/parts/scalp --isolate` to inspect the batched strips.
-In a game, use `HumanPart::Hair` with `HumanHiddenParts` to hide the same surface.
+In a game, use `HumanPart::Hair` with `HumanHiddenParts` to hide the same surface. The beard is
+`human.hair/parts/beard` and `HumanPart::Beard`.
 The generated ID is internal. Do not add a package pin for it.
 
 ## Chart 1
@@ -78,6 +106,25 @@ the morphed positions and skin weights. The local normal follows the fitted scal
 The unmasked body or fitted proxy supplies clearance. Hair changes the full bounds.
 It leaves body dimensions and the feet origin unchanged.
 
+## The chart of the beard
+
+`human_core::hair::BeardChart` unrolls the lower face of the reference head flat like a mask: chin, jaw, cheeks,
+upper lip and neck. The mouth is a hole in it. X runs to the left of the human and Y from the nose over the chin to
+the neck, in head widths along the skin. A length on the chart is within a third of the length on the skin, and most are
+within a tenth. [face.ips](../assets/ips/hair/face.ips) describes the chart for programs: the borders of a beard on
+the cheek and the neck, the lip, the tuft below the mouth, and how dense a full beard is at each place. Programs that
+paint the skin can import the same library. `scripts/beard-chart.py` made the table of the chart from the reference
+mesh.
+
+A root of a beard is a place on this chart. The unit square of the layout covers X from -1.2 to 1.2 and Y from -0.2 to
+1.1. The first knots of a guide are places on the chart too, with a height above the skin there, so a beard lies on every
+jaw. The optional list `free` tells for each guide the first knot that leaves the skin and the first one that hangs. A
+knot that left the skin goes on in the frame of the place where it left. A hanging knot counts from the lowest point of
+the chin: to the left, down, and forward.
+
+The bones of the jaw and the lips move the skin of the face. Each point of a hair takes the influences of the skin
+below it, so a beard follows speech and every expression.
+
 ## Layout 1
 
 Each style is one program in [assets/ips/hair](../assets/ips/hair) that imports
@@ -93,6 +140,7 @@ Each style is one program in [assets/ips/hair](../assets/ips/hair) that imports
 | `shape` | Per guide | Layer and fiber tile |
 | `path` | Per knot | Offset across the root and offset down the scalp |
 | `profile` | Per knot | Outward lift and half-width |
+| `free` (optional) | Per guide of a beard | The first knot that leaves the skin, and the first one that hangs |
 | `ties` (optional) | Per guide | Bundle from 1, or 0 for loose hair, and the knot at the tie |
 | `bands` (optional) | Per band | Bundle and the knot that a lock of hair winds around |
 
@@ -100,8 +148,9 @@ Offsets and widths are in head widths. At the root, all three offsets are zero.
 The first segment sets the growth direction. The across axis follows increasing U.
 The down axis is the cross product of the across axis and the outward normal.
 Use consecutive ranges from index zero. Each guide has 2 to 64 knots. A layout
-has at most 512 guides and 8 bundles. Layers 0 to 3 are the root layer, main strips, wisps
-and individual strands. A lock ID marks the guides that travel together.
+has at most 6,144 guides and 8 bundles. Layers 0 to 3 are the root layer, main strips, wisps
+and individual strands. A lock ID marks the guides that travel together. A root can lie up to
+0.08 radians outside the scalp: it grows from the nearest point of it.
 
 A program draws on one standard head: an ellipsoid with half axes of 0.5, 0.64 and 0.64 head
 widths across, up and forward. The fitter moves the whole drawing to the real head with one
@@ -110,7 +159,9 @@ Then the body pushes out what lies inside it, and the knots beside a correction 
 Loose hair bends in an arc: the fitter spreads a sharp corner over the knots beside it. Coils
 keep their turns.
 
-Each guide becomes one or more strips. Where a strip turns over, it gets narrow and goes on, so it
+Each guide becomes one or more strips. A guide of the main layer is a round lock: a broad strip
+below, two narrow ones that lean to its sides, and a few separate hairs on top. The strips have rows
+only where the hair bends or changes its width. Where a strip turns over, it gets narrow and goes on, so it
 has no gap. Where hair turns back over a tie, the strip repeats a row with its other side to the
 outside.
 
@@ -122,23 +173,42 @@ at each knot and one set of bone influences for the bundle. A band belongs to it
 ## Roots
 
 The skin under the hair has the layer [`scalp`](skin.md#recipe) in the colour of the hair. It
-closes the small gaps between the locks and makes the hairline soft: the skin gets darker over
-the last centimeter before the hair. Its program shares the hairline and the part with the hair
+closes the small gaps between the locks and shades the skin at the outline and on both sides of
+the part. Its program shares the outline and the part with the hair
 programs and gets their seed. `human_core::hair::rooted_skin` fills in what the recipe does not
 set, so a new colour of the hair paints the skin again.
 
+Every style has the same outline, from tables in `layout.ips`: around the forehead, back at the temple, down
+before the ear, over the ear and down to the nape. Small bays make it uneven, and different on both sides. The
+body tells how far it goes back at the temples: a little on a woman, more on a man, and most on an old one. A
+man has a sideburn, which meets the beard before the ear.
+
+The hair has no line where it begins. [hairline.ips](../assets/ips/hair/hairline.ips) draws the first
+two centimeters of long hair: strips whose fibers leave the skin one after another, and single short
+hairs before them. It combs them as the style does: away from the part or to the tie. The crop draws
+its own, with the flow out of its whorl. The locks of every style begin one after another behind
+the outline, and narrow. The part wavers, and in places the hair crosses it.
+
 ## Fiber maps
 
-[fibers.ips](../assets/ips/hair/fibers.ips) draws one 2048 × 512 atlas. The eight tiles
-contain dense locks, split wisps, flyaways, curls, a single strand, bound hair, tufts and
-coils. `layout::tile` names their numbers. The root is at the top. The program supplies each tile rectangle in pixels. Leave
+[fibers.ips](../assets/ips/hair/fibers.ips) draws one 3072 × 512 atlas of twelve tiles: a dense
+lock, a lock that splits, a few separate hairs, curls, a single strand, bound hair, thin tufts, the
+ribbon of a coil, the hairline, the straight and the coiled hair of a beard, and stray hairs. `layout::tile` names
+their numbers. The root is at the top. The program supplies each tile rectangle in pixels. Leave
 the gutters outside the UV range. Four atlas seeds serve all heads.
 
-Use sRGB for the neutral color and coverage image. Use linear data for the
-normal, roughness, ambient occlusion and anisotropy maps. The scalar output
-`rank` uses the specular output slot. The reader packs it into the green channel
-of the occlusion image. Red retains occlusion. The material uses the rank to
-select gray fibers before it applies the tint. A pigment edit keeps the geometry.
+A tile holds small locks: groups of fibers that lie together, meet toward their tip and end at their
+own length. The fibers lie at three depths. Dark ones close the tile from below, and few bright ones
+run on top. Fibers side by side form bunches with a common tone, depth and tilt of the highlight. A
+bunch is about as wide as the strands that the eye sees at the distance of a portrait. The sides of
+a strip are ragged, so two strips that lie together show no border.
+
+The program draws the same fibers once for each value, and `FiberMap` names the images: the color with
+the coverage, the normal, the occlusion image and the anisotropy. The occlusion image holds the depth of
+the fiber in its tile, the gray rank, the value of the small lock and the grain, most of which is
+that of the bunch. The renderer packs what the material reads into two images. With block
+compression they take 4.2 MB, and every actor with one of the four atlases shares them.
+A pigment edit keeps the geometry and the images.
 
 ## Material
 
@@ -155,7 +225,8 @@ not need the face `material-maps` feature.
   and weighs each sample like a lamp in that direction.
 - Each fiber has a narrow white reflection, a broader reflection in the color of the
   hair, and a little transmitted light at thin edges against the light. Roughness,
-  cuticle tilt and shine vary between groups of strips, small locks and fibers. Where a
+  cuticle tilt and shine vary most between bunches of fibers, and less between small locks and
+  groups of strips, so a highlight breaks up into thin strands. Where a
   pixel holds fibers with different directions or tilts, the reflection widens instead
   of flickering.
 - The atlas direction passes through the fitted frame of each strip: U across the strip,
@@ -168,7 +239,7 @@ not need the face `material-maps` feature.
   The vertex color holds the shell normal in the frame of the vertex, so it follows
   skinning, and the light that reaches the vertex through the hair above it. A map of the
   shell with cells of 4 mm holds the height of the outer hair within 6 mm of each cell.
-  Half of the light remains 6 mm below that height.
+  Half of the light remains 9 mm below that height, and fibers pass a part of the rest on.
 - Strips lie at an angle to the hair around them, often by more than a reflection is
   wide. `strand_attributes` turns the frame of each strip toward the direction of the hair
   within 12 mm, so a highlight crosses the strips. A strip that lies across the hair around
@@ -200,7 +271,7 @@ tile to its own layer of a texture array, so no level samples a neighbouring til
 colors are dilated inside each tile before the levels are built, and the levels keep the
 share of covered texels, so the mask stays stable without MSAA.
 
-- The hair thins out over the last 7 mm toward its edge, on the forehead and along
+- The locks thin out over the last 12 mm toward the edge of the hair, on the forehead and along
   the face. Small locks taper off one after another, and with MSAA the last strands cover
   only some samples of a pixel. Each strand keeps a whole number of samples: a share
   between two samples shows as a row of dots. `strand_attributes` finds the edge on the
@@ -209,12 +280,13 @@ share of covered texels, so the mask stays stable without MSAA.
   above them. Hair that grows from the edge into the hair, as under a tail, has points of its
   own and thins out less. The tips of the strips stay whole, but a short strip that already
   thinned out along the edge does not come back at its tip.
-- The second texture coordinates hold four values for each vertex: the group of the strip
-  with the distance from its root, and the tile with a value that rises toward the edge
-  of the hair. `strips::Strand` packs and unpacks them, and the depth and shadow passes read them
-  too.
-- In the outer hair, fibers leave the scalp some way from the root of their strip: up to 5 mm at the
-  edge of the hair, which stays soft, and up to 2 mm inside, so a part is a thin, uneven line. They
+- The two pairs of texture coordinates hold seven values for each vertex: the place across the strip
+  and its width, the place along it, the length, the group and the tile of the strip, and a value that
+  rises toward the edge of the hair. `strips::Strand` packs and unpacks them, and the depth and shadow
+  passes read them too. The width makes the fibers run straight through a piece of a strip that gets
+  narrower.
+- In the outer hair, bunches of fibers leave the scalp some way from the root of their strip: up to 9 mm
+  at the edge of the hair and up to 5 mm inside, so a part is an uneven line. They
   also end at different distances from the sides of the strip. The hair below stays closed, so the
   scalp does not show through.
 - Hair on its way to a tie lies flat on the head. The side strips of its locks have less than a third
@@ -236,10 +308,12 @@ the same color and the same main locks as the full hair, in the same places.
 
 | Level | Strips | Triangles, at most | Longest atlas edge | Motion |
 | --- | --- | --- | --- | --- |
-| L0 | All strips and single strands | 60,000 | 2048 px | The solver, if the recipe asks for it |
-| L1 | No single strands, and rows only where a strip bends | 18,000 | 1024 px | Skinning |
-| L2 | Joined strips. A coil becomes a curl on its axis | 5,000 | 512 px | Skinning |
-| L3 | Few wide strips without gaps | 900 | 256 px | Skinning |
+| L0 | All strips and single strands | 55,000 | 3072 px | The solver, if the recipe asks for it |
+| L1 | No single strands, and rows only where a strip bends | 18,000 | 1536 px | Skinning |
+| L2 | Joined strips. A coil becomes a curl on its axis | 5,000 | 768 px | Skinning |
+| L3 | Few wide strips without gaps | 900 | 384 px | Skinning |
+
+A beard has the same levels with at most 20,000, 7,000, 1,800 and 300 triangles.
 
 `levels::reduce` joins the strips that lie together, the nearest first, until the level fits its
 budget. A joined strip has the outline of its members and lies on their outer side. The order is the
@@ -290,6 +364,9 @@ nothing skins it twice. The [host guide](integration.md#moving-hair) tells how `
 | `woven_braid` | The braid as one piece, and the fringe |
 | `tied_tail` | The hair past the tie, and the short hair at the ears |
 | `tight_coils` | The outside of the coils, a few millimeters |
+| `long_beard` | The locks below the jaw. They follow the chin and lie on the chest |
+
+The other beards stay on the skin.
 
 The solver of an actor takes 2 to 5 MB. With `gpu4` its own mesh takes 4 to 11 MB more, half of it in
 the main memory. Actors with the same hair on the same dressed body share 6 to 15 MB of rest data. Read

@@ -7,6 +7,7 @@ use crate::{AssetError, AssetResult};
 use human_core::{
     ContentDigest, Vec3,
     export::{BakedClip, ExportHuman, ExportMesh, ExportRig},
+    hair::HairKind,
     rig::{LocalTransform, gpu4_weights, validate_gpu_capacity},
 };
 use human_face::MapKind;
@@ -362,9 +363,21 @@ fn animation_json(
             "target": { "node": joint, "path": path },
         }));
     };
-    for joint in 0..joints {
-        let track = || clip.samples.iter().map(move |sample| sample[joint]);
-        if animated.0[joint] {
+    // A viewer knows no helper joints, so the file has a track for each of them.
+    let helpers = rig.helpers();
+    let own = (0..joints).map(|joint| (joint, joint, None));
+    let driven = helpers
+        .iter()
+        .filter(|helper| helper.driver < joints)
+        .map(|helper| (helper.joint, helper.driver, Some(helper)));
+    for (joint, source, helper) in own.chain(driven) {
+        let track = || {
+            clip.samples.iter().map(move |sample| match helper {
+                Some(helper) => helper.follow(&sample[source]),
+                None => sample[source],
+            })
+        };
+        if animated.0[source] {
             let values = track().flat_map(|l| l.translation.to_array()).collect();
             channel(builder, joint, "translation", values);
         }
@@ -380,7 +393,7 @@ fn animation_json(
             rotations.extend(rotation.to_array());
         }
         channel(builder, joint, "rotation", rotations);
-        if animated.1[joint] {
+        if animated.1[source] {
             let values = track().flat_map(|l| l.scale.to_array()).collect();
             channel(builder, joint, "scale", values);
         }
@@ -440,7 +453,7 @@ fn mesh_json(
             false,
         ),
     });
-    if mesh.material == bevy_human_hair::material() {
+    if HairKind::of_material(&mesh.material).is_some() {
         // The highlights follow the fibers. Every viewer gets the same frame for them.
         let geometry = human_core::geometry::RenderGeometry {
             positions: mesh.positions.clone(),

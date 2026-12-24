@@ -69,11 +69,14 @@ fn parts(app: &mut App, root: Entity) -> Vec<PartRecord> {
         .world_mut()
         .query::<(Entity, &HumanOwned, &HumanPart, &Mesh3d)>();
     let world = app.world();
-    query
+    let mut parts: Vec<PartRecord> = query
         .iter(world)
         .filter(|(_, owned, _, _)| owned.root == root)
         .filter_map(|(e, _, part, mesh)| Some((e, part.clone(), mesh.id(), material_id(world, e)?)))
-        .collect()
+        .collect();
+    // A component that arrives later moves an entity in the order of the query.
+    parts.sort_by_key(|part| part.0);
+    parts
 }
 /// The hair has its own material type, so `parts` does not list it.
 fn hair_mesh(app: &mut App, root: Entity) -> AssetId<Mesh> {
@@ -138,10 +141,21 @@ fn cloth_without_a_renderer_keeps_the_skinned_tunic() {
     assert!(app.world().get::<HumanCpuSkin>(tunic).is_some());
 }
 
+/// What the renderer has for the brows of one build.
+struct Brows {
+    key: human_core::ContentDigest,
+    positions: Vec<[f32; 3]>,
+    widths: Vec<[f32; 2]>,
+    pixels: human_core::ContentDigest,
+}
+
 #[test]
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core and ual.core"]
 fn brow_material_follows_the_rig_and_the_recipe() {
-    use human_core::recipe::{FaceInput, Skinning};
+    use human_core::{
+        face::strands::ATLAS,
+        recipe::{FaceInput, Skinning},
+    };
     let packs = PathBuf::from(std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").unwrap());
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), HumanPlugin))
@@ -167,28 +181,16 @@ fn brow_material_follows_the_rig_and_the_recipe() {
         }).unwrap();
         let world = app.world();
         let mesh = world.resource::<Assets<Mesh>>().get(mesh).unwrap();
+        assert!(world.get::<MeshMaterial3d<StrandMaterial>>(brows).is_some());
         let material = human_material(world, brows).unwrap();
         assert_eq!(material.alpha_mode, AlphaMode::Blend);
         assert!(material.double_sided && material.cull_mode.is_none());
-        assert!(material.occlusion_texture.is_some());
-        assert_eq!(
-            material.metallic_roughness_texture,
-            material.occlusion_texture
-        );
-        #[cfg(feature = "material-maps")]
-        assert!(material.anisotropy_texture.is_some());
-        let images = world.resource::<Assets<Image>>();
-        let color = images
+        let color = world
+            .resource::<Assets<Image>>()
             .get(material.base_color_texture.as_ref().unwrap())
             .unwrap();
-        let normal = images
-            .get(material.normal_map_texture.as_ref().unwrap())
-            .unwrap();
-        for image in [color, normal] {
-            assert_eq!((image.width(), image.height()), (1024, 512));
-            assert!(image.texture_descriptor.mip_level_count > 1);
-        }
-        assert!(!normal.texture_descriptor.format.is_srgb());
+        assert_eq!((color.width(), color.height()), ATLAS);
+        assert!(color.texture_descriptor.mip_level_count > 1);
         let Some(VertexAttributeValues::Float32x4(tangents)) =
             mesh.attribute(Mesh::ATTRIBUTE_TANGENT)
         else {
@@ -204,34 +206,58 @@ fn brow_material_follows_the_rig_and_the_recipe() {
             assert!(tangent.is_normalized() && t[3].abs() == 1.0);
             assert!(tangent.dot(Vec3::from_array(*n)).abs() < 1e-4);
         }
+        // The shader draws a hair around its middle: both vertices of a knot are there, and each
+        // has half of the width for its side.
+        let positions = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap();
+        let positions = positions.as_float3().unwrap();
+        let Some(VertexAttributeValues::Float32x2(widths)) = mesh.attribute(Mesh::ATTRIBUTE_UV_1)
+        else {
+            panic!("no brow widths")
+        };
+        let hairs: Vec<usize> = (0..widths.len()).filter(|i| widths[*i][0] != 0.0).collect();
+        assert!(hairs.len() > 2000);
+        for knot in hairs.chunks(2) {
+            assert_eq!(widths[knot[0]][0], -widths[knot[1]][0]);
+            let [a, b] = [knot[0], knot[1]].map(|i| Vec3::from_array(positions[i]));
+            assert!(a.distance(b) < 1e-6);
+        }
         let gpu = recipe.rig.as_ref().unwrap().skinning == Skinning::Gpu4;
         assert_eq!(mesh.contains_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT), gpu);
-        (
-            world.get::<HumanActive>(root).unwrap().build_key,
-            mesh.count_vertices(),
-            human_core::ContentDigest::of(color.data.as_ref().unwrap()),
-        )
+        Brows {
+            key: world.get::<HumanActive>(root).unwrap().build_key,
+            positions: positions.to_vec(),
+            widths: widths.clone(),
+            pixels: human_core::ContentDigest::of(color.data.as_ref().unwrap()),
+        }
     };
-    let (key, vertices, pixels) = rebuild(&recipe);
-    recipe
-        .face
-        .eyebrows
-        .inputs
-        .insert("tint".into(), FaceInput::Color("#926241".into()));
+    let set = |recipe: &mut HumanRecipe, name: &str, value| {
+        recipe.face.eyebrows.inputs.insert(name.into(), value);
+    };
+    let usual = rebuild(&recipe);
+    // A colour changes the image and not one hair.
+    set(&mut recipe, "tint", FaceInput::Color("#926241".into()));
     let tinted = rebuild(&recipe);
-    assert_eq!((key, vertices), (tinted.0, tinted.1));
-    assert_ne!(pixels, tinted.2);
-    recipe
-        .face
-        .eyebrows
-        .inputs
-        .insert("thickness".into(), FaceInput::Number(1.5));
+    assert_eq!(usual.key, tinted.key);
+    assert_eq!(usual.positions, tinted.positions);
+    assert_ne!(usual.pixels, tinted.pixels);
+    // The shape changes the hairs and not the image.
+    set(&mut recipe, "thickness", FaceInput::Number(1.5));
+    let thick = rebuild(&recipe);
+    assert_ne!(tinted.key, thick.key);
+    assert_ne!(tinted.positions, thick.positions);
+    set(&mut recipe, "fullness", FaceInput::Number(1.5));
     let full = rebuild(&recipe);
-    assert_ne!(key, full.0);
-    assert!(full.1 > vertices);
+    assert!(full.positions.len() > thick.positions.len());
+    recipe.face.eyebrows.seed = Some(recipe.face.seed + 1);
+    let other = rebuild(&recipe);
+    assert_ne!(full.key, other.key);
+    assert_ne!(full.positions, other.positions);
+    for brows in [&thick, &full, &other] {
+        assert_eq!(tinted.pixels, brows.pixels);
+    }
     recipe.rig.as_mut().unwrap().skinning = Skinning::Gpu4;
     let gpu = rebuild(&recipe);
-    assert_eq!((gpu.1, gpu.2), (full.1, full.2));
+    assert_eq!((gpu.widths, gpu.pixels), (other.widths, other.pixels));
 }
 
 #[test]
@@ -352,8 +378,11 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
                 id.as_str(),
                 "human.face/parts/lashes" | "human.face/parts/eyebrows"
             );
-            let mapped = cfg!(feature = "material-maps") && strands;
-            assert_eq!(material.anisotropy_strength, if mapped { 1.0 } else { 0.0 });
+            // Only the highlight of a hair stretches.
+            assert_eq!(
+                material.anisotropy_strength,
+                if strands { 1.0 } else { 0.0 }
+            );
             assert_eq!(
                 material.reflectance,
                 StandardMaterial::default().reflectance
@@ -366,7 +395,7 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
             }
             if id.as_str() == "human.face/parts/eyebrows" {
                 assert_eq!(material.alpha_mode, AlphaMode::Blend);
-                assert!(material.normal_map_texture.is_some());
+                assert!(material.base_color_texture.is_some());
                 face_parts += 1;
             }
             if id.as_str() == "human.face/parts/eyes" {

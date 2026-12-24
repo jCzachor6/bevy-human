@@ -81,6 +81,7 @@ fn test_app() -> App {
     let registry = HumanPackageRegistry::from_manifests([
         root.join("human.core/hm08-v1/manifest.human.pack.json"),
         root.join("human.wardrobe/generated-hm08-v3/manifest.human.pack.json"),
+        root.join("human.motion/people-v1/manifest.human.pack.json"),
         root.join("ual.core/desktop-ual1-v3/manifest.human.pack.json"),
     ])
     .unwrap();
@@ -218,12 +219,12 @@ fn composing_the_steps_of_sixty_ticks_gives_the_offset_not_the_sum_of_offsets() 
         "F05 replay: offset {:?}, composed steps {translation:?}, sum of offsets {sum_of_offsets:?}, longest step {longest_step}",
         last.translation
     );
-    // The walk of one second moves 0.925 m along +Z (baseline F05).
+    // The walk of one second moves 0.975 m along +Z: the steps have the scale of the legs.
     assert!(
-        (last.translation.z - 0.9253).abs() < 1e-3 && last.translation.x.abs() < 1e-3,
+        (last.translation.z - 0.9745).abs() < 1e-3 && last.translation.x.abs() < 1e-3,
         "the walk goes +Z: {last:?}"
     );
-    assert!((translation.z - 0.9253).abs() < 1e-3, "{translation:?}");
+    assert!((translation.z - 0.9745).abs() < 1e-3, "{translation:?}");
     assert!(
         (translation - last.translation).length() < 1e-3,
         "the steps compose to {translation:?}, the offset is {:?}",

@@ -42,6 +42,10 @@ name = "server"
 name = "frame_cost"
 required-features = ["render"]
 
+[[example]]
+name = "skin_cost"
+required-features = ["example-window", "ips"]
+
 [features]
 default = ["render", "ips"]
 # Keep window and glTF support out of the server, including its dev dependencies.
@@ -70,6 +74,8 @@ render = [
 tinynedo = ["render", "bevy/bevy_log", "dep:wgpu", "dep:bytemuck"]
 # Move the scalp hair on the GPU. Independent of tinynedo.
 hair-motion = ["render", "bevy/bevy_log", "bevy_human_hair/motion"]
+# Move the garments on the GPU: skirts, coats, cloaks and straps.
+cloth-motion = ["render", "bevy/bevy_log"]
 # Show the clear coat, specular, subsurface, thickness and anisotropy maps of the
 # painted skin and face parts. The roughness and occlusion maps need no feature. These
 # Bevy features add texture bindings to each StandardMaterial of the app.
@@ -97,8 +103,12 @@ bevy_human_hair.workspace = true
 thiserror.workspace = true
 futures-lite.workspace = true
 
+[dev-dependencies]
+# The timestamps of `skin_cost`.
+wgpu = { version = "30.0.2", default-features = false, features = ["wgsl"] }
+
 [lints]
 workspace = true
 
 [package.metadata.docs.rs]
-features = ["render", "animation", "tinynedo", "hair-motion", "material-maps"]
+features = ["render", "animation", "tinynedo", "hair-motion", "cloth-motion", "material-maps"]

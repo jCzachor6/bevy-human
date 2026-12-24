@@ -1,151 +1,347 @@
-// pupil.ips: the texture of one eyeball, 256x256, realistic style.
+// pupil.ips: the image of one eyeball without its cornea, 1024x1024, realistic style.
 //
-// Variety: medium
+// Variety: high
 //
-// The iris is centred on the canvas and has a radius of 40 pixels. The eye mesh of
-// bevy-human maps the gaze axis to the canvas centre and keeps that radius, so do
-// not change the centre or `iris_radius` without the mesh.
-// Features: sclera (with a warm rim and faint veins), limbus, iris fibres with a
-// lighter ring around the pupil, pupil.
-// Inputs: `iris` forces the iris colour (transparent rolls one), `pupil` forces the
-// pupil size as a part of the iris radius (0 rolls one).
-// Maps: the smooth cornea over the iris with a thin wet coat, a white that is a little
-// rougher, and less ambient light on the white far from the iris, under the lids.
-// The image shows the right eye of the character, seen from the front. The left eye
-// shows the mirror image; the mesh mirrors it.
+// The iris is centred on the canvas and has a radius of 256 pixels. The eye mesh of
+// bevy-human maps the gaze axis to the canvas centre and keeps that radius, and the eye
+// shader looks through the cornea at the disc, so do not change the centre or `RIM`
+// without the mesh. The image has no light in it: no highlight, no shade of the lids.
+//
+// Features: the sclera (warmer to its rim and pink to the nose, with vessels that branch
+// and thin out toward the iris), a soft limbus, and the iris: a dark limbal ring, the
+// ciliary zone with crossing fibres, crypts between them and shallow furrows, the wavy
+// collarette, a pupillary zone of another tone with fine straight fibres, the brown ruff
+// at the pupil, and rarely a freckle.
+// Inputs: `iris` is the colour of the ciliary zone and `inner` the colour around the pupil
+// (transparent rolls them), `pupil` is the pupil size as a part of the iris radius (0 rolls
+// it), `limbus` is the strength of the dark ring and `redness` how much blood the white
+// shows (-1 rolls both).
+// The image shows the right eye of the character, seen from the front: the nose is at the
+// right edge. The left eye shows the mirror image; the mesh mirrors it.
 
 asset Pupil {
-  size 256x256
-  origin 128,128
+  size 1024x1024
+  origin 512,512
   input color iris = #00000000
+  input color inner = #00000000
   input f32 pupil = 0.0
-  output roughness finish
-  output clearcoat wet
-  output clearcoat_roughness wet_finish
-  output ao occluded
+  input f32 limbus = -1.0
+  input f32 redness = -1.0
 
-  const f32 iris_radius = 40.0
+  const f32 RIM = 256.0
+  const f32 TURN = 6.283185
   const distribution typical = gaussian(mean=0.5, sigma=0.18)
-  // Brown is the common eye colour; blue, grey, green and amber are less frequent.
-  const distribution families = weighted {0: 46, 1: 18, 2: 12, 3: 10, 4: 8, 5: 6}
-  palette dark = [#3a2416, #5a3a1e, #3f6a8e, #6f8791, #4f7350, #9a6a24]
-  palette light = [#5c3a22, #8a5a2c, #7fb0d6, #a9bcc2, #86a86a, #c9973c]
+  // Dark brown, brown, hazel, green, gray, blue, amber.
+  const distribution families = weighted {0: 36, 1: 20, 2: 13, 3: 8, 4: 9, 5: 9, 6: 5}
+  palette zones = [#4a2a18, #6b4022, #75673a, #66744a, #6d7c82, #5b83a6, #9a6722]
+  palette rings = [#6a3a1c, #935a2a, #a5702e, #a3813f, #8f8d72, #9aa79f, #c08a34]
 
   draw {
-    // Sclera: off-white, a little warmer and darker away from the iris.
-    white = #e6ddd6 to #f3eee9 with typical
-    rect(0, 0, 256, 256, color.mix(white, #c9a99a, 0.55))
-    for ring in 0..24 {
-      t = float(ring) / 23.0
-      oval(128.0, 128.0, 128.0 - t * 70.0, 128.0 - t * 70.0, color.mix(color.mix(white, #c9a99a, 0.55), white, t))
+    // The stream names are not used by the lash and brow programs, so one face seed gives an
+    // eye colour that does not depend on the hair colour.
+    stream.push(seed.initial().fork("iris"))
+    family = 0 to 6 with families
+    zone = color.shade(zones[family], int(-9.0 to 9.0 with gaussian(mean=0.0, sigma=4.0)))
+    ring = color.shade(rings[family], -7 to 7)
+    ringing = 0.35 to 1.0
+    stream.pop()
+    if (iris.a != 0) {
+      zone = color.set_a(iris, 255)
+      // The melanin around the pupil shows in light eyes as amber. A dark iris only gets lighter.
+      warm = clamp(float(zone.r - zone.b) / 90.0 + 0.55, 0.15, 1.0)
+      amber = color.mix(#a99c7c, #a8752f, warm)
+      ring = color.mix(zone, amber, 0.62)
+      ringing = 0.75
     }
-    stream.push(seed.initial().fork("veins"))
-    layer veins(alpha=surface.source_over) {
-      for vein in 0..(5 to 9) {
-        angle = 0.0 to 6.2832
-        reach = 118.0
-        x = 128.0 + cos(angle) * reach
-        y = 128.0 + sin(angle) * reach
-        for step in 0..(5 to 9) {
-          angle = angle + (-0.16 to 0.16)
-          reach = reach - (5.0 to 9.0)
-          nx = 128.0 + cos(angle) * reach
-          ny = 128.0 + sin(angle) * reach
-          line(x, y, nx, ny, 1, rgba(176, 84, 74, 46 - step * 5))
-          x = nx
-          y = ny
+    if (inner.a != 0) {
+      ring = color.set_a(inner, 255)
+      ringing = 1.0
+    }
+    // Pigment hides the fibres of a dark iris. A light one shows them almost white.
+    light = clamp((float(zone.r) * 0.3 + float(zone.g) * 0.55 + float(zone.b) * 0.15) / 118.0, 0.0, 1.0)
+
+    // In life the iris varies by half a millimeter, and not with the size of the face.
+    stream.push(seed.initial().fork("size"))
+    border = RIM * (0.983 to 1.017)
+    stream.pop()
+
+    stream.push(seed.initial().fork("pupil"))
+    hole = pupil
+    if (pupil <= 0.0) { hole = lerp(0.29, 0.44, 0.0 to 1.0 with typical) }
+    hole = clamp(hole, 0.15, 0.8) * border
+    ragged = seed.initial().fork("collarette")
+    // The collarette stands about a quarter of the way from the pupil to the rim.
+    collar = hole + (border - hole) * (0.20 to 0.33)
+    stream.pop()
+
+    stream.push(seed.initial().fork("white"))
+    blood = redness
+    if (redness < 0.0) { blood = 0.0 to 0.55 with beta(alpha=2.0, beta=3.0) }
+    dark_ring = limbus
+    if (limbus < 0.0) { dark_ring = lerp(0.35, 0.95, 0.0 to 1.0 with typical) }
+    stream.pop()
+
+    sclera(blood)
+    disc(zone, ring, ringing, light, hole, collar, ragged, border)
+    rim(zone, dark_ring, border)
+
+    // The ruff is the brown edge of the deep pigment layer. The pupil lies deeper than the
+    // iris, so its edge is soft.
+    layer black(alpha=surface.source_over) {
+      for i in 0..120 {
+        angle = float(i) / 120.0 * TURN
+        line(at(angle, hole * 0.9), at(angle, hole + (3.0 to 8.0)), 8, #1f1108)
+      }
+      oval(512.0, 512.0, hole, hole, #030202)
+    }
+    surface.paint(black.blur(2.4), surface.source_over)
+  }
+
+  at(angle: f32, r: f32) -> vec2 {
+    return {512.0 + cos(angle) * r, 512.0 + sin(angle) * r}
+  }
+
+  sclera(blood: f32) {
+    stream.push(seed.initial().fork("sclera"))
+    white = #d9d1c8 to #e6dfd6 with typical
+    far = color.mix(white, #c08d78, 0.62)
+    rect(0, 0, 1024, 1024, far)
+    for step in 0..16 {
+      t = float(step) / 15.0
+      r = 512.0 - t * 120.0
+      oval(512.0, 512.0, r, r, color.mix(far, white, smoothstep(0.0, 1.0, t)))
+    }
+    // Pinker to the nose, where the vessels enter.
+    layer glow(alpha=surface.source_over) {
+      for i in 0..12 {
+        k = 1.0 - float(i) / 12.0
+        oval(985.0, 520.0, 330.0 * k, 260.0 * k, color.set_a(#c9685c, int(10.0 + 12.0 * blood)))
+      }
+      for i in 0..10 {
+        k = 1.0 - float(i) / 10.0
+        oval(30.0, 520.0, 260.0 * k, 230.0 * k, color.set_a(#c9685c, int(5.0 + 8.0 * blood)))
+      }
+    }
+    surface.paint(glow, surface.source_over)
+    // Broad patches: yellow fat and blue-gray thin places.
+    yellow = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.006, 0.006}, 0.08, seed.initial().fork("fat"), octaves = 2, softness = 0.8, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(yellow, #c9a86a24, blend = surface.source_over)
+    thin = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.008, 0.008}, 0.1, seed.initial().fork("thin"), octaves = 2, softness = 0.8, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(thin, #8c98a828, blend = surface.source_over)
+    stream.pop()
+
+    layer web(alpha=surface.source_over) {
+      vessels(blood, 0)
+      vessels(blood, 1)
+    }
+    surface.paint(web.blur(0.8), surface.source_over)
+  }
+
+  // Vessels run from both corners of the eye toward the iris and fade out before it. The
+  // first pass is their diffuse shade in the tissue, the second pass the vessels.
+  vessels(blood: f32, sharp: i32) {
+    stream.push(seed.initial().fork("vessels"))
+    count = int(26.0 + 40.0 * blood)
+    for i in 0..count {
+      // More of them near the horizontal corners than above and below.
+      side = 0.0
+      if (chance(0.45)) { side = 3.14159 }
+      angle = side + (-1.0 to 1.0 with gaussian(mean=0.0, sigma=0.42))
+      r = 505.0 to 540.0
+      steps = 5 to 12
+      width = lerp(1.3, 3.4, 0.0 to 1.0 with beta(alpha=2.0, beta=4.0))
+      alpha = (26.0 to 92.0) * (0.55 + 0.9 * blood)
+      wander = -0.05 to 0.05
+      p = at(angle, r)
+      for step in 0..steps {
+        fade = 1.0 - float(step) / float(steps)
+        wander = wander * 0.5 + (-0.06 to 0.06)
+        turn_1 = angle + wander * 0.6 + (-0.018 to 0.018)
+        angle = angle + wander
+        next = r - (13.0 to 30.0)
+        q = at(turn_1, (r + next) * 0.5)
+        s = at(angle, next)
+        ink = #a8362e
+        if (sharp == 0) {
+          curve(p, q, s, width * 5.0 * fade + 2.0, color.set_a(#c2685c, int(alpha * 0.10 * fade)))
+          curve(p, q, s, width * 2.8 * fade + 1.0, color.set_a(#c2685c, int(alpha * 0.16 * fade)))
+        } else {
+          curve(p, q, s, width * fade + 0.5, color.set_a(ink, int(alpha * fade)))
+          if (chance(0.3)) {
+            // A twig leaves the vessel at a sharp angle.
+            b = at(angle + (-0.09 to 0.09), next - (14.0 to 40.0))
+            m = (s + b) * 0.5 + {-3.0 to 3.0, -3.0 to 3.0}
+            curve(s, m, b, width * fade * 0.6 + 0.4, color.set_a(ink, int(alpha * fade * 0.6)))
+          }
+        }
+        p = s
+        r = next
+        if (r < RIM + 26.0) { break }
+      }
+    }
+    stream.pop()
+  }
+
+  // The radius of the wavy collarette at an angle.
+  wave(angle: f32, collar: f32, ragged: seed) -> f32 {
+    x = cos(angle) * 2.3
+    y = sin(angle) * 2.3
+    return collar + 17.0 * noise.fbm(x, y, 2, ragged) + 11.0 * noise.fbm(x * 4.1, y * 4.1, 2, ragged.fork(1))
+  }
+
+  disc(zone: color, ring: color, ringing: f32, light: f32, hole: f32, collar: f32, ragged: seed, border: f32) {
+    // The deep layer: the pigment behind the stroma, darker to the rim.
+    deep = color.scale(zone, lerp(0.42, 0.56, light))
+    oval(512.0, 512.0, border, border, deep)
+    for step in 0..20 {
+      t = float(step) / 19.0
+      r = border - t * (border - collar)
+      oval(512.0, 512.0, r, r, color.mix(color.scale(zone, 0.60), color.scale(zone, 0.86), smoothstep(0.0, 0.65, t)))
+    }
+    pale = color.mix(color.scale(zone, 1.42), #f0eee2, 0.08 + 0.34 * light)
+
+    shine = color.mix(color.scale(ring, 1.35), #f3e8cc, 0.12 + 0.2 * light)
+
+    // The ciliary zone: long fibres in two depths. They wander, cross and join. Between them
+    // are crypts, dark gaps where the front fibres part, most near the collarette.
+    stream.push(seed.initial().fork("fibres"))
+    layer back(alpha=surface.source_over) {
+      for i in 0..480 {
+        angle = float(i) / 480.0 * TURN + (-0.02 to 0.02)
+        bend = -0.09 to 0.09
+        a = at(angle, collar * (0.86 to 1.05))
+        b = at(angle + bend, (collar + border) * 0.5)
+        c = at(angle + bend * (0.2 to 1.0), border * (0.88 to 1.0))
+        tone = color.mix(color.scale(zone, 0.72), pale, 0.0 to 0.62)
+        curve(a, b, c, 1.4 to 3.6, color.set_a(tone, 70 to 150))
+      }
+      for i in 0..(30 to 46) {
+        angle = 0.0 to TURN
+        near = 0.0 to 1.0 with beta(alpha=1.3, beta=3.0)
+        r0 = collar + (border - collar) * (0.04 + 0.6 * near)
+        long = (border - collar) * (0.13 to 0.34) * (1.0 - 0.45 * near)
+        half = (0.024 to 0.062) * (1.0 - 0.3 * near)
+        lens(angle, r0, r0 + long, half, color.set_a(color.scale(deep, 0.72), 50 to 140))
+      }
+    }
+    surface.paint(back.blur(1.6), surface.source_over)
+    stream.pop()
+
+    // The pupillary zone in its own tone, to the wavy collarette and past it in rays that thin
+    // out. Contraction furrows are shallow arcs that a brown iris shows most.
+    stream.push(seed.initial().fork("collarette tone"))
+    layer middle(alpha=surface.source_over) {
+      for i in 0..18 {
+        k = 1.0 - float(i) / 18.0
+        r = lerp(collar, collar + 0.66 * (border - collar), k)
+        oval(512.0, 512.0, r, r, color.set_a(ring, int(11.0 * ringing)))
+      }
+      for i in 0..720 {
+        angle = float(i) / 720.0 * TURN
+        edge = wave(angle, collar, ragged)
+        long = edge - 8.0 + 74.0 * (0.0 to 1.0 with beta(alpha=1.0, beta=3.2))
+        tone = color.shade(ring, -13 to 13)
+        line(at(angle, hole * 0.9), at(angle, long), 3, color.set_a(tone, int((95.0 to 205.0) * ringing)))
+      }
+      for i in 0..(4 to 8) {
+        r = lerp(collar + 24.0, border - 26.0, 0.0 to 1.0)
+        start = 0.0 to TURN
+        arc = 0.7 to 2.6
+        for piece in 0..14 {
+          t = float(piece) / 14.0
+          u = float(piece + 1) / 14.0
+          fade = sin(3.14159 * (t + u) * 0.5)
+          ink = color.set_a(color.scale(deep, 0.8), int((40.0 - 16.0 * light) * fade))
+          curve(at(start + arc * t, r), at(start + arc * (t + u) * 0.5, r + 2.0), at(start + arc * u, r), 4.0, ink)
+        }
+      }
+    }
+    surface.paint(middle.blur(2.8), surface.source_over)
+    stream.pop()
+
+    // The front fibres, the fine rays of the pupillary zone, and the ridge of the collarette: a
+    // light line with a shade outside it that comes and goes around the iris.
+    stream.push(seed.initial().fork("front fibres"))
+    layer front(alpha=surface.source_over) {
+      for i in 0..340 {
+        angle = float(i) / 340.0 * TURN + (-0.03 to 0.03)
+        bend = -0.07 to 0.07
+        reach = 0.5 to 1.0 with beta(alpha=2.0, beta=1.4)
+        a = at(angle, collar * (0.94 to 1.06))
+        b = at(angle + bend, collar + (border - collar) * reach * 0.5)
+        c = at(angle + bend * (-0.4 to 0.8), collar + (border * 0.985 - collar) * reach)
+        tone = color.mix(zone, pale, 0.15 to 1.0)
+        curve(a, b, c, 0.9 to 2.6, color.set_a(tone, int((58.0 to 175.0) * (0.35 + 0.65 * light))))
+      }
+      for i in 0..260 {
+        angle = float(i) / 260.0 * TURN + (-0.01 to 0.01)
+        edge = wave(angle, collar, ragged)
+        a = at(angle, hole * 0.97)
+        c = at(angle + (-0.02 to 0.02), lerp(hole, edge, 0.6 to 1.1))
+        tone = color.mix(color.scale(ring, 0.6), shine, 0.0 to 1.0)
+        curve(a, (a + c) * 0.5, c, 1.0 to 2.7, color.set_a(tone, 50 to 140))
+      }
+      for i in 0..160 {
+        angle = float(i) / 160.0 * TURN
+        next = float(i + 1) / 160.0 * TURN
+        r = wave(angle, collar, ragged)
+        s = wave(next, collar, ragged)
+        show = smoothstep(-0.22, 0.34, noise.fbm(cos(angle) * 1.9, sin(angle) * 1.9, 2, ragged.fork(2)))
+        line(at(angle, r + 6.0), at(next, s + 6.0), 5, color.set_a(color.scale(deep, 0.9), int(44.0 * show)))
+        line(at(angle, r), at(next, s), pick(1, 2, 3), color.set_a(shine, int((30.0 to 120.0) * show * (0.45 + 0.55 * light))))
+      }
+    }
+    surface.paint(front.blur(0.85), surface.source_over)
+    stream.pop()
+
+    stream.push(seed.initial().fork("freckles"))
+    if (chance(0.3)) {
+      for i in 0..(1 to 4) {
+        p = at(0.0 to TURN, lerp(collar, border * 0.92, 0.0 to 1.0))
+        size = 5.0 to 13.0
+        flat = 0.6 to 1.0
+        for soft in 0..5 {
+          reach = size + 3.0 - float(soft) * 1.6
+          oval(p, reach, reach * flat, #4a2a1440)
         }
       }
     }
     stream.pop()
-    surface.paint(veins.blur(0.6), surface.source_over)
-
-    // Iris colours. The stream name is not used by the lash and brow programs, so
-    // one face seed gives an eye colour that does not depend on the hair colour.
-    stream.push(seed.initial().fork("iris"))
-    family = 0 to 5 with families
-    outer = dark[family]
-    inner = light[family]
-    mixing = 0.0 to 1.0 with typical
-    stream.pop()
-    if (iris.a != 0) {
-      outer = color.scale(iris, 0.62)
-      inner = color.mix(iris, #fff2d8, 0.22)
-    }
-    body = color.mix(outer, inner, 0.35 + mixing * 0.3)
-
-    stream.push(seed.initial().fork("pupil"))
-    hole = pupil
-    if (pupil <= 0.0) { hole = lerp(0.30, 0.46, 0.0 to 1.0 with typical) }
-    hole = clamp(hole, 0.15, 0.8) * iris_radius
-    stream.pop()
-
-    // Limbus, then the iris disc from the dark rim to the lighter middle.
-    layer rim(alpha=surface.source_over) {
-      oval(128.0, 128.0, iris_radius + 2.5, iris_radius + 2.5, color.set_a(color.scale(outer, 0.45), 200))
-    }
-    surface.paint(rim.blur(1.4), surface.source_over)
-    for ring in 0..20 {
-      t = float(ring) / 19.0
-      radius = iris_radius - t * (iris_radius - hole)
-      oval(128.0, 128.0, radius, radius, color.mix(color.scale(outer, 0.7), body, smoothstep(0.0, 0.45, t)))
-    }
-
-    // Fibres run from the pupil to the rim. A lighter ring lies around the pupil.
-    stream.push(seed.initial().fork("fibres"))
-    layer fibres(alpha=surface.source_over) {
-      for fibre in 0..220 {
-        angle = float(fibre) * 0.02856 + (-0.02 to 0.02)
-        start = hole + (0.0 to 2.0)
-        to_r = iris_radius * (0.62 to 0.99)
-        tone = color.mix(outer, inner, 0.0 to 1.0)
-        line(128.0 + cos(angle) * start, 128.0 + sin(angle) * start, 128.0 + cos(angle) * to_r, 128.0 + sin(angle) * to_r, 1, color.set_a(tone, 60 to 150))
-      }
-      for fibre in 0..90 {
-        angle = 0.0 to 6.2832
-        start = hole + (0.0 to 1.5)
-        to_r = hole + (iris_radius - hole) * (0.25 to 0.55)
-        line(128.0 + cos(angle) * start, 128.0 + sin(angle) * start, 128.0 + cos(angle) * to_r, 128.0 + sin(angle) * to_r, 1, color.set_a(color.mix(inner, #fff4dc, 0.35), 70 to 140))
-      }
-    }
-    stream.pop()
-    surface.paint(fibres.blur(0.5), surface.source_over)
-
-    // Pupil with a soft edge.
-    layer black(alpha=surface.source_over) {
-      oval(128.0, 128.0, hole, hole, #050404)
-    }
-    surface.paint(black.blur(0.8), surface.source_over)
-
-    // Material maps: a grey of 0 to 255 is the value of the map.
-    layer rough(alpha=surface.source_over) {
-      rect(0, 0, 256, 256, #535353)
-      cornea(#3f3f3f)
-    }
-    finish = rough
-    layer film(alpha=surface.source_over) {
-      cornea(#b8b8b8)
-    }
-    wet = film
-    layer film_finish(alpha=surface.source_over) {
-      rect(0, 0, 256, 256, #303030)
-    }
-    wet_finish = film_finish
-    layer occlusion(alpha=surface.source_over) {
-      rect(0, 0, 256, 256, #b4b4b4)
-      for ring in 0..24 {
-        t = float(ring) / 23.0
-        oval(128.0, 128.0, 128.0 - t * 70.0, 128.0 - t * 70.0, color.mix(#b4b4b4, #ffffff, t))
-      }
-    }
-    occluded = occlusion
   }
 
-  // The cornea: the clear dome over the iris, a little wider than the iris.
-  cornea(grey: color) {
-    layer dome(alpha=surface.source_over) {
-      oval(128.0, 128.0, iris_radius + 7.0, iris_radius + 7.0, grey)
+  // A gap between two fibres: a slim lens from r0 to r1 around an angle.
+  lens(angle: f32, r0: f32, r1: f32, half: f32, ink: color) {
+    middle = (r0 + r1) * 0.5
+    a = at(angle, r0)
+    b = at(angle, r1)
+    for i in 0..5 {
+      k = float(i) / 4.0 * 2.0 - 1.0
+      curve(a, at(angle + half * k, middle), b, (r1 - r0) * 0.12, ink)
     }
-    surface.paint(dome.blur(2.5), surface.source_over)
+  }
+
+  // The limbus: the iris gets darker to its rim, and its edge melts into the white, which is
+  // blue-gray where it gets thin over the rim.
+  rim(zone: color, strength: f32, border: f32) {
+    ink = color.mix(color.scale(zone, 0.26), #0e1216, 0.45)
+    layer dusk(alpha=surface.source_over) {
+      for i in 0..26 {
+        t = float(i) / 25.0
+        band(lerp(border * 1.0, border * 1.16, t), 4, color.set_a(#6d7780, int(118.0 * (1.0 - t) * (1.0 - t))))
+      }
+      for i in 0..44 {
+        t = float(i) / 43.0
+        dark = smoothstep(0.0, 1.0, t)
+        band(lerp(border * 0.70, border * 1.015, t), 3, color.set_a(ink, int(204.0 * strength * dark * dark)))
+      }
+    }
+    surface.paint(dusk.blur(3.4), surface.source_over)
+  }
+
+  // One circle as a line.
+  band(r: f32, width: i32, ink: color) {
+    for i in 0..96 {
+      line(at(float(i) / 96.0 * TURN, r), at(float(i + 1) / 96.0 * TURN, r), width, ink)
+    }
   }
 }

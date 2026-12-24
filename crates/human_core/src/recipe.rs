@@ -9,6 +9,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 pub const GENERATION_PROFILE: &str = "human-default";
+/// The ages that the model has data for: about 1, 10, 25 and 90 years.
 pub const AGE_KNOTS: [f32; 4] = [0.0, 0.1875, 0.5, 1.0];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -71,6 +72,9 @@ pub struct HumanRecipe {
     // Serialization leaves out an absent object: a recipe without hair keeps its encoding.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hair: Option<Hair>,
+    /// Without it, the face is clean shaven.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beard: Option<Beard>,
     #[serde(default)]
     pub geometry: Geometry,
     #[serde(default)]
@@ -97,6 +101,8 @@ pub struct PackagePin {
 pub struct Body {
     #[schemars(range(min = 0.0, max = 1.0))]
     pub gender: f64,
+    /// 0.5 is about 25 years and 1 is about 90. Below 0.5 the body blends with a child's:
+    /// 0.1875 is about 10 years, and 0 is about 1.
     #[schemars(range(min = 0.0, max = 1.0))]
     pub age: f64,
     #[schemars(range(min = 0.0, max = 1.0))]
@@ -338,6 +344,85 @@ pub struct Hair {
     /// Request moving hair. It requires a rig.
     #[serde(default)]
     pub motion: bool,
+}
+
+/// Facial hair, with the same settings as the hair of the scalp and styles of its own.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Beard {
+    pub style: BeardStyle,
+    /// Seed of the shape and of the hairs. The default is the seed of the face.
+    #[serde(default)]
+    pub seed: Option<u32>,
+    /// Scale of the length of the hairs.
+    #[serde(default = "one")]
+    #[schemars(range(min = 0.7, max = 1.3))]
+    pub length: f64,
+    /// Scale of the number of hairs.
+    #[serde(default = "one")]
+    #[schemars(range(min = 0.6, max = 1.4))]
+    pub density: f64,
+    /// How much the hairs curl. The default is the curl of the style.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub curl: Option<f64>,
+    /// Colour of the beard as `#rrggbb`. The default is the colour of the hair.
+    #[serde(default)]
+    #[schemars(regex(pattern = "^#[0-9a-fA-F]{6}$"))]
+    pub tint: Option<String>,
+    /// Fraction of gray hairs. The default is that of the hair.
+    #[serde(default)]
+    #[schemars(range(min = 0.0, max = 1.0))]
+    pub gray: Option<f64>,
+    /// Request a moving beard. It requires a rig. Only a long one moves.
+    #[serde(default)]
+    pub motion: bool,
+}
+
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum BeardStyle {
+    Stubble,
+    ShortBeard,
+    FullBeard,
+    LongBeard,
+    Moustache,
+    Goatee,
+}
+
+impl BeardStyle {
+    pub const ALL: [Self; 6] = [
+        Self::Stubble,
+        Self::ShortBeard,
+        Self::FullBeard,
+        Self::LongBeard,
+        Self::Moustache,
+        Self::Goatee,
+    ];
+
+    /// The name in a recipe.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Stubble => "stubble",
+            Self::ShortBeard => "short_beard",
+            Self::FullBeard => "full_beard",
+            Self::LongBeard => "long_beard",
+            Self::Moustache => "moustache",
+            Self::Goatee => "goatee",
+        }
+    }
+
+    /// The curl of a recipe that gives none.
+    pub fn default_curl(self) -> f64 {
+        match self {
+            Self::Stubble => 0.0,
+            Self::ShortBeard | Self::Moustache | Self::Goatee => 0.1,
+            Self::FullBeard => 0.2,
+            Self::LongBeard => 0.3,
+        }
+    }
 }
 
 #[derive(
@@ -606,6 +691,7 @@ impl ValidatedRecipe {
             object.remove(key);
         }
         // Keep the enabled flags and the same resolved shapes as the fitter.
+        let resolved = crate::face::resolved(&self.0);
         let face = object["face"].as_object_mut().expect("face object");
         face.remove("seed");
         for kind in crate::face::FaceKind::ALL {
@@ -615,10 +701,10 @@ impl ValidatedRecipe {
                 .expect("face part object");
             part.remove("seed");
             part.remove("inputs");
-            if kind.part(&self.0.face).enabled
-                && let Some(shape) = kind.shape_inputs(&self.0.face)
+            if kind.part(&resolved).enabled
+                && let Some((seed, shape)) = kind.shape(&resolved)
             {
-                part.insert("seed".into(), kind.seed(&self.0.face).into());
+                part.insert("seed".into(), seed.into());
                 for (key, value) in shape {
                     part.insert(key.into(), value.into());
                 }
@@ -632,13 +718,34 @@ impl ValidatedRecipe {
             attachment.remove("material");
             attachment.remove("inputs");
         }
-        // An absent object leaves the digest of a bare scalp unchanged.
-        object.remove("hair");
-        if let Some(hair) = self.hair() {
-            let shape = serde_json::to_value(hair.shape()).map_err(serialization_error)?;
-            object.insert("hair".into(), shape);
+        // An absent object leaves the digest of a bare scalp or face unchanged.
+        for kind in crate::hair::HairKind::ALL {
+            object.remove(kind.field());
+            if let Some(hair) = self.hair_of(kind) {
+                let shape = serde_json::to_value(hair.shape()).map_err(serialization_error)?;
+                object.insert(kind.field().into(), shape);
+            }
         }
         canonical(&value).map(|text| ContentDigest::of(text.as_bytes()))
+    }
+}
+
+fn merge(value: &mut Value, patch: Value) {
+    let Value::Object(patch) = patch else {
+        *value = patch;
+        return;
+    };
+    if !value.is_object() {
+        *value = Value::Object(Default::default());
+    }
+    if let Value::Object(value) = value {
+        for (key, patch) in patch {
+            if patch.is_null() {
+                value.remove(&key);
+            } else {
+                merge(value.entry(key).or_insert(Value::Null), patch);
+            }
+        }
     }
 }
 
@@ -660,6 +767,7 @@ impl HumanRecipe {
             face,
             skin,
             hair,
+            beard,
             geometry,
             rig,
             pose,
@@ -676,6 +784,7 @@ impl HumanRecipe {
             && *face == other.face
             && *skin == other.skin
             && *hair == other.hair
+            && *beard == other.beard
             && *geometry == other.geometry
             && *rig == other.rig
             && *pose == other.pose
@@ -684,6 +793,16 @@ impl HumanRecipe {
 
     pub fn from_json(text: &str) -> HumanResult<ValidatedRecipe> {
         Self::from_json_with_limits(text, &RecipeLimits::default())
+    }
+
+    /// This recipe with the values of a fragment: a part of a recipe as JSON, such as the bodies
+    /// in `assets/humans/bodies`. An object of the fragment goes into the one of the recipe key by
+    /// key, `null` removes a key, and every other value replaces that of the recipe (RFC 7396).
+    pub fn with_fragment(&self, fragment: &str) -> HumanResult<ValidatedRecipe> {
+        let limits = RecipeLimits::default();
+        let mut recipe = serde_json::to_value(self).map_err(serialization_error)?;
+        merge(&mut recipe, parsing::value(fragment, &limits)?);
+        parsing::read(recipe)?.validate_with_limits(&limits)
     }
 
     pub fn from_json_with_limits(

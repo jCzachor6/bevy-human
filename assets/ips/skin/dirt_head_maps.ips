@@ -1,0 +1,119 @@
+// Grime on the head, for one side, as material maps: dust takes the shine away. dirt_head.ips
+// paints the colour. The places are in pixels of the region.
+// Variety: high
+enable mesh_regions
+import skin from "skin.ips"
+
+asset DirtHeadMaps {
+  size 690x730
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input f32 gender = 0.5
+  input f32 amount = 0.5
+  input color tint = #00000000
+  input mesh {
+    region chart
+  }
+  output roughness finish
+  output specular shine
+
+  // The pixels of the canvas for each pixel of the region, along an edge.
+  const f32 K = 1.0
+  // Where dirty fingers touch a face, and the way that they wipe there. None crosses the centre
+  // line, because the other side has streaks of its own.
+  const list<vec2> swipe_at = [{660.0, 300.0}, {604.0, 322.0}, {552.0, 372.0}, {596.0, 462.0}, {572.0, 508.0}, {672.0, 446.0}, {622.0, 556.0}, {658.0, 616.0}, {540.0, 574.0}, {640.0, 474.0}]
+  const list<vec2> swipe_way = [{-1.0, 0.10}, {-0.92, 0.38}, {-0.50, 0.86}, {-0.94, 0.34}, {-0.62, 0.78}, {-0.30, 0.95}, {-0.80, 0.60}, {-1.0, 0.16}, {-0.86, 0.50}, {-0.96, 0.26}]
+
+  draw(chart, width = 690, height = 730, blend = surface.source_over) {
+    m = skin.Skin()
+    level = 1.0 - (1.0 - clamp(amount, 0.0, 1.0)) * (1.0 - clamp(amount, 0.0, 1.0))
+    if (level > 0.01) {
+      key = seed.initial().fork("dirt")
+      own = key.fork(int(side))
+      grime = noise.mask({0, 0}, {690, 730}, noise.mode_fbm, {0.034, 0.038} / K, 0.0, key.fork("grime"), octaves = 2, softness = 1.20, comparison = noise.above, warp_amount = 0.0)
+      layer streaks(alpha = surface.source_over) {
+        swipes(level, own)
+      }
+      layer dust(alpha = surface.source_over) {
+        clip(mask.from(film_zones()).blur(6.0 * K)) {
+          rect(0, 0, 690, 730, color.set_a(#ffffff, 140))
+          surface.paint(grime, color.set_a(#ffffff, 200))
+        }
+      }
+      dusty = mask.union(mask.from(dust), mask.from(streaks).blur(4.0))
+      layer rough(alpha = surface.source_over) {
+        surface.paint(dusty, color.set_a(m.matt_dirt, int(235.0 * level)))
+      }
+      finish = rough
+      layer dull(alpha = surface.source_over) {
+        surface.paint(dusty, color.set_a(m.shine_dirt, int(235.0 * level)))
+      }
+      shine = dull
+    }
+  }
+
+  // Where the film lies, and how dense: thin on the face, which gets washed, and dense on the
+  // neck. dirt_body.ips goes on with the same film.
+  film_zones() -> layer {
+    layer zones(alpha = surface.source_over) {
+      spot({620.0, 300.0}, {230.0, 120.0}, 0.66)
+      spot({590.0, 520.0}, {210.0, 170.0}, 0.70)
+      spot({690.0, 440.0}, {60.0, 90.0}, 0.36)
+      spot({396.0, 420.0}, {60.0, 70.0}, 0.60)
+      spot({660.0, 742.0}, {260.0, 104.0}, 0.86)
+      spot({130.0, 650.0}, {330.0, 150.0}, 0.80)
+    }
+    return zones
+  }
+
+  // The streaks of dirty fingers. The more dirt, the more of the places have some.
+  swipes(level: f32, rolls: seed) {
+    stream.push(rolls.fork("swipes"))
+    for i in 0..10 {
+      strong = 0.0 to 1.0
+      at = swipe_at[i] + {-14.0 to 8.0, -14.0 to 14.0}
+      way = vec2.normalize(swipe_way[i] + {-0.22 to 0.22, -0.22 to 0.22})
+      reach = 40.0 to 92.0
+      fingers = 1 to 3
+      for f in 0..3 {
+        wide = 8.0 to 14.0
+        off = -5.0 to 5.0
+        press = 0.45 to 1.0
+        if (f < fingers && strong > 0.66 - 0.56 * level) {
+          swipe(at + {0.0 - way.y, way.x} * (float(f - 1) * 18.0) + way * off, way, reach, wide, press * (0.35 + 0.65 * strong))
+        }
+      }
+    }
+    stream.pop()
+  }
+
+  // One finger: hairlines beside each other, full where it touches down and thin where it leaves.
+  swipe(at: vec2, way: vec2, reach: f32, wide: f32, strength: f32) {
+    across = {0.0 - way.y, way.x}
+    lines = int(wide * 1.3)
+    for n in 0..lines {
+      off = clamp((float(n) + (0.0 to 1.0)) / float(lines) * 2.0 - 1.0, -1.0, 1.0)
+      first = -0.12 to 0.18
+      last = (0.45 to 1.0) * (1.0 - 0.3 * off * off)
+      deep = strength * (0.10 to 1.0) * (1.0 - 0.75 * off * off)
+      a = at + across * (off * wide) + way * (reach * first)
+      c = at + across * (off * wide * 0.86) + way * (reach * last)
+      b = (a + c) * 0.5 + across * (reach * 0.10)
+      curve(a * K, lerp(a, b, 0.6) * K, b * K, K * (1.4 to 3.2), color.set_a(#ffffff, int(255.0 * deep)))
+      curve(b * K, lerp(b, c, 0.5) * K, c * K, K * (0.9 to 1.6), color.set_a(#ffffff, int(150.0 * deep)))
+    }
+  }
+
+  // A soft spot: `strength` in the middle, nothing at the edge.
+  spot(at: vec2, radii: vec2, strength: f32) {
+    previous = 0.0
+    for step in 0..18 {
+      t = (float(step) + 1.0) / 18.0
+      coverage = clamp(strength, 0.0, 0.99) * smoothstep(0.0, 1.0, t)
+      alpha = (coverage - previous) / (1.0 - previous)
+      oval(at * K, radii * K * lerp(1.0, 0.12, t), color.set_a(#ffffff, int(255.0 * alpha + 0.5)))
+      previous = coverage
+    }
+  }
+}

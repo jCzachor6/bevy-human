@@ -166,17 +166,19 @@ impl HumanMotionSet {
         Self::default()
     }
 
-    /// The set of the UAL clips of this library: the `in_place` variants of Idle_Loop,
-    /// Walk_Loop, Jog_Fwd_Loop, Sprint_Loop, Jog_Left_Loop, Jog_Right_Loop, Jog_Bwd_Loop,
-    /// Jump_Start, Jump_Loop and Jump_Land. The speeds of the gaits come from the matching
-    /// `root_motion` clips.
-    pub fn ual() -> Self {
+    /// The clips of this library. The idle is the relaxed stand of the package `human.motion`.
+    /// The other roles have the `in_place` variants of clips of `ual.core`: Walk_Loop,
+    /// Jog_Fwd_Loop, Sprint_Loop, Jog_Left_Loop, Jog_Right_Loop, Jog_Bwd_Loop, Jump_Start,
+    /// Jump_Loop and Jump_Land. The speeds of the gaits come from the matching `root_motion`
+    /// clips. The recipe of the actor pins both packages.
+    pub fn people() -> Self {
         let gait = |name: &str| {
             HumanMotionClip::measured(ual_clip("in_place", name), ual_clip("root_motion", name))
         };
         let shown = |name: &str| HumanMotionClip::new(ual_clip("in_place", name));
+        let stand = AssetId::new(RELAXED_STAND).expect("a valid clip id");
         Self::new()
-            .with(LocomotionRole::Idle, shown("Idle_Loop"))
+            .with(LocomotionRole::Idle, HumanMotionClip::new(stand))
             .with(LocomotionRole::Walk, gait("Walk_Loop"))
             .with(LocomotionRole::Run, gait("Jog_Fwd_Loop"))
             .with(LocomotionRole::Sprint, gait("Sprint_Loop"))
@@ -223,6 +225,9 @@ impl HumanMotionSet {
     }
 }
 
+/// A human who stands at ease, for ten seconds without a seam.
+pub const RELAXED_STAND: &str = "human.motion/animations/in_place/Stand_Relaxed_Loop";
+
 /// The id of a clip of the UAL package of this library.
 fn ual_clip(family: &str, name: &str) -> AssetId {
     AssetId::new(format!("ual.core/animations/{family}/{name}")).expect("a valid clip id")
@@ -259,15 +264,16 @@ mod tests {
     }
 
     #[test]
-    fn the_ual_set_names_in_place_clips_and_measures_the_gaits() {
-        let set = HumanMotionSet::ual();
+    fn the_set_of_the_library_names_in_place_clips_and_measures_the_gaits() {
+        let set = HumanMotionSet::people();
         assert_eq!(set.iter().count(), 10);
         for (role, clip) in set.iter() {
-            assert!(
-                clip.clip
-                    .as_str()
-                    .starts_with("ual.core/animations/in_place/")
-            );
+            let package = match role {
+                LocomotionRole::Idle => "human.motion",
+                _ => "ual.core",
+            };
+            let family = format!("{package}/animations/in_place/");
+            assert!(clip.clip.as_str().starts_with(&family));
             // The gaits are measured on the root-motion clip of the same name.
             match clip.speed_clip.as_ref() {
                 Some(speed) => {
@@ -288,10 +294,10 @@ mod tests {
 
     #[test]
     fn a_role_can_stay_empty() {
-        let set = HumanMotionSet::ual().without(LocomotionRole::Run);
+        let set = HumanMotionSet::people().without(LocomotionRole::Run);
         assert!(set.get(LocomotionRole::Run).is_none());
         assert_eq!(set.iter().count(), 9);
         assert_eq!(HumanMotionSet::new().iter().count(), 0);
-        assert_ne!(set, HumanMotionSet::ual());
+        assert_ne!(set, HumanMotionSet::people());
     }
 }

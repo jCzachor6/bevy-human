@@ -2,7 +2,7 @@
 
 use human_core::{
     ContentDigest, ErrorCode, HumanError, HumanResult,
-    face::{FaceKind, InputKind, eyebrows::BrowShape, parse_color, program_digest},
+    face::{FaceKind, InputKind, parse_color, program_digest},
     recipe::{Face, FaceInput},
 };
 use std::{collections::BTreeMap, sync::OnceLock};
@@ -62,6 +62,19 @@ pub trait Painter: Send + Sync {
     fn run(&self, job: &PaintJob<'_>) -> Result<Painted, String>;
 }
 
+/// The runtime that the feature `ips` embeds, as a painter. A host can wrap it, to time the
+/// programs or to keep their images.
+#[cfg(feature = "ips")]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct EmbeddedPainter;
+
+#[cfg(feature = "ips")]
+impl Painter for EmbeddedPainter {
+    fn run(&self, job: &PaintJob<'_>) -> Result<Painted, String> {
+        ips::run(job)
+    }
+}
+
 static PAINTER: OnceLock<Box<dyn Painter>> = OnceLock::new();
 
 /// Use this painter in place of the embedded runtime. It can be set one time, before
@@ -103,7 +116,7 @@ fn run(job: &PaintJob<'_>) -> Result<Painted, Failure> {
     } else {
         #[cfg(feature = "ips")]
         {
-            ips::run(job).map_err(Failure::Run)?
+            EmbeddedPainter.run(job).map_err(Failure::Run)?
         }
         #[cfg(not(feature = "ips"))]
         {
@@ -243,25 +256,22 @@ pub use human_core::face::program;
 /// Paint one face part for a recipe.
 pub fn paint(kind: FaceKind, face: &Face) -> HumanResult<FaceImage> {
     let pointer = format!("/face/{}", kind.name());
-    let mut inputs = typed_inputs(
-        &format!("{pointer}/inputs"),
-        kind.inputs(),
-        &kind.part(face).inputs,
-    )?;
-    if let Some(shape) = kind.shape_inputs(face) {
-        for (key, value) in shape {
-            inputs.retain(|(name, _)| *name != key);
-            inputs.push((key, PaintInput::Number(value)));
-        }
-    }
-    let mesh = (kind == FaceKind::Eyebrows).then(|| BrowShape::from_face(face).region_mesh());
+    // The mesh takes the other inputs. With the usual shape of a body they can leave the range that
+    // a recipe has.
+    let painted = kind.painted_inputs();
+    let mut given = kind.part(face).inputs.clone();
+    given.retain(|name, _| {
+        let known = |table: &[(&str, InputKind)]| table.iter().any(|(known, _)| known == name);
+        known(painted) || !known(kind.inputs())
+    });
+    let inputs = typed_inputs(&format!("{pointer}/inputs"), painted, &given)?;
     let job = PaintJob {
         name: kind.name(),
         program: program(kind),
         digest: program_digest(kind),
-        seed: kind.seed(face),
+        seed: kind.image_seed(face),
         inputs: &inputs,
-        mesh: mesh.as_ref(),
+        mesh: None,
         size: None,
     };
     let painted = run(&job).map_err(|failure| failure.at(&pointer, kind.name()))?;

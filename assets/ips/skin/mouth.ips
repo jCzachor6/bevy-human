@@ -14,6 +14,7 @@ asset SkinMouth {
   input color tone = #00000000
   input f32 side = 0.0
   input f32 age = 0.0
+  input f32 gender = 0.5
   input color lips = #00000000
   input mesh {
     region chart
@@ -71,8 +72,11 @@ asset SkinMouth {
     wet_finish = film_finish
     layer occlusion(alpha = surface.source_over) {
       for row in 0..264 {
-        t = smoothstep(20.0, 200.0, float(row))
-        rect(0, row, 175, 1, color.mix(m.shade_hole, #ffffff, t))
+        // Little light goes in past the lips. This also keeps out a lamp without shadows, which
+        // shines through the head.
+        t = smoothstep(20.0, 210.0, float(row))
+        front = smoothstep(214.0, 262.0, float(row))
+        rect(0, row, 175, 1, color.mix(color.mix(#161616, #7c7c7c, t), #dcdcdc, front))
       }
     }
     occluded = occlusion

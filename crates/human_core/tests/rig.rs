@@ -121,7 +121,7 @@ fn gpu4_keeps_four_largest_weights_and_breaks_ties_by_bone_index() {
     assert!((skin.weights[0][2] - 0.2 / 0.95).abs() < 1e-6);
     assert!((skin.weights[0][3] - 0.05 / 0.95).abs() < 1e-6);
     assert!((skin.discarded[0] - 0.05).abs() < 1e-6);
-    assert!(validate_gpu_capacity(126).is_ok());
+    assert!(validate_gpu_capacity(146).is_ok());
     assert!(validate_gpu_capacity(257).is_err());
 }
 

@@ -6,6 +6,10 @@ use human_core::{ErrorCode, HumanResult, Vec2, Vec3, geometry::RenderGeometry, h
 
 /// The height below which the map of the head says nothing, in head widths from its center.
 pub(crate) const SKULL_LOW: f32 = -0.75;
+/// How far the clearance can lift a root off the skin, in meters, and how much more for each
+/// meter from there.
+const LEAST: f32 = 0.0012;
+const RISE: f32 = 0.8;
 
 struct Depth {
     data: Vec<f32>,
@@ -44,6 +48,54 @@ impl Depth {
             }
         }
     }
+    /// Round the facets of a coarse body. The result is a smooth surface just above it: hair
+    /// that lies on a facet would show the edges of the triangles.
+    fn round(&mut self) {
+        let side = self.side;
+        let blurred = |map: &[f32]| {
+            let pass = |map: &[f32], step: usize| {
+                let at = |i: usize| map[i];
+                (0..map.len())
+                    .map(|i| {
+                        // Empty cells and the border keep their value and give none.
+                        let near = [i.checked_sub(step), Some(i), Some(i + step)];
+                        let near = near.map(|j| j.filter(|&j| j < map.len()).map_or(0.0, at));
+                        if near.contains(&0.0) {
+                            return at(i);
+                        }
+                        0.25 * near[0] + 0.5 * near[1] + 0.25 * near[2]
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let mut map = map.to_vec();
+            for _ in 0..3 {
+                map = pass(&pass(&map, 1), side);
+            }
+            map
+        };
+        let smooth = blurred(&self.data);
+        // How far the body stands out of the smooth surface around each cell.
+        let over = self.data.iter().zip(&smooth).map(|(d, s)| (d - s).max(0.0));
+        let over = over.collect::<Vec<_>>();
+        let most = (0..over.len()).map(|i| {
+            let (x, y) = (i % side, i / side);
+            let mut most = 0.0f32;
+            for row in y.saturating_sub(2)..=(y + 2).min(side - 1) {
+                for column in x.saturating_sub(2)..=(x + 2).min(side - 1) {
+                    most = most.max(over[row * side + column]);
+                }
+            }
+            // An empty cell must not stop the blur.
+            most.max(1e-9)
+        });
+        let most = blurred(&most.collect::<Vec<_>>());
+        for ((d, s), o) in self.data.iter_mut().zip(smooth).zip(most) {
+            if *d > 0.0 {
+                *d = d.max(s + o);
+            }
+        }
+    }
+
     fn sample(&self, uv: Vec2) -> f32 {
         let p = (uv - self.origin) * self.scale;
         if p.min_element() < 0.0 || p.max_element() >= (self.side - 1) as f32 {
@@ -117,6 +169,7 @@ impl Contact {
                 }
             }
         }
+        skull.round();
         Ok(Self {
             skull,
             front,
@@ -151,6 +204,13 @@ impl Contact {
         self.center + v.normalize_or_zero() * (v.length().max(radius + gap) * self.width)
     }
 
+    /// Keep the hair of a root above the head. Beside an ear the map has the surface of the ear.
+    /// So the root stays on the skin, and the hair rises over the ear from there.
+    pub fn over(&self, point: Vec3, gap: f32, root: Vec3) -> Vec3 {
+        let push = self.scalp(point, gap) - point;
+        point + push.clamp_length_max(LEAST + RISE * point.distance(root))
+    }
+
     /// The side of the body on which a lock with this tip hangs. `None` for hair that ends
     /// above the shoulders.
     pub fn side(&self, tip: Vec3) -> Option<Side> {
@@ -161,6 +221,23 @@ impl Contact {
     /// Keep a lock behind the neck or in front of it as it crosses the shoulder line.
     /// Average clearance just below the point to lead the slope of the shoulder.
     pub fn drape(&self, point: Vec3, side: Side) -> Vec3 {
+        // Keep neighboring locks at different depths. A hard clamp to the same plane
+        // produces coincident cards.
+        self.clear(point, side, |clearance, out| {
+            let d = out - clearance;
+            clearance + 0.5 * (d + (d * d + 0.018).sqrt()) + 0.12 * out.max(0.)
+        })
+    }
+
+    /// Push a point of a lock out of the body where it lies too deep, and leave every other one.
+    /// Unlike [`drape`](Self::drape), it can run on a draped point again.
+    pub fn outside(&self, point: Vec3, side: Side) -> Vec3 {
+        self.clear(point, side, f32::max)
+    }
+
+    /// Move a point along the depth of its side. `place` gives its new depth from the least one
+    /// and its own.
+    fn clear(&self, point: Vec3, side: Side, place: impl Fn(f32, f32) -> f32) -> Vec3 {
         let p = (point - self.center) / self.width;
         if p.y > -0.27 {
             return point;
@@ -178,12 +255,8 @@ impl Contact {
         let mut result = point;
         if depth > 0.0 {
             let t = ((-p.y - 0.27) / 0.81).clamp(0., 1.);
-            // Keep neighboring locks at different depths. A hard clamp to the same plane
-            // produces coincident cards.
-            let (clearance, out) = (depth + gap, side.out(p.z));
-            let d = out - clearance;
-            let separation = 0.5 * (d + (d * d + 0.018).sqrt()) + 0.12 * out.max(0.);
-            let target = clearance + separation;
+            let out = side.out(p.z);
+            let target = place(depth + gap, out);
             result.z += side.out((target - out) * t * t * (3. - 2. * t)) * self.width;
         }
         result

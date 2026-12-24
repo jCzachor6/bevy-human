@@ -1,4 +1,5 @@
 //! Real-package generation. Ignored unless HUMAN_TEST_PACKAGE_ROOT points at assets/packs.
+use bevy_human_hair::{HairKind, HairStyle};
 use human_assets::{PackageLimits, ValidatedPackage, body_assets, package::merge_catalogs};
 use human_core::{
     Capabilities, HumanRecipe,
@@ -129,7 +130,7 @@ fn real_package_binds_every_control_and_deforms_from_the_base() {
         .unwrap();
         generate(&resolved).unwrap()
     };
-    let young = varied(0.0, None);
+    let young = varied(0.5, None);
     let old = varied(1.0, None);
     assert_eq!(
         young.logical_positions.len(),
@@ -210,6 +211,92 @@ fn real_package_binds_every_control_and_deforms_from_the_base() {
     );
 }
 
+/// The sizes of a default body come from a survey of people, see `docs/bodies.md`.
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported human.core package"]
+fn an_average_adult_has_the_sizes_of_people() {
+    use human_core::Vec3;
+    let package = ValidatedPackage::open(
+        &package_root().join("human.core/hm08-v1/manifest.human.pack.json"),
+        &PackageLimits::default(),
+    )
+    .unwrap();
+    let model_id = "human.core/models/hm08".parse().unwrap();
+    let imported = package.load_model(&model_id).unwrap();
+    let targets = package.load_targets(&model_id).unwrap();
+    let assets = body_assets(&imported, &targets).unwrap();
+    let catalog = Arc::new(merge_catalogs(std::slice::from_ref(&package)).unwrap());
+    let controls = &catalog.models[&model_id].controls;
+    for (control, _) in human_core::profile::hm08::calibration::shares(&Default::default()) {
+        assert!(controls.contains_key(control), "{control} is no control");
+        assert!(!control.starts_with("head/"), "the head stays as it is");
+    }
+    let model = Arc::new(imported.base.clone());
+    // The means of ANSUR II for its lean people: the stature, and as parts of it the crotch, the hip
+    // bone, the lowest rib and the foot.
+    for (gender, [stature, crotch, hip, rib, foot]) in [
+        (1.0, [1.758, 0.485, 0.606, 0.637, 0.154]),
+        (0.0, [1.625, 0.481, 0.610, 0.647, 0.150]),
+    ] {
+        let mut recipe =
+            HumanRecipe::from_json(include_str!("../../../assets/humans/default.human.json"))
+                .unwrap()
+                .into_recipe();
+        recipe.body.gender = gender;
+        let resolved = ResolvedHuman::with_body(
+            recipe.validate().unwrap(),
+            catalog.clone(),
+            model.clone(),
+            assets.clone(),
+            &Capabilities::body_generation(),
+        )
+        .unwrap();
+        let points = generate(&resolved).unwrap().logical_positions;
+        let floor = points[..13380].iter().map(|p| p.y).fold(f32::MAX, f32::min);
+        let tall = points[..13380].iter().map(|p| p.y).fold(f32::MIN, f32::max) - floor;
+        assert!((tall - stature).abs() < 0.02, "a stature of {tall} m");
+        let body: Vec<Vec3> = points[..13380]
+            .iter()
+            .map(|point| (*point - Vec3::Y * floor) / tall)
+            .collect();
+        // The extent of the points in a layer, away from the arms.
+        let extent = |low: f32, high: f32| {
+            let layer = body
+                .iter()
+                .filter(|p| p.y > low && p.y < high && p.x.abs() < 0.14);
+            layer.fold([Vec3::MAX, Vec3::MIN], |[a, b], p| [a.min(*p), b.max(*p)])
+        };
+        let middle = body
+            .iter()
+            .filter(|p| p.x.abs() < 0.0025 && p.y > 0.3 && p.y < 0.6);
+        let between = middle.map(|p| p.y).fold(f32::MAX, f32::min);
+        assert!(
+            (between - crotch).abs() < 0.01,
+            "the crotch is at {between}"
+        );
+        // The waist is the narrowest place between the hip bones and the ribs.
+        let breadth = |part: &f32| {
+            let [a, b] = extent(part - 0.007, part + 0.007);
+            b.x - a.x
+        };
+        let waist = (57..70).map(|part| part as f32 / 100.0);
+        let waist = waist
+            .min_by(|a, b| breadth(a).total_cmp(&breadth(b)))
+            .unwrap();
+        assert!(
+            waist > hip + 0.01 && waist < rib + 0.01,
+            "the waist is at {waist}"
+        );
+        let sole = body.iter().filter(|p| p.y < 0.023 && p.x > 0.0);
+        let [heel, toes] = sole.fold([f32::MAX, f32::MIN], |[a, b], p| [a.min(p.z), b.max(p.z)]);
+        assert!(
+            (toes - heel - foot).abs() < 0.006,
+            "a foot of {}",
+            toes - heel
+        );
+    }
+}
+
 #[test]
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported human.core package"]
 fn hair_keys_follow_the_shape_and_the_generator() {
@@ -247,7 +334,7 @@ fn hair_keys_follow_the_shape_and_the_generator() {
     let styled = resolve(json!({"style": "loose_waves"}), &supplied).unwrap();
     assert_eq!(styled.hair_generator, supplied.hair_generator);
     let keys = styled.product_keys().unwrap();
-    assert!(keys.hair.is_some());
+    assert!(keys.hair.contains_key(&HairKind::Scalp));
     // Colour and gray keep the build and each product.
     let coloured = resolve(
         json!({"style": "loose_waves", "tint": "#54382b", "gray": 0.3}),
@@ -288,7 +375,7 @@ fn hair_keys_follow_the_shape_and_the_generator() {
     );
     // A bare scalp has no hair key and does not depend on the generator.
     let bare = resolve(Value::Null, &supplied).unwrap();
-    assert_eq!(bare.product_keys().unwrap().hair, None);
+    assert!(bare.product_keys().unwrap().hair.is_empty());
     assert_eq!(
         bare.build_key,
         resolve(Value::Null, &next).unwrap().build_key
@@ -297,12 +384,12 @@ fn hair_keys_follow_the_shape_and_the_generator() {
     let built = &result.generated;
     #[cfg(feature = "ips")]
     {
-        let hair = result.hair.as_ref().unwrap();
+        let hair = &result.hair[&HairKind::Scalp];
         let layers = hair.strips.iter().map(|s| s.layer);
         assert_eq!(layers.collect::<std::collections::BTreeSet<_>>().len(), 4);
         assert!(built.diagnostics.iter().all(|d| d.pointer != "/hair"));
         let part = built.attachments.last().unwrap();
-        assert_eq!(part.asset, bevy_human_hair::asset());
+        assert_eq!(part.asset, HairKind::Scalp.part());
         assert!(part.skin_weights.is_empty());
         assert_eq!(part.geometry.positions.len(), hair.vertices());
         // The guides are small beside the surface.
@@ -310,10 +397,11 @@ fn hair_keys_follow_the_shape_and_the_generator() {
         assert!(built.rest_bounds.min.cmple(hair.bounds.min).all());
         assert!(built.rest_bounds.max.cmpge(hair.bounds.max).all());
         let again = assemble(&coloured, Some(&result)).unwrap();
-        assert!(Arc::ptr_eq(hair, again.hair.as_ref().unwrap()));
+        assert!(Arc::ptr_eq(hair, &again.hair[&HairKind::Scalp]));
         // The curl of a style moves the locks on the same head.
         let straight = resolve(json!({"style":"loose_waves","curl":0}), &supplied).unwrap();
-        let other = assemble(&straight, Some(&result)).unwrap().hair.unwrap();
+        let other = assemble(&straight, Some(&result)).unwrap();
+        let other = &other.hair[&HairKind::Scalp];
         assert_eq!(hair.bindings, other.bindings);
         assert_ne!(hair.guides[0].knots, other.guides[0].knots);
         for (binding, guide) in hair.bindings.iter().zip(&hair.guides) {
@@ -325,7 +413,7 @@ fn hair_keys_follow_the_shape_and_the_generator() {
                 .map(|(&i, w)| built.logical_positions[i as usize] * w)
                 .sum::<human_core::Vec3>();
             assert!(
-                guide.knots[0].distance(p) < 0.006,
+                guide.knots[0].distance(p) < 0.002,
                 "guide {} lifted off scalp",
                 guide.id
             );
@@ -504,7 +592,10 @@ fn check_levels(
         let drawn = levels::reduce(hair, surface, &images, level);
         let g = &drawn.surface.geometry;
         let count = g.indices.len() / 3;
-        assert!(count <= levels::BUDGETS[level as usize], "{what}: {count}");
+        assert!(
+            count <= levels::budgets(hair.kind)[level as usize],
+            "{what}: {count}"
+        );
         assert_eq!(
             drawn.surface.weights.len(),
             surface.skin_weights.len().min(1) * g.positions.len()
@@ -576,28 +667,28 @@ fn every_style_fits_the_head_and_leaves_the_rest_of_the_human() {
         assert_eq!(a.indices, b.indices);
     };
     let bare = build(Value::Null);
-    for style in bevy_human_hair::STYLES.iter().map(|style| style.name()) {
+    for style in HairStyle::ALL.map(|style| style.name()) {
         for seed in [1289981416_u32, 295046640, 1037, 1333, 1851] {
             let built = build(json!({"style": style, "seed": seed}));
-            let hair = built.hair.as_ref().unwrap();
+            let hair = &built.hair[&HairKind::Scalp];
             // The body, the face and their normals and texture coordinates stay the same.
             let (with, without) = (&built.generated, &bare.generated);
             assert_eq!(with.logical_positions, without.logical_positions, "{style}");
             same(&with.body, &without.body);
             let (last, others) = with.attachments.split_last().unwrap();
-            assert_eq!(last.asset, bevy_human_hair::asset());
+            assert_eq!(last.asset, HairKind::Scalp.part());
             assert_eq!(others.len(), without.attachments.len());
             for (a, b) in others.iter().zip(&without.attachments) {
                 assert_eq!(a.asset, b.asset);
                 same(&a.geometry, &b.geometry);
             }
             assert!(with.diagnostics.iter().all(|d| d.pointer != "/hair"));
-            // One surface of at most 60,000 triangles, with both sides of the head covered. A
+            // One surface of at most 55,000 triangles, with both sides of the head covered. A
             // tail can hang to one side.
             let geometry = &last.geometry;
             let triangles = geometry.indices.len() / 3;
             assert!(
-                (9_000..=60_000).contains(&triangles),
+                (9_000..=bevy_human_hair::levels::budgets(HairKind::Scalp)[0]).contains(&triangles),
                 "{style}: {triangles}"
             );
             let count = |side: f32| {
@@ -613,7 +704,7 @@ fn every_style_fits_the_head_and_leaves_the_rest_of_the_human() {
                 let root = binding.vertices.iter().zip(binding.barycentric);
                 let root = root.map(on).sum::<Vec3>();
                 let lift = guide.knots[0].distance(root);
-                assert!(lift < 0.006, "{style}: guide {} at {lift}", guide.id);
+                assert!(lift < 0.002, "{style}: guide {} at {lift}", guide.id);
             }
             let tied = matches!(style, "tied_tail" | "woven_braid");
             assert_eq!(hair.bundles.len(), usize::from(tied), "{style}");

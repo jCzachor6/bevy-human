@@ -18,7 +18,54 @@ use std::{
     collections::{BTreeMap, VecDeque},
     path::Path,
     sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
+
+/// How long the stages of a build took on its worker. A product that an earlier build left in a
+/// cache takes no time. The game layer adds the time of the detail level that it shows first.
+#[derive(bevy::prelude::Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HumanBuildTimes {
+    /// Reading the packages: the body, the garments, the rig and the clip.
+    pub data: Duration,
+    /// The shape of the body, the garments, the face parts and the hair, and the rig.
+    pub shape: Duration,
+    /// Painting the images, and decoding those of the packages.
+    pub paint: Duration,
+    /// The smaller levels of the images, and their compression.
+    pub blocks: Duration,
+    /// The meshes for the renderer.
+    pub meshes: Duration,
+}
+
+impl HumanBuildTimes {
+    /// All stages with their names.
+    pub fn stages(&self) -> [(&'static str, Duration); 5] {
+        [
+            ("data", self.data),
+            ("shape", self.shape),
+            ("paint", self.paint),
+            ("blocks", self.blocks),
+            ("meshes", self.meshes),
+        ]
+    }
+
+    #[cfg(feature = "render")]
+    pub(crate) fn add(&mut self, other: &Self) {
+        self.data += other.data;
+        self.shape += other.shape;
+        self.paint += other.paint;
+        self.blocks += other.blocks;
+        self.meshes += other.meshes;
+    }
+}
+
+/// Add the time of some work to a stage.
+pub(crate) fn timed<T>(stage: &mut Duration, work: impl FnOnce() -> T) -> T {
+    let begin = Instant::now();
+    let result = work();
+    *stage += begin.elapsed();
+    result
+}
 
 struct CachedModel {
     package: Arc<ValidatedPackage>,
@@ -91,7 +138,8 @@ struct RegistryInner {
 }
 
 /// The default memory for kept painted skins: four skins of five images of 16 MiB (the
-/// colour, the normal directions and three packed material maps).
+/// colour, the normal directions and three packed material maps), or two whose fine colour
+/// takes 64 MiB.
 #[cfg(feature = "render")]
 const SKIN_CACHE_BYTES: usize = 320 * 1024 * 1024;
 
@@ -136,7 +184,7 @@ struct ClipSelection {
     /// The package that has the rig of the human and so the source rest profile.
     rig_package: Arc<ValidatedPackage>,
     /// The source rig of the clip, if the selection had to read it for the key.
-    variant: Option<human_assets::data::UalRig>,
+    source: Option<human_assets::data::UalRig>,
     key: ClipKey,
 }
 
@@ -343,7 +391,8 @@ impl HumanPackageRegistry {
         self
     }
 
-    /// Keep at most this number of bytes of painted skins. A painted skin has 80 MiB.
+    /// Keep at most this number of bytes of painted skins. A painted skin has 80 MiB, or 128 MiB
+    /// with the fine colour that every human but an NPC gets.
     /// The plugin keeps the skins of the most recent humans, so a human that is built
     /// again for new clothes or a new pose is not painted again. The default is 320 MiB.
     /// With 0 the registry keeps no raw skin after painting. The render cache can still reuse the uploaded maps.
@@ -399,14 +448,15 @@ impl HumanPackageRegistry {
         }
         let package = &selection.package;
         let source = (|| {
-            let variant = match selection.variant {
-                Some(variant) => variant,
-                None => package.load_ual_rig(package.clip_variant(clip)?)?,
+            let rig = match selection.source {
+                Some(rig) => rig,
+                None => rig_owner(package, &selection.rig_package)
+                    .load_ual_rig(package.clip_variant(clip)?)?,
             };
-            let imported = package.load_clip_with_rig(clip, &variant)?;
+            let imported = package.load_clip_with_rig(clip, &rig)?;
             Ok((
                 human_assets::generate::rig_profile(&selection.rig_package)?,
-                human_assets::generate::source_clip(&variant, imported)?,
+                human_assets::generate::source_clip(&rig, imported)?,
             ))
         })()
         .map_err(human_error)?;
@@ -450,6 +500,7 @@ impl HumanPackageRegistry {
         #[cfg(feature = "render")] render: &crate::surfaces::RenderCache,
     ) -> HumanResult<BuiltBody> {
         check_cancelled(cancelled)?;
+        let mut times = HumanBuildTimes::default();
         // The capabilities of human_assets carry the identity of the hair generator.
         let capabilities = human_assets::generate::capabilities();
         recipe.check_capabilities(&capabilities)?;
@@ -470,7 +521,7 @@ impl HumanPackageRegistry {
                 )
                 .with_asset(&model_id)
             })?;
-        let cached = self.cached(owner, &model_id)?;
+        let cached = timed(&mut times.data, || self.cached(owner, &model_id))?;
         let skinning = recipe.recipe().rig.as_ref().map(|rig| rig.skinning);
         let mut resolved = ResolvedHuman::new(
             recipe,
@@ -492,7 +543,10 @@ impl HumanPackageRegistry {
             let previous = self.inner.variants.best(|old| {
                 let prior = &old.products.keys;
                 (
-                    prior.hair == keys.hair && keys.hair.is_some(),
+                    keys.hair
+                        .iter()
+                        .filter(|(kind, key)| prior.hair.get(kind) == Some(key))
+                        .count(),
                     prior.coverage == keys.coverage,
                     prior.rig == keys.rig,
                     prior.body == keys.body,
@@ -511,8 +565,8 @@ impl HumanPackageRegistry {
                 &cached,
                 &keys,
                 previous.as_deref(),
-                skinning,
                 prebuilt.map(|(_, bake)| bake),
+                &mut times,
             )
         })?;
         check_cancelled(cancelled)?;
@@ -563,6 +617,7 @@ impl HumanPackageRegistry {
                 packages: &owned,
                 human: &resolved,
                 skins: Some(&self.inner.skins),
+                fine_skin: render.fine_skin,
                 threads: human_assets::export::paint_threads(),
             },
             &variant.products,
@@ -570,6 +625,8 @@ impl HumanPackageRegistry {
             render,
             cancelled,
         )?;
+        #[cfg(feature = "render")]
+        times.add(&surfaces.times);
         #[cfg(feature = "tinynedo")]
         let config = resolved.recipe.recipe();
         #[cfg(feature = "tinynedo")]
@@ -585,6 +642,7 @@ impl HumanPackageRegistry {
                 eligible: support.jelly,
             },
             variant,
+            times,
             skinning,
             animation,
             playback,
@@ -631,24 +689,26 @@ impl HumanPackageRegistry {
             .unwrap_or_else(|poison| poison.into_inner())
             .get(&memo)
             .copied();
-        let (source, variant) = match known {
+        let (source, rig_data) = match known {
             Some(source) => (source, None),
             None => {
-                let variant = package.load_ual_rig(namespace).map_err(human_error)?;
-                let source = variant.source_digest;
+                let rig_data = rig_owner(package, rig_package)
+                    .load_ual_rig(namespace)
+                    .map_err(human_error)?;
+                let source = rig_data.source_digest;
                 self.inner
                     .sources
                     .lock()
                     .unwrap_or_else(|poison| poison.into_inner())
                     .insert(memo, source);
-                (source, Some(variant))
+                (source, Some(rig_data))
             }
         };
         let identity = ClipIdentity { source, payload };
         Ok(ClipSelection {
             package: Arc::clone(package),
             rig_package: Arc::clone(rig_package),
-            variant,
+            source: rig_data,
             key: ClipKey::new(clip, identity, profile, rig.signature),
         })
     }
@@ -782,6 +842,12 @@ impl HumanPackageRegistry {
     }
 }
 
+/// The package with the source rig of a clip: a package of clips alone uses the rig of the
+/// human.
+fn rig_owner<'a>(clip: &'a ValidatedPackage, rig: &'a ValidatedPackage) -> &'a ValidatedPackage {
+    if clip.has_source_rigs() { clip } else { rig }
+}
+
 /// Products shared by actors whose initial pose and rest build match. Playback,
 /// physics and the editable material factors are outside this snapshot.
 pub(crate) struct Variant {
@@ -795,6 +861,8 @@ pub(crate) struct Variant {
     pub position_digest: ContentDigest,
     pub skin_stats: crate::HumanSkinning,
     pub outfit: Arc<human_core::attachment::OutfitAssets>,
+    /// What the arms keep out of: the body with the clothes of this variant.
+    pub outline: Option<Arc<human_core::outline::Outline>>,
 }
 
 fn prebuilt_key(recipe: &ValidatedRecipe) -> HumanResult<ContentDigest> {
@@ -802,9 +870,12 @@ fn prebuilt_key(recipe: &ValidatedRecipe) -> HumanResult<ContentDigest> {
     r.id.clear();
     r.metadata.clear();
     r.physics = Default::default();
-    // A file has no motion. The same bake serves a still and a moving hair.
+    // A file has no motion. The same bake serves still and moving hair.
     if let Some(hair) = &mut r.hair {
         hair.motion = false;
+    }
+    if let Some(beard) = &mut r.beard {
+        beard.motion = false;
     }
     Ok(ContentDigest::of(
         r.validate()?.canonical_json()?.as_bytes(),
@@ -817,10 +888,12 @@ fn build_variant(
     cached: &CachedModel,
     keys: &ProductKeys,
     previous: Option<&Variant>,
-    skinning: Option<Skinning>,
     prebuilt: Option<&Prebuilt>,
+    times: &mut HumanBuildTimes,
 ) -> HumanResult<Variant> {
+    let begin = Instant::now();
     let recipe = &resolved.recipe;
+    let skinning = recipe.recipe().rig.as_ref().map(|rig| rig.skinning);
     let same_rig = previous.filter(|old| old.products.keys.rig == keys.rig);
     let same_coverage = same_rig.filter(|old| old.products.keys.coverage == keys.coverage);
     let outfit = match same_coverage {
@@ -859,7 +932,10 @@ fn build_variant(
     let (products, source, rebuild_reason) = match prebuilt
         .map(|p| p.load(resolved, &cached.topology))
     {
-        Some(Ok(products)) => (products, HumanBuildSource::Prebuilt, None),
+        Some(Ok(products)) => {
+            times.data += begin.elapsed();
+            (products, HumanBuildSource::Prebuilt, None)
+        }
         rejected => {
             resolved.body = Some(cached.for_generation()?);
             resolved.rig = match same_rig {
@@ -868,8 +944,10 @@ fn build_variant(
                     .map_err(human_error)?
                     .map(Arc::new),
             };
-            let products =
-                human_assets::generate::assemble(resolved, previous.map(|old| &old.products))?;
+            times.data += begin.elapsed();
+            let products = timed(&mut times.shape, || {
+                human_assets::generate::assemble(resolved, previous.map(|old| &old.products))
+            })?;
             match rejected {
                 Some(Err(error)) => (products, HumanBuildSource::Rebuilt, Some(error.to_string())),
                 _ => (products, HumanBuildSource::Generated, None),
@@ -916,10 +994,15 @@ fn build_variant(
         Some(old) => old.skin_stats.clone(),
         None => crate::lifecycle::skin_statistics(generated, skinning)?,
     };
+    let outline = match same_coverage {
+        Some(old) => old.outline.clone(),
+        None => human_core::outline::Outline::of(generated).map(Arc::new),
+    };
     Ok(Variant {
         source,
         rebuild_reason,
         products,
+        outline,
         rig: resolved.rig.clone(),
         inverse_binds,
         visible_min_y,
@@ -933,6 +1016,7 @@ fn build_variant(
 #[derive(Clone)]
 pub(crate) struct BuiltBody {
     pub variant: Arc<Variant>,
+    pub times: HumanBuildTimes,
     #[cfg(feature = "tinynedo")]
     pub simulation: human_core::profile::hm08::Simulation,
     #[cfg(feature = "tinynedo")]

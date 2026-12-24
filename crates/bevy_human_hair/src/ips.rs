@@ -1,8 +1,9 @@
 //! The SDK is needed only for changes to the sources. The runtime reads the
 //! embedded programs and returns pairs and pixels without an engine or window.
 use crate::{
-    FIBERS, FiberAtlas, FiberMap, GuideLayout, HairShape, PROGRAMS, error,
+    FIBERS, FiberAtlas, FiberMap, GuideLayout, HairShape, HairStyle, PROGRAMS, Style, error,
     layout::{MAX_GUIDES, MAX_KNOTS, PointLists, integer, tile},
+    of_kind,
 };
 use human_core::{ErrorCode, HumanResult};
 use infinite_props::{Generated, ImageKind, InputValue, OutputKind, Program, Request};
@@ -16,9 +17,9 @@ fn invalid(message: impl Into<String>) -> human_core::HumanError {
 }
 
 fn run(bytes: &[u8], request: Request) -> HumanResult<Generated> {
-    Program::load(bytes)
-        .map_err(|e| invalid(format!("the hair program could not load: {e}")))?
-        .generate(&request)
+    let program = Program::load(bytes)
+        .map_err(|e| invalid(format!("the hair program could not load: {e}")))?;
+    human_core::program_time::timed(|| program.generate(&request))
         .map_err(|e| invalid(format!("the hair program could not run: {e}")))
 }
 
@@ -48,13 +49,36 @@ pub fn point_lists(program: &[u8], seed: u32) -> HumanResult<PointLists> {
     lists(&run(program, Request::seed(seed))?)
 }
 
+fn program(name: &str) -> HumanResult<&'static [u8]> {
+    let found = PROGRAMS.iter().find(|(known, _)| *known == name);
+    found
+        .map(|(_, program)| *program)
+        .ok_or_else(|| invalid(format!("no layout for {name}")))
+}
+
+/// How `hairline.ips` combs the short hair at the outline of a style: the angles at the forehead,
+/// the temples, before the ears and at the nape, and its mode. A crop draws its own.
+fn combed(style: HairStyle) -> Option<([f32; 4], i32)> {
+    const COILS: i32 = 0;
+    const PARTED: i32 = 1;
+    const TIED: i32 = 2;
+    match style {
+        HairStyle::LooseWaves => Some(([1.35, 1.7, 2.4, 3.0], PARTED)),
+        HairStyle::TexturedCrop => None,
+        HairStyle::WovenBraid => Some(([1.62, 1.85, 1.7, 1.75], PARTED)),
+        // The tie gives the direction.
+        HairStyle::TiedTail => Some(([0.0; 4], TIED)),
+        HairStyle::TightCoils => Some(([0.4, 1.0, 1.9, 2.6], COILS)),
+    }
+}
+
 /// Generate only the layout. Color and gray selection cannot affect the request.
 pub fn guides(shape: HairShape, tiles: u32) -> HumanResult<GuideLayout> {
+    draw(shape, tiles).map_err(of_kind(shape.style.kind()))
+}
+
+fn draw(shape: HairShape, tiles: u32) -> HumanResult<GuideLayout> {
     let style = shape.style.name();
-    let (_, program) = PROGRAMS
-        .iter()
-        .find(|(name, _)| *name == style)
-        .ok_or_else(|| invalid(format!("no layout for {style}")))?;
     let mut request = Request::seed(shape.seed);
     for (name, value, range) in [
         ("length", shape.length, 0.7..=1.3),
@@ -66,7 +90,47 @@ pub fn guides(shape: HairShape, tiles: u32) -> HumanResult<GuideLayout> {
         }
         request = request.input(name, InputValue::F32(value));
     }
-    GuideLayout::from_lists(&lists(&run(program, request)?)?, tiles)
+    let own = match shape.style {
+        Style::Hair(style) => {
+            let temples = InputValue::F32(shape.temples.clamp(0.0, 1.0));
+            hair(style, request.input("temples", temples))?
+        }
+        Style::Beard(style) => {
+            // `beard.ips` counts the styles from 1, in the order of their enum.
+            let request = request.input("style", InputValue::i32(1 + style as i32));
+            lists(&run(program("beard")?, request)?)?
+        }
+    };
+    GuideLayout::from_lists(&own, tiles)
+}
+
+/// The guides of a style, and the fine hair at its outline.
+fn hair(style: HairStyle, mut request: Request) -> HumanResult<PointLists> {
+    let mut own = lists(&run(program(style.name())?, request.clone())?)?;
+    if let Some((angles, mode)) = combed(style) {
+        for (name, angle) in ["front", "temple", "side", "nape"].into_iter().zip(angles) {
+            request = request.input(name, InputValue::F32(angle));
+        }
+        let request = request.input("mode", InputValue::i32(mode));
+        append(&mut own, lists(&run(program("hairline")?, request)?)?);
+    }
+    Ok(own)
+}
+
+/// Add the guides of one program to those of another one.
+fn append(own: &mut PointLists, more: PointLists) {
+    let knots = own.get("path").map_or(0, Vec::len) as f32;
+    let count = more.get("roots").map_or(0, Vec::len);
+    for (name, mut list) in more {
+        if name == "ranges" {
+            list.iter_mut().for_each(|range| range[0] += knots);
+        }
+        own.entry(name).or_default().extend(list);
+    }
+    // Loose hair has no tie.
+    if let Some(ties) = own.get_mut("ties") {
+        ties.extend(std::iter::repeat_n([0.0; 2], count));
+    }
 }
 
 /// Four shared fiber variants. Varying the head and the dye does not allocate
@@ -101,37 +165,43 @@ fn paint(variant: u32) -> HumanResult<FiberAtlas> {
         ]);
     }
     let mut maps = BTreeMap::from([(FiberMap::Color, output.rgba)]);
-    let mut rank = None;
+    // Three images with one value each go beside the depth.
+    let mut values: [Option<Vec<u8>>; 3] = [None, None, None];
     for image in output.images {
         if (image.width, image.height) != (output.width, output.height) {
             return Err(invalid(format!("wrong size for fiber map {}", image.name)));
         }
-        let map = match image.kind {
-            ImageKind::Normal => FiberMap::Normal,
-            ImageKind::Ao => FiberMap::Occlusion,
-            ImageKind::Roughness => FiberMap::Roughness,
-            ImageKind::Anisotropy => FiberMap::Anisotropy,
-            // Scalar outputs are replicated across RGB in the runtime.
-            ImageKind::Specular if image.name == "rank" && rank.is_none() => {
-                rank = Some(image.rgba);
+        let slot = match (image.kind, image.name.as_str()) {
+            (ImageKind::Specular, "rank") => &mut values[0],
+            (ImageKind::Thickness, "lock") => &mut values[1],
+            (ImageKind::Subsurface, "grain") => &mut values[2],
+            (kind, name) => {
+                let map = match kind {
+                    ImageKind::Normal => FiberMap::Normal,
+                    ImageKind::Ao => FiberMap::Occlusion,
+                    ImageKind::Anisotropy => FiberMap::Anisotropy,
+                    _ => return Err(invalid(format!("unexpected fiber map {name}"))),
+                };
+                if maps.insert(map, image.rgba).is_some() {
+                    return Err(invalid(format!("duplicate fiber map {name}")));
+                }
                 continue;
             }
-            _ => return Err(invalid(format!("unexpected fiber map {}", image.name))),
         };
-        if maps.insert(map, image.rgba).is_some() {
+        if slot.replace(image.rgba).is_some() {
             return Err(invalid(format!("duplicate fiber map {}", image.name)));
         }
     }
-    let rank = rank.ok_or_else(|| invalid("missing fiber gray selection map"))?;
-    let ao = maps
+    let depth = maps
         .get_mut(&FiberMap::Occlusion)
-        .ok_or_else(|| invalid("missing fiber occlusion"))?;
-    if rank.len() != ao.len() {
-        return Err(invalid("misaligned fiber gray selection map"));
-    }
-    let pixels = ao.as_chunks_mut::<4>().0.iter_mut();
-    for (pixel, [value, ..]) in pixels.zip(rank.as_chunks::<4>().0) {
-        pixel[1] = *value;
+        .ok_or_else(|| invalid("missing fiber depth"))?;
+    for (channel, value) in values.into_iter().enumerate() {
+        let value = value.ok_or_else(|| invalid("missing random values of the fibers"))?;
+        let pixels = depth.as_chunks_mut::<4>().0.iter_mut();
+        // Scalar outputs are replicated across RGB in the runtime.
+        for (pixel, [v, ..]) in pixels.zip(value.as_chunks::<4>().0) {
+            pixel[channel + 1] = *v;
+        }
     }
     FiberAtlas::new(output.width, output.height, tiles, maps)
 }
@@ -139,16 +209,17 @@ fn paint(variant: u32) -> HumanResult<FiberAtlas> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{HairStyle, STYLES, layout::Tie};
+    use crate::{BeardStyle, layout::Tie};
     const SEED: u32 = 1289981416;
 
     fn shape(style: HairStyle) -> HairShape {
         HairShape {
-            style,
+            style: Style::Hair(style),
             seed: SEED,
             length: 1.0,
             density: 1.0,
             curl: style.default_curl() as f32,
+            temples: 0.4,
         }
     }
 
@@ -171,7 +242,7 @@ mod tests {
 
     #[test]
     fn every_style_is_repeatable_and_follows_its_seed() {
-        for style in STYLES.iter().copied() {
+        for style in HairStyle::ALL {
             let first = drawn(shape(style));
             assert_eq!(first, drawn(shape(style)), "{style:?}");
             for seed in [0, 7, SEED + 1, u32::MAX] {
@@ -191,7 +262,7 @@ mod tests {
 
     #[test]
     fn every_style_stays_in_its_limits_and_keeps_its_structure() {
-        for style in STYLES.iter().copied() {
+        for style in HairStyle::ALL {
             let normal = drawn(shape(style));
             for seed in [1, 2, 3] {
                 for (length, density) in [(0.7, 0.6), (0.7, 1.4), (1.3, 0.6), (1.3, 1.4)] {
@@ -234,6 +305,71 @@ mod tests {
             };
             assert!(many(1.4) > 1.15 * many(0.6), "{style:?}");
         }
+    }
+
+    /// The edges of the upper and the lower lip on the chart of the beard, at a distance from the
+    /// middle. The mouth is a hole between them.
+    fn lips(x: f32) -> [f32; 2] {
+        const UPPER: [[f32; 2]; 6] = [
+            [0.0, -0.036],
+            [0.13, -0.04],
+            [0.155, -0.026],
+            [0.18, -0.009],
+            [0.21, 0.012],
+            [0.225, 0.03],
+        ];
+        const LOWER: [[f32; 2]; 4] = [[0.0, -0.025], [0.105, 0.0], [0.16, 0.015], [0.2, 0.03]];
+        let at = |edge: &[[f32; 2]]| {
+            let ends = edge.windows(2).find(|ends| x <= ends[1][0]);
+            ends.map_or(edge[edge.len() - 1][1], |ends| {
+                let [[a, from], [b, to]] = [ends[0], ends[1]];
+                from + (to - from) * (x - a) / (b - a)
+            })
+        };
+        [at(&UPPER), at(&LOWER)]
+    }
+
+    #[test]
+    fn every_beard_stays_in_its_limits_and_off_the_lips() {
+        let shape = |style: BeardStyle, seed| HairShape {
+            style: Style::Beard(style),
+            seed,
+            curl: style.default_curl() as f32,
+            temples: 0.0,
+            ..self::shape(HairStyle::LooseWaves)
+        };
+        let mut counts = Vec::new();
+        for style in BeardStyle::ALL {
+            let first = drawn(shape(style, SEED));
+            assert_eq!(first, drawn(shape(style, SEED)), "{style:?}");
+            assert_ne!(first, drawn(shape(style, SEED + 1)), "{style:?}");
+            for (length, density) in [(0.7, 0.6), (0.7, 1.4), (1.3, 0.6), (1.3, 1.4)] {
+                for curl in [0.0, 1.0] {
+                    drawn(HairShape {
+                        length,
+                        density,
+                        curl,
+                        ..shape(style, 3)
+                    });
+                }
+            }
+            for guide in first.guides() {
+                // Only a long beard hangs, and no hair grows on the red of the lips.
+                let free = guide
+                    .free
+                    .expect("a beard tells where its hair leaves the skin");
+                assert!(style == BeardStyle::LongBeard || free.hangs == guide.count);
+                let at = human_core::hair::BeardChart::from_unit(guide.root.into());
+                let [upper, lower] = lips(at.x.abs());
+                let red = (upper + 0.004..lower - 0.004).contains(&at.y);
+                assert!(!red, "{style:?}: guide {} at {at}", guide.id);
+            }
+            counts.push(first.guides().len());
+        }
+        let [_, short, full, long, moustache, goatee] = counts[..] else {
+            panic!("a count for each style")
+        };
+        assert!(moustache < goatee && goatee < short && short <= full && full < long);
     }
 
     #[test]

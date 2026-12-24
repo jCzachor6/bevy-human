@@ -39,14 +39,15 @@ const CELL: f32 = 0.004;
 const LOWEST: f32 = 2.0;
 /// How far the hair around a point counts as the hair above it, in meters.
 const ABOVE: f32 = 0.006;
-/// The depth below the outer hair at which half of the light remains, in meters.
-const HALF_DEPTH: f32 = 0.006;
+/// The depth below the outer hair at which half of the light remains, in meters. Fibers pass
+/// much of the light on forward, so it reaches farther than between opaque hairs.
+const HALF_DEPTH: f32 = 0.009;
 /// The heights above the shell between which a tail or a braid leaves the head, in meters.
 const FREE: (f32, f32) = (0.012, 0.028);
 /// The size of the cells in which the middle of a tail or a braid is found, in meters.
 const VOLUME_CELL: f32 = 0.03;
 /// The distance from the edge of the hair over which it thins out, in meters.
-const EDGE_BAND: f32 = 0.007;
+const EDGE_BAND: f32 = 0.012;
 /// The part of the reach of a cell of the map that `EDGE_BAND` takes.
 const BAND_IN_REACH: f32 = 0.69;
 /// The lengths between which a strip gains its full shine, in meters. Short hairs stand in
@@ -65,10 +66,15 @@ const EDGE_GAP: f32 = 0.016;
 
 /// The number of group values.
 const GROUPS: f32 = 64.0;
-/// The distance between two group values where [`Strand`] packs them with the distance
-/// from the root, and the longest distance that it keeps, in meters.
+/// The distance between two group values where [`Strand`] packs them with the place along the
+/// strip.
 const GROUP_STEP: f32 = 1.25;
+/// The number of lengths that a [`Strand`] tells apart, and the longest one in meters. The
+/// steps are finer for short hair.
+const LENGTHS: f32 = 255.0;
 const LONGEST: f32 = 1.0;
+/// The place in its tile at which a strip begins. The first texels of a tile are its border.
+pub(crate) const START: f32 = 0.012;
 
 /// The values that the hair material reads for each vertex.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -79,7 +85,9 @@ pub struct StrandAttributes {
     /// handedness in the fourth value, so that `cross(normal, tangent) * w` points along
     /// growing V, from the root to the tip.
     pub tangents: Vec<[f32; 4]>,
-    /// The [`Strand`] of each vertex, packed.
+    /// The [`Strand`] of each vertex, packed: the first and the second texture coordinates of
+    /// the mesh.
+    pub places: Vec<[f32; 2]>,
     pub strands: Vec<[f32; 2]>,
     /// The normal of the shell of the hair in the tangent frame of the vertex (along the
     /// tangent, along `cross(normal, tangent) * w` and along the normal), so that it
@@ -90,14 +98,25 @@ pub struct StrandAttributes {
     pub shells: Vec<[f32; 4]>,
 }
 
-/// Where a vertex lies on its strip and in the hair. The mesh keeps these values in one
-/// pair of texture coordinates, so that the depth and shadow passes read them too: the
-/// group and the tile are the same for a whole strip, and each shares a number with a
-/// value that changes along it.
+/// Where a vertex lies on its strip and in the hair. The mesh keeps these values in its two
+/// pairs of texture coordinates, so that the depth and shadow passes read them too. The
+/// length, the group and the tile are the same for a whole strip, and each shares a number
+/// with a value that changes along it.
+///
+/// A piece of a strip between two rows is a trapezoid of two triangles. Coordinates that only
+/// change along its edges break at its diagonal, and the fibers get a kink there. `across`
+/// times `width` and `width` are even over the whole piece: their quotient keeps the fibers
+/// straight.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Strand {
-    /// The distance from the root of the strip along its middle, in meters.
-    pub arc: f32,
+    /// The place across the strip, from 0 to 1.
+    pub across: f32,
+    /// The width of the strip here, as a share of its widest row.
+    pub width: f32,
+    /// The place along the tile, from 0 at the root to 1 at the tip.
+    pub down: f32,
+    /// The length of hair that the whole tile shows, in meters.
+    pub length: f32,
     /// A value between 0 and 1. Strips that grow near each other have similar values.
     pub group: f32,
     /// The tile of the atlas that the strip shows.
@@ -108,24 +127,36 @@ pub struct Strand {
 }
 
 impl Strand {
-    pub fn pack(self) -> [f32; 2] {
+    /// The two pairs of texture coordinates.
+    pub fn pack(self) -> [[f32; 2]; 2] {
+        // The changing values stay off the ends of their range: interpolation then never
+        // reaches the next length, group or tile.
+        let length = (self.length / LONGEST).clamp(0.0, 1.0).sqrt() * LENGTHS;
+        let width = self.width.clamp(0.02, 1.0);
         let group = (self.group * GROUPS).floor().clamp(0.0, GROUPS - 1.0);
-        // Both changing values stay off the ends of their range: interpolation then never
-        // reaches the next group or tile.
         [
-            group * GROUP_STEP + 0.1 + self.arc.clamp(0.0, LONGEST),
-            self.tile as f32 + 0.02 + 0.96 * self.edge.clamp(0.0, 1.0),
+            [
+                length.round() + 0.05 + 0.9 * width * self.across.clamp(0.0, 1.0),
+                width,
+            ],
+            [
+                group * GROUP_STEP + 0.1 + self.down.clamp(0.0, 1.0),
+                self.tile as f32 + 0.02 + 0.96 * self.edge.clamp(0.0, 1.0),
+            ],
         ]
     }
 
     /// The shader of the hair material does the same.
-    pub fn unpack([x, y]: [f32; 2]) -> Self {
-        let group = (x / GROUP_STEP).floor();
+    pub fn unpack([[x, width], [y, z]]: [[f32; 2]; 2]) -> Self {
+        let group = (y / GROUP_STEP).floor();
         Self {
-            arc: x - group * GROUP_STEP - 0.1,
+            across: ((x.fract() - 0.05) / 0.9 / width).clamp(0.0, 1.0),
+            width,
+            down: y - group * GROUP_STEP - 0.1,
+            length: (x.floor() / LENGTHS).powi(2) * LONGEST,
             group: (group + 0.5) / GROUPS,
-            tile: y as usize,
-            edge: ((y.fract() - 0.02) / 0.96).clamp(0.0, 1.0),
+            tile: z as usize,
+            edge: ((z.fract() - 0.02) / 0.96).clamp(0.0, 1.0),
         }
     }
 }
@@ -194,6 +225,31 @@ pub fn strand_attributes(geometry: &RenderGeometry, atlas: &FiberImages) -> Stra
         }
         let middle = piece.iter().map(|&i| geometry.uvs[i]).sum::<Vec2>() / piece.len() as f32;
         let tile = atlas.tile_at(middle);
+        // The width of each cross section: from the vertices of one side to those of the other.
+        let mut rows: Vec<(f32, [Vec3; 2], [f32; 2])> = Vec::with_capacity(sections.len());
+        for &i in &sorted {
+            let v = geometry.uvs[i].y;
+            if rows.last().is_none_or(|row| row.0 != v) {
+                rows.push((v, [Vec3::ZERO; 2], [0.0; 2]));
+            }
+            let side = usize::from(geometry.uvs[i].x > middle.x);
+            let (_, sums, counts) = rows.last_mut().expect("just added");
+            sums[side] += geometry.positions[i];
+            counts[side] += 1.0;
+        }
+        let widths = rows.iter().map(|(v, [a, b], [m, n])| {
+            let whole = *m > 0.0 && *n > 0.0;
+            (
+                *v,
+                if whole {
+                    (*a / *m).distance(*b / *n)
+                } else {
+                    0.0
+                },
+            )
+        });
+        let widths = widths.collect::<Vec<_>>();
+        let widest = widths.iter().map(|w| w.1).fold(1e-6, f32::max);
         // A strip that begins farther down its tile goes on from another one, past a fold. It
         // has no root of its own, and its distances count from the root of the hair.
         let [_, top, _, height] = atlas.tiles()[tile];
@@ -214,7 +270,10 @@ pub fn strand_attributes(geometry: &RenderGeometry, atlas: &FiberImages) -> Stra
             let v = geometry.uvs[i].y;
             let k = arcs.partition_point(|&(sv, _)| sv < v).min(arcs.len() - 1);
             strands[i] = Strand {
-                arc: arcs[k].1,
+                across: f32::from(u8::from(geometry.uvs[i].x > middle.x)),
+                width: widths[k].1 / widest,
+                down: down(v),
+                length: arc / (ends[1] - ends[0]).max(1e-3),
                 group,
                 tile,
                 edge: 0.0,
@@ -229,6 +288,10 @@ pub fn strand_attributes(geometry: &RenderGeometry, atlas: &FiberImages) -> Stra
     if let Some(shell) = Shell::fit(&roots) {
         let cover = |i: usize| atlas.coverage(strands[i].tile);
         let map = HairMap::new(shell, geometry, cover);
+        // A beard is a thin layer of separate hairs: light reaches its roots from the side.
+        let mut tiles = strands.iter().map(|strand| strand.tile as u32);
+        let beard = tiles.any(|tile| [tile::BEARD, tile::COILED_BEARD].contains(&tile));
+        let light = |p: Vec3| map.light(p).max(if beard { 0.45 } else { 0.0 });
         let volume = Volume::new((0..count).filter_map(|i| {
             let bound = strands[i].tile == tile::BOUND as usize;
             bound.then_some(geometry.positions[i])
@@ -246,13 +309,15 @@ pub fn strand_attributes(geometry: &RenderGeometry, atlas: &FiberImages) -> Stra
                     .lerp(volume.out(p, n.cross(t) * w, n), own)
                     .normalize_or(n);
             }
-            shells[i] = [
-                out.dot(t),
-                out.dot(n.cross(t) * w),
-                out.dot(n),
-                map.light(p),
+            shells[i] = [out.dot(t), out.dot(n.cross(t) * w), out.dot(n), light(p)];
+            // The fibers of some tiles leave the skin one after another by themselves.
+            let soft = [
+                tile::STRAND,
+                tile::HAIRLINE,
+                tile::BEARD,
+                tile::COILED_BEARD,
             ];
-            if strands[i].tile != tile::STRAND as usize {
+            if !soft.contains(&(strands[i].tile as u32)) {
                 strands[i].edge = map.edge(p, n.cross(t) * w);
             }
         }
@@ -269,7 +334,8 @@ pub fn strand_attributes(geometry: &RenderGeometry, atlas: &FiberImages) -> Stra
         for i in 0..count {
             let edge = strands[i].edge;
             strands[i].edge = if strands[i].tile == tile::BOUND as usize {
-                edge * (1.0 - smooth(0.02, 0.04, strands[i].arc))
+                let arc = (strands[i].down - START).max(0.0) * strands[i].length;
+                edge * (1.0 - smooth(0.02, 0.04, arc))
             } else {
                 let short = 1.0 - smooth(0.07, 0.1, lengths[i]);
                 let gone = short * smooth(0.35, 0.7, before[sides[i]]) * before[sides[i]];
@@ -279,19 +345,32 @@ pub fn strand_attributes(geometry: &RenderGeometry, atlas: &FiberImages) -> Stra
         }
     }
     let along = lengths.into_iter().zip(progress);
-    for ((shell, share), (length, progress)) in shells.iter_mut().zip(agreement).zip(along) {
+    let tiles = strands.iter().map(|strand| strand.tile as u32);
+    let along = along.zip(tiles);
+    for ((shell, share), ((length, progress), tile)) in shells.iter_mut().zip(agreement).zip(along)
+    {
         // A strip that lies across the hair around it keeps little of its shine. The ends of
         // long hair are worn.
         let worn = WORN * smooth(0.55, 1.0, progress) * smooth(0.12, 0.25, length);
+        // Short locks are the cut bed below the others. Single hairs shine at any length, and the
+        // coarse hair of a beard shines less than long hair.
+        let dull = match tile {
+            tile::STRAND => 0.7,
+            tile::BEARD | tile::COILED_BEARD => 0.45,
+            _ => 0.35,
+        };
         let shine = (0.12 + 0.88 * smooth(0.2, 0.65, share))
-            * (0.35 + 0.65 * smooth(DULL, SHINY, length))
+            * (dull + (1.0 - dull) * smooth(DULL, SHINY, length))
             * (1.0 - worn);
         shell[..3].iter_mut().for_each(|v| *v *= shine);
     }
+    let packed = strands.into_iter().map(Strand::pack);
+    let (places, strands) = packed.map(|[place, strand]| (place, strand)).unzip();
     StrandAttributes {
         normals,
         tangents,
-        strands: strands.into_iter().map(Strand::pack).collect(),
+        places,
+        strands,
         shells,
     }
 }
@@ -941,15 +1020,17 @@ mod tests {
         strip(&mut geometry, Vec3::new(0.004, 0.0, 0.0), 4, false);
         strip(&mut geometry, Vec3::new(0.6, 0.0, 0.0), 6, false);
         let a = strand_attributes(&geometry, &one_tile());
-        let strands = a.strands.iter().map(|&s| Strand::unpack(s));
+        let strands = a.places.iter().zip(&a.strands);
+        let strands = strands.map(|(&p, &s)| Strand::unpack([p, s]));
         let strands = strands.collect::<Vec<_>>();
-        assert!(strands[0].arc.abs() < 1e-5);
-        assert_eq!(strands[0], strands[1]);
-        let length = strands[11].arc;
+        assert!(strands[0].down.abs() < 1e-5);
+        assert_eq!(strands[0].down, strands[1].down);
+        assert!(strands[0].across < 1e-3 && strands[1].across > 0.999);
+        let length = strands[11].down * strands[11].length;
         assert!(length > 0.1 && length < 0.11, "{length}");
-        assert!(strands.windows(2).take(11).all(|w| w[1].arc >= w[0].arc));
+        assert!(strands.windows(2).take(11).all(|w| w[1].down >= w[0].down));
         // The second strip starts at its own root.
-        assert!(strands[12].arc.abs() < 1e-5);
+        assert!(strands[12].down.abs() < 1e-5);
         // Each strip has one group value. Neighbours are close, far strips differ.
         for range in [0..12, 12..20, 20..32] {
             let group = strands[range.start].group;
@@ -978,30 +1059,40 @@ mod tests {
                 uv.x = left + uv.x * width;
             }
         }
-        let strands = strand_attributes(&geometry, &atlas).strands;
-        for (i, &strand) in strands.iter().enumerate() {
-            assert_eq!(Strand::unpack(strand).tile, i / 12);
+        let a = strand_attributes(&geometry, &atlas);
+        for (i, (&place, &strand)) in a.places.iter().zip(&a.strands).enumerate() {
+            assert_eq!(Strand::unpack([place, strand]).tile, i / 12);
         }
     }
 
     #[test]
     fn packed_strands_keep_their_values_between_two_vertices() {
-        for group in [0.0, 0.013, 0.5, 0.999] {
-            for tile in [0, 3, 7] {
-                let end = |arc, edge| Strand {
-                    arc,
+        for (group, length) in [(0.0, 0.006), (0.013, 0.02), (0.5, 0.3), (0.999, 0.9)] {
+            for tile in [0, 3, 11] {
+                let end = |across, width, down, edge| Strand {
+                    across,
+                    width,
+                    down,
+                    length,
                     group,
                     tile,
                     edge,
                 };
-                let (a, b) = (end(0.0, 1.0).pack(), end(0.8, 0.0).pack());
+                // From one corner of a piece that gets narrow to the corner across it.
+                let (a, b) = (
+                    end(1.0, 1.0, 0.0, 1.0).pack(),
+                    end(1.0, 0.2, 0.8, 0.0).pack(),
+                );
                 for k in 0..=100 {
                     let t = k as f32 / 100.0;
-                    let mixed = [0, 1].map(|c| a[c] + (b[c] - a[c]) * t);
+                    let mixed = [0, 1].map(|p| [0, 1].map(|c| a[p][c] + (b[p][c] - a[p][c]) * t));
                     let strand = Strand::unpack(mixed);
                     assert_eq!(strand.tile, tile);
                     assert!((strand.group - group).abs() <= 0.5 / GROUPS + 1e-6);
-                    assert!((strand.arc - 0.8 * t).abs() < 2e-5);
+                    assert!((strand.length / length - 1.0).abs() < 0.03, "{strand:?}");
+                    // The edge of the strip stays its edge.
+                    assert!((strand.across - 1.0).abs() < 1e-3, "{strand:?}");
+                    assert!((strand.down - 0.8 * t).abs() < 2e-5);
                     assert!((strand.edge - (1.0 - t)).abs() < 1e-5);
                 }
             }

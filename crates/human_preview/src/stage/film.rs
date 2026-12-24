@@ -30,15 +30,17 @@ use bevy::{
 };
 use bevy_human::{
     HumanAnimation, HumanBuildState, HumanCharacter, HumanDiagnostics, HumanDimensions,
-    HumanFaceMotion, HumanGamePlugin, HumanInspection, HumanLod, HumanLodLevel, HumanLodState,
-    HumanPackageRegistry, HumanPlaybackSet, HumanPlugin, HumanRecipe, HumanRequest,
-    HumanResourceLimits, HumanSet, HumanSkeleton,
+    HumanFaceMotion, HumanFacialPose, HumanGamePlugin, HumanInspection, HumanLocomotion, HumanLod,
+    HumanLodLevel, HumanLodState, HumanMotion, HumanMotionSet, HumanPackageRegistry,
+    HumanPlaybackSet, HumanPlugin, HumanRecipe, HumanRequest, HumanResourceLimits, HumanSet,
+    HumanSkeleton,
     human_core::{
         face::FaceKind,
         recipe::{Animation, RootMotion},
     },
 };
 use std::{
+    collections::BTreeMap,
     path::Path,
     time::{Duration, Instant},
 };
@@ -82,12 +84,13 @@ struct Film {
     /// The script time of the current frame.
     time: f32,
     requested: u32,
+    /// The pictures that are with the writer, and those that came before their turn.
     received: u32,
+    early: BTreeMap<u32, Frame>,
     writer: Writer,
     /// The head that the camera follows: a point that lags a little behind the eyes.
     followed: Option<Vec3>,
     began: Instant,
-    error: Option<String>,
 }
 
 pub(super) fn shoot(
@@ -152,7 +155,7 @@ pub(super) fn shoot(
         bevy_human::HumanClothPlugin,
         bevy_human::HumanSoftBodyPlugin,
     ));
-    #[cfg(feature = "hair-motion")]
+    #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
     app.insert_resource(bevy_human::HumanWind(Vec3::from(script.wind)));
 
     let film = Film {
@@ -168,10 +171,10 @@ pub(super) fn shoot(
         time: start,
         requested: 0,
         received: 0,
+        early: BTreeMap::new(),
         writer,
         followed: None,
         began: Instant::now(),
-        error: None,
         script,
     };
     let mut recipes = Some(recipes);
@@ -180,7 +183,7 @@ pub(super) fn shoot(
         world.resource_scope(|world, mut film: Mut<Film>| {
             let recipes = recipes.take().unwrap_or_default();
             if let Err(error) = film.set(world, recipes) {
-                film.error = Some(error);
+                eprintln!("{error}");
                 world.write_message(AppExit::error());
             }
         });
@@ -199,15 +202,8 @@ pub(super) fn shoot(
                 .after(HumanPlaybackSet::Animation)
                 .before(HumanPlaybackSet::Face),
         );
-    let exit = app.run();
-    let mut film = app.world_mut().remove_resource::<Film>();
-    if let Some(film) = &mut film {
-        if let Some(error) = film.error.take() {
-            return Err(error.into());
-        }
-        film.writer.finish()?;
-    }
-    if exit.is_error() {
+    // `run` takes the app, so the film ends and reports its errors inside it.
+    if app.run().is_error() {
         return Err("the stage stopped before the last picture".into());
     }
     println!("{}", options.output.display());
@@ -240,6 +236,10 @@ fn recipe(path: &Path, actor: &super::script::Actor) -> Result<HumanRecipe, Stri
             root_motion: RootMotion::InPlace,
         });
     }
+    if !actor.faces.is_empty() {
+        recipe.pose.expression = None;
+        recipe.pose.face_units.clear();
+    }
     Ok(recipe)
 }
 
@@ -248,9 +248,7 @@ fn direct(world: &mut World) {
     world.resource_scope(|world, mut film: Mut<Film>| {
         let film = &mut *film;
         if let Err(error) = film.advance(world) {
-            // The app is gone when `run` returns, and the film with it.
-            error!("{error}");
-            film.error = Some(error);
+            eprintln!("{error}");
             world.write_message(AppExit::error());
         }
         world.resource_mut::<StageTime>().0 = film.time;
@@ -308,11 +306,17 @@ impl Film {
                     ..default()
                 });
             }
+            if actor.walks {
+                let level = HumanLod::Fixed(HumanLodLevel::L0);
+                entity.insert((HumanCharacter::player(), HumanMotionSet::people(), level));
+            }
             if let Some(level) = actor.lod {
                 let level = HumanLodLevel::ALL
                     .get(level as usize)
                     .ok_or("a detail level is 0 to 3")?;
-                entity.insert((HumanCharacter::npc(), HumanLod::Fixed(*level)));
+                entity
+                    .insert_if_new(HumanCharacter::npc())
+                    .insert(HumanLod::Fixed(*level));
             }
             self.actors.push(entity.id());
         }
@@ -343,6 +347,7 @@ impl Film {
             }
             State::Finishing => {
                 if self.received == self.pictures {
+                    self.writer.finish()?;
                     world.write_message(AppExit::Success);
                 } else if self.began.elapsed() > BUILD_TIMEOUT {
                     return Err("a picture did not arrive".into());
@@ -350,12 +355,20 @@ impl Film {
             }
         }
         for (entity, actor) in self.actors.iter().zip(&self.script.actors) {
+            if !actor.faces.is_empty()
+                && let Some(mut face) = world.get_mut::<HumanFacialPose>(*entity)
+            {
+                face.layer.set_values(actor.face(self.time));
+            }
             if !actor.moves.is_empty()
                 && let Some(mut transform) = world.get_mut::<Transform>(*entity)
             {
                 let (at, yaw) = actor.place(self.time);
                 transform.translation = at;
                 transform.rotation = Quat::from_rotation_y(yaw.to_radians());
+                if let Some(mut motion) = world.get_mut::<HumanMotion>(*entity) {
+                    motion.velocity = (actor.place(self.time + self.step).0 - at) / self.step;
+                }
             }
         }
         if self.state == State::Rolling {
@@ -379,11 +392,26 @@ impl Film {
                     return Ok(false);
                 }
             }
+            let plays = |motion: &HumanLocomotion| motion.playing.is_some();
+            if actor.walks && !world.get(*entity).is_some_and(plays) {
+                return Ok(false);
+            }
             #[cfg(feature = "hair-motion")]
             if world.get::<bevy_human::HumanHairMotionStatus>(*entity)
                 == Some(&bevy_human::HumanHairMotionStatus::Pending)
             {
                 return Ok(false);
+            }
+            #[cfg(feature = "cloth-motion")]
+            match world.get::<bevy_human::HumanClothMotionStatus>(*entity) {
+                Some(bevy_human::HumanClothMotionStatus::Pending) => return Ok(false),
+                Some(bevy_human::HumanClothMotionStatus::Skinned(reason)) => {
+                    eprintln!(
+                        "{}: the garments stand still: {reason}",
+                        actor.recipe.display()
+                    );
+                }
+                _ => {}
             }
         }
         Ok(true)
@@ -414,38 +442,43 @@ impl Film {
 
     /// Request the picture of this frame.
     fn take(&mut self, world: &mut World) {
+        let index = self.requested;
         self.requested += 1;
-        world
-            .spawn(Screenshot::image(self.target.clone()))
-            .observe(receive);
+        world.spawn(Screenshot::image(self.target.clone())).observe(
+            move |captured: On<ScreenshotCaptured>,
+                  mut film: ResMut<Film>,
+                  mut exit: MessageWriter<AppExit>| {
+                if let Err(error) = film.receive(index, &captured.image) {
+                    eprintln!("{error}");
+                    exit.write(AppExit::error());
+                }
+            },
+        );
         if self.requested == self.pictures {
             self.state = State::Finishing;
             self.began = Instant::now();
         }
     }
-}
 
-/// The pictures arrive in the order of their frames.
-fn receive(
-    captured: On<ScreenshotCaptured>,
-    mut film: ResMut<Film>,
-    mut exit: MessageWriter<AppExit>,
-) {
-    let image = &captured.image;
-    let whole = [image.width(), image.height()] == film.script.size.map(|n| n * film.scale);
-    let sent = match &image.data {
-        Some(rgba) if whole => film.writer.send(Frame {
+    /// Give a picture to the writer. Each one is read back by a task of its own, so a later one
+    /// can come first: it waits for its turn.
+    fn receive(&mut self, index: u32, image: &Image) -> Result<(), String> {
+        let whole = [image.width(), image.height()] == self.script.size.map(|n| n * self.scale);
+        let rgba = image.data.clone().filter(|_| whole);
+        let frame = Frame {
             width: image.width() as usize,
-            rgba: rgba.clone(),
-        }),
-        _ => false,
-    };
-    if !sent {
-        film.error = film.writer.finish().err();
-        film.error.get_or_insert("a picture has no pixels".into());
-        exit.write(AppExit::error());
+            rgba: rgba.ok_or("a picture has no pixels")?,
+        };
+        self.early.insert(index, frame);
+        while let Some(frame) = self.early.remove(&self.received) {
+            self.received += 1;
+            if !self.writer.send(frame) {
+                self.writer.finish()?;
+                return Err("the writer stopped".into());
+            }
+        }
+        Ok(())
     }
-    film.received += 1;
 }
 
 /// The eyes of an actor in its rest pose, in the space of its root.
@@ -566,15 +599,15 @@ fn frame(
     }
     film.followed = followed;
     let (eye, target) = view;
-    let [width, height] = film.script.size;
+    let [width, height] = film.script.size.map(|n| n as f32);
     let mut camera = lens.entity(film.camera);
     camera.insert((
         Transform::from_translation(eye).looking_at(target, Vec3::Y),
         Projection::Perspective(PerspectiveProjection {
             fov: fov.to_radians(),
-            // The culling of this frame reads it: with the default of 1, a wide picture
-            // loses the small parts at its left and its right.
-            aspect_ratio: width as f32 / height as f32,
+            // Bevy can set the shape of the picture before this system runs. A lens without it is
+            // square, and the culling takes away what stands at the sides.
+            aspect_ratio: width / height,
             near: 0.05,
             far: 200.0,
             ..default()
@@ -619,4 +652,59 @@ fn direction(yaw: f32, pitch: f32) -> Vec3 {
 /// How far away a lens shows `height` meters from the top to the bottom of the picture.
 fn distance(height: f32, fov: f32) -> f32 {
     height * 0.5 / (fov.to_radians() * 0.5).tan()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::{camera::primitives::Sphere, ecs::system::RunSystemOnce};
+
+    #[test]
+    fn the_camera_sees_as_wide_as_the_picture() {
+        let script = serde_json::json!({
+            "size": [1600, 900],
+            "actors": [],
+            "camera": [
+                {"view": {"fixed": {"eye": [0, 1.3, 7], "target": [0, 1.3, 0]}}, "fov": 14}
+            ]
+        });
+        let script: Script = serde_json::from_value(script).unwrap();
+        let path = std::env::temp_dir().join("human-stage-view.png");
+        let mut world = World::new();
+        let camera = world.spawn_empty().id();
+        world.insert_resource(Film {
+            writer: Writer::new(path, script.size, 1, script.fps).unwrap(),
+            script,
+            probes: false,
+            start: 0.0,
+            pictures: 1,
+            step: 1.0 / 60.0,
+            scale: 1,
+            actors: Vec::new(),
+            camera,
+            target: Handle::default(),
+            state: State::Rolling,
+            time: 0.0,
+            requested: 0,
+            received: 0,
+            followed: None,
+            began: Instant::now(),
+            early: BTreeMap::new(),
+        });
+        world.run_system_once(frame).unwrap();
+        let place = GlobalTransform::from(*world.get::<Transform>(camera).unwrap());
+        let view = world.get::<Projection>(camera).unwrap();
+        let view = view.compute_frustum(&place);
+        // The picture shows 3.06 m from side to side at the place of the actors.
+        let seen = |x: f32| {
+            let center = Vec3::new(x, 1.3, 0.0).into();
+            let ball = Sphere {
+                center,
+                radius: 0.02,
+            };
+            view.intersects_sphere(&ball, true)
+        };
+        assert!(seen(-1.5) && seen(1.5));
+        assert!(!seen(-1.6) && !seen(1.6));
+    }
 }

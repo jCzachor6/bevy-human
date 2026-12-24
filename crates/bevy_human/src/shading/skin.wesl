@@ -14,7 +14,7 @@ import bevy_pbr::render::{
     clustered_forward as clustering,
     pbr_ambient,
     pbr_bindings,
-    pbr_fragment::pbr_input_from_standard_material,
+    pbr_fragment::pbr_input_from_vertex_output,
     pbr_functions,
     pbr_lighting as lighting,
     pbr_types,
@@ -22,6 +22,7 @@ import bevy_pbr::render::{
     utils,
     view_transformations as transforms,
 };
+import bevy_human::shading::normal::direction_of;
 import bevy_human::shading::skin_shadow::{
     Seen, spot_place, directional_place, visible, way_through, point_visible,
 };
@@ -30,13 +31,14 @@ import bevy_human::shading::skin_shadow::{
 import bevy_pbr::render::pbr_bindings::material_indices;
 @if(BINDLESS)
 import bevy_render::bindless::{bindless_samplers_filtering, bindless_textures_2d};
+@if(SCREEN_SPACE_AMBIENT_OCCLUSION)
+import bevy_pbr::render::mesh_view_bindings::screen_space_ambient_occlusion_texture;
 @if(ENVIRONMENT_MAP)
 import bevy_pbr::light_probe::environment_map;
 @if(IRRADIANCE_VOLUME)
 import bevy_pbr::light_probe::irradiance_volume;
 
 const PI: f32 = 3.14159265359;
-const LUMA: vec3<f32> = vec3(0.2126, 0.7152, 0.0722);
 
 // The layout matches `SkinValues` in `skin.rs`.
 struct SkinValues {
@@ -49,7 +51,7 @@ struct SkinValues {
     // The mean free path of red, green and blue light on its way through a thin part, in
     // meters. w: the depth of the pores.
     through: vec4<f32>,
-    // The depth of the fine lines, and how dark the bottom of a pore is.
+    // The depth of the fine lines, how dark the bottom of a pore is, and 1 with a tissue image.
     fine: vec4<f32>,
 }
 
@@ -61,6 +63,8 @@ struct SkinIndices {
     pores: u32,          // 51
     relief_sampler: u32, // 52
     furrows: u32,        // 53
+    tissue: u32,         // 54
+    tissue_sampler: u32, // 55
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<storage> skin_indices: array<SkinIndices>;
@@ -71,6 +75,8 @@ struct SkinIndices {
 @group(constants::MATERIAL_BIND_GROUP) @binding(51) var pores_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(52) var relief_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(53) var furrows_texture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(54) var tissue_texture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(55) var tissue_sampler: sampler;
 }
 
 fn values_of(in: VertexOutput) -> SkinValues {
@@ -83,41 +89,78 @@ fn values_of(in: VertexOutput) -> SkinValues {
 }
 }
 
-// The slopes of the painted relief, blurred to a level of the image. The map holds x and y.
-fn relief(in: VertexOutput, uv: vec2<f32>, level: f32) -> vec3<f32> {
-@if(BINDLESS) {
-    let slot = mesh[in.instance_index].material_and_lightmap_bind_group_slot & 0xffffu;
-    let xy = textureSampleLevel(bindless_textures_2d[material_indices[slot].normal_map_texture],
-        bindless_samplers_filtering[material_indices[slot].normal_map_sampler], uv, level).rg * 2.0 - 1.0;
-}
-@else {
-    let xy = textureSampleLevel(pbr_bindings::normal_map_texture, pbr_bindings::normal_map_sampler, uv, level).rg * 2.0 - 1.0;
-}
-    return vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
+// The maps of the skin at one point.
+struct Maps {
+    flags: u32,
+    alpha_cutoff: f32,
+    color: vec4<f32>,
+    emissive: vec4<f32>,
+    // Occlusion, roughness, the depth of the pores and of the fine lines, from 0 to 1.
+    surface: vec4<f32>,
+    // The wet film, its roughness, the thickness and the share of light that comes through.
+    tissue: vec4<f32>,
+    roughness: f32,
+    reflectance: f32,
 }
 
-fn relief_size(in: VertexOutput) -> vec2<f32> {
+fn maps_at(in: VertexOutput, values: SkinValues) -> Maps {
+    var maps: Maps;
+    let bias = view_bindings::view.mip_bias;
 @if(BINDLESS) {
     let slot = mesh[in.instance_index].material_and_lightmap_bind_group_slot & 0xffffu;
-    return vec2<f32>(textureDimensions(bindless_textures_2d[material_indices[slot].normal_map_texture]));
+    let own = material_indices[slot];
+    let material = pbr_bindings::material_array[own.material];
+    maps.color = textureSampleBias(bindless_textures_2d[own.base_color_texture],
+        bindless_samplers_filtering[own.base_color_sampler], in.uv, bias);
+    maps.surface = textureSampleBias(bindless_textures_2d[own.occlusion_texture],
+        bindless_samplers_filtering[own.occlusion_sampler], in.uv, bias);
+    let skin = skin_indices[slot];
+    maps.tissue = textureSampleBias(bindless_textures_2d[skin.tissue],
+        bindless_samplers_filtering[skin.tissue_sampler], in.uv, bias);
+}
+@else {
+    let material = pbr_bindings::material;
+    maps.color = textureSampleBias(pbr_bindings::base_color_texture, pbr_bindings::base_color_sampler, in.uv, bias);
+    maps.surface = textureSampleBias(pbr_bindings::occlusion_texture, pbr_bindings::occlusion_sampler, in.uv, bias);
+    maps.tissue = textureSampleBias(tissue_texture, tissue_sampler, in.uv, bias);
+}
+    maps.flags = material.flags;
+    maps.alpha_cutoff = material.alpha_cutoff;
+    maps.color = select(vec4(1.0), maps.color,
+        (material.flags & pbr_types::STANDARD_MATERIAL_FLAGS_BASE_COLOR_TEXTURE_BIT) != 0u) * material.base_color;
+    maps.surface = select(vec4(1.0, 1.0, 0.0, 0.0), maps.surface,
+        (material.flags & pbr_types::STANDARD_MATERIAL_FLAGS_OCCLUSION_TEXTURE_BIT) != 0u);
+    maps.tissue = select(vec4(0.0, 1.0, 1.0, 0.0), maps.tissue, values.fine.z > 0.5);
+    // A recipe can give the whole skin one roughness. The other channels stay.
+    maps.roughness = material.perceptual_roughness * select(1.0, maps.surface.g,
+        (material.flags & pbr_types::STANDARD_MATERIAL_FLAGS_METALLIC_ROUGHNESS_TEXTURE_BIT) != 0u);
+    maps.reflectance = material.reflectance.g;
+    maps.emissive = material.emissive;
+    return maps;
+}
+
+// The painted relief at a level of its image, as a direction: x to the right, y up.
+@if(STANDARD_MATERIAL_NORMAL_MAP)
+fn relief(in: VertexOutput, flags: u32, level: f32) -> vec3<f32> {
+@if(BINDLESS) {
+    let own = material_indices[mesh[in.instance_index].material_and_lightmap_bind_group_slot & 0xffffu];
+    let texel = textureSampleLevel(bindless_textures_2d[own.normal_map_texture],
+        bindless_samplers_filtering[own.normal_map_sampler], in.uv, level);
+}
+@else {
+    let texel = textureSampleLevel(pbr_bindings::normal_map_texture, pbr_bindings::normal_map_sampler, in.uv, level);
+}
+    return direction_of(texel, flags);
+}
+
+@if(STANDARD_MATERIAL_NORMAL_MAP)
+fn relief_size(in: VertexOutput) -> vec2<f32> {
+@if(BINDLESS) {
+    let own = material_indices[mesh[in.instance_index].material_and_lightmap_bind_group_slot & 0xffffu];
+    return vec2<f32>(textureDimensions(bindless_textures_2d[own.normal_map_texture]));
 }
 @else {
     return vec2<f32>(textureDimensions(pbr_bindings::normal_map_texture));
-}
-}
-
-// Where the maps put the fine relief: the pores and the lines, from 0 to 1.
-fn places(in: VertexOutput, uv: vec2<f32>, du: vec2<f32>, dv: vec2<f32>) -> vec2<f32> {
-@if(PBR_TRANSMISSION_TEXTURES_SUPPORTED && BINDLESS) {
-    let slot = mesh[in.instance_index].material_and_lightmap_bind_group_slot & 0xffffu;
-    return textureSampleGrad(bindless_textures_2d[material_indices[slot].thickness_texture],
-        bindless_samplers_filtering[material_indices[slot].thickness_sampler], uv, du, dv).rb;
-}
-@if(PBR_TRANSMISSION_TEXTURES_SUPPORTED && !BINDLESS) {
-    return textureSampleGrad(pbr_bindings::thickness_texture, pbr_bindings::thickness_sampler, uv, du, dv).rb;
-}
-@if(!PBR_TRANSMISSION_TEXTURES_SUPPORTED) {
-    return vec2(0.0, 0.6);
 }
 }
 
@@ -200,11 +243,17 @@ struct Skin {
     f0: f32,
     tight: f32,
     wide: f32,
+    // The share of the wide highlight, and its color.
     wide_share: f32,
+    wide_color: vec3<f32>,
     // The wet film over the skin, and its width.
     coat: f32,
     coat_tight: f32,
     n_dot_v: f32,
+    // The share of the relief that the viewer sees at this slope.
+    shown: f32,
+    // How open the folds of the maps are, from 0 to 1.
+    open: f32,
     // How far the light turns around the surface, in radians, for each channel.
     angle: vec3<f32>,
     // The way of the light in the tissue for each channel, in meters.
@@ -260,28 +309,49 @@ fn highlight(N: vec3<f32>, V: vec3<f32>, n_dot_v: f32, alpha: f32, reach: vec3<f
     return Highlight(value, pow(1.0 - saturate(dot(L, H)), 5.0));
 }
 
+// How much the skin faces the light, for each channel. Red light crosses more skin than blue
+// light does, so it sees less of the relief. A pore is not much wider than the way of green and
+// blue light either: with the full relief its lit side would look green.
+fn facing(s: Skin, L: vec3<f32>) -> vec3<f32> {
+    return vec3(
+        dot(normalize(mix(s.soft, s.N, 0.14)), L),
+        dot(normalize(mix(s.soft, s.N, 0.36)), L),
+        dot(normalize(mix(s.soft, s.N, 0.46)), L),
+    );
+}
+
+// The part of a slope of the relief that one can see from the direction `w`. At a flat angle, the
+// slopes that turn to the viewer stand behind those before them: without this, the edge of a
+// pore or of a wrinkle would flash at the outline of a face (Schuessler et al. 2017).
+fn shown_from(G: vec3<f32>, N: vec3<f32>, w: vec3<f32>) -> f32 {
+    return saturate(max(dot(G, w), 0.03) * dot(G, N) / max(dot(N, w), 1e-3));
+}
+
+// The part of a lamp that reaches the bottom of a fold. The painted occlusion gives the opening
+// of the fold: light at a flat angle does not go in, and red light comes through its walls.
+fn into_fold(s: Skin, L: vec3<f32>) -> vec3<f32> {
+    let free = saturate(max(dot(s.G, L), 0.0) + 2.0 * s.open * s.open - 1.0);
+    return mix(vec3(0.42, 0.16, 0.10), vec3(1.0), free);
+}
+
 // The light that the skin sends to the viewer from one lamp of one unit. `reach` goes to the lamp.
-fn respond(s: Skin, reach: vec3<f32>, radius: f32, seen: vec3<f32>) -> Lit {
+fn respond(s: Skin, reach: vec3<f32>, radius: f32, unshadowed: vec3<f32>) -> Lit {
     let distance = length(reach);
     let L = reach / distance;
-    // Red light crosses more skin than blue light does, so it sees less of the relief.
-    let cosine = vec3(
-        dot(s.soft, L),
-        dot(normalize(mix(s.soft, s.N, 0.62)), L),
-        dot(normalize(mix(s.soft, s.N, 0.86)), L),
-    );
+    let seen = unshadowed * into_fold(s, L);
+    let cosine = facing(s, L);
     let lamp = 0.5 * radius / distance;
     let light = around(cosine, sqrt(s.angle * s.angle + lamp * lamp));
     var lit: Lit;
     lit.diffuse = s.albedo * light * seen * (1.0 / PI);
     lit.specular = vec3(0.0);
     // The highlight does not enter the skin: it has the sharpest shadow.
-    let free = seen.b;
+    let free = seen.b * s.shown * shown_from(s.G, s.N, L);
     if free > 0.0 && dot(s.G, L) > -0.1 {
         let a = highlight(s.N, s.V, s.n_dot_v, s.tight, reach, radius);
         let b = highlight(s.N, s.V, s.n_dot_v, s.wide, reach, radius);
         let fresnel = s.f0 + (1.0 - s.f0) * a.fresnel;
-        var oil = mix(a.value, b.value, s.wide_share) * fresnel;
+        var oil = mix(vec3(a.value), b.value * s.wide_color, s.wide_share) * fresnel;
         if s.coat > 0.004 {
             let film = normalize(mix(s.G, s.N, 0.35));
             let c = highlight(film, s.V, max(dot(film, s.V), 1e-4), s.coat_tight, reach, radius);
@@ -289,7 +359,7 @@ fn respond(s: Skin, reach: vec3<f32>, radius: f32, seen: vec3<f32>) -> Lit {
             lit.diffuse *= 1.0 - share;
             oil = oil * (1.0 - share) * (1.0 - share) + c.value * share;
         }
-        lit.specular = vec3(oil * free);
+        lit.specular = oil * free;
     }
     return lit;
 }
@@ -300,12 +370,12 @@ fn through(s: Skin, L: vec3<f32>, way: f32) -> vec3<f32> {
     return s.albedo * exp(-way / s.free_path) * behind * s.thin * (1.0 / PI);
 }
 
-fn occluded(open: vec3<f32>, albedo: vec3<f32>) -> vec3<f32> {
+fn occluded(open: f32, albedo: vec3<f32>) -> vec3<f32> {
     // Light that bounces in a fold takes the color of the skin (Jimenez et al. 2016).
     let a = 2.0404 * albedo - 0.3324;
     let b = -4.7951 * albedo + 0.6417;
     let c = 2.7552 * albedo + 0.6903;
-    return max(open, ((open * a + b) * open + c) * open);
+    return max(vec3(open), ((open * a + b) * open + c) * open);
 }
 
 @fragment
@@ -313,17 +383,22 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let values = values_of(in);
 @if(VISIBILITY_RANGE_DITHER)
     pbr_functions::visibility_range_dither(in.position, in.visibility_range_dither);
-    var pbr = pbr_input_from_standard_material(in, is_front);
-    let color = pbr_functions::alpha_discard(pbr.material.flags, pbr.material.alpha_cutoff, pbr.material.base_color);
-    pbr.material.base_color = color;
+    let maps = maps_at(in, values);
+    let double_sided = (maps.flags & pbr_types::STANDARD_MATERIAL_FLAGS_DOUBLE_SIDED_BIT) != 0u;
+    var pbr = pbr_input_from_vertex_output(in, is_front, double_sided);
+    pbr.material.flags = maps.flags;
+    let color = pbr_functions::alpha_discard(maps.flags, maps.alpha_cutoff, maps.color);
 
     var s: Skin;
     s.P = in.world_position.xyz;
     s.V = pbr.V;
     s.G = normalize(pbr.world_normal);
-    s.N = pbr.N;
+    s.N = s.G;
     s.soft = s.G;
-    s.albedo = color.rgb;
+    // The paint has the color of skin in an even light. Light that turns around in the tissue and
+    // between the parts of a face meets the pigment more than once, which adds to that color, so
+    // the tissue itself has less of it.
+    s.albedo = mix(vec3(dot(color.rgb, vec3(0.2126, 0.7152, 0.0722))), color.rgb, 0.85);
     s.width = values.scatter.xyz;
     let step_x = dpdx(s.P);
     let step_y = dpdy(s.P);
@@ -332,29 +407,29 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // The size of a pixel on the surface.
     let footprint = max(length(step_x), length(step_y));
 @if(VERTEX_UVS_A && VERTEX_TANGENTS && STANDARD_MATERIAL_NORMAL_MAP) {
-    // The relief that red light sees: blurred over its way in the skin.
     let size = relief_size(in);
-    let du = dpdx(in.uv) * size;
-    let dv = dpdy(in.uv) * size;
-    let texels = sqrt(abs(du.x * dv.y - du.y * dv.x) / max(length(cross(step_x, step_y)), 1e-12));
-    let level = max(log2(max(3.0 * s.width.r * texels, 1e-3)), 0.5 * log2(max(max(dot(du, du), dot(dv, dv)), 1e-9)));
-    var t = relief(in, in.uv, level);
-    if (pbr.material.flags & pbr_types::STANDARD_MATERIAL_FLAGS_FLIP_NORMAL_MAP_Y) != 0u {
-        t.y = -t.y;
-    }
-    let frame = pbr_functions::calculate_tbn_mikktspace(pbr.world_normal, in.world_tangent);
-    s.soft = normalize(frame * t);
+    let du = dpdx(in.uv);
+    let dv = dpdy(in.uv);
+    let own = 0.5 * log2(max(max(dot(du * size, du * size), dot(dv * size, dv * size)), 1e-9));
+    // The relief that red light sees is blurred over its way in the skin.
+    let texels = sqrt(abs(du.x * dv.y - du.y * dv.x) * size.x * size.y / max(length(cross(step_x, step_y)), 1e-12));
+    let blur = max(log2(max(3.0 * s.width.r * texels, 1e-3)), own);
+    var sharp = relief(in, maps.flags, own + view_bindings::view.mip_bias);
+    let soft = relief(in, maps.flags, blur);
 @if(VERTEX_UVS_B) {
-    let depth = places(in, in.uv, dpdx(in.uv), dpdy(in.uv)) * vec2(values.through.w, values.fine.x);
-    let fine = fine_relief(in, in.uv_b.y, depth, dpdx(in.uv), dpdy(in.uv));
-    let up = select(1.0, -1.0, (pbr.material.flags & pbr_types::STANDARD_MATERIAL_FLAGS_FLIP_NORMAL_MAP_Y) != 0u);
-    s.N = normalize(s.N + frame[0] * fine.slope.x + frame[1] * fine.slope.y * up);
+    let fine = fine_relief(in, in.uv_b.y, maps.surface.ba * vec2(values.through.w, values.fine.x), du, dv);
+    // The slopes of the two add up.
+    sharp = vec3(sharp.xy + fine.slope * sharp.z, sharp.z);
     lost = fine.lost;
     // Less light comes out of the bottom of a pore, and the blood shows more.
     pit = fine.pit * values.fine.y;
     s.albedo *= mix(vec3(1.0), vec3(0.74, 0.58, 0.52), pit);
 }
+    let frame = pbr_functions::calculate_tbn_mikktspace(pbr.world_normal, in.world_tangent);
+    s.N = normalize(frame * sharp);
+    s.soft = normalize(frame * soft);
 }
+    pbr.N = s.N;
 
     // How strongly the surface bends, in 1/m.
 @if(VERTEX_UVS_B)
@@ -368,19 +443,25 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let nx = dpdx(s.N);
     let ny = dpdy(s.N);
     let rough = min(0.5 * (dot(nx, nx) + dot(ny, ny)) + lost, 0.25);
-    let base = clamp(pbr.material.perceptual_roughness, 0.05, 1.0);
+    let base = clamp(maps.roughness, 0.05, 1.0);
     let tight = min(base * values.gloss.x, 1.0);
     let wide = min(base * values.gloss.y, 1.0);
     s.tight = sqrt(saturate(tight * tight * tight * tight + rough));
     s.wide = sqrt(saturate(wide * wide * wide * wide + rough));
+    // The light of the wide highlight has turned around in the top layer of the skin, so it has
+    // some of the color of the skin. In white it would lie on dark skin like dust.
     s.wide_share = values.gloss.z;
-    s.coat = pbr.material.clearcoat;
-    let film = max(pbr.material.clearcoat_perceptual_roughness, 0.089);
+    s.wide_color = sqrt(color.rgb / max(max(color.r, max(color.g, color.b)), 1e-3));
+    s.coat = maps.tissue.r;
+    let film = max(maps.tissue.g, 0.089);
     s.coat_tight = sqrt(saturate(film * film * film * film + rough));
     s.n_dot_v = max(dot(s.N, s.V), 1e-4);
-    s.f0 = 0.16 * pbr.material.reflectance.g * pbr.material.reflectance.g * (1.0 - 0.75 * pit);
-    s.thin = saturate(pbr.material.diffuse_transmission * values.gloss.w);
-    s.thickness = pbr.material.thickness;
+    s.shown = shown_from(s.G, s.N, s.V);
+    s.open = maps.surface.r;
+    s.f0 = 0.16 * maps.reflectance * maps.reflectance * (1.0 - 0.75 * pit);
+    s.thin = saturate(maps.tissue.a * values.gloss.w);
+    // The full thickness of the map is 5 cm.
+    s.thickness = maps.tissue.b * 0.05;
     s.free_path = values.through.xyz;
 
     let receives = (pbr.flags & MESH_FLAGS_SHADOW_RECEIVER_BIT) != 0u;
@@ -522,19 +603,36 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
 }
 
-    // The light of the surroundings.
-    let open = pbr.diffuse_occlusion;
+    // The light of the surroundings: less in the folds that the map has and in those that the
+    // camera sees.
+    var open = s.open;
+    var mirror_seen = 1.0;
+@if(SCREEN_SPACE_AMBIENT_OCCLUSION) {
+    let seen = textureLoad(screen_space_ambient_occlusion_texture,
+        vec2<i32>(in.position.xy - view_bindings::view.viewport.xy), 0i).r;
+    open = min(open, seen);
+    // Lagarde and Rousiers 2014, for the wide highlight.
+    mirror_seen = saturate(pow(s.n_dot_v + seen, exp2(-16.0 * s.wide - 1.0)) - 1.0 + seen);
+}
+    // In the shade a face lights itself a little: some of the light comes from the cheek, the neck
+    // and the shoulder and has the color of the skin. With more of it, the shade looks orange.
+    let bounced = s.albedo * mix(vec3(1.0), s.wide_color, 0.20);
     let ambient_open = occluded(open, s.albedo);
     // A reflected ray that goes into the surface finds no light.
     let R = reflect(-s.V, s.N);
     let horizon = saturate(1.0 + 1.1 * dot(R, s.G));
-    let mirror_open = pbr.specular_occlusion * dot(open, LUMA) * horizon * horizon;
+    var mirror_open = mirror_seen * open * horizon * horizon * s.shown;
+@if(DEPTH_PREPASS) {
+    if s.n_dot_v < 0.5 {
+        mirror_open *= mix(1.0, passed(s, in.position.xy, R), smoothstep(0.5, 0.3, s.n_dot_v));
+    }
+}
     let rough_wide = sqrt(s.wide);
     let rough_tight = sqrt(s.tight);
     let ab_tight = lighting::F_AB(rough_tight, s.n_dot_v);
     let ab_wide = lighting::F_AB(rough_wide, s.n_dot_v);
     let mirror_tight = (s.f0 * ab_tight.x + ab_tight.y) * (1.0 - s.wide_share);
-    let mirror_wide = (s.f0 * ab_wide.x + ab_wide.y) * s.wide_share;
+    let mirror_wide = (s.f0 * ab_wide.x + ab_wide.y) * s.wide_share * s.wide_color;
     let film_normal = normalize(mix(s.G, s.N, 0.35));
     let film_share = s.coat * (0.04 + 0.96 * pow(1.0 - max(dot(film_normal, s.V), 1e-4), 5.0));
 
@@ -542,7 +640,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var mirrored = vec3(0.0);
     var found = false;
 @if(IRRADIANCE_VOLUME) {
-    indirect += irradiance_volume::irradiance_volume_light(s.P, s.soft, &ranges) * s.albedo * ambient_open;
+    indirect += irradiance_volume::irradiance_volume_light(s.P, s.soft, &ranges) * bounced * ambient_open;
     found = true;
 }
 @if(ENVIRONMENT_MAP) {
@@ -551,7 +649,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         lighting::LayerLightingInput(s.soft, R, s.n_dot_v, rough_wide, s.wide), &ranges, s.P, found);
     let second = environment_map::compute_radiances(
         lighting::LayerLightingInput(s.N, R, s.n_dot_v, rough_tight, s.tight), &ranges, s.P, true);
-    indirect += first.irradiance * s.albedo * ambient_open * (1.0 - mirror_tight - mirror_wide);
+    indirect += first.irradiance * bounced * ambient_open * (1.0 - mirror_tight - mirror_wide);
     mirrored += first.radiance * mirror_wide + second.radiance * mirror_tight;
     if s.coat > 0.004 {
         let wet = environment_map::compute_radiances(
@@ -567,14 +665,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         indirect += behind.irradiance * s.albedo * exp(-s.thickness / s.free_path) * s.thin;
     }
 }
-    indirect += pbr_ambient::ambient_light(in.world_position, s.soft, s.V, s.n_dot_v, s.albedo,
+    indirect += pbr_ambient::ambient_light(in.world_position, s.soft, s.V, s.n_dot_v, bounced,
         vec3(s.f0), rough_wide, ambient_open);
 
-    // Pores and folds also shade the lamps a little.
-    let folds = mix(vec3(1.0), ambient_open, 0.35);
-    let light = diffuse * folds + specular * mix(1.0, dot(open, LUMA), 0.5) + indirect + mirrored * mirror_open;
+    let light = diffuse + specular + indirect + mirrored * mirror_open;
     var out: FragmentOutput;
-    out.color = vec4(light * view_bindings::view.exposure + pbr.material.emissive.rgb * color.a, color.a);
+    out.color = vec4(light * view_bindings::view.exposure + maps.emissive.rgb * color.a, color.a);
     out.color = pbr_functions::main_pass_post_lighting_processing(pbr, out.color);
     return out;
 }
@@ -601,6 +697,29 @@ fn contact(s: Skin, frag: vec2<f32>, L: vec3<f32>) -> vec3<f32> {
         }
     }
     return 1.0 - shade * vec3(0.62, 0.90, 0.96);
+}
+
+// The share of a reflected ray that passes the body. At a flat angle the lower edge of a lip
+// mirrors the chin and the jaw mirrors the neck. With the surroundings in their place, a bright
+// line would run along each such edge.
+@if(DEPTH_PREPASS)
+fn passed(s: Skin, frag: vec2<f32>, R: vec3<f32>) -> f32 {
+    let jitter = utils::interleaved_gradient_noise(frag, view_bindings::globals.frame_count);
+    let begin = s.P + s.G * 0.0005;
+    var open = 1.0;
+    for (var i = 0; i < 6; i++) {
+        let part = (f32(i) + jitter) / 6.0;
+        let at = transforms::position_world_to_ndc(begin + R * (0.003 + 0.077 * part * part));
+        let pixel = vec2<i32>(view_bindings::view.viewport.xy
+            + (at.xy * vec2(0.5, -0.5) + 0.5) * view_bindings::view.viewport.zw);
+        let seen = textureLoad(view_bindings::depth_prepass_texture, pixel, 0);
+        // How far the ray runs behind what the camera sees there, in meters.
+        let under = transforms::depth_ndc_to_view_z(seen) - transforms::depth_ndc_to_view_z(at.z);
+        if under < 0.08 {
+            open = min(open, 1.0 - smoothstep(0.0004, 0.0024, under));
+        }
+    }
+    return open;
 }
 
 // The light of a rectangular lamp: its diffuse part as one direction with the strength of the
@@ -632,27 +751,24 @@ fn panel(s: Skin, light: mesh_view_types::RectLight) -> Lit {
     let L = flow / max(strength, 1e-6);
     let to_lamp = light.position - s.P;
     let E = light.color.rgb * lighting::getRangeFalloff(dot(to_lamp, to_lamp), 1.0 / max(light.range * light.range, 1e-4));
-    let cosine = vec3(
-        dot(s.soft, L),
-        dot(normalize(mix(s.soft, s.N, 0.62)), L),
-        dot(normalize(mix(s.soft, s.N, 0.86)), L),
-    );
+    let cosine = facing(s, L);
+    let seen = into_fold(s, L);
     // The panel covers a cone of about this angle.
     let cone = 0.5 * sqrt(strength);
-    lit.diffuse = E * s.albedo * around(cosine, sqrt(s.angle * s.angle + cone * cone)) * strength;
+    lit.diffuse = E * s.albedo * around(cosine, sqrt(s.angle * s.angle + cone * cone)) * strength * seen;
     if s.thin > 0.01 {
         lit.diffuse += E * through(s, L, s.thickness) * PI * strength;
     }
     let a = panel_highlight(s, sqrt(s.tight), s.N, s.n_dot_v, s.f0, corners);
     let b = panel_highlight(s, sqrt(s.wide), s.N, s.n_dot_v, s.f0, corners);
-    var oil = mix(a, b, s.wide_share);
+    var oil = mix(vec3(a), b * s.wide_color, s.wide_share);
     if s.coat > 0.004 {
         let film = normalize(mix(s.G, s.N, 0.35));
         let share = s.coat * (0.04 + 0.96 * pow(1.0 - max(dot(film, s.V), 1e-4), 5.0));
         oil = oil * (1.0 - share) + s.coat * panel_highlight(s, sqrt(s.coat_tight), film, max(dot(film, s.V), 1e-4), 0.04, corners);
         lit.diffuse *= 1.0 - share;
     }
-    lit.specular = E * oil;
+    lit.specular = E * oil * seen.b * s.shown * shown_from(s.G, s.N, L);
     return lit;
 }
 
