@@ -239,6 +239,7 @@ impl Room {
             .map(|i| self.made(i))
             .collect::<Result<Vec<_>, _>>()?;
         let mut all = self.base.clone();
+        all.push(garment.form as u8);
         all.extend(bytes);
         for (input, value) in garment.inputs {
             all.extend(input.as_bytes());

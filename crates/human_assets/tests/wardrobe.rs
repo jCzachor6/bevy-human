@@ -2,7 +2,7 @@
 use human_assets::{
     PackageLimits, ValidatedPackage,
     package::merge_catalogs,
-    source::{Sewing, clothing::build_generated_wardrobe},
+    source::{Sewing, clothing::build_wardrobe},
 };
 use human_core::{AssetId, garment::Tile};
 use std::path::PathBuf;
@@ -62,7 +62,7 @@ fn a_garment_that_is_sewn_again_has_the_same_bytes() {
     let wardrobe = open(&format!("human.wardrobe/{REVISION}"));
     let output = std::env::temp_dir().join(format!("human-wardrobe-{}", std::process::id()));
     let only = ["leather-bracers".to_string(), "silver-necklace".to_string()];
-    let again = build_generated_wardrobe(
+    let again = build_wardrobe(
         &core,
         Some(&wardrobe),
         &Sewing {

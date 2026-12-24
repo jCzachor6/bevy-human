@@ -1,0 +1,51 @@
+{
+  "id": "human.wardrobe/materials/silver-circlet",
+  "color_srgba": [
+    0.8,
+    0.78431374,
+    0.7529412,
+    1.0
+  ],
+  "roughness": 0.85,
+  "metallic": 0.0,
+  "double_sided": true,
+  "alpha_blend": false,
+  "color_texture": "textures/50c14a726eea12c3270b038e5c0e3189aad1987387bb9ed84078943b4ba2bca9.png",
+  "normal_texture": "textures/31b20192badc479e565902683a69e527e891f37872a253d079a4d8852ff47834.png",
+  "garment": {
+    "fabrics": [
+      {
+        "dye": [
+          0.8,
+          0.78431374,
+          0.7529412
+        ],
+        "tile": "textures/81f517fb25516465af751c2af47ca4725516eb8f72cee7840714ad63fdbc8d26.png",
+        "size": 0.064,
+        "sheen": 0.0,
+        "metallic": 1.0,
+        "relief": 0.8,
+        "crease": 0.0,
+        "worn": [
+          0.8392157,
+          0.83137256,
+          0.80784315
+        ],
+        "polish": -0.15
+      }
+    ],
+    "sheet": [
+      0.064,
+      0.064
+    ],
+    "trims": [
+      "textures/514540cc23cc59d2f6cb5644590eb11f2890d0aa72dd06e4a22aa1fe03b29f6f.png",
+      "textures/d76f84d4929f035aca317e3e95a694803a82927725d3314bea3aebcaaee98f69.png"
+    ],
+    "grime": "textures/f6117c79bbcaf0c12c605fc50ce9515d70c1273efb8683b9c6606127e98b6574.png",
+    "crumple": "textures/29e498368080abade160de7dcb2d127d7a3f8deb8d4c3ba1609ab7e499be4452.png",
+    "wear": 0.15,
+    "dirt": 0.3
+  },
+  "diagnostics": []
+}

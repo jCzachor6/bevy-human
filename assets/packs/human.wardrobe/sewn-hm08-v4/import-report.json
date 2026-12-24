@@ -1,0 +1,14 @@
+{
+  "complete": true,
+  "counts": {
+    "attachments": 63,
+    "materials": 63,
+    "proxies": 1,
+    "textures": 87
+  },
+  "imported": [
+    "Garments sewn from pattern programs by human_clothes."
+  ],
+  "unsupported": [],
+  "diagnostics": []
+}

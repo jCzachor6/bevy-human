@@ -47,10 +47,13 @@ asset CrossedStraps {
       straps = {13, 4, 36.0 - 10.0 * float(one), 3.6 - 0.6 * float(one)}
       for i in 0..13 {
         p = ways.Crossed(point = i)
-        strap_points = {p.x * side, p.y, p.z, 1.0}
+        // The narrow one goes over the middle of the shoulder, where a bodice has its straps.
+        aside = 12.0 * float(one) * smoothstep(520.0, 620.0, p.y)
+        strap_points = {p.x * side + aside, p.y, p.z, 1.0}
       }
-      // The second strap lies over the first one.
-      strap_fits = {3.0 + 4.4 * float(k), 160, 1.0, 1.0}
+      // The second strap lies over the first one. A strap that is pulled for long slides to the
+      // neck.
+      strap_fits = {3.0 + 4.4 * float(k), 160 - 110 * one, 1.0, 1.0}
       strap_ties = {0.0, 0.0, 0.0, 0.0}
     }
     buckle()

@@ -194,7 +194,7 @@ asset OpenVest {
       }
     }
   }
-  // Six domed buttons of pewter on the left front edge.
+  // Four domed buttons of pewter on the left front edge. Below them is the sash.
   buttons() {
     shapes = {1, 0, 6, 101}
     shape_looks = {14, 0.0, 0.0, 0.0}
@@ -204,7 +204,7 @@ asset OpenVest {
     shape_points = {8.4, 1.0, 0.0, 0.0}
     shape_points = {8.4, 0.0, 0.0, 0.0}
     shape_points = {6.0, -0.6, 0.0, 0.0}
-    for i in 0..6 {
+    for i in 0..4 {
       f = 5.1 + 5.4 * float(i) / 5.0
       r = int(f)
       p = lerp(vest_at(0, r, 0.0, 1), vest_at(0, r + 1, 0.0, 1), f - float(r)) + {9.0, 0.0}

@@ -55,12 +55,14 @@ asset HoodedCloak {
     // It covers nothing for certain: the wind lifts it.
     limits = {15000, 0.0}
     whole = {1.0, 0.0}
-    // The arms hang down while the cloak settles.
-    stays = {150.0, 508.0, 0.0, 70.0}
-    stays = {205.0, 430.0, -6.0, 66.0}
-    stays = {248.0, 220.0, -12.0, 62.0}
-    stays = {266.0, 0.0, 40.0, 50.0}
-    stays = {268.0, -110.0, 66.0, 40.0}
+    // The arms hang down while the cloak settles, as in the relaxed stand: the elbows reach behind
+    // the back, and the wide sleeves are around them.
+    stays = {152.0, 508.0, 0.0, 70.0}
+    stays = {184.0, 400.0, -12.0, 74.0}
+    stays = {200.0, 285.0, -34.0, 82.0}
+    stays = {216.0, 170.0, -34.0, 74.0}
+    stays = {232.0, 40.0, -18.0, 58.0}
+    stays = {250.0, -90.0, 20.0, 44.0}
     // From the hand back up beside the arm: it keeps the edge of the cloak behind the arm.
     stays = {322.0, -60.0, 60.0, 34.0}
     stays = {336.0, 120.0, 40.0, 34.0}

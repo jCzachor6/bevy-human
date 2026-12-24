@@ -98,13 +98,14 @@ asset ShoulderPlates {
     }
     strap_fits = {2.0, 160, 1.0, 1.0}
     strap_ties = {0.0, 0.0, 0.0, 0.0}
-    straps = {5, 4, 30.0, 3.4}
-    strap_points = {120.0, 640.0, -70.0, 1.0}
-    strap_points = {128.0, 660.0, 0.0, 1.0}
-    strap_points = {120.0, 625.0, 90.0, 1.0}
-    strap_points = {108.0, 560.0, 160.0, 1.0}
-    strap_points = {100.0, 492.0, 190.0, 0.7}
-    strap_fits = {6.0, 40, 0.0, 1.0}
+    straps = {8, 4, 30.0, 3.4}
+    for i in 0..7 {
+      f = float(i) / 6.0
+      over = body.Yoke(beside = 128.0 + 14.0 * sin(3.1415927 * f), turn = lerp(158.0, 24.0, f), out = 40.0)
+      strap_points = {over.x, over.y, over.z, 1.0}
+    }
+    strap_points = {104.0, 496.0, 184.0, 0.7}
+    strap_fits = {5.0, 10, 0.0, 1.0}
     strap_ties = {0.0, 0.0, 0.0, 0.0}
     buckle()
     fixtures = {1, -14.0, 436.0, 220.0}

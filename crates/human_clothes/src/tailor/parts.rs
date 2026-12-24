@@ -715,7 +715,12 @@ impl Ground<'_> {
     fn land(&self, p: Vec3, distance: f32) -> Vec3 {
         let (_, away) = self.form.field.sample(p);
         let away = away.normalize_or(Vec3::new(p.x, 0., p.z).normalize_or(Vec3::Z));
-        let mut d = FAR;
+        // Not so far that another part of the body is nearer: above the shoulder is the head.
+        let from_body = |d: f32| self.form.field.sample(p + away * d).0;
+        let mut d = 0.;
+        while d < FAR && from_body(d + 0.005) > from_body(d) {
+            d += 0.005;
+        }
         loop {
             let q = p + away * d;
             let near = self.field.sample(q).0;
@@ -816,7 +821,8 @@ impl Ground<'_> {
                 out.normalize_or(Vec3::new(p.0.x, 0., p.0.z).normalize_or(Vec3::Z))
             })
             .collect();
-        for _ in 0..4 {
+        // A strap is stiff across its width: over an edge it turns slowly.
+        for _ in 0..12 {
             let old = outs.clone();
             for i in 0..n {
                 let (a, b) = if strap.closed {

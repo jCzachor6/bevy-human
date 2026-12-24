@@ -87,7 +87,7 @@ impl PackageImporter for LocalPackages {
                     .as_ref()
                     .map(|source| ValidatedPackage::open(source, limits))
                     .transpose()?;
-                human_assets::source::clothing::build_generated_wardrobe(
+                human_assets::source::clothing::build_wardrobe(
                     &core,
                     wardrobe.as_ref(),
                     &human_assets::source::Sewing {
