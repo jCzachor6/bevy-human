@@ -840,6 +840,16 @@ impl HumanPackageRegistry {
             };
             prepare(&materials, &variant.products, skinning, render, cancelled)?
         };
+        #[cfg(feature = "cloth-motion")]
+        let moves = resolved.recipe.recipe().physics.cloth.enabled;
+        #[cfg(feature = "cloth-motion")]
+        let surfaces = {
+            let mut surfaces = surfaces;
+            if moves && stage == HumanStage::Complete && !surfaces.has_source() {
+                surfaces.fit_cloth(&variant, skinning, render);
+            }
+            surfaces
+        };
         #[cfg(feature = "render")]
         times.add(&surfaces.times);
         Ok(BuiltBody {
@@ -851,6 +861,8 @@ impl HumanPackageRegistry {
             playback,
             #[cfg(feature = "render")]
             surfaces,
+            #[cfg(feature = "cloth-motion")]
+            moves,
             sources: self.source_locks(&resolved.recipe)?.into(),
             packages: resolved.recipe.recipe().packages.as_slice().into(),
         })
@@ -1260,6 +1272,9 @@ pub(crate) struct BuiltBody {
     pub packages: Arc<[PackagePin]>,
     #[cfg(feature = "render")]
     pub surfaces: crate::surfaces::Prepared,
+    /// The recipe asks for moving garments.
+    #[cfg(feature = "cloth-motion")]
+    pub moves: bool,
 }
 
 /// A decoder already running finishes its current product. Abandoned jobs stop

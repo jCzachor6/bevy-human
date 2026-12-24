@@ -117,7 +117,7 @@ struct Fit {
 impl Skirt {
     fn new(human: &HumanInspection) -> Self {
         let tunic: HumanAssetId = "human.wardrobe/clothes/tunic".parse().unwrap();
-        let mut wears = wears(human, &HashSet::new(), None).unwrap();
+        let mut wears = wears((&human.generated, &human.outfit), &HashSet::new(), None).unwrap();
         let worn = |wear: &Wear| wear.part.asset == tunic;
         let index = wears.iter().position(worn).unwrap();
         let skeleton = human.generated.rig.as_ref().unwrap();
@@ -661,6 +661,51 @@ fn a_new_start_puts_a_raised_leg_under_the_skirt() {
         println!("start {k}: {fit:?}");
         assert!(fit.out < 0.04, "{k}: {fit:?}");
     }
+}
+
+#[test]
+#[ignore = "needs a GPU and the packages"]
+fn a_start_shows_cloth_that_hangs_already() {
+    // One leg is before the other one: the skirt falls about it before a view sees it.
+    let mut player = Player::new(Some(JOG));
+    let mut skirt = Skirt::new(&player.human());
+    skirt.frame.joints = player.pose(0.2);
+    skirt.start();
+    let first = skirt.places();
+    let mut last = first.clone();
+    let mut worst = [0.0f32; 2];
+    for _ in 0..60 {
+        skirt.step(1.0 / 60.0);
+        let way = skirt.off(&last);
+        worst = [worst[0].max(way[0]), worst[1].max(way[1])];
+        last = skirt.places();
+    }
+    let off = skirt.off(&first);
+    println!("a frame moves the skirt by {worst:?} mm, a second by {off:?} mm");
+    assert!(worst[0] < 1.0 && worst[1] < 4.0, "{worst:?}");
+    assert!(off[0] < 6.0 && off[1] < 20.0, "{off:?}");
+}
+
+#[test]
+#[ignore = "needs a GPU and the packages"]
+fn a_start_of_a_human_that_walks_throws_no_cloth_back() {
+    let human = Player::new(None).human();
+    let mut skirt = Skirt::new(&human);
+    let way = Vec3::new(0.6, 0.0, 0.8) * 1.4;
+    skirt.frame.speed = way;
+    skirt.start();
+    let first = skirt.hem(&skirt.places());
+    let mut far = 0.0f32;
+    for k in 1..=60 {
+        skirt.frame.root = Mat4::from_translation(way * (k as f32 / 60.0));
+        skirt.step(1.0 / 60.0);
+        far = far.max(skirt.hem(&skirt.places()).distance(first));
+    }
+    println!(
+        "the hem goes {:.1} mm away from where it hung at the start",
+        far * 1e3
+    );
+    assert!(far < 0.015, "{far}");
 }
 
 #[test]

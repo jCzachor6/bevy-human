@@ -5,7 +5,8 @@
 //
 // A start lays the cloth out in its rest shape around the body in its rest pose, and carries the
 // body into its pose in the steps of the first frame. A leg that is raised then is under the
-// skirt, and an arm is on the side of the cloak where its maker put it. The passes of a frame:
+// skirt, and an arm is on the side of the cloak where its maker put it. Then the body stands, and the
+// cloth falls until it hangs still, all before a view shows it. The passes of a frame:
 //   skin    carries all particles with the skin: where the cloth is held, and from where. It also
 //           brings the last places into this frame, which counts from the place of the root now
 //   begin   lays the cloth out in its rest shape, in the first frame of a start
@@ -95,6 +96,14 @@ struct Step {
     unit: f32,
     // The speed that the cloth takes over from the body at the begin of a frame.
     carry: vec3<f32>,
+    // The speed of the root at a start, which goes on as if the root stood, and the same speed once
+    // more in the last part of the start, which gives it to the cloth.
+    ride: vec3<f32>,
+    leave: vec3<f32>,
+    // The part of its speed that it loses in a second at a start, and the part of its friction that
+    // it has.
+    still: f32,
+    grip: f32,
     // Where this part begins and ends between the two poses.
     begin: f32,
     end: f32,
@@ -104,7 +113,7 @@ struct Step {
     blend: f32,
     // The time since the start, in seconds.
     time: f32,
-    // 1 in the first frame of a start.
+    // 1 while a start carries the body into its pose.
     start: u32,
     particles: u32,
     limbs: u32,
@@ -430,7 +439,7 @@ fn fall(@builtin(global_invocation_id) id: vec3<u32>) {
     let slip = speed - (later.place - carrier.place) / h;
     let pace = slip / (CALM * clock.unit);
     let calm = 1.0 / (1.0 + dot(pace, pace));
-    force -= slip * (REST * calm);
+    force -= slip * (REST * calm + clock.still);
     // The angle around the body to the side where the cloth hangs at rest. The shorter way round
     // is the one that the cloth came. Cloth over the axis of the body has no such side.
     let home = carrier.place + rotate(level, particle.place - particles[particle.anchor].place);
@@ -471,7 +480,7 @@ fn fall(@builtin(global_invocation_id) id: vec3<u32>) {
     speed += rub * (min(RUB * h, 0.5) / max(count, 1.0));
     speed += force * h;
     // The air pushes against the cloth, and hardly along it.
-    let blow = clock.wind * gust(here) - speed;
+    let blow = clock.wind * gust(here) - clock.ride - speed;
     let against = dot(blow, normal);
     let air = fabric.drag * h / clock.unit;
     let push = air * abs(against);
@@ -589,7 +598,7 @@ fn pull(@builtin(global_invocation_id) id: vec3<u32>) {
         p -= way * ((far - particle.reach) / far * 0.8);
     }
     let was = state[i].place.xyz;
-    let rough = FRICTION * (2.0 - old.w);
+    let rough = FRICTION * clock.grip * (2.0 - old.w);
     for (var slot = 0u; slot < 2u; slot++) {
         let below = near[i][slot];
         if below != NONE {
@@ -707,7 +716,7 @@ fn touch(@builtin(global_invocation_id) id: vec3<u32>) {
         let first = fabric.maps + LIMBS;
         soft = clock.soft;
         let free = p - was;
-        let rough = FRICTION * (2.0 - guess[i].w);
+        let rough = FRICTION * clock.grip * (2.0 - guess[i].w);
         var planes: array<Plane, 3>;
         var count = 0u;
         for (var k = 0u; k < clock.limbs; k++) {
@@ -764,7 +773,7 @@ fn touch(@builtin(global_invocation_id) id: vec3<u32>) {
         ways[k] = guess[other].xyz - guess[i].xyz;
     }
     state[i].place = vec4(p, 0.0);
-    state[i].speed = vec4(speed, 0.0);
+    state[i].speed = vec4(speed + clock.leave, 0.0);
     state[i].turn = turn_at(i, &ways, end.turn);
     if clock.last == 1u {
         state[i].earlier = old.beside;

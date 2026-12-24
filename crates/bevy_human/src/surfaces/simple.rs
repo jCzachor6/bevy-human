@@ -150,6 +150,8 @@ pub(crate) fn prepare(
         binds: binds(products, skinning, cache)?,
         source: None,
         spec: Spec::default(),
+        #[cfg(feature = "cloth-motion")]
+        cloth: None,
     })
 }
 
