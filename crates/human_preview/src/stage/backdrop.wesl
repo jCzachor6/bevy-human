@@ -20,12 +20,25 @@ struct Backdrop {
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> backdrop: Backdrop;
 
+// The part of a spot light that goes in this direction, as in `spot_light` of Bevy. Outside its
+// cone a lamp gives neither light nor shadow.
+fn cone(shape: vec4<f32>, flags: u32, to_light: vec3<f32>) -> f32 {
+    var axis = vec3(shape.x, sqrt(max(0.0, 1.0 - shape.x * shape.x - shape.y * shape.y)), shape.y);
+    if (flags & mesh_view_types::POINT_LIGHT_FLAGS_SPOT_LIGHT_Y_NEGATIVE) != 0u {
+        axis.y = -axis.y;
+    }
+    let part = saturate(dot(-axis, to_light) * shape.z + shape.w);
+    return part * part;
+}
+
 // The share of the light of the lamps that arrives. Each lamp counts by its strength here.
 fn lamps(in: VertexOutput, view_z: f32) -> f32 {
     let P = in.world_position.xyz;
     let N = normalize(in.world_normal);
-    var offered = 1e-4;
-    var reached = 1e-4;
+    // Some light comes from everywhere, in lux. So a shadow fades out with its lamp at the border
+    // of the cone.
+    var offered = 90.0;
+    var reached = 90.0;
     let cluster = clustering::view_fragment_cluster_index(in.position.xy, view_z, false);
     let ranges = clustering::unpack_clusterable_object_index_ranges(cluster);
     for (var i = ranges.first_spot_light_index_offset; i < ranges.first_rect_light_index_offset; i++) {
@@ -37,7 +50,8 @@ fn lamps(in: VertexOutput, view_z: f32) -> f32 {
         let to_light = (*light).position_radius.xyz - P;
         let squared = max(dot(to_light, to_light), 1e-4);
         let falling = saturate(dot(N, to_light * inverseSqrt(squared)));
-        let strength = dot((*light).color_inverse_square_range.rgb, vec3(0.2126, 0.7152, 0.0722)) * falling / squared;
+        let strength = dot((*light).color_inverse_square_range.rgb, vec3(0.2126, 0.7152, 0.0722)) * falling / squared
+            * cone((*light).light_custom_data, (*light).flags, to_light * inverseSqrt(squared));
         offered += strength;
         reached += strength * shadows::fetch_spot_shadow(id, in.world_position, N, (*light).shadow_map_near_z, in.position.xy);
     }
