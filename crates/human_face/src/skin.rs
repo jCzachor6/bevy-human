@@ -68,6 +68,8 @@ pub struct SkinRequest<'a> {
     pub face_seed: u32,
     /// The age of the body, from 0 to 1.
     pub age: f64,
+    /// The gender of the body, from 0 for a woman to 1 for a man.
+    pub gender: f64,
     pub layout: &'a Layout,
     /// Paint the colour with twice the pixels along each edge, for a human near the camera.
     pub fine: bool,
@@ -80,7 +82,14 @@ impl SkinRequest<'_> {
     /// The identity of the images of this request: the programs, the layout, and each
     /// value that a program gets. The number of threads is not a part of it.
     pub fn key(&self) -> HumanResult<ContentDigest> {
-        image_key(self.skin, self.face_seed, self.age, self.layout, self.fine)
+        image_key(
+            self.skin,
+            self.face_seed,
+            self.age,
+            self.gender,
+            self.layout,
+            self.fine,
+        )
     }
 }
 
@@ -125,6 +134,8 @@ struct Run<'a> {
     paints: Paints,
     /// See `Layer::over_seams`.
     over_seams: bool,
+    /// See `Layer::dulls`.
+    dulls: bool,
     painted: Painted,
 }
 
@@ -181,10 +192,12 @@ fn paint_with(
     let skin_inputs = typed_inputs("/skin/inputs", INPUTS, &request.skin.inputs)?;
 
     // The tone comes first: each other program gets it.
+    let gender = ("gender", PaintInput::Number(request.gender as f32));
     let tone_inputs: Vec<_> = skin_inputs
         .iter()
         .copied()
         .filter(|(name, _)| *name == "tone")
+        .chain([gender])
         .collect();
     let painted_tone = runner(&PaintJob {
         name: "skin/tone",
@@ -211,6 +224,7 @@ fn paint_with(
     let common = [
         ("tone", PaintInput::Color([tone[0], tone[1], tone[2], 255])),
         ("age", PaintInput::Number(request.age as f32)),
+        gender,
     ];
     let no_inputs = BTreeMap::<String, FaceInput>::new();
     let mut tasks = Vec::new();
@@ -290,6 +304,7 @@ fn paint_with(
             paint,
             paints: task.program.paints,
             over_seams: layers[task.layer].over_seams,
+            dulls: layers[task.layer].dulls,
             painted,
         });
     }
@@ -796,7 +811,8 @@ fn doubled(image: &[u8], width: usize) -> Vec<u8> {
 /// `compose_color` does with the colours. The relief of the base goes to flat at a seam.
 ///
 /// A layer moves a map toward its own value: it multiplies a map whose neutral value is 255,
-/// and keeps the larger value of a map whose neutral value is 0. Where it paints nothing, it
+/// and keeps the larger value of a map whose neutral value is 0. A layer that lies on the skin
+/// makes it rougher: see `Layer::dulls`. Where it paints nothing, it
 /// changes nothing.
 fn compose_maps(layout: &Layout, plain: &Plain, runs: &[Vec<Run<'_>>]) -> (Vec<u8>, MaterialMaps) {
     let grid = Grid { layout, scale: 1 };
@@ -952,10 +968,13 @@ fn compose_maps(layout: &Layout, plain: &Plain, runs: &[Vec<Run<'_>>]) -> (Vec<u
                     let value =
                         (u32::from(map[at]) * near + neutral * (fade - near) + fade / 2) / fade;
                     let out = &mut packed[*image].1[target + channel];
-                    *out = if neutral == 255 {
-                        ((u32::from(*out) * value + 127) / 255) as u8
-                    } else {
+                    let part = |of: u8| ((u32::from(of) * value + 127) / 255) as u8;
+                    *out = if neutral != 255 {
                         (*out).max(value as u8)
+                    } else if run.dulls && *kind == MapKind::Roughness {
+                        255 - part(255 - *out)
+                    } else {
+                        part(*out)
                     };
                 }
             },

@@ -7,8 +7,8 @@
 //! its base program.
 
 use super::{
-    BAND_OVERLAP, Islands, LAYERS, PLACEMENTS, Placement, Program, Region, SIZE, STUBBLE, decal,
-    details, eyes, lips, mesh::RegionMesh, on_head,
+    BAND_OVERLAP, DIRT, Islands, LAYERS, PLACEMENTS, Placement, Program, Region, SIZE, STUBBLE,
+    decal, details, eyes, lips, mesh::RegionMesh, on_head,
 };
 use crate::{
     Vec2, Vec3,
@@ -94,6 +94,13 @@ pub enum Side {
     Both,
     Right,
     Left,
+}
+
+impl Side {
+    /// Whether the run paints the left side of the body, or the right side.
+    pub(super) fn shows(self, left: bool) -> bool {
+        self == Self::Both || (self == Self::Left) == left
+    }
 }
 
 /// The rectangle of the skin image that one run of a program paints, and its mesh.
@@ -350,6 +357,10 @@ pub(super) fn paints(
             // A model whose polygons are not the grids of `hm08` has no feature: a program
             // then fails, because it needs the regions of its features.
             let features = match program.region {
+                // Dirt is on the nails and under them.
+                Region::Hand if layer.name == DIRT => {
+                    details::mesh(model, found, &island, program.region, side)
+                }
                 _ if !base => Ok(RegionMesh::default()),
                 Region::Lips => lips::mesh(model, found, island(lips::ISLAND)),
                 Region::Lids => eyes::mesh(model, found, island(eyes::RIGHT_ISLAND), false)
@@ -363,7 +374,7 @@ pub(super) fn paints(
                         Ok(right)
                     }),
                 Region::Head | Region::Hand | Region::Foot => {
-                    details::mesh(model, found, &island, program.region)
+                    details::mesh(model, found, &island, program.region, side)
                 }
                 _ => Ok(RegionMesh::default()),
             };
@@ -417,7 +428,7 @@ pub(super) fn paints(
             for place in places.iter().filter(|place| {
                 on_region
                     && place.placement.region == program.region
-                    && (side == Side::Both || (side == Side::Left) == place.placement.left)
+                    && side.shows(place.placement.left)
             }) {
                 let canvas = |points: &[Vec2]| -> Vec<Vec2> {
                     points

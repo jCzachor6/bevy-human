@@ -29,7 +29,7 @@ pub const MAX_SUBDIVISION: u8 = 2;
 /// How often the control points move by the rest of their error. More steps follow the
 /// logical vertices closer, and fewer keep the surface calmer between them. Six bring the
 /// eyelids of `hm08` within a tenth of a millimetre.
-const SETTLE: usize = 6;
+pub(crate) const SETTLE: usize = 6;
 /// Influences below this share do not move a vertex visibly.
 const LEAST_INFLUENCE: f32 = 0.004;
 const NONE: u32 = u32::MAX;

@@ -451,7 +451,7 @@ fn every_beard_follows_the_face_and_leaves_the_mouth_free() {
         });
         let edge = edge.fold(f32::MAX, f32::min);
         let trimmed = !matches!(style, BeardStyle::FullBeard | BeardStyle::LongBeard);
-        let least = edge - if trimmed { 0.004 } else { 0.007 };
+        let least = edge - if trimmed { 0.004 } else { 0.006 };
         for guide in &beard.guides {
             let at = BeardChart::from_unit(guide.uv.into());
             if at.x.abs() < 0.10 && at.y < -0.04 {

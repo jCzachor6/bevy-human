@@ -1,0 +1,96 @@
+{
+  "format": "bevy-human",
+  "id": "core-old-woman",
+  "packages": [
+    {
+      "id": "human.core",
+      "revision": "hm08-v1"
+    },
+    {
+      "id": "human.motion",
+      "revision": "people-v1"
+    },
+    {
+      "id": "human.wardrobe",
+      "revision": "generated-hm08-v3"
+    },
+    {
+      "id": "ual.core",
+      "revision": "desktop-ual1-v3"
+    }
+  ],
+  "model": "human.core/models/hm08",
+  "body": {
+    "gender": 0.0,
+    "age": 0.92,
+    "muscle": 0.35,
+    "weight": 0.58,
+    "height": 0.45,
+    "breast_size": 0.5,
+    "breast_firmness": 0.25,
+    "phenotype": {
+      "african": 0.05,
+      "asian": 0.25,
+      "caucasian": 0.7
+    }
+  },
+  "attachments": [
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/tunic"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/trousers"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/shoes"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/belt"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/buckle"
+    }
+  ],
+  "rig": {
+    "asset": "ual.core/rigs/ual1",
+    "skinning": "gpu4"
+  },
+  "modifiers": {
+    "armslegs/l-lowerarm-fat-decr|incr": -0.11,
+    "armslegs/l-lowerleg-fat-decr|incr": -0.19,
+    "armslegs/l-lowerleg-muscle-decr|incr": -0.49,
+    "armslegs/l-upperarm-fat-decr|incr": 0.26,
+    "armslegs/l-upperleg-fat-decr|incr": -0.04,
+    "armslegs/r-lowerarm-fat-decr|incr": -0.11,
+    "armslegs/r-lowerleg-fat-decr|incr": -0.19,
+    "armslegs/r-lowerleg-muscle-decr|incr": -0.49,
+    "armslegs/r-upperarm-fat-decr|incr": 0.26,
+    "armslegs/r-upperleg-fat-decr|incr": -0.04,
+    "measure/measure-ankle-circ-decr|incr": -0.06,
+    "measure/measure-bust-circ-decr|incr": 0.06,
+    "measure/measure-hips-circ-decr|incr": -0.43,
+    "measure/measure-knee-circ-decr|incr": 0.22,
+    "measure/measure-lowerleg-height-decr|incr": -0.1,
+    "measure/measure-neck-circ-decr|incr": -0.56,
+    "measure/measure-underbust-circ-decr|incr": 0.75,
+    "measure/measure-waist-circ-decr|incr": 0.65,
+    "sculpt/belly": 0.5,
+    "sculpt/stoop": 0.85,
+    "torso/torso-muscle-dorsi-decr|incr": 0.05,
+    "torso/torso-muscle-pectoral-decr|incr": -0.15
+  },
+  "hair": {
+    "style": "tied_tail",
+    "tint": "#b5b0a8",
+    "seed": 107,
+    "gray": 0.85
+  },
+  "face": {
+    "seed": 47
+  }
+}

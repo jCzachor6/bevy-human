@@ -247,7 +247,7 @@ impl Pass {
     fn slots(self) -> &'static [u32] {
         use slot::*;
         match self {
-            Self::Skin => &[STEP, PARTICLES, SKINS, JOINTS, GOALS],
+            Self::Skin => &[STEP, PARTICLES, SKINS, JOINTS, GOALS, STATE],
             Self::Begin => &[STEP, PARTICLES, GOALS, STATE, NEAR],
             Self::Track => &[STEP, LINKS, STATE, NEAR],
             Self::Fall => &[STEP, PARTICLES, LINKS, FABRICS, GOALS, STATE, NEXT],

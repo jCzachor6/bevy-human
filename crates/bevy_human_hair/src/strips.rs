@@ -288,6 +288,10 @@ pub fn strand_attributes(geometry: &RenderGeometry, atlas: &FiberImages) -> Stra
     if let Some(shell) = Shell::fit(&roots) {
         let cover = |i: usize| atlas.coverage(strands[i].tile);
         let map = HairMap::new(shell, geometry, cover);
+        // A beard is a thin layer of separate hairs: light reaches its roots from the side.
+        let mut tiles = strands.iter().map(|strand| strand.tile as u32);
+        let beard = tiles.any(|tile| [tile::BEARD, tile::COILED_BEARD].contains(&tile));
+        let light = |p: Vec3| map.light(p).max(if beard { 0.45 } else { 0.0 });
         let volume = Volume::new((0..count).filter_map(|i| {
             let bound = strands[i].tile == tile::BOUND as usize;
             bound.then_some(geometry.positions[i])
@@ -305,12 +309,7 @@ pub fn strand_attributes(geometry: &RenderGeometry, atlas: &FiberImages) -> Stra
                     .lerp(volume.out(p, n.cross(t) * w, n), own)
                     .normalize_or(n);
             }
-            shells[i] = [
-                out.dot(t),
-                out.dot(n.cross(t) * w),
-                out.dot(n),
-                map.light(p),
-            ];
+            shells[i] = [out.dot(t), out.dot(n.cross(t) * w), out.dot(n), light(p)];
             // The fibers of some tiles leave the skin one after another by themselves. They only
             // take the light that comes in at the edge of the hair.
             let soft = [
@@ -321,8 +320,8 @@ pub fn strand_attributes(geometry: &RenderGeometry, atlas: &FiberImages) -> Stra
             ];
             let edge = map.edge(p, n.cross(t) * w);
             if soft.contains(&(strands[i].tile as u32)) {
-                let light = &mut shells[i][3];
-                *light = 1.0 - (1.0 - *light) * (1.0 - edge).powi(2);
+                let reach = &mut shells[i][3];
+                *reach = 1.0 - (1.0 - *reach) * (1.0 - edge).powi(2);
             } else {
                 strands[i].edge = edge;
             }
@@ -358,9 +357,13 @@ pub fn strand_attributes(geometry: &RenderGeometry, atlas: &FiberImages) -> Stra
         // A strip that lies across the hair around it keeps little of its shine. The ends of
         // long hair are worn.
         let worn = WORN * smooth(0.55, 1.0, progress) * smooth(0.12, 0.25, length);
-        // Short locks are the cut bed below the others. Single hairs and beards shine at any length.
-        let single = [tile::STRAND, tile::BEARD, tile::COILED_BEARD].contains(&tile);
-        let dull = if single { 0.8 } else { 0.35 };
+        // Short locks are the cut bed below the others. Single hairs shine at any length, and the
+        // coarse hair of a beard shines less than long hair.
+        let dull = match tile {
+            tile::STRAND => 0.7,
+            tile::BEARD | tile::COILED_BEARD => 0.45,
+            _ => 0.35,
+        };
         let shine = (0.12 + 0.88 * smooth(0.2, 0.65, share))
             * (dull + (1.0 - dull) * smooth(DULL, SHINY, length))
             * (1.0 - worn);

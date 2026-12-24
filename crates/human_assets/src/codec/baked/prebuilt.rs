@@ -15,10 +15,10 @@ use human_core::{
     skin,
 };
 
-/// Version 4 has refined surfaces with the triangles of their logical mesh. Version 5 has the
-/// guides of the hair and of the beard beside their surfaces, and no version of the brow image
-/// any more: the hairs of brows and lashes are in the build key.
-pub const PREBUILT_VERSION: u32 = 5;
+/// Version 4 has refined surfaces with the triangles of their logical mesh. Version 5 has no
+/// version of the brow image any more: the hairs of brows and lashes are in the build key.
+/// Version 6 has the guides of the hair and of the beard beside their surfaces.
+pub const PREBUILT_VERSION: u32 = 6;
 
 /// The hair or the beard that a file was baked with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,7 +119,7 @@ fn dependencies(
             let layout = skin::layout(&request.model);
             let layout = layout.as_ref().as_ref().map_err(|why| invalid(why))?;
             let skin = human_core::hair::rooted_skin(r);
-            skin::image_key(&skin, r.face.seed, r.body.age, layout, false)?
+            skin::image_key(&skin, r.face.seed, r.body.age, r.body.gender, layout, false)?
         } else {
             package(&id)?
         };

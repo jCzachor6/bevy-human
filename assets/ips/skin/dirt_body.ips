@@ -1,0 +1,121 @@
+// Grime on the body, for one side: the neck below the head, the forearm above the hand, the elbow
+// and the knee. dirt_head.ips and dirt_hand.ips go on with the same film. The places are in
+// pixels of the body canvas (766 x 1720).
+//
+// Inputs: `amount` from 0 to 1, `tint` (the colour of the dirt; transparent: dust and soot).
+// Maps: dust takes the shine away.
+// Variety: medium
+enable mesh_regions
+import skin from "skin.ips"
+
+asset DirtBody {
+  size 766x1720
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input f32 gender = 0.5
+  input f32 amount = 0.5
+  input color tint = #00000000
+  input mesh {
+    region chart
+    region elbow
+    region knee
+  }
+  output roughness finish
+  output specular shine
+
+  draw(chart, width = 766, height = 1720, blend = surface.source_over) {
+    m = skin.Skin(base = skin_tone(tone))
+    film = film_of(m, tint)
+    level = 1.0 - (1.0 - clamp(amount, 0.0, 1.0)) * (1.0 - clamp(amount, 0.0, 1.0))
+    if (level > 0.01) {
+      // The film has the same patches on both sides, because it goes on over the middle of the
+      // neck.
+      key = seed.initial().fork("dirt")
+      collar = noise.mask({380, 0}, {386, 280}, noise.mode_fbm, {0.034, 0.038}, 0.0, key.fork("grime"), octaves = 2, softness = 1.20, comparison = noise.above, warp_amount = 0.0)
+      sleeve = noise.mask({0, 150}, {260, 320}, noise.mode_fbm, {0.030, 0.034}, 0.0, key.fork(int(side)).fork("grime"), octaves = 3, softness = 1.50, comparison = noise.above, warp_amount = 0.0)
+      layer zones(alpha = surface.source_over) {
+        for y in 0..250 {
+          rect(400, y, 366, 1, color.set_a(#ffffff, int(234.0 * (1.0 - smoothstep(60.0, 250.0, float(y))))))
+        }
+        for x in 0..230 {
+          rect(x, 170, 1, 290, color.set_a(#ffffff, int(196.0 * (1.0 - smoothstep(30.0, 230.0, float(x))))))
+        }
+      }
+      layer dust(alpha = surface.source_over) {
+        clip(mask.from(zones)) {
+          rect(0, 0, 766, 480, color.set_a(#ffffff, 120))
+          surface.paint(mask.union(collar, sleeve), color.set_a(#ffffff, 200))
+        }
+      }
+      dusty = mask.from(dust)
+      surface.paint(dusty, color.set_a(film, int(255.0 * level)), blend = surface.source_over)
+      layer rough(alpha = surface.source_over) {
+        surface.paint(dusty, color.set_a(m.matt_dirt, int(235.0 * level)))
+      }
+      finish = rough
+      layer dull(alpha = surface.source_over) {
+        surface.paint(dusty, color.set_a(m.shine_dirt, int(235.0 * level)))
+      }
+      shine = dull
+    }
+  }
+
+  // The elbow and the knee, each on the canvas that torso.ips and legs.ips paint it on.
+  draw(elbow, width = 192, height = 192, blend = surface.source_over) {
+    m = skin.Skin(base = skin_tone(tone))
+    level = 1.0 - (1.0 - clamp(amount, 0.0, 1.0)) * (1.0 - clamp(amount, 0.0, 1.0))
+    surface.paint(joint({96.0, 96.0}, {50.0, 29.0}, film_of(m, tint), 0.62 * level), blend = surface.source_over)
+    rough = joint({96.0, 96.0}, {50.0, 29.0}, m.matt_dirt, 0.70 * level)
+    finish = rough
+  }
+
+  draw(knee, width = 256, height = 256, blend = surface.source_over) {
+    m = skin.Skin(base = skin_tone(tone))
+    level = 1.0 - (1.0 - clamp(amount, 0.0, 1.0)) * (1.0 - clamp(amount, 0.0, 1.0))
+    surface.paint(joint({128.0, 128.0}, {63.0, 55.0}, film_of(m, tint), 0.66 * level), blend = surface.source_over)
+    rough = joint({128.0, 128.0}, {63.0, 55.0}, m.matt_dirt, 0.70 * level)
+    finish = rough
+  }
+
+  // The dirt of a joint that has been on the ground: patches in a soft spot.
+  joint(at: vec2, radii: vec2, tint_color: color, strength: f32) -> layer {
+    grime = noise.mask({0, 0}, {256, 256}, noise.mode_fbm, {0.062, 0.070}, -0.10, seed.initial().fork("dirt").fork("joint"), octaves = 3, softness = 0.8, comparison = noise.above, warp_amount = 0.4)
+    layer place(alpha = surface.source_over) {
+      spot(at, radii, strength)
+    }
+    layer look(alpha = surface.source_over) {
+      clip(mask.from(place)) {
+        rect(0, 0, 256, 256, color.set_a(tint_color, 120))
+        surface.paint(grime, color.set_a(tint_color, 200))
+      }
+    }
+    return look
+  }
+
+  skin_tone(tone: color) -> color {
+    if (tone.a != 0) {
+      return color.set_a(tone, 255)
+    }
+    return #c89d85
+  }
+
+  // The skin through thin dirt. See dirt_head.ips.
+  film_of(m: skin.Skin, tint: color) -> color {
+    soil = #4b3d30
+    if (tint.a != 0) { soil = color.set_a(tint, 255) }
+    return color.mix(color.mul(m.base, color.mix(#ffffff, color.scale(soil, 1.9), 0.86)), color.scale(soil, 1.5), 0.42 * (1.0 - m.light))
+  }
+
+  // A soft spot: `strength` in the middle, nothing at the edge.
+  spot(at: vec2, radii: vec2, strength: f32) {
+    previous = 0.0
+    for step in 0..14 {
+      t = (float(step) + 1.0) / 14.0
+      coverage = clamp(strength, 0.0, 0.99) * smoothstep(0.0, 1.0, t)
+      alpha = (coverage - previous) / (1.0 - previous)
+      oval(at, radii * lerp(1.0, 0.12, t), color.set_a(#ffffff, int(255.0 * alpha + 0.5)))
+      previous = coverage
+    }
+  }
+}

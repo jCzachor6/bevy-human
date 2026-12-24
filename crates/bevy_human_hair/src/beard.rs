@@ -125,8 +125,7 @@ impl<'a> Jaw<'a> {
         })
     }
 
-    /// The triangle at a place, and the weights of its corners. `None` beside the chart, as in the
-    /// mouth. There the nearest skin can be that of the other lip, so no hair follows it.
+    /// The triangle at a place, and the weights of its corners. `None` beside the chart.
     fn find(&self, place: Vec2) -> Option<(usize, [f32; 3])> {
         let unit = BeardChart::to_unit(place) * CELLS as f32;
         let inside = unit.cmpge(Vec2::ZERO).all() && unit.cmplt(Vec2::splat(CELLS as f32)).all();
@@ -139,14 +138,26 @@ impl<'a> Jaw<'a> {
 
     /// The skin at a place of the chart, or the nearest skin for a place beside it.
     fn at(&self, place: Vec2) -> Place {
-        let (face, weights) = self.find(place).unwrap_or_else(|| {
+        self.on(self.find(place).unwrap_or_else(|| {
             let all = self
                 .faces
                 .iter()
                 .map(|(_, corners)| nearest(*corners, place));
             let best = all.enumerate().min_by(|a, b| a.1.1.total_cmp(&b.1.1));
             best.map_or((0, [1.0, 0.0, 0.0]), |(k, (weights, _))| (k, weights))
-        });
+        }))
+    }
+
+    /// The skin that a hair meets at a place, `apart` meters along the chart from a place that it
+    /// left. `None` beside the chart and across the mouth. The mouth is a narrow hole in the
+    /// chart, and the lips lie much farther from each other than their places.
+    fn meets(&self, from: &Place, place: Vec2, apart: f32) -> Option<Place> {
+        let to = self.on(self.find(place)?);
+        let far = to.point.distance(from.point);
+        (far < 1.8 * apart + 0.012 * self.width).then_some(to)
+    }
+
+    fn on(&self, (face, weights): (usize, [f32; 3])) -> Place {
         let corners = self.corners(face).map(|id| {
             let frame = self.frames[&id];
             let normal = frame.normal.normalize_or_zero();
@@ -231,12 +242,12 @@ impl<'a> Jaw<'a> {
         for (k, knot) in knots.iter().enumerate() {
             let offset = Vec2::from(knot.offset);
             let up = (ROOT_GAP + knot.lift) * self.width;
-            // Past the edge of the chart there is no skin to follow.
-            if k > 0 && k < leaves && self.find(root + offset).is_none() {
-                leaves = k;
-            }
-            if k < leaves {
-                last = (self.at(root + offset), offset);
+            if k > 0 && k < leaves {
+                let apart = (offset - last.1).length() * self.width;
+                match self.meets(&last.0, root + offset, apart) {
+                    Some(skin) => last = (skin, offset),
+                    None => leaves = k,
+                }
             }
             let (at, from) = &last;
             points.push(if k < hangs {
@@ -245,7 +256,8 @@ impl<'a> Jaw<'a> {
                 if k < leaves {
                     point
                 } else {
-                    self.outside(point, root + offset)
+                    let skin = self.meets(at, root + offset, way.length());
+                    skin.map_or(point, |skin| self.outside(point, &skin))
                 }
             } else {
                 let way = Vec3::new(offset.x, -offset.y, knot.lift) * self.width;
@@ -279,11 +291,7 @@ impl<'a> Jaw<'a> {
 
     /// Keep straight hair above the skin that curves toward it. A length on the chart is about
     /// the length on the skin, so the place of a knot on the chart is near its foot.
-    fn outside(&self, point: Vec3, place: Vec2) -> Vec3 {
-        if self.find(place).is_none() {
-            return point;
-        }
-        let skin = self.at(place);
+    fn outside(&self, point: Vec3, skin: &Place) -> Vec3 {
         let way = point - skin.point;
         let short = CLEAR * self.width - way.dot(skin.normal);
         if short > 0.0 && way.length() < 0.2 * self.width {

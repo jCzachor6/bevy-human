@@ -4,6 +4,7 @@
 //! the fitted lids. Four strips belong to the part as well: the shade of each lid on the eye, the
 //! dark line of the roots, and the tears on the lower lid. Hairs and strips are bound to the edge
 //! of their lid, so they go with it in a blink. The eye turns below them.
+use super::lids::{Lid, Place, SHELF, Skin};
 use super::strands::{
     Knot, Layout, Lists, Strip, VARIANTS, interpolate_weights, lists, smooth, tone_row,
 };
@@ -27,8 +28,8 @@ const LOWER_SHADE: Strip = Strip {
     far: (4, 4),
 };
 const ROOT_LINE: Strip = Strip {
-    size: (24, 2),
-    far: (4, 1),
+    size: (28, 4),
+    far: (2, 2),
 };
 /// Nobody sees the tears from afar.
 const TEARS: Strip = Strip {
@@ -42,14 +43,16 @@ pub(crate) const LAYOUT: Layout = Layout {
 /// The rows of the image that belong to each strip, as parts of its height.
 const UPPER_SHADE_V: [f32; 2] = [0.0, 0.243];
 const LOWER_SHADE_V: [f32; 2] = [0.25, 0.367];
-const ROOT_LINE_V: [f32; 2] = [0.375, 0.4375];
+const ROOT_LINE_V: [f32; 2] = [0.376, 0.4365];
 const TEARS_V: [f32; 2] = [0.45, 0.49];
-/// The share of the listed hairs that a lid of the fullness 1 has.
-const USUAL: f32 = 0.74;
-/// The length of the longest upper and lower lashes in radii of the eye.
-const REACH: [f32; 2] = [0.66, 0.36];
+/// The fullness of a lid with all listed hairs.
+const FULLEST: f32 = 1.5;
+/// The length of the longest upper and lower lashes in meters. Large eyes have no longer ones.
+const REACH: [f32; 2] = [0.0088, 0.0048];
 /// The strips on the eye keep above the cornea, which passes below them when the eye turns.
 const OVER_CORNEA: f32 = 1.0 + super::CORNEA_HEIGHT + 0.008;
+/// How high the line of the roots lies over the skin, in meters.
+const OVER_SKIN: f32 = 6e-5;
 
 /// The shape of the lashes of both eyes after defaults.
 #[derive(Clone, Copy, Debug)]
@@ -83,71 +86,12 @@ impl LashShape {
             ("lower", self.lower),
         ]
     }
-}
 
-/// One fitted lid. Its columns run from the nose to the temple.
-struct Lid<'a> {
-    rings: &'a [Vec<usize>],
-    columns: Vec<usize>,
-    /// The share of the length of the lash line at each column.
-    shares: Vec<f32>,
-    positions: &'a [Vec3],
-}
-
-/// A place between two columns of a lid.
-#[derive(Clone, Copy)]
-struct Place {
-    column: usize,
-    t: f32,
-}
-
-/// The rings of the lid: the contact with the eye, the shelf of the margin, the roots of the
-/// lashes and the first skin above them.
-const CONTACT: usize = 1;
-const SHELF: usize = 2;
-const ROOTS: usize = 3;
-const SKIN: usize = 4;
-
-impl<'a> Lid<'a> {
-    fn new(rings: &'a [Vec<usize>], columns: Vec<usize>, positions: &'a [Vec3]) -> Self {
-        let mut shares = vec![0.0];
-        for pair in columns.windows(2) {
-            let [a, b] = [pair[0], pair[1]].map(|i| positions[rings[ROOTS][i]]);
-            shares.push(shares[shares.len() - 1] + a.distance(b));
-        }
-        let length = shares[shares.len() - 1].max(1e-9);
-        shares.iter_mut().for_each(|s| *s /= length);
-        Self {
-            rings,
-            columns,
-            shares,
-            positions,
-        }
-    }
-
-    fn at(&self, u: f32) -> Place {
-        let last = self.columns.len() - 1;
-        let column = self.shares.partition_point(|s| *s < u).clamp(1, last) - 1;
-        let [a, b] = [self.shares[column], self.shares[column + 1]];
-        Place {
-            column,
-            t: ((u - a) / (b - a).max(1e-9)).clamp(0.0, 1.0),
-        }
-    }
-
-    fn vertices(&self, ring: usize, place: Place) -> [usize; 2] {
-        [place.column, place.column + 1].map(|c| self.rings[ring][self.columns[c]])
-    }
-
-    fn point(&self, ring: usize, place: Place) -> Vec3 {
-        let [a, b] = self.vertices(ring, place).map(|i| self.positions[i]);
-        a.lerp(b, place.t)
-    }
-
-    /// The direction to the temple along a ring.
-    fn along(&self, ring: usize, u: f32) -> Vec3 {
-        let [a, b] = [u - 0.05, u + 0.05].map(|u| self.point(ring, self.at(u.clamp(0.0, 1.0))));
-        (b - a).normalize_or(Vec3::X)
+    /// How far the line of the upper roots goes up the lid where it is the widest, in meters.
+    /// From the distance of a portrait this line is the lashes: dense, long lashes shade a wide
+    /// one, and those of most men a thin one.
+    fn line(self) -> f32 {
+        1e-3 * (self.length * self.fullness).powf(1.3).min(1.5)
     }
 }
 
@@ -164,9 +108,8 @@ impl Part<'_> {
     /// Everything at one place of a lid moves with the roots of the lashes there.
     fn bind(&mut self, lid: &Lid<'_>, place: Place, copies: usize) -> HumanResult<()> {
         if let Some(weights) = self.weights {
-            let ids = lid.vertices(ROOTS, place);
-            let blended =
-                interpolate_weights(weights, ids, [1.0 - place.t, place.t], self.skin.len())?;
+            let (ids, shares) = lid.roots(place);
+            let blended = interpolate_weights(weights, ids, shares, self.skin.len())?;
             self.skin.extend(std::iter::repeat_n(blended, copies));
         }
         Ok(())
@@ -206,40 +149,67 @@ struct Ball {
 }
 
 impl Ball {
-    /// The direction from the contact of a lid over the ball to the other lid, and how far that
-    /// is in radii.
-    fn across(self, lid: &Lid<'_>, other: &Lid<'_>, u: f32) -> (Vec3, Vec3, f32) {
-        let place = |lid: &Lid<'_>, u: f32| lid.point(CONTACT, lid.at(u));
-        let from = place(lid, u);
+    fn contact(self, lid: &Lid<'_>, u: f32) -> (Vec3, f32) {
+        lid.contact(lid.at(u), self.center, self.radius)
+    }
+
+    /// The view from a place of a lid over the ball to the other lid.
+    fn across(self, lid: &Lid<'_>, other: &Lid<'_>, u: f32) -> Across {
+        let (from, _) = self.contact(lid, u);
+        // A strip ends before the first place without contact, so it does not bridge the gap.
+        let touch = [-0.035, 0.0, 0.035]
+            .map(|step| self.contact(lid, (u + step).clamp(0.0, 1.0)).1)
+            .into_iter()
+            .fold(1.0, f32::min);
         let out = (from - self.center).normalize_or(Vec3::Z);
-        let gap = from.distance(place(other, u)) / self.radius;
+        let gap = from.distance(self.contact(other, u).0) / self.radius;
         // Both lids meet at a corner. The direction there is that of the place beside it.
         let beside = u.clamp(0.06, 0.94);
-        let way = place(other, beside) - place(lid, beside);
+        let way = self.contact(other, beside).0 - self.contact(lid, beside).0;
         let way = way.reject_from_normalized(out);
-        (out, way.normalize_or(lid.along(CONTACT, u).cross(out)), gap)
+        Across {
+            out,
+            way: way.normalize_or(lid.along(u).cross(out)),
+            gap,
+            touch,
+        }
     }
 
     /// The shade of a lid on the eye. It starts on the shelf of the lid, so no light shows
     /// between both.
     fn shade(self, lid: &Lid<'_>, other: &Lid<'_>, (u, row): (f32, u32), spec: Shade) -> Point {
-        let (out, way, gap) = self.across(lid, other, u);
+        let Across {
+            out,
+            way,
+            gap,
+            touch,
+        } = self.across(lid, other, u);
         let t = row.saturating_sub(1) as f32 / (spec.rows - 1) as f32;
         let v = spec.v[0] + (spec.v[1] - spec.v[0]) * t;
+        let shelf = lid.point(SHELF, lid.at(u)) + out * (0.004 * self.radius);
         if row == 0 {
-            let shelf = lid.point(SHELF, lid.at(u));
-            return (shelf + out * (0.004 * self.radius), out, v);
+            return (shelf, out, v);
         }
         // Near a corner the shade of one lid ends at the other lid.
         let angle = t * spec.reach.min(0.85 * gap + 0.02);
         let height = 1.05 + (OVER_CORNEA - 1.05) * smooth(0.0, 0.10, angle);
         let direction = out * angle.cos() + way * angle.sin();
-        (
-            self.center + direction * (height * self.radius),
-            direction,
-            v,
-        )
+        let point = self.center + direction * (height * self.radius);
+        (shelf.lerp(point, touch), direction, v)
     }
+}
+
+/// The directions at a place of a lid, from the middle of the ball.
+struct Across {
+    /// Through the contact of the lid, and square to that to the other lid.
+    out: Vec3,
+    way: Vec3,
+    /// How far the other lid is, in radii.
+    gap: f32,
+    /// How much the lid touches the eye, from 0 to 1. Before both corners the lids leave the ball,
+    /// and a mound of skin fills the space between them. A strip that goes from the ball to the
+    /// lid ends there.
+    touch: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -274,14 +244,16 @@ pub(super) fn build(
     // Both eyes have the same number of hairs, so that a detail level knows the layout.
     let counts = [0, 1].map(|lid| {
         let listed = table()[lid].iter().map(Vec::len).min().unwrap_or(0);
-        let share = USUAL * shape.fullness * if lid == 0 { 1.0 } else { shape.lower.min(1.0) };
+        let share = (shape.fullness / FULLEST).powf(1.7);
+        let share = share * if lid == 0 { 1.0 } else { shape.lower.min(1.0) };
         ((listed as f32 * share) as usize).min(listed)
     });
     for (side, (name, sign)) in SIDES.into_iter().enumerate() {
         let (center, radius) = globe(positions, group(model, name)?);
         let ball = Ball { center, radius };
         let (rings, columns) = rest.lid_columns(side);
-        let [upper, lower] = columns.map(|columns| Lid::new(rings, columns, positions));
+        let skin = Skin::new(rings, positions, center);
+        let [upper, lower] = columns.map(|columns| Lid::new(&skin, rings, &columns));
 
         let spec = Shade {
             rows: UPPER_SHADE.size.1,
@@ -300,30 +272,38 @@ pub(super) fn build(
             ball.shade(&lower, &upper, (u, row), spec)
         })?;
 
-        // The line of the roots lies on the skin along the edge of the upper lid.
+        // The line of the roots lies on the skin along the edge of the upper lid. It covers the
+        // free margin, which the lashes keep in the shade, and goes up the lid. It is the widest
+        // over the outer half.
         part.strip(&upper, ROOT_LINE, (sign, true), |u, row| {
             let place = upper.at(u);
-            let [shelf, roots, skin] = [SHELF, ROOTS, SKIN].map(|ring| upper.point(ring, place));
-            let out = (roots - center).normalize_or(Vec3::Z);
-            let (point, t) = match row {
-                0 => (shelf.lerp(roots, 0.5), 0.0),
-                1 => (roots, 0.45),
-                _ => (roots.lerp(skin, 0.7), 1.0),
+            let wide = shape.line() * (0.28 + 0.72 * smooth(0.04, 0.68, u));
+            let (ring, t) = match row {
+                0 => (SHELF - 0.2, 0.0),
+                _ => {
+                    let share = (row - 1) as f32 / (ROOT_LINE.size.1 - 1) as f32;
+                    (upper.above(place, wide * share), 0.3 + 0.7 * share)
+                }
             };
+            let (point, normal) = upper.skin(ring, place);
             let v = ROOT_LINE_V[0] + (ROOT_LINE_V[1] - ROOT_LINE_V[0]) * t;
-            (point + out * (0.004 * radius), out, v)
+            (point + normal * OVER_SKIN, normal, v)
         })?;
 
         // Tears fill the corner between the eye and the shelf of the lower lid. Their surface
         // turns from the eye to the lid, so it catches light from every side in one thin line.
         part.strip(&lower, TEARS, (sign, false), |u, row| {
-            let (out, way, _) = ball.across(&lower, &upper, u);
+            let Across {
+                out, way, touch, ..
+            } = ball.across(&lower, &upper, u);
             let shelf = lower.point(SHELF, lower.at(u));
             let on_eye = out * 0.035_f32.cos() + way * 0.035_f32.sin();
             let t = row as f32 / TEARS.size.1 as f32;
             let v = TEARS_V[0] + (TEARS_V[1] - TEARS_V[0]) * t;
-            let inner = center + on_eye * (1.012 * radius);
             let outer = shelf - way * (0.004 * radius) + out * (0.006 * radius);
+            // A wide film would mirror a whole window. It is about a millimetre wide.
+            let film = center + on_eye * (1.012 * radius) - outer;
+            let inner = outer + film.clamp_length_max(1.1e-3) * touch;
             // Tears are hollow between their two edges.
             let hollow = (out + way) * (-0.006 * radius * 4.0 * t * (1.0 - t));
             let turn = 0.15 + 1.1 * t;
@@ -331,6 +311,8 @@ pub(super) fn build(
             (inner.lerp(outer, t) + hollow, normal.normalize_or(out), v)
         })?;
 
+        // Full lashes are thicker as well.
+        let thick = 0.72 + 0.28 * shape.fullness;
         for (index, lid) in [&upper, &lower].into_iter().enumerate() {
             let above = index == 0;
             let up = if above { Vec3::Y } else { Vec3::NEG_Y };
@@ -340,10 +322,10 @@ pub(super) fn build(
                 let hair: [f32; 8] = std::array::from_fn(|i| hair[i]);
                 let [u, length, lean, turn, rise, row, width, tone] = hair;
                 // No lash grows on the corner with the tear duct.
-                let place = lid.at(0.10 + 0.885e-3 * u);
-                let root = lid
-                    .point(ROOTS, place)
-                    .lerp(lid.point(SKIN, place), 0.08 + 0.42e-3 * row);
+                let place = lid.at(0.08 + 0.905e-3 * u);
+                // The roots stand in a few rows, half a millimetre deep.
+                let ring = lid.above(place, 0.5e-6 * row);
+                let (root, normal) = lid.skin(ring, place);
                 let out = (root - center).normalize_or(Vec3::Z);
                 // Lashes grow to the front, and at the temple to the side as well.
                 let front = (Vec3::Z + Vec3::X * (0.75 * out.x)).normalize();
@@ -351,13 +333,13 @@ pub(super) fn build(
                 let side = Vec3::X * sign;
                 let side = (side - front * front.dot(side)).normalize();
                 let lean = (lean * 0.1).to_radians();
-                let reach = REACH[index] * shape.length * few * radius;
+                let reach = REACH[index] * shape.length * few;
                 let step = length * 0.001 * reach / (KNOTS - 1) as f32;
-                let mut at = root - out * (0.012 * radius);
+                let mut at = root - normal * 1.2e-4;
                 let normal = (front + up * 0.4).normalize();
                 let knots: [Knot; KNOTS] = std::array::from_fn(|k| {
                     let t = k as f32 / (KNOTS - 1) as f32;
-                    let half = 0.5e-6 * width * few * (1.0 - 0.86 * smooth(0.15, 1.05, t));
+                    let half = 0.5e-6 * width * few * thick * (1.0 - 0.86 * smooth(0.15, 1.05, t));
                     let ahead = t + 0.5 / (KNOTS - 1) as f32;
                     // The root is straight, and the tip has most of the curl.
                     let angle = (0.1 * (rise + turn * ahead.powf(1.4))).to_radians();

@@ -20,6 +20,7 @@ asset Scalp {
   input color tone = #00000000
   input f32 side = 0.0
   input f32 age = 0.0
+  input f32 gender = 0.5
   input f32 strength = 0.6
   input color tint = #00000000
   input f32 gray = 0.0
@@ -43,8 +44,9 @@ asset Scalp {
     at = pick(-1.0, 1.0) * (0.06 to 0.24)
     stream.pop()
 
-    // The area of the hair, a little inside its outline, with a soft edge.
-    layer area { outline(-0.085, bald, temples) }
+    // The area of the hair, a little inside its outline, with a soft edge. It is almost as dark as
+    // the hair, because every gap between two locks shows it.
+    layer area { outline(-0.065, bald, temples) }
     layer wide { outline(0.012, bald, temples) }
     shade = mask.from(area).blur(17.0)
     near = mask.from(wide).blur(4.0)
@@ -57,7 +59,7 @@ asset Scalp {
       near = mask.subtract(near, gap)
     }
     dark = int(255.0 * clamp(strength, 0.0, 1.0))
-    surface.paint(shade, color.set_a(ink, dark * 3 / 4), blend = surface.source_over)
+    surface.paint(shade, color.set_a(ink, min(255, dark * 4 / 3)), blend = surface.source_over)
     // The roots shade the skin on both sides of the part.
     if (part > 0.0) {
       bank = mask.intersect(mask.subtract(mask.from(beside).blur(4.0), gap), near)

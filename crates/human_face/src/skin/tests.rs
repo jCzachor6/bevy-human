@@ -152,6 +152,7 @@ static LAYERS: [Layer; 3] = [
         name: "base",
         each_side: false,
         over_seams: false,
+        dulls: false,
         on_request: false,
         inputs: &[("lips", InputKind::Color)],
         programs: &[
@@ -168,6 +169,7 @@ static LAYERS: [Layer; 3] = [
         name: "glaze",
         each_side: false,
         over_seams: false,
+        dulls: false,
         on_request: false,
         inputs: &[("amount", InputKind::Number { min: 0.0, max: 1.0 })],
         programs: &[program("blush_head", Region::Head, 0)],
@@ -176,6 +178,7 @@ static LAYERS: [Layer; 3] = [
         name: "marks",
         each_side: true,
         over_seams: false,
+        dulls: false,
         on_request: false,
         inputs: &[],
         programs: &[program("freckles_body", Region::Body, 0)],
@@ -455,6 +458,7 @@ fn request(skin: &Skin, threads: usize) -> SkinRequest<'_> {
         skin,
         face_seed: 11,
         age: 0.25,
+        gender: 0.5,
         layout: layout(),
         fine: false,
         threads,
@@ -558,6 +562,7 @@ fn the_base_is_a_pixel_copy_for_the_right_side_and_its_mirror_image_for_the_left
                     PaintInput::Color([TONE_COLOR[0], TONE_COLOR[1], TONE_COLOR[2], 255])
                 ),
                 ("age".to_string(), PaintInput::Number(0.25)),
+                ("gender".to_string(), PaintInput::Number(0.5)),
                 ("side".to_string(), PaintInput::Number(0.0)),
             ]
         );
@@ -647,9 +652,9 @@ fn a_layer_is_painted_over_the_base_and_fades_at_the_border_of_its_island() {
     let mut sides: Vec<f32> = calls
         .iter()
         .filter(|call| call.name == "skin/freckles_body")
-        .map(|call| match call.inputs[2] {
+        .map(|call| match call.inputs[3] {
             (_, PaintInput::Number(side)) => side,
-            _ => panic!("the third input is the side"),
+            _ => panic!("the fourth input is the side"),
         })
         .collect();
     sides.sort_by(f32::total_cmp);
@@ -688,7 +693,8 @@ fn the_recipe_gives_each_program_its_seed_and_its_inputs() {
         PaintInput::Color([0x80, 0x40, 0x20, 255]),
     );
     assert_eq!(call("skin/tone").seed, 5);
-    assert_eq!(call("skin/tone").inputs, std::slice::from_ref(&tone));
+    let gender = ("gender".to_string(), PaintInput::Number(0.5));
+    assert_eq!(call("skin/tone").inputs, [tone.clone(), gender]);
     // The base has the seed and the inputs of the skin.
     assert_eq!(call("skin/head").seed, 5);
     assert_eq!(
@@ -696,6 +702,7 @@ fn the_recipe_gives_each_program_its_seed_and_its_inputs() {
         [
             tone.clone(),
             ("age".to_string(), PaintInput::Number(0.25)),
+            ("gender".to_string(), PaintInput::Number(0.5)),
             ("side".to_string(), PaintInput::Number(0.0)),
             (
                 "lips".to_string(),
@@ -706,7 +713,7 @@ fn the_recipe_gives_each_program_its_seed_and_its_inputs() {
     // A layer has its own seed and inputs. A layer that is off is not painted.
     assert_eq!(call("skin/blush_head").seed, 9);
     assert_eq!(
-        call("skin/blush_head").inputs[3],
+        call("skin/blush_head").inputs[4],
         ("amount".to_string(), PaintInput::Number(0.5))
     );
     assert!(calls.iter().all(|call| call.name != "skin/freckles_body"));
@@ -748,6 +755,7 @@ fn the_colours_of_both_sides_of_a_seam_meet_at_their_mean() {
         skin: &skin,
         face_seed: 11,
         age: 0.25,
+        gender: 0.5,
         layout: &layout,
         fine: false,
         threads: 2,
@@ -816,6 +824,7 @@ fn a_layer_over_the_seams_reaches_the_margin_past_a_border_that_it_misses() {
             paint: &paint,
             paints: Paints::Color,
             over_seams,
+            dulls: false,
             painted: Painted {
                 width: SIZE,
                 height: SIZE,

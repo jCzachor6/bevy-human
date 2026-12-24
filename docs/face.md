@@ -5,8 +5,8 @@ No package supplies these parts. `human_core` builds their meshes on the fitted 
 Five [Infinite Props](https://infiniteprops.dev) programs paint their images when the human is built.
 The skin of the body has programs of its own: see [painted skin](skin.md).
 
-The generator fits the lips, the eyelids and [the proportions of the eyes](#the-size-of-the-eyes) of the MakeHuman II
-`hm08` body before it builds the face parts. The source model and the recipe stay unchanged.
+Without modifiers the face is [the one of the model](#the-head-of-the-model), the MakeHuman II `hm08` body. The generator only seats
+the lips and the eyelids before it builds the face parts. The source model and the recipe stay unchanged.
 [Modifiers of the generator](#the-structure-of-the-face) shape the bones, the muscles, and the lips of the face.
 
 ## One image for the two sides
@@ -49,10 +49,12 @@ Brows and lashes belong to the hair and to the body of the human. Where the reci
 `human_core::face::resolved` derives it:
 
 - The brows have the color of the [hair](hair.md). Beside light hair they are darker than the hair.
-  The lashes are darker than the brows. A human without hair gets a color from the seed.
+  The lashes are darker than the brows, and those of a woman are nearly black beside any hair.
+  A human without hair gets a color from the seed.
 - Gray hair gives gray brow hairs.
-- The brows of a man are thicker, straighter, and lower than those of a woman. The lashes of a man are
-  shorter, and his lower lashes are hardly visible. Values between `0` and `1` of `body.gender` mix both.
+- The brows of a man are thicker, straighter, and lower than those of a woman. The lashes of a woman are long
+  and dense, so they read as a dark line from a distance. The lashes of a man are shorter and fewer, and his lower
+  lashes are hardly visible. Values between `0` and `1` of `body.gender` mix both.
 
 | Part | Input | Value | Function |
 | --- | --- | --- | --- |
@@ -63,14 +65,14 @@ Brows and lashes belong to the hair and to the body of the human. Where the reci
 | `eyes` | `redness` | `0` to `1` | Blood in the white of the eye: vessels and a pink tone in the corners. |
 | `lashes` | `tint` | Color | Color of the lashes. |
 | `lashes` | `length` | `0.5` to `1.4` | Scale of the lash length. |
-| `lashes` | `fullness` | `0.5` to `1.5` | Scale of the number of lashes. |
+| `lashes` | `fullness` | `0.5` to `1.5` | How dense and how thick the lashes are. With the length, it also sets the width of the dark line of their roots. |
 | `lashes` | `lower` | `0` to `1.5` | How much of the lower lashes there is: their number, length, and width. |
 | `eyebrows` | `tint` | Color | Color of the brow hairs. |
 | `eyebrows` | `gray` | `0` to `1` | Fraction of gray hairs. |
-| `eyebrows` | `thickness` | `0.5` to `1.5` | Scale of the height of the brow. |
-| `eyebrows` | `arch` | `0` to `1.5` | Height of the arch. `0` is a straight brow. |
-| `eyebrows` | `height` | `-1` to `1` | How high the brow sits on the brow bone. `1` is 3 mm. |
-| `eyebrows` | `fullness` | `0.5` to `1.5` | Scale of the number of hairs. |
+| `eyebrows` | `thickness` | `0.5` to `1.5` | Scale of the height of the brow. `1` is the usual brow of the body: slim for a woman, and broader for a man. |
+| `eyebrows` | `arch` | `0` to `1.5` | Scale of the height of the arch. `0` is a straight brow, and `1` the usual one of the body. |
+| `eyebrows` | `height` | `-1` to `1` | How far the brow sits above its usual place. `1` is 3 mm. |
+| `eyebrows` | `fullness` | `0.5` to `1.5` | Scale of the usual number of hairs. |
 | `teeth` | `tint` | Color | Color of the teeth. The gums keep their color. |
 | `tongue` | `tint` | Color | Color of the tongue. |
 
@@ -96,8 +98,8 @@ see [build outputs and conversion](exports.md#recipe-conversion-between-releases
 
 | Part | Anchors on the base model | Mesh |
 | --- | --- | --- |
-| Eyes | The groups `helper-r-eye` and `helper-l-eye` | A sphere on its fitted helper group, with a diameter of 26.6 mm, and a cornea that stands out by 7% of the radius. It has 19 circles of 48 vertices and two poles. The gaze axis is `+Z`. The image center is on that axis. |
-| Lashes | The fitted eyelids of `hm08` | About 120 upper and 40 to 70 lower lashes for each eye, and four strips: the shade of each lid on the eye, the line of the roots, and the tears. |
+| Eyes | The groups `helper-r-eye` and `helper-l-eye` | A sphere on its fitted helper group, with a diameter of about 32 mm for an adult, and a cornea that stands out by 5% of the radius. It has 19 circles of 48 vertices and two poles. The gaze axis is `+Z`. The image center is on that axis. |
+| Lashes | The fitted eyelids of `hm08` | About 220 upper and 85 lower lashes for each eye of a woman, 110 and 20 for a man, and four strips: the shade of each lid on the eye, the line of the roots, and the tears. |
 | Eyebrows | The skin triangles above each eye | About 600 hairs on each side over a strip on the skin that holds the shade between them. |
 | Teeth | The groups `helper-upper-teeth` and `helper-lower-teeth` | Each arch is a grid of 7 rows by 17 columns: the outer wall from the gum to the biting edge, the biting face, and the inner face, each with its own normals. The edge of the lower front teeth is higher than the helper strip by 17% of the height of the wall, and further in by 7% of it, so that the lower teeth show in an open mouth. `u` is 1 at the center and 0 at the last molar; the upper arch uses the top half of the image. |
 | Tongue | The group `helper-tongue` | The helper volume: 226 vertices, 224 quads. The image is projected from above on the rest positions; the center line of the tongue is the right edge of the image. |
@@ -111,27 +113,22 @@ The [eyelid margins](skin.md#the-eyelids) follow each fitted sphere. They use th
 of the skin mesh. The generator skips the correction when the model lacks these rings.
 A prebuilt model already has the fitted positions.
 
-### The size of the eyes
+### The head of the model
 
-In life the iris has 11.7 mm and the ball of the eye about 25 mm, on small and on large heads of every ancestry.
-The body shapes of `hm08` have balls of 28 to 32 mm that stand close together, in a face that is wide for a woman.
-A face with such eyes looks like a cartoon. The generator therefore sets four measures before it fits the lids:
+Without modifiers, a head has exactly the shape that the body targets of `hm08` give it. The generator moves only what must touch:
 
-| Measure | Value |
+| Part | Change |
 | --- | --- |
-| Ball | 26.6 mm on every head. The front of the ball stays 0.5 mm behind its old place. |
-| Iris | 11.7 mm. The seed of the eyes changes it by up to 0.2 mm. |
-| Distance between the pupils | 62.5 mm for a woman and 64.5 mm for a man. A third of what the ancestry and the modifiers change stays. |
-| Width of the face at the cheekbones | 0.86 of the breadth of the head above the ears for a woman and 0.87 for a man. Two thirds of what the ancestry, the weight, and the modifiers change stay. |
+| Lids | The hidden root of each lid enters the ball of the eye. The free edge is at least 0.4 mm thick at the water line and 0.9 mm at the lashes. The line, the opening, and the crease of the lids stay. |
+| Lips | Lips with a gap close it: each one goes half of the way, and the skin follows less and less. |
+| Teeth and tongue | They go down and back, so they stay behind the lips. |
 
-The generator measures the distance and both widths on the shaped body, so a larger head has the same eyes. The skin
-around each eye goes with it and gets the size that fits to the ball. The sides of the face go in together with the ears,
-from the temple to the jaw. The nose, the mouth, and the skull stay.
+A test compares 15 neutral heads with the plain targets. Outside the lids and the lips every point of the skin has the same place.
 
 ### The eyes
 
-The iris takes the inner quarter of the image: a radius of 256 pixels on 1024. It covers an angle of 0.455 radians
-from the gaze axis, and the image ends at 1.7 radians. The cornea over it is a bulge of the mesh. The eye material
+The iris takes the inner quarter of the image: a radius of 256 pixels on 1024. It covers an angle of 0.38 radians
+from the gaze axis, which gives an adult an iris of 11.8 mm. The image ends at 1.7 radians. The cornea over it is a bulge of the mesh. The eye material
 bends the view at the cornea, so the iris lies behind it: it stays round from the side, and its fibers move against
 the reflections. A light that shines into the cornea brightens the opposite side of the iris. A wet film with its own
 normal carries the sharp reflections. It covers the iris and, thinner, the white.
@@ -149,9 +146,16 @@ head at each of the five knots of the hair and uses the same three barycentric w
 the normal, and the joint influences. The hair rises up to 1.5 mm. Beside the nose the hairs stand up. Along the
 brow, the lower hairs rise and the upper hairs lie down, so both meet above the middle.
 
-A lash grows from the edge of its fitted lid. It goes to the front first, then most of its turn follows in the last half.
-Lashes near the nose lean to the nose, and those near the temple to the temple. Some neighbors meet at their tips.
-The outer third has the most lashes. Each lash uses the joint influences of its root along its full length, so it goes with the lid.
+A lash grows from the edge of its fitted lid, in a few rows half a millimeter deep. It goes to the front first, then most
+of its turn follows in the last half. Lashes near the nose lean to the nose, and those near the temple to the temple.
+About 25 uneven tufts share a direction and meet at their tips. The outer third has the most and the longest lashes.
+Each lash uses the joint influences of its root along its full length, so it goes with the lid.
+
+The roots stand on a dark line, a strip on the skin along the edge of the upper lid. It covers the free margin and up to
+1.5 mm of the lid, the widest over the outer half. From the distance of a portrait this line is what one sees of the
+lashes. A smooth, lit lid mirrors its surroundings over dark paint; the strip has no reflection, so it stays dark. The
+[refined body](rig-and-skinning.md) lies above the polygons between two rings of the lid. The hairs and the strips of the lids
+therefore stand on the same smooth surface as the body draws, and not on the polygons.
 
 Each hair is a ribbon of quads with the real width of a hair, 0.04 to 0.10 mm at the root. The strand material of the plugin
 turns it to the viewer. It gives a hair that is narrower than a pixel one pixel, and makes it transparent by the same
@@ -203,39 +207,38 @@ a range of `-1` to `1`, and an unknown name or a value outside the range is an e
 "modifiers": { "sculpt/cheekbone": 0.6, "sculpt/jaw-line": 0.5, "sculpt/lid-hood": -0.3 }
 ```
 
-Some defaults are not `0`: they give every head a little more structure and a calm, friendly rest. Set `0` for the plain
-shape of MakeHuman.
+The default of each one is `0`: a recipe that names none of them has the plain head of the model.
 
-| Modifier | Default | `1` | `-1` |
-| --- | --- | --- | --- |
-| `sculpt/temple` | `0` | Full temples | Hollow temples behind the brow bone |
-| `sculpt/brow-ridge` | `0` | A strong bone over the eyes | A flat forehead |
-| `sculpt/brow-lift` | `0.3` | High brows | Low, stern brows |
-| `sculpt/socket-depth` | `0` | Deep eyes | Shallow sockets |
-| `sculpt/lid-hood` | `0` | Skin hangs over the crease of the upper lid | An open upper lid |
-| `sculpt/lid-crease` | `0` | A high crease of the upper lid | A lid without a crease |
-| `sculpt/tear-trough` | `0` | A groove from the inner corner of the eye to the cheek | A full lower lid |
-| `sculpt/nose-bridge` | `0` | A high, narrow bridge | A low, broad bridge |
-| `sculpt/nose-tip` | `0` | A tip with clear planes | A round, soft tip |
-| `sculpt/nose-wing` | `0.35` | Wings with a clear crease | Wings that blend into the cheek |
-| `sculpt/cheekbone` | `0.2` | High cheekbones | Flat cheekbones |
-| `sculpt/cheek-hollow` | `0.15` | A hollow below the cheekbone | Full cheeks |
-| `sculpt/nasolabial-fold` | `0.08` | A fold from the nose past the mouth | A smooth cheek |
-| `sculpt/philtrum` | `0.35` | A groove with ridges under the nose | A flat upper lip |
-| `sculpt/lip-border` | `0.25` | A raised edge of the red | A soft edge |
-| `sculpt/cupids-bow` | `0.35` | Two peaks and a dip | A plain arc |
-| `sculpt/upper-lip` | `0.1` | A full upper lip | A thin upper lip |
-| `sculpt/lower-lip` | `0.1` | A full lower lip | A thin lower lip |
-| `sculpt/mouth-width` | `0.45` | A wide mouth | A narrow mouth |
-| `sculpt/mouth-rise` | `0.35` | Raised corners of the mouth | Dropped corners |
-| `sculpt/mouth-corner` | `0.15` | Corners that sink in | Flat corners |
-| `sculpt/chin-fold` | `0.2` | A fold between the lower lip and the chin | A straight chin |
-| `sculpt/chin` | `0` | A strong, square chin | A small, round chin |
-| `sculpt/jaw-angle` | `0` | Wide angles of the jaw | Narrow angles |
-| `sculpt/jaw-line` | `0.3` | A clear edge of the jaw | A soft edge |
-| `sculpt/neck-muscles` | `0.25` | Visible muscles from the ear to the breastbone | A smooth neck |
-| `sculpt/adams-apple` | `0` | A visible larynx | A flat throat |
-| `sculpt/collar-bones` | `0.35` | Visible collar bones | Covered collar bones |
+| Modifier | `1` | `-1` |
+| --- | --- | --- |
+| `sculpt/temple` | Full temples | Hollow temples behind the brow bone |
+| `sculpt/brow-ridge` | A strong bone over the eyes | A flat forehead |
+| `sculpt/brow-lift` | High brows | Low, stern brows |
+| `sculpt/socket-depth` | Deep eyes | Shallow sockets |
+| `sculpt/lid-hood` | Skin hangs over the crease of the upper lid | An open upper lid |
+| `sculpt/tear-trough` | A groove from the inner corner of the eye to the cheek | A full lower lid |
+| `sculpt/nose-bridge` | A high, narrow bridge | A low, broad bridge |
+| `sculpt/nose-tip` | A tip with clear planes | A round, soft tip |
+| `sculpt/nose-wing` | Wings with a clear crease | Wings that blend into the cheek |
+| `sculpt/cheekbone` | High cheekbones | Flat cheekbones |
+| `sculpt/cheek-front` | A round, full cheek below the eye | A flat cheek |
+| `sculpt/cheek-hollow` | A hollow below the cheekbone | Full cheeks |
+| `sculpt/nasolabial-fold` | A fold from the nose past the mouth | A smooth cheek |
+| `sculpt/philtrum` | A groove with ridges under the nose | A flat upper lip |
+| `sculpt/lip-border` | A raised edge of the red | A soft edge |
+| `sculpt/cupids-bow` | Two peaks and a dip | A plain arc |
+| `sculpt/upper-lip` | A full upper lip | A thin upper lip |
+| `sculpt/lower-lip` | A full lower lip | A thin lower lip |
+| `sculpt/mouth-width` | A wide mouth | A narrow mouth |
+| `sculpt/mouth-rise` | Raised corners of the mouth | Dropped corners |
+| `sculpt/mouth-corner` | Corners that sink in | Flat corners |
+| `sculpt/chin-fold` | A fold between the lower lip and the chin | A straight chin |
+| `sculpt/chin` | A strong, square chin | A small, round chin |
+| `sculpt/jaw-angle` | Wide angles of the jaw | Narrow angles |
+| `sculpt/jaw-line` | A clear edge of the jaw | A soft edge |
+| `sculpt/neck-muscles` | Visible muscles from the ear to the breastbone | A smooth neck |
+| `sculpt/adams-apple` | A visible larynx | A flat throat |
+| `sculpt/collar-bones` | Visible collar bones | Covered collar bones |
 
 The modifiers of `sculpt/` work with each other and with those of MakeHuman. A test builds four heads with six mixes at the
 ends of the range and looks for folded skin.

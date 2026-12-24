@@ -99,10 +99,11 @@ asset Eyebrows {
       low = 0.5 - 0.5 * y
       side = lerp(-13.0, 37.0, low) * (1.0 - 0.55 * smoothstep(0.30, 0.95, x))
       angle = lerp(side, 84.0, pow(nose, 0.75))
-      angle = angle + 26.0 * noise.fbm(x * 15.0, y * 1.6, 2, clumps) + (-5.0 to 5.0)
-      if (chance(0.05)) { angle = angle + (-24.0 to 24.0) }
+      // The first hairs beside the nose stand close and even.
+      angle = angle + 26.0 * (1.0 - 0.55 * nose) * noise.fbm(x * 15.0, y * 1.6, 2, clumps) + (-5.0 to 5.0)
+      if (chance(0.05)) { angle = angle + (-18.0 to 18.0) * (1.0 - nose) }
       turn = lerp(lerp(9.0, -17.0, low), -40.0, nose) + (-9.0 to 9.0)
-      length = lerp(7.8, 5.2, smoothstep(0.5, 1.0, x)) * (1.0 - 0.24 * nose) * (1.0 - 0.18 * low)
+      length = lerp(7.8, 5.2, smoothstep(0.5, 1.0, x)) * (1.0 - 0.42 * nose) * (1.0 - 0.18 * low)
       length = length * (0.70 to 1.12)
       lift = lerp(0.55, 0.95, nose) * (0.7 to 1.25)
       width = 0.066 to 0.104

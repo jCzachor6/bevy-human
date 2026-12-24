@@ -45,7 +45,7 @@ All recipe numbers must be finite. Do not silently clamp invalid values.
 | --- | --- | --- |
 | `body.gender`, `age`, `muscle`, `weight`, `height`, `proportions`, `breast_size`, `breast_firmness` | `0.5` each | `[0,1]`, normalized shape controls, not physical measurements |
 | `body.phenotype` | Equal thirds for `african`, `asian`, `caucasian` | Each `[0,1]`, sum within `1e-6` of one; normalize only this rounding difference |
-| `modifiers` | Empty | Catalog detail IDs and ranges. Paired controls normally `[-1,1]`, single controls normally `[0,1]`. Reject macros in this map. Missing details use catalog defaults. A model with the ID `human.core/models/hm08` also has the controls `sculpt/...` of the generator: see [the structure of the face](../docs/face.md#the-structure-of-the-face). Some of their defaults are not `0`. |
+| `modifiers` | Empty | Catalog detail IDs and ranges. Paired controls normally `[-1,1]`, single controls normally `[0,1]`. Reject macros in this map. Missing details use catalog defaults. A model with the ID `human.core/models/hm08` also has the controls `sculpt/...` of the generator: see [the structure of the face](../docs/face.md#the-structure-of-the-face). Their default is `0`. |
 | `surface.material` | `null`: the painted skin, or the model default for a model without the skin layout | Selected material ID |
 | `surface.tint_srgba` | `[1,1,1,1]` | Four `[0,1]` components; RGB is sRGB, alpha is linear |
 | `surface.roughness`, `metallic` | `null`, no override | `[0,1]` when present; replace scalar factors |
@@ -148,6 +148,8 @@ An input of the eyebrows or the lashes that the recipe omits follows from the ot
 - `eyebrows.gray` is `0.7 * hair.gray^1.5`.
 - The shapes run between the values of a woman and of a man with `body.gender`. The seed varies those of the brows.
 
+The shape inputs of the eyebrows in a recipe count from these usual brows: `thickness`, `arch`, and `fullness` scale them, and `height` adds to theirs.
+
 A seed selects each property of an image. An input replaces one property and does not change the others.
 A color is the string `#rrggbb` with hexadecimal digits in upper or lower case.
 Reject an unknown input name with `HUMAN_UNKNOWN_CONTROL`.
@@ -185,10 +187,11 @@ with a color image, a normal image, and material maps of 2048 by 2048 pixels in 
 A model with another texture layout gets its default material, and the result has a diagnostic at `/skin`.
 The package ID `human.skin` is reserved. Reject it in `packages`.
 
-The skin is a base and the layers `complexion`, `blush`, `age`, `freckles`, `moles`, `stubble`, and `scalp`, painted in this order.
+The skin is a base and the layers `complexion`, `blush`, `age`, `freckles`, `moles`, `stubble`, `scalp`, and `dirt`, painted in this order.
 The base uses `skin.seed`, or `face.seed` when `skin.seed` is `null`. A layer uses its own `seed`;
 if that seed is `null`, the layer uses the seed of the skin. A layer that `skin.layers` does not name is on,
-except `scalp` and `stubble`, which follow the hair and the beard.
+except `dirt`, which is off, and `scalp` and `stubble`, which follow the hair and the beard.
+A man (`body.gender` above `0.55`) without a beard has a faint `stubble`, the shade of a shaved beard.
 A disabled layer is not painted. Its inputs are still checked. Reject an unknown layer name, `base` included,
 with `HUMAN_UNKNOWN_CONTROL`. Inputs follow the rules of the face parts.
 
@@ -208,19 +211,22 @@ with `HUMAN_UNKNOWN_CONTROL`. Inputs follow the rules of the face parts.
 | `freckles` | `tint` | Color of the freckles |
 | `moles` | `amount` | `[0,1]` |
 | `stubble` | `amount` | `[0,1]`: how dense and how dark the shaved beard is; `1` is the ground of a grown beard |
+| `stubble` | `lip`, `chin` | `[0,1]` each: the amount for the moustache and for the goatee; without it, `amount` |
 | `stubble` | `length` | `[0,1]`: from hair that ends at the skin to tips of about 1 mm |
 | `stubble` | `tint`, `gray` | Color of the hair, and the fraction of gray hair |
 | `scalp` | `strength` | `[0,1]`: how dark the roots of the hair make the skin; `0` hides them |
 | `scalp` | `tint`, `gray` | Color of the hair, and the fraction of gray hair |
 | `scalp` | `part` | `[0,1]`: `0` for no part, `1` for a clear one |
 | `scalp` | `bald` | `[0,1]`: `0` for a full head, `1` for hair only at the sides and the back |
+| `dirt` | `amount` | `[0,1]`: from clean skin to thick grime |
+| `dirt` | `tint` | Color of the dirt |
 | `scalp` | `temples` | `[0,1]`: how far the outline of the hair goes back at the temples |
 
 The layer `scalp` shows the roots of the hair. With a `hair` object, its seed and each input that the recipe
 does not set follow the hair. Without a `hair` object the layer is off, unless `skin.layers` names it: that is
 a shaved head.
 
-The base and `blush` show on the left side the mirror image of the right side. `age`, `freckles`, and `moles`
+The base and `blush` show on the left side the mirror image of the right side. `age`, `freckles`, `moles`, and `dirt`
 are painted for each side: the number and the color of their marks are the same on both sides, their places are not.
 At each seam of the body the colors of the base go to the mean of both sides.
 The same skin values give the same images on each supported platform, with any number of threads.

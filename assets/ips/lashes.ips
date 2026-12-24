@@ -18,6 +18,9 @@ asset Lashes {
   output list rect lower_shapes
 
   const distribution typical = gaussian(mean = 0.5, sigma = 0.2)
+  // The number of tufts along each lid.
+  const f32 UPPER_TUFTS = 25.0
+  const f32 LOWER_TUFTS = 19.0
 
   draw {
     layer strips(alpha = surface.source_over) {
@@ -45,25 +48,38 @@ asset Lashes {
     }
   }
 
+  // The middle of the tuft that a root belongs to. The tufts are not even.
+  tuft(u: f32, count: f32, tufts: seed) -> f32 {
+    place = floor(u * count)
+    return (place + 0.5 + roll(tufts.fork(int(place)).fork("place"), -0.24, 0.24)) / count
+  }
+
+  // A value that all lashes of a tuft have in common.
+  common(u: f32, count: f32, tufts: seed, key: i32, low: f32, high: f32) -> f32 {
+    return roll(tufts.fork(int(floor(u * count))).fork(key), low, high)
+  }
+
   upper_lid() {
     stream.push(seed.initial().fork("upper"))
-    clumps = seed.initial().fork("clumps")
-    for i in 0..230 {
+    tufts = seed.initial().fork("tufts")
+    for i in 0..430 {
       step = 0.17 + float(i) * 0.61803399
       u = step - floor(step)
-      // Dense on the outer third, open at the tear duct.
-      crowd = (0.46 + 0.54 * smoothstep(0.22, 0.74, u)) * smoothstep(-0.01, 0.07, u) * (1.0 - smoothstep(0.975, 1.0, u))
-      reach = lerp(0.50, 1.0, smoothstep(0.0, 0.62, u)) * lerp(1.0, 0.78, smoothstep(0.84, 1.0, u))
-      reach = reach * lerp(0.74, 1.06, 0.0 to 1.0 with typical)
-      if (chance(0.16)) { reach = reach * 0.62 }
-      lean = -15.0 + 56.0 * smoothstep(0.06, 1.05, u) + (-4.0 to 4.0)
-      // Some neighbours lean together and meet at their tips.
-      bunch = (floor(u * 27.0) + 0.5) / 27.0
-      lean = lean + (bunch - u) * 190.0 * clamp(0.75 + 1.5 * noise.fbm(bunch * 40.0, 0.5, 1, clumps), 0.0, 1.3)
-      turn = 60.0 to 92.0
-      rise = -15.0 to 5.0
+      // Dense on the outer half, open at the tear duct.
+      crowd = lerp(0.42, 1.0, smoothstep(0.10, 0.66, u)) * smoothstep(-0.01, 0.06, u) * (1.0 - smoothstep(0.985, 1.0, u))
+      // The longest lashes stand over the outer third.
+      reach = lerp(0.46, 1.0, smoothstep(0.0, 0.70, u)) * lerp(1.0, 0.82, smoothstep(0.88, 1.0, u))
+      reach = reach * common(u, UPPER_TUFTS, tufts, 1, 0.88, 1.05) * lerp(0.80, 1.05, 0.0 to 1.0 with typical)
+      if (chance(0.14)) { reach = reach * 0.64 }
+      lean = -17.0 + 64.0 * smoothstep(0.06, 1.05, u) + (-3.0 to 3.0)
+      // The lashes of a tuft lean together and meet at their tips. A few stand alone.
+      pull = common(u, UPPER_TUFTS, tufts, 2, 0.55, 1.15)
+      if (chance(0.16)) { pull = pull * 0.15 }
+      lean = lean + (tuft(u, UPPER_TUFTS, tufts) - u) * 190.0 * pull
+      turn = common(u, UPPER_TUFTS, tufts, 3, 66.0, 86.0) + (-5.0 to 5.0)
+      rise = -14.0 to 2.0
       row = 0.0 to 1.0
-      width = 0.068 to 0.104
+      width = 0.076 to 0.114
       tone = 0.0 to 1.0
       if ((0.0 to 1.0) < crowd) {
         upper_roots = {round(u * 1000.0), round(reach * 1000.0), round(lean * 10.0), round(turn * 10.0)}
@@ -74,20 +90,22 @@ asset Lashes {
   }
 
   lower_lid() {
-    clumps = seed.initial().fork("clumps")
+    tufts = seed.initial().fork("lower tufts")
     stream.push(seed.initial().fork("lower"))
-    for i in 0..150 {
+    for i in 0..260 {
       step = 0.43 + float(i) * 0.61803399
       u = step - floor(step)
-      crowd = (0.42 + 0.58 * smoothstep(0.30, 0.80, u)) * smoothstep(0.04, 0.16, u) * (1.0 - smoothstep(0.95, 1.0, u))
-      reach = lerp(0.50, 1.0, smoothstep(0.05, 0.75, u)) * lerp(0.66, 1.08, 0.0 to 1.0 with typical)
-      lean = -12.0 + 48.0 * smoothstep(0.08, 1.05, u) + (-6.0 to 6.0)
-      bunch = (floor(u * 15.0) + 0.5) / 15.0
-      lean = lean + (bunch - u) * 170.0 * clamp(0.7 + 1.6 * noise.fbm(bunch * 40.0, 7.5, 1, clumps), 0.0, 1.4)
-      turn = -48.0 to -22.0
-      rise = 38.0 to 58.0
+      crowd = lerp(0.36, 1.0, smoothstep(0.22, 0.74, u)) * smoothstep(0.04, 0.16, u) * (1.0 - smoothstep(0.95, 1.0, u))
+      reach = lerp(0.46, 1.0, smoothstep(0.05, 0.75, u)) * common(u, LOWER_TUFTS, tufts, 1, 0.86, 1.05)
+      reach = reach * lerp(0.62, 1.06, 0.0 to 1.0 with typical)
+      lean = -12.0 + 50.0 * smoothstep(0.08, 1.05, u) + (-5.0 to 5.0)
+      pull = common(u, LOWER_TUFTS, tufts, 2, 0.40, 1.15)
+      if (chance(0.22)) { pull = pull * 0.15 }
+      lean = lean + (tuft(u, LOWER_TUFTS, tufts) - u) * 170.0 * pull
+      turn = common(u, LOWER_TUFTS, tufts, 3, -44.0, -26.0) + (-4.0 to 4.0)
+      rise = 38.0 to 56.0
       row = 0.0 to 1.0
-      width = 0.044 to 0.068
+      width = 0.044 to 0.066
       tone = 0.0 to 1.0
       if ((0.0 to 1.0) < crowd) {
         lower_roots = {round(u * 1000.0), round(reach * 1000.0), round(lean * 10.0), round(turn * 10.0)}
@@ -116,16 +134,32 @@ asset Lashes {
     }
   }
 
-  // The roots stand so close together that they read as a soft dark line.
+  // The roots of the upper lashes, from the edge of the lid at the top row up the lid. They
+  // stand so close that they read as one dark line. Up the lid single roots end one by one.
   line_of_roots(ink: color) {
-    for row in 0..32 {
-      t = (float(row) + 0.5) / 32.0
-      across = smoothstep(0.0, 0.45, t) * (1.0 - smoothstep(0.62, 1.0, t))
-      for step in 0..128 {
-        u = (float(step) + 0.5) / 128.0
-        along = smoothstep(0.03, 0.30, u) * (1.0 - smoothstep(0.93, 1.0, u))
-        rect(step * 8, 192 + row, 8, 1, color.set_a(color.shade(ink, -2), int(200.0 * across * along)))
+    dark = color.shade(ink, -4)
+    layer ends(alpha = surface.source_over) {
+      for step in 0..256 {
+        u = (float(step) + 0.5) / 256.0
+        along = smoothstep(0.02, 0.20, u) * (1.0 - smoothstep(0.965, 1.0, u))
+        rect(step * 4, 192, 4, 32, color.set_a(#ffffff, int(255.0 * along)))
       }
     }
+    stream.push(seed.initial().fork("roots"))
+    clip(mask.from(ends)) {
+      for row in 0..32 {
+        t = (float(row) + 0.5) / 32.0
+        // The shade on the eye goes on from the first row, so the line starts at full strength.
+        cover = 1.0 - smoothstep(0.44, 0.94, t)
+        rect(0, 192 + row, 1024, 1, color.set_a(dark, int(240.0 * cover)))
+      }
+      for i in 0..420 {
+        x = 0 to 1023
+        first = 4 to 12
+        last = 15 to 27
+        rect(x, 192 + first, 1 to 3, last - first, color.set_a(dark, 60 to 150))
+      }
+    }
+    stream.pop()
   }
 }
