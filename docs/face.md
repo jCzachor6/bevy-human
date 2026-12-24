@@ -49,10 +49,12 @@ Brows and lashes belong to the hair and to the body of the human. Where the reci
 `human_core::face::resolved` derives it:
 
 - The brows have the color of the [hair](hair.md). Beside light hair they are darker than the hair.
-  The lashes are darker than the brows. A human without hair gets a color from the seed.
+  The lashes are darker than the brows, and those of a woman are nearly black beside any hair.
+  A human without hair gets a color from the seed.
 - Gray hair gives gray brow hairs.
-- The brows of a man are thicker, straighter, and lower than those of a woman. The lashes of a man are
-  shorter, and his lower lashes are hardly visible. Values between `0` and `1` of `body.gender` mix both.
+- The brows of a man are thicker, straighter, and lower than those of a woman. The lashes of a woman are long
+  and dense, so they read as a dark line from a distance. The lashes of a man are shorter and fewer, and his lower
+  lashes are hardly visible. Values between `0` and `1` of `body.gender` mix both.
 
 | Part | Input | Value | Function |
 | --- | --- | --- | --- |
@@ -63,7 +65,7 @@ Brows and lashes belong to the hair and to the body of the human. Where the reci
 | `eyes` | `redness` | `0` to `1` | Blood in the white of the eye: vessels and a pink tone in the corners. |
 | `lashes` | `tint` | Color | Color of the lashes. |
 | `lashes` | `length` | `0.5` to `1.4` | Scale of the lash length. |
-| `lashes` | `fullness` | `0.5` to `1.5` | Scale of the number of lashes. |
+| `lashes` | `fullness` | `0.5` to `1.5` | How dense and how thick the lashes are. With the length, it also sets the width of the dark line of their roots. |
 | `lashes` | `lower` | `0` to `1.5` | How much of the lower lashes there is: their number, length, and width. |
 | `eyebrows` | `tint` | Color | Color of the brow hairs. |
 | `eyebrows` | `gray` | `0` to `1` | Fraction of gray hairs. |
@@ -97,7 +99,7 @@ see [build outputs and conversion](exports.md#recipe-conversion-between-releases
 | Part | Anchors on the base model | Mesh |
 | --- | --- | --- |
 | Eyes | The groups `helper-r-eye` and `helper-l-eye` | A sphere on its fitted helper group, with a diameter of 26.6 mm, and a cornea that stands out by 7% of the radius. It has 19 circles of 48 vertices and two poles. The gaze axis is `+Z`. The image center is on that axis. |
-| Lashes | The fitted eyelids of `hm08` | About 120 upper and 40 to 70 lower lashes for each eye, and four strips: the shade of each lid on the eye, the line of the roots, and the tears. |
+| Lashes | The fitted eyelids of `hm08` | About 220 upper and 85 lower lashes for each eye of a woman, 110 and 20 for a man, and four strips: the shade of each lid on the eye, the line of the roots, and the tears. |
 | Eyebrows | The skin triangles above each eye | About 600 hairs on each side over a strip on the skin that holds the shade between them. |
 | Teeth | The groups `helper-upper-teeth` and `helper-lower-teeth` | Each arch is a grid of 7 rows by 17 columns: the outer wall from the gum to the biting edge, the biting face, and the inner face, each with its own normals. The edge of the lower front teeth is higher than the helper strip by 17% of the height of the wall, and further in by 7% of it, so that the lower teeth show in an open mouth. `u` is 1 at the center and 0 at the last molar; the upper arch uses the top half of the image. |
 | Tongue | The group `helper-tongue` | The helper volume: 226 vertices, 224 quads. The image is projected from above on the rest positions; the center line of the tongue is the right edge of the image. |
@@ -149,9 +151,16 @@ head at each of the five knots of the hair and uses the same three barycentric w
 the normal, and the joint influences. The hair rises up to 1.5 mm. Beside the nose the hairs stand up. Along the
 brow, the lower hairs rise and the upper hairs lie down, so both meet above the middle.
 
-A lash grows from the edge of its fitted lid. It goes to the front first, then most of its turn follows in the last half.
-Lashes near the nose lean to the nose, and those near the temple to the temple. Some neighbors meet at their tips.
-The outer third has the most lashes. Each lash uses the joint influences of its root along its full length, so it goes with the lid.
+A lash grows from the edge of its fitted lid, in a few rows half a millimeter deep. It goes to the front first, then most
+of its turn follows in the last half. Lashes near the nose lean to the nose, and those near the temple to the temple.
+About 25 uneven tufts share a direction and meet at their tips. The outer third has the most and the longest lashes.
+Each lash uses the joint influences of its root along its full length, so it goes with the lid.
+
+The roots stand on a dark line, a strip on the skin along the edge of the upper lid. It covers the free margin and up to
+1.5 mm of the lid, the widest over the outer half. From the distance of a portrait this line is what one sees of the
+lashes. A smooth, lit lid mirrors its surroundings over dark paint; the strip has no reflection, so it stays dark. The
+[refined body](rig-and-skinning.md) lies above the polygons between two rings of the lid. The hairs and the strips of the lids
+therefore stand on the same smooth surface as the body draws, and not on the polygons.
 
 Each hair is a ribbon of quads with the real width of a hair, 0.04 to 0.10 mm at the root. The strand material of the plugin
 turns it to the viewer. It gives a hair that is narrower than a pixel one pixel, and makes it transparent by the same
