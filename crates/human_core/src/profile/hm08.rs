@@ -2,10 +2,10 @@
 pub mod calibration;
 pub(crate) mod eyelids;
 pub(crate) mod face;
+pub mod figure;
 pub mod layout;
 pub(crate) mod mimic;
 mod mouth;
-mod proportions;
 pub mod sculpt;
 
 use crate::HumanRecipe;

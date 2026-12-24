@@ -1,5 +1,5 @@
-//! The face of the real body: the modifiers that the generator sculpts itself, and the
-//! proportions of the eyes.
+//! The face of the real body: the head of the model as it is, and the modifiers that the generator
+//! sculpts itself.
 use human_assets::{
     PackageLimits, ValidatedPackage, body_assets,
     data::{ImportedModel, ImportedTargets},
@@ -8,14 +8,12 @@ use human_assets::{
 use human_core::{
     Capabilities, ErrorCode, HumanError, HumanRecipe, Vec2, Vec3,
     build::{GeneratedHuman, ResolvedHuman, generate},
+    deform::deform_recipe,
     face::{FaceKind, IRIS_UV_RADIUS, eye_anchors},
-    profile::hm08::sculpt::{CONTROLS, spec},
+    profile::hm08::sculpt::CONTROLS,
 };
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
-
-mod cast;
-use cast::CAST;
 
 struct Studio {
     package: ValidatedPackage,
@@ -80,9 +78,8 @@ fn a_sculpted_modifier_behaves_like_a_packaged_one() {
     let studio = Studio::open();
     let body = json!({});
     let plain = studio.build(&body, json!({}));
-    // The defaults are part of the head, so naming them changes nothing.
-    let defaults = studio.build(&body, all(|i| spec(&CONTROLS[i]).range.default));
-    assert_eq!(plain.logical_positions, defaults.logical_positions);
+    let zero = studio.build(&body, all(|_| 0.));
+    assert_eq!(plain.logical_positions, zero.logical_positions);
     for control in CONTROLS {
         for value in [-1., 1.] {
             let one = studio.build(&body, json!({control.id: value}));
@@ -176,104 +173,100 @@ const LIDS: [usize; 28] = [
     6766, 6782, 6771, 6772, 6774, 6776, 6777, 6778, 6770, 6783, 6779, 6780,
 ];
 
-/// The widest places of the head above the left and the right ear.
-const ABOVE_EARS: [usize; 2] = [7568, 863];
-
-/// What the front view of a face shows, in millimeters.
-#[derive(Debug)]
-struct Measures {
-    iris: f32,
-    pupils: f32,
-    /// Between the inner corners of both eyes.
-    gap: f32,
-    /// The length of the opening of an eye, and its height at the pupil.
-    opening: [f32; 2],
-    /// The widest skin between the eyes and the mouth, in front of the ears.
-    cheekbones: f32,
-    /// The breadth of the head above the ears.
-    head: f32,
+/// The length of the opening of the right eye, and its height at the pupil.
+fn opening(points: &[Vec3], pupil: f32) -> [f32; 2] {
+    let lids = LIDS.map(|i| points[i]);
+    let height = |columns: std::ops::Range<usize>| {
+        let mut pairs = columns.map(|i| [lids[i], lids[(i + 1) % 28]]);
+        let [a, b] = pairs.find(|[a, b]| (a.x < pupil) != (b.x < pupil)).unwrap();
+        a.lerp(b, (pupil - a.x) / (b.x - a.x)).y
+    };
+    let length = lids[0].truncate().distance(lids[14].truncate());
+    [length, height(0..14) - height(14..28)]
 }
 
-impl Measures {
-    fn of(studio: &Studio, human: &GeneratedHuman) -> Self {
-        let base = &studio.model.base;
-        let points: Vec<Vec3> = human.logical_positions.iter().map(|p| *p * 1000.).collect();
-        let [left, right] = eye_anchors(base, &points).unwrap();
-        let mut parts = human.attachments.iter();
-        let eyes = parts.find(|part| part.asset == FaceKind::Eyes.asset());
-        let eyes = &eyes.unwrap().geometry;
-        let iris = |sign: f32| {
-            (0..eyes.positions.len() / 2)
-                .filter(|i| {
-                    let from_axis = eyes.uvs[*i].distance(Vec2::splat(0.5));
-                    from_axis < IRIS_UV_RADIUS + 1e-4
-                })
-                .map(|i| sign * eyes.positions[i].x * 1000.)
-                .fold(f32::MIN, f32::max)
-        };
-        let lids = LIDS.map(|i| points[i]);
-        let corners = [lids[0], lids[14]];
-        let lid = |columns: std::ops::Range<usize>| {
-            let mut pairs = columns.map(|i| [lids[i], lids[(i + 1) % 28]]);
-            let [a, b] = pairs
-                .find(|[a, b]| (a.x < right.x) != (b.x < right.x))
-                .unwrap();
-            a.lerp(b, (right.x - a.x) / (b.x - a.x)).y
-        };
-        let skin = base
-            .visible_body_vertices
-            .iter()
-            .map(|i| points[*i as usize]);
-        let cheekbones = skin
-            .filter(|p| (5. ..40.).contains(&(right.y - p.y)) && p.z > right.z - 45.)
-            .map(|p| p.x.abs());
-        Self {
-            iris: iris(1.) + iris(-1.),
-            pupils: left.x - right.x,
-            gap: 2. * corners[1].x.abs(),
-            opening: [
-                corners[0].truncate().distance(corners[1].truncate()),
-                lid(0..14) - lid(14..28),
-            ],
-            cheekbones: 2. * cheekbones.fold(0., f32::max),
-            head: points[ABOVE_EARS[0]].x - points[ABOVE_EARS[1]].x,
-        }
-    }
-}
-
-/// Large eyes that stand close together make a cartoon of a face. In life the iris has 11.7 mm,
-/// the pupils of women stand 62 mm and those of men 64 mm apart, and the opening of an eye is
-/// 28 to 30 mm long and 10 mm high in the front view. A large head has the same eyes.
+/// No default of ours moves the face. The head of a body without modifiers is the one that the
+/// macro targets of the model draw, except for the lids and the lips: they touch the eye and each
+/// other, and nearly keep their line.
 #[test]
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the imported human.core package"]
-fn the_eyes_have_human_proportions_on_every_head() {
+fn a_neutral_head_is_the_one_that_the_model_draws() {
     let studio = Studio::open();
-    let measure = |recipe: &Value| {
-        let human = generate(&studio.resolve(recipe).unwrap()).unwrap();
-        Measures::of(&studio, &human)
+    let base = &studio.model.base;
+    let rest = &base.logical_positions;
+    let [left, right] = eye_anchors(base, rest).unwrap();
+    let place = |i: usize| (rest[i] - 0.5 * (left + right)) * 1000.;
+    let head: std::collections::BTreeSet<usize> = base
+        .polygons
+        .iter()
+        .filter(|p| p.group == "body")
+        .flat_map(|p| p.corners.iter().map(|c| c.logical_vertex as usize))
+        .filter(|i| place(*i).y > -112.)
+        .collect();
+    let of_eye = |i: usize| rest[i].distance(left).min(rest[i].distance(right)) < 0.021;
+    let of_lips = |i: usize| {
+        let p = place(i);
+        p.x.abs() < 32. && (-84. ..-50.).contains(&p.y) && p.z > -10.
     };
-    for (name, text) in CAST {
-        let mut recipe: Value = serde_json::from_str(text).unwrap();
-        let usual = measure(&recipe);
-        for axis in ["horiz", "vert", "depth"] {
-            recipe["modifiers"][format!("head/head-scale-{axis}-decr|incr")] = json!(0.5);
+    let crown = *head
+        .iter()
+        .max_by(|a, b| rest[**a].y.total_cmp(&rest[**b].y))
+        .unwrap();
+    for (gender, age) in [(0., 0.3), (0., 0.52), (1., 0.55), (0., 0.95), (1., 0.95)] {
+        for [african, asian, caucasian] in [[0., 0., 1.], [1., 0., 0.], [0., 1., 0.]] {
+            let body = json!({"gender": gender, "age": age,
+                "phenotype": {"african": african, "asian": asian, "caucasian": caucasian}});
+            let resolved = studio.resolve(&json!({"body": body})).unwrap();
+            // The macro targets alone, without one detail control.
+            let recipe = resolved.recipe.recipe();
+            let mut entry = resolved.catalog.models[&recipe.model].clone();
+            entry.controls.clear();
+            let mut assets = body_assets(&studio.model, &studio.targets).unwrap();
+            assets.program.details.clear();
+            let visible = &base.visible_body_vertices;
+            let key = resolved.build_key;
+            let raw = deform_recipe(recipe, &entry, rest, visible, &assets, key).unwrap();
+            let human = generate(&resolved).unwrap();
+            let [raw, now] = [raw, human.clone()].map(|h| h.logical_positions);
+            // The body below the head has a length of its own.
+            let shift = now[crown] - raw[crown];
+            let raw: Vec<Vec3> = raw.iter().map(|p| *p + shift).collect();
+            let moved = |i: &usize| 1000. * now[*i].distance(raw[*i]);
+            for i in head.iter().filter(|i| !of_eye(**i) && !of_lips(**i)) {
+                assert!(moved(i) < 0.1, "{body}: {} mm at {}", moved(i), place(*i));
+            }
+            let lips: Vec<f32> = head.iter().filter(|i| of_lips(**i)).map(moved).collect();
+            let mean = lips.iter().sum::<f32>() / lips.len() as f32;
+            let most = lips.iter().copied().fold(0., f32::max);
+            assert!(mean < 0.4 && most < 2., "{body}: lips {mean} and {most} mm");
+            let eye = eye_anchors(base, &now).unwrap()[1];
+            let pupil = eye.x;
+            let [before, after] = [&raw, &now].map(|p| opening(p, pupil).map(|v| v * 1000.));
+            assert!(
+                (before[1] - after[1]).abs() < 1.,
+                "{body}: {before:?} {after:?}"
+            );
+            // Some raw corners lie inside of the ball. The eye ends where the skin comes out of it.
+            let ball = now[LIDS[0]].distance(eye);
+            if raw[LIDS[0]].distance(eye) > 0.97 * ball {
+                assert!(
+                    (before[0] - after[0]).abs() < 1.,
+                    "{body}: {before:?} {after:?}"
+                );
+            }
+            if (0.5..0.6).contains(&age) && caucasian == 1. {
+                let mut parts = human.attachments.iter();
+                let eyes = parts.find(|part| part.asset == FaceKind::Eyes.asset());
+                let eyes = &eyes.unwrap().geometry;
+                let iris = (0..eyes.positions.len() / 2)
+                    .filter(|i| eyes.uvs[*i].distance(Vec2::splat(0.5)) < IRIS_UV_RADIUS + 1e-4)
+                    .map(|i| 2000. * (eyes.positions[i].x - pupil))
+                    .fold(0., f32::max);
+                assert!(
+                    (11.5..12.1).contains(&iris),
+                    "{body}: the iris has {iris} mm"
+                );
+            }
         }
-        let large = measure(&recipe);
-        eprintln!("{name}: {usual:.1?}\n      {large:.1?}");
-        for m in [&usual, &large] {
-            assert!((m.iris - 11.7).abs() < 0.3, "{name}: {m:?}");
-            assert!((61.5..66.).contains(&m.pupils), "{name}: {m:?}");
-            assert!((33. ..38.).contains(&m.gap), "{name}: {m:?}");
-            assert!((28. ..31.).contains(&m.opening[0]), "{name}: {m:?}");
-            assert!((7.5..10.2).contains(&m.opening[1]), "{name}: {m:?}");
-        }
-        assert!(usual.pupils / usual.cheekbones >= 0.47, "{name}: {usual:?}");
-        assert!(large.head > 1.08 * usual.head, "{name}: {large:?}");
-        assert!((large.pupils - usual.pupils).abs() < 0.5);
-        let [a, b] = [&usual, &large].map(|m| m.cheekbones / m.head);
-        assert!(
-            (0.82..0.95).contains(&a) && (a - b).abs() < 0.02,
-            "{name}: {a} {b}"
-        );
     }
 }

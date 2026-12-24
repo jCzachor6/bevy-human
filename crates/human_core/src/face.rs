@@ -28,14 +28,15 @@ pub const PACKAGE: &str = "human.face";
 /// Iris radius in the eye image, as a part of the image width. `pupil.ips` draws an
 /// iris of 256 pixels on a canvas of 1024.
 pub const IRIS_UV_RADIUS: f32 = 256.0 / 1024.0;
-/// Angle from the gaze axis that the iris covers on the eyeball, in radians: an iris of 11.7 mm
-/// on a ball of 26.6 mm.
-pub const IRIS_ANGLE: f32 = 0.455;
+/// Angle from the gaze axis that the iris covers on the eyeball, in radians: an iris of 11.8 mm
+/// on the ball of an adult, which has 31.8 mm in hm08.
+pub const IRIS_ANGLE: f32 = 0.38;
 /// Angle from the gaze axis at the border of the eye image. The back of the eyeball shows it.
 pub const EYE_IMAGE_ANGLE: f32 = 1.7;
 /// How far the middle of the cornea stands out of the eyeball, in radii. The lids are thicker,
 /// so a closed lid covers it.
-pub const CORNEA_HEIGHT: f32 = 0.07;
+pub const CORNEA_HEIGHT: f32 = 0.05;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FaceKind {
     Eyes,
@@ -122,7 +123,8 @@ pub fn image_key(kind: FaceKind, face: &Face) -> HumanResult<ContentDigest> {
 
 /// The face of a recipe with the values that follow from its hair and its body: brows and
 /// lashes in the colour of the hair, gray brows with gray hair, and the usual brows and lashes
-/// of a man or a woman. What the recipe sets stays.
+/// of a man or a woman. What the recipe sets stays, except the shape of the brows: a recipe
+/// measures it by the usual brows, and the result has the shape for the mesh.
 pub fn resolved(recipe: &HumanRecipe) -> Face {
     let mut face = recipe.face.clone();
     let hair = recipe.hair.as_ref();
@@ -142,32 +144,29 @@ pub fn resolved(recipe: &HumanRecipe) -> Face {
     // One face has fuller brows than the next one.
     let roll = strands::samples(FaceKind::Eyebrows.seed(&recipe.face), 0xb0);
     let vary = |i: usize, spread: f64| spread * (f64::from(roll[i] + roll[i + 1]) - 1.0);
+    let brows = &mut face.eyebrows.inputs;
+    // The brows turn gray later than the hair.
+    let gray = hair.map_or(0.0, |hair| 0.7 * hair.gray.powf(1.5));
     for (name, value) in [
         ("tint", darker(1.0 - 0.36 * light)),
-        (
-            "gray",
-            // The brows turn gray later than the hair.
-            FaceInput::Number(hair.map_or(0.0, |hair| 0.7 * hair.gray.powf(1.5))),
-        ),
-        (
-            "thickness",
-            FaceInput::Number(between(0.86, 1.14) + vary(0, 0.12)),
-        ),
-        (
-            "arch",
-            FaceInput::Number(between(0.95, 0.5) + vary(2, 0.22)),
-        ),
-        (
-            "height",
-            FaceInput::Number(between(0.1, -0.15) + vary(4, 0.2)),
-        ),
-        (
-            "fullness",
-            FaceInput::Number(between(0.95, 1.15) + vary(6, 0.12)),
-        ),
+        ("gray", FaceInput::Number(gray)),
     ] {
-        face.eyebrows.inputs.entry(name.into()).or_insert(value);
+        brows.entry(name.into()).or_insert(value);
     }
+    // The shape in a recipe is relative to the usual brows of the body: thin, high and arched for
+    // a woman, and low and nearly straight for a man.
+    let mut relative = |name: &str, usual: f64, own: f64, scale: bool| {
+        let own = match brows.get(name) {
+            Some(FaceInput::Number(value)) => *value,
+            _ => own,
+        };
+        let value = if scale { usual * own } else { usual + own };
+        brows.insert(name.into(), FaceInput::Number(value));
+    };
+    relative("thickness", between(0.55, 0.78), 1.0 + vary(0, 0.12), true);
+    relative("arch", between(1.2, 0.5), 1.0 + vary(2, 0.2), true);
+    relative("fullness", between(0.5, 0.85), 1.0 + vary(4, 0.1), true);
+    relative("height", between(0.6, -0.15), vary(6, 0.2), false);
     for (name, value) in [
         ("tint", darker(0.72 - 0.3 * light)),
         ("length", FaceInput::Number(between(1.0, 0.78))),

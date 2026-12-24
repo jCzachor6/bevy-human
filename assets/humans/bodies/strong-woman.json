@@ -1,0 +1,34 @@
+{
+  "body": {
+    "gender": 0.0,
+    "age": 0.56,
+    "muscle": 0.85,
+    "weight": 0.5,
+    "height": 0.575,
+    "breast_size": 0.45,
+    "breast_firmness": 0.65
+  },
+  "modifiers": {
+    "armslegs/l-lowerarm-muscle-decr|incr": 0.15,
+    "armslegs/l-lowerleg-muscle-decr|incr": 0.35,
+    "armslegs/l-upperarm-fat-decr|incr": 0.08,
+    "armslegs/l-upperarm-muscle-decr|incr": 0.4,
+    "armslegs/l-upperarm-shoulder-muscle-decr|incr": 0.31,
+    "armslegs/l-upperleg-fat-decr|incr": 0.29,
+    "armslegs/l-upperleg-muscle-decr|incr": 0.6,
+    "armslegs/r-lowerarm-muscle-decr|incr": 0.15,
+    "armslegs/r-lowerleg-muscle-decr|incr": 0.35,
+    "armslegs/r-upperarm-fat-decr|incr": 0.08,
+    "armslegs/r-upperarm-muscle-decr|incr": 0.4,
+    "armslegs/r-upperarm-shoulder-muscle-decr|incr": 0.31,
+    "armslegs/r-upperleg-fat-decr|incr": 0.29,
+    "armslegs/r-upperleg-muscle-decr|incr": 0.6,
+    "measure/measure-ankle-circ-decr|incr": -0.19,
+    "measure/measure-knee-circ-decr|incr": -0.05,
+    "measure/measure-neck-circ-decr|incr": 0.11,
+    "measure/measure-shoulder-dist-decr|incr": 0.32,
+    "measure/measure-underbust-circ-decr|incr": 0.34,
+    "measure/measure-upperleg-height-decr|incr": 0.05,
+    "measure/measure-waist-circ-decr|incr": 0.52
+  }
+}

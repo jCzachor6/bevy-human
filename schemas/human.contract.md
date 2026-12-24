@@ -45,7 +45,7 @@ All recipe numbers must be finite. Do not silently clamp invalid values.
 | --- | --- | --- |
 | `body.gender`, `age`, `muscle`, `weight`, `height`, `proportions`, `breast_size`, `breast_firmness` | `0.5` each | `[0,1]`, normalized shape controls, not physical measurements |
 | `body.phenotype` | Equal thirds for `african`, `asian`, `caucasian` | Each `[0,1]`, sum within `1e-6` of one; normalize only this rounding difference |
-| `modifiers` | Empty | Catalog detail IDs and ranges. Paired controls normally `[-1,1]`, single controls normally `[0,1]`. Reject macros in this map. Missing details use catalog defaults. A model with the ID `human.core/models/hm08` also has the controls `sculpt/...` of the generator: see [the structure of the face](../docs/face.md#the-structure-of-the-face). Some of their defaults are not `0`. |
+| `modifiers` | Empty | Catalog detail IDs and ranges. Paired controls normally `[-1,1]`, single controls normally `[0,1]`. Reject macros in this map. Missing details use catalog defaults. A model with the ID `human.core/models/hm08` also has the controls `sculpt/...` of the generator: see [the structure of the face](../docs/face.md#the-structure-of-the-face). Their default is `0`. |
 | `surface.material` | `null`: the painted skin, or the model default for a model without the skin layout | Selected material ID |
 | `surface.tint_srgba` | `[1,1,1,1]` | Four `[0,1]` components; RGB is sRGB, alpha is linear |
 | `surface.roughness`, `metallic` | `null`, no override | `[0,1]` when present; replace scalar factors |
@@ -146,6 +146,8 @@ An input of the eyebrows or the lashes that the recipe omits follows from the ot
   the color that the generator gives to the hair.
 - `eyebrows.gray` is `0.7 * hair.gray^1.5`.
 - The shapes run between the values of a woman and of a man with `body.gender`. The seed varies those of the brows.
+
+The shape inputs of the eyebrows in a recipe count from these usual brows: `thickness`, `arch`, and `fullness` scale them, and `height` adds to theirs.
 
 A seed selects each property of an image. An input replaces one property and does not change the others.
 A color is the string `#rrggbb` with hexadecimal digits in upper or lower case.

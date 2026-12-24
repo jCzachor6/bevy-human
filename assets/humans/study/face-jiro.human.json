@@ -27,7 +27,6 @@
     "eyebrows": {
       "inputs": {
         "tint": "#15100f",
-        "arch": 1.0,
         "thickness": 1.25
       }
     },
