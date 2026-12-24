@@ -724,6 +724,18 @@
           ],
           "default": null
         },
+        "lipstick": {
+          "description": "Colour on the red of the lips, matt or glossy.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SkinLayer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "seed": {
           "description": "Seed of each part that has no seed of its own. The default is the seed of the skin.",
           "type": [

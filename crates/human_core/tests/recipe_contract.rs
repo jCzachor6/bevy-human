@@ -480,6 +480,17 @@ fn makeup_is_worn_by_part_and_checked_as_the_skin_is() {
         assert_eq!(error.code, ErrorCode::HumanUnknownControl);
     }
     assert!(with(json!({"moustache": {}})).is_err());
+    // The colour of a lipstick goes as far as the red of the lips, or as far as the recipe says.
+    let ends = |own: Value| {
+        let lips = altered(|v| {
+            v["skin"] = json!({"inputs": {"lip_fullness": 0.8}});
+            v["makeup"] = json!({"lipstick": {"inputs": own}});
+        });
+        let layers = skin::resolved(lips.unwrap().recipe()).layers;
+        layers["makeup/lipstick"].inputs["fullness"].clone()
+    };
+    assert_eq!(ends(json!({})), FaceInput::Number(0.8));
+    assert_eq!(ends(json!({"fullness": 0.3})), FaceInput::Number(0.3));
 }
 
 #[test]

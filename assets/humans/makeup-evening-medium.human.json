@@ -135,6 +135,13 @@
         "lower": 0.65,
         "smudge": 0.4
       }
+    },
+    "lipstick": {
+      "inputs": {
+        "tint": "#8c2f2c",
+        "strength": 0.85,
+        "gloss": 0.4
+      }
     }
   },
   "hair": {

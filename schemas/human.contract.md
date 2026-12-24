@@ -237,7 +237,7 @@ The same skin values give the same images on each supported platform, with any n
 ## Makeup
 
 The optional `makeup` object paints makeup over the painted skin. Without it the face wears none.
-It has the parts `eyeshadow` and `eyeliner`, painted in this order after all layers of the skin.
+It has the parts `eyeshadow`, `eyeliner` and `lipstick`, painted in this order after all layers of the skin.
 A part that the object does not name is not worn. A part has `enabled` (default `true`), `seed` (default `null`)
 and `inputs` (default empty), as a layer of the skin has. A part without a seed uses `makeup.seed`, and if that
 is `null`, the seed of the skin. An input that the recipe does not set is rolled for a natural look.
@@ -258,9 +258,14 @@ Inputs follow the rules of the face parts. Their errors have the pointer `/makeu
 | `eyeliner` | `wing` | `[0,1]`: how long the wing at the outer corner is |
 | `eyeliner` | `lower` | `[0,1]`: how strong the line below the eye is, and how far it goes toward the nose |
 | `eyeliner` | `smudge` | `[0,1]`: from a sharp line to a smoky one |
+| `lipstick` | `tint` | Color of the lips |
+| `lipstick` | `strength` | `[0,1]`: how dense the color is |
+| `lipstick` | `gloss` | `[0,1]`: from matt to wet |
+| `lipstick` | `fullness` | `[0,1]`: how far the color goes, as `lip_fullness` of the skin, which it follows when the recipe sets only that |
 
-The makeup lies on the fitted lids of the body, so its images belong to that body. It covers the skin: its color,
-roughness, occlusion and clear coat replace those of the skin as far as it covers it. Both eyes have the same makeup.
+The makeup covers the skin: its color, roughness, occlusion and clear coat replace those of the skin as far as it
+covers it. Both sides of the face have the same makeup. Eyeshadow and eyeliner lie on the fitted lids of the body,
+so the images of a skin that wears them belong to that body.
 
 ## Scalp hair
 

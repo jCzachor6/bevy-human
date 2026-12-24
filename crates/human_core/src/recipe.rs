@@ -286,6 +286,8 @@ pub struct Makeup {
     pub eyeshadow: Option<SkinLayer>,
     /// A dark line along the lashes, with or without a wing.
     pub eyeliner: Option<SkinLayer>,
+    /// Colour on the red of the lips, matt or glossy.
+    pub lipstick: Option<SkinLayer>,
 }
 
 /// Scalp hair that this project generates from its own programs. The style, seed, length,

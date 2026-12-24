@@ -1,0 +1,148 @@
+// Lipstick: colour on the red of the lips, with a sharper edge than bare lips have, a darker line
+// along that edge, and a soft light on the middle of the lower lip. It fades out where the lips
+// meet, so their shade and the grooves of the lips stay. Each regional draw paints one lip as a
+// flat strip of 256 by 144 pixels, as skin/lips.ips does: from the corner of the mouth at the left
+// edge to the centre line at the right edge, and 16 rows for each ring of the mesh.
+// Inputs: `tint`; `strength`, `gloss` (0 is matt, 1 is wet) and `fullness` (how far the colour goes,
+// as `lip_fullness` of the skin), all from 0 to 1. -1 is a value of a natural look. A transparent
+// tint is a rose that belongs to the tone of the skin.
+// Variety: low
+enable mesh_regions
+import skin from "../skin/skin.ips"
+
+asset MakeupLipstick {
+  size 256x144
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input f32 gender = 0.5
+  input color tint = #00000000
+  input f32 strength = -1.0
+  input f32 gloss = -1.0
+  input f32 fullness = -1.0
+  input mesh {
+    region upper_lip
+    region lower_lip
+    region chart optional
+  }
+  output roughness finish
+  output clearcoat wet
+  output clearcoat_roughness wet_finish
+
+  const distribution typical = gaussian(mean = 0.5, sigma = 0.18)
+
+  draw(upper_lip, width = 256, height = 144, blend = surface.source_over) {
+    one_lip(1.0, tone, tint, strength, gloss, fullness)
+  }
+
+  draw(lower_lip, width = 256, height = 144, blend = surface.source_over) {
+    one_lip(0.0, tone, tint, strength, gloss, fullness)
+  }
+
+  one_lip(upper: f32, tone: color, chosen: color, strength: f32, gloss: f32, fullness: f32) {
+    m = skin.Skin(base = tone_of(tone))
+    colour = rose(m.base, m.light)
+    if (chosen.a != 0) { colour = color.set_a(chosen, 255) }
+    cover = level(strength, seed.initial().fork("strength"), 0.50, 0.72)
+    shine = level(gloss, seed.initial().fork("gloss"), 0.20, 0.45)
+    // The red of the bare lips ends between the rings 6.3 and 7.7.
+    part = 0.55
+    if (fullness >= 0.0) { part = clamp(fullness, 0.0, 1.0) }
+    full = 6.3 + 1.4 * part
+
+    layer shape(alpha = surface.source_over) { outline(upper, full) }
+    layer body(alpha = surface.source_over) {
+      for y in 0..144 {
+        ring = (float(y) + 0.5) / 16.0
+        if (upper > 0.5) { ring = (143.5 - float(y)) / 16.0 }
+        // The upper lip looks down and is darker. Both get darker toward the line of the mouth.
+        shade = lerp(1.05, 0.93, upper) * lerp(0.74, 1.0, smoothstep(meet(upper) - 0.4, meet(upper) + 1.6, ring))
+        line = 1.0 - 0.14 * smoothstep(full - 2.2, full - 0.5, ring)
+        rect(0, y, 256, 1, color.set_a(color.scale(colour, shade * line), int(255.0 * cover)))
+      }
+      // The round middle of the lower lip, and the corners of the mouth in their shade.
+      if (upper < 0.5) { glow(224.0, row(4.0, upper), 104.0, 34.0, color.mix(colour, #ffe4dc, 0.34), int(120.0 * cover)) }
+      if (upper > 0.5) { glow(232.0, row(5.0, upper), 60.0, 22.0, color.mix(colour, #ffe4dc, 0.22), int(80.0 * cover)) }
+      glow(0.0, row(meet(upper), upper), 110.0, 80.0, color.scale(colour, 0.66), int(150.0 * cover))
+    }
+    clip(mask.from(shape)) {
+      surface.paint(body, blend = surface.source_over)
+    }
+
+    layer smooth { rect(0, 0, 256, 144, color.mix(#a4a4a4, #404040, shine)) }
+    finish = smooth
+    layer film {
+      rect(0, 0, 256, 144, color.mix(#000000, #8c8c8c, shine))
+      if (upper < 0.5) { glow(214.0, row(3.9, upper), 96.0, 27.0, color.mix(#101010, #f0f0f0, shine), 220) }
+    }
+    wet = film
+    layer film_finish { rect(0, 0, 256, 144, color.mix(#8c8c8c, #262626, shine)) }
+    wet_finish = film_finish
+  }
+
+  // The rose of a bare, healthy lip, a little deeper: it belongs to each tone.
+  rose(base: color, light: f32) -> color {
+    stream.push(seed.initial().fork("rose"))
+    warm = 0.0 to 1.0 with typical
+    stream.pop()
+    blood = color.mix(color.mix(#8e2f3c, #a83c4a, light), color.mix(#8c3428, #b04a3a, light), warm)
+    return color.mix(color.mul(base, #d88a8c), blood, 0.46)
+  }
+
+  // The canvas row of a ring of the mesh.
+  row(ring: f32, upper: f32) -> f32 {
+    if (upper > 0.5) { return 144.0 - ring * 16.0 }
+    return ring * 16.0
+  }
+
+  // The ring where the lips meet when the mouth is shut.
+  meet(upper: f32) -> f32 {
+    return 1.0 + 0.55 * upper
+  }
+
+  // The ring where the colour ends at a place along the lip. It stays a little inside the edge of
+  // the lip at the corner of the mouth, as the red of the bare lips does.
+  edge(u: f32, full: f32, upper: f32) -> f32 {
+    return lerp(4.9, full, smoothstep(0.0, 0.46 - 0.04 * upper, u))
+  }
+
+  // The cover of the colour, one column at a time.
+  outline(upper: f32, full: f32) {
+    line = meet(upper)
+    for column in 0..256 {
+      u = (float(column) + 0.5) / 256.0
+      end = edge(u, full, upper)
+      soft = lerp(1.7, 0.9, smoothstep(0.2, 0.7, u))
+      for step in 0..min(int((end + soft) * 16.0) + 1, 144) {
+        ring = (float(step) + 0.5) / 16.0
+        inner = smoothstep(line - 0.7, line + 0.5, ring)
+        outer = 1.0 - smoothstep(end - soft * 0.5, end + soft * 0.5, ring)
+        y = step
+        if (upper > 0.5) { y = 143 - step }
+        pixel(column, y, color.set_a(#ffffff, int(255.0 * inner * outer)))
+      }
+    }
+  }
+
+  // A soft spot: the full alpha in the middle, nothing at the edge.
+  glow(x: f32, y: f32, rx: f32, ry: f32, spot: color, alpha: i32) {
+    for i in 0..8 {
+      k = 1.0 - float(i) / 8.0
+      oval(x, y, rx * k, ry * k, color.set_a(spot, alpha / 8))
+    }
+  }
+
+  tone_of(tone: color) -> color {
+    if (tone.a != 0) { return color.set_a(tone, 255) }
+    return #c58c6a
+  }
+
+  // An input from 0 to 1, or a roll between two usual values when it is below 0.
+  level(chosen: f32, rolls: seed, low: f32, high: f32) -> f32 {
+    if (chosen >= 0.0) { return clamp(chosen, 0.0, 1.0) }
+    stream.push(rolls)
+    rolled = lerp(low, high, 0.0 to 1.0 with typical)
+    stream.pop()
+    return clamp(rolled, 0.0, 1.0)
+  }
+}

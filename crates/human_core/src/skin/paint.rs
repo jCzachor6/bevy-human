@@ -364,8 +364,10 @@ pub(super) fn paints(
                 Region::Hand if layer.name == DIRT => {
                     details::mesh(model, found, &island, program.region, side)
                 }
+                Region::Lips if base || crate::makeup::covers(layer) => {
+                    lips::mesh(model, found, island(lips::ISLAND))
+                }
                 _ if !base => Ok(RegionMesh::default()),
-                Region::Lips => lips::mesh(model, found, island(lips::ISLAND)),
                 Region::Lids => eyes::mesh(model, found, island(eyes::RIGHT_ISLAND), false)
                     .and_then(|mut right| {
                         right.extend(eyes::mesh(

@@ -619,6 +619,71 @@ fn makeup_goes_on_over_the_border_of_the_lids_of_each_body() {
     }
 }
 
+/// A lipstick colours both lips on both sides of the face, over the centre line, and nothing else.
+#[cfg(feature = "ips")]
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core"]
+fn a_lipstick_colours_the_lips_of_the_real_body_alone() {
+    use human_core::{recipe::SkinLayer, skin::Placement};
+    use human_face::skin::{SkinRequest, paint};
+    let packages = packages();
+    let id: AssetId = "human.core/models/hm08".parse().unwrap();
+    let base = packages[0].load_model(&id).unwrap().base;
+    let found = layout(&base);
+    let layout: &Layout = found.as_ref().as_ref().expect("layout");
+    let painted = |lipstick: bool| {
+        let mut skin: human_core::recipe::Skin = serde_json::from_str(
+            r##"{"seed": 3, "inputs": {"tone": "#c58c6a", "lips": "#b06a5c", "lip_fullness": 0.5}}"##,
+        )
+        .unwrap();
+        if lipstick {
+            let own: SkinLayer = serde_json::from_str(
+                r##"{"inputs": {"tint": "#5a1030", "strength": 1.0, "fullness": 0.5}}"##,
+            )
+            .unwrap();
+            skin.layers.insert("makeup/lipstick".into(), own);
+        }
+        let request = SkinRequest {
+            skin: &skin,
+            face_seed: 0,
+            age: 0.5,
+            gender: 0.0,
+            layout,
+            eyes: None,
+            fine: false,
+            threads: 4,
+        };
+        paint(&request).unwrap()
+    };
+    let (bare, worn) = (painted(false), painted(true));
+    let step = |pixel: usize| {
+        let at = pixel * 4;
+        (at..at + 3)
+            .map(|i| bare.color[i].abs_diff(worn.color[i]))
+            .max()
+            .unwrap()
+    };
+    let place = |pixel: usize| PLACEMENTS.get(usize::from(layout.owners()[pixel]));
+    let changed: Vec<usize> = (0..layout.owners().len())
+        .filter(|p| step(*p) > 40)
+        .collect();
+    let on = |test: &dyn Fn(&Placement) -> bool| {
+        let own = changed.iter().filter(|p| place(**p).is_some_and(test));
+        own.count()
+    };
+    assert_eq!(on(&|p| p.region == Region::Lips), changed.len());
+    let (right, left) = (on(&|p| !p.left), on(&|p| p.left));
+    assert!(
+        right > 3000 && right.abs_diff(left) < right / 20,
+        "{right} {left}"
+    );
+    // The same column from the lower lip of one side over the centre line to that of the other.
+    for y in 1040..=1076 {
+        let pixel = y * SIZE as usize + 1849;
+        assert!(step(pixel) > 40, "row {y}: {}", step(pixel));
+    }
+}
+
 /// The meshes of the nostril, the fingernails, the toenails, the lips and the eyelids: a
 /// region for each feature, with triangles on both sides that cover each pixel once. The
 /// canvas that a region paints on has no triangle turned over that is more than a sliver.
