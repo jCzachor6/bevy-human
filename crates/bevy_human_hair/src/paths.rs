@@ -84,7 +84,8 @@ pub(super) fn paths(
                 settle(&mut points, skin, root.point, drape);
                 // A coil turns as tightly as it is drawn.
                 if guide.tile != tile::COIL {
-                    round(&mut points, |p| skin.over(drape(p), GAP, root.point));
+                    let out = |p| side.map_or(p, |side| skin.outside(p, side));
+                    round(&mut points, |p| skin.over(out(p), GAP, root.point));
                 }
                 vec![0.0; points.len()]
             }
@@ -312,4 +313,41 @@ pub(super) fn blend<'a>(lists: impl Iterator<Item = (&'a [Influence], f32)>) -> 
             weight: weight / sum,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ScalpLandmarks, contact::Side};
+    use human_core::geometry::RenderGeometry;
+
+    #[test]
+    fn a_wave_behind_the_shoulders_stays_where_it_was_draped() {
+        // A flat back below a head.
+        let corners = [(-0.3, 1.0), (0.3, 1.0), (-0.3, 1.55), (0.3, 1.55)];
+        let back = RenderGeometry {
+            positions: corners.map(|(x, y)| Vec3::new(x, y, -0.08)).to_vec(),
+            indices: vec![0, 2, 1, 1, 2, 3],
+            ..Default::default()
+        };
+        let head = ScalpLandmarks {
+            front: Vec3::new(0.0, 1.7, 0.09),
+            temples: [Vec3::new(-0.06, 1.68, 0.06), Vec3::new(0.06, 1.68, 0.06)],
+            ears: [Vec3::new(-0.075, 1.62, 0.0), Vec3::new(0.075, 1.62, 0.0)],
+            crown: Vec3::new(0.0, 1.76, -0.02),
+            nape: Vec3::new(0.0, 1.56, -0.08),
+        };
+        let skin = Contact::new(head, &back).unwrap();
+        // A lock that swings from side to side, with a corner at each knot.
+        let lock = (0..20).map(|k| {
+            let side = if k % 2 == 0 { 0.012 } else { -0.012 };
+            Vec3::new(side, 1.5 - 0.012 * k as f32, -0.1)
+        });
+        let mut points = lock.map(|p| skin.drape(p, Side::Back)).collect::<Vec<_>>();
+        let farthest = |points: &[Vec3]| points.iter().map(|p| -p.z).fold(0.0, f32::max);
+        let draped = farthest(&points);
+        assert!(draped > 0.1, "{draped}");
+        round(&mut points, |p| skin.outside(p, Side::Back));
+        assert!(farthest(&points) < draped + 1e-4, "{}", farthest(&points));
+    }
 }
