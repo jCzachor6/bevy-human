@@ -45,7 +45,7 @@ asset QuiltedCoat {
   const f32 length = 490.0
   const f32 out = 11.0
   palette top_widths = [224.0, 224.0]
-  palette hem_widths = [232.0, 292.0]
+  palette hem_widths = [256.0, 326.0]
 
   palette neck_x = [74.0, 72.0, 62.0, 38.0, 0.0, 0.0, 0.0, 0.0, 0.0]
   palette neck_t = [88.0, 73.0, 58.0, 48.0, 43.0, 0.0, 0.0, 0.0, 0.0]
@@ -91,11 +91,12 @@ asset QuiltedCoat {
     creases = {0, 0, 5}
     creases = {1, 0, 3}
     creases = {1, 0, 5}
-    // The skirt: a front and a back quarter, open in front, at the side and at the back.
+    // The skirt: a front and a back quarter, open in front and at the side. The back has a short
+    // vent.
     for side in 0..2 {
       panels = {7, 6, 1, 0}
-      // The skirt is short and split: each part follows its own thigh.
-      traits = {0.0, 0.0, 0.0, 90.0}
+      // In front each half follows its own thigh. The back is whole, so it follows the skirt.
+      traits = {0.0, 0.0, float(side), 90.0}
       for r in 0..7 {
         for c in 0..6 {
           t = float(r) / 6.0
@@ -142,7 +143,7 @@ asset QuiltedCoat {
     seams = {9, 13, 0, 0}
     spans = {0, 2, 0, 2}
     seams = {15, 15, 1, 0}
-    spans = {0, 2, 0, 2}
+    spans = {0, 5, 0, 5}
     // Collar.
     seams = {18, 3, 0, 0}
     spans = {0, 4, 4, 0}
@@ -162,7 +163,7 @@ asset QuiltedCoat {
     finishes = {7.0, 14.0, 13.0, 3}
     hems = {13, 2, 6, 0}
     finishes = {7.0, 14.0, 13.0, 3}
-    hems = {15, 2, 6, 0}
+    hems = {15, 5, 6, 0}
     finishes = {7.0, 14.0, 13.0, 3}
     hems = {1, 0, 5, 0}
     finishes = {7.0, 14.0, 13.0, 3}

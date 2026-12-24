@@ -45,7 +45,7 @@ asset CircleSkirt {
     // Half of the circle, or less for the petticoat.
     angle = 3.1415927
     long = 690.0
-    if (under == 1) { angle = 0.92; long = 662.0 }
+    if (under == 1) { angle = 1.25; long = 662.0 }
     if (under == 1) {
       weaves = {0.14, 0.4, 14.0, 22.0}
       fabric = {2.5, 0.16, 0.9, 0.08}
@@ -91,14 +91,16 @@ asset CircleSkirt {
     paint(under, angle, long)
   }
 
-  // The skirt starts in deep folds that hang down: 7 on each half of the body.
+  // The skirt starts in deep folds that hang down: 9 on each half of the body, with the seams
+  // between two of them. They are as deep as the length of the hem asks for, so the cloth does not
+  // fall into others.
   ripple(s: f32, t: f32, angle: f32) -> f32 {
     full = angle / 3.1415927
-    drift = 0.7 * sin(6.2831853 * s + 0.8) * t
+    drift = 0.9 * sin(6.2831853 * s) * t
     // The petticoat stays inside of the folds of the skirt.
-    if (full < 0.5) { return (1.0 + 5.0 * t) * (1.0 + cos(7.0 * 6.2831853 * s + drift)) }
+    if (full < 0.5) { return (1.0 + 5.0 * t) * (1.0 - cos(9.0 * 6.2831853 * s + drift)) }
     deep = lerp(lerp(2.0, 13.0, smoothstep(0.0, 0.10, t)), 66.0, smoothstep(0.05, 1.0, t))
-    return deep * (1.0 + cos(7.0 * 6.2831853 * s + drift)) * (1.0 + 0.2 * sin(s * 11.0))
+    return deep * (1.0 - cos(9.0 * 6.2831853 * s + drift)) * (1.0 + 0.12 * sin(s * 11.0))
   }
   hang(s: f32, t: f32, angle: f32, long: f32) -> vec2 {
     w = body.Torso(share = s, height = waist, out = 5.0 + 4.0 * step_of(angle) + ripple(s, t, angle))
@@ -110,12 +112,12 @@ asset CircleSkirt {
     r = cone(t, angle, long) + ripple(s, t, angle)
     return {lerp(w.z, 34.0 + r * cos(3.1415927 * s), smoothstep(0.0, 0.25, t)), 0.0}
   }
-  // The middle of the folds. The skirt lies outside of the petticoat.
+  // The middle of the folds. The petticoat holds the skirt out, so the folds have room.
   cone(t: f32, angle: f32, long: f32) -> f32 {
-    return 106.0 + long * t * lerp(0.115, 0.165, step_of(angle)) + 10.0 * step_of(angle)
+    return 106.0 + long * t * lerp(0.17, 0.25, step_of(angle)) + 10.0 * step_of(angle)
   }
   // 1 for the skirt and 0 for the petticoat.
-  step_of(angle: f32) -> f32 { return smoothstep(1.0, 3.0, angle) }
+  step_of(angle: f32) -> f32 { return smoothstep(1.4, 3.0, angle) }
   skirt_at(s: f32, t: f32, angle: f32, long: f32) -> vec2 {
     turn = angle * (s - 0.5)
     // The cloth is a little longer than the waist, which gathers it.

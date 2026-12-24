@@ -133,6 +133,8 @@ asset Scapular {
     }
     f = float(r - 8) / 8.0
     k = 176.0 + 236.0 * f
+    // Behind it starts clear of the folds of the tunic.
+    if (side == 1) { k = 176.0 + 296.0 * f }
     z = sqrt(max(k * k - x * x, 100.0))
     if (side == 1) { return {34.0 - z, 0.0} }
     return {36.0 + z, 0.0}

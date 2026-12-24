@@ -177,8 +177,11 @@ asset WoolDress {
     spans = {0, 5, 0, 5}
     seams = {6, 20, 0, 0}
     spans = {0, 5, 0, 5}
+    // A coat has a vent there. The back of the monk's coat is whole, because the scapular hangs on
+    // it.
+    whole = 7 - 4 * slits * (1 - bare)
     seams = {23, 23, 1, 0}
-    spans = {0, 7 - 4 * slits, 0, 7 - 4 * slits}
+    spans = {0, whole, 0, whole}
     seams = {17, 21, 0, 0}
     spans = {0, 7 - 5 * slits, 0, 7 - 5 * slits}
     // The trims of the borders: their widths and numbers.
@@ -187,9 +190,11 @@ asset WoolDress {
     vine = 8
     knot = 2
     if (bare == 1) { wide = 15.0; slim = 13.0; vine = 0; knot = 0 }
-    if (slits == 1) {
-      hems = {23, 3, 7, 0}
+    if (whole < 7) {
+      hems = {23, whole, 7, 0}
       finishes = {3.6, 14.0, slim, vine}
+    }
+    if (slits == 1) {
       hems = {17, 2, 7, 0}
       finishes = {3.6, 14.0, slim, vine}
       hems = {21, 2, 7, 0}

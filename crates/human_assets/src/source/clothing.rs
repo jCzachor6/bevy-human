@@ -2,9 +2,8 @@
 //!
 //! `fit_clothes_package` fits GLB clothing parts to the single model of a source
 //! pack and writes a new revision of that pack with the new attachments.
-//! `build_generated_wardrobe` generates the five garments with `human_clothes`,
-//! fits them to the hm08 rest pose, paints their texture programs once, and
-//! writes a fresh wardrobe pack. Neither function writes a `.mhclo` file.
+//! `build_wardrobe` sews the garments of `human_clothes` and writes a new
+//! wardrobe pack. Neither function writes a `.mhclo` file.
 
 use super::Sewing;
 use crate::{
@@ -199,44 +198,6 @@ pub(super) fn imported_attachment(
     };
     codec::attachment::validate_attachment(&attachment, base.logical_positions.len())?;
     Ok(attachment)
-}
-
-/// Returns the default material of one generated garment. The trousers, shoes,
-/// tunic, and belt are white with the given roughness and no metal; the buckle
-/// is gray metal without textures.
-fn default_materials(
-    id: &AssetId,
-    garment: &str,
-    color_texture: Option<String>,
-    normal_texture: Option<String>,
-) -> NativeMaterial {
-    let (color_srgba, roughness, metallic) = match garment {
-        "shoes" => ([1.0, 1.0, 1.0, 1.0], 0.55, 0.0),
-        "tunic" => ([1.0, 1.0, 1.0, 1.0], 0.85, 0.0),
-        "belt" => ([1.0, 1.0, 1.0, 1.0], 0.6, 0.0),
-        "buckle" => ([0.72, 0.72, 0.70, 1.0], 0.38, 0.48),
-        _ => ([1.0, 1.0, 1.0, 1.0], 0.9, 0.0),
-    };
-    let (color_texture, normal_texture) = if garment == "buckle" {
-        (None, None)
-    } else {
-        (color_texture, normal_texture)
-    };
-    NativeMaterial {
-        id: id.clone(),
-        color_srgba,
-        roughness,
-        metallic,
-        double_sided: garment != "buckle",
-        alpha_blend: false,
-        color_texture,
-        normal_texture,
-        occlusion_texture: None,
-        alpha_cutoff: None,
-        flip_normal_y: false,
-        garment: None,
-        diagnostics: Vec::new(),
-    }
 }
 
 /// One GLB clothing part prepared for writing by [`fit_clothes_package`].
@@ -445,24 +406,10 @@ pub fn fit_clothes_package(
     writer.finish(&catalog, &provenance, &report)
 }
 
-/// One generated garment prepared for writing by [`build_generated_wardrobe`].
-struct PreparedGarment {
-    name: String,
-    asset_id: AssetId,
-    material_id: AssetId,
-    attachment: ImportedAttachment,
-    material: NativeMaterial,
-    z_depth: i32,
-}
-
-/// Generates the trousers, shoes, tunic, belt, and buckle, fits them to the hm08
-/// base of `core`, paints their texture programs, and writes a fresh wardrobe
-/// pack at `output` and `revision`. When a previous wardrobe pack is given, its
-/// male-generic body proxy carries over.
-///
-/// It also sews the garments of `human_clothes::wardrobe`. Those that `sewing` leaves out come
-/// from the previous pack as they are.
-pub fn build_generated_wardrobe(
+/// Sews the garments of `human_clothes::wardrobe` on the hm08 base of `core` and writes a new
+/// wardrobe pack at `output` and `revision`. Those that `sewing` leaves out come from the
+/// previous pack `wardrobe_source` as they are, and so does its male-generic body proxy.
+pub fn build_wardrobe(
     core: &ValidatedPackage,
     wardrobe_source: Option<&ValidatedPackage>,
     sewing: &Sewing<'_>,
@@ -471,79 +418,12 @@ pub fn build_generated_wardrobe(
     limits: &PackageLimits,
 ) -> AssetResult<ValidatedPackage> {
     let model_id = single_model_id(&core.manifest)?;
-    let imported = core.load_model(&model_id)?;
-    let base = imported.base.clone();
+    let base = core.load_model(&model_id)?.base;
     let wardrobe_package: PackageId = match wardrobe_source {
         Some(source) => source.manifest.id.clone(),
         None => PackageId::new("human.wardrobe").map_err(from_human)?,
     };
     let package = wardrobe_package.as_str().to_string();
-
-    let garments = human_clothes::generators::walking_outfit(&base).map_err(from_human)?;
-
-    // Paint each garment program once at seed 1. The images go to the pack under
-    // their content digest; the runtime never runs these programs.
-    let mut painted_textures: Vec<(String, Vec<u8>)> = Vec::new();
-    let mut texture_paths: BTreeMap<String, (String, String)> = BTreeMap::new();
-    for program in human_clothes::programs::ALL {
-        let painted = human_face::paint_program(&human_face::PaintJob {
-            name: program.name,
-            program: program.bytes,
-            digest: program.digest(),
-            seed: 1,
-            inputs: &[],
-            mesh: None,
-            size: None,
-        })
-        .map_err(from_human)?;
-        let normal_rgba = painted.normal.clone().ok_or_else(|| {
-            AssetError::data(program.name, "the garment program produced no normal map")
-        })?;
-        let color_png =
-            human_face::png(painted.width, painted.height, &painted.rgba).map_err(from_human)?;
-        let normal_png =
-            human_face::png(painted.width, painted.height, &normal_rgba).map_err(from_human)?;
-        let color_path = format!("textures/{}.png", ContentDigest::of(&color_png));
-        let normal_path = format!("textures/{}.png", ContentDigest::of(&normal_png));
-        if !painted_textures.iter().any(|(path, _)| path == &color_path) {
-            painted_textures.push((color_path.clone(), color_png));
-        }
-        if !painted_textures
-            .iter()
-            .any(|(path, _)| path == &normal_path)
-        {
-            painted_textures.push((normal_path.clone(), normal_png));
-        }
-        texture_paths.insert(program.name.to_string(), (color_path, normal_path));
-    }
-
-    let mut prepared: Vec<PreparedGarment> = Vec::new();
-    for human_clothes::generators::Garment {
-        name,
-        mesh,
-        fitted,
-        z_depth,
-    } in &garments
-    {
-        let asset_id = AssetId::new(format!("{package}/clothes/{name}")).map_err(from_human)?;
-        let material_id =
-            AssetId::new(format!("{package}/materials/{name}")).map_err(from_human)?;
-        let attachment =
-            imported_attachment(&asset_id, &base, mesh, fitted, &material_id, *z_depth)?;
-        let (color_texture, normal_texture) = texture_paths
-            .get(&**name)
-            .map(|(color, normal)| (Some(color.clone()), Some(normal.clone())))
-            .unwrap_or((None, None));
-        let material = default_materials(&material_id, name, color_texture, normal_texture);
-        prepared.push(PreparedGarment {
-            name: name.to_string(),
-            asset_id,
-            material_id,
-            attachment,
-            material,
-            z_depth: *z_depth,
-        });
-    }
 
     let (mut sewn, mut images) = super::wardrobe::sew(core, &package, sewing)?;
     if let Some(source) = wardrobe_source {
@@ -631,7 +511,7 @@ pub fn build_generated_wardrobe(
             used_paths.insert(path.clone());
         }
     }
-    for (path, bytes) in painted_textures.iter().map(|(p, b)| (p, b)).chain(&images) {
+    for (path, bytes) in &images {
         if used_paths.insert(path.clone()) {
             writer.write(path, PayloadKind::Texture, bytes)?;
         }
@@ -643,12 +523,11 @@ pub fn build_generated_wardrobe(
             id: model_id.clone(),
             digest: base.digest,
             logical_vertices: base.logical_positions.len(),
-            decision: "Generated garments fitted to the hm08 rest pose by human_clothes. The fitting algorithm is ported from MakeClothes (MIT, Copyright (c) 2019 makehumancommunity) with the containing-triangle and automatic-hidden-vertex changes.".to_string(),
+            decision: "Garments sewn on the hm08 rest pose by human_clothes. The scales of the offsets follow MakeClothes (MIT, Copyright (c) 2019 makehumancommunity).".to_string(),
         }],
     )?;
-    used_paths.insert("compatibility.json".to_string());
     let mut notice = format!(
-        "The garments in this revision were generated by human_clothes (trousers, shoes, tunic, belt and buckle) and fitted to the hm08 base from {} (CC0).\n\nThe fitting method is ported from MakeClothes of the makehumancommunity community plugins (https://github.com/makehumancommunity/community-plugins-makeclothes), MIT License, Copyright (c) 2019 makehumancommunity.\n",
+        "The garments in this revision were sewn by human_clothes from pattern programs of this project, on the hm08 base from {} (CC0). Their fabrics and trims are painted by programs of this project too.\n\nThe scales of the offsets follow MakeClothes of the makehumancommunity community plugins (https://github.com/makehumancommunity/community-plugins-makeclothes), MIT License, Copyright (c) 2019 makehumancommunity.\n",
         core.manifest.id.as_str()
     );
     if copied_proxies > 0 {
@@ -661,66 +540,8 @@ pub fn build_generated_wardrobe(
         PayloadKind::Notice,
         notice.as_bytes(),
     )?;
-    used_paths.insert("notices/generated.txt".to_string());
     for (id, location) in &copied_assets {
         writer.manifest.assets.insert(id.clone(), location.clone());
-    }
-
-    for (index, garment) in prepared.iter().enumerate() {
-        let mut attachment_path = format!("attachments/generated-{}.hbin", garment.name);
-        let mut attachment_suffix = index;
-        while used_paths.contains(&attachment_path) {
-            attachment_suffix += 1;
-            attachment_path = format!(
-                "attachments/generated-{}-{attachment_suffix}.hbin",
-                garment.name
-            );
-        }
-        let mut material_path = format!("materials/generated-{}.json", garment.name);
-        let mut material_suffix = index;
-        while used_paths.contains(&material_path) {
-            material_suffix += 1;
-            material_path = format!(
-                "materials/generated-{}-{material_suffix}.json",
-                garment.name
-            );
-        }
-        writer.write(
-            &attachment_path,
-            PayloadKind::Attachment,
-            &codec::attachment::encode_attachment(&garment.attachment)?,
-        )?;
-        writer.write_json(&material_path, PayloadKind::Material, &garment.material)?;
-        used_paths.insert(attachment_path.clone());
-        used_paths.insert(material_path.clone());
-        writer.manifest.assets.insert(
-            garment.asset_id.clone(),
-            AssetLocation {
-                kind: AssetKind::Attachment,
-                payloads: vec![attachment_path],
-                dependencies: vec![model_id.clone(), garment.material_id.clone()],
-            },
-        );
-        writer.manifest.assets.insert(
-            garment.material_id.clone(),
-            AssetLocation {
-                kind: AssetKind::Material,
-                payloads: vec![material_path],
-                dependencies: Vec::new(),
-            },
-        );
-        catalog.attachments.insert(
-            garment.asset_id.clone(),
-            AttachmentEntry {
-                compatibility: CompatibleAsset {
-                    models: BTreeSet::from([base.digest]),
-                },
-                slots: BTreeSet::from([AttachmentSlot::Clothes]),
-                default_material: garment.material_id.clone(),
-                z_depth: garment.z_depth,
-            },
-        );
-        catalog.materials.insert(garment.material_id.clone());
     }
 
     for garment in &sewn {
@@ -781,16 +602,6 @@ pub fn build_generated_wardrobe(
             license_evidence: "notices/generated.txt".to_string(),
         });
     }
-    for program in human_clothes::programs::ALL {
-        inputs.push(SourceFile {
-            root: "human_clothes".to_string(),
-            path: format!("programs/{}.iprop", program.name),
-            bytes: program.bytes.len() as u64,
-            digest: program.digest(),
-            license: "MIT (this project)".to_string(),
-            license_evidence: "notices/generated.txt".to_string(),
-        });
-    }
     for (folder, name, bytes) in human_clothes::wardrobe::programs() {
         inputs.push(SourceFile {
             root: "human_clothes".to_string(),
@@ -811,19 +622,12 @@ pub fn build_generated_wardrobe(
     let report = ImportReport {
         complete: true,
         counts: BTreeMap::from([
-            ("attachments".to_string(), prepared.len() + sewn.len()),
-            ("materials".to_string(), prepared.len() + sewn.len()),
+            ("attachments".to_string(), sewn.len()),
+            ("materials".to_string(), sewn.len()),
             ("proxies".to_string(), copied_proxies),
-            (
-                "textures".to_string(),
-                painted_textures.len() + images.len(),
-            ),
+            ("textures".to_string(), images.len()),
         ]),
-        imported: vec![
-            "Generated trousers, shoes, tunic, belt and buckle fitted with human_clothes."
-                .to_string(),
-            "Garments sewn from pattern programs by human_clothes.".to_string(),
-        ],
+        imported: vec!["Garments sewn from pattern programs by human_clothes.".to_string()],
         unsupported: Vec::new(),
         diagnostics: Vec::new(),
     };

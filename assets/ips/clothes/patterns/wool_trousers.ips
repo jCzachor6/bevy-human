@@ -69,7 +69,7 @@ asset WoolTrousers {
           across = 1.08
           if (r >= 4) { across = lerp(1.14, 1.22, smoothstep(4.0, 8.0, float(r))) }
           // The cloth is longer than the leg around the knee.
-          long = 1.03 + 0.17 * exp(0.0 - (float(r) - 8.0) * (float(r) - 8.0) * 0.45)
+          long = 1.03 + 0.11 * exp(0.0 - (float(r) - 8.0) * (float(r) - 8.0) * 0.45)
           out = 4.0
           if (r >= 5 && old == 1) { across = across + 0.06; long = long + 0.16 * smoothstep(5.0, 8.0, float(r)) }
           if (r >= 10) { across = 1.03; long = 1.0; out = 2.5 }

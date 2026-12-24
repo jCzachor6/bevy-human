@@ -123,8 +123,8 @@ pub const GARMENTS: &[Garment] = garments![
     "plain-bracers" "leather_bracers" {"gloves" = 0.0, "plain" = 1.0} Woman "Arm" 310 [];
     "linen-gown" "linen_underdress" {"short" = 1.0} Woman "Torso" 160 ["leather-boots"];
     "coat-dress" "wool_dress" {"coat" = 1.0} Woman "Torso" 200 ["linen-gown"];
-    "wool-hood" "hooded_cape" {"open" = 1.0} Woman "Torso" 340 ["coat-dress"];
-    "shoulder-strap" "crossed_straps" {"single" = 1.0} Woman "Torso" 380 ["coat-dress", "wool-hood"];
+    "shoulder-strap" "crossed_straps" {"single" = 1.0} Woman "Torso" 330 ["coat-dress"];
+    "wool-hood" "hooded_cape" {"open" = 1.0} Woman "Torso" 340 ["coat-dress", "shoulder-strap"];
     "bodice-strap" "crossed_straps" {"single" = 1.0} Woman "Torso" 380 ["laced-bodice"];
     "rope-belt" "rope_belt" Woman "Torso" 400 ["gathered-skirt", "laced-bodice", "patched-apron"];
     "sack-and-comb" "belt_things" {"sack" = -34.0, "comb" = 33.0} Woman "Torso" 410 ["gathered-skirt", "laced-bodice", "patched-apron"];
@@ -142,7 +142,7 @@ pub const GARMENTS: &[Garment] = garments![
     "torn-vest" "open_vest" Man "Torso" 210 ["loose-shirt"];
     "fine-shirt" "loose_shirt" {"fine" = 1.0} Man "Torso" 110 ["wool-trousers"];
     "waistcoat" "open_vest" {"fine" = 1.0} Man "Torso" 210 ["fine-shirt"];
-    "cloth-sash" "cloth_sash" Man "Torso" 395 ["fine-shirt", "waistcoat"];
+    "cloth-sash" "cloth_sash" Man "Torso" 395 ["fine-shirt"];
     "stitched-cuirass" "stitched_cuirass" Man "Torso" 300 [];
     "collar-shirt" "loose_shirt" {"collar" = 1.0} Man "Torso" 110 ["wool-trousers"];
     "leather-jerkin" "stitched_cuirass" {"neat" = 1.0} Man "Torso" 300 [];
