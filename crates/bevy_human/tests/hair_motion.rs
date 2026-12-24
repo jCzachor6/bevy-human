@@ -82,13 +82,16 @@ fn render_app() -> App {
     app
 }
 
+/// A human whose hair moves alone. A garment that moves has meshes of its own for each actor.
 fn recipe(name: &str) -> human_core::recipe::HumanRecipe {
     let path = format!(
         "{}/../../assets/humans/hair-{name}.human.json",
         env!("CARGO_MANIFEST_DIR")
     );
     let text = std::fs::read_to_string(path).unwrap();
-    HumanRecipe::from_json(&text).unwrap().into_recipe()
+    let mut recipe = HumanRecipe::from_json(&text).unwrap().into_recipe();
+    recipe.physics.cloth.enabled = false;
+    recipe
 }
 
 /// Update the app until the human of a root has all its details.
