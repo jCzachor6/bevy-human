@@ -222,6 +222,7 @@ one mesh entity for each surface (`HumanPart`) and one entity for each joint (`H
 | `HumanBuildState` | `Pending`, `Loading`, `Building`, `Ready`, or `Failed`. |
 | `HumanStage` | `Simple` or `Complete`: whether [the details are there](#a-human-appears-at-once). |
 | `HumanActive` | The generation that is shown, with bounds and counts. |
+| `HumanBuildTimes` | How long each step of the latest build took on its worker. |
 | `HumanSkeleton` | Joint entities and names. The first `canonical_joints` entries belong to the selected rig profile. |
 | `HumanAnimation` | Clip playback. Present when the human plays a clip. |
 | `HumanRootMotion` | Root motion for the `extract` policy: `delta` is the offset from the playback origin, `step` is the motion of the last frame. |

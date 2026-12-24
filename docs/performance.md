@@ -25,6 +25,9 @@ The picture has 1920 x 1080 pixels and four samples per pixel, with one light an
 | `--scene NAME` | Measure this scene. Give it several times for several scenes. |
 | `--recipe FILE` | Use this recipe. Give it several times: the actors take turns. |
 | `--rounds N`, `--frames N` | How often, and how many frames. The defaults are 5 and 60. |
+| `--start` | Measure only how the humans appear, and no frame after that. |
+| `--complete` | Show no simple form: each human appears when all of it is there. |
+| `--disk FOLDER` | Keep the painted images in this folder. The next run with it reads them. |
 | `--json FILE` | Write all values. |
 | `--pictures FOLDER` | Write a picture of each scene, to see what was measured. |
 
@@ -32,6 +35,8 @@ How the values come about:
 
 - Each scene runs in a process of its own. The start is the time from the request to the first complete picture, with all
   shaders compiled. The files are in the memory of the operating system.
+- A human [appears in a simple form](integration.md#a-human-appears-at-once) first. `first` and `all` are the times until
+  the first human and until all of them show it, and `ready` is the time until all of them are complete.
 - `build` gives the stages of the first build on its worker: reading, shape, paint, blocks (smaller levels and compression)
   and meshes. A host reads them from the component `HumanBuildTimes`.
 - The app and the renderer take turns, and each frame ends before the next begins. So the time of each part is its own. A
