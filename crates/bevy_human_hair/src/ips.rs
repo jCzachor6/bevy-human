@@ -5,7 +5,7 @@ use crate::{
     layout::{MAX_GUIDES, MAX_KNOTS, PointLists, integer, tile},
     of_kind,
 };
-use human_core::{ErrorCode, HumanResult};
+use human_core::{ContentDigest, ErrorCode, HumanResult};
 use infinite_props::{Generated, ImageKind, InputValue, OutputKind, Program, Request};
 use std::{
     collections::BTreeMap,
@@ -136,14 +136,37 @@ fn append(own: &mut PointLists, more: PointLists) {
     }
 }
 
+const VARIANTS: usize = 4;
+
 /// Four shared fiber variants. Varying the head and the dye does not allocate
 /// more copies. Each variant contains all fiber types.
 pub fn atlas(seed: u32) -> HumanResult<Arc<FiberAtlas>> {
-    static ATLASES: [OnceLock<HumanResult<Arc<FiberAtlas>>>; 4] = [const { OnceLock::new() }; 4];
-    let variant = seed as usize % ATLASES.len();
+    atlas_or(seed, || None)
+}
+
+/// The atlas of a seed. `kept` brings one that a host kept under [`atlas_key`]. It runs only
+/// where this process has no atlas for the seed yet, and without a result the program paints.
+pub fn atlas_or(
+    seed: u32,
+    kept: impl FnOnce() -> Option<FiberAtlas>,
+) -> HumanResult<Arc<FiberAtlas>> {
+    static ATLASES: [OnceLock<HumanResult<Arc<FiberAtlas>>>; VARIANTS] =
+        [const { OnceLock::new() }; VARIANTS];
+    let variant = seed as usize % VARIANTS;
     ATLASES[variant]
-        .get_or_init(|| paint(variant as u32).map(Arc::new))
+        .get_or_init(|| {
+            kept()
+                .map_or_else(|| paint(variant as u32), Ok)
+                .map(Arc::new)
+        })
         .clone()
+}
+
+/// What the atlas of a seed depends on, beside the version of the runtime.
+pub fn atlas_key(seed: u32) -> ContentDigest {
+    let mut content = ContentDigest::of(FIBERS).0.to_vec();
+    content.push((seed as usize % VARIANTS) as u8);
+    ContentDigest::of(&content)
 }
 
 fn paint(variant: u32) -> HumanResult<FiberAtlas> {

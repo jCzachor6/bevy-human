@@ -2,7 +2,7 @@
 use super::{
     backdrop::{BackdropMaterial, BackdropValues, mesh},
     environment,
-    script::LookName,
+    script::{self, LookName},
     set,
 };
 use bevy::{
@@ -24,6 +24,20 @@ struct Lamp {
     /// The radius of the front in meters. A larger lamp has softer shadows.
     radius: f32,
     shadows: bool,
+}
+
+impl Lamp {
+    fn of(lamp: &script::Lamp) -> Result<Self, String> {
+        let color = Srgba::hex(&lamp.color).map_err(|e| format!("the lamp {}: {e}", lamp.color))?;
+        Ok(Self {
+            from: Vec3::from(lamp.from),
+            aim: Vec3::from(lamp.aim),
+            lux: lamp.lux,
+            color: color.into(),
+            radius: lamp.radius,
+            shadows: lamp.shadows,
+        })
+    }
 }
 
 struct Look {
@@ -136,14 +150,19 @@ fn look(name: LookName) -> Look {
     }
 }
 
-/// Light the stage and dress the camera. `backdrop` replaces the colour of the look.
+/// Light the stage and dress the camera. `backdrop` replaces the colour of the look, and `lamps`
+/// are added to its own.
 pub(super) fn dress(
     world: &mut World,
     camera: Entity,
     name: LookName,
     backdrop: Option<&str>,
+    lamps: &[script::Lamp],
 ) -> Result<(), String> {
-    let look = look(name);
+    let mut look = look(name);
+    for lamp in lamps {
+        look.lamps.push(Lamp::of(lamp)?);
+    }
     let cube = environment::cube(look.scene)?;
     let cube = world.resource_mut::<Assets<Image>>().add(cube);
     let section = ColorGradingSection {

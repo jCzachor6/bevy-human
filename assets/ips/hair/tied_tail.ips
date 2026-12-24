@@ -224,6 +224,8 @@ asset TiedTail {
     width = 0.085 to 0.110
     point = 0.5
     if (close) { width = 0.060 to 0.080; point = 0.35 }
+    // From the temples on the rows part, because the outline turns.
+    width = width * lerp(1.0, 1.35, smoothstep(0.5, 0.9, abs(s.azimuth)))
     rise = 0.004 to 0.024
     stream.pop()
     for k in 0..7 {

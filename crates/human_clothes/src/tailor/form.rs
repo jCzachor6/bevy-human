@@ -30,6 +30,12 @@ fn arm(p: Vec3) -> bool {
     p.x.abs() > 0.185 && p.y > 0.12
 }
 
+/// A vertex of the head, by its place on the reference body: above the plane from the point of
+/// the chin to the middle of the neck.
+fn head(p: Vec3) -> bool {
+    p.y > 0.619 - 0.185 * (p.z - 0.142)
+}
+
 /// A vertex between the shoulder and the elbow, away from both, by its place on the reference
 /// body.
 fn upper_arm(p: Vec3) -> bool {
@@ -108,6 +114,8 @@ pub struct Form {
     pub(super) tights: Surface,
     pub(super) skirt: Surface,
     pub(super) body: Surface,
+    /// The polygons of the body. The game hides whole ones.
+    pub(super) skin: Vec<Vec<u32>>,
     /// The middle of the tights above the hips. No arm moves it.
     pub(super) trunk: Surface,
     /// The middle of the skirt behind the legs. Both legs move it by half, so it stays straight
@@ -143,6 +151,9 @@ impl Form {
             surface("helper-skirt"),
             surface("body"),
         );
+        let skin = model.polygons.iter().filter(|p| p.group == "body");
+        let skin = skin.map(|p| p.corners.iter().map(|c| c.logical_vertex).collect());
+        let skin = skin.collect();
         let solid = |s: &Surface| s.triangles.clone();
         let (a, b) = (solid(&tights), solid(&body));
         let field = Field::new(
@@ -196,6 +207,7 @@ impl Form {
             tights,
             skirt,
             body,
+            skin,
             trunk,
             back,
             sleeve,
@@ -208,6 +220,11 @@ impl Form {
     /// The logical vertices of the body.
     pub fn positions(&self) -> &[Vec3] {
         &self.positions
+    }
+
+    /// Whether a logical vertex lies on the head.
+    pub(super) fn on_head(&self, id: u32) -> bool {
+        head(self.reference[id as usize])
     }
 
     /// Carry a point beside the standard body to the same place beside this body. Only cloth

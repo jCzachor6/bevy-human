@@ -144,7 +144,7 @@ or it hangs from strap *k* (200 + *k*).
 | --- | --- | --- |
 | `cut` | point | The distance between vertices at full detail, and between two layers of the cloth |
 | `size` | point | The size of the whole sheet |
-| `limits` | point | The triangles that the panels keep, and how far under the cloth the skin is hidden |
+| `limits` | point | The triangles that the panels keep, and how far under the cloth the skin is hidden. The head always stays visible, and so does a polygon that would be hidden alone |
 | `whole` | point | 1 if the garment lies over the whole cloth under it, not only over the parts that swing |
 | `stays` | rect | Arms that hang down while the cloth settles, as rows of balls. For a cloak |
 | `fabric` | rect | The thickness, mass, stretch and bend for the motion in the game |

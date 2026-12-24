@@ -35,7 +35,7 @@ The import read only asset data. It executed no source application code.
 The extension depends on the exact core revision.
 Revision `sewn-hm08-v4` has the sewn garments of [eleven outfits](wardrobe.md#the-outfits) and the proxy, and none of the
 five garments of `generated-hm08-v3`.
-The recipes `study/clothes-*` use it. The other example recipes use `generated-hm08-v3`. Revision `generated-hm08-v2` added a plum tunic with a laced neck and side vents,
+The example recipes use it. `generated-hm08-v3` stays for recipes of earlier releases. Revision `generated-hm08-v2` added a plum tunic with a laced neck and side vents,
 blue-grey trousers with a drawstring, and tall brown boots. The belt and its metal fittings use separate attachments.
 Use `clothes/shoes` for the boots. All five clothing IDs stay the same.
 Revision `generated-hm08-v3` has the same garments, proxy, and textures, byte for byte, and no hair:
@@ -119,8 +119,8 @@ Normals retain the complete surface context at mask boundaries.
 Its complete helper surface is never installed as the production body triangles.
 
 Masks are explicit asset data. This stage does not simulate cloth collision or infer masks for arbitrary stacked clothes.
-In the layer example, the tunic hides the trouser waistband. The boots hide the lower cuffs.
-Disable the tunic, belt, and buckle to see the drawstring. Disable the boots to see the full trouser legs.
+In the layer example, the shirt and the jerkin hide the waistband of the trousers, and the boots hide the lower cuffs.
+Disable the jerkin, the shirt and the belt to see the waistband, or the boots to see the full trouser legs.
 
 ## Sewn garments
 
@@ -189,7 +189,7 @@ The checked corpus contains these recipes. Values are normalized geometry contro
 | `dressed-heavy.human.json` | Weight `0.8`, muscle `0.6`, gender `1` |
 | `dressed-long-arms.human.json` | Both arm length details `0.6`, gender `1` |
 | `dressed-proxy.human.json` | Render the fitted `male-generic` proxy |
-| `dressed-layers.human.json` | Check the overlap between the trousers, tunic, belt, and boots |
+| `dressed-layers.human.json` | Check the overlap between the trousers, shirt, jerkin, belt, and boots |
 
 These are selected rest-fit cases. They do not qualify every combination of controls or animated clothing.
 Use the isolated part and reference views when adding another asset.

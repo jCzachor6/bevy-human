@@ -238,10 +238,9 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), HumanPlugin))
         .insert_resource(registry);
-    let mut recipe =
-        HumanRecipe::from_json(include_str!("../../../assets/humans/dressed.human.json"))
-            .unwrap()
-            .into_recipe();
+    let mut recipe = HumanRecipe::from_json(include_str!("recipes/dressed.human.json"))
+        .unwrap()
+        .into_recipe();
     let a = app
         .world_mut()
         .spawn((
@@ -486,11 +485,9 @@ fn whole_character_lod_keeps_the_walking_actor() {
     use bevy_human::prelude::*;
     let packs = PathBuf::from(std::env::var_os("HUMAN_TEST_PACKAGE_ROOT").unwrap());
     let registry = HumanPackageRegistry::from_package_root(packs).unwrap();
-    let mut recipe = HumanRecipe::from_json(include_str!(
-        "../../../assets/humans/dressed-walk.human.json"
-    ))
-    .unwrap()
-    .into_recipe();
+    let mut recipe = HumanRecipe::from_json(include_str!("recipes/dressed-walk.human.json"))
+        .unwrap()
+        .into_recipe();
     recipe.surface.material = Some("human.core/materials/skin-default".parse().unwrap());
     let mut app = App::new();
     app.add_plugins((

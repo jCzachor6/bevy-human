@@ -1,26 +1,33 @@
-//! The shadow of a narrow bar on skin, under each kind of lamp that has a shadow map. Light
+//! Pictures of a flat piece of skin.
+//!
+//! The first test draws the shadow of a narrow bar under each kind of lamp that has a shadow map. Light
 //! travels in the tissue, red light the farthest: so the edge of the shadow is soft and red. The
 //! shader takes 16 samples of the shadow map for it. The test compares them with the exact blur.
+//!
+//! The second one draws what an expression does to the skin: the tag of the mesh says how strongly it folds
+//! and how far the lips are apart.
 #![cfg(all(feature = "render", feature = "ips"))]
 use bevy::{
     app::PluginsState,
+    asset::RenderAssetUsages,
     camera::{CameraPlugin, Hdr, RenderTarget, ScalingMode},
     core_pipeline::{CorePipelinePlugin, tonemapping::Tonemapping},
     light::{
         CascadeShadowConfigBuilder, DirectionalLightShadowMap, LightPlugin, PointLightShadowMap,
     },
-    mesh::MeshPlugin,
+    mesh::{MeshPlugin, MeshTag},
     pbr::PbrPlugin,
     prelude::*,
     render::{
         RenderPlugin,
-        render_resource::{TextureFormat, TextureUsages},
+        render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages},
         view::screenshot::{Screenshot, ScreenshotCaptured},
     },
     window::ExitCondition,
 };
 use bevy_human::{
     HumanPlugin,
+    human_core::skin::expression,
     shading::{SkinMaterial, SkinShading},
 };
 use std::f32::consts::PI;
@@ -62,15 +69,17 @@ impl Lamp {
     }
 }
 
+/// The bytes of a picture, as a screen gets them.
 #[derive(Resource, Default)]
-struct Picture(Vec<[f32; 3]>);
+struct Picture(Vec<[u8; 3]>);
 
-/// The picture of the skin in linear colors. The light comes from the left at 45 degrees, so the
-/// shadow of the bar goes from `-BAR` to 0 on the x axis.
-fn picture(lamp: Lamp) -> Vec<[f32; 3]> {
+/// An app with a camera that looks at the x-y plane, and the picture that it draws to.
+fn stage() -> (App, Handle<Image>) {
     let mut app = App::new();
     // Not `DefaultPlugins`: where another crate of the same build has a window, they have the
-    // window backend, which runs only on the main thread.
+    // window backend, which runs only on the main thread. Such a crate can also turn on glTF or
+    // gizmos. Their systems have no plugin here, so they do nothing.
+    app.set_error_handler(bevy::ecs::error::ignore);
     app.add_plugins((
         MinimalPlugins,
         TransformPlugin,
@@ -89,7 +98,10 @@ fn picture(lamp: Lamp) -> Vec<[f32; 3]> {
         CameraPlugin,
         LightPlugin,
         CorePipelinePlugin,
-        PbrPlugin::default(),
+        PbrPlugin {
+            gltf_enable_standard_materials: false,
+            ..default()
+        },
     ))
     .add_plugins(HumanPlugin)
     .insert_resource(ClearColor(Color::BLACK))
@@ -122,6 +134,43 @@ fn picture(lamp: Lamp) -> Vec<[f32; 3]> {
         }),
         Transform::from_xyz(0.0, 0.0, 0.5).looking_at(Vec3::ZERO, Vec3::Y),
     ));
+    (app, target)
+}
+
+/// Draw some frames until the picture is there.
+fn shoot(mut app: App, target: Handle<Image>) -> Vec<[u8; 3]> {
+    for _ in 0..12 {
+        app.update();
+    }
+    app.world_mut()
+        .spawn(Screenshot::image(target))
+        .observe(receive);
+    for _ in 0..20 {
+        app.update();
+    }
+    std::mem::take(&mut app.world_mut().resource_mut::<Picture>().0)
+}
+
+fn receive(captured: On<ScreenshotCaptured>, mut picture: ResMut<Picture>) {
+    let data = captured.image.data.as_ref().unwrap();
+    let pixels = data.as_chunks::<4>().0.iter();
+    picture.0 = pixels.map(|&[r, g, b, _]| [r, g, b]).collect();
+}
+
+fn linear(byte: u8) -> f32 {
+    let value = f32::from(byte) / 255.0;
+    if value <= 0.04045 {
+        value / 12.92
+    } else {
+        ((value + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// The picture of the skin in linear colors. The light comes from the left at 45 degrees, so the
+/// shadow of the bar goes from `-BAR` to 0 on the x axis.
+fn picture(lamp: Lamp) -> Vec<[f32; 3]> {
+    let (mut app, target) = stage();
+    let world = app.world_mut();
     let skin = SkinMaterial {
         base: StandardMaterial {
             base_color: Color::linear_rgb(0.5, 0.5, 0.5),
@@ -194,34 +243,8 @@ fn picture(lamp: Lamp) -> Vec<[f32; 3]> {
             aimed,
         )),
     };
-    for _ in 0..12 {
-        app.update();
-    }
-    app.world_mut()
-        .spawn(Screenshot::image(target))
-        .observe(receive);
-    for _ in 0..20 {
-        app.update();
-    }
-    std::mem::take(&mut app.world_mut().resource_mut::<Picture>().0)
-}
-
-fn receive(captured: On<ScreenshotCaptured>, mut picture: ResMut<Picture>) {
-    let data = captured.image.data.as_ref().unwrap();
-    let linear = |byte: u8| {
-        let value = f32::from(byte) / 255.0;
-        if value <= 0.04045 {
-            value / 12.92
-        } else {
-            ((value + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    picture.0 = data
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|&[r, g, b, _]| [r, g, b].map(linear))
-        .collect();
+    let pixels = shoot(app, target);
+    pixels.iter().map(|pixel| pixel.map(linear)).collect()
 }
 
 /// The column of a place on the x axis.
@@ -289,13 +312,121 @@ fn the_edge_of_a_shadow_on_skin_is_soft_and_red_without_grain() {
             // pixels here. A shadow with the width of blue for all colors is off by 0.37 in red.
             let limit = [0.10, 0.18, 0.22][channel];
             // One pixel may differ from its column by the noise of the samples: the most in blue,
-            // which has few of them, 0.35 at present. It may not have the whole light, as a pixel
-            // has that misses the bar and shines in the middle of the shadow. Such pixels were off
-            // by 0.88.
+            // which has few of them. It may not have the whole light, as a pixel has that misses
+            // the bar and shines in the middle of the shadow.
             if most > limit || grain > 0.45 {
                 wrong.push((lamp, channel, most, grain));
             }
         }
     }
     assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// The pictures of a flat piece of the skin image, one for each tag, under a lamp from the side.
+/// `low` and `high` are the corners of the piece, and `shade` is the painted occlusion.
+fn pieces(tags: &[u32], [low, high]: [Vec2; 2], shade: f32) -> Vec<Vec<[u8; 3]>> {
+    let (mut app, target) = stage();
+    let world = app.world_mut();
+    let folds = &human_face::skin::relief().unwrap()[2];
+    let mut images = world.resource_mut::<Assets<Image>>();
+    let mut image = |edge: u32, levels: u32, pixels: Vec<u8>| {
+        let size = Extent3d {
+            width: edge,
+            height: edge,
+            depth_or_array_layers: 1,
+        };
+        let mut image = Image::new_uninit(
+            size,
+            TextureDimension::D2,
+            TextureFormat::Rgba8Unorm,
+            RenderAssetUsages::RENDER_WORLD,
+        );
+        image.data = Some(pixels);
+        image.texture_descriptor.mip_level_count = levels;
+        images.add(image)
+    };
+    let folds = image(folds.edge, folds.levels, folds.pixels.clone());
+    let flat = image(1, 1, vec![128, 128, 255, 255]);
+    let shade = image(1, 1, vec![(shade * 255.0) as u8, 128, 0, 0]);
+    let material = SkinMaterial {
+        base: StandardMaterial {
+            base_color: Color::linear_rgb(0.5, 0.4, 0.35),
+            normal_map_texture: Some(flat),
+            occlusion_texture: Some(shade),
+            ..default()
+        },
+        extension: SkinShading {
+            folds: Some(folds),
+            ..default()
+        },
+    };
+    let material = world.resource_mut::<Assets<SkinMaterial>>().add(material);
+    let wide = VIEW / tags.len() as f32;
+    let mut piece = Mesh::from(Rectangle::new(wide, VIEW));
+    let uvs = [
+        [high.x, low.y],
+        [low.x, low.y],
+        [low.x, high.y],
+        [high.x, high.y],
+    ];
+    piece.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs.to_vec());
+    piece.generate_tangents().unwrap();
+    let piece = world.resource_mut::<Assets<Mesh>>().add(piece);
+    for (i, tag) in tags.iter().enumerate() {
+        world.spawn((
+            Mesh3d(piece.clone()),
+            MeshMaterial3d(material.clone()),
+            MeshTag::with_type::<SkinMaterial>(*tag),
+            Transform::from_xyz((i as f32 + 0.5) * wide - 0.5 * VIEW, 0.0, 0.0),
+        ));
+    }
+    let lamp = DirectionalLight {
+        illuminance: 400.0,
+        ..default()
+    };
+    let place = Transform::from_xyz(-1.0, 1.0, 1.0).looking_at(Vec3::ZERO, Vec3::Y);
+    world.spawn((lamp, place));
+    let pixels = shoot(app, target);
+    let side = SIDE as usize;
+    assert_eq!(pixels.len(), side * side, "no picture");
+    let wide = side / tags.len();
+    (0..tags.len())
+        .map(|i| {
+            let rows = pixels.chunks(side);
+            rows.flat_map(|row| row[i * wide..(i + 1) * wide].iter().copied())
+                .collect()
+        })
+        .collect()
+}
+
+/// The largest difference of two pictures in steps of the screen.
+fn apart(a: &[[u8; 3]], b: &[[u8; 3]]) -> u8 {
+    let pairs = a.iter().flatten().zip(b.iter().flatten());
+    pairs.map(|(a, b)| a.abs_diff(*b)).max().unwrap()
+}
+
+#[test]
+#[ignore = "requires a native GPU"]
+fn an_expression_comes_without_steps_and_closed_lips_keep_their_paint() {
+    // The forehead over the right brow. The tag has six bits for its folds.
+    let window = expression::windows()[0];
+    let of = |at: Vec2| (at - window.offset) / window.scale;
+    let forehead = [Vec2::new(0.12, 0.08), Vec2::new(0.42, 0.42)]
+        .map(|at| of(at).yx())
+        .map(|at| at.clamp(window.low, window.high));
+    let forehead = [forehead[0].min(forehead[1]), forehead[0].max(forehead[1])];
+    let folds = pieces(&[0, 31, 32, 63], forehead, 1.0);
+    let whole = apart(&folds[0], &folds[3]);
+    let step = apart(&folds[1], &folds[2]);
+    println!("the folds differ from smooth skin by {whole}, and one step by {step}");
+    assert!(whole > 20, "{whole}");
+    assert!(step <= 2, "{step}");
+
+    // The line where the lips meet. The folds of the forehead do not touch it.
+    let lips = pieces(&[0, 63, 255 << 24], expression::lips(), 0.16);
+    assert_eq!(apart(&lips[0], &lips[1]), 0);
+    let light = |piece: &[[u8; 3]]| piece.iter().map(|pixel| u32::from(pixel[1])).sum::<u32>();
+    let [closed, open] = [0, 2].map(|i| light(&lips[i]));
+    println!("light on the line of the lips: {closed} closed, {open} open");
+    assert!(open > 2 * closed, "{closed} {open}");
 }
