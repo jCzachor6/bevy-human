@@ -258,7 +258,7 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         assert!(eyes.uvs[inner].x > eyes.uvs[outer].x + 0.5);
     }
     // Teeth: a closed crown for each tooth, the right half of the upper arch first. Then the gums.
-    const CROWN: usize = 8 * 12 + 1;
+    const CROWN: usize = 10 * 16 + 1;
     let crowns: Vec<&[Vec3]> = teeth.positions[..28 * CROWN].chunks(CROWN).collect();
     let middle = |crown: &[Vec3]| crown.iter().sum::<Vec3>() / crown.len() as f32;
     for (index, crown) in crowns.iter().enumerate() {
