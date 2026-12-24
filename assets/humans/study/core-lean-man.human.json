@@ -1,0 +1,88 @@
+{
+  "format": "bevy-human",
+  "id": "core-lean-man",
+  "packages": [
+    {
+      "id": "human.core",
+      "revision": "hm08-v1"
+    },
+    {
+      "id": "human.motion",
+      "revision": "people-v1"
+    },
+    {
+      "id": "human.wardrobe",
+      "revision": "generated-hm08-v3"
+    },
+    {
+      "id": "ual.core",
+      "revision": "desktop-ual1-v3"
+    }
+  ],
+  "model": "human.core/models/hm08",
+  "body": {
+    "gender": 1.0,
+    "age": 0.52,
+    "muscle": 0.62,
+    "weight": 0.38,
+    "height": 0.513,
+    "phenotype": {
+      "african": 0.05,
+      "asian": 0.05,
+      "caucasian": 0.9
+    }
+  },
+  "attachments": [
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/tunic"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/trousers"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/shoes"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/belt"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/buckle"
+    }
+  ],
+  "rig": {
+    "asset": "ual.core/rigs/ual1",
+    "skinning": "gpu4"
+  },
+  "modifiers": {
+    "armslegs/l-lowerleg-fat-decr|incr": -0.07,
+    "armslegs/l-lowerleg-muscle-decr|incr": -0.3,
+    "armslegs/l-upperarm-muscle-decr|incr": -0.07,
+    "armslegs/l-upperleg-fat-decr|incr": -0.24,
+    "armslegs/l-upperleg-muscle-decr|incr": -0.1,
+    "armslegs/r-lowerleg-fat-decr|incr": -0.07,
+    "armslegs/r-lowerleg-muscle-decr|incr": -0.3,
+    "armslegs/r-upperarm-muscle-decr|incr": -0.07,
+    "armslegs/r-upperleg-fat-decr|incr": -0.24,
+    "armslegs/r-upperleg-muscle-decr|incr": -0.1,
+    "measure/measure-bust-circ-decr|incr": -0.06,
+    "measure/measure-hips-circ-decr|incr": -0.11,
+    "measure/measure-lowerleg-height-decr|incr": 0.25,
+    "measure/measure-shoulder-dist-decr|incr": 0.19,
+    "measure/measure-underbust-circ-decr|incr": 0.04,
+    "measure/measure-upperleg-height-decr|incr": 0.11,
+    "measure/measure-waist-circ-decr|incr": 0.15
+  },
+  "hair": {
+    "style": "textured_crop",
+    "tint": "#4a3324",
+    "seed": 100
+  },
+  "face": {
+    "seed": 40
+  }
+}
