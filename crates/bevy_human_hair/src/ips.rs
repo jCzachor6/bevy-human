@@ -63,7 +63,7 @@ fn combed(style: HairStyle) -> Option<([f32; 4], i32)> {
     const PARTED: i32 = 1;
     const TIED: i32 = 2;
     match style {
-        HairStyle::LooseWaves => Some(([1.35, 1.7, 2.4, 3.0], PARTED)),
+        HairStyle::LooseWaves => Some(([0.45, 1.5, 2.4, 3.0], PARTED)),
         HairStyle::TexturedCrop => None,
         HairStyle::WovenBraid => Some(([1.62, 1.85, 1.7, 1.75], PARTED)),
         // The tie gives the direction.

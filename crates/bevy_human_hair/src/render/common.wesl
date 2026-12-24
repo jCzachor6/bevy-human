@@ -64,8 +64,9 @@ fn strand_share(s: Strand, P: vec3<f32>) -> f32 {
 struct Strand {
     // The position in the tile: x across it, y from the root to the tip.
     local: vec2<f32>,
-    // The distance from the root of the strip in meters.
+    // The distance from the root of the strip and the length of the strip, in meters.
     arc: f32,
+    length: f32,
     // The group value of the strip.
     group: f32,
     // How close the point lies to the edge of the hair: 1 on the edge, 0 from
@@ -96,7 +97,8 @@ fn strand_at(place: vec2<f32>, values: vec2<f32>) -> Strand {
     let code = floor(place.x) / 255.0;
     let group = floor(values.x / 1.25);
     let down = values.x - group * 1.25 - 0.1;
-    s.arc = max(down - START, 0.0) * code * code;
+    s.length = code * code;
+    s.arc = max(down - START, 0.0) * s.length;
     s.group = (group + 0.5) / 64.0;
     s.edge = saturate((fract(values.y) - 0.02) / 0.96);
     s.layer = min(u32(max(values.y, 0.0)), max(hair.tile_count, 1u) - 1u);
@@ -178,7 +180,7 @@ fn strand_coverage(s: Strand, fiber: vec4<f32>, flow: vec4<f32>, light: f32) -> 
     let grain = flow.y;
     // Only the outer hair shows its roots and sides. The hair below it stays closed, so
     // that the scalp does not show through.
-    let outer = smoothstep(0.7, 1.0, light);
+    let outer = smoothstep(0.59, 1.0, light);
     let dense = 1.0 - s.fine;
     // The fibers leave the scalp some way from the root of their strip, each bunch at its own
     // distance: up to 9 millimeters at the edge of the hair and up to 5 inside, so that no strip
@@ -187,15 +189,16 @@ fn strand_coverage(s: Strand, fiber: vec4<f32>, flow: vec4<f32>, light: f32) -> 
     if s.arc < 0.012 {
         let far = mix(0.55, 1.0, smoothstep(0.0, 0.3, s.edge));
         let start = 0.0002 + far * (0.0065 * grain * grain + 0.0025 * flow.w);
-        root = mix(1.0, smoothstep(start, start + 0.0012, s.arc), smoothstep(0.55, 0.85, light) * dense);
+        root = mix(1.0, smoothstep(start, start + 0.0012, s.arc), smoothstep(0.41, 0.78, light) * dense);
     }
     // The outer fibers of a dense strip end at different distances from its side.
     let side = min(s.local.x, 1.0 - s.local.x);
     let inset = 0.01 + 0.10 * grain;
     let border = smoothstep(inset, inset + 0.03, side);
     let closed = alpha * (1.0 + 0.6 * dense * (1.0 - outer));
-    // Deep in the hair a dense strip is whole up to its tip: many fibers lie there.
-    let deep = dense * (1.0 - smoothstep(0.35, 0.65, light));
+    // Deep in the hair a dense strip is whole up to its tip: many fibers lie there. At the edge of
+    // the hair the skin lies beside them, also below a lock that stands up.
+    let deep = dense * (1.0 - smoothstep(0.21, 0.52, light)) * (1.0 - smoothstep(0.0, 0.3, s.edge));
     let whole = deep * smoothstep(0.0, 0.03, side) * (1.0 - smoothstep(0.55, 0.8, s.local.y));
     var covered = max(closed * mix(1.0, border, dense * outer), whole);
     // Toward its edge, on the forehead and along the face, the hair thins out: one fiber after
