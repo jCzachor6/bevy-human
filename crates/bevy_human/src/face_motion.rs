@@ -21,7 +21,7 @@ use human_core::{
 pub struct HumanFaceMotion {
     /// One point for both eyes, in world coordinates. Points behind the head release the gaze.
     pub target: Option<Vec3>,
-    /// Blink on the lids that have no explicit pose control.
+    /// Blink. The lids close from where the expression has them, and open to it again.
     pub blink: bool,
     /// Set a stable seed for replay. Otherwise the entity selects the intervals.
     pub seed: Option<u32>,
@@ -175,11 +175,11 @@ impl Motion {
             }
             if s.blink > 0. {
                 // The fitted weights set the travel of each upper lid, and the lower
-                // lid assists a little. An explicit wink or expression still takes
-                // priority on that eye.
-                if !values.contains_key(upper) && !values.contains_key(lower) {
-                    values.insert(upper.into(), 0.94 * s.blink);
-                    values.insert(lower.into(), 0.14 * s.blink);
+                // lid assists a little. The lids start from where the expression has them:
+                // wide eyes close all the way, and an eye that winks stays shut.
+                for (id, shut) in [(upper, 0.94), (lower, 0.14)] {
+                    let control = values.entry(id.to_owned()).or_default();
+                    *control += (shut - *control).max(0.) * s.blink;
                 }
             }
         }

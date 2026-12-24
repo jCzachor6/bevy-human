@@ -45,13 +45,15 @@ for name in pupil lashes eyebrows teeth tongue; do
     echo "compiled $name.ips"
 done
 
-# The hairs of the brows and the lashes. These programs list them, and the geometry reads the
-# lists of the first four seeds without a runtime. One line is one hair: its row in `roots`,
-# then its row in `shapes`. A line with the name of a list and the seed starts each list.
+# The hairs of the brows and the lashes, and the crowns of the teeth. These programs list them, and the
+# geometry reads the lists of the first four seeds without a runtime. One line is one hair: its row in
+# `roots`, then its row in `shapes`. Any other list has its own rows. A line with the name of a
+# list and the seed starts each list.
 IPGEN="$(dirname "$(command -v "$IPC")")/ipgen"
 IMAGE="$(mktemp)"
 trap 'rm -f "$IMAGE"' EXIT
-for name in lashes eyebrows; do
+for table in lashes.hairs eyebrows.hairs teeth.shapes; do
+    name="${table%.*}"
     for seed in 0 1 2 3; do
         "$IPGEN" "$DEST/$name.iprop" --seed "$seed" -o "$IMAGE" | awk -v seed="$seed" '
             /"list":true/ {
@@ -79,7 +81,7 @@ for name in lashes eyebrows; do
                         print row_of[name, i] (paired ? " " row_of[shapes, i] : "")
                 }
             }'
-    done >"$DEST/$name.hairs"
+    done >"$DEST/$table"
 done
 
 mkdir -p "$DEST/skin"

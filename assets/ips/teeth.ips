@@ -1,26 +1,28 @@
-// teeth.ips: the teeth of one side of the mouth, 256x128, realistic style.
+// teeth.ips: the shapes of the teeth and of the gums, and their picture, 512x256, realistic style.
 //
 // Variety: low
 //
-// The image shows the right half of both dental arches of the character, seen from
-// the front: the right edge is the centre line between the central incisors, the left
-// edge is behind the last molar. The upper arch is in the top half (gum at the top,
-// each crown ends at the row y = 60); the lower arch is its mirror image in the bottom
-// half (each crown starts at the row y = 68, gum at the bottom). Each tooth has a
-// column of 32 pixels. A pixel without gum or tooth is transparent: the teeth mesh of
-// bevy-human cuts it out, so each tooth has its own outline. The mesh shows the last
-// 7 rows of each crown a second time, on the biting face of the tooth. Do not move
-// the end rows or the columns without the mesh.
-// Features: eight crowns for each arch (two incisors, a canine, two premolars, three
-// molars), a warmer neck on each crown, gum with a margin that rises over each crown.
+// The program lists the crowns of the left half of both arches from the middle to the back: two
+// incisors, a canine, two premolars and two molars. bevy-human sets them side by side on the
+// arch of the fitted head, lofts each crown from its rings, and lays the gum around their necks.
+//
+// The picture has a cell of 64x128 pixels for each tooth, with the neck at the top and the
+// biting edge at the bottom. The first incisor is in the cell at the right edge. The
+// upper arch is in the top half of the picture and the lower arch in the bottom half. The
+// first 64 columns are the gum of both arches, from its margin at the top to its depth.
+// Do not move the cells without the mesh.
+//
+// The lips and the cheeks keep the light away from the back of the mouth. The picture has this shade in
+// its colour: no lamp of a scene finds its way to a molar.
+// Features: a warmer neck, a cool, clear edge, faint stripes along the enamel, small
+// differences between neighbors, a gum with a pale margin and stippled flesh.
 // Inputs: `tint` forces the tooth colour (transparent rolls one).
 // Maps: wet, smooth enamel and wetter gums under a coat of saliva; light through the
-// thin edges of the crowns and through the gums; less ambient light at the necks of
-// the crowns and on the gum away from them.
-// The left half shows the mirror image; the mesh mirrors it.
+// thin edges of the crowns and through the gums; less ambient light toward the back
+// and under the lips.
 
 asset Teeth {
-  size 256x128
+  size 512x256
   input color tint = #00000000
   output roughness finish
   output clearcoat wet
@@ -28,146 +30,177 @@ asset Teeth {
   output thickness depth
   output ao occluded
 
-  const distribution typical = gaussian(mean=0.5, sigma=0.18)
-  // Each crown ends at this row. The mesh has its biting edge there.
-  const f32 tip = 60.0
-  // The crowns from the centre: incisors, canine, premolars, molars.
-  // 0: a flat cutting edge, 1: a point (canine), 2: a rounded chewing face.
-  const list<i32> kinds = [0, 0, 1, 2, 2, 2, 2, 2]
+  // One tooth in hundredths of a millimeter: its width along the arch, the height of its crown, its
+  // depth from the lip to the tongue, and how much shorter it is than the first one.
+  output list rect crowns
+  // How the tooth stands: its kind, how far it stands out of the arch in hundredths of a millimeter,
+  // its lean toward the lip and its turn about itself in tenths of a degree.
+  output list rect places
+  // Eight rings for each of the four kinds, from the root to the middle of the biting face, in thousandths:
+  // the height as a share of the crown, half of the width, and the distances of the front
+  // and of the back from the axis as shares of half of the depth.
+  output list rect rings
+  // For each kind: the number of points of its edge, how far the edge goes back
+  // between and beside them in hundredths of a millimeter, and how square the crown is.
+  output list rect edges
+  // The gum of an arch in hundredths of a millimeter: how far it reaches between two crowns, how
+  // thick its margin is, its height, and how far it swells over the roots.
+  output list rect gums
+
+  const distribution typical = gaussian(mean = 0.5, sigma = 0.18)
+
+  // The usual teeth of an adult: width, height, depth and how much shorter they are.
+  const list<f32> widths = [8.60, 6.70, 7.70, 7.10, 6.80, 10.20, 9.60,  5.30, 5.90, 6.80, 7.00, 7.10, 11.00, 10.40]
+  const list<f32> heights = [10.40, 9.20, 10.20, 8.60, 8.00, 7.40, 6.90,  8.80, 9.00, 10.20, 8.60, 8.00, 7.40, 6.90]
+  const list<f32> depths = [6.80, 6.00, 7.60, 8.60, 8.70, 10.60, 10.40,  5.80, 6.10, 7.30, 7.60, 8.00, 10.20, 10.00]
+  const list<f32> lifts = [0.0, 0.70, 0.10, 0.90, 1.20, 1.60, 2.10,  0.0, 0.05, -0.30, 0.50, 0.80, 1.00, 0.90]
+  // The first teeth lean to the lips, and the lower molars to the tongue.
+  const list<f32> leans = [9.0, 8.0, 2.0, -3.0, -5.0, -8.0, -10.0,  6.0, 5.0, 0.0, -6.0, -11.0, -17.0, -20.0]
+  // 0 is an incisor, 1 a canine, 2 a premolar and 3 a molar.
+  const list<i32> kinds = [0, 0, 1, 2, 2, 3, 3]
+  // How much light finds its way to each tooth of an open mouth.
+  const list<f32> light = [1.0, 0.95, 0.84, 0.68, 0.53, 0.40, 0.30]
 
   draw {
+    shapes()
+
     stream.push(seed.initial().fork("shade"))
-    ivory = #e6dcc4 to #f8f4ea with typical
-    gum = #b45c66 to #d4868a with typical
+    ivory = #cdbf9e to #e6dfcf with typical
+    gum = #a9515a to #c4767a with typical
     stream.pop()
     if (tint.a != 0) { ivory = color.set_a(tint, 255) }
 
     stream.push(seed.initial().fork("teeth"))
     for arch in 0..2 {
-      for k in 0..8 {
-        // Columns run from the centre (right edge) to the last molar (left edge).
-        left = 256.0 - float(k + 1) * 32.0
-        shade = color.shade(ivory, -2 to 2)
-        // Lower crowns are a little narrower.
-        gap = (1.0 to 2.0) + float(arch)
-        crown(left + gap * 0.5, 32.0 - gap, kinds[k], shade, arch)
-      }
+      for k in 0..7 { crown(448 - k * 64, arch * 128, color.shade(ivory, -2 to 2)) }
     }
     stream.pop()
-
-    // The gum covers the necks. Its margin rises over each crown and comes down
-    // between two crowns.
-    deep = color.scale(gum, 0.82)
+    stripes = noise.mask({64, 0}, {448, 256}, noise.mode_fbm, {0.10, 0.010}, 0.0, seed.initial().fork("stripes"), octaves = 2, softness = 0.8, comparison = noise.above, warp_amount = 0.0)
+    surface.paint(stripes, #fff6e212, blend = surface.source_over)
+    // The light that comes back from the flesh of the mouth is red.
     for arch in 0..2 {
-      for x in 0..256 {
-        local = (float(x % 32) + 0.5) / 32.0
-        margin = 19.0 + 9.0 * pow(abs(cos(3.1416 * local)), 1.6)
-        band(float(x), 0.0, 1.0, margin - 4.0, deep, arch)
-        band(float(x), margin - 4.0, 1.0, 3.0, gum, arch)
-        band(float(x), margin - 1.0, 1.0, 1.0, color.mix(gum, #f0c4c0, 0.35), arch)
-      }
+      for k in 0..7 { rect(448 - k * 64, arch * 128, 64, 128, color.set_a(#2c0f0c, int(255.0 * (1.0 - light[k])))) }
     }
 
-    // Material maps: a grey of 0 to 255 is the value of the map. Each map paints the
-    // crowns and then the gum over their necks, as the colour does.
-    layer rough(alpha=surface.source_over) {
-      crowns_grey(#4d4d4d, #4d4d4d)
-      gums_grey(#666666, #666666)
+    // The gum: a pale margin around the necks, then flesh that gets darker with its depth.
+    for y in 0..256 {
+      t = (float(y) + 0.5) / 256.0
+      tone = color.mix(color.mix(gum, #e8b4aa, 0.45), gum, smoothstep(0.02, 0.16, t))
+      rect(0, y, 64, 1, color.scale(tone, lerp(0.92, 0.40, smoothstep(0.10, 0.90, t))))
     }
+    stipple = noise.mask({0, 24}, {64, 232}, noise.mode_cell, {0.24, 0.24}, 0.22, seed.initial().fork("stipple"), octaves = 1, softness = 0.3, comparison = noise.below, warp_amount = 0.0)
+    surface.paint(stipple, #f0c0b830, blend = surface.source_over)
+
+    // Material maps: a grey of 0 to 255 is the value of the map.
+    layer rough(alpha = surface.source_over) { fill(#3d3d3d, #474747, #5c5c5c, #5c5c5c, 0.0) }
     finish = rough
-    layer film(alpha=surface.source_over) {
-      crowns_grey(#b4b4b4, #b4b4b4)
-      gums_grey(#ffffff, #ffffff)
-    }
+    layer film(alpha = surface.source_over) { fill(#c8c8c8, #c8c8c8, #ffffff, #ffffff, 0.0) }
     wet = film
-    layer scatter(alpha=surface.source_over) {
-      crowns_grey(#404040, #a0a0a0)
-      gums_grey(#8c8c8c, #8c8c8c)
-    }
+    layer scatter(alpha = surface.source_over) { fill(#404040, #a8a8a8, #9c9c9c, #9c9c9c, 0.0) }
     flesh = scatter
-    layer volume(alpha=surface.source_over) {
-      crowns_grey(#b4b4b4, #262626)
-      gums_grey(#ffffff, #ffffff)
-    }
+    layer volume(alpha = surface.source_over) { fill(#b4b4b4, #262626, #ffffff, #ffffff, 0.0) }
     depth = volume
-    layer occlusion(alpha=surface.source_over) {
-      crowns_grey(#c8c8c8, #ffffff)
-      gums_grey(#a0a0a0, #ffffff)
-    }
+    layer occlusion(alpha = surface.source_over) { fill(#8c8c8c, #e6e6e6, #b0b0b0, #505050, 1.0) }
     occluded = occlusion
   }
 
-  // Each crown in a grey that goes from `neck` at the gum to `edge` at the tip. The
-  // crowns roll what the colour rolls, from the same named stream, so each has its place.
-  crowns_grey(neck: color, edge: color) {
-    stream.push(seed.initial().fork("teeth"))
-    for arch in 0..2 {
-      for k in 0..8 {
-        left = 256.0 - float(k + 1) * 32.0
-        shade_roll = -2 to 2
-        gap = (1.0 to 2.0) + float(arch)
-        crown_grey(left + gap * 0.5, 32.0 - gap, kinds[k], arch, neck, edge)
+  // One crown in rows from its neck to its edge.
+  crown(left: i32, top: i32, shade: color) {
+    for r in 0..128 {
+      t = (float(r) + 0.5) / 128.0
+      // The dentin shows at the neck, and the edge has only enamel, which is cool and clear.
+      tone = color.mix(shade, #b08a54, 0.42 * (1.0 - smoothstep(0.02, 0.46, t)))
+      tone = color.mix(tone, #b9c0c4, 0.34 * smoothstep(0.76, 1.0, t))
+      // The lip shades the necks.
+      rect(left, top + r, 64, 1, color.scale(tone, lerp(0.72, 1.0, smoothstep(0.0, 0.40, t))))
+    }
+    // The sides turn away toward the next tooth.
+    for c in 0..9 {
+      side = color.set_a(#4a3220, int(64.0 * pow(1.0 - float(c) / 9.0, 1.6)))
+      rect(left + c, top, 1, 128, side)
+      rect(left + 63 - c, top, 1, 128, side)
+    }
+  }
+
+  // A map: a grey from the neck to the edge of each crown and one from the margin of the gum to its
+  // depth. With `shaded` it gets darker toward the back as the colour does.
+  fill(neck: color, edge: color, margin: color, deep: color, shaded: f32) {
+    for r in 0..128 {
+      t = (float(r) + 0.5) / 128.0
+      tone = color.mix(neck, edge, smoothstep(0.35, 1.0, t))
+      for k in 0..7 {
+        lit = lerp(1.0, light[k], shaded)
+        rect(448 - k * 64, r, 64, 1, color.scale(tone, lit))
+        rect(448 - k * 64, r + 128, 64, 1, color.scale(tone, lit))
       }
+    }
+    for y in 0..256 { rect(0, y, 64, 1, color.mix(margin, deep, (float(y) + 0.5) / 256.0)) }
+  }
+
+  shapes() {
+    stream.push(seed.initial().fork("shapes"))
+    // One person has larger teeth than the next one, and each tooth stands a little by itself.
+    large = lerp(0.97, 1.03, 0.0 to 1.0 with typical)
+    lively = lerp(0.3, 1.0, 0.0 to 1.0 with typical)
+    for i in 0..14 {
+      width = widths[i] * large * lerp(0.98, 1.02, 0.0 to 1.0 with typical)
+      height = heights[i] * large
+      lift = lifts[i] + lively * lerp(-0.18, 0.18, 0.0 to 1.0 with typical)
+      out = lively * lerp(-0.45, 0.45, 0.0 to 1.0 with typical)
+      lean = leans[i] + lively * lerp(-2.5, 2.5, 0.0 to 1.0 with typical)
+      turn = lively * lerp(-7.0, 7.0, 0.0 to 1.0 with typical)
+      crowns = {round(width * 100.0), round(height * 100.0), round(depths[i] * 100.0), round(lift * 100.0)}
+      places = {float(kinds[i % 7]), round(out * 100.0), round(lean * 10.0), round(turn * 10.0)}
     }
     stream.pop()
+
+    // An incisor: a flat front, a low ridge at the neck behind, and an edge as thin as a blade.
+    ring(-0.30, 0.64, 0.46, 0.66)
+    ring(0.00, 0.74, 0.74, 0.90)
+    ring(0.14, 0.83, 0.94, 1.00)
+    ring(0.36, 0.92, 1.00, 0.66)
+    ring(0.62, 0.98, 0.92, 0.16)
+    ring(0.86, 1.00, 0.72, -0.18)
+    ring(0.97, 0.95, 0.58, -0.26)
+    ring(1.00, 0.84, 0.47, -0.33)
+    // A canine: strong, with one point.
+    ring(-0.30, 0.62, 0.52, 0.72)
+    ring(0.00, 0.72, 0.80, 0.94)
+    ring(0.16, 0.83, 0.96, 1.00)
+    ring(0.38, 0.95, 1.00, 0.76)
+    ring(0.62, 1.00, 0.92, 0.36)
+    ring(0.84, 0.90, 0.72, 0.02)
+    ring(0.96, 0.66, 0.54, -0.18)
+    ring(1.00, 0.42, 0.42, -0.26)
+    // A premolar: one point outside and one inside, with a groove between them.
+    ring(-0.30, 0.66, 0.66, 0.66)
+    ring(0.00, 0.76, 0.86, 0.86)
+    ring(0.20, 0.87, 0.98, 0.98)
+    ring(0.46, 0.98, 1.00, 1.00)
+    ring(0.74, 1.00, 0.90, 0.90)
+    ring(0.95, 0.86, 0.68, 0.70)
+    ring(1.00, 0.68, 0.50, 0.54)
+    ring(0.76, 0.36, 0.14, 0.18)
+    // A molar: two points on each side around a hollow.
+    ring(-0.30, 0.78, 0.78, 0.78)
+    ring(0.00, 0.85, 0.90, 0.90)
+    ring(0.24, 0.94, 1.00, 1.00)
+    ring(0.52, 1.00, 0.98, 0.98)
+    ring(0.80, 0.97, 0.86, 0.87)
+    ring(0.96, 0.88, 0.70, 0.73)
+    ring(1.00, 0.76, 0.54, 0.58)
+    ring(0.74, 0.44, 0.22, 0.26)
+
+    edges = {0, 55, 270, 0}
+    edges = {1, 210, 230, 0}
+    edges = {1, 130, 240, 0}
+    edges = {2, 95, 290, 0}
+
+    gums = {360, 70, 1050, 60}
+    gums = {300, 60, 900, 50}
   }
 
-  // One crown as `crown` paints it, in rows from the neck to the tip.
-  crown_grey(left: f32, width: f32, kind: i32, arch: i32, neck: color, edge: color) {
-    top = 14.0
-    rows = int(tip - top)
-    for r in 0..rows {
-      y = top + float(r)
-      t = (float(r) + 0.5) / float(rows)
-      d = tip - y - 0.5
-      half = width * 0.5 * (0.84 + 0.16 * smoothstep(0.0, 0.45, t))
-      if (kind == 0 && d < 4.0) { half = half - (4.0 - d) * (4.0 - d) * 0.22 }
-      if (kind == 1 && d < 11.0) { half = half * (0.22 + 0.78 * pow(d / 11.0, 0.7)) }
-      if (kind == 2 && d < 6.0) { half = half * sqrt(1.0 - (6.0 - d) * (6.0 - d) / 36.0 * 0.7) }
-      middle = left + width * 0.5
-      band(middle - half, y, half * 2.0, 1.0, color.mix(neck, edge, smoothstep(0.5, 1.0, t)), arch)
-    }
-  }
-
-  // The gum as the colour paints it: `deep` away from the crowns, `near` at its margin.
-  gums_grey(deep: color, near: color) {
-    for arch in 0..2 {
-      for x in 0..256 {
-        local = (float(x % 32) + 0.5) / 32.0
-        margin = 19.0 + 9.0 * pow(abs(cos(3.1416 * local)), 1.6)
-        band(float(x), 0.0, 1.0, margin - 4.0, deep, arch)
-        band(float(x), margin - 4.0, 1.0, 4.0, near, arch)
-      }
-    }
-  }
-
-  // One row of the upper arch, or its mirror image in the lower arch.
-  band(x: f32, y: f32, w: f32, h: f32, tone: color, arch: i32) {
-    if (arch == 0) { rect(x, y, w, h, tone) } else { rect(x, 128.0 - y - h, w, h, tone) }
-  }
-
-  // One crown, painted in rows from the neck (under the gum) to the tip.
-  crown(left: f32, width: f32, kind: i32, shade: color, arch: i32) {
-    top = 14.0
-    rows = int(tip - top)
-    for r in 0..rows {
-      y = top + float(r)
-      t = (float(r) + 0.5) / float(rows)
-      // Distance to the tip in pixels.
-      d = tip - y - 0.5
-      // The crown is narrower at the neck.
-      half = width * 0.5 * (0.84 + 0.16 * smoothstep(0.0, 0.45, t))
-      if (kind == 0 && d < 4.0) { half = half - (4.0 - d) * (4.0 - d) * 0.22 }
-      if (kind == 1 && d < 11.0) { half = half * (0.22 + 0.78 * pow(d / 11.0, 0.7)) }
-      if (kind == 2 && d < 6.0) { half = half * sqrt(1.0 - (6.0 - d) * (6.0 - d) / 36.0 * 0.7) }
-      // A warmer neck, and a cooler, lighter edge at the tip.
-      tone = color.mix(shade, #d2b17c, 0.4 * (1.0 - smoothstep(0.15, 0.5, t)))
-      tone = color.mix(tone, #f2f6f8, 0.25 * smoothstep(0.78, 1.0, t))
-      middle = left + width * 0.5
-      band(middle - half, y, half * 2.0, 1.0, tone, arch)
-      // A darker line at each side separates the crowns.
-      band(middle - half, y, 1.0, 1.0, color.shade(tone, -5), arch)
-      band(middle + half - 1.0, y, 1.0, 1.0, color.shade(tone, -5), arch)
-    }
+  ring(height: f32, half: f32, front: f32, back: f32) {
+    rings = {round(height * 1000.0), round(half * 1000.0), round(front * 1000.0), round(back * 1000.0)}
   }
 }

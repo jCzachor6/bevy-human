@@ -2,13 +2,14 @@
 //!
 //! The eye helpers of the model give the center and the radius of each eye. The lashes grow on
 //! the edges of the fitted lids and the brows on the skin above the eyes, each side on its own
-//! anchors. Two helper strips supply the dental arches, and a separate helper the tongue. The
-//! images of the eyes, the teeth and the tongue show the right half of the character from the
+//! anchors. A helper strip supplies the line of the dental arches, and a separate helper the
+//! tongue. The images of the eyes and the tongue show the right half of the character from the
 //! front, with the nose at the right edge.
 
 pub mod eyebrows;
 pub mod lashes;
 pub mod strands;
+pub(crate) mod teeth;
 
 use crate::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult, Vec2, Vec3,
@@ -35,26 +36,6 @@ pub const EYE_IMAGE_ANGLE: f32 = 1.7;
 /// How far the middle of the cornea stands out of the eyeball, in radii. The lids are thicker,
 /// so a closed lid covers it.
 pub const CORNEA_HEIGHT: f32 = 0.07;
-/// The gum row and the row of the biting edge of the upper arch in the teeth image, as
-/// a part of the image height. `teeth.ips` ends each upper crown at the row 60 of 128;
-/// the edge is one row before that, where each crown is opaque. The lower arch is the
-/// mirror image in the bottom half.
-const TEETH_GUM_V: f32 = 0.02;
-const TEETH_TIP_V: f32 = 59.0 / 128.0;
-/// The biting face of a tooth shows the end of its crown again: this part of the
-/// crown, measured from the biting edge.
-const TEETH_FACE_V: f32 = 0.12;
-/// The depth of the biting face, as a part of the distance from the biting edge to the
-/// inner row of the helper: a thin edge for the incisors, a wide face for the molars.
-const TEETH_FACE_FRONT: f32 = 0.2;
-const TEETH_FACE_BACK: f32 = 0.7;
-/// The lower front teeth pass behind the upper front teeth: their edge is above the
-/// edge of the helper strip and nearer to the tongue. The two numbers are parts of
-/// the height of the wall. Without this the lower lip hides the lower teeth of an
-/// open mouth, because the two helper strips meet edge to edge below the lip line.
-const TEETH_OVERBITE_UP: f32 = 0.17;
-const TEETH_OVERBITE_IN: f32 = 0.07;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FaceKind {
     Eyes,
@@ -259,6 +240,7 @@ impl FaceKind {
         let values = match self {
             Self::Eyebrows => eyebrows::BrowShape::from_face(face).values(),
             Self::Lashes => lashes::LashShape::from_face(face).values(),
+            Self::Teeth => Vec::new(),
             _ => return None,
         };
         Some((self.seed(face), values))
@@ -462,7 +444,7 @@ pub(crate) fn build_part(
         FaceKind::Eyebrows => {
             return eyebrows::build(model, positions, face, weights);
         }
-        FaceKind::Teeth => teeth(model, positions)?,
+        FaceKind::Teeth => teeth::build(model, positions, face)?,
         FaceKind::Tongue => tongue(model, positions)?,
     };
     surface.part(kind, weights)
@@ -731,121 +713,6 @@ fn flip(indices: &mut [u32], first: usize) {
     for triangle in indices[first..].as_chunks_mut::<3>().0 {
         triangle.swap(1, 2);
     }
-}
-
-/// The two dental arches. Each helper strip has four rows along the arch: three rows of
-/// the outer wall, from the gum to the biting edge, and one row of the inner face. Each
-/// arch gets three faces with normals of their own: the wall, the biting face, and the
-/// inner face. The centre column maps to the right edge of the image on both sides,
-/// and the last molar to the left edge. The upper arch uses the top half of the image
-/// and the lower arch the bottom half; the biting face and the inner face show the
-/// crowns again from the biting edge. The edge of the lower incisors and canines is
-/// moved for the overbite; the molars keep the edge of the helper.
-fn teeth(model: &BaseModel, positions: &[Vec3]) -> HumanResult<Surface> {
-    let rest = &model.logical_positions;
-    let mut surface = Surface::default();
-    for (arch, name) in [UPPER_TEETH, LOWER_TEETH].into_iter().enumerate() {
-        let mut rows = grid(model, name)?;
-        // Columns run along the arch: there are more of them than rows.
-        if rows.len() > rows[0].len() {
-            rows = (0..rows[0].len())
-                .map(|column| rows.iter().map(|row| row[column]).collect())
-                .collect();
-        }
-        let columns = rows[0].len();
-        if rows.len() != 4 || columns < 3 {
-            return Err(error(format!(
-                "the group {name} is not a strip of four rows"
-            )));
-        }
-        // The inner face is the narrowest row. It is the last row.
-        let width = |row: &Vec<u32>| {
-            row.iter()
-                .map(|vertex| rest[*vertex as usize].x.abs())
-                .fold(0.0f32, f32::max)
-        };
-        if width(&rows[0]) < width(&rows[3]) {
-            rows.reverse();
-        }
-        let middle = (columns - 1) as f32 / 2.0;
-        // The biting edge of each column, and the inner rim of its biting face.
-        let edges: Vec<(Vec3, Vec3)> = (0..columns)
-            .map(|column| {
-                let [gum, edge, inner] = [0, 2, 3].map(|row| positions[rows[row][column] as usize]);
-                // 0 for the incisors, 1 from the second premolar on.
-                let fade =
-                    (((column as f32 - middle).abs() / middle - 0.25) / 0.35).clamp(0.0, 1.0);
-                let back = fade * fade * (3.0 - 2.0 * fade);
-                let across = (inner - edge) * Vec3::new(1.0, 0.0, 1.0);
-                let mut outer = edge;
-                if arch == 1 {
-                    outer += (Vec3::Y * TEETH_OVERBITE_UP
-                        + across.normalize_or_zero() * TEETH_OVERBITE_IN)
-                        * edge.distance(gum)
-                        * (1.0 - back);
-                }
-                let depth = TEETH_FACE_FRONT + (TEETH_FACE_BACK - TEETH_FACE_FRONT) * back;
-                (outer, outer + across * depth)
-            })
-            .collect();
-        let first = surface.positions.len();
-        let first_index = surface.indices.len();
-        // Each entry is one row of vertices: the helper row that gives its skin weights,
-        // its place in the image (0 at the gum, 1 at the biting edge), and its position
-        // (a helper row, the biting edge, or the inner rim of the biting face).
-        let face = 1.0 - TEETH_FACE_V;
-        let bands = [
-            // The wall.
-            (0, 0.0, 0),
-            (1, 0.5, 0),
-            (2, 1.0, 1),
-            // The biting face.
-            (2, 1.0, 1),
-            (2, face, 2),
-            // The inner face.
-            (2, face, 2),
-            (3, 0.5, 0),
-        ];
-        for (row, down, place) in bands {
-            let upper = TEETH_GUM_V + down * (TEETH_TIP_V - TEETH_GUM_V);
-            let v = if arch == 0 { upper } else { 1.0 - upper };
-            for (column, vertex) in rows[row].iter().enumerate() {
-                let u = 1.0 - (column as f32 - middle).abs() / middle;
-                let position = match place {
-                    0 => positions[*vertex as usize],
-                    1 => edges[column].0,
-                    _ => edges[column].1,
-                };
-                surface.push(position, Vec2::new(u, v), *vertex);
-            }
-        }
-        for row in [0, 1, 3, 5] {
-            for column in 0..columns - 1 {
-                let a = (first + row * columns + column) as u32;
-                let (b, c, d) = (a + 1, a + columns as u32 + 1, a + columns as u32);
-                surface.indices.extend([a, b, c, a, c, d]);
-            }
-        }
-        // The outer wall faces away from the middle of the arch.
-        let centre = surface.positions[first..].iter().sum::<Vec3>()
-            / (surface.positions.len() - first) as f32;
-        let wall = (first + 3 * columns) as u32;
-        let outward: f32 = surface.indices[first_index..]
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .filter(|triangle| triangle.iter().all(|index| *index < wall))
-            .map(|triangle| {
-                let [a, b, c] = triangle.map(|index| surface.positions[index as usize]);
-                (b - a).cross(c - a).dot((a + b + c) / 3.0 - centre)
-            })
-            .sum();
-        if outward < 0.0 {
-            flip(&mut surface.indices, first_index);
-        }
-        surface.smooth(first);
-    }
-    Ok(surface)
 }
 
 /// The helper volume of the tongue. The image is projected flat from above on the rest
@@ -1233,156 +1100,6 @@ mod tests {
             // Far away only the bed is left.
             assert_eq!(!hairs.is_empty(), level < DetailLevel::L2, "{level:?}");
         }
-    }
-
-    /// A strip of four rows by five columns around a half circle: three rows of the
-    /// outer wall and one inner row of a smaller radius. `gum` is the height of the gum
-    /// row and `edge` the height of the biting edge.
-    fn arch(
-        positions: &mut Vec<Vec3>,
-        polygons: &mut Vec<Polygon>,
-        name: &str,
-        gum: f32,
-        edge: f32,
-    ) {
-        let first = positions.len() as u32;
-        for row in 0..4u32 {
-            let (radius, height) = match row {
-                0 => (0.03, gum),
-                1 => (0.03, (gum + edge) / 2.0),
-                2 => (0.03, edge),
-                _ => (0.02, (gum + edge) / 2.0),
-            };
-            for column in 0..5 {
-                let angle = std::f32::consts::PI * column as f32 / 4.0;
-                positions.push(Vec3::new(
-                    radius * angle.cos(),
-                    height,
-                    0.1 + radius * angle.sin(),
-                ));
-            }
-        }
-        for row in 0..3u32 {
-            for column in 0..4u32 {
-                let a = first + row * 5 + column;
-                let mut corners = [a, a + 1, a + 6, a + 5];
-                // Mixed winding, as an imported mesh can have it.
-                if (row + column) % 2 == 1 {
-                    corners.reverse();
-                }
-                polygons.push(quad(name, corners));
-            }
-        }
-    }
-
-    #[test]
-    fn each_dental_arch_is_a_strip_with_the_centre_at_the_right_edge_of_the_image() {
-        let (mut positions, mut polygons) = (Vec::new(), Vec::new());
-        arch(&mut positions, &mut polygons, UPPER_TEETH, 1.62, 1.60);
-        arch(&mut positions, &mut polygons, LOWER_TEETH, 1.58, 1.60);
-        let base = model(
-            positions.clone(),
-            polygons,
-            &[
-                (UPPER_TEETH, (0..20).collect()),
-                (LOWER_TEETH, (20..40).collect()),
-            ],
-        );
-        assert!(supported(&base, FaceKind::Teeth));
-        let surface = teeth(&base, &positions).expect("teeth");
-        // Seven rows for each arch: three of the wall, two of the biting face, two of
-        // the inner face. Four bands of four quads.
-        assert_eq!(surface.positions.len(), 2 * 7 * 5);
-        assert_eq!(surface.indices.len(), 2 * 4 * 4 * 6);
-        let face = 1.0 - TEETH_FACE_V;
-        for (index, (position, uv)) in surface.positions.iter().zip(&surface.uvs).enumerate() {
-            let (arch, band, column) = (index / 35, (index % 35) / 5, index % 5);
-            // The helper row that gives the skin weights, and the place in the image.
-            let (row, down) = [
-                (0, 0.0),
-                (1, 0.5),
-                (2, 1.0),
-                (2, 1.0),
-                (2, face),
-                (2, face),
-                (3, 0.5),
-            ][band];
-            let source = surface.sources[index] as usize;
-            assert_eq!(source, arch * 20 + row * 5 + column, "{index}");
-            // The centre column is at the right edge, each end of the arch at the left edge.
-            let u = 1.0 - (column as f32 - 2.0).abs() / 2.0;
-            // The upper arch uses the top half of the image, the lower arch the bottom
-            // half. The gum row is at the outer edge of its half, the biting edge at
-            // the middle.
-            let upper = TEETH_GUM_V + down * (TEETH_TIP_V - TEETH_GUM_V);
-            let v = if arch == 0 { upper } else { 1.0 - upper };
-            assert!(uv.distance(Vec2::new(u, v)) < 1e-6, "{index}: {uv}");
-            assert!((surface.normals[index].length() - 1.0).abs() < 1e-5);
-
-            // The edge of the lower front teeth is higher and nearer to the middle of
-            // the arch: the centre column has all of the overbite, the two end columns
-            // have none.
-            let front = [0.0, 0.19825, 1.0, 0.19825, 0.0][column] * arch as f32;
-            let lift = TEETH_OVERBITE_UP * 0.02 * front;
-            let helper = positions[source];
-            let radius = |point: Vec3| Vec2::new(point.x, point.z - 0.1).length();
-            match band {
-                // The rows of the helper.
-                0 | 1 | 6 => assert_eq!(*position, helper, "{index}"),
-                // The biting edge.
-                2 | 3 => {
-                    assert!((position.y - helper.y - lift).abs() < 2e-6, "{index}");
-                    let inward = TEETH_OVERBITE_IN * 0.02 * front;
-                    assert!(
-                        (radius(*position) - (0.03 - inward)).abs() < 2e-6,
-                        "{index}"
-                    );
-                }
-                // The inner rim of the biting face: at the height of the edge, and
-                // nearer to the inner row by a part of the distance of 0.01.
-                _ => {
-                    assert!((position.y - helper.y - lift).abs() < 2e-6, "{index}");
-                    let depth = [0.7, 0.600875, 0.2, 0.600875, 0.7][column];
-                    let inward = TEETH_OVERBITE_IN * 0.02 * front + 0.01 * depth;
-                    assert!(
-                        (radius(*position) - (0.03 - inward)).abs() < 2e-5,
-                        "{index}"
-                    );
-                }
-            }
-            // The wall of the upper arch is upright: its normals do not turn to the
-            // biting face at the edge. The biting face of the upper arch faces down.
-            // The biting face of the lower arch faces up; the overbite gives it a
-            // small slope along the arch.
-            let normal = surface.normals[index];
-            match (arch, band) {
-                (0, 0..=2) => assert!(normal.y.abs() < 1e-4, "{index}"),
-                (0, 3 | 4) => assert!(normal.y < -0.999, "{index}"),
-                (1, 3 | 4) => assert!(normal.y > 0.95, "{index}"),
-                _ => {}
-            }
-        }
-        // Each triangle of the outer wall faces away from the middle of the arch.
-        for triangle in surface.indices.as_chunks::<3>().0 {
-            if triangle.iter().any(|index| *index % 35 >= 15) {
-                continue;
-            }
-            let [a, b, c] = triangle.map(|index| surface.positions[index as usize]);
-            let out = (a + b + c) / 3.0 - Vec3::new(0.0, a.y, 0.1);
-            assert!((b - a).cross(c - a).dot(out) > 0.0);
-        }
-        // A strip of another shape is an error, not a wrong mesh.
-        let mut wide = Vec::new();
-        for (row, column) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
-            let a = row * 3 + column;
-            wide.push(quad(UPPER_TEETH, [a, a + 1, a + 4, a + 3]));
-        }
-        let bad = model(
-            vec![Vec3::ZERO; 9],
-            wide,
-            &[(UPPER_TEETH, (0..9).collect())],
-        );
-        assert!(teeth(&bad, &bad.logical_positions).is_err());
     }
 
     #[test]

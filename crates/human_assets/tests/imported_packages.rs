@@ -38,7 +38,7 @@ fn real_packages_resolve_the_native_body_and_all_240_ual_clips() {
     assert!(mh.catalog.pose_sets.contains_key(&pose_id));
     let pose = mh.load_pose_set(&pose_id).unwrap();
     assert_eq!(pose.body.len(), 57);
-    assert_eq!(pose.face.len(), 43);
+    assert_eq!(pose.face.len(), 39);
     assert!(mh.catalog.expressions.len() >= 3);
     let expression = mh
         .load_expression(&"human.core/expressions/smile".parse().unwrap())

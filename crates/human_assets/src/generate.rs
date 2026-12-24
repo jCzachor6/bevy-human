@@ -419,6 +419,8 @@ fn convert_pose_unit(unit: crate::data::ImportedPoseUnit) -> PoseUnit {
             .map(|channel| PoseChannel {
                 bone: channel.bone,
                 rotation: Quat::from_array(channel.rotation).normalize(),
+                translation: Vec3::from_array(channel.translation),
+                scale: Vec3::from_array(channel.scale),
             })
             .collect()
     };
@@ -453,6 +455,7 @@ pub fn pose_expression(
         name: imported.name,
         description: imported.description,
         units: imported.units,
+        half: imported.half,
     }))
 }
 

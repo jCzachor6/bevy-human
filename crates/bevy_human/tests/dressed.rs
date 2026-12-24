@@ -403,11 +403,9 @@ fn real_dressed_instances_share_static_meshes_and_keep_materials_and_reloads_pri
                 assert!(material.base_color_texture.is_some());
                 face_parts += 1;
             }
-            // The image of the teeth has a cut-out between the crowns, and the strips
-            // of the teeth show both of their sides.
             if id.as_str() == "human.face/parts/teeth" {
-                assert_eq!(material.alpha_mode, AlphaMode::Mask(0.5));
-                assert!(material.double_sided && material.cull_mode.is_none());
+                assert_eq!(material.alpha_mode, AlphaMode::Opaque);
+                assert!(!material.double_sided);
                 assert!(material.base_color_texture.is_some());
                 face_parts += 1;
             }
