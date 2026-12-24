@@ -376,11 +376,11 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
             assert!((*feet - *source - shift).length() < 3e-6);
         }
     }
-    let proxy = run(HumanRecipe::from_json(include_str!(
-        "recipes/dressed-proxy.human.json"
-    ))
-    .unwrap()
-    .into_recipe());
+    let proxy = run(
+        HumanRecipe::from_json(include_str!("recipes/dressed-proxy.human.json"))
+            .unwrap()
+            .into_recipe(),
+    );
     assert_eq!(proxy.logical_positions, dressed.logical_positions);
     assert!(proxy.body.positions.len() < dressed.body.positions.len());
     assert_surface(&proxy.body);
@@ -388,11 +388,9 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
         assert_eq!(original.geometry.positions, replaced.geometry.positions);
     }
 
-    let layers_recipe = HumanRecipe::from_json(include_str!(
-        "recipes/dressed-layers.human.json"
-    ))
-    .unwrap()
-    .into_recipe();
+    let layers_recipe = HumanRecipe::from_json(include_str!("recipes/dressed-layers.human.json"))
+        .unwrap()
+        .into_recipe();
     let layers = run(layers_recipe.clone());
     // The tunic masks the waistband and the boots mask the cuffs. Only
     // their declared helper masks can remove triangles from the trousers.
