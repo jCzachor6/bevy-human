@@ -35,6 +35,16 @@ impl<T: Asset> Upload<T> {
             .expect("unpublished worker image")
     }
 
+    /// The value while it is on the worker.
+    #[cfg(feature = "cloth-motion")]
+    pub(super) fn copy(&self) -> Option<T>
+    where
+        T: Clone,
+    {
+        let pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        pending.clone()
+    }
+
     pub(super) fn advance(&self, world: &mut World, budget: &mut usize) -> bool {
         if self.handle.get().is_some() {
             return true;

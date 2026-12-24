@@ -2,7 +2,7 @@
 //! hangs from the belt over the trousers and the boots.
 use super::{
     limbs::{Limbs, ROWS, Skin, TURNS},
-    solver::ClothFrame,
+    solver::{ClothFrame, YOUNG},
     *,
 };
 use crate::{HumanPackageRegistry, HumanPlugin, HumanRecipe, HumanRequest};
@@ -94,7 +94,7 @@ impl Player {
 struct Skirt {
     app: App,
     solver: Solver,
-    rig: Arc<ClothRig>,
+    dress: Arc<ClothDress>,
     mesh: Handle<Mesh>,
     part: GeneratedPart,
     free: Vec<f32>,
@@ -102,6 +102,8 @@ struct Skirt {
     below: Vec<(Vec3, Vec<Influence>)>,
     pairs: Vec<[usize; 2]>,
     frame: ClothFrame,
+    /// The starts that the next frames have time for.
+    starts: usize,
 }
 
 /// How a skirt lies: in millimeters and as shares of one.
@@ -117,7 +119,7 @@ struct Fit {
 impl Skirt {
     fn new(human: &HumanInspection) -> Self {
         let tunic: HumanAssetId = "human.wardrobe/clothes/tunic".parse().unwrap();
-        let mut wears = wears((&human.generated, &human.outfit), &HashSet::new(), None).unwrap();
+        let mut wears = wears(&human.generated, &human.outfit).unwrap();
         let worn = |wear: &Wear| wear.part.asset == tunic;
         let index = wears.iter().position(worn).unwrap();
         let skeleton = human.generated.rig.as_ref().unwrap();
@@ -175,7 +177,6 @@ impl Skirt {
             moving: Some(MovingWear {
                 free: loose,
                 fabric: Fabric::WOOL,
-                mesh,
             }),
         });
         let whole = human.generated.body.indices.iter();
@@ -186,7 +187,8 @@ impl Skirt {
             weights: &human.generated.body_weights,
             indices: &whole,
         };
-        let rig = ClothRig::new(body, &all, skeleton).unwrap().unwrap();
+        let rig = Arc::new(ClothRig::new(body, &all, skeleton).unwrap().unwrap());
+        let dress = ClothDress::new(rig, |_| Some(mesh.clone())).unwrap();
         drop(all);
 
         let mut app = App::new();
@@ -217,7 +219,7 @@ impl Skirt {
         let mesh = app
             .world_mut()
             .resource_mut::<Assets<Mesh>>()
-            .add(rig.mesh(0));
+            .add(dress.mesh(0));
         let frame = ClothFrame {
             joints: vec![Mat4::IDENTITY; skeleton.bones.len()],
             ..default()
@@ -226,13 +228,14 @@ impl Skirt {
         Self {
             app,
             solver: Solver::new(shader),
-            rig: Arc::new(rig),
+            dress: Arc::new(dress),
             mesh,
             part,
             free,
             below,
             pairs,
             frame,
+            starts: usize::MAX,
         }
     }
 
@@ -251,12 +254,13 @@ impl Skirt {
         };
         let input = Input {
             actor: ACTOR,
-            rig: self.rig.clone(),
-            meshes: vec![self.mesh.id()],
+            dresses: vec![(self.dress.clone(), vec![self.mesh.id()])],
             frame: self.frame.clone(),
         };
         let mut encoder = device.create_command_encoder(&default());
-        let report = self.solver.advance(&gpu, &mut encoder, &input);
+        let report = self
+            .solver
+            .advance(&gpu, &mut encoder, &input, &mut self.starts);
         gpu.queue.submit([encoder.finish()]);
         device.poll(PollType::wait_indefinitely()).unwrap();
         report.unwrap()
@@ -286,7 +290,7 @@ impl Skirt {
         copy.slice(..).map_async(MapMode::Read, |r| r.unwrap());
         device.poll(PollType::wait_indefinitely()).unwrap();
         let view = copy.slice(..).get_mapped_range().unwrap();
-        let words = self.rig.words().next().unwrap();
+        let words = self.dress.words().next().unwrap();
         view.chunks_exact(words.stride as usize * 4)
             .map(|vertex| {
                 Vec3::from_array(std::array::from_fn(|i| {
@@ -661,6 +665,48 @@ fn a_new_start_puts_a_raised_leg_under_the_skirt() {
         println!("start {k}: {fit:?}");
         assert!(fit.out < 0.04, "{k}: {fit:?}");
     }
+}
+
+#[test]
+#[ignore = "needs a GPU and the packages"]
+fn cloth_that_waits_for_its_start_goes_along_with_the_root() {
+    let human = Player::new(None).human();
+    let mut skirt = Skirt::new(&human);
+    skirt.start();
+    for _ in 0..180 {
+        skirt.step(1.0 / 60.0);
+    }
+    let still = skirt.places();
+    // The root jumps far away and turns, and the frames have no time for a start.
+    skirt.starts = 0;
+    skirt.frame.start = 1;
+    let turn = Quat::from_rotation_y(2.0);
+    skirt.frame.root = Mat4::from_rotation_translation(turn, Vec3::new(20.0, 0.0, -30.0));
+    let mut worst = 0.0f32;
+    for _ in 0..30 {
+        let report = skirt.step(1.0 / 60.0);
+        assert!(matches!(report, Report::Simulated { starts: 1, .. }));
+        worst = worst.max(skirt.off(&still)[1]);
+    }
+    println!("the jump moves the cloth by {worst:.2} mm");
+    assert!(worst < 1.0, "{worst}");
+    // Its turn comes.
+    skirt.starts = 1;
+    let report = skirt.step(1.0 / 60.0);
+    assert!(matches!(report, Report::Simulated { starts: 2, .. }));
+    assert!(skirt.starts == 0 && skirt.off(&still)[0] < 6.0);
+    // A long frame starts the cloth again, but not when the start before made it long.
+    skirt.starts = 9;
+    let starts = [0.4, 0.4, 0.4, 0.4].map(|delta| match skirt.step(delta) {
+        Report::Simulated { starts, .. } => starts,
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(starts, [2; 4]);
+    for _ in 0..YOUNG {
+        skirt.step(1.0 / 60.0);
+    }
+    let report = skirt.step(0.4);
+    assert!(matches!(report, Report::Simulated { starts: 3, .. }));
 }
 
 #[test]

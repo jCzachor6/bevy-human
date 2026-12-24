@@ -851,8 +851,8 @@ impl HumanPackageRegistry {
         #[cfg(feature = "cloth-motion")]
         let surfaces = {
             let mut surfaces = surfaces;
-            if moves && stage == HumanStage::Complete && !surfaces.has_source() {
-                surfaces.fit_cloth(&variant, skinning, render);
+            if moves && !surfaces.has_source() {
+                surfaces.fit_cloth(&variant, stage, skinning, render);
             }
             surfaces
         };

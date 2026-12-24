@@ -396,6 +396,13 @@ pub(super) fn dispatch(world: &mut World) {
                 .subscribers
                 .iter()
                 .any(|sub| crate::shading::has_fine_skin(world, sub.root));
+            // The detail level of the complete form decides later. The simple form has none.
+            #[cfg(feature = "cloth-motion")]
+            {
+                let mut roots = job.subscribers.iter().map(|sub| sub.root);
+                render.moves &= wanted == HumanStage::Complete
+                    || roots.any(|root| crate::lod::is_near(world, root));
+            }
             render
         };
         job.stage = Stage::Running(pool.spawn(async move {
@@ -495,7 +502,8 @@ pub(crate) fn commit(world: &mut World) {
             };
             #[cfg(feature = "cloth-motion")]
             if let Ok(body) = &result
-                && !crate::cloth_motion::admits(world, sub.root, body.surfaces.cloth.as_ref())
+                && let cloth = body.surfaces.cloth.as_ref()
+                && !crate::cloth_motion::admits(world, sub.root, body.stage, cloth)
             {
                 return true;
             }

@@ -6,11 +6,14 @@
 //! of a dressed body comes from a background task and is shared.
 //!
 //! This module gives each solver the pose, the clock and the wind of each frame. The rest data
-//! comes with a build, and a human appears when its solver can run, so its garments hang from
-//! the first frame on. Where the solver cannot run they follow the skin.
+//! comes with a build, so the garments of a human hang from its first frame on. The solver begins
+//! with the simple form and goes on with the complete one. Where it cannot run, the garments
+//! follow the skin.
 mod limbs;
 mod rig;
 mod sheet;
+#[cfg(all(test, feature = "ips"))]
+mod shown;
 mod solver;
 #[cfg(test)]
 mod tests;
@@ -23,7 +26,7 @@ use crate::{
     registry::each,
     simulation::{EpochSystems, HumanWind, RootBind, Seen, SimulationEpoch, one_scale, pose},
     skin::{GpuPosed, VisibilitySupport},
-    surfaces::{Lease, Residency},
+    surfaces::{Lease, Residency, garment_mesh, leaving::Leaving},
 };
 use bevy::{
     camera::{
@@ -44,10 +47,12 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task},
 };
 use human_core::{
-    AssetId as HumanAssetId, ContentDigest, ErrorCode, HumanError, attachment::OutfitAssets,
-    build::GeneratedHuman, recipe::Skinning,
+    AssetId as HumanAssetId, ContentDigest, ErrorCode, HumanError,
+    attachment::OutfitAssets,
+    build::{GeneratedHuman, GeneratedPart},
+    recipe::Skinning,
 };
-use rig::{BodySkin, ClothRig, MovingWear, Wear};
+use rig::{BodySkin, ClothDress, ClothRig, MovingWear, Wear};
 use solver::{ClothFrame, Gpu, Input, Report, Solver};
 use std::{
     collections::{HashMap, HashSet},
@@ -126,14 +131,26 @@ pub(crate) struct Key {
 }
 
 /// The rest data in use, for the workers of all builds.
-pub(crate) type Rested = Cache<Key, ClothRig>;
+pub(crate) struct Rested {
+    rigs: Cache<ContentDigest, ClothRig>,
+    dresses: Cache<(Key, HumanStage), ClothDress>,
+}
+
+impl Default for Rested {
+    fn default() -> Self {
+        Self {
+            rigs: Cache::new(0),
+            dresses: Cache::new(0),
+        }
+    }
+}
 
 /// Make the rest data for the garments of a build, on its worker. A garment without it follows the
-/// skin at first, and its solver tells why. `tangents` are the garments whose mesh has tangents.
+/// skin at first, and its solver tells why. `mesh` gives the mesh of a garment in this form.
 pub(crate) fn fit(
-    body: ContentDigest,
+    (body, stage): (ContentDigest, HumanStage),
     (generated, outfit): (&GeneratedHuman, &OutfitAssets),
-    tangents: &HashSet<HumanAssetId>,
+    mesh: impl Fn(&GeneratedPart) -> Option<Mesh>,
     skinning: Option<Skinning>,
     known: &Rested,
 ) -> Option<Fit> {
@@ -145,22 +162,25 @@ pub(crate) fn fit(
         body,
         gpu: skinning == Some(Skinning::Gpu4),
     };
-    let rig = known.get_or_build(key, || {
-        let rig = rig((generated, outfit), tangents, skinning);
-        let rig = rig.and_then(|rig| rig.ok_or("no garment can move".into()));
-        rig.map_err(|reason| HumanError::new(ErrorCode::HumanGeometry, "/physics/cloth", reason))
+    let failed = |reason| HumanError::new(ErrorCode::HumanGeometry, "/physics/cloth", reason);
+    let dress = known.dresses.get_or_build((key, stage), || {
+        let rig = known.rigs.get_or_build(body, || {
+            let rig =
+                rig(generated, outfit).and_then(|rig| rig.ok_or("no garment can move".into()));
+            rig.map_err(failed)
+        })?;
+        let part = |id: &HumanAssetId| generated.attachments.iter().find(|p| p.asset == *id);
+        ClothDress::new(rig, |id| mesh(part(id)?)).map_err(failed)
     });
-    Some(Fit {
-        key,
-        rig: rig.ok()?,
-    })
+    let dress = dress.ok()?;
+    Some(Fit { key, dress })
 }
 
 /// The rest data of the garments in a set of surfaces.
 #[derive(Clone)]
 pub(crate) struct Fit {
     key: Key,
-    rig: Arc<ClothRig>,
+    dress: Arc<ClothDress>,
 }
 
 /// The rest data that came with the surfaces of a root, and the mesh of each garment that the solver
@@ -178,14 +198,14 @@ pub(crate) fn dress(world: &mut World, root: Entity, fit: Option<&Fit>) {
         world.entity_mut(root).remove::<Fitted>();
         return;
     };
-    let same = |old: &Fitted| old.fit.key == fit.key && Arc::ptr_eq(&old.fit.rig, &fit.rig);
+    let same = |old: &Fitted| old.fit.key == fit.key && Arc::ptr_eq(&old.fit.dress, &fit.dress);
     if world.get::<Fitted>(root).is_some_and(same) {
         return;
     }
     let mut assets = world.resource_mut::<Assets<Mesh>>();
-    let own = 0..fit.rig.assets().count();
+    let own = 0..fit.dress.rig.assets().count();
     let own = own.filter(|_| fit.key.gpu);
-    let meshes = own.map(|i| assets.add(fit.rig.mesh(i))).collect();
+    let meshes = own.map(|i| assets.add(fit.dress.mesh(i))).collect();
     let fit = fit.clone();
     world.entity_mut(root).insert(Fitted { fit, meshes });
 }
@@ -193,7 +213,8 @@ pub(crate) fn dress(world: &mut World, root: Entity, fit: Option<&Fit>) {
 /// How many humans can start their garments in one frame. A start takes most of the time that a frame
 /// has on the GPU, so a group appears one by one.
 const STARTS: usize = 1;
-/// How long a human waits for a solver that a system still compiles.
+/// How long the complete form of a human waits for the shaders of the solver. The simple form does
+/// not wait, and stays meanwhile.
 const WAITS: Duration = Duration::from_secs(5);
 
 /// The starts that are left in this frame, and since when a human waits for the solver.
@@ -204,17 +225,25 @@ struct Starts {
 }
 
 /// Whether a set of surfaces can appear in this frame. Its garments must hang when they do.
-pub(crate) fn admits(world: &mut World, root: Entity, fit: Option<&Fit>) -> bool {
+pub(crate) fn admits(
+    world: &mut World,
+    root: Entity,
+    stage: HumanStage,
+    fit: Option<&Fit>,
+) -> bool {
     let Some(fit) = fit else {
         return true;
     };
-    let runs = |moving: &Moving| moving.shown && Arc::ptr_eq(&moving.rig, &fit.rig);
-    if world.get::<Moving>(root).is_some_and(runs) {
+    let state = world.resource::<Engine>().get();
+    // The solver of the simple form goes on with the complete one.
+    let runs = |moving: &Moving| Arc::ptr_eq(&moving.dress.rig, &fit.dress.rig);
+    if state == EngineState::Runs && world.get::<Moving>(root).is_some_and(runs) {
         return true;
     }
-    let state = world.resource::<Engine>().get();
     let mut starts = world.resource_mut::<Starts>();
     match state {
+        // Something of a human is better than nothing.
+        EngineState::Compiles if stage == HumanStage::Simple => true,
         EngineState::Compiles => {
             let since = *starts.waits.get_or_insert_with(Instant::now);
             since.elapsed() > WAITS
@@ -228,16 +257,17 @@ pub(crate) fn admits(world: &mut World, root: Entity, fit: Option<&Fit>) -> bool
     }
 }
 
-type Made = Result<Option<Arc<ClothRig>>, String>;
+type Made = Result<Option<Arc<ClothDress>>, String>;
 
 enum Work {
-    Running(Task<Result<Option<ClothRig>, String>>),
-    Done(Weak<ClothRig>),
+    Running(Task<Result<Option<ClothDress>, String>>),
+    Done(Weak<ClothDress>),
     /// No garment can move, or why the rig failed.
     Nothing(Option<String>),
 }
 
-/// The rest data of all moving garments. Actors with the same key share one rig.
+/// The rest data that did not come with a build: for a marker that a host inserts. Actors with the
+/// same key share it.
 #[derive(Resource, Default)]
 struct Rigs {
     work: HashMap<Key, Work>,
@@ -251,7 +281,7 @@ impl Rigs {
         &mut self,
         key: Key,
         most: usize,
-        make: impl FnOnce() -> Option<Task<Result<Option<ClothRig>, String>>>,
+        make: impl FnOnce() -> Option<Task<Result<Option<ClothDress>, String>>>,
     ) -> Option<Made> {
         self.wanted.insert(key);
         if let Some(Work::Running(task)) = self.work.get_mut(&key) {
@@ -299,11 +329,10 @@ impl Rigs {
     }
 }
 
-/// The garments of a dressed body. `tangents` are those whose mesh has tangents.
+/// The garments of a dressed body.
 fn wears<'a>(
-    (generated, outfit): (&'a GeneratedHuman, &'a OutfitAssets),
-    tangents: &HashSet<HumanAssetId>,
-    skinning: Option<Skinning>,
+    generated: &'a GeneratedHuman,
+    outfit: &'a OutfitAssets,
 ) -> Result<Vec<Wear<'a>>, String> {
     let mut wears = Vec::new();
     for part in &generated.attachments {
@@ -321,11 +350,9 @@ fn wears<'a>(
                     Some(finer) => finer.values(&cloth.free)?,
                     None => logical.iter().map(|v| cloth.free[*v as usize]).collect(),
                 };
-                let tangents = tangents.contains(&part.asset);
                 human_core::HumanResult::Ok(MovingWear {
                     free,
                     fabric: cloth.fabric,
-                    mesh: crate::surfaces::garment_mesh(part, tangents, skinning)?,
                 })
             })
             .transpose()
@@ -342,14 +369,9 @@ fn wears<'a>(
 }
 
 /// Make the rest data of the garments of a dressed body. It runs on a task pool.
-fn rig(
-    human: (&GeneratedHuman, &OutfitAssets),
-    tangents: &HashSet<HumanAssetId>,
-    skinning: Option<Skinning>,
-) -> Result<Option<ClothRig>, String> {
-    let (generated, _) = human;
+fn rig(generated: &GeneratedHuman, outfit: &OutfitAssets) -> Result<Option<ClothRig>, String> {
     let rig = generated.rig.as_ref().ok_or("moving cloth needs a rig")?;
-    let wears = wears(human, tangents, skinning)?;
+    let wears = wears(generated, outfit)?;
     let whole = generated
         .body
         .indices
@@ -369,9 +391,14 @@ fn rig(
 #[derive(Component)]
 struct Moving {
     key: Key,
-    rig: Arc<ClothRig>,
+    dress: Arc<ClothDress>,
     surfaces: Vec<MovingSurface>,
+    /// The surfaces of the form before, which some systems show a little longer.
+    leaving: Option<(Arc<ClothDress>, Vec<MovingSurface>)>,
+    /// The views draw the meshes of the solver. Also whether they did before a build that gives the
+    /// surfaces back to the skin.
     shown: bool,
+    was_shown: bool,
     seen: Seen,
     start: u64,
     /// The memory of the solver counts against the limits of the host until this drops.
@@ -391,15 +418,15 @@ struct MovingSurface {
 struct Stopped {
     key: Key,
     reason: String,
-    /// The rig of a solver that waits for memory. It begins when the limits of the host allow.
-    waits: Option<Arc<ClothRig>>,
+    /// The garments of a solver that waits for memory. It begins when the limits of the host allow.
+    waits: Option<Arc<ClothDress>>,
 }
 
 /// What the renderer needs from an actor in a frame.
 #[derive(Component, Clone)]
 struct Driven {
-    rig: Arc<ClothRig>,
-    meshes: Vec<Handle<Mesh>>,
+    /// The form that stays, and the one that leaves.
+    dresses: Vec<(Arc<ClothDress>, Vec<Handle<Mesh>>)>,
     frame: ClothFrame,
     /// The number of each garment among the surfaces that the hair knows.
     #[cfg(feature = "hair-motion")]
@@ -521,6 +548,9 @@ type Surface<'a> = (
     Option<&'a mut Aabb>,
 );
 
+/// The surfaces of a form that another one replaced.
+type Left<'a> = (&'a Mesh3d, Option<&'a SkinnedMesh>);
+
 type Solved = Or<(With<Moving>, With<Stopped>)>;
 /// A root whose marker is gone.
 type Unmarked = (With<HumanClothMotionStatus>, Without<HumanClothMotion>);
@@ -548,6 +578,7 @@ fn advance(
     mut stock: Stock,
     mut roots: Query<Root, With<HumanClothMotion>>,
     mut surfaces: Query<Surface>,
+    left: Query<Left, With<Leaving>>,
     solved: Query<Entity, Solved>,
     unmarked: Query<Entity, Unmarked>,
     joints: Query<&GlobalTransform>,
@@ -578,8 +609,9 @@ fn advance(
             if hidden || display.is_some_and(Display::suspended) {
                 return HumanClothMotionStatus::Inactive;
             }
-            // The surfaces of the simple form go away soon.
-            if stage == Some(&HumanStage::Simple) {
+            // The simple form of a human that is far away goes without a solver.
+            let simple = stage == Some(&HumanStage::Simple);
+            if simple && fitted.is_none() {
                 return HumanClothMotionStatus::Pending;
             }
             let skinned = |reason: &str| HumanClothMotionStatus::Skinned(reason.into());
@@ -647,18 +679,19 @@ fn advance(
             // A new build can replace the surfaces of the same garments.
             let known = moving.as_ref().is_some_and(|moving| {
                 let mut all = moving.surfaces.iter();
-                let other = |fitted: &Fitted| !Arc::ptr_eq(&fitted.fit.rig, &moving.rig);
+                let other = |fitted: &Fitted| !Arc::ptr_eq(&fitted.fit.dress, &moving.dress);
                 moving.key == key
                     && !fitted.is_some_and(other)
                     && all.all(|s| worn.values().any(|w| *w == s.entity))
             });
             let ready = if known {
                 None
-            } else if let Some(rig) = stopped.and_then(|s| s.waits.clone().filter(|_| s.key == key))
-            {
-                Some(rig)
             } else if let Some(fitted) = fitted {
-                Some(fitted.fit.rig.clone())
+                Some(fitted.fit.dress.clone())
+            } else if let Some(dress) =
+                stopped.and_then(|s| s.waits.clone().filter(|_| s.key == key))
+            {
+                Some(dress)
             } else {
                 let make = || {
                     let mut tangents = HashSet::new();
@@ -672,11 +705,19 @@ fn advance(
                     let human = human.clone();
                     let pool = AsyncComputeTaskPool::try_get()?;
                     Some(pool.spawn(async move {
-                        rig((&human.generated, &human.outfit), &tangents, mode)
+                        let (generated, outfit) = (&human.generated, &human.outfit);
+                        let Some(rig) = rig(generated, outfit)? else {
+                            return Ok(None);
+                        };
+                        let mesh = |id: &HumanAssetId| {
+                            let part = generated.attachments.iter().find(|p| p.asset == *id)?;
+                            garment_mesh(part, tangents.contains(id), mode).ok()
+                        };
+                        ClothDress::new(Arc::new(rig), mesh).map(Some)
                     }))
                 };
                 match stock.rigs.get(key, stock.limits.max_active_builds, make) {
-                    Some(Ok(Some(rig))) => Some(rig),
+                    Some(Ok(Some(dress))) => Some(dress),
                     Some(Ok(None)) => return HumanClothMotionStatus::Inactive,
                     Some(Err(reason)) => return stop(&mut commands, reason, None),
                     None => None,
@@ -695,7 +736,8 @@ fn advance(
                 let report = {
                     let reports = stock.reports.0.lock().unwrap();
                     let report = reports.get(&root);
-                    let same = |(rig, _): &&Reported| rig.as_ptr() == Arc::as_ptr(&moving.rig);
+                    let rig = Arc::as_ptr(&moving.dress.rig);
+                    let same = |(of, _): &&Reported| of.as_ptr() == rig;
                     report.filter(same).map(|(_, report)| report.clone())
                 };
                 if let Some(Report::Failed(reason)) = report {
@@ -709,7 +751,11 @@ fn advance(
                 kept.insert(root);
                 let next = match report {
                     Some(Report::Simulated { steps, starts }) => {
-                        moving.show(&mut commands, root, &stock.bind, &surfaces);
+                        // A simple form that began without the solver stays so: the garments change
+                        // once, with the form.
+                        if !simple {
+                            moving.show(&mut commands, root, &stock.bind, &surfaces);
+                        }
                         HumanClothMotionStatus::Simulated {
                             steps,
                             resets: starts,
@@ -718,6 +764,13 @@ fn advance(
                     _ => HumanClothMotionStatus::Pending,
                 };
                 moving.enclose(&mut commands, &frame, &mut surfaces);
+                let gone = |(_, parts): &(_, Vec<MovingSurface>)| {
+                    parts.iter().all(|part| !left.contains(part.entity))
+                };
+                if moving.leaving.as_ref().is_some_and(gone) {
+                    moving.leaving = None;
+                    frames.dresses.truncate(1);
+                }
                 frames.frame = frame;
                 return next;
             };
@@ -729,19 +782,22 @@ fn advance(
                 Ok(lease) => lease,
                 Err(error) => return stop(&mut commands, error.to_string(), Some(ready)),
             };
-            let mut start = 0;
+            let (mut start, mut leaving) = (0, None);
             if let Some(old) = &mut moving {
                 for part in &mut old.surfaces {
                     follow_skin(&mut commands, part);
                 }
                 // The same cloth on other surfaces goes on as it is.
-                if Arc::ptr_eq(&old.rig, &ready) {
+                if Arc::ptr_eq(&old.dress.rig, &ready.rig) {
                     start = old.start.wrapping_add(u64::from(!old.seen.same(&seen)));
+                    let mut parts = std::mem::take(&mut old.surfaces);
+                    parts.retain(|part| old.was_shown && left.contains(part.entity));
+                    leaving = (!parts.is_empty()).then(|| (old.dress.clone(), parts));
                 }
             }
             frame.start = start;
             let mut parts = Vec::new();
-            for (i, asset) in ready.assets().enumerate() {
+            for (i, asset) in ready.rig.assets().enumerate() {
                 let Some(&entity) = worn.get(asset) else {
                     return HumanClothMotionStatus::Pending;
                 };
@@ -763,11 +819,18 @@ fn advance(
                     mesh,
                 });
             }
+            for part in leaving.iter_mut().flat_map(|(_, parts)| parts) {
+                if let Ok((mesh, skin)) = left.get(part.entity) {
+                    draw_moved(&mut commands, root, &stock.bind, part, mesh, skin);
+                }
+            }
             let mut next = Moving {
                 key,
-                rig: ready.clone(),
+                dress: ready.clone(),
                 surfaces: parts,
+                leaving,
                 shown: false,
+                was_shown: false,
                 seen,
                 start,
                 _lease: lease,
@@ -777,13 +840,19 @@ fn advance(
                 next.show(&mut commands, root, &stock.bind, &surfaces);
                 next.enclose(&mut commands, &frame, &mut surfaces);
             }
-            let parts = next.surfaces.iter();
+            let meshes = |parts: &[MovingSurface]| {
+                let meshes = parts.iter().map(|part| part.mesh.clone());
+                meshes.collect::<Vec<_>>()
+            };
+            let left = next.leaving.iter();
+            let left = left.map(|(dress, parts)| (dress.clone(), meshes(parts)));
+            let first = (ready.clone(), meshes(&next.surfaces));
             let frames = Driven {
-                rig: ready.clone(),
-                meshes: parts.map(|part| part.mesh.clone()).collect(),
+                dresses: std::iter::once(first).chain(left).collect(),
                 frame,
                 #[cfg(feature = "hair-motion")]
                 numbers: ready
+                    .rig
                     .assets()
                     .map(|asset| {
                         let mut worn = crate::hair_motion::garments(human);
@@ -834,20 +903,8 @@ impl Moving {
             return;
         }
         for part in &mut self.surfaces {
-            let Ok((_, _, mesh, skin, _)) = surfaces.get(part.entity) else {
-                continue;
-            };
-            let mut surface = commands.entity(part.entity);
-            surface.insert((GpuPosed, NoAutoAabb));
-            if let Some(skin) = skin {
-                part.skinned = Some((mesh.0.clone(), skin.clone()));
-                let skin = SkinnedMesh {
-                    inverse_bindposes: bind.0.clone(),
-                    joints: vec![root],
-                };
-                surface
-                    .insert((Mesh3d(part.mesh.clone()), skin))
-                    .remove::<DynamicSkinnedMeshBounds>();
+            if let Ok((_, _, mesh, skin, _)) = surfaces.get(part.entity) {
+                draw_moved(commands, root, bind, part, mesh, skin);
             }
         }
     }
@@ -857,7 +914,7 @@ impl Moving {
         if !self.shown {
             return;
         }
-        let Some(all) = self.rig.bounds(&frame.joints) else {
+        let Some(all) = self.dress.rig.bounds(&frame.joints) else {
             return;
         };
         let all = Aabb::from_min_max(all.min, all.max);
@@ -872,6 +929,29 @@ impl Moving {
                 Err(_) => {}
             }
         }
+    }
+}
+
+/// Let the views draw the mesh of a surface that the solver writes.
+fn draw_moved(
+    commands: &mut Commands,
+    root: Entity,
+    bind: &RootBind,
+    part: &mut MovingSurface,
+    mesh: &Mesh3d,
+    skin: Option<&SkinnedMesh>,
+) {
+    let mut surface = commands.entity(part.entity);
+    surface.insert((GpuPosed, NoAutoAabb));
+    if let Some(skin) = skin {
+        part.skinned = Some((mesh.0.clone(), skin.clone()));
+        let skin = SkinnedMesh {
+            inverse_bindposes: bind.0.clone(),
+            joints: vec![root],
+        };
+        surface
+            .insert((Mesh3d(part.mesh.clone()), skin))
+            .remove::<DynamicSkinnedMeshBounds>();
     }
 }
 
@@ -926,7 +1006,7 @@ pub(crate) fn show_skinned(world: &mut World, root: Entity) {
     let Some(mut moving) = world.get_mut::<Moving>(root) else {
         return;
     };
-    moving.shown = false;
+    moving.was_shown = std::mem::take(&mut moving.shown);
     let parts = moving
         .surfaces
         .iter_mut()
@@ -946,10 +1026,13 @@ struct Inputs(Vec<(Input, Vec<Option<u32>>)>);
 fn extract(mut inputs: ResMut<Inputs>, actors: Extract<Query<(Entity, &Driven)>>) {
     inputs.0.clear();
     for (actor, driven) in &actors {
+        let dresses = driven.dresses.iter().map(|(dress, meshes)| {
+            let meshes = meshes.iter().map(Handle::id);
+            (dress.clone(), meshes.collect())
+        });
         let input = Input {
             actor,
-            rig: driven.rig.clone(),
-            meshes: driven.meshes.iter().map(Handle::id).collect(),
+            dresses: dresses.collect(),
             frame: driven.frame.clone(),
         };
         #[cfg(feature = "hair-motion")]
@@ -1007,16 +1090,17 @@ fn solve(
     let diagnostics = diagnostics.as_deref();
     let encoder = context.command_encoder();
     let span = diagnostics.time_span(encoder, "cloth_motion");
+    let mut starts = STARTS;
     for (input, _numbers) in &inputs.0 {
         // An actor that failed stays with its reason until it gets another rig.
         if let Some((rig, Report::Failed(_))) = reports.get(&input.actor)
-            && rig.as_ptr() == Arc::as_ptr(&input.rig)
+            && rig.as_ptr() == Arc::as_ptr(input.rig())
         {
             solver.release(input.actor);
             continue;
         }
         let report = if computes {
-            solver.advance(&gpu, encoder, input)
+            solver.advance(&gpu, encoder, input, &mut starts)
         } else {
             Err("the device has no compute shaders".into())
         };
@@ -1024,7 +1108,7 @@ fn solve(
         #[cfg(feature = "hair-motion")]
         if matches!(report, Report::Simulated { .. }) {
             let moved = solver.vertices(input.actor).iter();
-            let garments = input.rig.words().zip(moved).zip(_numbers);
+            let garments = input.dresses[0].0.words().zip(moved).zip(_numbers);
             let live = garments.filter_map(|((words, vertices), number)| {
                 Some(bevy_human_hair::motion::HairLiveSurface {
                     surface: (*number)?,
@@ -1036,7 +1120,7 @@ fn solve(
             });
             hair.0.entry(input.actor).or_default().extend(live);
         }
-        reports.insert(input.actor, (Arc::downgrade(&input.rig), report));
+        reports.insert(input.actor, (Arc::downgrade(input.rig()), report));
     }
     span.end(encoder);
 }

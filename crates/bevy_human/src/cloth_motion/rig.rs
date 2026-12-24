@@ -22,6 +22,7 @@ use human_core::{
     geometry::Bounds,
     rig::{FittedRig, Influence},
 };
+use std::sync::Arc;
 
 /// Standard gravity, in meters per second squared.
 const GRAVITY: f32 = 9.81;
@@ -132,11 +133,17 @@ pub(super) struct VertexWords {
 /// One moving garment.
 pub(super) struct Garment {
     pub asset: AssetId,
-    pub mesh: Mesh,
-    pub words: VertexWords,
     /// How each vertex moves: four particles and their shares, then eight joints and theirs, and
     /// the least distance from the body.
     pub ties: Vec<u32>,
+}
+
+/// The meshes of the moving garments in one form of a human. The simple form and the complete one
+/// share the rig, and so the state of a solver goes on from one to the other. The coarse mesh of
+/// the simple form has the first vertices of the fine one.
+pub(crate) struct ClothDress {
+    pub(super) rig: Arc<ClothRig>,
+    pub(super) meshes: Vec<(Mesh, VertexWords)>,
 }
 
 /// A garment for [`ClothRig::new`], in the rest pose.
@@ -154,8 +161,6 @@ pub(crate) struct MovingWear {
     /// How free each render vertex is.
     pub free: Vec<f32>,
     pub fabric: human_core::attachment::Fabric,
-    /// The mesh that the views draw.
-    pub mesh: Mesh,
 }
 
 /// The sizes of the buffers of moving cloth, in bytes.
@@ -287,7 +292,7 @@ impl ClothRig {
         }
         let garments = beside(&drafts, |draft| result.dress(draft, spacing));
         result.garments = garments.into_iter().collect::<Result<_, _>>()?;
-        result.boxes = result.boxes();
+        result.boxes = result.boxes(&drafts);
         Ok(Some(result))
     }
 
@@ -453,17 +458,15 @@ impl ClothRig {
     fn dress(&self, draft: &Draft, spacing: f32) -> Result<Garment, String> {
         let Draft {
             part,
-            moving,
             surface,
             sheet,
             first,
             shape,
+            ..
         } = draft;
-        let mut mesh = moving.mesh.clone();
-        let words = vertex_words(&mesh)?;
         let count = part.geometry.positions.len();
-        if [mesh.count_vertices(), part.skin_weights.len()] != [count; 2] {
-            return Err("the mesh has other vertices than its garment".into());
+        if part.skin_weights.len() != count {
+            return Err("moving cloth needs skin weights".into());
         }
         let place = |i: u32| surface.places[sheet.vertices[i as usize] as usize];
         // The shares of the particles around each vertex of the sheet.
@@ -540,23 +543,14 @@ impl ClothRig {
             let high = high.dot(surface.normals[carrier]).clamp(-0.003, 0.004);
             ties.push((clear[vertex] + high).to_bits());
         }
-        if mesh.contains_attribute(Mesh::ATTRIBUTE_JOINT_INDEX) {
-            let joints = VertexAttributeValues::Uint16x4(vec![[0; 4]; count]);
-            mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, joints);
-            let weights = vec![[1.0, 0.0, 0.0, 0.0]; count];
-            mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, weights);
-        }
-        mesh.set_skinned_mesh_bounds(None);
         Ok(Garment {
             asset: part.asset.clone(),
-            mesh,
-            words,
             ties,
         })
     }
 
     /// The rest bounds of what each joint carries, with the reach of the cloth that it holds.
-    fn boxes(&self) -> Vec<(u32, Bounds)> {
+    fn boxes(&self, drafts: &[Draft]) -> Vec<(u32, Bounds)> {
         let mut reach = vec![0.0f32; self.particles.len()];
         for particle in &self.particles {
             let reach = &mut reach[particle.anchor as usize];
@@ -576,15 +570,11 @@ impl ClothRig {
             }
         }
         // The vertices that follow the skin.
-        for garment in &self.garments {
-            let Some(VertexAttributeValues::Float32x3(places)) =
-                garment.mesh.attribute(Mesh::ATTRIBUTE_POSITION)
-            else {
-                continue;
-            };
+        for (garment, draft) in self.garments.iter().zip(drafts) {
+            let places = &draft.part.geometry.positions;
             for (tie, place) in garment.ties.chunks(TIE).zip(places) {
                 if tie[2] == 0 && tie[3] == 0 {
-                    add(tie[4] & 0xFF, Vec3::from_array(*place), 0.05);
+                    add(tie[4] & 0xFF, *place, 0.05);
                 }
             }
         }
@@ -626,39 +616,67 @@ impl ClothRig {
     pub fn assets(&self) -> impl Iterator<Item = &AssetId> {
         self.garments.iter().map(|garment| &garment.asset)
     }
+}
+
+impl ClothDress {
+    /// `mesh` gives the mesh of each garment as the views draw it in this form.
+    pub fn new(
+        rig: Arc<ClothRig>,
+        mesh: impl Fn(&AssetId) -> Option<Mesh>,
+    ) -> Result<Self, String> {
+        let meshes = rig.garments.iter().map(|garment| {
+            let mut mesh = mesh(&garment.asset).ok_or("a moving garment has no mesh")?;
+            let count = mesh.count_vertices();
+            if count > garment.ties.len() / TIE {
+                return Err("the mesh has other vertices than its garment".into());
+            }
+            // The solver writes the vertices in the space of the root.
+            if mesh.contains_attribute(Mesh::ATTRIBUTE_JOINT_INDEX) {
+                let joints = VertexAttributeValues::Uint16x4(vec![[0; 4]; count]);
+                mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, joints);
+                let weights = vec![[1.0, 0.0, 0.0, 0.0]; count];
+                mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, weights);
+            }
+            mesh.set_skinned_mesh_bounds(None);
+            let words = vertex_words(&mesh)?;
+            Ok((mesh, words))
+        });
+        let meshes = meshes.collect::<Result<_, String>>()?;
+        Ok(Self { rig, meshes })
+    }
 
     /// Where the values lie in the vertices of each garment.
     #[cfg(any(test, feature = "hair-motion"))]
     pub(super) fn words(&self) -> impl Iterator<Item = VertexWords> {
-        self.garments.iter().map(|garment| garment.words)
+        self.meshes.iter().map(|(_, words)| *words)
     }
 
     /// The mesh of a moving garment for one actor. The solver writes its vertices in the space of
     /// the root. Where the rest mesh has joints, all vertices follow the first joint alone: give
     /// it a skin with the root as its only joint.
     pub fn mesh(&self, garment: usize) -> Mesh {
-        self.garments[garment].mesh.clone()
+        self.meshes[garment].0.clone()
     }
 
     /// The bytes that this data and the buffers of its actors take.
     pub fn bytes(&self) -> ClothBytes {
+        let rig = &self.rig;
         let mut vertices = 0;
         let mut indices = 0;
-        let mut ties = 0;
-        for garment in &self.garments {
-            vertices += garment.mesh.get_vertex_buffer_size();
-            indices += garment.mesh.get_index_buffer_bytes().map_or(0, <[u8]>::len);
-            ties += size_of_val(&garment.ties[..]);
+        for (mesh, _) in &self.meshes {
+            vertices += mesh.get_vertex_buffer_size();
+            indices += mesh.get_index_buffer_bytes().map_or(0, <[u8]>::len);
         }
-        let count = self.particles.len();
+        let ties = rig.garments.iter().map(|g| size_of_val(&g.ties[..]));
+        let count = rig.particles.len();
         let particle = Particle::min_size().get() as usize
             + LINKS * Link::min_size().get() as usize
             + SKIN * 4;
-        let rest = vertices + ties + count * particle + size_of_val(&self.maps[..]);
+        let rest = vertices + ties.sum::<usize>() + count * particle + size_of_val(&rig.maps[..]);
         ClothBytes {
             shared: 2 * rest + indices,
             // The goals, the state, two guesses and the shown places and turns.
-            actor: vertices + count * (64 + 80 + 32 + 32) + self.joints * 48,
+            actor: vertices + count * (64 + 80 + 32 + 32) + rig.joints * 48,
             meshes: 2 * (vertices + indices),
         }
     }

@@ -155,6 +155,21 @@ pub(crate) fn occupied(world: &World) -> usize {
     })
 }
 
+/// Whether a root would show all its details now, before its body is known.
+#[cfg(feature = "cloth-motion")]
+pub(crate) fn is_near(world: &World, root: Entity) -> bool {
+    if world.get::<HumanCharacter>(root).is_none() || !world.contains_resource::<Actors>() {
+        return true;
+    }
+    let person = human_core::geometry::Bounds {
+        min: Vec3::new(-0.4, 0.0, -0.3),
+        max: Vec3::new(0.4, 1.75, 0.3),
+    };
+    let mut selection = Selection::default();
+    selection.update(world, root, person, 0.);
+    selection.requested == Level::L0 && !selection.hidden
+}
+
 pub(crate) fn remember(world: &mut World, root: Entity, generation: u64, body: &BuiltBody) {
     let active = body.surfaces.spec.clone();
     let mut source = body.clone();
@@ -370,7 +385,9 @@ impl Actor {
                 return Ok(None);
             }
             #[cfg(feature = "cloth-motion")]
-            if !crate::cloth_motion::admits(world, root, body.surfaces.cloth.as_ref()) {
+            let cloth = body.surfaces.cloth.as_ref();
+            #[cfg(feature = "cloth-motion")]
+            if !crate::cloth_motion::admits(world, root, body.stage, cloth) {
                 return Ok(None);
             }
             Ok(Some(body))

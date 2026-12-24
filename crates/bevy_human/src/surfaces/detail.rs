@@ -492,7 +492,7 @@ pub(crate) fn prepare_level(
     };
     #[cfg(feature = "cloth-motion")]
     if prepared.spec.level == Level::L0 && body.moves {
-        prepared.fit_cloth(&body.variant, body.skinning, cache);
+        prepared.fit_cloth(&body.variant, body.stage, body.skinning, cache);
     }
     Ok(prepared)
 }
