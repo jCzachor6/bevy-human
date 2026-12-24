@@ -29,8 +29,6 @@ fn host(registry: HumanPackageRegistry) -> App {
         HumanGamePlugin,
     ))
     .insert_resource(registry);
-    #[cfg(feature = "tinynedo")]
-    app.add_plugins(HumanClothPlugin);
     app
 }
 
@@ -235,20 +233,6 @@ fn g5_archive_rebuild_and_restore() {
             (places, g.indices.clone(), part.skin_weights.clone())
         });
         assert_eq!(read, made);
-    }
-    #[cfg(feature = "tinynedo")]
-    {
-        app.world_mut()
-            .entity_mut(actor)
-            .insert((HumanCloth, HumanSimulationReset));
-        app.update();
-        let support = app.world().get::<HumanSimulationSupport>(actor).unwrap();
-        assert!(support.cloth.is_err() && support.jelly.is_err());
-        assert!(app.world().get::<HumanSimulationReset>(actor).is_none());
-        assert!(matches!(
-            app.world().get::<HumanClothStatus>(actor),
-            Some(HumanClothStatus::Skinned(_))
-        ));
     }
     let instance = app
         .world_mut()

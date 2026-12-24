@@ -2,7 +2,7 @@
 use super::{
     Options,
     gauge::{self, Drawn, Picture},
-    report::{Cost, Counts, Memory, Part, Scene, Start, Time, process_memory},
+    report::{Cost, Counts, Footprint, Memory, Part, Scene, Start, Time},
 };
 use crate::cli::discover_manifests;
 use bevy::{
@@ -204,37 +204,43 @@ pub fn measure(name: Name, options: &Options) -> Result<Scene, super::Failure> {
         stage.frame();
     }
     let before = stage.memory();
-    let start = stage.start(name, &recipes)?;
-    // The hair and the garments begin to move, and find their folds.
-    let settled = Instant::now();
-    while !stage.moves() && settled.elapsed() < Duration::from_secs(60) {
-        stage.frame();
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    for _ in 0..120 {
-        stage.frame();
-    }
-
+    let cast = (0..name.humans()).map(|index| {
+        let mut recipe = recipes[index % recipes.len()].clone();
+        if name == Name::Crowd {
+            recipe.face.seed += (index % LOOKS / recipes.len()) as u32;
+        }
+        (recipe, name.place(index))
+    });
+    let start = stage.start(name, cast.collect())?;
+    // The solvers of the hair and of the garments cannot come and go in each round. So the scene
+    // stops one after the other, and does all of it twice: a clock that rises while the machine
+    // warms up then counts on both sides.
     let several = |stage: &mut Stage| {
         let rounds = 0..options.rounds;
         let rounds = rounds.map(|_| stage.round(options.frames));
         rounds.collect::<Vec<_>>()
     };
-    let moving = several(&mut stage);
+    let (mut moving, mut still_hair, mut still) = (Vec::new(), Vec::new(), Vec::new());
+    stage.go();
+    moving.extend(several(&mut stage));
     let seen = stage.counts();
     let memory = stage.memory();
-    let process = process_memory(std::process::id());
     let levels = stage.levels();
     let mut notes = stage.notes();
     if let Some(folder) = &options.pictures {
         stage.keep(&folder.join(format!("{}.png", name.text())));
     }
-    // The solvers of the hair and of the garments cannot come and go in each round, so the scene
-    // stops one after the other. The other parts come and go while nothing moves by itself.
-    stage.stop::<HumanHairMotion>();
-    let still_hair = several(&mut stage);
-    stage.stop::<HumanClothMotion>();
-    let still = several(&mut stage);
+    for again in [true, false] {
+        stage.stop::<HumanHairMotion>();
+        still_hair.extend(several(&mut stage));
+        stage.stop::<HumanClothMotion>();
+        still.extend(several(&mut stage));
+        if again {
+            stage.go();
+            moving.extend(several(&mut stage));
+        }
+    }
+    // The other parts come and go while nothing moves by itself.
     let mut rounds = vec![Vec::new(); Variant::ALL.len()];
     let mut counts = [[Counts::default(); 2]; Variant::ALL.len()];
     for _ in 0..options.rounds {
@@ -244,6 +250,13 @@ pub fn measure(name: Name, options: &Options) -> Result<Scene, super::Failure> {
             counts[i] = stage.counts();
         }
     }
+
+    stage.show(Variant::Still);
+    let another = (name.humans() == 1).then(|| {
+        let place = Transform::from_xyz(0.9, 0.0, -0.4);
+        stage.start(name, vec![(another(&recipes[0]), place)])
+    });
+    let another = another.transpose()?;
 
     let all = [&moving, &still_hair, &still].into_iter().chain(&rounds);
     let all = all.flatten().flat_map(|round| &round.0);
@@ -301,14 +314,13 @@ pub fn measure(name: Name, options: &Options) -> Result<Scene, super::Failure> {
         samples: SAMPLES.samples(),
         adapter: format!("{} ({:?})", adapter.name, adapter.backend),
         start,
+        another,
         whole: cost(&moving, seen),
         empty: cost(&rounds[empty], counts[empty]),
         parts,
         memory: Memory {
             images: memory[0].saturating_sub(before[0]),
             meshes: memory[1].saturating_sub(before[1]),
-            process,
-            peak_process: None,
         },
         notes,
     })
@@ -353,6 +365,16 @@ fn read(path: &Path, name: Name) -> Result<recipe::HumanRecipe, String> {
         root_motion: RootMotion::InPlace,
     });
     Ok(recipe)
+}
+
+/// The same human with another body, face and skin, in the same clothes.
+fn another(recipe: &recipe::HumanRecipe) -> recipe::HumanRecipe {
+    let mut other = recipe.clone();
+    other.face.seed = other.face.seed.wrapping_add(1);
+    other.skin.seed = other.skin.seed.map(|seed| seed.wrapping_add(1));
+    let weight = &mut other.body.weight;
+    *weight += if *weight < 0.5 { 0.1 } else { -0.1 };
+    other
 }
 
 impl Stage {
@@ -459,17 +481,18 @@ impl Stage {
         }
     }
 
-    /// Ask for the humans and take the time until the first picture with all of them.
-    fn start(&mut self, name: Name, recipes: &[recipe::HumanRecipe]) -> Result<Start, String> {
+    /// Ask for humans and take the time until the first picture with all of them.
+    fn start(
+        &mut self,
+        name: Name,
+        cast: Vec<(recipe::HumanRecipe, Transform)>,
+    ) -> Result<Start, String> {
         let programs = program_time::spent();
+        let known = self.roots.len();
         let request = Instant::now();
-        for index in 0..name.humans() {
-            let mut recipe = recipes[index % recipes.len()].clone();
-            if name == Name::Crowd {
-                recipe.face.seed += (index % LOOKS / recipes.len()) as u32;
-            }
+        for (index, (recipe, place)) in cast.into_iter().enumerate() {
             let human = HumanRequest::from_recipe(recipe);
-            let mut root = self.app.world_mut().spawn((human, name.place(index)));
+            let mut root = self.app.world_mut().spawn((human, place));
             if name == Name::Crowd {
                 root.insert(HumanCharacter::npc());
             } else {
@@ -504,8 +527,9 @@ impl Stage {
         start.programs = milliseconds(spent.wall - programs.wall);
         start.programs_total = milliseconds(spent.total - programs.total);
         start.program_runs = spent.runs - programs.runs;
+        start.memory = Footprint::of_this_process();
         let world = self.app.world();
-        let times = self.roots.iter();
+        let times = self.roots[known..].iter();
         let times = times.filter_map(|root| world.get::<HumanBuildTimes>(*root));
         // The first build does the work that later ones find in the caches.
         let first = times.max_by_key(|times| {
@@ -586,6 +610,25 @@ impl Stage {
         }
         if let Some(mut light) = world.get_mut::<DirectionalLight>(self.light) {
             light.shadow_maps_enabled = variant != Variant::NoShadows;
+        }
+    }
+
+    /// Let the hair and the garments move, and find their folds.
+    fn go(&mut self) {
+        for root in &self.roots {
+            let mut root = self.app.world_mut().entity_mut(*root);
+            root.insert((HumanHairMotion::default(), HumanClothMotion));
+        }
+        let began = Instant::now();
+        loop {
+            self.frame();
+            if self.moves() || began.elapsed() > Duration::from_secs(60) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        for _ in 0..120 {
+            self.frame();
         }
     }
 

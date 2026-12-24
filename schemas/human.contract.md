@@ -317,17 +317,13 @@ All fields in this object are optional. Reject unknown keys in each object.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `physics.breasts.enabled` | Boolean | `false` | Request a fitted soft body on each side of the chest. |
-| `physics.breasts.stiffness` | Number, 0.5 to 2 inclusive | `1.0` | Multiply the fitted elastic modulus. |
-| `physics.breasts.damping` | Number, 0.5 to 2 inclusive | `1.0` | Multiply the damping rate relative to the chest. |
-| `physics.cloth.enabled` | Boolean | `false` | Request simulation of the shirt. |
+| `physics.cloth.enabled` | Boolean | `false` | Move the garments that have free cloth: skirts, coats, cloaks and straps. |
 
 Version `0.7.0` removes `physics.hair`. Reject it as an unknown field, also when it is disabled or empty.
 Moving hair is `hair.motion` (see "Scalp hair").
-If a switch is on, require a `rig`.
-Check the numeric ranges even if the switches are off.
-The breast and cloth switches together request two-way contact between the chest and the shirt.
-The renderer checks the body, rig, attachment revisions, and device at run time.
+Version `1.0.0` removes `physics.breasts`, the soft body of the chest. Reject it as an unknown field too.
+If the switch is on, require a `rig`.
+The package of a garment says which cloth is free. A garment without free cloth follows the skin.
 The host can override the requests. A missing capability leaves the applicable skinned mesh in use.
 Physics does not change the rest geometry, package selection, or exported mesh.
 

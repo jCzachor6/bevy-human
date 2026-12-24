@@ -206,6 +206,21 @@ cargo run --locked -p bevy_human --features example-gltf --example load_export -
 The limit is `1e-4` m. The exit code is 1 when a comparison fails.
 If the GLB was written with `--root-motion`, give the same argument to `load_export`.
 
+## Upgrade to 1.0
+
+Release `1.0.0` removes these parts:
+
+- tinyNeDO: the feature `tinynedo` of `bevy_human` and `human_preview` with its shaders and weights, the
+  plugins `HumanClothPlugin` and `HumanSoftBodyPlugin`, and the types `HumanCloth`, `HumanClothStatus`,
+  `HumanSoftBody`, `HumanSoftBodyStatus`, `HumanSimulationSettings` and `HumanSimulationSupport`.
+  The feature `cloth-motion` [moves the garments](integration.md#moving-garments) now. `HumanPlugin` installs
+  it, `HumanClothMotion` on the root starts it, and `HumanClothMotionStatus` gives its state.
+  The tunic of the old wardrobe has no free cloth, so it follows the skin.
+- The options `--cloth-tinynedo` and `--jelly-tinynedo` of the preview. Set `physics.cloth.enabled` in the
+  recipe.
+- `physics.breasts` in a recipe. It fails at its field, also when it is disabled. `convert-recipe` removes it.
+- The recipes `jelly-mannequin` and `jelly-tunic`.
+
 ## Upgrade to 0.7
 
 The `0.7.x` line replaces the old scalp hair with the optional `hair` object of a recipe and the crate

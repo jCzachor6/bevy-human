@@ -286,11 +286,7 @@ fn decide(
         // A request that equals the installed one needs no build, also when it was
         // submitted again. Only the solvers of the root start over.
         show_installed(world, entity);
-        #[cfg(any(
-            feature = "tinynedo",
-            feature = "hair-motion",
-            feature = "cloth-motion"
-        ))]
+        #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
         if resubmitted
             && let Some(mut epoch) = world.get_mut::<crate::simulation::SimulationEpoch>(entity)
         {
@@ -634,9 +630,6 @@ fn install_body(
                 && old.fingerprint.recipe().packages == next.recipe().packages
         })
         .map(|old| old.generation);
-    #[cfg(feature = "tinynedo")]
-    let reset_solver =
-        !reuse || old.is_none_or(|old| old.fingerprint.recipe().physics != next.recipe().physics);
     let mut previous = owned_entities(world, entity);
     previous.retain(|child| {
         #[cfg(feature = "render")]
@@ -677,13 +670,6 @@ fn install_body(
     {
         let wanted = next.recipe().physics.cloth.enabled;
         crate::cloth_motion::install(world, entity, &variant.outfit, wanted, keys);
-    }
-    #[cfg(feature = "tinynedo")]
-    if reset_solver {
-        world
-            .entity_mut(entity)
-            .insert(crate::cloth::SolverGeneration(generation));
-        crate::cloth::install(world, entity, body.profile, body.simulation, body.physics);
     }
     warnings.extend(
         variant
@@ -1114,11 +1100,7 @@ pub(crate) fn swap_visuals(
         .collect();
     let orphans = host_children(world, root, &previous);
     keep_host_children(world, root, orphans);
-    #[cfg(any(
-        feature = "tinynedo",
-        feature = "hair-motion",
-        feature = "cloth-motion"
-    ))]
+    #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
     if let Some(mut epoch) = world.get_mut::<crate::simulation::SimulationEpoch>(root) {
         epoch.next();
     }

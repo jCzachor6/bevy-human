@@ -484,11 +484,7 @@ impl HumanSnapshot {
         if let Some(animation) = animation {
             actor.insert((animation, HumanRootMotion::default(), RestoredPlayback));
         }
-        #[cfg(any(
-            feature = "tinynedo",
-            feature = "hair-motion",
-            feature = "cloth-motion"
-        ))]
+        #[cfg(any(feature = "hair-motion", feature = "cloth-motion"))]
         if actor.contains::<crate::simulation::SimulationEpoch>() {
             actor.insert(crate::HumanSimulationReset);
         }

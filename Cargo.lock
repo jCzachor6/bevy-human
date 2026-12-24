@@ -964,7 +964,6 @@ version = "0.7.0"
 dependencies = [
  "bevy",
  "bevy_human_hair",
- "bytemuck",
  "futures-lite",
  "human_assets",
  "human_core",

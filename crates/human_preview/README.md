@@ -71,40 +71,10 @@ The gaze target is a point in world coordinates, in meters. Use a rig with eye a
 The two options are independent. Omit both to keep the authored pose. The example captures
 a closed blink. Use `--time 1.0` for the open eyes or remove `--paused --screenshot blink.png` for playback.
 
-## Simulate the tunic
+## Move the garments
 
-To use the installed command, enable the `tinynedo` feature during installation.
-
-```sh
-cargo install human_preview --version 0.6.0 --locked --features tinynedo
-human_preview --human assets/humans/dressed-walk.human.json --package-root assets/packs --cloth-tinynedo
-```
-
-To run the preview from the workspace root, use the following command.
-
-```sh
-cargo run --locked --release -p human_preview --features tinynedo -- \
-  --human assets/humans/dressed-walk.human.json --package-root assets/packs --cloth-tinynedo
-```
-
-The status text shows when the GPU simulates the tunic. If the solver cannot run, the preview shows the skinned outfit and gives the reason. The playback keys also control the simulated tunic.
-See the [tunic simulation guide](https://github.com/jCzachor6/bevy-human/blob/v0.6.0/docs/integration.md#optional-shirt-simulation) for the supported rig, wardrobe, and movement limits.
-
-### Jelly in the preview
-
-Use the workspace build with `tinynedo`. Both examples select `Walk_Loop` and enable physics in the recipe.
-The second example adds two-way contact with the tunic.
-
-```sh
-cargo run --locked --release -p human_preview --features tinynedo -- \
-  --human assets/humans/jelly-mannequin.human.json --package-root assets/packs --watch
-cargo run --locked --release -p human_preview --features tinynedo -- \
-  --human assets/humans/jelly-tunic.human.json --package-root assets/packs --watch
-```
-
-To see a run, add `--animation ual.core/animations/in_place/Jog_Fwd_Loop`.
-Use `--jelly-tinynedo` to force Jelly with default multipliers. Use `--cloth-tinynedo` to force shirt simulation.
-Omit the switches to use the recipe values. Check the status text for the active mode and reset count.
+Build with `cloth-motion` to move skirts, coats, cloaks and straps. Set `physics.cloth.enabled` in the recipe.
+The status text shows the steps of the solver, or why the garments follow the skin.
 
 See the [repository](https://github.com/jCzachor6/bevy-human) for the full documentation.
 
