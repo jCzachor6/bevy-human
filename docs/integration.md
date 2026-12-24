@@ -577,8 +577,34 @@ other](poses-and-animation.md#two-humans-who-hold-hands) meet. The time comes fr
 `HumanAnimation`. If both humans have it, the pair is still joined once. A human with `HumanHostPose` keeps its pose, and then the
 partner does too.
 
-The two clips stay together as long as both advance by the same time. Build both humans before you start them: a human that is
-ready later starts later. `HumanAnimation::seek` brings both to one time.
+The two clips stay together as long as both advance by the same time. One of the two is ready first and starts alone, so bring the one
+who gets ready later to the time of the partner:
+
+```rust,ignore
+fn join_in_time(
+    mut ready: MessageReader<HumanReady>,
+    pairs: Query<(Entity, &HumanPartner)>,
+    mut dancers: Query<&mut HumanAnimation>,
+) {
+    for HumanReady { entity, .. } in ready.read() {
+        for (own, partner) in &pairs {
+            let other = if *entity == own {
+                partner.0
+            } else if *entity == partner.0 {
+                own
+            } else {
+                continue;
+            };
+            if let Ok([mut late, other]) = dancers.get_many_mut([*entity, other]) {
+                late.seek(other.playback.time);
+            }
+        }
+    }
+}
+```
+
+The roots of both stay in their place, and the clips carry the bodies. The couple of `human.motion` needs a free circle with a radius of
+2 meters around that place.
 
 ### Hold an item
 
