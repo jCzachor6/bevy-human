@@ -32,12 +32,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-const STYLES: [&str; 5] = [
+const STYLES: [&str; 7] = [
     "loose-waves",
     "textured-crop",
     "woven-braid",
     "tied-tail",
     "tight-coils",
+    "low-knot",
+    "half-tail",
 ];
 
 fn packs() -> HumanPackageRegistry {
@@ -432,6 +434,8 @@ fn hair_follows_a_turned_head_and_settles() {
         ("woven-braid", 0.05, 0.25),
         ("tied-tail", 0.05, 0.25),
         ("tight-coils", 0.001, 0.015),
+        ("low-knot", 0.03, 0.25),
+        ("half-tail", 0.05, 0.25),
     ] {
         let mut bench = Bench::new(name, true);
         bench.start(&bench.rest());

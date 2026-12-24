@@ -117,6 +117,43 @@ material Sweep {
   z = az * a + bz * b
 }
 
+// The way of tied hair over the head: from a root at azimuth `a` and polar angle `b` to a place at
+// `ga` and `gb`. From the forehead it goes around the side of the head and hangs lower than the
+// straight way by `sag`, most over the ear. From the crown and the back it takes the shortest way.
+material Route {
+  base = #ffffff
+  a = 0.0
+  b = 1.0
+  ga = 3.1415927
+  gb = 1.0
+  sag = 0.0
+  t = 0.0
+  ax = sin(a) * sin(b)
+  ay = cos(b)
+  az = cos(a) * sin(b)
+  bx = sin(ga) * sin(gb)
+  by = cos(gb)
+  bz = cos(ga) * sin(gb)
+  dot = clamp(ax * bx + ay * by + az * bz, -0.9999, 0.9999)
+  sn = sqrt(1.0 - dot * dot)
+  angle = atan2({dot, sn})
+  u = sin((1.0 - t) * angle) / sn
+  v = sin(t * angle) / sn
+  turn = a + (ga - a) * t
+  low = b + (gb - b) * t + sag * sin(pow(t, 0.95) * 3.14159265)
+  beside = smoothstep(-0.05, 0.45, az)
+  mx = lerp(ax * u + bx * v, sin(turn) * sin(low), beside)
+  my = lerp(ay * u + by * v, cos(low), beside)
+  mz = lerp(az * u + bz * v, cos(turn) * sin(low), beside)
+  size = sqrt(mx * mx + my * my + mz * mz) + 0.00001
+  y = my / size
+  // Below its widest place hair hangs down and does not follow the head inward.
+  round = sqrt(max(0.0001, 1.0 - y * y))
+  hangs = lerp(1.0, lerp(round, 1.0, 0.75) / round, clamp(-y * 1000.0, 0.0, 1.0)) / size
+  x = mx * hangs
+  z = mz * hangs
+}
+
 // Hair that leaves the head in a direction (tx, ty, tz) and turns down: the way from there after
 // a length `d`. It has turned most of the way after a length `bend`.
 material Fall {

@@ -1,6 +1,6 @@
 # Hair and beards
 
-Five hairstyles and six beards fit any head of the hm08 model. A static portrait needs no rig. With a
+Seven hairstyles and six beards fit any head of the hm08 model. A static portrait needs no rig. With a
 rig, the hair follows the head and a beard follows the face, and with `hair.motion` or `beard.motion` the
 [solver](#motion) moves long hair on the GPU. The hair material of `bevy_human_hair` shades the strips.
 
@@ -8,11 +8,13 @@ rig, the hair follows the head and a beard follows the face, and with `hair.moti
 
 | `hair.style` | Curl | Structure that every seed and curl keeps | Example |
 | --- | --- | --- | --- |
-| `loose_waves` | 0.35 | A part beside the middle. Waves split into locks that end at different heights and frame the cheeks. An inner layer closes the gaps between the waves. | `hair-loose-waves` |
+| `loose_waves` | 0.35 | A part beside the middle that falling hair closes at the crown. The hair stands one to two centimeters above the head and hangs in locks before and behind the shoulders. Thin locks frame the face. | `hair-loose-waves` |
 | `textured_crop` | 0.20 | A whorl near the crown. Many thin locks run to the front together; the sides, the sideburns and the nape are short. | `hair-textured-crop` |
 | `woven_braid` | 0.25 | A part, a fringe beside the brow, and three strands that cross in turn down to a band and a loose tuft. | `hair-woven-braid` |
 | `tied_tail` | 0.30 | Roots that point to a high tie. The tail opens below its band. Short hairs stay loose at the ears. | `hair-tied-tail` |
 | `tight_coils` | 0.85 | Clusters of coils with their own radius, pitch, phase and length around a dense middle. | `hair-tight-coils` |
+| `low_knot` | 0.30 | A part beside the middle. The hair sweeps in loose arcs over the temples and the ears to a low tie at the nape, with a short full tail. Thin locks escape at the temples, the ears and the nape. | `hair-low-knot` |
+| `half_tail` | 0.35 | A part beside the middle. The hair of the upper head goes back to a tie behind it. The rest falls loose before and behind the shoulders, and thin locks frame the face. | `hair-half-tail` |
 
 The examples are recipes in `assets/humans/`. Each one walks, wears the casual suit and asks
 for hair motion. The seed varies the part, the groups, the ends and the stray hairs. The
@@ -368,7 +370,8 @@ nothing skins it twice. The [host guide](integration.md#moving-hair) tells how `
 | `loose_waves` | The locks below the crown, each on its own |
 | `textured_crop` | The tips, a few millimeters |
 | `woven_braid` | The braid as one piece, and the fringe |
-| `tied_tail` | The hair past the tie, and the short hair at the ears |
+| `tied_tail`, `low_knot` | The hair past the tie, and the loose hair at the face and the nape |
+| `half_tail` | The hair past the tie, and the locks below the crown, each on its own |
 | `tight_coils` | The outside of the coils, a few millimeters |
 | `long_beard` | The locks below the jaw. They follow the chin and lie on the chest |
 

@@ -114,7 +114,7 @@ and the hair solver. Recipes that select any of them fail with an error at the f
 The wardrobe revision is `generated-hm08-v3`: the same five garments and proxy, without hair.
 [Convert 0.6 recipes](docs/exports.md#upgrade-to-07) without hair to the new wardrobe revision.
 Its second change adds the optional [`hair` object](schemas/human.contract.md#scalp-hair) and the crate
-`bevy_human_hair`. A recipe selects one of [five styles](docs/hair.md). The build keys include the shape of the hair and the
+`bevy_human_hair`. A recipe selects one of [seven styles](docs/hair.md). The build keys include the shape of the hair and the
 identity of its generator. In Bevy the hair has its own [material](docs/hair.md#material), with reflections along the
 fibers, gray fibers and a soft edge. It has [four detail levels](docs/hair.md#detail-levels), and with the feature
 `hair-motion` a [solver](docs/integration.md#moving-hair) moves it on the GPU: it swings, lies on the shoulders and the

@@ -395,15 +395,19 @@ pub enum HairStyle {
     WovenBraid,
     TiedTail,
     TightCoils,
+    LowKnot,
+    HalfTail,
 }
 
 impl HairStyle {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::LooseWaves,
         Self::TexturedCrop,
         Self::WovenBraid,
         Self::TiedTail,
         Self::TightCoils,
+        Self::LowKnot,
+        Self::HalfTail,
     ];
 
     /// The name in a recipe.
@@ -414,6 +418,8 @@ impl HairStyle {
             Self::WovenBraid => "woven_braid",
             Self::TiedTail => "tied_tail",
             Self::TightCoils => "tight_coils",
+            Self::LowKnot => "low_knot",
+            Self::HalfTail => "half_tail",
         }
     }
 
@@ -423,8 +429,9 @@ impl HairStyle {
             Self::LooseWaves => 0.35,
             Self::TexturedCrop => 0.20,
             Self::WovenBraid => 0.25,
-            Self::TiedTail => 0.30,
+            Self::TiedTail | Self::LowKnot => 0.30,
             Self::TightCoils => 0.85,
+            Self::HalfTail => 0.35,
         }
     }
 }
