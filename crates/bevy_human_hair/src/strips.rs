@@ -41,7 +41,7 @@ const LOWEST: f32 = 2.0;
 const ABOVE: f32 = 0.006;
 /// The depth below the outer hair at which half of the light remains, in meters. Fibers pass
 /// much of the light on forward, so it reaches farther than between opaque hairs.
-const HALF_DEPTH: f32 = 0.009;
+const HALF_DEPTH: f32 = 0.006;
 /// The heights above the shell between which a tail or a braid leaves the head, in meters.
 const FREE: (f32, f32) = (0.012, 0.028);
 /// The size of the cells in which the middle of a tail or a braid is found, in meters.
@@ -311,15 +311,20 @@ pub fn strand_attributes(geometry: &RenderGeometry, atlas: &FiberImages) -> Stra
                 out.dot(n),
                 map.light(p),
             ];
-            // The fibers of some tiles leave the skin one after another by themselves.
+            // The fibers of some tiles leave the skin one after another by themselves. They only
+            // take the light that comes in at the edge of the hair.
             let soft = [
                 tile::STRAND,
                 tile::HAIRLINE,
                 tile::BEARD,
                 tile::COILED_BEARD,
             ];
-            if !soft.contains(&(strands[i].tile as u32)) {
-                strands[i].edge = map.edge(p, n.cross(t) * w);
+            let edge = map.edge(p, n.cross(t) * w);
+            if soft.contains(&(strands[i].tile as u32)) {
+                let light = &mut shells[i][3];
+                *light = 1.0 - (1.0 - *light) * (1.0 - edge).powi(2);
+            } else {
+                strands[i].edge = edge;
             }
         }
         // How close each side of a strip came to the edge before its tip.
