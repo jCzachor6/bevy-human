@@ -5,6 +5,29 @@ A tailor in `human_clothes` cuts the pattern, sews it on a dress form and lets t
 It finishes the edges, adds the small parts, and binds each vertex to the body.
 Only a package build does this. A game loads the finished garment and evaluates its bindings.
 
+## The outfits
+
+`human.wardrobe/sewn-hm08-v4` has 63 garments. The studies in `assets/humans/study` wear them as eleven outfits,
+from the skin outwards:
+
+| Outfit | Recipe | Garments |
+| --- | --- | --- |
+| Hunter | `clothes-hunter` | `wool-trousers`, `linen-shirt`, `cuffed-boots`, `quilted-coat`, `mail-skirt`, `leather-cuirass`, `leather-bracers`, `fur-mantle`, `crossed-straps`, `hunter-belt` |
+| Noblewoman | `clothes-noblewoman` | `linen-underdress`, `wool-dress`, `leather-boots`, `satchel-belt`, `hooded-cloak`, `silver-circlet`, `silver-necklace` |
+| Villager | `clothes-villager` | `leg-wraps`, `ankle-boots`, `linen-blouse`, `gathered-skirt`, `laced-bodice`, `patched-apron`, `rope-belt`, `sack-and-comb` |
+| Herbalist | `clothes-herbalist` | `leg-wraps`, `ankle-boots`, `rolled-blouse`, `gathered-skirt`, `leather-bodice`, `patched-apron`, `bodice-strap`, `rope-belt`, `vial-belt`, `herb-bundle`, `shears` |
+| Traveller | `clothes-wayfarer` | `linen-gown`, `leather-boots`, `coat-dress`, `wool-hood`, `plain-bracers`, `shoulder-strap`, `satchel-belt` |
+| Farmer | `clothes-farmer` | `patched-trousers`, `corded-gaiters`, `low-boots`, `rolled-shirt`, `torn-vest`, `rope-girdle`, `spoon-and-sack` |
+| Robber | `clothes-bandit` | `patched-trousers`, `cuffed-boots`, `loose-shirt`, `stitched-cuirass`, `wound-bracers`, `shoulder-plates`, `robber-belt`, `sack-and-rope` |
+| Monk | `clothes-monk` | `calf-wraps`, `low-boots`, `habit`, `short-tunic`, `scapular`, `hooded-cape`, `double-girdle`, `sacks-and-beads` |
+| Veteran | `clothes-veteran` | `wool-trousers`, `cuffed-boots`, `collar-shirt`, `leather-jerkin`, `leather-bracers`, `robber-belt` |
+| Dancer, a woman | `clothes-dancer-woman` | `ankle-boots`, `petticoat`, `circle-skirt`, `linen-blouse`, `laced-bodice` |
+| Dancer, a man | `clothes-dancer-man` | `wool-trousers`, `cuffed-boots`, `fine-shirt`, `waistcoat`, `cloth-sash` |
+
+The IDs start with `human.wardrobe/clothes/`. A garment follows the body that wears it, and the outfits are only a proposal.
+`clothes-hunter-blue`, `clothes-noblewoman-green` and `clothes-noblewoman-wine` show the same garments in other dyes,
+and `clothes-hunter-lean`, `-heavy` and `-old` and `clothes-noblewoman-curvy`, `-strong` and `-old` show them on other bodies.
+
 ## From a program to a garment
 
 1. The program writes lists of numbers and paints the sheet. The sheet is the cloth with all panels on it.
@@ -160,3 +183,14 @@ and 64 to 66 one of the plain fabrics. See `human_core::garment`.
 ```
 
 An absent value is the one of the garment. See the [semantic contract](../schemas/human.contract.md).
+
+## Known limits
+
+- A bracer hides the end of a loose sleeve that hangs over its upper edge, so the edge of that sleeve looks torn.
+  A lowered arm also bends the upper edge of the bracer, and the mail sleeve of the hunter stands off at the elbow.
+- Some tufts of the fur mantle stand up as stiff points at the shoulders.
+- The front strips of the scapular crumple at the girdle when the cloth moves, and the hanging ends of belts and
+  ropes can flip.
+- The lower part of the torn vest stands off at the hip.
+- Garments that share a program have the same stains and patches in the same places, such as the aprons of the
+  villager and the herbalist. Their dyes, wear and dirt differ by the inputs of the recipe.
