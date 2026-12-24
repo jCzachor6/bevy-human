@@ -852,6 +852,7 @@ fn a_shaved_beard_keeps_to_its_place_on_the_real_body() {
             age: 0.5,
             gender: 0.5,
             layout,
+            eyes: None,
             fine,
             threads: 4,
         };
@@ -987,6 +988,7 @@ fn dirt_lies_on_the_neck_and_the_hands_of_the_real_body_and_under_its_nails() {
             age: 0.5,
             gender: 0.5,
             layout,
+            eyes: None,
             fine: false,
             threads: 4,
         })
