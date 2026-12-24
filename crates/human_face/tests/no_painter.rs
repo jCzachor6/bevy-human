@@ -60,6 +60,7 @@ fn the_skin_without_a_painter_reports_the_missing_feature() {
         age: 0.5,
         gender: 0.5,
         layout: &layout,
+        eyes: None,
         fine: false,
         threads: 2,
     })

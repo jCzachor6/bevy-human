@@ -26,12 +26,12 @@ fn compiled_programs_match_their_sources() {
     }
 }
 
-/// The skin programs share source files, so one hash covers all their sources. Skin
-/// programs that are older than a source fail here: run `scripts/build-ips.sh`.
-#[test]
-fn compiled_skin_programs_match_their_sources() {
+/// The programs of a folder share source files, so one hash covers all their sources and the
+/// `shared` files of other folders. Programs that are older than a source fail here: run
+/// `scripts/build-ips.sh`.
+fn compiled_folder_matches_its_sources(folder: &str, shared: &[&str]) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let sources = root.join("../../assets/ips/skin");
+    let sources = root.join("../../assets/ips").join(folder);
     // The sources are not in the published crate.
     if !sources.is_dir() {
         return;
@@ -44,20 +44,22 @@ fn compiled_skin_programs_match_their_sources() {
     // The script reads the files in the order of their names as bytes.
     files.sort();
     let mut all = Vec::new();
-    // The scalp and the shaved beard share their outlines with the hair programs.
-    let shared = ["layout.ips", "face.ips"].map(|name| sources.join("../hair").join(name));
-    for file in files.iter().chain(&shared) {
+    for file in files
+        .iter()
+        .cloned()
+        .chain(shared.iter().map(|name| sources.join(name)))
+    {
         all.extend(std::fs::read(file).expect("source"));
     }
-    let recorded =
-        std::fs::read_to_string(root.join("programs/skin/sources.sha256")).expect("hash");
+    let programs = root.join("programs").join(folder);
+    let recorded = std::fs::read_to_string(programs.join("sources.sha256")).expect("hash");
     assert_eq!(
         ContentDigest::of(&all).to_string(),
         recorded.trim(),
-        "the skin programs are older than their sources"
+        "the programs in {folder} are older than their sources"
     );
     // Each source with an asset has a compiled program, and no other program is there.
-    let compiled = |name: &str| root.join(format!("programs/skin/{name}.iprop")).is_file();
+    let compiled = |name: &str| programs.join(format!("{name}.iprop")).is_file();
     let mut assets = 0;
     for file in &files {
         let text = std::fs::read_to_string(file).expect("source");
@@ -66,7 +68,7 @@ fn compiled_skin_programs_match_their_sources() {
         assert_eq!(compiled(name), asset, "{name}");
         assets += usize::from(asset);
     }
-    let programs = std::fs::read_dir(root.join("programs/skin"))
+    let found = std::fs::read_dir(&programs)
         .expect("folder")
         .filter(|entry| {
             entry
@@ -77,7 +79,65 @@ fn compiled_skin_programs_match_their_sources() {
                 .is_some_and(|extension| extension == "iprop")
         })
         .count();
-    assert_eq!(programs, assets);
+    assert_eq!(found, assets);
+}
+
+#[test]
+fn compiled_skin_programs_match_their_sources() {
+    // The scalp and the shaved beard share their outlines with the hair programs.
+    compiled_folder_matches_its_sources("skin", &["../hair/layout.ips", "../hair/face.ips"]);
+}
+
+#[test]
+fn compiled_makeup_programs_match_their_sources() {
+    // The makeup shares the tones of the skin.
+    compiled_folder_matches_its_sources("makeup", &["../skin/skin.ips"]);
+}
+
+/// Each part of the makeup is one program. Around the eyes it runs on the islands of the lids and
+/// on the head, for the colours and for the maps.
+#[test]
+fn the_makeup_table_is_consistent() {
+    use human_core::{
+        makeup,
+        skin::{self, Paints, Region},
+    };
+    let skin = skin::LAYERS.len();
+    let after: Vec<_> = skin::layers().skip(skin).map(|layer| layer.name).collect();
+    let own: Vec<_> = makeup::LAYERS.iter().map(|layer| layer.name).collect();
+    assert_eq!(after, own, "the makeup lies over the skin");
+    let mut names = std::collections::BTreeSet::new();
+    let mut digests = std::collections::BTreeSet::new();
+    for layer in makeup::LAYERS {
+        let part = layer.name.strip_prefix("makeup/").expect("a part");
+        assert_eq!(makeup::layer(part).name, layer.name);
+        assert!(makeup::covers(layer) && !makeup::covers(&skin::LAYERS[0]));
+        // Nobody wears makeup without asking for it, and no skin layer has its name.
+        assert!(!layer.paints(None) && skin::layer(layer.name).is_none());
+        let own: std::collections::BTreeSet<_> = layer
+            .programs
+            .iter()
+            .map(|program| ContentDigest::of(program.bytes))
+            .collect();
+        assert_eq!(own.len(), 1, "{part}");
+        assert!(digests.insert(own), "{part}");
+        assert!(layer.programs.iter().all(|p| names.insert(p.name)));
+        if makeup::around_eyes(layer) {
+            let runs: Vec<_> = layer
+                .programs
+                .iter()
+                .map(|p| (p.region, p.paints))
+                .collect();
+            for region in [Region::Lids, Region::Head] {
+                for paints in [Paints::Color, Paints::Maps] {
+                    assert!(
+                        runs.contains(&(region, paints)),
+                        "{part} {region:?} {paints:?}"
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// The table of the skin layers: the base paints the colours and the maps of each region, the

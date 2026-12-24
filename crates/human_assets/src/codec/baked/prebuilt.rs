@@ -118,8 +118,9 @@ fn dependencies(
         } else if id == skin::material() {
             let layout = skin::layout(&request.model);
             let layout = layout.as_ref().as_ref().map_err(|why| invalid(why))?;
-            let skin = human_core::hair::rooted_skin(r);
-            skin::image_key(&skin, r.face.seed, r.body.age, r.body.gender, layout, false)?
+            let (worn, body) = (skin::resolved(r), request.makeup_body()?);
+            let (age, gender) = (r.body.age, r.body.gender);
+            skin::image_key(&worn, r.face.seed, age, gender, layout, false, body)?
         } else {
             package(&id)?
         };

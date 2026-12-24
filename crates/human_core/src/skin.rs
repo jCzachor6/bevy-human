@@ -246,7 +246,7 @@ macro_rules! program {
 
 /// A number input of a layer from 0 to 1. The program rolls a value that the recipe
 /// does not set.
-const PART: InputKind = InputKind::Number { min: 0.0, max: 1.0 };
+pub(crate) const PART: InputKind = InputKind::Number { min: 0.0, max: 1.0 };
 
 /// The layers in the order that they are painted. The first layer is the base: it is
 /// always on, it paints each region, and a recipe sets its inputs in `skin.inputs`.
@@ -411,6 +411,16 @@ pub fn layer(name: &str) -> Option<&'static Layer> {
     LAYERS[1..].iter().find(|layer| layer.name == name)
 }
 
+/// Every layer in the order in which they are painted: those of the skin, then the makeup.
+pub fn layers() -> impl Iterator<Item = &'static Layer> + Clone {
+    LAYERS.iter().chain(crate::makeup::LAYERS)
+}
+
+/// The skin of a recipe as it is painted: with the roots of its hair and its makeup.
+pub fn resolved(recipe: &crate::recipe::HumanRecipe) -> Skin {
+    crate::makeup::put_on(crate::hair::rooted_skin(recipe), recipe.makeup.as_ref())
+}
+
 /// The identifier of the material of the painted skin. No package holds it.
 pub fn material() -> AssetId {
     AssetId::new(format!("{PACKAGE}/materials/body")).expect("constant identifier")
@@ -427,7 +437,7 @@ pub fn programs_digest() -> ContentDigest {
     static DIGEST: OnceLock<ContentDigest> = OnceLock::new();
     *DIGEST.get_or_init(|| {
         let mut bytes = ContentDigest::of(TONE).0.to_vec();
-        for program in LAYERS.iter().flat_map(|layer| layer.programs) {
+        for program in layers().flat_map(|layer| layer.programs) {
             bytes.extend(ContentDigest::of(program.bytes).0);
         }
         ContentDigest::of(&bytes)
@@ -435,7 +445,8 @@ pub fn programs_digest() -> ContentDigest {
 }
 
 /// The identity of the images of one painted skin: the programs, the layout, each value that
-/// a program gets, and whether the colour is fine.
+/// a program gets, and whether the colour is fine. `body` is the identity of the body that
+/// makeup is fitted to: see `ResolvedHuman::makeup_body`.
 pub fn image_key(
     skin: &Skin,
     face_seed: u32,
@@ -443,10 +454,10 @@ pub fn image_key(
     gender: f64,
     layout: &Layout,
     fine: bool,
+    body: Option<ContentDigest>,
 ) -> crate::HumanResult<ContentDigest> {
     let base = seed(skin, face_seed);
-    let layers: Vec<_> = LAYERS
-        .iter()
+    let layers: Vec<_> = layers()
         .skip(1)
         .filter_map(|layer| {
             let chosen = skin.layers.get(layer.name);
@@ -471,6 +482,7 @@ pub fn image_key(
         crate::recipe::paint_inputs(&skin.inputs),
         layers,
         fine,
+        body,
     ))?;
     Ok(ContentDigest::of(text.as_bytes()))
 }
@@ -601,7 +613,43 @@ pub struct Layout {
     paints: BTreeMap<(&'static str, paint::Side), paint::Paint>,
     fade: Vec<u8>,
     reduced: Vec<paint::Reduced>,
+    near_eyes: Vec<NearEye>,
     key: ContentDigest,
+}
+
+/// A polygon of the lids or of the head near an eye.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct NearEye {
+    /// The corners in pixels of the skin image, and the vertex of the body of each.
+    pub points: Vec<Vec2>,
+    pub vertices: Vec<u32>,
+    pub region: Region,
+    pub left: bool,
+}
+
+/// The polygons that the makeup around the eyes can reach: those within this distance of the
+/// middle of an eye of the model, in meters.
+const EYE_REACH: f32 = 0.055;
+
+fn near_eyes(model: &BaseModel, places: &[paint::Place]) -> Vec<NearEye> {
+    let Some(eyes) = crate::face::eye_anchors(model, &model.logical_positions) else {
+        return Vec::new();
+    };
+    places
+        .iter()
+        .filter(|place| matches!(place.placement.region, Region::Head | Region::Lids))
+        .filter(|place| {
+            let eye = eyes[usize::from(!place.placement.left)];
+            let near = |v: &u32| model.logical_positions[*v as usize].distance(eye) < EYE_REACH;
+            place.vertices.iter().all(near)
+        })
+        .map(|place| NearEye {
+            points: place.points.clone(),
+            vertices: place.vertices.clone(),
+            region: place.placement.region,
+            left: place.placement.left,
+        })
+        .collect()
 }
 
 /// UV islands and their logical vertex identities. UV copies of a vertex must
@@ -866,6 +914,7 @@ impl Layout {
         let seams = seams(model, &found, &table, &islands_of, &owners, &edge, &outside);
         let paints = paint::paints(model, &found, &table, &places);
         let reduced = paint::reduced(&places);
+        let near_eyes = near_eyes(model, &places);
         let fade = (0..owners.len())
             .map(|pixel| {
                 let Some(placement) = PLACEMENTS.get(owners[pixel] as usize) else {
@@ -892,6 +941,7 @@ impl Layout {
             seams,
             paints,
             reduced,
+            near_eyes,
             fade,
             key: layout_key(model),
         })
@@ -902,8 +952,14 @@ impl Layout {
         &self.reduced
     }
 
+    /// The polygons for the chart of the makeup around the eyes.
+    pub(crate) fn near_eyes(&self) -> &[NearEye] {
+        &self.near_eyes
+    }
+
     /// What a run of a program paints through, by the name of the program and the side
-    /// of the run.
+    /// of the run. The makeup around the eyes has a chart of its own: see
+    /// [`crate::makeup::EyeChart`].
     pub fn paint(&self, program: &str, side: paint::Side) -> Option<&paint::Paint> {
         self.paints
             .iter()

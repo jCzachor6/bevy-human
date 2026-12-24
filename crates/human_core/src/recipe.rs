@@ -75,6 +75,9 @@ pub struct HumanRecipe {
     /// Without it, the face is clean shaven.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub beard: Option<Beard>,
+    /// Without it, the face wears no makeup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub makeup: Option<Makeup>,
     #[serde(default)]
     pub geometry: Geometry,
     #[serde(default)]
@@ -310,6 +313,19 @@ impl Default for SkinLayer {
             inputs: BTreeMap::new(),
         }
     }
+}
+
+/// Makeup over the painted skin, each part drawn by programs of this project. A part that is
+/// not here is not worn. `human_core::makeup::LAYERS` gives the inputs of each part.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Makeup {
+    /// Seed of each part that has no seed of its own. The default is the seed of the skin.
+    pub seed: Option<u32>,
+    /// Shades on the upper lid, in its crease and at the outer corner of the eye.
+    pub eyeshadow: Option<SkinLayer>,
+    /// A dark line along the lashes, with or without a wing.
+    pub eyeliner: Option<SkinLayer>,
 }
 
 /// Scalp hair that this project generates from its own programs. The style, seed, length,
@@ -665,7 +681,9 @@ impl ValidatedRecipe {
     pub fn geometry_digest(&self) -> HumanResult<ContentDigest> {
         let mut value = serde_json::to_value(&self.0).map_err(serialization_error)?;
         let object = value.as_object_mut().expect("recipe object");
-        for key in ["id", "metadata", "surface", "skin", "pose", "physics"] {
+        for key in [
+            "id", "metadata", "surface", "skin", "makeup", "pose", "physics",
+        ] {
             object.remove(key);
         }
         // Keep the enabled flags and the same resolved shapes as the fitter.
@@ -746,6 +764,7 @@ impl HumanRecipe {
             skin,
             hair,
             beard,
+            makeup,
             geometry,
             rig,
             pose,
@@ -763,6 +782,7 @@ impl HumanRecipe {
             && *skin == other.skin
             && *hair == other.hair
             && *beard == other.beard
+            && *makeup == other.makeup
             && *geometry == other.geometry
             && *rig == other.rig
             && *pose == other.pose

@@ -3,7 +3,7 @@
 The `face` section of a recipe builds the eyes, the eyelashes, the eyebrows, the teeth, and the tongue of a human.
 No package supplies these parts. `human_core` builds their meshes on the fitted body.
 Five [Infinite Props](https://infiniteprops.dev) programs paint their images when the human is built.
-The skin of the body has programs of its own: see [painted skin](skin.md).
+The skin of the body has programs of its own: see [painted skin](skin.md). So does the [makeup](makeup.md).
 
 Without modifiers the face is [the one of the model](#the-head-of-the-model), the MakeHuman II `hm08` body. The generator only seats
 the lips and the eyelids before it builds the face parts. The source model and the recipe stay unchanged.
@@ -100,7 +100,7 @@ see [build outputs and conversion](exports.md#recipe-conversion-between-releases
 | --- | --- | --- |
 | Eyes | The groups `helper-r-eye` and `helper-l-eye` | A sphere on its fitted helper group, with a diameter of about 32 mm for an adult, and a cornea that stands out by 5% of the radius. It has 19 circles of 48 vertices and two poles. The gaze axis is `+Z`. The image center is on that axis. |
 | Lashes | The fitted eyelids of `hm08` | About 220 upper and 85 lower lashes for each eye of a woman, 110 and 20 for a man, and four strips: the shade of each lid on the eye, the line of the roots, and the tears. |
-| Eyebrows | The skin triangles above each eye | About 600 hairs on each side over a strip on the skin that holds the shade between them. |
+| Eyebrows | The skin triangles above each eye | About 280 hairs on each side of a woman and 430 on that of a man, over a strip on the skin that holds the shade between them. |
 | Teeth | The groups `helper-upper-teeth` and `helper-lower-teeth` | 28 closed crowns, each with 8 rings of 12 vertices, and the gums of both arches. See [the teeth](#the-teeth). |
 | Tongue | The group `helper-tongue` | The helper volume: 226 vertices, 224 quads. The image is projected from above on the rest positions; the center line of the tongue is the right edge of the image. |
 
@@ -156,7 +156,8 @@ the face has the next one.
 A brow hair starts at its place along the brow line and follows the skin. The generator finds the triangle of the rest
 head at each of the five knots of the hair and uses the same three barycentric weights for the fitted position,
 the normal, and the joint influences. The hair rises up to 1.5 mm. Beside the nose the hairs stand up. Along the
-brow, the lower hairs rise and the upper hairs lie down, so both meet above the middle.
+brow, the lower hairs rise and the upper hairs lie down, so both meet above the middle. The first hairs beside the nose and the last
+ones of the tail are few and fine, so a brow has no drawn end.
 
 A lash grows from the edge of its fitted lid, in a few rows half a millimeter deep. It goes to the front first, then most
 of its turn follows in the last half. Lashes near the nose lean to the nose, and those near the temple to the temple.
