@@ -85,10 +85,10 @@ asset Beard {
         }
       }
     }
-    // The row above the lip is narrow, and everybody looks at it: more of both. Most without the
-    // rest of the beard, because the skin below a moustache alone has no dark ground.
+    // The row above the lip is narrow, and everybody looks at it: more of both. Most for a
+    // moustache alone, which stands before a shaved face.
     more = 2300
-    if (style == 5) { more = 7200 }
+    if (style == 5) { more = 5200 }
     if (style == 6) { more = 3200 }
     for i in 0..more {
       single = i % 2
@@ -166,7 +166,7 @@ asset Beard {
     // Where the beard is thin its hairs are short.
     if (style > 1) { whole = whole * lerp(0.35, 1.0, smoothstep(0.1, 0.9, f.cover)) }
     // That of a long beard hangs over the roots of its locks.
-    if (style == 4) { whole = whole * lerp(1.0, 1.7, (1.0 - smoothstep(0.16, 0.40, ax)) * smoothstep(0.02, 0.18, y)) }
+    if (style == 4) { whole = whole * lerp(1.0, 2.1, (1.0 - smoothstep(0.18, 0.44, ax)) * smoothstep(0.02, 0.18, y)) }
     if (style > 1) { whole = whole * lerp(0.20, 1.0, cheek) * lerp(1.0, 0.20, smoothstep(f.edge + 0.04, f.edge + 0.26, y)) }
     return whole
   }
@@ -279,10 +279,14 @@ asset Beard {
   lock(id: i32, i: i32, order: i32, start: i32, length: f32, volume: f32, curl: f32) {
     stream.push(seed.initial().fork("lock").fork(i))
     side = float(i % 2 * 2 - 1)
-    ax = 0.36 * pow((float(i / 2) + (0.0 to 1.0)) / 125.0, 1.25)
+    ax = 0.33 * pow((float(i / 2) + (0.0 to 1.0)) / 125.0, 1.2)
     jaw = face.Face(x = ax)
     // From high on the chin to the throat.
     y = jaw.edge + lerp(-0.170, 0.095, pow(0.0 to 1.0, 0.8))
+    // Every third one is a few separate hairs that begin higher and lie over the others, so no line
+    // shows where the long hair begins.
+    fine = i % 3 == 2
+    if (fine) { y = jaw.edge - (0.03 to 0.23) }
     x = side * ax
     // The first ones cross the middle and close it.
     over = 0.0
@@ -294,14 +298,16 @@ asset Beard {
     phase = 0.0 to 6.2831853
     rate = 6.0 to 12.0
     deep = -1.0 to 1.0
-    out = 0.045 to 0.10
+    // It leaves the skin below the shorter hair, which hides where the locks begin.
+    out = 0.010 to 0.050
+    if (fine) { out = 0.030 to 0.060; reach = reach * (0.35 to 0.95); width = width * 1.5 }
     stream.pop()
     place(x, y, id, id / 3, 2, i % 3, order, start, 16, 1, 4)
     angle = side * way(jaw, y)
     // Where the root lies on the head: to the side, below and before the point of the chin.
-    wx = 0.003 + 0.857 * ax + 0.196 * y - 0.261 * ax * ax + 0.313 * ax * y - 0.554 * y * y - 0.156 * ax * ax * ax - 0.071 * ax * ax * y - 0.622 * ax * y * y + 0.402 * y * y * y
-    wd = -0.246 - 0.105 * ax + 1.245 * y - 1.001 * ax * ax - 0.923 * ax * y - 1.581 * y * y + 0.512 * ax * ax * ax + 0.406 * ax * ax * y + 0.793 * ax * y * y + 0.815 * y * y * y
-    wf = 0.099 - 0.209 * ax - 0.272 * y - 0.384 * ax * ax - 0.654 * ax * y - 1.219 * y * y + 0.131 * ax * ax * ax + 0.312 * ax * ax * y + 0.612 * ax * y * y + 0.757 * y * y * y
+    wx = -0.017 + 1.065 * ax + 0.381 * y - 2.004 * ax * ax + 2.119 * ax * y - 1.731 * y * y + 0.694 * ax * ax * ax + 2.067 * ax * ax * y - 4.502 * ax * y * y + 2.114 * y * y * y
+    wd = -0.210 - 0.274 * ax + 1.424 * y - 1.535 * ax * ax - 0.936 * ax * y - 2.090 * y * y + 2.998 * ax * ax * ax - 3.625 * ax * ax * y + 5.749 * ax * y * y - 0.567 * y * y * y
+    wf = 0.082 - 0.244 * ax + 0.060 * y - 0.716 * ax * ax - 0.352 * ax * y - 2.247 * y * y + 1.909 * ax * ax * ax - 3.483 * ax * ax * y + 3.838 * ax * y * y + 0.602 * y * y * y
     for k in 0..16 {
       if (k == 0) {
         path = {0.0, 0.0}
@@ -317,7 +323,7 @@ asset Beard {
         // Together toward the tip, and a little forward before the beard falls straight.
         close = 1.0 - 0.52 * smoothstep(0.1, 1.0, q)
         across = side * (wx * 1.04 * close + over * smoothstep(0.0, 0.25, q)) + 0.07 * deep * q + swing * sin(phase + d * rate)
-        ahead = wf * (1.0 - 0.45 * q) + 0.03 + 0.07 * sin(min(1.0, q * 1.5) * 3.14159265) + 0.06 * deep * (1.0 - 0.4 * q) + 0.8 * swing * cos(phase + d * rate)
+        ahead = wf * (1.0 - 0.45 * q) + (0.015 + 0.075 * sin(min(1.0, q * 1.5) * 3.14159265)) * lerp(1.0, 0.25, smoothstep(0.10, 0.33, ax)) + 0.06 * deep * (1.0 - 0.4 * q) + 0.8 * swing * cos(phase + d * rate)
         path = {across, wd + 0.05 + d}
         profile = {ahead, width * lerp(0.8, 1.0, smoothstep(0.0, 0.2, q)) * (1.0 - 0.5 * smoothstep(0.6, 1.0, q))}
       }

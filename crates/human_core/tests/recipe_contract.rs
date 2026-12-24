@@ -826,7 +826,7 @@ fn a_beard_has_the_fields_of_the_hair_and_its_own_place() {
     });
     let spec = both.unwrap().beard().unwrap();
     let own = (spec.tint, spec.gray, spec.curl);
-    assert_eq!(own, ([0x3b, 0x28, 0x18], 0.2, 0.8));
+    assert_eq!(own, ([0x2e, 0x20, 0x14], 0.2, 0.8));
     for (value, code, pointer) in [
         (
             json!({"style": "loose_waves"}),
