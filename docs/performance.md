@@ -138,13 +138,46 @@ added GPU time in that state is 1.7 ms at the median and 3.5 ms at p95. It is no
 An actor adds one surface: one draw call in the color pass and one for each shadow cascade that sees it. The images take
 16.8 MB at L0, 4.2 MB at L1, 1.0 MB at L2 and 0.3 MB at L3, once for all actors with the same atlas.
 
+## Painted skin
+
+`skin_cost` measures what the skin costs: the time to build a human, and the time of the GPU for its skin in a close-up.
+It opens no window. Use it on a machine that does nothing else.
+
+```sh
+cargo run --release --locked -p bevy_human --features example-window --example skin_cost -- \
+  assets/humans/study/skin-man-light.human.json assets/packs
+```
+
+Measured on 2026-12-24 with the work in progress on release 1.0: Apple M5, macOS 26.6.2, Metal, release profile. **Other jobs ran on
+the machine at the same time**, so these values are too high rather than too low.
+
+| The body in a close-up | Added time of the GPU |
+| --- | ---: |
+| With the skin | 1.07 ms |
+| With the skin before the change of its shadows | 1.57 ms |
+| With a standard material | 0.59 ms |
+
+The picture has 1920 x 1080 pixels, and a head fills its height. Three spot lamps with shadow maps and an even light from all sides light
+it. A changed copy of `skin_cost` took this table: its materials took turns from frame to frame, so the other jobs disturbed all of them
+alike. Each value is the 10th percentile of 200 frames, less the same pass without the body. The target is 1.0 ms. The cost grows with the
+pixels of the skin and with the lamps that reach them.
+
+| A build of one human, from the request to the end | Whole | Of it in the programs of the skin |
+| --- | ---: | ---: |
+| Color image of 2048 pixels | 3.8 s | 2.6 s |
+| Color image of 4096 pixels, the default for a hero | 4.1 s | 2.6 s |
+
+Each value is the best of three builds, each in a new app, so nothing came from a cache. The programs ran in at most four threads. The rest of
+the time went to the composition of the images, their smaller levels, the compression, and the geometry. The man of this build had no layer
+for a shaved beard yet, which a man without a beard has now. The plugin keeps a painted skin for later builds.
+
 ## Comparison with the engineering targets
 
 | Work | Target | Measured (95th percentile) |
 | --- | --- | --- |
 | Default rest-body build from resolved data | 100 ms | 4.2 ms, or 36.3 ms with the face images |
 | Dressed build with attachments and a rig | 250 ms | 7.2 ms, or 44.0 ms with the materials of the face parts and the clothes |
-| A new painted skin | none | 199 ms to 451 ms; the plugin keeps it for later builds |
+| A new painted skin | none | 2.6 s in its programs ([painted skin](#painted-skin)); the plugin keeps it for later builds |
 | Adaptation of one clip (`Walk_Loop`, 41 keys) | 100 ms | 0.22 ms |
 | One complete-weight animated human, skinning of all surfaces | 8 ms | 0.19 ms |
 
@@ -170,6 +203,11 @@ A profile of the first measurement showed three costs. Each one is now smaller:
 | `resolve`, `default` | 297 ms | 129 ms | PNG checksum by table; duplicate-vertex check of targets with a mark array. |
 | `resolve`, `dressed-rigged` | 649 ms | 316 ms | The same changes. |
 | `glb_write`, `dressed-rigged` | 760 ms | 99 ms | Fast PNG compression for normal maps that are written with an inverted green channel. The file became 400 kB smaller. |
+
+The [painted skin](#painted-skin) in a close-up spent about half of its time on shadows. Their samples stood in loops with branches,
+where a GPU waits for each one, and every pixel with an object within two centimeters took all 22. They now stand in straight code.
+Eleven samples decide first, and only a pixel near the edge of a shadow takes the 16 of the blur: 1.07 ms in place of 1.57 ms. A test
+compares that edge with an exact one (`crates/bevy_human/tests/skin_light.rs`).
 
 The first measurement of the [scalp hair](#scalp-hair) showed one more. A tied tail added 2.3 ms of GPU time (p95 2.4 ms),
 over its target. Each node of the solver tested all points of the body. Now the points come in groups of neighbors and a
