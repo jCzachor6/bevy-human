@@ -408,7 +408,9 @@ tone mapping. It needs no pass of its own.
   edge between light and shade is soft and warm, and a small part such as the nose is softer than the forehead. The plugin
   writes the bend at each vertex into `UV_1`. Red light also sees less of the relief than blue light.
 - **The edge of a shadow** is as wide as the lamp makes it, and red light goes farther into the shade. Give each
-  lamp a `radius`: a lamp of the size of a point gives hard shadows.
+  lamp a `radius`: a lamp of the size of a point gives hard shadows. For each lamp the shader takes 11 samples of the shadow map,
+  and 16 more where the edge of a shadow is near. To know how far away an object is, a point lamp needs the feature
+  `experimental_pbr_pcss` of Bevy. Without it the shader takes the distance of a nose, 2 cm.
 - **Two highlights.** The oil on the skin gives a tight highlight over a wide soft one, with a reflectance of
   0.028. The tight one is white. The wide one has some of the color of the skin, so it does not lie on dark skin like
   dust. Where the relief changes inside one pixel, the highlight gets wider and does not flicker.
@@ -419,6 +421,8 @@ tone mapping. It needs no pass of its own.
   that reflects at a flat angle and meets the body finds no surroundings, so no bright line runs along a lip or the jaw.
 - **The wet film** of the lips, the edges of the eyelids, the inside of the mouth, the teeth and the tongue reflects as a
   smooth layer over the tissue.
+
+[Performance](performance.md#painted-skin) has the cost of this shader.
 
 `SkinValues` has the numbers behind this: `SkinValues::BODY` and `SkinValues::MOUTH`. A host can change them for one
 human in its `SkinMaterial` asset.
