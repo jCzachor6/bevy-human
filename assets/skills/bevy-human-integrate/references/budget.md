@@ -40,7 +40,7 @@ fn hero(mut commands: Commands, actors: Query<(Entity, &HumanCharacter), Added<H
 
 ## Crowds
 
-What a crowd costs depends on its different looks and not on its size. A hundred people in twelve looks stand on the screen of an Apple M5 after 1.4 s, are complete after 18 s, and
+What a crowd costs depends on its different looks and not on its size. A hundred people in twelve looks stand on the screen of an Apple M5 after 2.8 s, are complete after 17 s, and
 take 28 ms of the GPU for a frame.
 
 - Same recipe, same work: ten people from one recipe are built once. Vary some tens of recipes at most, and dye their clothes: dyes share every image.
@@ -120,11 +120,11 @@ Measured on an Apple M5 with a release build and nothing else running:
 
 | | First picture | Complete |
 | --- | ---: | ---: |
-| The first human of the app | 0.4 s | 2.8 s |
-| One more with another look | 0.1 s | 1.6 s |
-| Eight humans | 0.4 s, all after 0.6 s | 4.5 s |
-| The first one, painted by an earlier run | 0.7 s | 0.7 s |
-| One more from the disk | 0.25 s | 0.25 s |
+| The first human of the app | 0.45 s | 2.8 s |
+| One more with another look | 0.2 s | 1.6 s |
+| Eight humans | 0.5 s, all after 0.8 s | 4.1 s |
+| The first one, painted by an earlier run | 0.8 s | 0.8 s |
+| One more from the disk | 0.3 s | 0.3 s |
 
 The first complete human makes one long frame, because the shaders are compiled for it: up to 3 s at the very first start of the program on macOS, and 0.15 s later. Hide it
 behind a loading screen that ends at `HumanComplete`.

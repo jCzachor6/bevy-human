@@ -1284,6 +1284,13 @@ commands.entity(root).remove::<HumanClothMotion>();
 - The root can turn, move and have one scale on all axes.
 - The solver counts against `HumanResourceLimits::mesh_bytes`.
 
+Three things are left for a later release:
+
+- At a reduced detail level the garments follow the skin in the shape that their maker gave them. When a human comes near enough for L0
+  they hang, so their shape changes in one picture.
+- In new clothes the folds of what the human keeps on lie one or two centimeters elsewhere, also in one picture.
+- Moving hair has no such rest: it starts from its groomed shape, in view, when the complete human appears.
+
 `HumanClothMotionStatus` on the root has the states of `HumanHairMotionStatus`: see [moving hair](#moving-hair). It is
 `Pending` in the first frame of a human, whose garments hang already. After you insert `HumanClothMotion` yourself, a task prepares the
 garments, and they follow the skin meanwhile.
