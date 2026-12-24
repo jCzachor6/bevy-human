@@ -19,10 +19,11 @@ use crate::{
 };
 use human_core::{
     ContentDigest, ErrorCode, HumanError, HumanResult,
+    makeup::{self, EyeChart},
     recipe::{FaceInput, Skin},
     skin::{
-        FADE, INPUTS, LAYERS, Layer, Layout, NO_OWNER, PLACEMENTS, Paints, Program, Region, SIZE,
-        STITCH, SeamPixel, TONE, image_key, on_head,
+        FADE, INPUTS, Layer, Layout, NO_OWNER, PLACEMENTS, Paints, Program, Region, SIZE, STITCH,
+        SeamPixel, TONE, image_key, layers, on_head,
         paint::{Paint, Reduced, Side},
         seed,
     },
@@ -71,6 +72,9 @@ pub struct SkinRequest<'a> {
     /// The gender of the body, from 0 for a woman to 1 for a man.
     pub gender: f64,
     pub layout: &'a Layout,
+    /// The eyes of the fitted body, for a skin with makeup around them. Without the chart such
+    /// makeup is left out.
+    pub eyes: Option<&'a EyeChart>,
     /// Paint the colour with twice the pixels along each edge, for a human near the camera.
     pub fine: bool,
     /// The largest number of programs that run at the same time. The images do not
@@ -82,6 +86,7 @@ impl SkinRequest<'_> {
     /// The identity of the images of this request: the programs, the layout, and each
     /// value that a program gets. The number of threads is not a part of it.
     pub fn key(&self) -> HumanResult<ContentDigest> {
+        let body = self.eyes.map(EyeChart::key);
         image_key(
             self.skin,
             self.face_seed,
@@ -89,7 +94,16 @@ impl SkinRequest<'_> {
             self.gender,
             self.layout,
             self.fine,
+            body,
         )
+    }
+
+    /// The rectangle and the mesh of a run.
+    fn paint(&self, task: &Task<'_>) -> Option<&Paint> {
+        if task.on_eyes {
+            return self.eyes?.paint(task.program.region);
+        }
+        self.layout.paint(task.program.name, task.side)
     }
 }
 
@@ -109,6 +123,8 @@ struct Task<'a> {
     program: &'a Program,
     /// The side of the run: a layer that is painted for each side has two runs.
     side: Side,
+    /// The run paints on the chart of the eyes.
+    on_eyes: bool,
     seed: u32,
     inputs: Vec<(&'a str, PaintInput)>,
     /// The pixels of the colour for each pixel of the layout, along an edge.
@@ -136,6 +152,8 @@ struct Run<'a> {
     over_seams: bool,
     /// See `Layer::dulls`.
     dulls: bool,
+    /// See `makeup::covers`.
+    covers: bool,
     painted: Painted,
 }
 
@@ -165,6 +183,8 @@ fn failed(pointer: &str, message: impl Into<String>) -> HumanError {
 fn pointer(layers: &[Layer], layer: usize) -> String {
     if layer == 0 {
         "/skin".into()
+    } else if makeup::covers(&layers[layer]) {
+        format!("/{}", layers[layer].name)
     } else {
         format!("/skin/layers/{}", layers[layer].name)
     }
@@ -172,14 +192,12 @@ fn pointer(layers: &[Layer], layer: usize) -> String {
 
 /// Paint the skin of one human.
 pub fn paint(request: &SkinRequest<'_>) -> HumanResult<SkinImage> {
-    paint_with(
-        request,
-        &Table {
-            tone: TONE,
-            layers: LAYERS,
-        },
-        &run,
-    )
+    let layers: Vec<Layer> = layers().copied().collect();
+    let table = Table {
+        tone: TONE,
+        layers: &layers,
+    };
+    paint_with(request, &table, &run)
 }
 
 fn paint_with(
@@ -239,7 +257,8 @@ fn paint_with(
             (skin_seed, inputs)
         } else {
             let chosen = request.skin.layers.get(layer.name);
-            if !layer.paints(chosen) {
+            let on_eyes = makeup::around_eyes(layer);
+            if !layer.paints(chosen) || (on_eyes && request.eyes.is_none()) {
                 continue;
             }
             let inputs = typed_inputs(
@@ -274,6 +293,7 @@ fn paint_with(
                     layer: index,
                     program,
                     side: *side,
+                    on_eyes: makeup::around_eyes(layer),
                     seed: layer_seed,
                     inputs,
                     scale: 1 + u32::from(request.fine),
@@ -281,15 +301,14 @@ fn paint_with(
             }
         }
     }
-    let painted = run_all(&tasks, request.layout, request.threads, runner);
+    let painted = run_all(&tasks, request, runner);
     // The images of each layer, each on its rectangle of the skin image.
     let mut runs: Vec<Vec<Run<'_>>> = layers.iter().map(|_| Vec::new()).collect();
     for (task, painted) in tasks.iter().zip(painted) {
         let place = pointer(layers, task.layer);
         let painted = painted.map_err(|failure| failure.at(&place, task.program.name))?;
         let paint = request
-            .layout
-            .paint(task.program.name, task.side)
+            .paint(task)
             .filter(|paint| task.size(paint) == (painted.width, painted.height))
             .ok_or_else(|| {
                 failed(
@@ -305,6 +324,7 @@ fn paint_with(
             paints: task.program.paints,
             over_seams: layers[task.layer].over_seams,
             dulls: layers[task.layer].dulls,
+            covers: makeup::covers(&layers[task.layer]),
             painted,
         });
     }
@@ -327,12 +347,11 @@ fn paint_with(
     })
 }
 
-/// Run each task. At most `threads` programs run at the same time; the results have
+/// Run each task. At most `request.threads` programs run at the same time; the results have
 /// the order of the tasks.
 fn run_all(
     tasks: &[Task<'_>],
-    layout: &Layout,
-    threads: usize,
+    request: &SkinRequest<'_>,
     runner: Runner<'_>,
 ) -> Vec<Result<Painted, Failure>> {
     let next = AtomicUsize::new(0);
@@ -345,7 +364,7 @@ fn run_all(
                 break;
             };
             let name = format!("skin/{}", task.program.name);
-            let paint = layout.paint(task.program.name, task.side);
+            let paint = request.paint(task);
             let result = runner(&PaintJob {
                 name: &name,
                 program: task.program.bytes,
@@ -367,7 +386,7 @@ fn run_all(
         }
     };
     std::thread::scope(|scope| {
-        for _ in 1..threads.min(tasks.len()) {
+        for _ in 1..request.threads.min(tasks.len()) {
             // A platform without threads runs each task on this thread.
             let _ = std::thread::Builder::new().spawn_scoped(scope, work);
         }
@@ -812,8 +831,8 @@ fn doubled(image: &[u8], width: usize) -> Vec<u8> {
 ///
 /// A layer moves a map toward its own value: it multiplies a map whose neutral value is 255,
 /// and keeps the larger value of a map whose neutral value is 0. A layer that lies on the skin
-/// makes it rougher: see `Layer::dulls`. Where it paints nothing, it
-/// changes nothing.
+/// makes it rougher: see `Layer::dulls`. Where it paints nothing, it changes nothing. Makeup lies
+/// over the skin: it replaces a map as far as its colour covers.
 fn compose_maps(layout: &Layout, plain: &Plain, runs: &[Vec<Run<'_>>]) -> (Vec<u8>, MaterialMaps) {
     let grid = Grid { layout, scale: 1 };
     let pixels = grid.size() * grid.size();
@@ -939,6 +958,10 @@ fn compose_maps(layout: &Layout, plain: &Plain, runs: &[Vec<Run<'_>>]) -> (Vec<u
     }
     let fade = u32::from(FADE);
     for run in runs[1..].iter().flatten().filter(mapped) {
+        if run.covers {
+            cover_maps(grid, run, &margin, &places, &mut packed);
+            continue;
+        }
         // At the scale of the layout, all programs have the same pixels.
         grid.over(
             run,
@@ -998,6 +1021,35 @@ fn compose_maps(layout: &Layout, plain: &Plain, runs: &[Vec<Run<'_>>]) -> (Vec<u
         maps.set(image, pixels);
     }
     (direction, maps)
+}
+
+/// Lay the maps of makeup over those of the skin, as far as its colour covers.
+fn cover_maps(
+    grid: Grid<'_>,
+    run: &Run<'_>,
+    margin: &[(u32, u32)],
+    places: &BTreeMap<MapKind, (usize, usize)>,
+    packed: &mut [(Packed, Vec<u8>)],
+) {
+    // The colour can have more pixels than the maps.
+    let colors = run.painted.rgba.as_chunks::<4>().0;
+    let (width, height) = (run.paint.size.0 as usize, run.paint.size.1 as usize);
+    let scale = (colors.len() / (width * height)).isqrt();
+    let cover = |index: usize| {
+        let pixel = (index / width * scale * width + index % width) * scale;
+        u32::from(colors[pixel][3])
+    };
+    let shows = |index: usize| cover(index) > 0;
+    grid.over(run, margin, shows, |pixel, index, near| {
+        let cover = cover(index) * near / u32::from(FADE);
+        for (kind, map) in run.painted.maps.iter().filter(|_| cover > 0) {
+            if let Some((image, channel)) = places.get(kind) {
+                let out = &mut packed[*image].1[pixel * 4 + channel];
+                let mixed = u32::from(map[index * 4]) * cover + u32::from(*out) * (255 - cover);
+                *out = ((mixed + 127) / 255) as u8;
+            }
+        }
+    });
 }
 
 /// Add the relief of a layer to a direction: the slopes add. A flat layer changes

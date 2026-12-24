@@ -374,6 +374,7 @@ fn the_painted_skin_of_the_real_body_is_whole_and_the_same_with_each_number_of_t
         age: 0.5,
         gender: 0.5,
         layout,
+        eyes: None,
         fine: false,
         threads,
     };
@@ -494,6 +495,116 @@ fn the_painted_skin_of_the_real_body_is_whole_and_the_same_with_each_number_of_t
         mean < 3.0 && high < 14.0,
         "mean {mean}, 99th percentile {high}"
     );
+}
+
+/// The makeup around the eyes belongs to the lids of one body. It covers the islands of the lids
+/// and the head around them, and goes on over their border without a step, also in the fine colour
+/// of a human near the camera.
+#[cfg(feature = "ips")]
+#[test]
+#[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with human.core"]
+fn makeup_goes_on_over_the_border_of_the_lids_of_each_body() {
+    use human_face::skin::{SkinRequest, paint};
+    use serde_json::json;
+    let packages = packages();
+    let catalog = Arc::new(merge_catalogs(&packages[..1]).unwrap());
+    let id: AssetId = "human.core/models/hm08".parse().unwrap();
+    let imported = packages[0].load_model(&id).unwrap();
+    let assets = body_assets(&imported, &packages[0].load_targets(&id).unwrap()).unwrap();
+    let base = Arc::new(imported.base.clone());
+    let found = layout(&base);
+    let layout: &Layout = found.as_ref().as_ref().expect("layout");
+    let full = json!({
+        "eyeshadow": {"inputs": {"strength": 1.0, "height": 1.0, "outer": 1.0, "lower": 1.0}},
+        "eyeliner": {},
+    });
+    let mut keys = Vec::new();
+    for people in ["caucasian", "asian", "african"] {
+        let painted = |makeup: Option<&serde_json::Value>| {
+            let mut recipe = json!({
+                "format": "bevy-human", "id": people, "model": id,
+                "packages": [{"id": "human.core", "revision": "hm08-v1"}],
+                "body": {"gender": 0.0, "phenotype": {"caucasian": 0.0, "asian": 0.0, "african": 0.0}},
+                "skin": {"seed": 3, "inputs": {"tone": "#c58c6a"}},
+            });
+            recipe["body"]["phenotype"][people] = json!(1.0);
+            if let Some(makeup) = makeup {
+                recipe["makeup"] = makeup.clone();
+            }
+            let human = ResolvedHuman::with_body(
+                HumanRecipe::from_json(&recipe.to_string()).unwrap(),
+                Arc::clone(&catalog),
+                Arc::clone(&base),
+                assets.clone(),
+                &capabilities(),
+            )
+            .unwrap();
+            let eyes = human.eye_chart().unwrap();
+            assert_eq!(
+                eyes.as_ref().map(|eyes| eyes.key()),
+                human.makeup_body().unwrap()
+            );
+            let recipe = human.recipe.recipe();
+            let request = SkinRequest {
+                skin: &human_core::skin::resolved(recipe),
+                face_seed: recipe.face.seed,
+                age: recipe.body.age,
+                gender: recipe.body.gender,
+                layout,
+                eyes: eyes.as_ref(),
+                fine: true,
+                threads: 4,
+            };
+            (
+                request.key().unwrap(),
+                eyes.is_some(),
+                paint(&request).unwrap(),
+            )
+        };
+        let ((_, none, bare), (key, chart, worn)) = (painted(None), painted(Some(&full)));
+        assert!(!none && chart, "only makeup needs the chart of the eyes");
+        // The same makeup on another body has other images.
+        assert!(!keys.contains(&key), "{people}");
+        keys.push(key);
+
+        let pixel = |color: &[u8], at: Vec2| -> [f32; 3] {
+            // The nearest pixel of the fine colour.
+            let (x, y) = ((at.x * 2.0) as usize, (at.y * 2.0) as usize);
+            let index = (y * 2 * SIZE as usize + x) * 4;
+            [0, 1, 2].map(|channel| f32::from(color[index + channel]))
+        };
+        let most = |a: [f32; 3], b: [f32; 3]| {
+            (0..3)
+                .map(|channel| (a[channel] - b[channel]).abs())
+                .fold(0.0, f32::max)
+        };
+        // How strong the makeup is at the border of each eye, and the largest step there.
+        let mut changed = [0, 0];
+        let mut steps = Vec::new();
+        for seam in layout.seams().iter().filter(|seam| seam.weight == 255) {
+            let owner = layout.owners()[seam.pixel as usize];
+            let Some(place) = PLACEMENTS.get(usize::from(owner)) else {
+                continue;
+            };
+            if place.region != Region::Lids {
+                continue;
+            }
+            let (own, twin) = (pixel(&worn.color, seam.own), pixel(&worn.color, seam.twin));
+            steps.push(most(own, twin));
+            if most(own, pixel(&bare.color, seam.own)) > 24.0 {
+                changed[usize::from(place.left)] += 1;
+            }
+        }
+        steps.sort_by(f32::total_cmp);
+        let high = steps[steps.len() * 99 / 100];
+        assert!(high < 14.0, "{people}: a step of {high} at the border");
+        // The shade crosses the border on both eyes.
+        assert!(
+            changed.iter().all(|count| *count > steps.len() / 12),
+            "{people}: {changed:?} of {}",
+            steps.len()
+        );
+    }
 }
 
 /// The meshes of the nostril, the fingernails, the toenails, the lips and the eyelids: a
@@ -963,6 +1074,7 @@ fn paint_time_of_the_real_body() {
             age: 0.8,
             gender: 0.5,
             layout,
+            eyes: None,
             fine,
             threads: 4,
         };

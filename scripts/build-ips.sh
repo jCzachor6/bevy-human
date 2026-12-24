@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Compiles the face programs in assets/ips and the skin programs in assets/ips/skin
-# into crates/human_core/programs, and the clothing programs in assets/ips/clothes
+# Compiles the face programs in assets/ips, the skin programs in assets/ips/skin and the
+# makeup in assets/ips/makeup into crates/human_core/programs, and the clothing programs in assets/ips/clothes
 # into crates/human_clothes/programs. Compile all hair programs and imported
 # libraries as one source set for bevy_human_hair.
 #
@@ -8,7 +8,8 @@
 #
 # IPC is the Infinite Props compiler `ipc` of SDK 2.1.2 (by default `ipc` on PATH, or
 # $IPROP_SDK/bin/ipc). Its runner `ipgen` is in the same place. Each face .iprop gets a .sha256 file with the hash of its source.
-# The skin programs share source files, so they get one hash of all their sources.
+# The skin programs share source files, so they get one hash of all their sources, and so does
+# the makeup.
 # A test of human_core fails when a source changed and this script did not run.
 set -euo pipefail
 export LC_ALL=C
@@ -93,6 +94,15 @@ done
 # The scalp shares the hairline and the part with the hair programs, and a shaved beard shares
 # the borders of the beards.
 cat "$SOURCES"/skin/*.ips "$SOURCES/hair/layout.ips" "$SOURCES/hair/face.ips" | shasum -a 256 | cut -d ' ' -f 1 >"$DEST/skin/sources.sha256"
+
+mkdir -p "$DEST/makeup"
+for source in "$SOURCES"/makeup/*.ips; do
+    name="$(basename "$source" .ips)"
+    "$IPC" "$source" -o "$DEST/makeup/$name.iprop" >/dev/null
+    echo "compiled makeup/$name.ips"
+done
+# The makeup shares the tones of the skin.
+cat "$SOURCES"/makeup/*.ips "$SOURCES/skin/skin.ips" | shasum -a 256 | cut -d ' ' -f 1 >"$DEST/makeup/sources.sha256"
 
 CLOTHES_DEST="$ROOT/crates/human_clothes/programs"
 mkdir -p "$CLOTHES_DEST"

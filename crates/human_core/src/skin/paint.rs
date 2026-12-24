@@ -7,8 +7,8 @@
 //! its base program.
 
 use super::{
-    BAND_OVERLAP, DIRT, Islands, LAYERS, PLACEMENTS, Placement, Program, Region, SIZE, STUBBLE,
-    decal, details, eyes, lips, mesh::RegionMesh, on_head,
+    BAND_OVERLAP, DIRT, Islands, PLACEMENTS, Placement, Program, Region, SIZE, STUBBLE, decal,
+    details, eyes, layers, lips, mesh::RegionMesh, on_head,
 };
 use crate::{
     Vec2, Vec3,
@@ -116,7 +116,7 @@ pub struct Paint {
 
 impl Paint {
     /// The paint of a mesh whose corners are in pixels of the skin image.
-    fn of(mut mesh: RegionMesh) -> Option<Self> {
+    pub(crate) fn of(mut mesh: RegionMesh) -> Option<Self> {
         let first = Vec2::from(*mesh.corners.first()?);
         let (low, high) = mesh
             .corners
@@ -339,7 +339,10 @@ pub(super) fn paints(
             .expect("each island of the table")
     };
     let mut result = BTreeMap::new();
-    for (index, layer) in LAYERS.iter().enumerate() {
+    for (index, layer) in layers().enumerate() {
+        if crate::makeup::around_eyes(layer) {
+            continue;
+        }
         let base = index == 0;
         let sides: &[Side] = if layer.each_side {
             &[Side::Right, Side::Left]

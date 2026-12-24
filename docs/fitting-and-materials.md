@@ -52,7 +52,7 @@ cargo run --locked --release -p human_tool -- build-wardrobe \
 
 The eyes, the eyelashes, the eyebrows, the teeth, and the tongue are not fitted assets. No package contains them.
 The `face` section of a recipe builds them on the body; see [face parts](face.md).
-The skin of the body is painted when the human is built; see [painted skin](skin.md).
+The skin of the body is painted when the human is built; see [painted skin](skin.md), and [makeup](makeup.md) for the `makeup` section.
 
 No package has scalp hair: release 0.7 removed the `human.hair` package and the hair of the wardrobe.
 The `hair` object of a recipe selects [the generated hairstyle](hair.md). See the

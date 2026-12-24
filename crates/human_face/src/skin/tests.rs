@@ -460,6 +460,7 @@ fn request(skin: &Skin, threads: usize) -> SkinRequest<'_> {
         age: 0.25,
         gender: 0.5,
         layout: layout(),
+        eyes: None,
         fine: false,
         threads,
     }
@@ -757,6 +758,7 @@ fn the_colours_of_both_sides_of_a_seam_meet_at_their_mean() {
         age: 0.25,
         gender: 0.5,
         layout: &layout,
+        eyes: None,
         fine: false,
         threads: 2,
     };
@@ -825,6 +827,7 @@ fn a_layer_over_the_seams_reaches_the_margin_past_a_border_that_it_misses() {
             paints: Paints::Color,
             over_seams,
             dulls: false,
+            covers: false,
             painted: Painted {
                 width: SIZE,
                 height: SIZE,
@@ -1036,6 +1039,44 @@ fn the_relief_of_a_layer_adds_its_slope_to_the_base() {
     let back = add_relief(once, [75, 127, 240]);
     assert!((127..=129).contains(&back[0]), "{back:?}");
     assert!(back[2] >= 254);
+}
+
+/// Makeup lies over the skin: where it covers a half of it, the maps are half those of the
+/// makeup, whatever the skin has there. A layer of the skin changes the maps under it.
+#[test]
+fn makeup_replaces_the_maps_as_far_as_its_colour_covers() {
+    let painter = TestPainter {
+        maps: true,
+        ..TestPainter::default()
+    };
+    let skin = Skin::default();
+    let (x, y) = POINTS[2].0;
+    let at = ((y * SIZE + x) * 4) as usize;
+    let maps = |name: &'static str| {
+        let mut layers = LAYERS;
+        layers[1].name = name;
+        let table = Table {
+            layers: &layers,
+            ..TABLE
+        };
+        let image = paint_with(&request(&skin, 2), &table, &|job| painter.run(job)).unwrap();
+        let surface = image.maps.surface.as_ref().expect("roughness")[at..at + 2].to_vec();
+        (surface, image.maps.coat.as_ref().expect("a coat")[at])
+    };
+    // The base has no occlusion and no coat, and the glaze has no roughness.
+    let [occlusion, coat] = [128, 50];
+    let half = |own: u32, under: u32| {
+        let alpha = u32::from(GLAZE[3]);
+        ((own * alpha + under * (255 - alpha) + 127) / 255) as u8
+    };
+    assert_eq!(
+        maps("makeup/glaze"),
+        (vec![half(occlusion, 255), marker("head")], half(coat, 0))
+    );
+    assert_eq!(
+        maps("glaze"),
+        (vec![occlusion as u8, marker("head")], coat as u8)
+    );
 }
 
 #[test]

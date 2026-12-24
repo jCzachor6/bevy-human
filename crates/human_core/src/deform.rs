@@ -802,17 +802,8 @@ pub(crate) fn deform_model(
     assets: &BodyAssets,
     build_key: ContentDigest,
 ) -> HumanResult<crate::build::GeneratedHuman> {
-    let mut positions = deform_positions(
-        recipe,
-        entry,
-        &model.logical_positions,
-        &model.visible_body_vertices,
-        assets,
-    )?;
+    let positions = fitted_positions(recipe, entry, model, assets)?;
     let face = crate::skin::rest_face(model);
-    if let Some(face) = &face {
-        face.fit(model, &mut positions, recipe);
-    }
     body_from_positions(
         positions,
         &assets.render,
@@ -821,6 +812,26 @@ pub(crate) fn deform_model(
         build_key,
         face.as_deref().map(|f| (f, model)),
     )
+}
+
+/// The logical positions of [`deform_model`] alone, for a caller that needs no surface.
+pub(crate) fn fitted_positions(
+    recipe: &HumanRecipe,
+    entry: &ModelEntry,
+    model: &BaseModel,
+    assets: &BodyAssets,
+) -> HumanResult<Vec<Vec3>> {
+    let mut positions = deform_positions(
+        recipe,
+        entry,
+        &model.logical_positions,
+        &model.visible_body_vertices,
+        assets,
+    )?;
+    if let Some(face) = crate::skin::rest_face(model) {
+        face.fit(model, &mut positions, recipe);
+    }
+    Ok(positions)
 }
 
 fn deform_positions(

@@ -130,6 +130,7 @@ pub(crate) fn run(job: &PaintJob<'_>) -> Result<Painted, String> {
 mod tests {
     use super::*;
     use human_core::face::{FaceKind, InputKind, program, program_digest};
+    use std::collections::BTreeSet;
 
     /// The recipe validator reads the inputs from a table in `human_core`. The table
     /// and the compiled programs must agree on each name and kind, in order.
@@ -357,6 +358,84 @@ mod tests {
                     _ => &[MapKind::Ao],
                 };
                 assert_eq!(kinds, expected, "{}", program.name);
+            }
+        }
+    }
+
+    /// Each program of the makeup has the inputs of its part and paints on the chart of the eyes.
+    /// Also the strongest makeup ends before the border of the chart: past it, nothing paints on
+    /// with it.
+    #[test]
+    fn the_makeup_programs_agree_with_the_table() {
+        use human_core::{
+            makeup::{CANVAS, EYE, LAYERS},
+            skin::{COMMON_INPUTS, mesh::RegionMesh},
+        };
+        // The whole canvas, on an image of its size.
+        let mut mesh = RegionMesh::default();
+        let [a, b, c, d] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        for triangle in [[a, b, c], [a, c, d]] {
+            mesh.push(EYE, triangle, triangle);
+        }
+        for layer in LAYERS {
+            let bytes = layer.programs[0].bytes;
+            let strongest: Vec<_> = layer
+                .inputs
+                .iter()
+                .filter(|(_, kind)| *kind != InputKind::Color)
+                .map(|(name, _)| (*name, PaintInput::Number(1.0)))
+                .collect();
+            for seed in 0..3 {
+                let job = PaintJob {
+                    name: layer.name,
+                    program: bytes,
+                    digest: ContentDigest::of(bytes),
+                    seed,
+                    inputs: if seed == 0 { &strongest } else { &[] },
+                    mesh: Some(&mesh),
+                    size: Some(CANVAS),
+                };
+                let program = loaded(&job).expect(layer.name);
+                let declared: BTreeMap<_, _> = program
+                    .inputs()
+                    .iter()
+                    .map(|input| {
+                        let color = matches!(input.default, InputValue::Color(_));
+                        (input.name.clone(), color)
+                    })
+                    .collect();
+                let common = COMMON_INPUTS.map(|name| (name.to_string(), name == "tone"));
+                let own = layer
+                    .inputs
+                    .iter()
+                    .map(|(name, kind)| ((*name).to_string(), *kind == InputKind::Color));
+                assert_eq!(declared, common.into_iter().chain(own).collect());
+
+                let image = run(&job).expect(layer.name);
+                assert_eq!((image.width, image.height), CANVAS, "{}", layer.name);
+                let kinds: BTreeSet<_> = image.maps.iter().map(|(kind, _)| *kind).collect();
+                let covered = [MapKind::Ao, MapKind::Roughness, MapKind::Clearcoat];
+                assert_eq!(kinds, BTreeSet::from(covered), "{}", layer.name);
+                assert!(image.normal.is_none());
+                let alpha = |x: u32, y: u32| image.rgba[((y * CANVAS.0 + x) * 4 + 3) as usize];
+                for x in 0..CANVAS.0 {
+                    assert_eq!(
+                        (alpha(x, 0), alpha(x, CANVAS.1 - 1)),
+                        (0, 0),
+                        "{}",
+                        layer.name
+                    );
+                }
+                for y in 0..CANVAS.1 {
+                    assert_eq!(
+                        (alpha(0, y), alpha(CANVAS.0 - 1, y)),
+                        (0, 0),
+                        "{}",
+                        layer.name
+                    );
+                }
+                // Above the pupil the paint begins at the roots of the lashes.
+                assert!(alpha(288, 165) > 90, "{}: {}", layer.name, alpha(288, 165));
             }
         }
     }
