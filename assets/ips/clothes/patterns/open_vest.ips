@@ -24,6 +24,7 @@ asset OpenVest {
   output list point cut
   output list point size
   output list point limits
+  output list point whole
   output list rect fabric
   output list rect dyes
   output list point used
@@ -42,8 +43,8 @@ asset OpenVest {
   output subsurface dirt
 
   // Pixels for a millimeter of the sheet.
-  const f32 scale = 1.024
-  const f32 wide_size = 1000.0
+  const f32 scale = 0.948148
+  const f32 wide_size = 1080.0
   const i32 rows = 12
 
   // Rows 0 to 4 go over the shoulder: the edge at the neck and the edge at the arm, each as the
@@ -57,7 +58,7 @@ asset OpenVest {
   palette back_edge_x = [166.0, 164.0, 158.0, 153.0, 154.0]
   palette back_edge_t = [88.0, 108.0, 126.0, 145.0, 163.0]
   palette levels = [430.0, 368.0, 296.0, 226.0, 152.0, 82.0, 14.0]
-  palette fine_levels = [430.0, 376.0, 322.0, 268.0, 220.0, 176.0, 134.0]
+  palette fine_levels = [430.0, 388.0, 346.0, 306.0, 268.0, 232.0, 198.0]
 
   draw {
     good = int(fine + 0.5)
@@ -77,6 +78,8 @@ asset OpenVest {
     cut = {9.0, 4.0}
     size = {wide_size, wide_size}
     limits = {13000, 90.0}
+    // The poor vest hangs over the wide shirt. The fine one is cut close.
+    whole = {float(1 - good), 0.0}
     fabric = {4.5, 0.42, 0.88, 0.3}
     // Front left, back left, front right, back right. Each is cut once, so each has its own
     // patches.
@@ -84,17 +87,26 @@ asset OpenVest {
       side = k % 2
       flip = 1.0 - 2.0 * float(k / 2)
       panels = {rows, 7, 0, 0}
-      traits = {1.0, 60.0, 0.0, 24.0}
+      traits = {1.0, 60.0, 0.0, 8.0}
       for r in 0..rows {
         for c in 0..7 {
           s = float(c) / 6.0
-          p = vest(side, r, s, good)
+          // It starts outside of the tails of the shirt.
+          more = 0.0
+          if (good == 0) { more = 46.0 * smoothstep(7.6, 10.0, float(r)) }
+          p = vest(side, r, s, good, more)
           down = 0.0
-          if (r == rows - 1 && good == 0) { down = roll(seed.initial().fork("hem").fork(k).fork(c), -7.0, 9.0) }
+          if (r == rows - 1 && good == 0) {
+            // Both sides of a seam are torn alike.
+            n = seed.initial().fork("hem").fork(k)
+            if (c == 0) { n = seed.initial().fork("middle").fork(side) }
+            if (c == 6) { n = seed.initial().fork("side").fork(k / 2) }
+            down = roll(n.fork(c), -7.0, 9.0)
+          }
           sheet = vest_at(k, r, s, good) + {0.0, down}
-          place = {p.x * flip, p.y - down, vest_z(side, r, s, good).x}
+          place = {p.x * flip, p.y - down, vest_z(side, r, s, good, more).x}
           t = float(r) / float(rows - 1)
-          fit = {lerp(10.0, 14.0, smoothstep(0.0, 0.4, t)), 1.02 + 0.06 * smoothstep(0.4, 0.7, t), 1.0}
+          fit = {lerp(9.0, 12.0, smoothstep(0.0, 0.4, t)), 1.02 + 0.09 * smoothstep(0.4, 0.8, t), 1.0}
           held = 0.10
           if (r == 0) { held = 1.0 }
           motion = {held, 0.55 * smoothstep(0.74, 1.0, t) * float(1 - good)}
@@ -324,12 +336,12 @@ asset OpenVest {
     if (side == 1) { return lerp(1.0, 0.5, s) }
     // The front edges of the poor vest stand apart. Those of the fine one meet.
     first = 0.092
-    if (good == 1) { first = lerp(0.060, 0.004, smoothstep(5.0, 6.4, float(r))) + 0.05 * smoothstep(9.0, 11.0, float(r)) }
+    if (good == 1) { first = lerp(0.060, 0.004, smoothstep(5.0, 6.4, float(r))) + 0.02 * smoothstep(9.0, 11.0, float(r)) }
     return lerp(first, 0.5, s)
   }
-  vest(side: i32, r: i32, s: f32, good: i32) -> vec2 {
+  vest(side: i32, r: i32, s: f32, good: i32, more: f32) -> vec2 {
     if (r >= 5) {
-      t = body.Torso(share = share_of(side, r, s, good), height = level(r, good), out = 14.0)
+      t = body.Torso(share = share_of(side, r, s, good), height = level(r, good), out = 14.0 + more)
       return {t.x, t.y}
     }
     if (side == 0) {
@@ -339,9 +351,9 @@ asset OpenVest {
     q = body.Yoke(beside = lerp(nape_x[r], back_edge_x[r], s), turn = lerp(nape_t[r], back_edge_t[r], s), out = 11.0)
     return {q.x, q.y}
   }
-  vest_z(side: i32, r: i32, s: f32, good: i32) -> vec2 {
+  vest_z(side: i32, r: i32, s: f32, good: i32, more: f32) -> vec2 {
     if (r >= 5) {
-      t = body.Torso(share = share_of(side, r, s, good), height = level(r, good), out = 14.0)
+      t = body.Torso(share = share_of(side, r, s, good), height = level(r, good), out = 14.0 + more)
       return {t.z, 0.0}
     }
     if (side == 0) {
@@ -352,10 +364,10 @@ asset OpenVest {
     return {q.z, 0.0}
   }
   distance(side: i32, r0: i32, s0: f32, r1: i32, s1: f32, good: i32) -> f32 {
-    a = vest(side, r0, s0, good)
-    b = vest(side, r1, s1, good)
-    c = vest_z(side, r0, s0, good)
-    d = vest_z(side, r1, s1, good)
+    a = vest(side, r0, s0, good, 0.0)
+    b = vest(side, r1, s1, good, 0.0)
+    c = vest_z(side, r0, s0, good, 0.0)
+    d = vest_z(side, r1, s1, good, 0.0)
     return sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (c.x - d.x) * (c.x - d.x))
   }
   // The place on the sheet: the way along the row and the way down from the shoulder.
@@ -370,6 +382,6 @@ asset OpenVest {
     x = x + distance(side, r, 0.0, r, s * 0.5, good) + distance(side, r, s * 0.5, r, s, good)
     y = 0.0
     for i in 0..r { y = y + distance(side, i, s, i + 1, s, good) }
-    return {12.0 + 248.0 * float(k) + x * 0.94, 60.0 + y}
+    return {8.0 + 267.0 * float(k) + x * 0.94, 60.0 + y}
   }
 }

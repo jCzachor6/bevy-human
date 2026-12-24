@@ -57,18 +57,18 @@ asset BeltThings {
       dyes = {146.0, 118.0, 80.0, 2.0}
     }
     if (sack != 0.0 || other_sack != 0.0) { sack_shape() }
-    if (sack != 0.0) { hang(1, sack, 0.0, 9.0, -11.0, 1.0) }
-    if (other_sack != 0.0) { hang(1, other_sack, 0.0, 9.0, -11.0, 0.86) }
-    if (comb != 0.0) { comb_shape(); hang(2, comb, 4.0, 10.0, -10.0, 1.0) }
-    if (spoon != 0.0) { spoon_shape(); hang(3, spoon, 7.0, 5.0, -8.0, 1.0) }
-    if (beads != 0.0) { bead_shape(); hang(4, beads, 0.0, 9.0, -9.0, 1.0) }
-    if (herbs != 0.0) { herb_shape(); hang(5, herbs, -6.0, 12.0, -10.0, 1.0) }
-    if (shears != 0.0) { shear_shape(); hang(6, shears, 3.0, 10.0, -10.0, 1.0) }
-    if (coil != 0.0) { coil_shape(); hang(7, coil, 0.0, 12.0, -8.0, 1.0) }
+    if (sack != 0.0) { hang(1, sack, 0.0, 9.0, -2.0, 1.0) }
+    if (other_sack != 0.0) { hang(1, other_sack, 0.0, 9.0, -2.0, 0.86) }
+    if (comb != 0.0) { comb_shape(); hang(2, comb, 4.0, 10.0, -2.0, 1.0) }
+    if (spoon != 0.0) { spoon_shape(); hang(3, spoon, 7.0, 5.0, -2.0, 1.0) }
+    if (beads != 0.0) { bead_shape(); hang(4, beads, 0.0, 9.0, -2.0, 1.0) }
+    if (herbs != 0.0) { herb_shape(); hang(5, herbs, -6.0, 12.0, -2.0, 1.0) }
+    if (shears != 0.0) { shear_shape(); hang(6, shears, 3.0, 10.0, -2.0, 1.0) }
+    if (coil != 0.0) { coil_shape(); hang(7, coil, 0.0, 12.0, -2.0, 1.0) }
     paint()
   }
 
-  // A thing beside the belt. It stands upright and leans back on the cloth.
+  // A thing beside the belt. It hangs straight down, or leans on the cloth below it.
   hang(group: i32, degrees: f32, turn: f32, lift: f32, tilt: f32, size_of: f32) {
     a = degrees * 0.0174533
     fixtures = {group, 180.0 * sin(a), waist, 30.0 + 155.0 * cos(a)}
@@ -94,7 +94,7 @@ asset BeltThings {
       if (i >= 24) { side = -1.0; k = 47 - i }
       f = float(k) / 23.0
       // From the neck over the belly to the bottom.
-      w = lerp(10.0, 41.0, smoothstep(0.02, 0.62, f)) * sqrt(max(1.0 - pow(max(f - 0.62, 0.0) / 0.40, 2.0), 0.0)) + 3.0
+      w = lerp(9.0, 41.0, smoothstep(0.02, 0.60, f)) * sqrt(max(1.0 - pow(max(f - 0.60, 0.0) / 0.402, 2.0), 0.0)) + 2.0
       shape_points = {side * w * (1.0 + 0.04 * sin(f * 11.0 + side)), -17.0 - 100.0 * f, 34.0, 22.0}
     }
     // The gathered edge above the string.

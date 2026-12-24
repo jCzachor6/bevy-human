@@ -8,6 +8,8 @@ asset LooseShirt {
   input f32 rolled = 0.0
   // 1 keeps the hem whole, and sews a braid on the neck, the cuffs and the hem.
   input f32 fine = 0.0
+  // 1 adds a collar that stands around the neck. Its edge is worn to threads.
+  input f32 collar = 0.0
   output list rect panels
   output list rect traits
   output list point sheet
@@ -164,12 +166,14 @@ asset LooseShirt {
     spans = {0, low_rows - 3, 0, low_rows - 3}
     band = 0.0
     if (good == 1) { band = 14.0 }
-    hems = {3, 0, 4, 0}
-    finishes = {2.4, 8.0, max(band, 9.0), 9 * good}
     hems = {3, 4, 7, 0}
     finishes = {2.2, 8.0, max(band, 9.0), 9 * good}
-    hems = {7, 0, 3, 0}
-    finishes = {2.4, 8.0, max(band, 9.0), 9 * good}
+    if (collar < 0.5) {
+      hems = {3, 0, 4, 0}
+      finishes = {2.4, 8.0, max(band, 9.0), 9 * good}
+      hems = {7, 0, 3, 0}
+      finishes = {2.4, 8.0, max(band, 9.0), 9 * good}
+    }
     hems = {13, low_rows - 3, low_rows - 1, 0}
     finishes = {1.8, 8.0, 0.0, 0}
     hems = {17, low_rows - 3, low_rows - 1, 0}
@@ -211,8 +215,45 @@ asset LooseShirt {
       hems = {10, 0, 16, 0}
       finishes = {2.0, 10.0, max(band, 13.0), 9 * good}
     }
+    if (collar > 0.5) { stand(4 * (5 + up)) }
     thong(good)
     paint()
+  }
+
+  // The collar: from the slit in front around the neck to the middle of the back. `e` is the
+  // number of its upper edge.
+  stand(e: i32) {
+    panels = {4, 8, 1, 0}
+    traits = {0.0, 0.0, 0.0, 10.0}
+    for r in 0..4 {
+      for c in 0..8 {
+        side = 0
+        node = 4 - c
+        if (c > 4) { side = 1; node = c - 4 }
+        p = bodice(side, node, 0.0)
+        z = bodice_z(side, node, 0.0)
+        up = 1.0 - float(r) / 3.0
+        // It leans out a little, and falls open in front.
+        d = sqrt(p.x * p.x + (z.x - 10.0) * (z.x - 10.0)) + 0.001
+        away = (4.0 + 7.0 * float(max(3 - c, 0)) / 3.0) * up
+        sheet = {40.0 + 34.0 * float(c), 1010.0 + 15.0 * float(r)}
+        place = {p.x + p.x / d * away + 5.0 * up * float(max(2 - c, 0)), p.y + 44.0 * up, z.x + (z.x - 10.0) / d * away}
+        fit = {4.0, 1.0, 1.0}
+        motion = {0.85, 0.0}
+      }
+    }
+    seams = {e + 2, 3, 0, 0}
+    spans = {0, 4, 4, 0}
+    seams = {e + 2, 7, 0, 0}
+    spans = {4, 7, 0, 3}
+    seams = {e + 1, e + 1, 1, 0}
+    spans = {0, 3, 0, 3}
+    hems = {e, 0, 7, 0}
+    finishes = {2.4, 7.0, 0.0, 0}
+    hems = {e + 3, 0, 3, 0}
+    finishes = {2.4, 7.0, 0.0, 0}
+    frays = {e, 0, 7, 2.6}
+    fray_looks = {8.0, 1.1, 45.0, 100.0}
   }
 
   // The hem is torn: long waves, and a few deep notches.

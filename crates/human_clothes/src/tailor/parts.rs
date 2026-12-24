@@ -23,6 +23,9 @@ use std::f32::consts::TAU;
 /// The largest distance between the stations of a strap, in meters.
 const STATION: f32 = 0.008;
 
+/// A closed strap whose places differ less than this in height is a belt, in meters.
+const LEVEL: f32 = 0.08;
+
 /// A strap comes from this far outside of its place, in meters.
 const FAR: f32 = 0.08;
 
@@ -620,7 +623,24 @@ impl Shape {
             let f = 1. - (best / round.max(1.)).min(1.);
             (1. - f * f).max(0.).sqrt()
         };
-        let depths: Vec<f32> = flat.points.iter().map(|p| depth(*p)).collect();
+        let mut depths: Vec<f32> = flat.points.iter().map(|p| depth(*p)).collect();
+        // The distance to the border has creases where two sides are equally near. A filled bag
+        // is round there.
+        for _ in 0..10 {
+            let mut sums = vec![(0f32, 0f32); depths.len()];
+            for t in &flat.triangles {
+                for k in 0..3 {
+                    let (i, j) = (t[k] as usize, t[(k + 1) % 3] as usize);
+                    sums[i].0 += depths[j];
+                    sums[i].1 += 1.;
+                    sums[j].0 += depths[i];
+                    sums[j].1 += 1.;
+                }
+            }
+            for i in n..depths.len() {
+                depths[i] = (depths[i] + sums[i].0 / sums[i].1) * 0.5;
+            }
+        }
         // Each side has its own border: where the bag is thin, one normal for both sides would
         // vanish.
         for (height, facing) in [(thickness, stand.out), (-thickness * back, -stand.out)] {
@@ -765,6 +785,12 @@ impl Ground<'_> {
                 clear(p.0)
             };
         }
+        // A belt stays at its height. Pulled tight, it would slide to the narrowest place.
+        let heights = line.iter().map(|p| p.0.y);
+        let (low, high) = heights.fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), y| {
+            (low.min(y), high.max(y))
+        });
+        let level = strap.closed && high - low < LEVEL;
         for round in 0..strap.taut {
             let old: Vec<Vec3> = line.iter().map(|p| p.0).collect();
             let n = old.len();
@@ -774,6 +800,9 @@ impl Ground<'_> {
                 }
                 let middle = (old[(i + n - 1) % n] + old[(i + 1) % n]) * 0.5;
                 line[i].0 = clear(old[i].lerp(middle, 0.8));
+                if level {
+                    line[i].0.y = old[i].y;
+                }
             }
             if round % 16 == 15 {
                 line = even(&line);
@@ -887,6 +916,22 @@ impl Ground<'_> {
         }
     }
 
+    /// The angle that a hanging thing leans out below, so that it lies on what is under it.
+    fn lean(&self, at: Vec3, out: Vec3, down: Vec3) -> f32 {
+        const STEP: f32 = 0.003;
+        (1..=4)
+            .map(|k| {
+                let low = k as f32 * 0.03;
+                let far = (0..40)
+                    .map(|i| i as f32 * STEP)
+                    .find(|far| self.field.sample(at + down * low + out * *far).0 > 0.)
+                    .unwrap_or(40. * STEP);
+                (far / low).atan()
+            })
+            .fold(0f32, f32::max)
+            .min(0.8)
+    }
+
     /// The place of a fixture, from its point beside the standard body.
     fn spot(&self, fixture: &Fixture, mirrored: bool, straps: &[Vec<Station>]) -> Spot {
         let mut place = fixture.at * 0.001;
@@ -924,7 +969,12 @@ impl Ground<'_> {
             _ => Vec3::Y.cross(out).normalize_or(Vec3::X),
         };
         // The up direction of the part is `out` x `right`; the mirror image turns only `right`.
-        let down = -out.cross(right);
+        let mut down = -out.cross(right);
+        let mut out = out;
+        if matches!(fixture.hold, Hold::Upright | Hold::Hanging(_)) {
+            let (sin, cos) = self.lean(at, out, down).sin_cos();
+            (out, down) = (out * cos - down * sin, down * cos + out * sin);
+        }
         Spot {
             at,
             out,

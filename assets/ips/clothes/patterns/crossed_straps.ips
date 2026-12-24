@@ -1,9 +1,11 @@
-// Two wide straps that cross on the chest and on the back, each with a buckle. All lengths are
-// in millimeters.
+// Two wide straps that cross on the chest and on the back, each with a buckle, or a single
+// narrow one. All lengths are in millimeters.
 import ways from "ways.ips"
 
 asset CrossedStraps {
   size 64x64
+  // 1 leaves out the second strap and makes the first one narrow.
+  input f32 single = 0.0
   output list rect weaves
   output list point cut
   output list point size
@@ -39,9 +41,10 @@ asset CrossedStraps {
     layer n(encoding = surface.normal) { rect(0, 0, 64, 64, #8080ff) }
     relief = n
 
-    for k in 0..2 {
+    one = int(single + 0.5)
+    for k in 0..2 - one {
       side = 1.0 - 2.0 * float(k)
-      straps = {13, 4, 36.0, 3.6}
+      straps = {13, 4, 36.0 - 10.0 * float(one), 3.6 - 0.6 * float(one)}
       for i in 0..13 {
         p = ways.Crossed(point = i)
         strap_points = {p.x * side, p.y, p.z, 1.0}
@@ -52,11 +55,13 @@ asset CrossedStraps {
     }
     buckle()
     fixtures = {1, 88.0, 505.0, 200.0}
-    fixture_fits = {180.0, 4.0, 1.0, 0.0}
+    fixture_fits = {180.0, 4.0, 1.0 - 0.28 * float(one), 0.0}
     fixture_ties = {0.0, 0.0, 0.0, 100.0}
-    fixtures = {1, 96.0, 338.0, 210.0}
-    fixture_fits = {0.0, 4.0, 1.0, 0.0}
-    fixture_ties = {0.0, 0.0, 0.0, 101.0}
+    if (one == 0) {
+      fixtures = {1, 96.0, 338.0, 210.0}
+      fixture_fits = {0.0, 4.0, 1.0, 0.0}
+      fixture_ties = {0.0, 0.0, 0.0, 101.0}
+    }
   }
 
   // Shape 1: a heavy frame, its tongue, the loop, and the end of the strap with two rivets.

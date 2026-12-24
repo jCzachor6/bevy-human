@@ -80,10 +80,10 @@ asset SatchelBelt {
     fixture_ties = {2.0, 0.0, 0.9, 102.0}
     // The satchel hangs from the wide belt on the right hip, and a small one on the left.
     fixtures = {3, -128.0, 207.0, 120.0}
-    fixture_fits = {0.0, 0.0, 1.0, -13.0}
+    fixture_fits = {0.0, 0.0, 1.0, -2.0}
     fixture_ties = {0.0, 0.0, 0.0, 200.0}
     fixtures = {3, 150.0, 207.0, 60.0}
-    fixture_fits = {0.0, 0.0, 0.78, -13.0}
+    fixture_fits = {0.0, 0.0, 0.78, -2.0}
     fixture_ties = {0.0, 0.0, 0.0, 200.0}
     fixtures = {4, 98.0, 92.0, 230.0}
     fixture_fits = {4.0, 8.0, 1.0, 0.0}

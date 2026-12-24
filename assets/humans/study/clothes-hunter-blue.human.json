@@ -94,7 +94,7 @@
       "asset": "human.wardrobe/clothes/fur-mantle",
       "inputs": {
         "primary": "#3f3d3b",
-        "secondary": "#a39d94"
+        "trim": "#a39d94"
       }
     },
     {

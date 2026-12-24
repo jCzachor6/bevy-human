@@ -1,9 +1,18 @@
-// The belt of a hunter: a wide belt with a second one across it, whose end hangs down. It
-// carries a pouch, an iron ring with a hook, and three vials. All lengths are in millimeters.
+// A wide belt with a second one across it. It can carry pouches, an iron ring with a hook and
+// three vials. An input gives the place of a thing around the waist in degrees from the front,
+// and 0 leaves it out. The belt of a hunter has one of each. All lengths are in millimeters.
 import body from "body.ips"
 
 asset HunterBelt {
   size 512x512
+  input f32 pouch = -59.0
+  input f32 other_pouch = 0.0
+  input f32 ring = -21.0
+  input f32 vials = 64.0
+  // 1 lets the end of the belt hang down in front.
+  input f32 end = 1.0
+  // 1 adds a third belt that leans to the other side.
+  input f32 third = 0.0
   output list rect weaves
   output list point cut
   output list point size
@@ -45,15 +54,17 @@ asset HunterBelt {
     // The wide belt, and the narrow one that leans down to the left side of the human.
     loop_strap(204.0, 0.0, 48.0, 3.8, 2.4)
     loop_strap(184.0, -17.0, 36.0, 3.2, 5.6)
-    // The end of the belt hangs down in front.
-    straps = {5, 4, 34.0, 3.0}
-    strap_points = {58.0, 190.0, 200.0, 1.0}
-    strap_points = {62.0, 150.0, 240.0, 1.0}
-    strap_points = {66.0, 80.0, 270.0, 1.0}
-    strap_points = {68.0, 20.0, 300.0, 1.0}
-    strap_points = {70.0, -40.0, 320.0, 0.8}
-    strap_fits = {7.0, 24, 0.0, 1.0}
-    strap_ties = {2.0, 0.0, 0.0, 0.7}
+    if (third > 0.5) { loop_strap(176.0, 20.0, 30.0, 3.2, 8.8) }
+    if (end > 0.5) {
+      straps = {5, 4, 34.0, 3.0}
+      strap_points = {58.0, 190.0, 200.0, 1.0}
+      strap_points = {62.0, 150.0, 240.0, 1.0}
+      strap_points = {66.0, 80.0, 270.0, 1.0}
+      strap_points = {68.0, 20.0, 300.0, 1.0}
+      strap_points = {70.0, -40.0, 320.0, 0.8}
+      strap_fits = {7.0, 24, 0.0, 1.0}
+      strap_ties = {2.0, 0.0, 0.0, 0.7}
+    }
 
     ring_buckle()
     satchel()
@@ -63,21 +74,22 @@ asset HunterBelt {
     fixtures = {1, 20.0, 204.0, 200.0}
     fixture_fits = {0.0, 5.0, 1.0, 0.0}
     fixture_ties = {0.0, 0.0, 0.0, 100.0}
-    fixtures = {3, -148.0, 204.0, 90.0}
-    fixture_fits = {0.0, 0.0, 0.96, -14.0}
-    fixture_ties = {0.0, 0.0, 0.0, 200.0}
-    fixtures = {4, -64.0, 204.0, 180.0}
-    fixture_fits = {0.0, 0.0, 1.0, -12.0}
-    fixture_ties = {0.0, 0.0, 0.0, 200.0}
-    for i in 0..3 {
-      turn = 0.95 + 0.17 * float(i)
-      fixtures = {5, 176.0 * sin(turn), 184.0, 30.0 + 150.0 * cos(turn)}
-      fixture_fits = {0.0, 13.0, 1.0 - 0.06 * float(i % 2), -12.0}
-      fixture_ties = {0.0, 0.0, 0.0, 201.0}
+    if (pouch != 0.0) { hang(3, pouch, 204.0, 0.0, 0.96, -2.0, 200.0) }
+    if (other_pouch != 0.0) { hang(3, other_pouch, 204.0, 0.0, 0.88, -2.0, 200.0) }
+    if (ring != 0.0) { hang(4, ring, 204.0, 0.0, 1.0, -2.0, 200.0) }
+    if (vials != 0.0) {
+      for i in 0..3 { hang(5, vials + 9.7 * float(i - 1), 184.0, 13.0, 1.0 - 0.06 * float(i % 2), -2.0, 201.0) }
     }
     paint()
   }
 
+  // A thing hangs from a strap at this place around the waist.
+  hang(group: i32, degrees: f32, height: f32, lift: f32, size_of: f32, tilt: f32, hold: f32) {
+    a = degrees * 0.0174533
+    fixtures = {group, 176.0 * sin(a), height, 30.0 + 150.0 * cos(a)}
+    fixture_fits = {0.0, lift, size_of, tilt}
+    fixture_ties = {0.0, 0.0, 0.0, hold}
+  }
   // A strap around the whole waist. `lean` lowers its right side.
   loop_strap(height: f32, lean: f32, width: f32, thick: f32, lift: f32) {
     straps = {24, 4, width, thick}

@@ -1,9 +1,12 @@
-// A vest of thick leather, mended many times. Its pieces are joined with crude stitches of
-// thong, and straps close it at the sides. All lengths are in millimeters.
+// A vest of thick leather that straps close at the sides. The robber's is mended many times with
+// crude stitches of thong. The veteran's is neat: double rows of thread along its edges, and
+// bands with rivets over the shoulders. All lengths are in millimeters.
 import body from "body.ips"
 
 asset StitchedCuirass {
   size 1024x1024
+  // 1 makes the vest of the veteran.
+  input f32 neat = 0.0
   output list rect panels
   output list rect traits
   output list point sheet
@@ -35,6 +38,7 @@ asset StitchedCuirass {
   output list rect pile_looks
   output normal relief
   output ao shade
+  output transmission trim
   output clearcoat wear
   output subsurface dirt
 
@@ -65,7 +69,8 @@ asset StitchedCuirass {
     fabric = {5.0, 2.6, 0.97, 0.9}
     dyes = {88.0, 52.0, 34.0, 3.0}
     dyes = {146.0, 134.0, 116.0, 4.0}
-    dyes = {120.0, 96.0, 70.0, 6.0}
+    good = int(neat + 0.5)
+    if (good == 1) { dyes = {188.0, 156.0, 110.0, 2.0} } else { dyes = {120.0, 96.0, 70.0, 6.0} }
     used = {0.55, 0.50}
     // Front left, back left, front right, back right: each piece has its own scars.
     for k in 0..4 {
@@ -78,7 +83,7 @@ asset StitchedCuirass {
           s = float(c) / 6.0
           p = plate(side, r, s)
           low = 0.0
-          if (r == rows - 1) { low = roll(seed.initial().fork("edge").fork(k).fork(c), -4.0, 4.0) }
+          if (r == rows - 1 && good == 0) { low = roll(seed.initial().fork("edge").fork(k).fork(c), -4.0, 4.0) }
           sheet = plate_at(k, r, s) + {0.0, low}
           place = {p.x * flip, p.y - low, plate_z(side, r, s).x}
           fit = {out, 1.0, 1.0}
@@ -110,7 +115,35 @@ asset StitchedCuirass {
       hems = {e + 2, 0, 6, 0}
       finishes = {5.0, 12.0, 0.0, 0}
     }
-    // A strip of worn fur looks out below the lower edge.
+    if (good == 1) { bands() } else {
+      fur_edge()
+      stitches()
+    }
+    side_straps()
+    rivets(good)
+    paint(good)
+  }
+
+  // Two bands over each shoulder.
+  bands() {
+    for k in 0..2 {
+      for i in 0..2 {
+        s = 0.40 + 0.34 * float(i)
+        ribbons = {5, 4, 25.0, 3.6}
+        for j in 0..5 {
+          p = plate_at(2 * k, 0, s) + {-3.0 * float(j), 2.0 + (22.0 - 3.0 * float(i)) * float(j)}
+          ribbon_points = {p.x, p.y, 0.8, 1.0}
+        }
+        ribbons = {4, 4, 25.0, 3.6}
+        for j in 0..4 {
+          p = plate_at(2 * k + 1, 0, s) + {-2.0 * float(j), 2.0 + 20.0 * float(j)}
+          ribbon_points = {p.x, p.y, 0.8, 1.0}
+        }
+      }
+    }
+  }
+  // A strip of worn fur looks out below the lower edge.
+  fur_edge() {
     panels = {3, 25, 1, 1}
     traits = {0.6, 0.0, 0.0, 10.0}
     for r in 0..3 {
@@ -131,11 +164,6 @@ asset StitchedCuirass {
     spans = {0, 2, 0, 2}
     piles = {4, 7.0, 17.0, 9.0}
     pile_looks = {22.0, 26.0, 3, 7}
-
-    stitches()
-    side_straps()
-    rivets()
-    paint()
   }
 
   // Thick thong over the seams and the cracks: each stitch is a short piece of cord.
@@ -236,7 +264,7 @@ asset StitchedCuirass {
     shape_points = {6.0, 0.0, 3.2, 1.3}
     shape_points = {13.0, 0.0, 1.8, 0.9}
   }
-  rivets() {
+  rivets(good: i32) {
     shapes = {1, 0, 4, 101}
     shape_looks = {7, 0.0, 0.0, 0.0}
     shape_points = {0.0, 2.4, 0.0, 0.0}
@@ -245,20 +273,32 @@ asset StitchedCuirass {
     shape_points = {4.1, -1.0, 0.0, 0.0}
     for k in 0..4 {
       for i in 0..4 {
-        p = plate_at(k, 0, 0.16 + 0.22 * float(i)) + {0.0, 14.0}
-        parts = {1, p.x, p.y, 0.0}
-        part_fits = {0.0, 1.0, 0.0}
+        if (good == 0) {
+          p = plate_at(k, 0, 0.16 + 0.22 * float(i)) + {0.0, 14.0}
+          parts = {1, p.x, p.y, 0.0}
+          part_fits = {0.0, 1.0, 0.0}
+        } else {
+          // A pair at each end of a band.
+          side = float(k % 2)
+          j = float(i % 2)
+          far = 82.0 - 8.0 * float(i / 2) - 26.0 * side
+          p = plate_at(k, 0, 0.40 + 0.34 * float(i / 2)) + {-0.13 * far + 13.0 * (j - 0.5), far}
+          parts = {1, p.x, p.y, 0.0}
+          part_fits = {4.4, 1.0, 0.0}
+        }
       }
     }
   }
 
   // The sheet: old leather with cracks, burns, scratches and the holes of the stitches.
-  paint() {
+  paint(good: i32) {
     s = seed.initial()
     cloud = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.007, 0.007}, 0.0, s.fork("cloud"), 5, 0.8, noise.above, 0.2)
     burn = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.012, 0.012}, 0.12, s.fork("burn"), 5, 0.25, noise.above, 0.3)
     crack = noise.mask({0, 0}, {1024, 1024}, noise.mode_ridge, {0.013, 0.016}, 0.88, s.fork("crack"), 4, 0.08, noise.above, 0.5)
-    layer cuts(alpha = surface.source_over) { scars() }
+    layer cuts(alpha = surface.source_over) { scars(good) }
+    layer runs(alpha = surface.source_over) { if (good == 1) { double_rows() } }
+    row = mask.from(runs)
     cut_line = mask.from(cuts)
     layer marks(alpha = surface.source_over) { scratches() }
     scratch = mask.from(marks)
@@ -273,6 +313,8 @@ asset StitchedCuirass {
     surface.paint(edge.blur(3.0), #7070708c, blend = surface.source_over)
     surface.paint(edge, #4c4c4cb4, blend = surface.source_over)
     surface.paint(scratch, #f0f0f0a0, blend = surface.source_over)
+    surface.paint(mask.expand(row, 2).blur(1.6), #585858a0, blend = surface.source_over)
+    surface.paint(row, #e2e2e2, blend = surface.source_over)
     layer height(alpha = surface.source_over) {
       rect(0, 0, 1024, 1024, #a0a0a0)
       surface.paint(cloud.blur(6.0), #c0c0c096)
@@ -281,6 +323,8 @@ asset StitchedCuirass {
       surface.paint(cut_line.blur(1.0), #101010)
       surface.paint(edge.blur(1.2), #282828)
       surface.paint(scratch, #505050c8)
+      surface.paint(mask.expand(row, 3).blur(1.8), #383838dc)
+      surface.paint(row.blur(0.6), #d0d0d0)
     }
     layer n(encoding = surface.normal) { surface.paint(height.normal(6.0, 1.1)) }
     relief = n
@@ -290,6 +334,11 @@ asset StitchedCuirass {
       surface.paint(edge.blur(2.0), #7c7c7c)
     }
     shade = dark
+    layer thread(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #000000)
+      surface.paint(row, #ffffff)
+    }
+    trim = thread
     layer rub(alpha = surface.source_over) {
       rect(0, 0, 1024, 1024, #545454)
       surface.paint(cloud, #90909096)
@@ -303,9 +352,30 @@ asset StitchedCuirass {
     }
     dirt = soil
   }
-  scars() {
+  // Two rows of thread run along the neck, the armholes and the front.
+  double_rows() {
     for k in 0..4 {
-      for i in 0..40 {
+      last = 6.0
+      if (k % 2 == 1) { last = 3.0 }
+      for i in 0..46 {
+        f = (float(i) + 0.1) / 46.0
+        g = (float(i) + 0.7) / 46.0
+        for q in 0..2 {
+          inner = 9.0 + 13.0 * float(q)
+          line((at_row(k, f * last, 0.0) + {inner, 0.0}) * scale, (at_row(k, g * last, 0.0) + {inner, 0.0}) * scale, 2, #ffffff)
+          line((at_row(k, f * 5.0, 1.0) - {inner, 0.0}) * scale, (at_row(k, g * 5.0, 1.0) - {inner, 0.0}) * scale, 2, #ffffff)
+          line((at_row(k, float(rows - 1), f) - {0.0, inner}) * scale, (at_row(k, float(rows - 1), g) - {0.0, inner}) * scale, 2, #ffffff)
+        }
+      }
+    }
+  }
+  at_row(k: i32, f: f32, s: f32) -> vec2 {
+    r = min(int(f), rows - 2)
+    return lerp(plate_at(k, r, s), plate_at(k, r + 1, s), f - float(r))
+  }
+  scars(good: i32) {
+    for k in 0..4 {
+      for i in 0..40 * (1 - good) {
         line(scar(k, float(i) / 40.0) * scale, scar(k, float(i + 1) / 40.0) * scale, 2, #ffffff)
       }
     }

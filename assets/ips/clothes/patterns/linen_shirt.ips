@@ -93,12 +93,14 @@ asset LinenShirt {
         p = sleeve(r, a)
         q = sleeve_z(r, a)
         along = sleeve_along(r)
-        wide = lerp(1.05, 1.13, smoothstep(-60.0, 90.0, along)) - 0.05 * smoothstep(180.0, 330.0, along)
+        // The sleeve is full between the mail and the bracer, and slim under both.
+        full = smoothstep(60.0, 130.0, along) * smoothstep(230.0, 185.0, along)
+        wide = 1.07 + 0.25 * full
         half = lerp(210.0, 118.0, smoothstep(-40.0, 335.0, along))
         cap = 56.0 * (1.0 + cos(a * 6.2831853)) * smoothstep(120.0, -118.0, along)
         sheet = {730.0 + (a - 0.5) * 2.0 * half, 930.0 + 118.0 + along * 1.05 + cap}
         place = {p.x, p.y, q.x}
-        fit = {4.0, wide, 1.0 + 0.05 * smoothstep(-40.0, 40.0, along)}
+        fit = {4.0 + 5.0 * full, wide, 1.0 + 0.20 * full}
         held = 0.0
         if (r == 9) { held = 1.0 }
         motion = {held, 0.0}

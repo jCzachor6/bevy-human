@@ -1,10 +1,10 @@
-// Fur: long hair from the root (0) to the tips, 40 mm. The tips have the color of the second
-// fabric.
+// Fur: long hair from the root (0) to the tips, 40 mm. The tips have the color of the third
+// fabric, because the second one of a leather garment is the iron of its rivets.
 asset Fur {
   size 1024x128
   output normal relief
   output ao shade
-  output metallic second
+  output transmission third
   output clearcoat wear
   output subsurface dirt
 
@@ -36,7 +36,7 @@ asset Fur {
         rect(0, i, 1024, 1, rgb(v, v, v))
       }
     }
-    second = light
+    third = light
     layer rub(alpha = surface.source_over) { rect(0, 0, 1024, 128, #000000) }
     wear = rub
     layer soil(alpha = surface.source_over) { rect(0, 0, 1024, 128, #383838) }

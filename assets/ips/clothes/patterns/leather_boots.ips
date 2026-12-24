@@ -64,7 +64,7 @@ asset LeatherBoots {
     // The shaft, from the seam at the back around the outside.
     short = int(ankle + 0.5)
     panels = {rows, 17, 1, 0}
-    traits = {0.0, 0.0, 0.0, 60.0 - 36.0 * float(short)}
+    traits = {0.0, 0.0, 0.0, 60.0}
     for r in 0..rows {
       at = along[r]
       out_of = loose[r]

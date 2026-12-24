@@ -4,6 +4,10 @@ import body from "body.ips"
 
 asset WoolDress {
   size 1024x1024
+  // 1 makes a coat of it: short sleeves with a slit, and slits at the sides and on the back.
+  input f32 coat = 0.0
+  // 1 makes the short coat of a monk: no lacing and no borders.
+  input f32 plain = 0.0
   output list rect panels
   output list rect traits
   output list point sheet
@@ -61,6 +65,8 @@ asset WoolDress {
   palette levels = [0.0, 0.0, 0.0, 0.0, 0.0, 432.0, 370.0, 295.0, 226.0]
 
   draw {
+    slits = int(coat + 0.5)
+    bare = int(plain + 0.5)
     // Fulled wool: grams, bend, shear, press.
     weaves = {0.45, 6.0, 60.0, 60.0}
     cut = {10.0, 6.0}
@@ -115,8 +121,8 @@ asset WoolDress {
     for r in 0..4 {
       for c in 0..13 {
         a = float(c) / 12.0
-        along = band + float(r) * 28.0
-        open = float(r) / 3.0
+        along = band + float(r) * (28.0 - 10.0 * float(slits))
+        open = float(r) / 3.0 * (1.0 - 0.72 * float(slits))
         // The edges below the band are cut away from each other, so the linen shows between them.
         b = 0.5 + (a - 0.5) * (1.0 - 0.34 * open)
         arm = body.Arm(along = along, turn = b + twist, out = out + 8.0 + 10.0 * open)
@@ -135,6 +141,8 @@ asset WoolDress {
         for c in 0..6 {
           t = float(r) / 7.0
           s = float(c) / 5.0
+          // The coat of a monk ends at the knee.
+          t = t * (1.0 - 0.30 * float(bare))
           p = skirt(side, t, s)
           q = skirt_z(side, t, s)
           sheet = skirt_at(side, s, t)
@@ -170,34 +178,50 @@ asset WoolDress {
     seams = {6, 20, 0, 0}
     spans = {0, 5, 0, 5}
     seams = {23, 23, 1, 0}
-    spans = {0, 7, 0, 7}
+    spans = {0, 7 - 4 * slits, 0, 7 - 4 * slits}
     seams = {17, 21, 0, 0}
-    spans = {0, 7, 0, 7}
+    spans = {0, 7 - 5 * slits, 0, 7 - 5 * slits}
+    // The trims of the borders: their widths and numbers.
+    wide = 33.0
+    slim = 21.0
+    vine = 8
+    knot = 2
+    if (bare == 1) { wide = 15.0; slim = 13.0; vine = 0; knot = 0 }
+    if (slits == 1) {
+      hems = {23, 3, 7, 0}
+      finishes = {3.6, 14.0, slim, vine}
+      hems = {17, 2, 7, 0}
+      finishes = {3.6, 14.0, slim, vine}
+      hems = {21, 2, 7, 0}
+      finishes = {3.6, 14.0, slim, vine}
+    }
 
     // The front edges of the skirt first: their border runs through to the hem.
     hems = {19, 0, 7, 0}
-    finishes = {3.6, 14.0, 33.0, 2}
+    finishes = {3.6, 14.0, wide, knot}
     hems = {18, 0, 5, 0}
-    finishes = {3.6, 14.0, 33.0, 2}
+    finishes = {3.6, 14.0, wide, knot}
     hems = {22, 0, 5, 0}
-    finishes = {3.6, 14.0, 33.0, 2}
+    finishes = {3.6, 14.0, wide, knot}
     // Neck and lacing, the band of the sleeve, and the open edges below it.
     hems = {3, 0, 4, 0}
-    finishes = {3.2, 10.0, 21.0, 8}
+    finishes = {3.2, 10.0, slim, vine}
     hems = {3, 4, 8, 0}
     finishes = {3.2, 10.0, 16.0, 0}
     hems = {7, 0, 3, 0}
-    finishes = {3.2, 10.0, 21.0, 8}
-    hems = {10, 0, 12, 0}
-    finishes = {0.0, 0.0, 33.0, 1}
+    finishes = {3.2, 10.0, slim, vine}
+    if (slits == 0) {
+      hems = {10, 0, 12, 0}
+      finishes = {0.0, 0.0, 33.0, 1}
+    }
     hems = {15, 0, 3, 0}
-    finishes = {3.0, 10.0, 21.0, 8}
+    finishes = {3.0, 10.0, slim, vine}
     hems = {13, 0, 3, 0}
-    finishes = {3.0, 10.0, 21.0, 8}
+    finishes = {3.0, 10.0, slim, vine}
     hems = {14, 0, 12, 0}
-    finishes = {3.0, 10.0, 14.0, 0}
-    lacing()
-    paint()
+    if (slits == 1) { finishes = {3.4, 12.0, wide, knot} } else { finishes = {3.0, 10.0, 14.0, 0} }
+    if (bare == 0) { lacing() }
+    paint(bare)
   }
 
   // Eyelets along both front edges, and a thong that crosses between them.
@@ -246,7 +270,7 @@ asset WoolDress {
   }
 
   // The sheet: shades of the dye, seams, and where the wool wears and soils.
-  paint() {
+  paint(bare: i32) {
     s = seed.initial()
     cloud = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.008, 0.008}, 0.0, s.fork("cloud"), 5, 0.8, noise.above, 0.2)
     fade = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.026, 0.011}, 0.10, s.fork("fade"), 4, 0.4, noise.above, 0.3)
@@ -254,7 +278,7 @@ asset WoolDress {
     seam = mask.from(lines)
     layer runs(alpha = surface.source_over) { stitch_lines() }
     stitch = mask.from(runs)
-    layer curls(alpha = surface.source_over) { corner_scroll() }
+    layer curls(alpha = surface.source_over) { if (bare == 0) { corner_scroll() } }
     curl = mask.from(curls)
     rect(0, 0, 1024, 1024, #d6d6d6)
     surface.paint(cloud, #ecececa0, blend = surface.source_over)

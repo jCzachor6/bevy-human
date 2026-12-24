@@ -1,0 +1,185 @@
+// A dancing skirt cut as a full circle, so it opens like a plate in a turn. Ribbons run around
+// it above the hem. The petticoat under it is narrower, white, and ends in a frill. All lengths
+// are in millimeters.
+import body from "body.ips"
+
+asset CircleSkirt {
+  size 1024x1024
+  // 1 makes the petticoat.
+  input f32 petticoat = 0.0
+  output list rect panels
+  output list rect traits
+  output list point sheet
+  output list circle place
+  output list circle fit
+  output list point motion
+  output list rect weaves
+  output list rect seams
+  output list rect spans
+  output list rect hems
+  output list rect finishes
+  output list point cut
+  output list point size
+  output list point limits
+  output list point whole
+  output list rect fabric
+  output list rect dyes
+  output list point used
+  output normal relief
+  output ao shade
+  output metallic ribbon
+  output transmission trim
+  output clearcoat wear
+  output subsurface dirt
+
+  // Pixels for a millimeter of the sheet.
+  const f32 scale = 0.66
+  const f32 wide_size = 1551.515
+  const f32 waist = 226.0
+  const f32 inner = 124.0
+  const i32 rows = 12
+  const i32 cols = 57
+
+  draw {
+    under = int(petticoat + 0.5)
+    // Half of the circle, or less for the petticoat.
+    angle = 3.1415927
+    long = 690.0
+    if (under == 1) { angle = 0.92; long = 662.0 }
+    if (under == 1) {
+      weaves = {0.14, 0.4, 14.0, 22.0}
+      fabric = {2.5, 0.16, 0.9, 0.08}
+      dyes = {222.0, 216.0, 202.0, 0.0}
+      dyes = {222.0, 216.0, 202.0, 0.0}
+      dyes = {222.0, 216.0, 202.0, 2.0}
+      used = {0.05, 0.08}
+    } else {
+      weaves = {0.26, 0.6, 18.0, 26.0}
+      fabric = {3.5, 0.28, 0.9, 0.12}
+      dyes = {128.0, 28.0, 32.0, 1.0}
+      dyes = {212.0, 178.0, 96.0, 2.0}
+      dyes = {226.0, 214.0, 190.0, 2.0}
+      used = {0.06, 0.08}
+    }
+    cut = {11.0, 4.0}
+    size = {wide_size, wide_size}
+    limits = {22000 - 9000 * under, 0.0}
+    whole = {1.0, 0.0}
+    panels = {rows, cols, 1, 0}
+    traits = {0.0, 0.0, 1.0, 40.0}
+    for r in 0..rows {
+      for c in 0..cols {
+        t = float(r) / float(rows - 1)
+        s = float(c) / float(cols - 1)
+        p = hang(s, t, angle, long)
+        sheet = skirt_at(s, t, angle, long)
+        place = {p.x, p.y, hang_z(s, t, angle, long).x}
+        fit = {5.0, 0.0, 0.0}
+        held = 0.0
+        if (r == 0) { held = 1.0 }
+        motion = {held, smoothstep(0.01, 0.22, t)}
+      }
+    }
+    seams = {3, 3, 1, 0}
+    spans = {0, rows - 1, 0, rows - 1}
+    seams = {1, 1, 1, 0}
+    spans = {0, rows - 1, 0, rows - 1}
+    hems = {0, 0, cols - 1, 0}
+    finishes = {2.4, 10.0, 0.0, 0}
+    hems = {2, 0, cols - 1, 0}
+    if (under == 1) { finishes = {1.6, 9.0, 14.0, 9} } else { finishes = {2.0, 11.0, 14.0, 9} }
+    paint(under, angle, long)
+  }
+
+  // The skirt starts in deep folds that hang down: 7 on each half of the body.
+  ripple(s: f32, t: f32, angle: f32) -> f32 {
+    full = angle / 3.1415927
+    drift = 0.7 * sin(6.2831853 * s + 0.8) * t
+    // The petticoat stays inside of the folds of the skirt.
+    if (full < 0.5) { return (1.0 + 5.0 * t) * (1.0 + cos(7.0 * 6.2831853 * s + drift)) }
+    deep = lerp(lerp(2.0, 13.0, smoothstep(0.0, 0.10, t)), 66.0, smoothstep(0.05, 1.0, t))
+    return deep * (1.0 + cos(7.0 * 6.2831853 * s + drift)) * (1.0 + 0.2 * sin(s * 11.0))
+  }
+  hang(s: f32, t: f32, angle: f32, long: f32) -> vec2 {
+    w = body.Torso(share = s, height = waist, out = 5.0 + 4.0 * step_of(angle) + ripple(s, t, angle))
+    r = cone(t, angle, long) + ripple(s, t, angle)
+    return {lerp(w.x, r * sin(3.1415927 * s), smoothstep(0.0, 0.25, t)), waist - long * t * 0.96}
+  }
+  hang_z(s: f32, t: f32, angle: f32, long: f32) -> vec2 {
+    w = body.Torso(share = s, height = waist, out = 5.0 + 4.0 * step_of(angle) + ripple(s, t, angle))
+    r = cone(t, angle, long) + ripple(s, t, angle)
+    return {lerp(w.z, 34.0 + r * cos(3.1415927 * s), smoothstep(0.0, 0.25, t)), 0.0}
+  }
+  // The middle of the folds. The skirt lies outside of the petticoat.
+  cone(t: f32, angle: f32, long: f32) -> f32 {
+    return 106.0 + long * t * lerp(0.115, 0.165, step_of(angle)) + 10.0 * step_of(angle)
+  }
+  // 1 for the skirt and 0 for the petticoat.
+  step_of(angle: f32) -> f32 { return smoothstep(1.0, 3.0, angle) }
+  skirt_at(s: f32, t: f32, angle: f32, long: f32) -> vec2 {
+    turn = angle * (s - 0.5)
+    // The cloth is a little longer than the waist, which gathers it.
+    first = inner * 3.1415927 * 1.15 / angle
+    way = first + long * t
+    return {wide_size * 0.5 + way * sin(turn), 24.0 + way * cos(turn) - first * cos(angle * 0.5)}
+  }
+
+  paint(under: i32, angle: f32, long: f32) {
+    s = seed.initial()
+    cloud = noise.mask({0, 0}, {1024, 1024}, noise.mode_fbm, {0.006, 0.006}, 0.0, s.fork("cloud"), 5, 0.8, noise.above, 0.2)
+    layer lines(alpha = surface.source_over) { if (under == 0) { ribbons(angle, long) } }
+    band = mask.from(lines)
+    layer small(alpha = surface.source_over) { if (under == 0) { flowers(angle, long) } }
+    flower = mask.from(small)
+    rect(0, 0, 1024, 1024, #d2d2d2)
+    surface.paint(cloud, #e8e8e878, blend = surface.source_over)
+    surface.paint(band, #dcdcdc, blend = surface.source_over)
+    surface.paint(flower, #e0e0e0, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #606060)
+      surface.paint(band, #a8a8a8)
+      surface.paint(flower.blur(0.5), #d0d0d0)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(3.0, 1.0)) }
+    relief = n
+    layer dark(alpha = surface.source_over) { rect(0, 0, 1024, 1024, #ffffff) }
+    shade = dark
+    layer other(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #000000)
+      surface.paint(band, #ffffff)
+    }
+    ribbon = other
+    layer thread(alpha = surface.source_over) {
+      rect(0, 0, 1024, 1024, #000000)
+      surface.paint(flower, #ffffff)
+    }
+    trim = thread
+    layer rub(alpha = surface.source_over) { rect(0, 0, 1024, 1024, #181818) }
+    wear = rub
+    layer soil(alpha = surface.source_over) { rect(0, 0, 1024, 1024, #202020) }
+    dirt = soil
+  }
+  // Three ribbons above the hem: a wide one between two narrow ones.
+  ribbons(angle: f32, long: f32) {
+    for i in 0..160 {
+      f = float(i) / 160.0
+      g = float(i + 1) / 160.0
+      line(skirt_at(f, 0.930, angle, long) * scale, skirt_at(g, 0.930, angle, long) * scale, 3, #ffffff)
+      line(skirt_at(f, 0.875, angle, long) * scale, skirt_at(g, 0.875, angle, long) * scale, 14, #ffffff)
+      line(skirt_at(f, 0.820, angle, long) * scale, skirt_at(g, 0.820, angle, long) * scale, 3, #ffffff)
+    }
+  }
+  // A row of small embroidered flowers above the ribbons.
+  flowers(angle: f32, long: f32) {
+    for i in 0..58 {
+      p = skirt_at((float(i) + 0.5) / 58.0, 0.755, angle, long) * scale
+      for k in 0..6 {
+        a = float(k) * 1.0471976
+        oval(p.x + 5.4 * cos(a), p.y + 5.4 * sin(a), 2.4, 2.4, #ffffff)
+      }
+      oval(p.x, p.y, 1.5, 1.5, #ffffff)
+      q = skirt_at((float(i) + 1.0) / 58.0, 0.735, angle, long) * scale
+      oval(q.x, q.y, 1.8, 1.8, #ffffff)
+    }
+  }
+}

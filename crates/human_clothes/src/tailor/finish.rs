@@ -57,7 +57,8 @@ impl Shell {
     pub(super) fn point(&mut self, p: Vec3, anchor: Anchor, swing: f32) -> u32 {
         self.points.push(p);
         self.anchors.push(anchor);
-        self.swing.push(swing);
+        // A mix of weights can leave the range by a rounding error.
+        self.swing.push(swing.clamp(0., 1.));
         self.points.len() as u32 - 1
     }
 
@@ -463,6 +464,23 @@ fn stand(
             .map(|k| Vec2::new(a + (b - a) * k as f32 / 8., z))
             .collect()
     };
+    // The foot inside of the sole is hidden. It is as low as the floor.
+    let top = edge.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max);
+    let inside = |p: Vec2| {
+        let crosses = |i: &usize| {
+            let (a, b) = (border[*i], border[(i + 1) % n]);
+            (a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y)
+        };
+        (0..n).filter(crosses).count() % 2 == 1
+    };
+    for surface in [&form.body, &form.tights] {
+        shell
+            .hidden
+            .extend(surface.triangles.iter().flatten().filter(|id| {
+                let p = form.positions[**id as usize];
+                p.y < top && inside(flat(p) * 1000.)
+            }));
+    }
     let lines = [line(heel * 1000. - 0.4), line(heel * 1000. + 0.8)];
     let mesh = fill(&border, &lines, 14.);
     let surface = &form.tights;
