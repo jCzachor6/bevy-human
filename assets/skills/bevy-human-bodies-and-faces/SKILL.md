@@ -148,6 +148,7 @@ the usual causes. Stop when the thumbnail shows a person and nothing calls atten
 | Another seed gives the same face | Bones come from `modifiers`. The seed is for skin, eyes, brows and hair |
 | The brows go down when they should go up | `eyebrows-angle` toward `1` lowers the outer ends. Use `eyebrows-trans` for the height |
 | The head is distorted | A strong modifier: `forehead/forehead-nubian` moves up to 6 cm. Use `probe.py` |
+| A hump on the back | Too much `measure/measure-bust-circ` or `sculpt/stoop`. See [the figure](references/controls.md#the-figure) |
 | The face looks up from under its lids | `Idle_Loop` of `ual.core`. Take `Stand_Relaxed_*` of `human.motion` |
 | The man seems shaved but shadowed | He has a faint `stubble` by himself. `"stubble": { "enabled": false }` in `skin.layers` takes it away |
 

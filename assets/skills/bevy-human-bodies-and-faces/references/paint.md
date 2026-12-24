@@ -46,7 +46,7 @@ Take a tone from the skin in even light, not from a cheek in the sun. A tone is 
 | `freckles` | `amount`, `tint` | `0.35` a hint, `0.55` clear in even light, `0.7` a freckled face. `0` for none: without it half of the seeds have some |
 | `moles` | `amount` | `0.05` to `0.2` |
 | `stubble` | `amount`, `lip`, `chin`, `length`, `tint`, `gray` | A shaved beard. A man without `beard` has a faint one by himself. For grown stubble use `"beard": { "style": "stubble" }` |
-| `scalp` | `strength`, `tint`, `gray`, `part`, `bald`, `temples`, `bays` | The roots of the hair. It follows `hair`; name it without `hair` for a shaved head |
+| `scalp` | `strength`, `tint`, `gray`, `part`, `temples`, `bays` | The roots of the hair. It follows `hair`; name it without `hair` for a shaved head, with `strength` `0.3`. Its input `bald` has no effect in 1.0 |
 | `dirt` | `amount`, `tint` | `0.3` a day on the road, `0.7` a beggar. Only when named |
 
 ## Face parts

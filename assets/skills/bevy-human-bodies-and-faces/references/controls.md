@@ -89,10 +89,13 @@ What each does at both ends: [the structure of the face](https://github.com/jCza
 | --- | --- |
 | Girths and lengths, all `measure/measure-...-decr\|incr` | `shoulder-dist`, `bust-circ`, `underbust-circ`, `waist-circ`, `hips-circ`, `thigh-circ`, `calf-circ`, `ankle-circ`, `upperarm-circ`, `wrist-circ`, `upperleg-height`, `lowerleg-height`, `upperarm-length`, `lowerarm-length` |
 | Limbs, for `l` and `r`, all `armslegs/l-...-decr\|incr` | `upperarm-muscle`, `upperarm-fat`, `upperarm-shoulder-muscle`, `lowerarm-muscle`, `lowerarm-fat`, `upperleg-muscle`, `upperleg-fat`, `lowerleg-muscle`, `lowerleg-fat`, `hand-scale`, `foot-scale` |
-| Trunk | `torso/torso-muscle-pectoral-decr\|incr`, `torso/torso-muscle-dorsi-decr\|incr`, `torso/torso-vshape-decr\|incr`, `buttocks/buttocks-volume-decr\|incr` |
+| Trunk | `torso/torso-scale-horiz-decr\|incr` (broad or narrow), `torso/torso-muscle-pectoral-decr\|incr`, `torso/torso-muscle-dorsi-decr\|incr`, `torso/torso-vshape-decr\|incr`, `torso/torso-trans-backward\|forward`, `buttocks/buttocks-volume-decr\|incr` |
 | Of the generator | `sculpt/belly`, `sculpt/stoop` (a bent upper back), `sculpt/trapezius` (the slope from the neck to the shoulders; a woman looks finer with `-0.2` to `-0.4`) |
 
-The leg muscles move with the height of the calf: look at the body from the side after a change.
+**A broad chest without a hump**: `measure/measure-bust-circ` pushes the back out as far as the breast, up to 44 mm at `1`. Give a broad man
+`torso/torso-scale-horiz` (`0.3` to `0.4`) and `torso/torso-muscle-pectoral` (`0.2` to `0.3`), keep `measure-bust-circ` between `-0.15` and `0.15`, and look at
+him from the side. The heavy man has `0.35` and straightens his back with `sculpt/stoop` `-0.7`. A large positive `stoop` makes a hump too: the old
+bodies have `0.3` and `0.4`.
 
 ## Ready bodies
 
