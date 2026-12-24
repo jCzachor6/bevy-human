@@ -97,8 +97,8 @@ fn beyond(mut near: [f32; 3], step: f32) -> f32 {
 }
 
 impl Field {
-    /// The union of closed surfaces, with this much room around them.
-    pub fn new(solids: &[Solid<'_>], cell: f32, room: f32) -> Self {
+    /// The union of closed surfaces, with this much room around them on each axis.
+    pub fn new(solids: &[Solid<'_>], cell: f32, room: Vec3) -> Self {
         let mut min = Vec3::splat(f32::INFINITY);
         let mut max = Vec3::splat(f32::NEG_INFINITY);
         for solid in solids {
@@ -107,8 +107,8 @@ impl Field {
                 max = max.max(solid.positions[*t as usize]);
             }
         }
-        min -= Vec3::splat(room);
-        let size = ((max + Vec3::splat(room) - min) / cell).ceil();
+        min -= room;
+        let size = ((max + room - min) / cell).ceil();
         let size = [
             size.x as usize + 1,
             size.y as usize + 1,
@@ -372,7 +372,7 @@ mod tests {
             positions: &positions,
             triangles: &triangles,
         };
-        let field = Field::new(&[solid], 0.01, 0.1);
+        let field = Field::new(&[solid], 0.01, Vec3::splat(0.1));
         assert!(field.sample(Vec3::ZERO).0 < -0.08);
         assert!((field.sample(Vec3::new(0.12, 0.0, 0.0)).0 - 0.02).abs() < 1e-3);
         for start in [Vec3::new(0.05, 0.01, 0.0), Vec3::new(0.17, 0.02, 0.01)] {
@@ -389,7 +389,7 @@ mod tests {
             positions: &positions,
             triangles: &triangles,
         };
-        let field = Field::new(&[solid], 0.01, 0.1);
+        let field = Field::new(&[solid], 0.01, Vec3::splat(0.1));
         // Beside an edge of the box, far beyond the exact band.
         let (distance, away) = field.sample(Vec3::new(0.16, 0.16, 0.003));
         assert!((distance - 0.06 * 2f32.sqrt()).abs() < 6e-3, "{distance}");
@@ -403,7 +403,7 @@ mod tests {
             positions: &positions,
             triangles: &triangles,
         };
-        let mut field = Field::new(&[solid], 0.01, 0.1);
+        let mut field = Field::new(&[solid], 0.01, Vec3::splat(0.1));
         // A sheet in front of the box that looks along X. It ends at a height of 0.05 m.
         let sheet = [(-0.1, -0.1), (0.05, -0.1), (0.05, 0.1), (-0.1, 0.1)];
         let sheet = sheet.map(|(y, z)| Vec3::new(0.14, y, z));
@@ -425,7 +425,7 @@ mod tests {
             positions: &positions,
             triangles: &triangles,
         };
-        let mut field = Field::new(&[solid], 0.01, 0.2);
+        let mut field = Field::new(&[solid], 0.01, Vec3::splat(0.2));
         let sheet = [
             Vec3::new(0.18, -0.1, -0.1),
             Vec3::new(0.18, 0.1, -0.1),
