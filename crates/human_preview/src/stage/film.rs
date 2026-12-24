@@ -159,7 +159,10 @@ pub(super) fn shoot(
     .insert_resource(if script.appears {
         TimeUpdateStrategy::Automatic
     } else {
-        TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(step))
+        // The clock stands still while the actors get ready. This takes another number of frames in each run,
+        // and what moves in them would give another film. Only an actor who walks needs the ticks to get ready.
+        let ticks = script.actors.iter().any(|actor| actor.walks);
+        TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(if ticks { step } else { 0.0 }))
     })
     .insert_resource(HumanProgressive(script.progressive))
     .insert_resource(ClearColor(Color::BLACK))
@@ -582,6 +585,8 @@ impl Film {
         }
         self.time = self.start - ahead;
         self.state = State::Settling(frames);
+        let step = Duration::from_secs_f32(self.step);
+        world.insert_resource(TimeUpdateStrategy::ManualDuration(step));
     }
 
     /// Request the picture of this frame.
