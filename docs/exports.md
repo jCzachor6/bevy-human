@@ -264,6 +264,8 @@ Release `1.0.0` removes these parts:
 
 ## Upgrade to 0.7
 
+Release `0.7` was never published by itself. Its changes are part of `1.0.0`, so a project on `0.6` follows this section and the one above.
+
 The `0.7.x` line replaces the old scalp hair with the optional `hair` object of a recipe and the crate
 `bevy_human_hair`, which has its own [styles](hair.md). The bake and GLB include one masked scalp surface with the
 same rest geometry as the preview.
