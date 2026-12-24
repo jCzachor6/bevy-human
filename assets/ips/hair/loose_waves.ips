@@ -432,7 +432,7 @@ asset LooseWaves {
     point = 0.9
     // How much narrower a strip is at its end.
     narrow = 0.5
-    if (id >= 2040) { share = min(0.95, (0.44 to 0.58) / max(0.45, low - s.polar)); width = 0.108 to 0.128; point = 0.6; narrow = 0.2 }
+    if (id >= 2040) { share = min(0.95, (0.44 to 0.58) / max(0.45, low - s.polar)); width = 0.124 to 0.144; point = 0.7; narrow = 0.2 }
     // The last row is longer: no other one follows below it.
     if (id >= 2092 && id < 2105) { share = 0.70 to 0.90 }
     rise = 0.006 to 0.024
