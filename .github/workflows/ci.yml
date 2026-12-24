@@ -48,6 +48,13 @@ jobs:
             echo "Unexpected engine dependency in the CLI."
             exit 1
           fi
+      # Together the features can hide that one of them does not turn on what it needs.
+      - name: Check the features one by one
+        run: |
+          cargo check --locked -p bevy_human
+          for feature in render ips cloth-motion material-maps animation; do
+            cargo check --locked -p bevy_human --no-default-features --features "$feature"
+          done
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --locked --workspace
       # The tests of the real packages read assets/packs. Those that need a GPU stay out.
