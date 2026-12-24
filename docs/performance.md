@@ -49,23 +49,28 @@ How the values come about:
 
 ### How humans appear
 
-Measured on 2026-12-24 with the work on release 1.0.0 and Infinite Props 2.2.0 on a machine that did nothing else: Apple M5
-with ten threads, macOS 26.6.2, Metal, release profile, `human_bench --start`. One human is the noblewoman of the wardrobe
-(`assets/humans/study/clothes-noblewoman.human.json`).
+Measured on 2026-12-24 with the work on release 1.0.0 and Infinite Props 2.2.0: Apple M5 with ten threads, macOS 26.6.2, Metal,
+release profile, `human_bench --start`. One human is the noblewoman of the wardrobe
+(`assets/humans/study/clothes-noblewoman.human.json`), whose gown and cloak [hang](integration.md#moving-garments) in the first picture.
+The machine did nothing else, but for the rows of eight humans and of a hundred: other work ran beside them.
 
 | | First picture | Picture of all | Complete | Longest frame |
 | --- | ---: | ---: | ---: | ---: |
-| One human, the first of the app | 0.37 s | 0.37 s | 2.8 s | 146 ms |
-| One more with another look | 0.12 s | 0.12 s | 1.6 s | 31 ms |
-| Eight humans | 0.42 s | 0.57 s | 4.5 s | 590 ms |
-| A hundred characters in twelve looks | 0.41 s | 1.4 s | 17.7 s | 1.5 s |
-| One human with `--complete` | 2.6 s | 2.6 s | 2.6 s | 147 ms |
-| Eight humans with `--complete` | 3.4 s | 3.8 s | 3.8 s | 165 ms |
-| One human that an earlier run painted, with `--disk` | 0.69 s | 0.69 s | 0.69 s | 146 ms |
-| One more from the disk | 0.25 s | 0.25 s | 0.25 s | 17 ms |
+| One human, the first of the app | 0.45 s | 0.45 s | 2.8 s | 151 ms |
+| One more with another look | 0.20 s | 0.20 s | 1.6 s | 26 ms |
+| Eight humans | 0.50 s | 0.79 s | 4.1 s | 163 ms |
+| A hundred characters in twelve looks | 0.48 s | 2.8 s | 16.7 s | 164 ms |
+| One human that an earlier run painted, with `--disk` | 0.78 s | 0.78 s | 0.78 s | 147 ms |
+| One more from the disk | 0.31 s | 0.31 s | 0.31 s | 11 ms |
+
+Without the simple form, with `--complete`, the first picture of one human came after 2.6 s, and all of eight humans after 3.8 s. These two
+runs are from before the garments came to rest ahead of the first picture, which takes about a tenth of a second.
 
 - The first picture shows the [simple form](integration.md#a-human-appears-at-once). To paint the images is most of the rest:
-  1.7 s of the 2.8 s of the first human, 2.1 s of processor time in 47 programs.
+  1.7 s of the 2.8 s of the first human, 2.2 s of processor time in 48 programs.
+- About 0.1 s of the first picture goes to garments that move: 50 ms on the processor for their rest data, once for all humans in
+  the same clothes on the same body, and 37 ms on the GPU for the start, once for each human that appears near a camera. One human
+  starts in a frame, so that a group makes no long frame, and the last one of a crowd appears later.
 - [From the disk](integration.md#keep-painted-humans-on-the-disk) nearly no program runs. The process takes 1.1 GB at most then,
   and 2.1 GB when it paints. The images of two heroes take 126 MB on the disk.
 - The longest frame is the one that first draws the complete human. On macOS Bevy compiles the shaders in this frame. The system
@@ -92,12 +97,15 @@ The first three rows are whole frames. The others are what a part adds, the medi
 The camera draws 262,000 triangles of the hero in 15 draw calls, and the shadow maps 965,000. Its images and meshes take 70 MB
 and 37 MB on the GPU.
 
+The motion of the garments is that of a usual frame. A start of the noblewoman or of the hunter takes 37 ms of the GPU, once:
+when the human appears near a camera, comes back from a reduced detail level or puts on other clothes. A teleport needs none.
+
 ### What a crowd costs
 
 - The hundred characters stand at the detail that the plugin chooses: 15 at L0, 35 at L1 and 50 at L2 here. They draw 4.7 million
   triangles, and their images and meshes take 417 MB and 252 MB on the GPU.
-- All of them stand on the screen after 1.4 s. **A distant character is painted like a near one**, so the crowd is complete only
-  after 17.7 s, of which the machine is busy with 31 s of processor time in the programs, and the process grows to 5.3 GB.
+- All of them stand on the screen after 2.8 s. **A distant character is painted like a near one**, so the crowd is complete only
+  after 16.7 s. The programs take 29 s of processor time in that time, and the process grows to 5.4 GB.
 - What a crowd costs depends on its different looks, not on its size: characters with the same recipe share the build, the images and the
   meshes. Give a crowd some tens of looks, and bring more of them with `HumanDiskCache`: then no program runs again.
 - `max_active_builds` in `HumanResourceLimits` is two by default. More of them fill a crowd faster and take more memory for the moment.
