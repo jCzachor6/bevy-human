@@ -29,6 +29,10 @@ const HELD: f32 = 0.75;
 
 /// How fast a bundle moves away from the back along its length, in meters per meter.
 const LEAD: f32 = 1.1;
+/// The length of loose hair that stays on the neck, in meters, and how far longer hair can move
+/// away from the body for each meter past it.
+const SHORT: f32 = 0.02;
+const COLLAR: f32 = 0.45;
 
 /// The path of a guide.
 pub(super) struct Path {
@@ -38,6 +42,22 @@ pub(super) struct Path {
     pub facing: Vec<(Vec3, f32)>,
     /// How far each point follows the axis of its bundle: 0 at the root, 1 from the tie on.
     pub tied: Vec<f32>,
+    /// The bone influences of the skin below each point, for hair on a face that moves. Empty
+    /// for hair that follows its root.
+    pub skins: Vec<Vec<Influence>>,
+}
+
+impl Path {
+    /// The influences of the skin at a place between two points. `None` for hair that follows
+    /// its root.
+    pub fn skin(&self, at: f32) -> Option<Vec<Influence>> {
+        let last = self.skins.len().checked_sub(1)?;
+        let (k, t) = ((at as usize).min(last), at.fract());
+        let next = (k + 1).min(last);
+        Some(blend(
+            [(&self.skins[k][..], 1.0 - t), (&self.skins[next][..], t)].into_iter(),
+        ))
+    }
 }
 
 /// The guides of a layout on a head, and the bundles that gather some of them.
@@ -55,18 +75,24 @@ pub(super) fn paths(
         let tied = match guide.tie {
             None => {
                 let side = skin.side(points[points.len() - 1]);
-                let drape = |p| side.map_or(p, |side| skin.drape(p, side));
-                settle(&mut points, skin, drape);
+                // Only hair that is long enough lies over a collar.
+                let drape = |p: Vec3| {
+                    let free = COLLAR * (p.distance(root.point) - SHORT).max(0.0);
+                    let push = side.map_or(Vec3::ZERO, |side| skin.drape(p, side) - p);
+                    p + push.clamp_length_max(free)
+                };
+                settle(&mut points, skin, root.point, drape);
                 // A coil turns as tightly as it is drawn.
                 if guide.tile != tile::COIL {
-                    round(&mut points, |p| skin.scalp(drape(p), GAP));
+                    let out = |p| side.map_or(p, |side| skin.outside(p, side));
+                    round(&mut points, |p| skin.over(out(p), GAP, root.point));
                 }
                 vec![0.0; points.len()]
             }
             Some(Tie { bundle, knot }) => {
                 members.entry(bundle).or_default().push(index);
                 let knot = knot as usize;
-                settle(&mut points[..knot], skin, |p| p);
+                settle(&mut points[..knot], skin, root.point, |p| p);
                 let mut way = vec![0.0f32];
                 for pair in points[..=knot].windows(2) {
                     way.push(way[way.len() - 1] + pair[0].distance(pair[1]));
@@ -87,6 +113,7 @@ pub(super) fn paths(
             facing: outside(&points, skin),
             tied,
             points,
+            skins: Vec::new(),
         });
     }
     let bundles = members
@@ -101,7 +128,7 @@ fn carried(guide: &Guide, knots: &[Knot], root: &Root, carry: &Carry, skin: &Con
     let (outward, across) = frame(guide.root);
     let start = outward * HEAD;
     // The field is smooth, so it misses the exact place of a root by a little.
-    let miss = skin.scalp(root.point, ROOT_GAP) - carry.place(start);
+    let miss = skin.over(root.point, ROOT_GAP, root.point) - carry.place(start);
     knots
         .iter()
         .map(|knot| {
@@ -115,10 +142,10 @@ fn carried(guide: &Guide, knots: &[Knot], root: &Root, carry: &Carry, skin: &Con
 
 /// Push a path out of the body. The knots beside a correction take a part of it: hair bends
 /// over an obstacle and has no kink there.
-fn settle(points: &mut [Vec3], skin: &Contact, drape: impl Fn(Vec3) -> Vec3) {
+fn settle(points: &mut [Vec3], skin: &Contact, root: Vec3, drape: impl Fn(Vec3) -> Vec3) {
     let mut moves = points
         .iter()
-        .map(|&p| skin.scalp(drape(p), GAP) - p)
+        .map(|&p| skin.over(drape(p), GAP, root) - p)
         .collect::<Vec<_>>();
     moves[0] = Vec3::ZERO;
     for _ in 0..2 {
@@ -129,7 +156,7 @@ fn settle(points: &mut [Vec3], skin: &Contact, drape: impl Fn(Vec3) -> Vec3) {
         }
     }
     for (p, way) in points.iter_mut().zip(&moves).skip(1) {
-        *p = skin.scalp(*p + *way, GAP);
+        *p = skin.over(*p + *way, GAP, root);
     }
 }
 
@@ -286,4 +313,41 @@ pub(super) fn blend<'a>(lists: impl Iterator<Item = (&'a [Influence], f32)>) -> 
             weight: weight / sum,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ScalpLandmarks, contact::Side};
+    use human_core::geometry::RenderGeometry;
+
+    #[test]
+    fn a_wave_behind_the_shoulders_stays_where_it_was_draped() {
+        // A flat back below a head.
+        let corners = [(-0.3, 1.0), (0.3, 1.0), (-0.3, 1.55), (0.3, 1.55)];
+        let back = RenderGeometry {
+            positions: corners.map(|(x, y)| Vec3::new(x, y, -0.08)).to_vec(),
+            indices: vec![0, 2, 1, 1, 2, 3],
+            ..Default::default()
+        };
+        let head = ScalpLandmarks {
+            front: Vec3::new(0.0, 1.7, 0.09),
+            temples: [Vec3::new(-0.06, 1.68, 0.06), Vec3::new(0.06, 1.68, 0.06)],
+            ears: [Vec3::new(-0.075, 1.62, 0.0), Vec3::new(0.075, 1.62, 0.0)],
+            crown: Vec3::new(0.0, 1.76, -0.02),
+            nape: Vec3::new(0.0, 1.56, -0.08),
+        };
+        let skin = Contact::new(head, &back).unwrap();
+        // A lock that swings from side to side, with a corner at each knot.
+        let lock = (0..20).map(|k| {
+            let side = if k % 2 == 0 { 0.012 } else { -0.012 };
+            Vec3::new(side, 1.5 - 0.012 * k as f32, -0.1)
+        });
+        let mut points = lock.map(|p| skin.drape(p, Side::Back)).collect::<Vec<_>>();
+        let farthest = |points: &[Vec3]| points.iter().map(|p| -p.z).fold(0.0, f32::max);
+        let draped = farthest(&points);
+        assert!(draped > 0.1, "{draped}");
+        round(&mut points, |p| skin.outside(p, Side::Back));
+        assert!(farthest(&points) < draped + 1e-4, "{}", farthest(&points));
+    }
 }

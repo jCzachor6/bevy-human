@@ -64,7 +64,7 @@ bevy_human = "=0.6.0"
 
 Add `HumanPlugin` and then `HumanGamePlugin` after the Bevy plugins.
 Install a `HumanPackageRegistry` and spawn a `HumanRequest` with `HumanCharacter::player()` and
-`HumanMotionSet::ual()`. The game moves the root and supplies the same velocity to `HumanMotion`.
+`HumanMotionSet::people()`. The game moves the root and supplies the same velocity to `HumanMotion`.
 See [the starter systems](https://github.com/jCzachor6/bevy-human/blob/main/docs/integration.md#move-and-equip-the-player) and
 [the migration guide](https://github.com/jCzachor6/bevy-human/blob/main/docs/exports.md#upgrade-to-06).
 
@@ -100,7 +100,7 @@ See the [face guide](https://github.com/jCzachor6/bevy-human/blob/main/docs/face
 | `animation` | no | Enables `bevy/bevy_animation` for hosts that need it. Clip playback of the plugin does not need it. |
 | `tinynedo` | no | Adds `HumanSoftBodyPlugin` for hm08 Jelly and `HumanClothPlugin` for the tunic. Enables `render`. |
 | `hair-motion` | no | Moves the scalp hair on the GPU (`bevy_human_hair/motion`). Enables `render`. Independent of `tinynedo`. |
-| `material-maps` | no | Shows the specular reflection, the clear coat, the light through thin parts, and the direction of the brow and lash highlights from the painted material maps. Enables four texture features of the Bevy PBR shader, which add textures to each `StandardMaterial`. Without it, only the roughness and the ambient occlusion of the maps show. Enables `render`. |
+| `material-maps` | no | Shows the clear coat of the eyes and the direction of the brow and lash highlights from the painted material maps. The skin, the teeth and the tongue show all their maps without it. Enables four texture features of the Bevy PBR shader, which add textures to each `StandardMaterial`. Without it, only the roughness and the ambient occlusion of the maps show. Enables `render`. |
 | `example-window` | no | Adds `render`, window and input support for `starter`, `crowd` and `view_human`. Keep the defaults for the built-in painter. |
 | `example-gltf` | no | Adds `render` and the Bevy glTF loader for `load_export`. |
 | `debug` | no | Enables `bevy/bevy_gizmos`. |

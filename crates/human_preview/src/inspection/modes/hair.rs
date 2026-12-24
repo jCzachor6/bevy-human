@@ -15,9 +15,6 @@ impl InspectionStrategy for Hair {
     }
 
     fn draw(&self, ctx: ModeDrawCtx<'_>, gizmos: &mut Gizmos) {
-        let Some(hair) = &ctx.inspection.hair else {
-            return;
-        };
         let pos = |p| ctx.world.transform_point(p);
         let logical = &ctx.inspection.generated.logical_positions;
         let seam = [983, 1015, 5554, 1013, 882, 881, 879];
@@ -26,7 +23,7 @@ impl InspectionStrategy for Hair {
                 .map(|i| pos(logical[i] + Vec3::new(0., 0.001, 0.001))),
             Color::srgb(1.0, 0.12, 0.32),
         );
-        for g in &hair.guides {
+        for g in ctx.inspection.hair.values().flat_map(|hair| &hair.guides) {
             if ctx.settings.hair_guide.is_some_and(|id| id != g.id) {
                 continue;
             }

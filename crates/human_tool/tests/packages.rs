@@ -208,9 +208,9 @@ fn bake_and_glb_use_one_build_and_the_selected_clips() {
     let build = request("dressed-walk");
     let baked = application::bake(&build, &LocalRecipeReader, &packages).unwrap();
     let rig = baked.report.rig.as_ref().unwrap();
-    assert_eq!(rig.joints, 126);
+    assert_eq!(rig.joints, 146);
     assert!(rig.max_influences > 4);
-    assert_eq!(baked.report.packages.len(), 3);
+    assert_eq!(baked.report.packages.len(), 4);
 
     let mut export = ExportRequest {
         build,
@@ -221,7 +221,7 @@ fn bake_and_glb_use_one_build_and_the_selected_clips() {
     let recipe_clip = application::export_glb(&export, &LocalRecipeReader, &packages).unwrap();
     assert_eq!(recipe_clip.report.build_key, baked.report.build_key);
     assert_eq!(recipe_clip.report.summary.animations, ["Walk_Loop"]);
-    assert_eq!(recipe_clip.report.summary.joints, 126);
+    assert_eq!(recipe_clip.report.summary.joints, 146);
     assert!(recipe_clip.report.summary.gpu4_max_discarded_weight > 0.0);
 
     // Listed clips replace the recipe clip. Each variant keeps its default root policy.

@@ -219,6 +219,15 @@ pub(crate) struct Binding {
     edits: Vec<PrivateImage>,
 }
 
+impl Binding {
+    /// The image of a slot: the one that the host edited, or the shared one.
+    fn image(&self, slot: usize) -> Option<Handle<Image>> {
+        let shared = self.surface.paint.images[slot].as_ref()?.handle();
+        let edited = self.edits.iter().find(|edit| edit.slot == slot);
+        Some(edited.map_or(shared, |edit| edit.handle.clone()))
+    }
+}
+
 #[cfg(feature = "hair-motion")]
 impl Binding {
     /// The fiber atlas of a hair surface.
@@ -295,10 +304,10 @@ impl Uploads {
             ));
         }
         // The hair keeps its strips and the pixels of its atlas for the other levels.
-        if let Some(build) = &body.variant.products.hair {
+        for build in body.variant.products.hair.values() {
             meshes.push(Allocation::shared(build, build.bytes()));
         }
-        if let Some(fibers) = prepared.fibers() {
+        for fibers in prepared.fibers() {
             images.push(Allocation::shared(fibers, fibers.bytes()));
         }
         for surface in &prepared.surfaces {
@@ -426,7 +435,8 @@ impl Uploads {
                         } else {
                             Shading::of(&surface.part, &surface.paint.material.id, level)
                         };
-                        SurfaceMaterial::add(world, shading, material(&part.binding))
+                        let tissue = part.binding.image(4);
+                        SurfaceMaterial::add(world, shading, material(&part.binding), tissue)
                     }
                 });
             }
@@ -546,6 +556,11 @@ impl Uploads {
                 ));
             } else if keep.is_none() {
                 world.entity_mut(entity).insert(part.clone());
+                if is_face_hair(&part) {
+                    world
+                        .entity_mut(entity)
+                        .insert(bevy::light::NotShadowCaster);
+                }
                 if required {
                     world.entity_mut(entity).insert(crate::HumanMeshRequired);
                 }
@@ -637,16 +652,7 @@ fn material(binding: &Binding) -> StandardMaterial {
         coat,
         thickness,
         anisotropy,
-    ] = std::array::from_fn(|slot| {
-        let handle = paint.images[slot].as_ref()?.handle();
-        Some(
-            binding
-                .edits
-                .iter()
-                .find(|edit| edit.slot == slot)
-                .map_or(handle, |edit| edit.handle.clone()),
-        )
-    });
+    ] = std::array::from_fn(|slot| binding.image(slot));
     let mut data = paint.material.clone();
     let mut kinds = paint.kinds.clone();
     if let Some(overrides) = &surface.overrides {
@@ -683,6 +689,9 @@ fn material(binding: &Binding) -> StandardMaterial {
         },
         ..default()
     };
+    // The shader of the skin reads its second image itself: see `shading::pack`.
+    let coat = coat
+        .filter(|_| kinds.contains(&MapKind::Clearcoat) || kinds.contains(&MapKind::Subsurface));
     crate::surfaces::apply_maps(
         &mut material,
         &kinds,

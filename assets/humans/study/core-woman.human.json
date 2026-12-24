@@ -1,0 +1,58 @@
+{
+  "format": "bevy-human",
+  "id": "core-woman",
+  "packages": [
+    {
+      "id": "human.core",
+      "revision": "hm08-v1"
+    },
+    {
+      "id": "human.motion",
+      "revision": "people-v1"
+    },
+    {
+      "id": "human.wardrobe",
+      "revision": "generated-hm08-v3"
+    },
+    {
+      "id": "ual.core",
+      "revision": "desktop-ual1-v3"
+    }
+  ],
+  "model": "human.core/models/hm08",
+  "body": {
+    "gender": 0.0,
+    "age": 0.5,
+    "phenotype": {
+      "african": 0.1,
+      "asian": 0.1,
+      "caucasian": 0.8
+    }
+  },
+  "attachments": [
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/tunic"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/trousers"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/shoes"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/belt"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/buckle"
+    }
+  ],
+  "rig": {
+    "asset": "ual.core/rigs/ual1",
+    "skinning": "gpu4"
+  }
+}

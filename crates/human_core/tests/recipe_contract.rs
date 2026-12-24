@@ -1,4 +1,4 @@
-use human_core::{catalog::*, recipe::*, *};
+use human_core::{catalog::*, hair::Style, recipe::*, *};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -237,7 +237,7 @@ fn face_inputs_are_checked_by_name_kind_and_range() {
                 face(json!({kind.name(): {"inputs": {*name: value}}})).unwrap();
             }
             if let InputKind::Number { min, max } = input {
-                for outside in [min - 0.01, max + 0.01, 0.0] {
+                for outside in [min - 0.01, max + 0.01] {
                     let error =
                         face(json!({kind.name(): {"inputs": {*name: outside}}})).unwrap_err();
                     assert_eq!(error.code, ErrorCode::HumanRange);
@@ -253,7 +253,7 @@ fn face_inputs_are_checked_by_name_kind_and_range() {
     let error = face(json!({"eyes": {"inputs": {"tint": "#102030"}}})).unwrap_err();
     assert_eq!(error.code, ErrorCode::HumanUnknownControl);
     assert_eq!(error.pointer, "/face/eyes/inputs/tint");
-    assert!(error.message.contains("iris, pupil"), "{}", error.message);
+    assert!(error.message.contains("iris, inner"), "{}", error.message);
     let error = face(json!({"lashes": {"inputs": {"a/b": 1.0}}})).unwrap_err();
     assert_eq!(error.pointer, "/face/lashes/inputs/a~1b");
     for (value, pointer) in [
@@ -510,16 +510,25 @@ fn brow_and_lash_geometry_follow_only_the_active_seed_and_shape() {
     assert_eq!(
         seed,
         digest(
-            json!({"seed": 42, "eyebrows": {"inputs": {"tint": "#c89845"}}, "lashes": {"inputs": {"tint": "#432010"}}})
+            json!({"seed": 42, "eyebrows": {"inputs": {"tint": "#c89845", "gray": 0.4}}, "lashes": {"inputs": {"tint": "#432010"}}})
         )
     );
-    for inputs in [json!({"arch": 1.5}), json!({"thickness": 0.5})] {
+    for inputs in [
+        json!({"arch": 1.5}),
+        json!({"thickness": 0.5}),
+        json!({"height": -1}),
+        json!({"fullness": 1.5}),
+    ] {
         assert_ne!(
             seed,
             digest(json!({"seed": 42, "eyebrows": {"inputs": inputs}}))
         );
     }
-    for inputs in [json!({"length": 1.2}), json!({"fullness": 0.5})] {
+    for inputs in [
+        json!({"length": 1.2}),
+        json!({"fullness": 0.5}),
+        json!({"lower": 0}),
+    ] {
         assert_ne!(
             seed,
             digest(json!({"seed": 42, "lashes": {"inputs": inputs}}))
@@ -539,6 +548,67 @@ fn brow_and_lash_geometry_follow_only_the_active_seed_and_shape() {
             }}))
         );
     }
+}
+
+/// Brows and lashes follow the hair and the body until the recipe sets them.
+#[test]
+fn the_face_takes_its_colours_from_the_hair_and_its_brows_from_the_body() {
+    use human_core::{
+        face::{parse_color, resolved},
+        recipe::FaceInput,
+    };
+    let face = |edit: fn(&mut Value)| resolved(altered(edit).unwrap().recipe());
+    let light = |input: &FaceInput| match input {
+        FaceInput::Color(text) => parse_color(text)
+            .unwrap()
+            .map(u32::from)
+            .iter()
+            .sum::<u32>(),
+        FaceInput::Number(_) => panic!("a tint is a colour"),
+    };
+    let number = |input: &FaceInput| match input {
+        FaceInput::Number(value) => *value,
+        FaceInput::Color(_) => panic!("a shape is a number"),
+    };
+    let dark = face(|v| v["hair"] = json!({"style": "loose_waves", "tint": "#1c1410"}));
+    let blond = face(|v| v["hair"] = json!({"style": "loose_waves", "tint": "#c8a36e"}));
+    let gray =
+        face(|v| v["hair"] = json!({"style": "textured_crop", "tint": "#1c1410", "gray": 1}));
+    let hair = 0xc8 + 0xa3 + 0x6e;
+    // Dark hair has brows of its own colour, light hair has darker ones, and the lashes are
+    // darker again.
+    assert_eq!(
+        dark.eyebrows.inputs["tint"],
+        FaceInput::Color("#1c1410".into())
+    );
+    let brow = light(&blond.eyebrows.inputs["tint"]);
+    assert!(brow < hair && light(&blond.lashes.inputs["tint"]) < brow);
+    assert_eq!(number(&dark.eyebrows.inputs["gray"]), 0.0);
+    assert!(number(&gray.eyebrows.inputs["gray"]) > 0.5);
+    let [woman, man] = [
+        face(|v| v["body"]["gender"] = json!(0)),
+        face(|v| v["body"]["gender"] = json!(1)),
+    ];
+    let of = |face: &human_core::recipe::Face, name: &str| number(&face.eyebrows.inputs[name]);
+    assert!(of(&woman, "thickness") < of(&man, "thickness"));
+    assert!(of(&woman, "height") > of(&man, "height"));
+    assert!(number(&woman.lashes.inputs["lower"]) > number(&man.lashes.inputs["lower"]));
+    // What the recipe sets stays, and nothing changes the recipe itself. It measures the shape of
+    // the brows by the usual ones of the body.
+    let own = altered(|v| {
+        v["hair"] = json!({"style": "loose_waves", "tint": "#c8a36e"});
+        v["face"] = json!({"eyebrows": {"inputs": {"tint": "#203040", "arch": 1.2}}});
+    })
+    .unwrap();
+    let set = resolved(own.recipe());
+    assert_eq!(
+        set.eyebrows.inputs["tint"],
+        FaceInput::Color("#203040".into())
+    );
+    let usual = altered(|v| v["face"] = json!({"eyebrows": {"inputs": {"arch": 1}}})).unwrap();
+    let ratio = of(&set, "arch") / of(&resolved(usual.recipe()), "arch");
+    assert!((ratio - 1.2).abs() < 1e-9, "{ratio}");
+    assert_eq!(own.recipe().face.eyebrows.inputs.len(), 2);
 }
 
 #[test]
@@ -708,7 +778,7 @@ fn old_hair_inputs_are_rejected() {
             .push(json!({"id": "human.hair", "revision": "hm08-v1"}))
     });
     assert_eq!(error.code, ErrorCode::HumanInvalidId, "{error:?}");
-    assert_eq!(error.pointer, "/packages/3/id");
+    assert_eq!(error.pointer, "/packages/4/id");
     // The new object has no spelling of an old selection.
     let error = rejected(&|v| v["hair"] = json!({"asset": "human.wardrobe/hair/short"}));
     assert_eq!(
@@ -717,8 +787,87 @@ fn old_hair_inputs_are_rejected() {
     );
 }
 
+const LOOSE: Style = Style::Hair(HairStyle::LooseWaves);
+
 fn hair(value: Value) -> HumanResult<ValidatedRecipe> {
     altered(|v| v["hair"] = value)
+}
+
+fn beard(value: Value) -> HumanResult<ValidatedRecipe> {
+    altered(|v| v["beard"] = value)
+}
+
+#[test]
+fn a_beard_has_the_fields_of_the_hair_and_its_own_place() {
+    let shaven = HumanRecipe::from_json(MINIMAL).unwrap();
+    assert_eq!((shaven.beard(), &shaven.recipe().beard), (None, &None));
+    assert!(!shaven.canonical_json().unwrap().contains("beard"));
+    for style in BeardStyle::ALL {
+        let checked = beard(json!({"style": style.name()})).unwrap();
+        let spec = checked.beard().unwrap();
+        assert_eq!(spec.style, Style::Beard(style));
+        assert_eq!(spec.curl, style.default_curl() as f32);
+        assert_eq!(checked.hair(), None);
+        // The shape of the beard is a part of the rest geometry, its colour is not.
+        let digest = |value| beard(value).unwrap().geometry_digest().unwrap();
+        let plain = checked.geometry_digest().unwrap();
+        assert_ne!(plain, shaven.geometry_digest().unwrap());
+        assert_eq!(
+            plain,
+            digest(json!({"style": style.name(), "tint": "#a06030", "gray": 0.5}))
+        );
+        assert_ne!(plain, digest(json!({"style": style.name(), "length": 0.8})));
+        let text = checked.canonical_json().unwrap();
+        let again = HumanRecipe::from_json(&text).unwrap();
+        assert_eq!(again.canonical_json().unwrap(), text);
+        assert!(!checked.recipe().same_build_inputs(shaven.recipe()));
+    }
+    // It takes the colour of the hair, a little warmer, its gray, and the coils of coiled hair.
+    let both = altered(|v| {
+        v["hair"] = json!({"style": "tight_coils", "tint": "#201810", "gray": 0.2});
+        v["beard"] = json!({"style": "goatee"});
+    });
+    let spec = both.unwrap().beard().unwrap();
+    let own = (spec.tint, spec.gray, spec.curl);
+    assert_eq!(own, ([0x2e, 0x20, 0x14], 0.2, 0.8));
+    for (value, code, pointer) in [
+        (
+            json!({"style": "loose_waves"}),
+            ErrorCode::HumanStructure,
+            "/beard/style",
+        ),
+        (
+            json!({"style": "goatee", "color": 1}),
+            ErrorCode::HumanUnknownField,
+            "/beard/color",
+        ),
+        (
+            json!({"style": "goatee", "gray": 1.1}),
+            ErrorCode::HumanRange,
+            "/beard/gray",
+        ),
+        (
+            json!({"style": "goatee", "tint": "brown"}),
+            ErrorCode::HumanRange,
+            "/beard/tint",
+        ),
+        (
+            json!({"style": "long_beard", "motion": true}),
+            ErrorCode::HumanRigRequired,
+            "/beard/motion",
+        ),
+    ] {
+        let error = beard(value).unwrap_err();
+        assert_eq!((error.code, error.pointer.as_str()), (code, pointer));
+    }
+    let error = beard(json!({"style": "goatee"})).unwrap();
+    let error = error
+        .check_capabilities(&Capabilities::rigged_generation())
+        .unwrap_err();
+    assert_eq!(
+        (error.code, error.pointer.as_str()),
+        (ErrorCode::HumanUnsupportedFeature, "/beard")
+    );
 }
 
 fn hair_error(value: Value) -> (ErrorCode, String) {
@@ -754,7 +903,7 @@ fn valid_hair_takes_its_defaults_from_the_style_and_the_face() {
     let spec = checked.hair().unwrap();
     assert_eq!(
         (spec.style, spec.seed, spec.length, spec.density, spec.curl),
-        (HairStyle::LooseWaves, 77, 1.0, 1.0, 0.35)
+        (LOOSE, 77, 1.0, 1.0, 0.35)
     );
     let brows = human_core::hair::default_tint(&checked.recipe().face);
     assert_eq!((spec.tint, spec.gray, spec.motion), (brows, 0.0, false));
@@ -767,7 +916,7 @@ fn valid_hair_takes_its_defaults_from_the_style_and_the_face() {
             .unwrap()
             .hair()
             .unwrap();
-        assert_eq!((spec.style, spec.curl), (style, curl as f32));
+        assert_eq!((spec.style, spec.curl), (Style::Hair(style), curl as f32));
     }
     // The fragment of the contract works without a rig.
     let example = hair(json!({
@@ -1007,5 +1156,54 @@ fn hair_needs_a_hair_generator_and_the_scalp_of_hm08() {
     let without = resolve(&bare, &Capabilities::contracts_only()).unwrap();
     assert_eq!(with.hair_generator, None);
     assert_eq!(with.build_key, without.build_key);
-    assert_eq!(with.product_keys().unwrap().hair, None);
+    assert!(with.product_keys().unwrap().hair.is_empty());
+}
+
+#[test]
+fn a_fragment_changes_its_values_and_keeps_the_rest_of_the_recipe() {
+    let guard = HumanRecipe::from_json(include_str!("../../../assets/humans/dressed.human.json"))
+        .unwrap()
+        .into_recipe();
+    let fragment = r#"{"body": {"gender": 1, "weight": 0.9}, "modifiers": {"a/b": 0.5}}"#;
+    let heavy = guard.with_fragment(fragment).unwrap().into_recipe();
+    assert_eq!((heavy.body.gender, heavy.body.weight), (1.0, 0.9));
+    assert_eq!(heavy.body.height, guard.body.height);
+    assert_eq!(heavy.modifiers["a/b"], 0.5);
+    assert_eq!(heavy.attachments, guard.attachments);
+    // `null` takes a value away again.
+    let light = heavy
+        .with_fragment(r#"{"body": {"weight": null}, "modifiers": {"a/b": null}}"#)
+        .unwrap()
+        .into_recipe();
+    assert_eq!(light.body.weight, 0.5);
+    assert_eq!(light.modifiers, guard.modifiers);
+    // A fragment is checked like a recipe, with the place of the error.
+    for (fragment, code, pointer) in [
+        (
+            r#"{"body": {"weight": 2}}"#,
+            ErrorCode::HumanRange,
+            "/body/weight",
+        ),
+        (
+            r#"{"body": {"size": 1}}"#,
+            ErrorCode::HumanUnknownField,
+            "/body/size",
+        ),
+        (r#"{"body": "#, ErrorCode::HumanSyntax, ""),
+    ] {
+        let error = guard.with_fragment(fragment).unwrap_err();
+        assert_eq!((error.code, error.pointer.as_str()), (code, pointer));
+    }
+    // The ready bodies are fragments.
+    let bodies = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/humans/bodies");
+    let mut count = 0;
+    for file in std::fs::read_dir(bodies).unwrap() {
+        let path = file.unwrap().path();
+        let body = guard
+            .with_fragment(&std::fs::read_to_string(&path).unwrap())
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        assert!(body.recipe().body.age >= 0.5, "{}", path.display());
+        count += 1;
+    }
+    assert_eq!(count, 8);
 }

@@ -30,15 +30,17 @@ use bevy::{
 };
 use bevy_human::{
     HumanAnimation, HumanBuildState, HumanCharacter, HumanDiagnostics, HumanDimensions,
-    HumanFaceMotion, HumanGamePlugin, HumanInspection, HumanLocomotion, HumanLod, HumanLodLevel,
-    HumanLodState, HumanMotion, HumanMotionSet, HumanPackageRegistry, HumanPlaybackSet,
-    HumanPlugin, HumanRecipe, HumanRequest, HumanResourceLimits, HumanSet, HumanSkeleton,
+    HumanFaceMotion, HumanFacialPose, HumanGamePlugin, HumanInspection, HumanLocomotion, HumanLod,
+    HumanLodLevel, HumanLodState, HumanMotion, HumanMotionSet, HumanPackageRegistry,
+    HumanPlaybackSet, HumanPlugin, HumanRecipe, HumanRequest, HumanResourceLimits, HumanSet,
+    HumanSkeleton,
     human_core::{
         face::FaceKind,
         recipe::{Animation, RootMotion},
     },
 };
 use std::{
+    collections::BTreeMap,
     path::Path,
     time::{Duration, Instant},
 };
@@ -82,12 +84,13 @@ struct Film {
     /// The script time of the current frame.
     time: f32,
     requested: u32,
+    /// The pictures that are with the writer, and those that came before their turn.
     received: u32,
+    early: BTreeMap<u32, Frame>,
     writer: Writer,
     /// The head that the camera follows: a point that lags a little behind the eyes.
     followed: Option<Vec3>,
     began: Instant,
-    error: Option<String>,
 }
 
 pub(super) fn shoot(
@@ -168,10 +171,10 @@ pub(super) fn shoot(
         time: start,
         requested: 0,
         received: 0,
+        early: BTreeMap::new(),
         writer,
         followed: None,
         began: Instant::now(),
-        error: None,
         script,
     };
     let mut recipes = Some(recipes);
@@ -180,7 +183,7 @@ pub(super) fn shoot(
         world.resource_scope(|world, mut film: Mut<Film>| {
             let recipes = recipes.take().unwrap_or_default();
             if let Err(error) = film.set(world, recipes) {
-                film.error = Some(error);
+                eprintln!("{error}");
                 world.write_message(AppExit::error());
             }
         });
@@ -199,15 +202,8 @@ pub(super) fn shoot(
                 .after(HumanPlaybackSet::Animation)
                 .before(HumanPlaybackSet::Face),
         );
-    let exit = app.run();
-    let mut film = app.world_mut().remove_resource::<Film>();
-    if let Some(film) = &mut film {
-        if let Some(error) = film.error.take() {
-            return Err(error.into());
-        }
-        film.writer.finish()?;
-    }
-    if exit.is_error() {
+    // `run` takes the app, so the film ends and reports its errors inside it.
+    if app.run().is_error() {
         return Err("the stage stopped before the last picture".into());
     }
     println!("{}", options.output.display());
@@ -240,6 +236,10 @@ fn recipe(path: &Path, actor: &super::script::Actor) -> Result<HumanRecipe, Stri
             root_motion: RootMotion::InPlace,
         });
     }
+    if !actor.faces.is_empty() {
+        recipe.pose.expression = None;
+        recipe.pose.face_units.clear();
+    }
     Ok(recipe)
 }
 
@@ -248,7 +248,7 @@ fn direct(world: &mut World) {
     world.resource_scope(|world, mut film: Mut<Film>| {
         let film = &mut *film;
         if let Err(error) = film.advance(world) {
-            film.error = Some(error);
+            eprintln!("{error}");
             world.write_message(AppExit::error());
         }
         world.resource_mut::<StageTime>().0 = film.time;
@@ -308,7 +308,7 @@ impl Film {
             }
             if actor.walks {
                 let level = HumanLod::Fixed(HumanLodLevel::L0);
-                entity.insert((HumanCharacter::player(), HumanMotionSet::ual(), level));
+                entity.insert((HumanCharacter::player(), HumanMotionSet::people(), level));
             }
             if let Some(level) = actor.lod {
                 let level = HumanLodLevel::ALL
@@ -347,6 +347,7 @@ impl Film {
             }
             State::Finishing => {
                 if self.received == self.pictures {
+                    self.writer.finish()?;
                     world.write_message(AppExit::Success);
                 } else if self.began.elapsed() > BUILD_TIMEOUT {
                     return Err("a picture did not arrive".into());
@@ -354,6 +355,11 @@ impl Film {
             }
         }
         for (entity, actor) in self.actors.iter().zip(&self.script.actors) {
+            if !actor.faces.is_empty()
+                && let Some(mut face) = world.get_mut::<HumanFacialPose>(*entity)
+            {
+                face.layer.set_values(actor.face(self.time));
+            }
             if !actor.moves.is_empty()
                 && let Some(mut transform) = world.get_mut::<Transform>(*entity)
             {
@@ -436,38 +442,43 @@ impl Film {
 
     /// Request the picture of this frame.
     fn take(&mut self, world: &mut World) {
+        let index = self.requested;
         self.requested += 1;
-        world
-            .spawn(Screenshot::image(self.target.clone()))
-            .observe(receive);
+        world.spawn(Screenshot::image(self.target.clone())).observe(
+            move |captured: On<ScreenshotCaptured>,
+                  mut film: ResMut<Film>,
+                  mut exit: MessageWriter<AppExit>| {
+                if let Err(error) = film.receive(index, &captured.image) {
+                    eprintln!("{error}");
+                    exit.write(AppExit::error());
+                }
+            },
+        );
         if self.requested == self.pictures {
             self.state = State::Finishing;
             self.began = Instant::now();
         }
     }
-}
 
-/// The pictures arrive in the order of their frames.
-fn receive(
-    captured: On<ScreenshotCaptured>,
-    mut film: ResMut<Film>,
-    mut exit: MessageWriter<AppExit>,
-) {
-    let image = &captured.image;
-    let whole = [image.width(), image.height()] == film.script.size.map(|n| n * film.scale);
-    let sent = match &image.data {
-        Some(rgba) if whole => film.writer.send(Frame {
+    /// Give a picture to the writer. Each one is read back by a task of its own, so a later one
+    /// can come first: it waits for its turn.
+    fn receive(&mut self, index: u32, image: &Image) -> Result<(), String> {
+        let whole = [image.width(), image.height()] == self.script.size.map(|n| n * self.scale);
+        let rgba = image.data.clone().filter(|_| whole);
+        let frame = Frame {
             width: image.width() as usize,
-            rgba: rgba.clone(),
-        }),
-        _ => false,
-    };
-    if !sent {
-        film.error = film.writer.finish().err();
-        film.error.get_or_insert("a picture has no pixels".into());
-        exit.write(AppExit::error());
+            rgba: rgba.ok_or("a picture has no pixels")?,
+        };
+        self.early.insert(index, frame);
+        while let Some(frame) = self.early.remove(&self.received) {
+            self.received += 1;
+            if !self.writer.send(frame) {
+                self.writer.finish()?;
+                return Err("the writer stopped".into());
+            }
+        }
+        Ok(())
     }
-    film.received += 1;
 }
 
 /// The eyes of an actor in its rest pose, in the space of its root.
@@ -678,7 +689,7 @@ mod tests {
             received: 0,
             followed: None,
             began: Instant::now(),
-            error: None,
+            early: BTreeMap::new(),
         });
         world.run_system_once(frame).unwrap();
         let place = GlobalTransform::from(*world.get::<Transform>(camera).unwrap());

@@ -68,7 +68,7 @@ bevy_human = "=0.6.0"
 
 Add `HumanPlugin` and then `HumanGamePlugin` after the Bevy plugins.
 Install a `HumanPackageRegistry` and spawn a `HumanRequest` with `HumanCharacter::player()` and
-`HumanMotionSet::ual()`. The game moves the root and supplies the same velocity to `HumanMotion`.
+`HumanMotionSet::people()`. The game moves the root and supplies the same velocity to `HumanMotion`.
 See [the starter systems](docs/integration.md#move-and-equip-the-player) and
 [the migration guide](docs/exports.md#upgrade-to-06).
 
@@ -367,8 +367,8 @@ That runtime is a separate work with the MPL-2.0 license. Disable the feature if
 see [face parts](docs/face.md#build-conditions).
 
 The license of the code does not apply to asset data. Each native package keeps the notices of its sources.
-The MakeHuman II `hm08`, generated wardrobe, and Universal Animation Library packages declare CC0 1.0 for their data.
-The repository contains these three packages in `assets/packs`. See [asset licenses](assets/LICENSE-ASSETS.md)
+The packages of the MakeHuman II `hm08` body, the generated wardrobe, the motions of this project, and the Universal Animation Library
+declare CC0 1.0 for their data. The repository contains these four packages in `assets/packs`. See [asset licenses](assets/LICENSE-ASSETS.md)
 for their terms and origin.
 
 A baked file or GLB that is built only from CC0 packages is CC0 1.0. You can share it and use it without conditions.

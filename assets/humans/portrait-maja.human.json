@@ -11,6 +11,10 @@
       "revision": "generated-hm08-v3"
     },
     {
+      "id": "human.motion",
+      "revision": "people-v1"
+    },
+    {
       "id": "ual.core",
       "revision": "desktop-ual1-v3"
     }
@@ -111,7 +115,7 @@
   },
   "skin": {
     "inputs": {
-      "tone": "#d39a78",
+      "tone": "#cba18a",
       "lip_gloss": 0.58,
       "lip_fullness": 0.62,
       "lid_shade": 0.73,

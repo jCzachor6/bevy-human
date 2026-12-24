@@ -45,7 +45,7 @@ All recipe numbers must be finite. Do not silently clamp invalid values.
 | --- | --- | --- |
 | `body.gender`, `age`, `muscle`, `weight`, `height`, `proportions`, `breast_size`, `breast_firmness` | `0.5` each | `[0,1]`, normalized shape controls, not physical measurements |
 | `body.phenotype` | Equal thirds for `african`, `asian`, `caucasian` | Each `[0,1]`, sum within `1e-6` of one; normalize only this rounding difference |
-| `modifiers` | Empty | Catalog detail IDs and ranges. Paired controls normally `[-1,1]`, single controls normally `[0,1]`. Reject macros in this map. Missing details use catalog defaults. |
+| `modifiers` | Empty | Catalog detail IDs and ranges. Paired controls normally `[-1,1]`, single controls normally `[0,1]`. Reject macros in this map. Missing details use catalog defaults. A model with the ID `human.core/models/hm08` also has the controls `sculpt/...` of the generator: see [the structure of the face](../docs/face.md#the-structure-of-the-face). Their default is `0`. |
 | `surface.material` | `null`: the painted skin, or the model default for a model without the skin layout | Selected material ID |
 | `surface.tint_srgba` | `[1,1,1,1]` | Four `[0,1]` components; RGB is sRGB, alpha is linear |
 | `surface.roughness`, `metallic` | `null`, no override | `[0,1]` when present; replace scalar factors |
@@ -55,6 +55,7 @@ All recipe numbers must be finite. Do not silently clamp invalid values.
 | `skin.inputs` | Empty | See "Painted skin" |
 | `skin.layers` | Empty: each layer is on with the seed of the skin | Map from a layer name to `enabled` (default `true`), `seed` (default `null`), and `inputs` (default empty) |
 | `hair` | Absent: a bare scalp | See "Scalp hair" |
+| `beard` | Absent: clean shaven | See "Beards" |
 | `attachments` | Empty | Explicit ordered choices |
 | `geometry.origin` | `feet` | `feet` or `source` |
 | `geometry.proxy` | `null` | Compatible selected proxy asset |
@@ -73,7 +74,7 @@ All recipe numbers must be finite. Do not silently clamp invalid values.
 Partial `body`, `phenotype`, `surface`, `face`, face part, `skin`, skin layer, `hair`, `geometry`, and `pose` objects fill omitted fields from these defaults. A `hair` object requires `style`.
 For example, an explicitly changed phenotype channel must still produce a valid total with the remaining channels.
 There is no implicit symmetry, randomization, LOD, subdivision, or fallback to a similar asset.
-The face parts and painted skin use seeds and the symmetry rules below. The brow seed also selects mesh geometry.
+The face parts and painted skin use seeds and the symmetry rules below. The seeds of the brows and the lashes select their hairs, which are mesh geometry.
 
 ## Native generation rules
 
@@ -83,7 +84,9 @@ The initial `hm08` adapter converts source units by `0.1` once, during asset imp
 Helpers, attachments, footwear, animation, and host world transforms do not define that origin.
 
 Use additive sparse detail deformation and continuous piecewise-linear macro interpolation.
-The age knots are `0`, `0.1875`, `0.5`, and `1`.
+The age knots are `0`, `0.1875`, `0.5`, and `1`: about 1, 10, 25, and 90 years. Between two knots the body is a blend of both, so an
+adult has an age of `0.5` or more. A value of `0.4` is no adult of 20 years: a third of its shape is a child's. The body
+is 11 to 12 cm shorter and has a larger head for its size.
 Keep positive contributions without MakeHuman pruning thresholds.
 Logical vertex identity is separate from UV and render vertex identity.
 Use area-weighted smooth normals and the declared convex-quad fan rule.
@@ -129,15 +132,23 @@ A disabled part produces no geometry and no image. Its inputs are still checked.
 A part uses its own `seed`. If that seed is `null`, the part uses `face.seed`.
 The same seed and inputs give the same image on each supported platform.
 
-For eyes, lashes, teeth, and tongue, an image shows the right side of the human as seen from the front.
+For eyes, teeth, and tongue, an image shows the right side of the human as seen from the front.
 The right side is the side of negative `X`. The right edge of the image is thus at the center line of the face.
 The right side of the face shows the image. The left side shows its mirror image.
 Each side is built on the anchors of that side, so a face that is not symmetric keeps its shape.
 
-The eyebrows share one atlas for the roots, raised clusters, and fine hairs. The two sides have
-the same arch and thickness. The hairs can differ between sides. The effective brow seed selects
-the shape and placement of the hairs. The inputs `arch` and `thickness` override the values from
-the seed for both mesh and paint. The input `tint` changes only the color.
+The eyebrows and the lashes are hairs of mesh geometry. The effective seed of the part selects one of four variants, and the
+other side has the next variant. Both sides have the same shape. The inputs of these parts change the mesh, except `tint` and `gray`,
+which change only the image. One image serves both sides and every seed.
+
+An input of the eyebrows or the lashes that the recipe omits follows from the other fields:
+
+- `eyebrows.tint` is `hair.tint`, darker by up to 36% beside light hair. `lashes.tint` is darker again. Without a hair tint, both follow
+  the color that the generator gives to the hair.
+- `eyebrows.gray` is `0.7 * hair.gray^1.5`.
+- The shapes run between the values of a woman and of a man with `body.gender`. The seed varies those of the brows.
+
+The shape inputs of the eyebrows in a recipe count from these usual brows: `thickness`, `arch`, and `fullness` scale them, and `height` adds to theirs.
 
 A seed selects each property of an image. An input replaces one property and does not change the others.
 A color is the string `#rrggbb` with hexadecimal digits in upper or lower case.
@@ -146,14 +157,21 @@ Reject a value of the incorrect kind and a number outside its range with `HUMAN_
 
 | Part | Input | Value |
 | --- | --- | --- |
-| `eyes` | `iris` | Color of the iris |
+| `eyes` | `iris` | Color of the outer part of the iris |
+| `eyes` | `inner` | Color of the zone around the pupil |
 | `eyes` | `pupil` | `[0.15,0.8]`, pupil radius as a fraction of the iris radius |
+| `eyes` | `limbus` | `[0,1]`, strength of the dark ring at the edge of the iris |
+| `eyes` | `redness` | `[0,1]`, blood in the white of the eye |
 | `lashes` | `tint` | Color of the lashes |
-| `lashes` | `length` | `[0.5,1.2]`, scale of the lash length |
+| `lashes` | `length` | `[0.5,1.4]`, scale of the lash length |
 | `lashes` | `fullness` | `[0.5,1.5]`, scale of the number of lashes |
+| `lashes` | `lower` | `[0,1.5]`, scale of the lower lashes |
 | `eyebrows` | `tint` | Color of the brow hairs |
-| `eyebrows` | `thickness` | `[0.5,1.5]`, scale of the width of the brow and number of hair clusters |
-| `eyebrows` | `arch` | `[0.3,1.5]`, height of the arch |
+| `eyebrows` | `gray` | `[0,1]`, fraction of gray hairs |
+| `eyebrows` | `thickness` | `[0.5,1.5]`, scale of the height of the brow |
+| `eyebrows` | `arch` | `[0,1.5]`, height of the arch |
+| `eyebrows` | `height` | `[-1,1]`, place of the brow above the eye, in steps of 3 mm |
+| `eyebrows` | `fullness` | `[0.5,1.5]`, scale of the number of hairs |
 | `teeth` | `tint` | Color of the teeth |
 | `tongue` | `tint` | Color of the tongue |
 
@@ -169,9 +187,11 @@ with a color image, a normal image, and material maps of 2048 by 2048 pixels in 
 A model with another texture layout gets its default material, and the result has a diagnostic at `/skin`.
 The package ID `human.skin` is reserved. Reject it in `packages`.
 
-The skin is a base and the layers `blush`, `age`, `freckles`, `moles`, and `scalp`, painted in this order.
+The skin is a base and the layers `complexion`, `blush`, `age`, `freckles`, `moles`, `stubble`, `scalp`, and `dirt`, painted in this order.
 The base uses `skin.seed`, or `face.seed` when `skin.seed` is `null`. A layer uses its own `seed`;
-if that seed is `null`, the layer uses the seed of the skin. A layer that `skin.layers` does not name is on.
+if that seed is `null`, the layer uses the seed of the skin. A layer that `skin.layers` does not name is on,
+except `dirt`, which is off, and `scalp` and `stubble`, which follow the hair and the beard.
+A man (`body.gender` above `0.55`) without a beard has a faint `stubble`, the shade of a shaved beard.
 A disabled layer is not painted. Its inputs are still checked. Reject an unknown layer name, `base` included,
 with `HUMAN_UNKNOWN_CONTROL`. Inputs follow the rules of the face parts.
 
@@ -183,22 +203,30 @@ with `HUMAN_UNKNOWN_CONTROL`. Inputs follow the rules of the face parts.
 | `skin` | `lip_gloss` | `[0,1]`: how wet the lips are |
 | `skin` | `lid_shade` | `[0,1]`: how dark the upper eyelids are |
 | `skin` | `under_eye` | `[0,1]`: how dark the skin under the eyes is |
+| `complexion` | `pores`, `oiliness`, `capillaries`, `pigmentation`, `cavity`, `fine_wrinkles` | `[0,1]` each |
 | `blush` | `strength` | `[0,1]` |
 | `blush` | `tint` | Color of the blush |
 | `age` | `strength` | `[0,1]`; without it, the strength follows `body.age` |
 | `freckles` | `amount` | `[0,1]` |
 | `freckles` | `tint` | Color of the freckles |
 | `moles` | `amount` | `[0,1]` |
+| `stubble` | `amount` | `[0,1]`: how dense and how dark the shaved beard is; `1` is the ground of a grown beard |
+| `stubble` | `lip`, `chin` | `[0,1]` each: the amount for the moustache and for the goatee; without it, `amount` |
+| `stubble` | `length` | `[0,1]`: from hair that ends at the skin to tips of about 1 mm |
+| `stubble` | `tint`, `gray` | Color of the hair, and the fraction of gray hair |
 | `scalp` | `strength` | `[0,1]`: how dark the roots of the hair make the skin; `0` hides them |
 | `scalp` | `tint`, `gray` | Color of the hair, and the fraction of gray hair |
 | `scalp` | `part` | `[0,1]`: `0` for no part, `1` for a clear one |
 | `scalp` | `bald` | `[0,1]`: `0` for a full head, `1` for hair only at the sides and the back |
+| `dirt` | `amount` | `[0,1]`: from clean skin to thick grime |
+| `dirt` | `tint` | Color of the dirt |
+| `scalp` | `temples` | `[0,1]`: how far the outline of the hair goes back at the temples |
 
 The layer `scalp` shows the roots of the hair. With a `hair` object, its seed and each input that the recipe
 does not set follow the hair. Without a `hair` object the layer is off, unless `skin.layers` names it: that is
 a shaved head.
 
-The base and `blush` show on the left side the mirror image of the right side. `age`, `freckles`, and `moles`
+The base and `blush` show on the left side the mirror image of the right side. `age`, `freckles`, `moles`, and `dirt`
 are painted for each side: the number and the color of their marks are the same on both sides, their places are not.
 At each seam of the body the colors of the base go to the mean of both sides.
 The same skin values give the same images on each supported platform, with any number of threads.
@@ -230,11 +258,33 @@ with `HUMAN_RANGE`, and `motion` without a rig with `HUMAN_RIG_REQUIRED`. Each p
 The object has no field of the hair of earlier releases: no asset, no material, and no solver settings.
 
 The style, the effective seed, the length, the density, and the effective curl give the shape of the hair.
+The gender and the age of the body tell how far the outline of the hair goes back at the temples.
 The tint, gray, and motion do not change the rest geometry.
 The hair grows on a scalp chart of the body topology of `hm08`. Reject a model with another body topology
 with `HUMAN_INCOMPATIBLE_ASSET` at `/hair`. A build of hair needs the identity of its generator, which the
 asset layer supplies. A build without it rejects the recipe with `HUMAN_UNSUPPORTED_FEATURE` at `/hair`.
 The embedded generator builds all five styles. A build without the programs gives a bare scalp, and the result has a diagnostic at `/hair`.
+
+## Beards
+
+The optional `beard` object selects facial hair. Without it the face is clean shaven. The generator of the hair draws it.
+
+| Field | Default | Range or rule |
+| --- | --- | --- |
+| `beard.style` | Required | `stubble`, `short_beard`, `full_beard`, `long_beard`, `moustache`, or `goatee` |
+| `beard.seed` | `null`, use `face.seed` | Integer from `0` to `4294967295` |
+| `beard.length` | `1` | `[0.7,1.3]`, scale of the length of the hairs |
+| `beard.density` | `1` | `[0.6,1.4]`, scale of the number of hairs |
+| `beard.curl` | `null`, use the curl of the style | `[0,1]`. Above `0.5` the hairs are coiled |
+| `beard.tint` | `null`, the colour of the hair, a little lighter and warmer | Colour `#rrggbb` |
+| `beard.gray` | `null`, that of the hair | `[0,1]`, the fraction of gray hairs |
+| `beard.motion` | `false` | Boolean. It requires a `rig`. Only `long_beard` moves. |
+
+The curl of a style is `0` for `stubble`, `0.10` for `short_beard`, `moustache` and `goatee`, `0.20` for `full_beard`
+and `0.30` for `long_beard`. Below the hair `tight_coils` it is `0.80` for each style.
+Without a `hair` object the colour starts from the one that the generator picks for the hair, and no hair is gray.
+The rules and the errors of `hair` apply, with pointers under `/beard`. The style, the effective seed, the length, the
+density, and the effective curl give the shape. The tint, gray, and motion do not change the rest geometry.
 
 ## Rig, pose, and animation
 
@@ -302,7 +352,7 @@ Use compact `serde_json` finite-number encoding from the locked dependency set a
 This is the project's own canonical encoding, not an RFC 8785 claim.
 Geometry digests exclude `id`, `metadata`, surface factors, attachment materials, initial playback,
 paint settings, and the `skin` and `physics` sections. Each face part contributes its `enabled` flag.
-Enabled eyebrows also contribute the effective brow seed and the resolved `arch` and `thickness`.
+Enabled eyebrows and lashes also contribute their effective seed and their resolved inputs except `tint` and `gray`.
 The digest excludes the other face seeds and inputs. The hair contributes its style, effective seed,
 length, density, and effective curl, and excludes `tint`, `gray`, and `motion`.
 Resolved build keys also fill catalog detail defaults, discard disabled attachments,

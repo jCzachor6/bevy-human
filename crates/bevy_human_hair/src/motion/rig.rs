@@ -7,8 +7,8 @@
 //! past them keep their place beside the chain, so the rest pose comes back exactly.
 use super::groom::{self, Groom};
 use crate::{
-    HairBuild, HairGuide, HairLayer, HairStyle, HairSurface, ScalpLandmarks, contact::Contact,
-    error, strips::smooth,
+    HairBuild, HairGuide, HairLayer, HairSurface, ScalpLandmarks, Style, contact::Contact, error,
+    strips::smooth,
 };
 use bevy::{
     math::{Mat3, UVec4, Vec4},
@@ -183,7 +183,7 @@ impl HairRig {
     /// that the hair material reads.
     pub fn new(
         (build, surface): (&HairBuild, &HairSurface),
-        style: HairStyle,
+        style: Style,
         mesh: &Mesh,
         body: HairBody<'_>,
     ) -> HumanResult<Self> {
@@ -456,7 +456,7 @@ impl Builder<'_> {
     }
 
     /// Make the chains and bind every vertex of the hair.
-    fn bind(&mut self, style: HairStyle) -> HumanResult<Vec<Binding>> {
+    fn bind(&mut self, style: Style) -> HumanResult<Vec<Binding>> {
         let build = self.build;
         let bed = build.strips.iter().filter(|s| s.layer == HairLayer::Roots);
         let bed = bed.map(|s| s.guide).collect::<HashSet<_>>();

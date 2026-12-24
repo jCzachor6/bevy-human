@@ -2,12 +2,15 @@
 
 The body of a human gets a skin that [Infinite Props](https://infiniteprops.dev) programs paint
 when the human is built: a color image, a normal image, and material maps of 2048 by 2048 pixels,
-in the texture layout of the MakeHuman II `hm08` body. No package holds this skin.
+in the texture layout of the MakeHuman II `hm08` body. No package holds this skin. Every human that is
+not an NPC gets a color image of 4096 by 4096 pixels (see [sharpness](#sharpness)). Two small tiles
+that repeat over the skin add the pores and the fine lines (see [fine relief](#fine-relief)).
 
-The skin has a base and five layers. The base gives the tone and the features of each part
+The skin has a base and eight layers. The base gives the tone and the features of each part
 of the body: lips, eyelids, nose, ears, nails, palms and soles, areolas, the inside of the mouth and
-of the eyelids, pores, and lines on the lips and the knuckles. The layers add fine facial detail, blush, age marks,
-freckles, and moles. Each layer has its own seed, inputs, and switch.
+of the eyelids, and lines on the lips and the knuckles. It also gives the skin its zones: more blood in the
+cheeks, the nose, the ears and the knuckles, thin skin at the temples and under the eyes, and a browner face,
+neck and hand from the sun. The layers add fine facial detail, blush, age marks, freckles, moles, a shaved beard, the roots of the hair, and dirt. Each layer has its own seed, inputs, and switch.
 
 ## Recipe
 
@@ -28,7 +31,9 @@ freckles, and moles. Each layer has its own seed, inputs, and switch.
     },
     "freckles": { "seed": 3, "inputs": { "amount": 0.8 } },
     "moles": { "enabled": false },
-    "age": { "inputs": { "strength": 0.6 } }
+    "age": { "inputs": { "strength": 0.6 } },
+    "stubble": { "inputs": { "amount": 0.7, "length": 0.5 } },
+    "dirt": { "inputs": { "amount": 0.4 } }
   }
 }
 ```
@@ -53,17 +58,21 @@ and all layers on.
 
 | Layer | Inputs | Sides | What it paints |
 | --- | --- | --- | --- |
-| `complexion` | See [Face detail](#face-detail) | Each side | Pores, fine wrinkles, the oil film, cavity shade, small blood vessels and pigment. |
+| `complexion` | See [Face detail](#face-detail) | Each side | How deep the pores and the fine lines are, the oil film, cavity shade, small blood vessels and pigment. |
 | `blush` | `strength` (`0` to `1`), `tint` (color) | The same on both sides | Redder cheeks, nose, ears, chin, shoulders, elbows, knees, buttocks, and knuckles. The seed rolls a light blush for most humans. |
-| `age` | `strength` (`0` to `1`) | Each side | Wrinkles as relief (forehead, between the brows, the corners of the eyes, under the eyes, from the nose to the mouth, from the mouth down, over the upper lip, the neck, the knuckles) and brown age spots on the face and the back of the hands. Without `strength`, the strength follows `body.age`: nothing before about 40 years, the full strength at the highest age. |
+| `age` | `strength` (`0` to `1`) | Each side | Wrinkles as relief (forehead, between the brows, the corners of the eyes, under the eyes, from the nose to the mouth, from the mouth down, over the upper lip, the neck, the knuckles) and brown age spots on the face and the back of the hands. Without `strength`, the strength follows `body.age`: nothing for a `body.age` of `0.5` (a young adult), the full strength from `0.9`. |
 | `freckles` | `amount` (`0` to `1`), `tint` (color) | Each side | Freckles on the nose and the cheeks, the forehead, the arms, the shoulders, the upper back and chest, the backs of the hands, and the shins. Without `amount`, about half of the seeds have no freckles. |
 | `moles` | `amount` (`0` to `1`) | Each side | Small dark moles on the head and the body, most of them a little raised, and for about one seed in eight a birthmark on one side. |
-| `scalp` | `strength`, `gray`, `part`, `bald` (`0` to `1`), `tint` (color) | The whole scalp | The roots of the hair in its color: a soft shade, a dot for each hair and short stubs at the outline, with the part as a thin line of skin. The [hair](hair.md#roots) sets the seed and the inputs that the recipe does not. Without hair the layer is off, unless the recipe names it: that is a shaved head. |
+| `stubble` | `amount`, `lip`, `chin`, `length`, `gray` (`0` to `1`), `tint` (color) | The whole beard | A shaved beard on the chin, the jaw, the upper lip and the throat: the hair in the skin as a soft shade, a dot for each root, and short tips. `amount` sets how dense and how dark it is. `lip` and `chin` give the moustache and the goatee an amount of their own, for example `"amount": 0.3, "lip": 1` for the ground of a moustache in a shaved face. `length` goes from a point (`0`, shaved in the morning) to about 1 mm (`1`, three days). Up to an `amount` of `0.7` dark hair under light skin looks blue-gray. From there to `1` the shade takes the color of the hair, closes the skin and fades out over one to two centimeters: the ground of a grown beard. The denser the beard, the duller the skin in it. A `beard` in the recipe sets the layer, and a man without a beard has a faint one. For a woman it is off unless the recipe names it. |
+| `scalp` | `strength`, `gray`, `part`, `bald`, `temples` (`0` to `1`), `tint` (color) | The whole scalp | The roots of the hair in its color: a soft shade, a dot for each hair and short stubs at the outline, with the part as a thin line of skin. The [hair](hair.md#roots) sets the seed and the inputs that the recipe does not. Without hair the layer is off, unless the recipe names it: that is a shaved head. |
+| `dirt` | `amount` (`0` to `1`), `tint` (color) | Each side | Grime: a dull film on the face, dense on the neck, the forearms and the hands, the smears of dirty fingers, and dark lines in the folds of the face, the neck and the hands and under the nails. On dark skin it is a lighter dust. It takes the shine away. `tint` is the color of the dirt, a brown soot without it. The layer is off unless the recipe names it. |
 
 A layer that is painted for each side has a second run for the left side, with other places
 for its marks. The number of the marks and their color are the same on both sides.
 A layer that is the same on both sides is painted one time, and the left side shows its mirror image.
 The scalp has one run through a [chart](hair.md#chart-1) that covers both sides, so it goes on over the seam at the back of the head.
+The stubble has one run through the chart of the beards, `human_core::hair::BeardChart`. It is the lower face and the neck,
+unrolled flat, and a grown beard has the same borders.
 
 The skin replaces nothing that a recipe names. A recipe that names `surface.material` gets that package material
 on the body and no painted skin. `surface.tint_srgba`, `surface.roughness`, and `surface.metallic` apply to
@@ -83,21 +92,33 @@ The `skin` section changes only the images. It is not part of the geometry diges
 one content digest of all skin programs, as it contains the content digest of each package: a changed
 program thus gives a new build key.
 
+## Men and women
+
+`body.gender` goes from `0` (a woman) to `1` (a man), and the skin follows it when the recipe does not say otherwise:
+
+| What | A woman | A man | Set it with |
+| --- | --- | --- | --- |
+| Tone, when the seed rolls it | As rolled | A little darker and redder | `skin.inputs.tone` |
+| Pores | Fine | Coarse, and low bumps of 4 to 8 mm between them | `complexion`: `pores` |
+| Blood and pigment | Even | More of it, in patches | `complexion`: `capillaries`, `pigmentation` |
+| Beard | None | The shade of a shaved one, darker for dark hair, unless the recipe has a `beard` | `stubble`: `amount`, or `"enabled": false` |
+
 ## Face detail
 
 Existing recipes get the new detail automatically. Use `skin.layers.complexion.inputs` to
 set any of these values from `0` to `1`. The seed sets the other values. The default relief,
-oil film, pigment, vessels and fine wrinkles also follow `body.age`. The placement of each
+oil film, pigment, vessels and fine wrinkles also follow `body.age` from `0.5` (a young adult) on, and `body.gender` (see
+[men and women](#men-and-women)). The placement of each
 type of mark has a separate random stream. A change to the oil film keeps the same pores.
 
 | Input | Effect |
 | --- | --- |
-| `pores` | Sets the depth of the small pits and the height of the skin grain. The pits are strongest near the nose and on the inner cheeks. |
+| `pores` | Sets the depth of the pores of the head. They are the deepest on the nose and on the inner cheeks. |
 | `oiliness` | Reduces roughness in small patches. The film is strongest on the forehead, nose, cheeks and chin. |
 | `capillaries` | Sets the color of small branches and the strength of the diffuse red tint around them. |
 | `pigmentation` | Adds small warm and light patches to the skin tone. The freckle and mole layers stay independent. |
 | `cavity` | Reduces ambient light and specular reflection in the pits and grooves. The marks stay in the normal map at `0`. |
-| `fine_wrinkles` | Sets the shallow relief at the eyes, on the forehead and near the mouth. The `age` layer controls deep folds separately. |
+| `fine_wrinkles` | Sets the depth of the fine lines on the forehead and around the eyes, and the shallow creases near the mouth. The `age` layer controls deep folds separately. |
 
 Set `skin.layers.complexion.enabled` to `false` to remove this layer. The base keeps its
 light relief, anatomical roughness, lips, eyelids and transmission maps. The `subsurface`
@@ -131,14 +152,17 @@ of the right side and one with those of the left side. bevy-human puts the image
 
 | Region | Canvas | Programs of the base | Notes |
 | --- | --- | --- | --- |
-| Head | 690 by 730 | `head` | The face looks to the right: the center line of the face is the right edge, the top of the head is at the top. About 2.3 pixels for each millimeter on the face. |
+| Head | 690 by 730 | `head` (color), `head_maps` (relief and material maps) | The face looks to the right: the center line of the face is the right edge, the top of the head is at the top. About 2.3 pixels for each millimeter on the face. |
 | Body | 766 by 1720 | `torso` (rows 0 to 1051), `legs` (rows 1047 to 1720) | The neck at the top, the arm at the top left, the back at the left edge, the center line of the front at the right edge, the legs at the bottom. About 1.1 pixels for each millimeter. The base is two runs at the same time: `torso` gets the triangles above row 1049 and `legs` those below it, and a polygon that crosses that row is cut there. The layers paint the full canvas. |
-| Hand | 403 by 389 | `hand` | The palm and the palm side of the fingers at the top left; the back of the hand at the bottom right. |
+| Hand | 403 by 389 | `hand` (color), `hand_maps` | The palm and the palm side of the fingers at the top left; the back of the hand at the bottom right. |
 | Foot | 352 by 336 | `foot` | The outer side at the top left, the top of the foot in the middle, the sole at the right, the toes at the bottom. |
 | Mouth | 175 by 264 | `mouth` | The inside of the mouth: the lips at the bottom and at the left edge, the back of the mouth at the top. |
 | Socket | 142 by 184 | `socket` | The inside of the eyelids: the edge of the lids at the edge of the oval. |
 | Lips | 225 by 347 | `lips` | The lips and the skin around them, four times as large as on the head: the center line at the right edge, the upper lip at the top. See [the lips](#the-lips). |
 | Lids | 279 by 201 | `lids` | The eyelids of the right eye and the skin around them, three times as large as on the head: the outer corner of the eye at the left, the brow at the top. See [the eyelids](#the-eyelids). |
+
+A program that paints only colors can have a canvas of twice this size, so it has one pixel for each pixel
+of the fine color image. The places in its source stay in pixels of the region.
 
 `human_tool skin-guide` writes a guide image for each mesh region of each program of the base: the
 triangles of the right side on the canvas of the region, as the program gets them, with the borders of the
@@ -158,8 +182,10 @@ and the build result has a diagnostic at `/skin`.
 ## The lips
 
 The hm08 rest fit closes the mouth before the generator calculates the mesh normals. It uses
-the polygon rings even with a custom material. The lip color fades at the outer edge. Fine
-grooves break up the reflection. The wet coat is strongest near the opening. Use `lip_gloss`
+the polygon rings even with a custom material. The red of a lip gets narrow toward the corner of
+the mouth and ends in a soft, uneven border. Grooves run across the lips. Between them the lip is a
+row of soft cushions, which break up the reflection. The wet coat is strongest on the round middle of
+the lower lip. The line where the lips meet is dark and has no reflection. Use `lip_gloss`
 at 0 and 1 with `material-maps` to compare the dry and wet surfaces. To inspect the contact
 line separately, disable `face.teeth.enabled` and use `--view lips`.
 
@@ -179,12 +205,11 @@ triangles of each half of the island to the program, each with a place on the ca
 across the canvas from the corner of the mouth to the center line, by the length along the lip of the
 body at rest, and down the canvas by the ring. The program paints each lip as a flat strip of 256 by 144
 pixels, 16 rows for each ring, and Infinite Props puts the strip on the triangles. The red of a lip thus
-ends at one ring of the body, where the lip turns (ring 7 of `hm08`), for each shape that the modifiers
-`mouth/...` give the mouth. `draw(chart, ...)` of the program paints the skin around the lips on the canvas of the island.
+ends near one ring of the body, where the lip turns (ring 7 of `hm08`), for each shape that the modifiers
+`mouth/...` and `sculpt/...` give the mouth. `draw(chart, ...)` of the program paints the skin around the lips on the canvas of the island.
 
-The fine lines of the lips are in the color, the roughness, the ambient occlusion, and the relief, where
-they are grooves. The relief of a lip also has a slight ridge along the edge of the red, and no pores on the
-red. Each regional draw paints its relief on the flat strip, and Infinite Props turns each direction with the
+The grooves of the lips are in the color, the roughness, the clear coat, the ambient occlusion, and the relief.
+The red has no pores. The raised edge of the red is a part of the mesh: see [`sculpt/lip-border`](face.md#the-structure-of-the-face). Each regional draw paints its relief on the flat strip, and Infinite Props turns each direction with the
 triangle that carries it. The layers `complexion`, `blush`, `age`, `freckles`, and `moles` have no program for the lips:
 on the island a layer shows what its program of the head paints at the same place, 4 times as large.
 
@@ -195,23 +220,19 @@ eyelids.
 
 ## The eyelids
 
-The fitted lids keep their individual opening. The upper lid overlaps the iris in a relaxed gaze.
-The free edge of each lid turns toward the eye. The waterline uses the skin tone and a small
-amount of pink. The wider fold at the inner corner forms the lacrimal caruncle.
-The root strips give a narrow contact shadow. It is strongest under the upper lid.
+The lids keep [the line, the opening, and the crease](face.md#the-head-of-the-model) that the body shapes of `hm08` give them. The fit finds the line where
+the skin comes out of the ball of the eye. There the lid touches the ball, its hidden root goes on into it, and a thin edge
+gets a least height. `body.phenotype` changes the shape: an East Asian lid has no crease and covers a part of the inner corner.
 
-The tear meniscus uses the curved contact surface of the lid. Its normals turn from the
-sphere toward the waterline. The lower roughness and the optional clear coat make the
-reflection move with the camera and the light. The color map has no fixed highlight.
-The meniscus moves with the skin. There is no separate fluid simulation or draw call.
+The free edge of each lid turns toward the eye. The waterline uses the skin tone and a small
+amount of pink. At the inner corner the lids stand off the ball: this is the place of the lacrimal caruncle.
+The shade of the lids on the eye, and the tears that glint along the lower lid, are strips of the
+[lashes](face.md#brows-and-lashes). They move with the lids.
+
+The contact surface of the lid is curved. Its normals turn from the sphere toward the waterline.
+The lower roughness and the optional clear coat make its reflection move with the camera and the light.
 Use the painted skin for these local material properties. A custom `surface.material`
 supplies its own maps.
-
-On the head, the fitted normals soften the transition into small folds. Both copies of a UV seam
-use the same direction. This is an approximation of light on skin. A single high light can still
-give deep shadows under the brow and the nose. The face and its detail views in `human_preview`
-use portrait lights by default. Use `--lighting reference` to compare earlier frames and
-`--lighting game` to check the light with shadows from the starter example.
 
 On the head island each eye opening of `hm08` is about 28 pixels wide. The polygons around each eye
 opening are a grid too: rings of 28 polygons. `human_core::skin::remap` moves the first 10 rings of each eye
@@ -240,7 +261,7 @@ shows what its program of the head paints at the same place, 3 times as large.
 
 The nostril, the fingernails, and the toenails are mesh regions too: `head.ips` has `nostril`, `hand.ips` has
 `little_nail`, `ring_nail`, `middle_nail`, `index_nail`, and `thumb_nail`, and `foot.ips` has `little_toe_nail`,
-`fourth_toe_nail`, `middle_toe_nail`, `second_toe_nail`, and `big_toe_nail`. The polygons around each of them are
+`fourth_toe_nail`, `middle_toe_nail`, `second_toe_nail`, and `big_toe_nail`. `hand_maps.ips` has the regions of `hand.ips`. The polygons around each of them are
 rings around one vertex. bevy-human gives the program the polygons within 5 rings of that vertex, on each side;
 the left side shows the mirror image. The canvas of each region is a disc of 200 by 200 pixels: the vertex is in the
 middle, each ring of polygons is 20 pixels from the ring before it, and a corner is in the direction of its vertex
@@ -299,54 +320,103 @@ and where light goes through the skin.
 
 | Map | Painted skin |
 | --- | --- |
-| Micro normal | The surface slopes around the pores, small ridges, fine creases and deep folds change the direction of reflected light. |
+| Normal | Shallow creases, deep folds, raised moles, the edge of the lips, and the nails. The pores are in the [fine relief](#fine-relief). |
 | Roughness | Oily skin on the forehead and the nose is smoother. The palms, the soles, the elbows, and the knees are drier. The lips, the nails, the raised moles, and the wet skin of the mouth and the eyelids are smooth. A blush makes the warm skin a little smoother. |
-| Specular reflection | Oily skin reflects more. The nails and the wet skin reflect the most. A freckle reflects a little less, as in the reflection maps of scanned skin. |
-| Ambient occlusion | The cavity map adds shade in pores and fine lines. It also includes shade in the nostrils, the hollows of the ears, the corners of the mouth, the folds of the eyelids, the outer corners of the eyes, the navel, the armpits, the folds of the nails, the back of the mouth and of the eyelids, and the wrinkles of the layer `age`. |
+| Ambient occlusion | Shade in the nostrils, the hollows of the ears, the corners of the mouth, the folds of the eyelids, the outer corners of the eyes, the navel, the armpits, the folds of the nails, the back of the mouth and of the eyelids, and the wrinkles of the layer `age`. |
+| Pores and fine lines | How deep each of the two tiles of the [fine relief](#fine-relief) is at each place. |
 | Clear coat and its roughness | A wet film on the lips, wettest in their middle, and on the skin of the mouth and the eyelids. A clear coat on the nails. |
 | Subsurface scattering and thickness | The ear rim, nose wings, eyelids and lips let more light through than the cheeks. The forehead and chin have longer paths. The fingers keep a separate profile. |
-
-The five textures include all these effects. The normal texture contains the micro relief.
-The red channel of `surface` contains the cavity and other ambient occlusion. Its green
-channel contains roughness and its alpha channel contains specular strength. The alpha
-channel of `coat` contains the diffuse transmission weight. The green channel of
-`thickness` contains the light path length. The renderer reads these values as linear data.
-
-The face uses diffuse transmission to approximate subsurface scattering. The IPS programs
-use the local thickness to reduce the weight of the light from behind the surface.
-Bevy also uses the thickness to move the light sample below the surface. The maximum
-path is 50 mm and the maximum transmission factor is 0.3. This model does not simulate
-light diffusion between adjacent pixels. The soft color around the capillaries is in
-the color texture.
+| Specular reflection | Oily skin reflects more. The nails and the wet skin reflect the most. Only a GLB has this map: the plugin gives all skin the same reflectance. |
 
 `tone.ips` gives the roughness and the specular reflection of plain skin. A pixel that no region owns
 gets these values, and the neutral value of each other map. The base paints its maps through its mesh, as it
 paints its colors. A layer changes the maps under it. Where the neutral value of a map is 255 (roughness,
-specular reflection, ambient occlusion, the roughness of the coat, and thickness), the layer multiplies the map.
-Where the neutral value is 0 (clear coat and subsurface scattering), the larger value stays.
+specular reflection, ambient occlusion, the roughness of the coat, and thickness), the layer multiplies the map. A layer
+that lies on the skin, as dirt and the roots of a beard do, multiplies one minus the roughness instead: it makes the skin duller.
+Where the neutral value is 0 (clear coat, subsurface scattering, pores and fine lines), the larger value stays.
 A layer goes to its neutral values at the border of its island, as its colors go to transparent.
 At each seam the maps of both sides go to their mean, as the colors do.
 
-The plugin puts the maps on the material of the body. The roughness and the ambient occlusion need no feature.
-The specular reflection, the clear coat, and the light through thin parts need the feature `material-maps`
-of `bevy_human` (see [integration](integration.md#1-dependency)). The light through thin parts is diffuse
-transmission: a mesh with diffuse transmission gets the Bevy component `TransmittedShadowReceiver`, so the light
-that goes through an ear has shadows. A GLB has the maps as textures; see [exports](exports.md#glb).
+The plugin packs the maps into two images for its shader:
+
+| Image | Red | Green | Blue | Alpha |
+| --- | --- | --- | --- | --- |
+| `surface` | Ambient occlusion | Roughness | Pores | Fine lines |
+| `tissue` | Wet film | Roughness of the film | Thickness | Share of light through |
+
+A GLB has the maps as textures of its own material model; see [exports](exports.md#glb).
+
+## Fine relief
+
+A pore is smaller than a pixel of the skin image. So the pores and the fine lines are two tiles that
+repeat over the skin: `pores.ips` paints round pores with grain between them, and `furrows.ips` paints the net of
+fine lines that crosses the skin of the hand and the neck. `swell.ips` adds slow bumps of two to four millimetres to
+both: from the distance of a portrait on, a pore is smaller than a pixel, and without the bumps a wide highlight looks like
+wax. Each tile covers 40 mm of the body and has no visible border. The shader keeps this size on each part of the body, also where the texture layout stretches the
+skin: the plugin measures the layout at each vertex. The shader lays each tile over the skin at two sizes, and
+turns the second by a right angle, so no pattern repeats visibly. Far from the camera the relief that is
+smaller than a pixel turns into roughness.
+
+The programs of the base and of the layers decide where a tile shows. They write a color into the output of the kind
+`emission`: red is the depth of the pores, and green is the depth of the fine lines. The nose and the
+inner cheeks have deep pores. The forehead, the skin around the eyes, the neck and the hands have more lines. The lips and
+the nails have none. The tiles are painted one time for each process.
+
+## Sharpness
+
+The plugin paints the color with 4096 by 4096 pixels for every human that is not an NPC (a root whose
+`HumanCharacter` has the kind `HumanCharacterKind::Npc`), so that freckles, small vessels and age spots stay sharp in a
+close view. The resource `HumanSkinDetail` changes that:
+
+```rust
+app.insert_resource(HumanSkinDetail::None); // or Heroes (the default), or All
+```
+
+It applies to the humans that are built after the change. The other images keep 2048 by 2048 pixels.
+Baked files and GLB files have a color image of 2048 by 2048 pixels.
+
+## Light
+
+The plugin draws the skin, the teeth and the tongue with `shading::SkinMaterial`: a Bevy `StandardMaterial`
+with a shader of its own. It uses the lamps of the view (point, spot, directional and rectangle lamps) with
+their shadows, the ambient light, environment maps and irradiance volumes, ambient occlusion, fog, exposure and
+tone mapping. It needs no pass of its own.
+
+- **Light spreads in the tissue.** Red light comes out about 2 mm from where it enters, green and blue light
+  much nearer. The shader spreads the light of each lamp around the bend of the surface, with one width for each color. So the
+  edge between light and shade is soft and warm, and a small part such as the nose is softer than the forehead. The plugin
+  writes the bend at each vertex into `UV_1`. Red light also sees less of the relief than blue light.
+- **The edge of a shadow** is as wide as the lamp makes it, and red light goes farther into the shade. Give each
+  lamp a `radius`: a lamp of the size of a point gives hard shadows.
+- **Two highlights.** The oil on the skin gives a tight highlight over a wide soft one, with a reflectance of
+  0.028. The tight one is white. The wide one has some of the color of the skin, so it does not lie on dark skin like
+  dust. Where the relief changes inside one pixel, the highlight gets wider and does not flicker.
+- **Light through thin parts.** A lamp behind an ear makes it glow. For spot and directional lamps with shadows the shadow
+  map gives the way through the tissue. For the other lamps the thickness map does.
+- **Folds and shade.** The painted ambient occlusion also keeps lamps at a flat angle out of a fold. In the shade a face
+  lights itself: the light of the surroundings takes some of the color of the skin there. With a depth prepass, a ray
+  that reflects at a flat angle and meets the body finds no surroundings, so no bright line runs along a lip or the jaw.
+- **The wet film** of the lips, the edges of the eyelids, the inside of the mouth, the teeth and the tongue reflects as a
+  smooth layer over the tissue.
+
+`SkinValues` has the numbers behind this: `SkinValues::BODY` and `SkinValues::MOUTH`. A host can change them for one
+human in its `SkinMaterial` asset.
 
 ## Run time
 
 The plugin and the tools paint the skin while they build the human. A run of the programs paints the tone first;
-each other program gets that tone as the input `tone`, the side (`0` right, `1` left) as `side`, and `body.age` as `age`.
+each other program gets that tone as the input `tone`, the side (`0` right, `1` left) as `side`, `body.age` as `age`, and `body.gender` as `gender`.
 At most four programs run at the same time. The images do not depend on the number of threads, and the
 same recipe gives the same bytes on each platform.
 
 The registry of the plugin keeps the painted skins of the most recent humans, up to 320 MiB
-(four skins). A human that is built again for new clothes or a new pose gets its skin from there.
+(two skins with the fine color, or four without it). A human that is built again for new clothes or a new pose gets its skin from there.
 `HumanPackageRegistry::with_skin_memory` changes that limit; `0` keeps no skin.
 `human_tool` paints at each call.
 
 A painted skin has five images of 16 MiB: the color, the normal directions, and three images of material maps.
-The plugin adds the mip levels of each image on the CPU: a third more.
+A fine color has 64 MiB in place of 16 MiB. The plugin packs the three images of maps into two, and adds the mip levels
+of each image on the CPU: a third more.
 See [performance](performance.md) for the paint time.
 
 The same painter runs the face parts and the skin: without the feature `ips`, give your own runtime to
@@ -361,17 +431,20 @@ The library `tissue.ips` supplies the path and transmission profile for the thre
 | Program | Layer | Canvas |
 | --- | --- | --- |
 | `tone.ips` | (first) | 1 by 1: the skin tone |
-| `head.ips`, `torso.ips`, `legs.ips`, `hand.ips`, `foot.ips`, `mouth.ips`, `socket.ips`, `lips.ips`, `lids.ips` | base | Their region |
-| `complexion_head.ips` | `complexion` | Head |
+| `head.ips`, `head_maps.ips`, `torso.ips`, `legs.ips`, `hand.ips`, `hand_maps.ips`, `foot.ips`, `mouth.ips`, `socket.ips`, `lips.ips`, `lids.ips` | base | Their region |
+| `complexion_head.ips`, `complexion_head_maps.ips` | `complexion` | Head |
 | `blush_head.ips`, `blush_body.ips`, `blush_hand.ips` | `blush` | Head, body, hand |
-| `age_head.ips`, `age_hand.ips` | `age` | Head, hand |
+| `age_head.ips`, `age_head_maps.ips`, `age_hand.ips` | `age` | Head, hand |
 | `freckles_head.ips`, `freckles_body.ips`, `freckles_hand.ips` | `freckles` | Head, body, hand |
 | `moles_head.ips`, `moles_body.ips` | `moles` | Head, body |
+| `stubble.ips`, `stubble_maps.ips` | `stubble` | The chart of the beards, on the head, the lips and the body |
+| `pores.ips`, `furrows.ips`, `swell.ips` | (tiles) | 1024 by 1024: 40 mm of fine relief |
 | `scalp.ips` | `scalp` | The scalp chart, on the head |
+| `dirt_head.ips`, `dirt_head_maps.ips`, `dirt_body.ips`, `dirt_hand.ips`, `dirt_hand_maps.ips` | `dirt` | Head, body, hand with the nails |
 
 Rules for a program of the skin:
 
-- It declares the inputs `tone` (color), `side`, and `age` (numbers), and the inputs of its layer.
+- It declares the inputs `tone` (color), `side`, `age`, and `gender` (numbers), and the inputs of its layer.
   Each base program also declares `lips` and the inputs from `Region::inputs`. A test compares
   these names with the compiled program.
 - It paints the canvas of its region in `draw(chart, width = ..., height = ...)`. The base is opaque. A program
@@ -383,7 +456,12 @@ Rules for a program of the skin:
   Keep the relief of large canvases unsmoothed: a smoothed normal is several times slower to paint.
 - The material maps are outputs of the kinds `roughness`, `specular`, `ao`, `clearcoat`,
   `clearcoat_roughness`, `subsurface`, and `thickness`. bevy-human ignores the other kinds on the skin.
-  A grey gives the value. The material `Skin` of `skin.ips` has the greys, for example `rough` for plain skin
+  A grey gives the value. The output of the kind `emission` places the fine relief: red for the pores, green for the lines.
+- A program that paints only colors (`Paints::Color` in `human_core::skin::LAYERS`) can have a canvas of twice the size
+  of its region. A program that paints only maps (`Paints::Maps`) has the canvas of its region, and its color only marks
+  the pixels that it paints.
+- Colors come from the tone: `skin.ips` multiplies the tone with a filter for blood, sun, shade or pigment. So
+  each mark fits very light and very dark skin. The material `Skin` of `skin.ips` has the greys, for example `rough` for plain skin
   and `rough_lip` for the lips.
 - Each base program paints the roughness and the specular reflection on its full canvas. A layer paints
   its maps only at its marks: the rest of each map has the neutral value of its kind.

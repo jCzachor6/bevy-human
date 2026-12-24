@@ -1,149 +1,88 @@
-// Age marks of the head, for one side: wrinkles as relief (forehead, between the
-// brows, at the outer corner and under the eye, from the nose to the mouth, from the
-// mouth down, over the upper lip, on the neck), darker skin under the eye, and brown
-// age spots. Nothing for a young body. Maps: shade in the grooves of the wrinkles.
-//
-// The folds meet at the centre line. The short creases and spots vary on each side.
+// The colour of an old face, for one side: brown age spots, darker skin under the eye, and the
+// red of small vessels on the nose and the cheek. Nothing for a young body. age_head_maps.ips
+// paints the wrinkles. The canvas has two pixels for each pixel of the region along an edge;
+// the places below are in pixels of the region.
 //
 // Inputs: `strength` from 0 to 1 (-1: from the age of the body, nothing before about
-// 40 years).
+// 25 years).
 // Variety: medium
 enable mesh_regions
 import skin from "skin.ips"
 
 asset AgeHead {
-  size 690x730
+  size 1380x1460
   input color tone = #00000000
   input f32 side = 0.0
   input f32 age = 0.0
+  input f32 gender = 0.5
   input f32 strength = -1.0
   input mesh {
     region chart
   }
-  output normal relief
-  output ao occluded
 
-  draw(chart, width = 690, height = 730, blend = surface.source_over) {
-    base = #c58c6a
+  // The pixels of the canvas for each pixel of the region, along an edge.
+  const f32 K = 2.0
+
+  draw(chart, width = 1380, height = 1460, blend = surface.source_over) {
+    base = #c89d85
     if (tone.a != 0) {
       base = color.set_a(tone, 255)
     }
     m = skin.Skin(base = base)
     level = strength
     if (strength < 0.0) {
-      level = smoothstep(0.55, 1.0, age)
+      level = smoothstep(0.50, 0.90, age)
     }
-    side_seed = int(side)
+    key = seed.initial().fork("age").fork(int(side))
     if (level > 0.01) {
-      spot = color.mix(m.base, #6a4028, 0.3)
       layer marks(alpha = surface.source_over) {
-        // Darker skin under the eye.
-        glow(618.0, 426.0, 30.0, 14.0, m.under, int(level * 120.0))
-        age_spots(int(level * 12.0 + 0.5), side_seed, spot, level)
+        // Thin skin under the eye, and blood on the nose, the cheek and the ear.
+        glow(618.0, 432.0, 40.0, 17.0, m.under, 0.46 * level)
+        patches = noise.mask({840, 640}, {540, 760}, noise.mode_fbm, {0.11, 0.12} / K, 0.02, key.fork("patches"), octaves = 3, softness = 0.6, comparison = noise.above, warp_amount = 0.5)
+        clip(patches) {
+          glow(684.0, 468.0, 40.0, 40.0, m.blood, 0.27 * level)
+          glow(604.0, 480.0, 96.0, 70.0, m.blood, 0.20 * level)
+        }
+        spots(m, key.fork("spots"), level)
       }
       surface.paint(marks, blend = surface.source_over)
-      // Share the two widths of each crease between the normals and occlusion.
-      // Let the texture interrupt the narrow groove, especially at its ends.
-      wide = wrinkles(level, 2.8, side_seed)
-      breaks = noise.mask({532, 264}, {158, 465}, noise.mode_value, {0.15, 0.19}, 0.18, seed.initial().fork("crease breaks").fork(side_seed), octaves = 1, softness = 0.52, comparison = noise.above, warp_amount = 0.0)
-      narrow = mask.intersect(wrinkles(level, 1.0, side_seed), breaks)
-      outer = int(148.0 * level)
-      inner = int(179.0 * level)
-      layer height(alpha = surface.source_over) {
-        rect(0, 0, 690, 730, #808080)
-        surface.paint(wide, color.set_a(#686868, outer))
-        surface.paint(narrow, color.set_a(#585858, inner))
-      }
-      layer directions(encoding = surface.normal) {
-        surface.paint(height.normal(1.35 + 1.25 * level))
-      }
-      relief = directions
-      layer occlusion(alpha = surface.source_over) {
-        surface.paint(wide, color.set_a(m.shade_fold, outer))
-        surface.paint(narrow, color.set_a(m.shade_hole, inner))
-      }
-      occluded = occlusion
     }
   }
 
-  // Split a quadratic at a quarter and three quarters. The ends have
-  // less depth and width. Keep the same tangent across both joins.
-  crease(a: vec2, b: vec2, c: vec2, width: f32, intensity: f32) {
-    ab = (a + b) * 0.5
-    bc = (b + c) * 0.5
-    mid = (ab + bc) * 0.5
-    left = (a + ab) * 0.5
-    right = (bc + c) * 0.5
-    start = (left + (ab + mid) * 0.5) * 0.5
-    end = (right + (mid + bc) * 0.5) * 0.5
-    faint = color.set_a(#ffffff, int(98.0 * intensity))
-    curve(a, left, start, width * 0.64, faint)
-    curve(start, b * 0.25 + mid * 0.75, end, width, color.set_a(#ffffff, int(255.0 * intensity)))
-    curve(end, right, c, width * 0.62, faint)
-  }
-
-  wrinkles(level: f32, width: f32, side_seed: i32) -> mask {
-    key = seed.initial().fork("wrinkles")
-    layer folds(alpha = surface.source_over) {
-      // The centre of a long fold has the same height on both sides.
-      stream.push(key)
-      lines = 2 + int(level * 3.0)
-      for k in 0..lines {
-        y = 287.0 + float(k) * 14.0 + (-3.0 to 3.0)
-        stream.push(key.fork("forehead").fork(k).fork(side_seed))
-        crease({550.0 to 593.0, y + (1.0 to 9.0)}, {622.0, y - (1.0 to 5.0)}, {690.0, y + 1.0}, width, 0.65 to 1.0)
-        stream.pop()
-      }
-      for k in 0..2 {
-        y = 682.0 + float(k) * 18.0 + (-2.0 to 2.0)
-        crease({540.0, y + 6.0}, {610.0, y - 2.0}, {690.0, y}, width + 0.5, 0.85)
-      }
-      stream.pop()
-
-      stream.push(key.fork("expression").fork(side_seed))
-      crease({676.0 to 681.0, 351.0}, {675.0, 368.0}, {680.0, 384.0}, width, 0.86)
-      // Radiating creases at the outer eye and the lower lid.
-      for k in 0..4 {
-        angle = 2.66 + float(k) * 0.31 + (-0.08 to 0.08)
-        span = 15.0 to 26.0
-        y = 406.0 to 414.0
-        crease({595.0, y}, {595.0 + cos(angle) * span * 0.5, y + sin(angle) * span * 0.5 - 1.0}, {595.0 + cos(angle) * span, y + sin(angle) * span}, width, 0.58 to 0.95)
-      }
-      crease({593.0, 424.0}, {619.0, 435.0 to 439.0}, {646.0, 425.0}, width, 0.78)
-      // The mouth corner and the short lines above the upper lip.
-      crease({663.0, 493.0}, {643.0 to 650.0, 515.0}, {642.0, 549.0}, width + 0.8, 0.95)
-      crease({646.0, 558.0}, {643.0, 580.0}, {635.0 to 641.0, 602.0}, width + 0.4, 0.72)
-      for k in 0..6 {
-        x = 657.0 + float(k) * 5.0 + (-1.6 to 1.6)
-        crease({x, 509.0 to 517.0}, {x + 0.3, 519.0}, {x + (-1.2 to 1.4), 527.0}, width * 0.7, 0.5 to 0.86)
-      }
-      stream.pop()
-    }
-    return mask.from(folds)
-  }
-
-  // Brown spots on the cheek, the temple and the forehead, at other places on each side.
-  age_spots(count: i32, side_seed: i32, spot: color, level: f32) {
-    stream.push(seed.initial().fork("age spots").fork(side_seed))
+  // Flat spots with an uneven edge, each a few small ovals: many small ones, few large ones.
+  // The temple and the forehead have the most.
+  spots(m: skin.Skin, rolls: seed, level: f32) {
+    dark = color.mul(m.base, #b8845e)
+    stream.push(rolls)
+    count = int(level * 46.0 + 0.5)
     for i in 0..count {
-      x = 470.0 to 680.0
-      y = 230.0 to 620.0
-      radius = 2.0 to 6.0
-      stretch = 0.7 to 1.3
-      inside = (x > 638.0 && y > 518.0 && y < 592.0) || (x > 588.0 && x < 658.0 && y > 392.0 && y < 428.0)
-      if (!inside) {
-        glow(x, y, radius * stretch, radius / stretch, spot, int(80.0 + 120.0 * level))
+      x = 470.0 to 684.0
+      y = 236.0 to 610.0 with triangular(min = 200.0, peak = 300.0, max = 640.0)
+      size = 0.8 + 5.4 * (0.0 to 1.0 with beta(alpha = 1.1, beta = 4.6))
+      deep = 0.16 to 0.52
+      inside = (x > 632.0 && y > 516.0 && y < 594.0) || (x > 584.0 && x < 660.0 && y > 388.0 && y < 430.0)
+      for k in 0..4 {
+        off = {-0.55 to 0.55, -0.55 to 0.55} * size
+        radii = {0.6 to 1.0, 0.5 to 0.9} * size
+        if (!inside) {
+          oval(({x, y} + off) * K, radii * K, color.set_a(dark, int(255.0 * deep * 0.42)))
+        }
       }
     }
     stream.pop()
   }
 
-  // A soft spot: the full alpha in the middle, nothing at the edge. Eight ovals, each
-  // with an eighth of the alpha.
-  glow(x: f32, y: f32, rx: f32, ry: f32, tint: color, alpha: i32) {
-    for i in 0..8 {
-      k = 1.0 - float(i) / 8.0
-      oval(x, y, rx * k, ry * k, color.set_a(tint, alpha / 8))
+  // A soft spot: `strength` in the middle, nothing at the edge.
+  glow(x: f32, y: f32, rx: f32, ry: f32, tint: color, strength: f32) {
+    steps = int(clamp(strength * 44.0, 6.0, 26.0))
+    previous = 0.0
+    for step in 0..steps {
+      t = (float(step) + 1.0) / float(steps)
+      coverage = clamp(strength, 0.0, 0.99) * smoothstep(0.0, 1.0, t)
+      alpha = (coverage - previous) / (1.0 - previous)
+      radius = lerp(1.0, 0.12, t) * K
+      oval(x * K, y * K, rx * radius, ry * radius, color.set_a(tint, int(255.0 * alpha + 0.5)))
+      previous = coverage
     }
   }
 }

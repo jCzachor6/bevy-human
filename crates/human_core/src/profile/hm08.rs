@@ -1,7 +1,10 @@
 //! MakeHuman hm08 helper groups, UV layout, and supported simulation assets.
+pub mod calibration;
 pub(crate) mod eyelids;
 pub(crate) mod face;
+pub mod figure;
 pub mod layout;
+pub mod sculpt;
 
 use crate::HumanRecipe;
 
@@ -15,10 +18,6 @@ pub const LOWER_TEETH: &str = "helper-lower-teeth";
 pub const TONGUE: &str = "helper-tongue";
 /// Right is the side of negative X.
 pub const SIDES: [(&str, f32); 2] = [("helper-r-eye", -1.0), ("helper-l-eye", 1.0)];
-pub const LASHES: [[&str; 2]; 2] = [
-    ["helper-r-eyelashes-1", "helper-r-eyelashes-2"],
-    ["helper-l-eyelashes-1", "helper-l-eyelashes-2"],
-];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Simulation {

@@ -11,7 +11,7 @@ use human_assets::{
 };
 use human_core::{
     AssetId, ContentDigest, HumanRecipe, Mat4, Quat, Vec2, Vec3,
-    animation::{AdaptedClip, ClipVariant, adapt_clip},
+    animation::{ANIMATION_ADAPTER_VERSION, AdaptedClip, ClipVariant, adapt_clip},
     build::{ResolvedHuman, generate},
     export::{
         BakedClip, ExportHuman, ExportIdentity, ExportMesh, ExportNotice, ExportRig, RigIdentity,
@@ -514,15 +514,15 @@ fn a_real_baked_human_keeps_complete_weights_rig_and_provenance() {
         .find(|mesh| mesh.material.as_str() == "human.face/materials/eyebrows")
         .unwrap();
     assert_eq!(brows.positions.len(), brows.uvs.len());
-    // The baked file stores all three layers under one material.
-    for band in [0.0..0.375, 0.375..0.875, 0.875..1.0] {
-        assert!(brows.uvs.iter().any(|uv| band.contains(&uv.y)));
+    // The baked file stores the bed on the skin and the hairs under one material.
+    for half in [0.0..0.5, 0.5..1.0] {
+        assert!(brows.uvs.iter().any(|uv| half.contains(&uv.y)));
     }
     let rig = reopened.rig.as_ref().unwrap();
-    assert_eq!(rig.names.len(), 126);
+    assert_eq!(rig.names.len(), 146);
     assert_eq!(&rig.names[..65], &UAL1_JOINT_NAMES[..]);
-    assert_eq!(reopened.identity.packages.len(), 3);
-    assert_eq!(reopened.identity.notices.len(), 3);
+    assert_eq!(reopened.identity.packages.len(), 4);
+    assert_eq!(reopened.identity.notices.len(), 4);
     assert!(
         reopened
             .identity
@@ -569,32 +569,35 @@ fn a_real_glb_has_the_fitted_skin_textures_and_the_adapted_clip() {
     assert_eq!(summary.animations, ["Walk_Loop"]);
     assert_eq!(summary.meshes, built.human.meshes.len());
 
-    let brow = glb.json["materials"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|mat| mat["name"] == "human.face/materials/eyebrows")
-        .unwrap();
-    assert_eq!(brow["alphaMode"], "BLEND");
-    assert_eq!(brow["doubleSided"], true);
-    let pbr = &brow["pbrMetallicRoughness"];
-    let anisotropy = &brow["extensions"]["KHR_materials_anisotropy"];
-    for (texture, name) in [
-        (&pbr["baseColorTexture"], "face/eyebrows.png"),
-        (&brow["normalTexture"], "face/eyebrows-normal.png"),
-        (&brow["occlusionTexture"], "face/eyebrows-surface.png"),
-        (
-            &pbr["metallicRoughnessTexture"],
-            "face/eyebrows-surface.png",
-        ),
-        (
-            &anisotropy["anisotropyTexture"],
-            "face/eyebrows-anisotropy.png",
-        ),
-    ] {
+    let material = |part: &str| {
+        let name = format!("human.face/materials/{part}");
+        let mut materials = glb.json["materials"].as_array().unwrap().iter();
+        materials.find(|material| material["name"] == name).unwrap()
+    };
+    let image = |texture: &serde_json::Value| {
         let index = texture["index"].as_u64().unwrap() as usize;
         let source = glb.json["textures"][index]["source"].as_u64().unwrap() as usize;
-        assert_eq!(glb.json["images"][source]["name"], name);
+        glb.json["images"][source]["name"].clone()
+    };
+    // The hairs of the brows and the lashes are geometry. Their images have only colours.
+    for part in ["eyebrows", "lashes"] {
+        let hairs = material(part);
+        assert_eq!(hairs["alphaMode"], "BLEND");
+        assert_eq!(hairs["doubleSided"], true);
+        let color = &hairs["pbrMetallicRoughness"]["baseColorTexture"];
+        assert_eq!(image(color), format!("face/{part}.png"));
+        assert!(hairs["normalTexture"].is_null() && hairs["occlusionTexture"].is_null());
+    }
+    let teeth = material("teeth");
+    let pbr = &teeth["pbrMetallicRoughness"];
+    let coat = &teeth["extensions"]["KHR_materials_clearcoat"]["clearcoatTexture"];
+    for (texture, name) in [
+        (&pbr["baseColorTexture"], "face/teeth.png"),
+        (&pbr["metallicRoughnessTexture"], "face/teeth-surface.png"),
+        (&teeth["occlusionTexture"], "face/teeth-surface.png"),
+        (coat, "face/teeth-coat.png"),
+    ] {
+        assert_eq!(image(texture), name);
     }
 
     let skin = glb.document.skins().next().unwrap();
@@ -675,8 +678,20 @@ fn a_real_glb_has_the_fitted_skin_textures_and_the_adapted_clip() {
 
     // The stored clip gives the same joint transforms as the live adapted clip
     // with the recipe root policy, at key times and between them.
+    let helpers = rig.helpers();
+    assert_eq!(helpers.len(), 20);
     for time in [0.0, 0.123, 0.5, adapted.duration * 0.77, adapted.duration] {
-        let file = glb.sample("Walk_Loop", time, 65);
+        let file = glb.sample("Walk_Loop", time, rig.names.len());
+        // A viewer finds the joints that shape the skin where the plugin puts them.
+        for helper in &helpers {
+            let turn = helper.follow(&file[helper.driver]).rotation;
+            let own = file[helper.joint].rotation;
+            assert!(
+                own.dot(turn).abs() > 1.0 - 1e-4,
+                "{}",
+                rig.names[helper.joint]
+            );
+        }
         let mut live = adapted.sample(time).local;
         let start = adapted.root_at(0.0);
         let rise = live[0].translation.y - start.translation.y;
@@ -692,8 +707,11 @@ fn a_real_glb_has_the_fitted_skin_textures_and_the_adapted_clip() {
     }
     let extras = &glb.json["asset"]["extras"]["bevy_human"];
     assert_eq!(extras["rig"]["signature"], rig.signature.to_string());
-    assert_eq!(extras["packages"].as_array().unwrap().len(), 3);
-    assert_eq!(extras["animation"]["adapter_version"], 4);
+    assert_eq!(extras["packages"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        extras["animation"]["adapter_version"],
+        ANIMATION_ADAPTER_VERSION
+    );
 }
 
 /// The painted maps go to the glTF textures and material extensions that read their

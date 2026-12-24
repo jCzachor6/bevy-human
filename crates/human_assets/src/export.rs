@@ -151,6 +151,8 @@ pub struct Materials<'a> {
     pub human: &'a ResolvedHuman,
     /// Painted skins that are kept between builds. Without it, each call paints.
     pub skins: Option<&'a SkinCache>,
+    /// Paint the colour of the skin with 4096 pixels along each edge in place of 2048.
+    pub fine_skin: bool,
     /// The largest number of skin programs that run at the same time.
     pub threads: usize,
 }
@@ -162,6 +164,7 @@ impl<'a> Materials<'a> {
             packages,
             human,
             skins: None,
+            fine_skin: false,
             threads: paint_threads(),
         }
     }
@@ -238,7 +241,6 @@ pub fn hair_material(
     let maps = MaterialMaps::pack(
         (width * height) as usize,
         &[
-            (MapKind::Roughness, atlas.map(FiberMap::Roughness).to_vec()),
             (MapKind::Ao, atlas.map(FiberMap::Occlusion).to_vec()),
             (
                 MapKind::Anisotropy,
@@ -248,7 +250,7 @@ pub fn hair_material(
     );
     ResolvedMaterial {
         material: NativeMaterial {
-            id: bevy_human_hair::material(),
+            id: spec.style.kind().material(),
             color_srgba: [1.; 4],
             roughness: 0.63,
             metallic: 0.,
@@ -277,7 +279,7 @@ fn face_material(kind: FaceKind, face: &Face) -> AssetResult<ResolvedMaterial> {
     // Brows and lashes are blended. The teeth strips show both of their sides, and the transparent
     // pixels between two crowns are cut out.
     let (roughness, double_sided, alpha_blend, alpha_cutoff) = match kind {
-        FaceKind::Eyes => (0.22, false, false, None),
+        FaceKind::Eyes => (0.12, false, false, None),
         FaceKind::Lashes | FaceKind::Eyebrows => (0.7, true, true, None),
         FaceKind::Teeth => (0.3, true, false, Some(0.5)),
         FaceKind::Tongue => (0.5, false, false, None),
@@ -293,13 +295,7 @@ fn face_material(kind: FaceKind, face: &Face) -> AssetResult<ResolvedMaterial> {
     Ok(ResolvedMaterial {
         material: NativeMaterial {
             id: kind.material(),
-            // The sclera sits in a recessed socket. Keep the dielectric
-            // reflection bright over the softer diffuse color.
-            color_srgba: if kind == FaceKind::Eyes {
-                [0.86, 0.86, 0.87, 1.]
-            } else {
-                [1.0; 4]
-            },
+            color_srgba: [1.0; 4],
             roughness,
             metallic: 0.0,
             double_sided,
@@ -346,7 +342,9 @@ fn skin_material(
         skin: &skin,
         face_seed: recipe.face.seed,
         age: recipe.body.age,
+        gender: recipe.body.gender,
         layout,
+        fine: materials.fine_skin,
         threads: materials.threads,
     };
     let image = match materials.skins {
@@ -376,19 +374,19 @@ fn skin_material(
             maps.kinds.remove(&MapKind::Roughness);
         }
     }
-    let texture = |path: &Option<String>, pixels: &Arc<Vec<u8>>| {
+    let texture = |path: &Option<String>, size: u32, pixels: &Arc<Vec<u8>>| {
         Some(MaterialTexture {
             path: path.clone().expect("the skin has both images"),
             image: TextureImage::Rgba8 {
-                width: skin::SIZE,
-                height: skin::SIZE,
+                width: size,
+                height: size,
                 pixels: Arc::clone(pixels),
             },
         })
     };
     Ok(ResolvedMaterial {
-        color: texture(&material.color_texture, &image.color),
-        normal: texture(&material.normal_texture, &image.normal),
+        color: texture(&material.color_texture, image.color_size, &image.color),
+        normal: texture(&material.normal_texture, skin::SIZE, &image.normal),
         occlusion: None,
         maps,
         material,
@@ -403,18 +401,16 @@ pub fn resolve_material(
     surface: Option<&Surface>,
 ) -> AssetResult<ResolvedMaterial> {
     #[cfg(feature = "ips")]
-    if *id == bevy_human_hair::material() {
-        let spec = materials
-            .human
-            .recipe
-            .hair()
-            .ok_or_else(|| AssetError::data(id, "missing hair spec"))?;
+    if let Some(kind) = bevy_human_hair::HairKind::of_material(id) {
+        let spec = materials.human.recipe.hair_of(kind);
+        let spec = spec.ok_or_else(|| AssetError::data(id, "missing hair spec"))?;
         let atlas = bevy_human_hair::ips::atlas(spec.seed)
             .map_err(|e| AssetError::data(id, e.to_string()))?;
         return Ok(hair_material(&spec, &atlas));
     }
     if let Some(kind) = FaceKind::from_material(id) {
-        return face_material(kind, &materials.human.recipe.recipe().face);
+        let face = human_core::face::resolved(materials.human.recipe.recipe());
+        return face_material(kind, &face);
     }
     if *id == skin::material() {
         return skin_material(materials, surface);

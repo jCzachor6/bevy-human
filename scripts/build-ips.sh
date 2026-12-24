@@ -7,7 +7,7 @@
 #   scripts/build-ips.sh [IPC] [--hair-only]
 #
 # IPC is the Infinite Props compiler `ipc` of SDK 2.1.2 (by default `ipc` on PATH, or
-# $IPROP_SDK/bin/ipc). Each face .iprop gets a .sha256 file with the hash of its source.
+# $IPROP_SDK/bin/ipc). Its runner `ipgen` is in the same place. Each face .iprop gets a .sha256 file with the hash of its source.
 # The skin programs share source files, so they get one hash of all their sources.
 # A test of human_core fails when a source changed and this script did not run.
 set -euo pipefail
@@ -45,6 +45,43 @@ for name in pupil lashes eyebrows teeth tongue; do
     echo "compiled $name.ips"
 done
 
+# The hairs of the brows and the lashes. These programs list them, and the geometry reads the
+# lists of the first four seeds without a runtime. One line is one hair: its row in `roots`,
+# then its row in `shapes`. A line with the name of a list and the seed starts each list.
+IPGEN="$(dirname "$(command -v "$IPC")")/ipgen"
+IMAGE="$(mktemp)"
+trap 'rm -f "$IMAGE"' EXIT
+for name in lashes eyebrows; do
+    for seed in 0 1 2 3; do
+        "$IPGEN" "$DEST/$name.iprop" --seed "$seed" -o "$IMAGE" | awk -v seed="$seed" '
+            /"list":true/ {
+                name = $0
+                sub(/^.*"name":"/, "", name)
+                sub(/".*$/, "", name)
+                names[++lists] = name
+                count[name] = split($0, rows, /\{"x":/) - 1
+                for (i = 1; i <= count[name]; i++) {
+                    row = rows[i + 1]
+                    gsub(/"[a-z]":|[]}{].*$/, "", row)
+                    gsub(/,/, " ", row)
+                    row_of[name, i] = row
+                }
+            }
+            END {
+                for (k = 1; k <= lists; k++) {
+                    name = names[k]
+                    if (name ~ /shapes$/) continue
+                    shapes = title = name
+                    paired = sub(/roots$/, "shapes", shapes)
+                    sub(/_?roots$/, "", title)
+                    print (title == "" ? "hairs" : title) " " seed
+                    for (i = 1; i <= count[name]; i++)
+                        print row_of[name, i] (paired ? " " row_of[shapes, i] : "")
+                }
+            }'
+    done >"$DEST/$name.hairs"
+done
+
 mkdir -p "$DEST/skin"
 for source in "$SOURCES"/skin/*.ips; do
     name="$(basename "$source" .ips)"
@@ -53,8 +90,9 @@ for source in "$SOURCES"/skin/*.ips; do
     "$IPC" "$source" -o "$DEST/skin/$name.iprop" >/dev/null
     echo "compiled skin/$name.ips"
 done
-# The scalp shares the hairline and the part with the hair programs.
-cat "$SOURCES"/skin/*.ips "$SOURCES/hair/layout.ips" | shasum -a 256 | cut -d ' ' -f 1 >"$DEST/skin/sources.sha256"
+# The scalp shares the hairline and the part with the hair programs, and a shaved beard shares
+# the borders of the beards.
+cat "$SOURCES"/skin/*.ips "$SOURCES/hair/layout.ips" "$SOURCES/hair/face.ips" | shasum -a 256 | cut -d ' ' -f 1 >"$DEST/skin/sources.sha256"
 
 CLOTHES_DEST="$ROOT/crates/human_clothes/programs"
 mkdir -p "$CLOTHES_DEST"

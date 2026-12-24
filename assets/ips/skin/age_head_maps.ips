@@ -1,0 +1,217 @@
+// The wrinkles of the head as relief, for one side: across the forehead, between the brows, at
+// the outer corner of the eye and under it, from the nose to the mouth, from the mouth down,
+// over the upper lip, on the cheek and on the neck. Nothing for a young body. age_head.ips
+// paints the colour. The places are in pixels of the region.
+//
+// A wrinkle is a soft valley with a narrow bottom, and the skin is raised at both sides. All of
+// it comes from one set of uneven curves, drawn at six widths. Noise breaks the bottom. The
+// folds meet at the centre line; the short creases vary on each side. Older skin also has bags under the
+// eyes, a heavier fold beside the mouth, and more fine lines everywhere.
+//
+// Inputs: `strength` from 0 to 1 (-1: from the age of the body, nothing before about
+// 25 years).
+// Maps: shade in the grooves, and where the fine lines go.
+// Variety: medium
+enable mesh_regions
+import skin from "skin.ips"
+
+asset AgeHeadMaps {
+  size 690x730
+  input color tone = #00000000
+  input f32 side = 0.0
+  input f32 age = 0.0
+  input f32 gender = 0.5
+  input f32 strength = -1.0
+  input mesh {
+    region chart
+  }
+  output normal relief
+  output ao occluded
+  output emission grain
+
+  draw(chart, width = 690, height = 730, blend = surface.source_over) {
+    m = skin.Skin()
+    level = strength
+    if (strength < 0.0) {
+      level = smoothstep(0.50, 0.90, age)
+    }
+    side_seed = int(side)
+    if (level > 0.01) {
+      breaks = noise.mask({0, 0}, {690, 730}, noise.mode_value, {0.11, 0.15}, 0.22, seed.initial().fork("crease breaks").fork(side_seed), octaves = 2, softness = 0.55, comparison = noise.above, warp_amount = 0.0)
+      valley = wrinkles(level, 3.4, side_seed).blur(0.7)
+      groove = mask.intersect(wrinkles(level, 2.2, side_seed).blur(0.6), breaks)
+      core = mask.intersect(wrinkles(level, 1.3, side_seed).blur(0.5), breaks)
+      layer height(alpha = surface.source_over) {
+        rect(0, 0, 690, 730, #8c8c8c)
+        bags(level)
+        surface.paint(wrinkles(level, 11.0, side_seed).blur(1.6), color.set_a(#c8c8c8, int(88.0 * level)))
+        surface.paint(wrinkles(level, 7.0, side_seed).blur(1.1), color.set_a(#6c6c6c, int(64.0 * level)))
+        surface.paint(wrinkles(level, 4.8, side_seed).blur(0.8), color.set_a(#565656, int(80.0 * level)))
+        surface.paint(valley, color.set_a(#444444, int(24.0 + 82.0 * level)))
+        surface.paint(groove, color.set_a(#303030, int(24.0 + 90.0 * level)))
+        surface.paint(core, color.set_a(#1c1c1c, int(20.0 + 90.0 * level)))
+      }
+      layer directions(encoding = surface.normal) {
+        surface.paint(height.normal(3.8 + 1.8 * level, 0.6))
+      }
+      relief = directions
+      layer occlusion(alpha = surface.source_over) {
+        surface.paint(valley, color.set_a(m.shade_fold, int(112.0 * level)))
+        surface.paint(groove, color.set_a(m.shade_hole, int(74.0 * level)))
+        surface.paint(core, color.set_a(m.shade_hole, int(150.0 * level)))
+      }
+      occluded = occlusion
+      // Older skin has deeper fine lines and more open pores.
+      layer fine(alpha = surface.source_over) {
+        zone(640.0, 420.0, 230.0, 300.0, rgb(int(120.0 * level), int(210.0 * level), 0))
+        zone(612.0, 420.0, 84.0, 62.0, rgb(int(60.0 * level), int(255.0 * level), 0))
+        // The wet edge of the lids and the red of the lips stay smooth.
+        zone(618.0, 408.0, 30.0, 10.0, #000000)
+        zone(690.0, 553.0, 44.0, 16.0, #000000)
+      }
+      grain = fine
+    }
+  }
+
+  // The skin that sinks with age, as wide soft slopes: a bag under the eye with a hollow below
+  // it, and the cheek above the fold that goes from the nose to the mouth.
+  bags(level: f32) {
+    slope(616.0, 432.0, 38.0, 12.0, #c0c0c0, 0.62 * level)
+    slope(620.0, 447.0, 48.0, 9.0, #484848, 0.50 * level)
+    slope(622.0, 520.0, 34.0, 44.0, #b8b8b8, 0.46 * level)
+    slope(604.0, 606.0, 40.0, 40.0, #b0b0b0, 0.36 * level)
+  }
+
+  slope(x: f32, y: f32, rx: f32, ry: f32, grey: color, strength: f32) {
+    previous = 0.0
+    for step in 0..18 {
+      t = (float(step) + 1.0) / 18.0
+      coverage = strength * smoothstep(0.0, 1.0, t)
+      alpha = (coverage - previous) / (1.0 - previous)
+      radius = lerp(1.0, 0.1, t)
+      oval(x, y, rx * radius, ry * radius, color.set_a(grey, int(255.0 * alpha + 0.5)))
+      previous = coverage
+    }
+  }
+
+  zone(x: f32, y: f32, rx: f32, ry: f32, tint: color) {
+    previous = 0.0
+    for step in 0..14 {
+      t = (float(step) + 1.0) / 14.0
+      coverage = 0.98 * smoothstep(0.0, 1.0, t)
+      alpha = (coverage - previous) / (1.0 - previous)
+      radius = lerp(1.0, 0.55, t)
+      oval(x, y, rx * radius, ry * radius, color.set_a(tint, int(255.0 * alpha + 0.5)))
+      previous = coverage
+    }
+  }
+
+  // One smooth line in nine parts with an uneven course. Each part ends half way between two
+  // knots, so the parts meet without a corner. The line is the widest and the deepest near its
+  // middle and runs out at both ends. The first end keeps its place: folds meet there.
+  crease(a: vec2, b: vec2, c: vec2, width: f32, intensity: f32) {
+    list<f32> part_width = [0.60, 0.78, 0.92, 1.0, 1.0, 0.95, 0.84, 0.68, 0.46]
+    list<f32> part_depth = [0.34, 0.56, 0.78, 0.94, 1.0, 0.90, 0.72, 0.48, 0.22]
+    span = c - a
+    across = vec2.normalize({0.0 - span.y, span.x}) * min(1.2, vec2.len(span) * 0.026)
+    start = a
+    knot = along(a, b, c, 0.5 / 9.0)
+    for i in 0..9 {
+      ahead = along(a, b, c, min((float(i) + 1.5) / 9.0, 1.0)) + across * (-1.0 to 1.0)
+      stop = (knot + ahead) * 0.5
+      curve(start, knot, stop, max(width * part_width[i], 0.9), color.set_a(#ffffff, int(255.0 * intensity * part_depth[i])))
+      start = stop
+      knot = ahead
+    }
+  }
+
+  along(a: vec2, b: vec2, c: vec2, t: f32) -> vec2 {
+    return lerp(lerp(a, b, t), lerp(b, c, t), t)
+  }
+
+  wrinkles(level: f32, width: f32, side_seed: i32) -> mask {
+    key = seed.initial().fork("wrinkles")
+    layer folds(alpha = surface.source_over) {
+      // The forehead. The lines rise over the brow and fall beside it, each with a wave of its
+      // own. Both sides have the same height at the centre line. Some lines stop before it,
+      // and short ones lie between them.
+      lines = 3 + int(level * 2.4)
+      for k in 0..lines {
+        stream.push(key.fork("forehead").fork(k))
+        y = 345.0 - (float(k) + 0.55) * (90.0 / float(lines)) + (-5.0 to 5.0)
+        deep = 0.50 to 1.0
+        stream.pop()
+        stream.push(key.fork("forehead side").fork(k).fork(side_seed))
+        rise = 1.0 to 10.0
+        reach = 552.0 to 606.0
+        mid = {636.0 to 656.0, y - rise}
+        meets = chance(0.7)
+        if (meets) {
+          crease({690.0, y}, {676.0, y - rise * (0.2 to 0.9)}, mid, width, deep)
+        } else {
+          crease({672.0 to 684.0, y + (-2.0 to 3.0)}, {664.0, y - rise * 0.8}, mid, width, deep * 0.8)
+        }
+        crease(mid, {618.0, y - rise + (-4.0 to 3.0)}, {reach, y + (0.0 to 13.0)}, width, deep * (0.5 to 1.0))
+        for n in 0..2 {
+          start = 594.0 to 686.0
+          lift = 5.0 to 10.0
+          tail = 12.0 to 34.0
+          crease({start, y + lift}, {start - tail * 0.5, y + lift + (-2.5 to 1.5)}, {start - tail, y + lift + (-3.0 to 3.0)}, width * 0.62, deep * (0.18 to 0.50))
+        }
+        stream.pop()
+      }
+      // The neck.
+      stream.push(key.fork("neck"))
+      for k in 0..3 {
+        y = 676.0 + float(k) * 14.0 + (-3.0 to 3.0)
+        crease({690.0, y}, {620.0, y - 3.0}, {545.0 to 575.0, y - (10.0 to 22.0)}, width * 1.25, 0.55 to 0.85)
+      }
+      stream.pop()
+
+      stream.push(key.fork("expression").fork(side_seed))
+      // Between the brows, and across the root of the nose.
+      top = 344.0 to 352.0
+      crease({677.0 to 680.0, top}, {674.0, 364.0}, {679.0 to 682.0, 384.0}, width * 1.15, 0.95)
+      if (chance(0.7)) {
+        crease({666.0 to 669.0, top + 8.0}, {663.0, 366.0}, {668.0, 378.0}, width * 0.8, 0.5)
+      }
+      crease({690.0, 392.0}, {680.0, 391.0}, {668.0, 397.0}, width * 0.9, 0.55)
+      // The rays at the outer corner of the eye, and small ones between them.
+      for k in 0..6 {
+        angle = -0.70 + float(k) * 0.27 + (-0.08 to 0.08)
+        span = 18.0 to 42.0
+        root = {588.0 - (0.0 to 5.0), 404.0 + float(k) * 1.9}
+        way = {0.0 - cos(angle), sin(angle)}
+        crease(root, root + way * (span * 0.5) + {0.0, -1.6}, root + way * span, width * (0.6 to 0.95), 0.45 to 0.95)
+      }
+      // Under the eye: the edge of the bag, and fine arcs above it.
+      crease({655.0, 422.0}, {632.0, 446.0 to 450.0}, {588.0, 431.0}, width * 1.1, 0.80)
+      crease({650.0, 420.0}, {622.0, 436.0 to 439.0}, {594.0, 424.0}, width * 0.7, 0.55)
+      crease({642.0, 420.0}, {618.0, 430.0}, {598.0, 421.0}, width * 0.55, 0.45)
+      // From the wing of the nose around the mouth: the deepest fold of a face.
+      crease({661.0, 478.0}, {643.0 to 648.0, 512.0}, {636.0, 548.0}, width * 1.9, 1.0)
+      crease({638.0, 548.0}, {632.0, 566.0}, {636.0 to 640.0, 584.0}, width * 1.0, 0.5)
+      // From the corner of the mouth down.
+      crease({647.0, 560.0}, {641.0, 582.0}, {642.0 to 648.0, 606.0}, width * 1.35, 0.8)
+      // Under the lower lip.
+      crease({690.0, 584.0}, {676.0, 583.0}, {660.0, 590.0}, width * 1.2, 0.6)
+      // Short lines over the lips.
+      for k in 0..7 {
+        x = 651.0 + float(k) * 5.4 + (-2.2 to 2.2)
+        top_y = 505.0 to 517.0
+        crease({x, top_y}, {x + (-0.8 to 0.8), 520.0}, {x + (-1.6 to 1.8), 525.0 to 532.0}, width * 0.72, 0.10 to 0.46)
+      }
+      // The cheek of an old face has long shallow folds that go around the mouth.
+      if (level > 0.45) {
+        for k in 0..4 {
+          x = 624.0 - float(k * (k + 5)) * 2.1 + (-4.0 to 4.0)
+          y = 486.0 + float(k) * 6.0 + (-10.0 to 14.0)
+          drop = 34.0 to 78.0
+          crease({x, y}, {x - (9.0 to 17.0), y + drop * 0.5}, {x - (0.0 to 9.0), y + drop}, width * (0.7 to 1.1), (level - 0.45) * (0.5 to 1.2))
+        }
+      }
+      stream.pop()
+    }
+    return mask.from(folds)
+  }
+}

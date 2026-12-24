@@ -10,6 +10,7 @@
 use super::{
     FOOT_ISLAND, HAND_ISLAND, HEAD_ISLAND, Islands, PLACEMENTS, Region,
     mesh::{Patch, RegionMesh, nearest, point},
+    paint::Side,
 };
 use crate::{Vec2, geometry::BaseModel};
 
@@ -54,14 +55,15 @@ pub(super) const TOE_NAILS: [Spot; 5] = [
 ];
 
 /// The mesh of the features of one region, with its corners in pixels of the skin image:
-/// for each spot and each side the polygons within `RINGS` rings of the vertex that is the
-/// nearest to the spot. `island` gives the index of an island of the table among the
-/// islands of the model.
+/// for each spot and each side that the run paints, the polygons within `RINGS` rings of the
+/// vertex that is the nearest to the spot. `island` gives the index of an island of the table
+/// among the islands of the model.
 pub(super) fn mesh(
     model: &BaseModel,
     found: &Islands,
     island: &dyn Fn(usize) -> usize,
     region: Region,
+    side: Side,
 ) -> Result<RegionMesh, String> {
     let (spots, right) = match region {
         Region::Head => (&NOSTRIL[..], HEAD_ISLAND),
@@ -69,7 +71,10 @@ pub(super) fn mesh(
         _ => (&TOE_NAILS[..], FOOT_ISLAND),
     };
     let mut mesh = RegionMesh::default();
-    for placement in PLACEMENTS.iter().filter(|at| at.region == region) {
+    for placement in PLACEMENTS
+        .iter()
+        .filter(|at| at.region == region && side.shows(at.left))
+    {
         // Both halves of the head are one island; the left hand and the left foot have the
         // island after the one of the right side.
         let at = island(right + usize::from(placement.left && region != Region::Head));

@@ -15,6 +15,7 @@ asset MolesBody {
   input color tone = #00000000
   input f32 side = 0.0
   input f32 age = 0.0
+  input f32 gender = 0.5
   input f32 amount = -1.0
   input mesh {
     region chart
@@ -40,7 +41,8 @@ asset MolesBody {
     if (amount < 0.0) {
       count = max(count, 1)
     }
-    dark = color.mix(m.base, #2e1810, 0.6)
+    // Melanin is a filter of the skin. A dark colour mixed into it would be grey.
+    dark = color.mul(m.base, #84502f)
     side_seed = int(side)
 
     // A birthmark: on one side, for about one seed in eight.
@@ -111,7 +113,8 @@ asset MolesBody {
           }
         } else {
           tint = color.mix(dark, skin_base, shade * 0.45)
-          oval(x, y, radius + 0.6, radius + 0.6, color.set_a(tint, 90))
+          oval(x, y, radius + 1.0, radius + 1.0, color.set_a(tint, 52))
+          oval(x, y, radius + 0.5, radius + 0.5, color.set_a(tint, 96))
           oval(x, y, radius, radius, tint)
         }
       }

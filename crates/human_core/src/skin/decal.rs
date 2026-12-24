@@ -53,6 +53,7 @@ pub(super) const DECALS: &[(&str, &[Decal])] = &[
     ("torso", &[AREOLA, ELBOW, NAVEL]),
     ("legs", &[KNEE]),
     ("blush_body", &[ELBOW, KNEE]),
+    ("dirt_body", &[ELBOW, KNEE]),
 ];
 
 /// The weights of a point in a triangle.
@@ -78,7 +79,7 @@ pub(super) fn mesh(
     let mut mesh = RegionMesh::default();
     for decal in decals {
         for left in [false, true] {
-            if side != Side::Both && (side == Side::Left) != left {
+            if !side.shows(left) {
                 continue;
             }
             let side: Vec<&(&Place, Vec<Vec2>)> = places

@@ -6,7 +6,8 @@ use bevy::{
     time::TimeUpdateStrategy,
 };
 use bevy_human::{
-    bevy_human_hair::{HairMaterial, levels::BUDGETS},
+    HumanResourceLimits,
+    bevy_human_hair::{HairKind, HairMaterial, levels::budgets},
     human_core::recipe::{HairStyle, Skinning},
     prelude::*,
 };
@@ -51,7 +52,7 @@ fn recipe(style: HairStyle) -> HumanRecipe {
 struct Drawn {
     mesh: Handle<Mesh>,
     material: Handle<HairMaterial>,
-    images: [Handle<Image>; 3],
+    images: [Handle<Image>; 2],
     triangles: usize,
     /// The width of a layer of the fiber images.
     width: u32,
@@ -74,10 +75,10 @@ fn drawn(app: &mut App, root: Entity) -> Drawn {
     let (_, _, mesh, material) = found[0];
     let data = world.resource::<Assets<HairMaterial>>();
     let look = data.get(&material.0).unwrap();
-    let images = [&look.color, &look.surface, &look.flow].map(Clone::clone);
+    let images = [&look.fibers, &look.flow].map(Clone::clone);
     let store = world.resource::<Assets<Image>>();
     let widths = images.each_ref().map(|i| store.get(i).unwrap().width());
-    assert_eq!(widths, [widths[0]; 3]);
+    assert_eq!(widths, [widths[0]; 2]);
     let indices = world.resource::<Assets<Mesh>>().get(&mesh.0).unwrap();
     Drawn {
         triangles: indices.indices().unwrap().len() / 3,
@@ -158,7 +159,11 @@ fn a_camera_moves_from_a_crowd_to_a_close_up() {
         }
         let generation = app.world().get::<HumanActive>(root).unwrap().generation;
         let far = drawn(&mut app, root);
-        assert!(far.triangles <= BUDGETS[3], "{}", far.triangles);
+        assert!(
+            far.triangles <= budgets(HairKind::Scalp)[3],
+            "{}",
+            far.triangles
+        );
         let look = |app: &App, drawn: &Drawn| {
             let materials = app.world().resource::<Assets<HairMaterial>>();
             materials.get(&drawn.material).unwrap().look
@@ -173,7 +178,10 @@ fn a_camera_moves_from_a_crowd_to_a_close_up() {
                 active(w, root) == Some(level)
             });
             let hair = drawn(&mut app, root);
-            assert!(hair.triangles <= BUDGETS[level as usize], "{level:?}");
+            assert!(
+                hair.triangles <= budgets(HairKind::Scalp)[level as usize],
+                "{level:?}"
+            );
             assert!(
                 hair.triangles > last * 3 / 2,
                 "{level:?}: {}",
@@ -228,13 +236,12 @@ fn assets(app: &App) -> [usize; 3] {
 }
 
 /// Four actors near, twelve in the middle and sixteen far away. They share what they can,
-/// some change their hair, and a second cycle leaves no more than the first.
+/// some change their hair, and neither the first nor a second crowd leaves anything behind.
 #[test]
 #[ignore = "requires HUMAN_TEST_PACKAGE_ROOT with the real packages"]
 fn a_crowd_shares_its_hair_and_leaves_nothing() {
     let mut app = app();
     let empty = assets(&app);
-    let mut left = Vec::new();
     for cycle in 0..2 {
         let levels = [(L1, 4), (L2, 12), (L3, 16)];
         let levels = levels
@@ -260,28 +267,31 @@ fn a_crowd_shares_its_hair_and_leaves_nothing() {
         let mut images = HashSet::new();
         for &(root, _, level) in &crowd {
             let hair = drawn(&mut app, root);
-            assert!(hair.triangles <= BUDGETS[level as usize]);
+            assert!(hair.triangles <= budgets(HairKind::Scalp)[level as usize]);
             meshes.insert(hair.mesh.id());
             images.extend(hair.images.map(|image| image.id()));
         }
         // Four near actors have four styles.
         assert_eq!(meshes.len(), 4 + 5 + 5);
-        assert_eq!(images.len(), 3 * 3);
+        assert_eq!(images.len(), 3 * 2);
 
-        // A change of the colour keeps the mesh and the images.
-        let (root, style, _) = crowd[20];
-        let before = drawn(&mut app, root);
-        let mut dyed = recipe(style);
-        dyed.hair.as_mut().unwrap().tint = Some("#c8a050".into());
-        let generation = app.world().get::<HumanActive>(root).unwrap().generation;
-        let request = HumanRequest::from_recipe(dyed);
-        app.world_mut().entity_mut(root).insert(request);
-        let newer = |w: &World| w.get::<HumanActive>(root).unwrap().generation > generation;
-        until(&mut app, "the new colour", newer);
-        let after = drawn(&mut app, root);
-        assert_eq!(before.mesh, after.mesh);
-        assert_eq!(before.images, after.images);
-        assert_ne!(before.material, after.material);
+        // A change of the colour keeps the mesh and the images. The handles of this check must not
+        // outlive it, or they would count as a leak below.
+        {
+            let (root, style, _) = crowd[20];
+            let before = drawn(&mut app, root);
+            let mut dyed = recipe(style);
+            dyed.hair.as_mut().unwrap().tint = Some("#c8a050".into());
+            let generation = app.world().get::<HumanActive>(root).unwrap().generation;
+            let request = HumanRequest::from_recipe(dyed);
+            app.world_mut().entity_mut(root).insert(request);
+            let newer = |w: &World| w.get::<HumanActive>(root).unwrap().generation > generation;
+            until(&mut app, "the new colour", newer);
+            let after = drawn(&mut app, root);
+            assert_eq!(before.mesh, after.mesh);
+            assert_eq!(before.images, after.images);
+            assert_ne!(before.material, after.material);
+        }
 
         // Another style replaces only the hair.
         let body = |app: &mut App, root: Entity| {
@@ -322,8 +332,18 @@ fn a_crowd_shares_its_hair_and_leaves_nothing() {
             app.update();
             std::thread::sleep(Duration::from_millis(1));
         }
-        left.push(assets(&app));
-        println!("cycle {cycle}: {empty:?} before, {:?} left", left[cycle]);
+        // The cache keeps idle meshes for the next actor. Which ones depends on the order in which
+        // the actors finish: one that changes its hair gives up a mesh that another one may just
+        // have installed. So empty the cache first: what is left then is a leak.
+        let limits = *app.world().resource::<HumanResourceLimits>();
+        app.world_mut().insert_resource(HumanResourceLimits {
+            mesh_bytes: 0,
+            image_bytes: 0,
+            ..limits
+        });
+        app.update();
+        app.update();
+        assert_eq!(assets(&app), empty, "crowd {cycle} leaves something");
+        app.world_mut().insert_resource(limits);
     }
-    assert_eq!(left[0], left[1], "a second cycle leaves more");
 }

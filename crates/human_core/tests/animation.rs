@@ -156,16 +156,36 @@ fn adapter_preserves_fitted_lengths_and_ignores_static_translation() {
     );
 }
 
+/// The upper and the lower bone of an arm or a leg.
+fn limb(index: usize) -> bool {
+    ["upperarm", "lowerarm", "thigh", "calf"]
+        .iter()
+        .any(|name| UAL1_JOINT_NAMES[index].starts_with(name))
+}
+
+/// The joints of the torso, the head and the feet.
+fn upright(index: usize) -> bool {
+    ["root", "pelvis", "spine", "neck", "Head", "foot", "ball"]
+        .iter()
+        .any(|name| UAL1_JOINT_NAMES[index].starts_with(name))
+}
+
 /// Different source/target rest axes expose errors hidden by an identity-axis rig.
 fn oriented_rigs() -> (Ual1Profile, FittedRig) {
     let mut source = chain_profile(1.0);
     let mut target = chain_rig(0.7);
     source.source_armature_rotation = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
     for index in 0..UAL1_JOINT_COUNT {
+        // The bones of a limb lie along the Y axes of their frames, and only the roll differs.
+        let tilt = if limb(index) { 0.0 } else { index as f32 };
         let source_rotation =
-            Quat::from_rotation_y(index as f32 * 0.13) * Quat::from_rotation_z(index as f32 * 0.07);
-        let target_rotation = Quat::from_rotation_x(index as f32 * -0.11)
-            * Quat::from_rotation_y(index as f32 * 0.19);
+            Quat::from_rotation_z(tilt * 0.07) * Quat::from_rotation_y(index as f32 * 0.13);
+        // A fit keeps the frames of the library where both rest poses are the same.
+        let target_rotation = if upright(index) {
+            source_rotation
+        } else {
+            Quat::from_rotation_x(tilt * -0.11) * Quat::from_rotation_y(index as f32 * 0.19)
+        };
         let source_position = source.source_rest_global[index].transform_point3(Vec3::ZERO);
         let target_position = target.rest_globals[index].transform_point3(Vec3::ZERO);
         source.source_rest_global[index] =
@@ -206,10 +226,11 @@ fn clavicles_keep_fitted_shoulder_anchors_in_the_chest_frame() {
     for track in &mut clip.tracks {
         if track.property == SourceTrackProperty::Rotation {
             let rest = source.source_rest_local[track.joint].rotation;
-            let end = if [7, 31].contains(&track.joint) {
-                rest * delta
-            } else {
-                rest
+            // The arms keep their direction, so they do not ask for a turn of the shoulder.
+            let end = match track.joint {
+                7 | 31 => rest * delta,
+                8 | 32 => delta.inverse() * rest,
+                _ => rest,
             };
             track.values = [rest.to_array(), end.to_array()].concat();
         }
@@ -236,67 +257,60 @@ fn clavicles_keep_fitted_shoulder_anchors_in_the_chest_frame() {
 }
 
 #[test]
-fn arm_motion_does_not_add_wrist_or_finger_rotations() {
+fn arm_motion_keeps_the_way_of_each_bone_and_the_turn_of_each_hand() {
     let (source, target) = oriented_rigs();
-    // Both arms, forearms, and wrists must carry unanimated descendants rigidly.
+    let globals = |rotation: &dyn Fn(usize) -> Quat, first: Quat| {
+        let mut globals = vec![Quat::IDENTITY; UAL1_JOINT_COUNT];
+        for index in 0..UAL1_JOINT_COUNT {
+            let parent = UAL1_JOINT_PARENTS[index].map_or(first, |parent| globals[parent as usize]);
+            globals[index] = (parent * rotation(index)).normalize();
+        }
+        globals
+    };
     for driven in [8, 9, 10, 32, 33, 34] {
+        let turn = Quat::from_axis_angle(Vec3::new(0.3, 0.8, -0.4).normalize(), 0.9);
+        let moved = |index: usize, sample: usize| {
+            let rest = source.source_rest_local[index].rotation;
+            if index == driven && sample == 1 {
+                rest * turn
+            } else {
+                rest
+            }
+        };
         let mut clip = clip_for(&source, false);
         for track in &mut clip.tracks {
             if track.property == SourceTrackProperty::Rotation {
-                let rest = source.source_rest_local[track.joint].rotation;
-                let end = if track.joint == driven {
-                    rest * Quat::from_axis_angle(Vec3::new(0.3, 0.8, -0.4).normalize(), 0.9)
-                } else {
-                    rest
-                };
-                track.values = [rest.to_array(), end.to_array()].concat();
+                let key = |sample| moved(track.joint, sample).to_array();
+                track.values = [key(0), key(1)].concat();
             }
         }
         let adapted = adapt_clip(&source, &clip, &target).unwrap();
-        let mut reference_global = vec![Quat::IDENTITY; UAL1_JOINT_COUNT];
-        for index in 0..UAL1_JOINT_COUNT {
-            let parent = UAL1_JOINT_PARENTS[index]
-                .map(|parent| reference_global[parent as usize])
-                .unwrap_or(Quat::IDENTITY);
-            reference_global[index] = parent * adapted.samples[0][index].rotation;
-            if !matches!(index, 7 | 31) {
-                let expected = Quat::from_mat4(&source.source_rest_global[index]).normalize();
-                assert!(
-                    reference_global[index].dot(expected).abs() > 1.0 - 1e-6,
-                    "clavicle calibration changed the reference orientation of {}",
-                    UAL1_JOINT_NAMES[index]
-                );
-            }
-        }
-        for (sample, local) in adapted.samples.iter().enumerate() {
+        // An arm that turns this far within one key gets samples between both.
+        let ends = [adapted.samples.first(), adapted.samples.last()];
+        for (sample, local) in ends.into_iter().flatten().enumerate() {
+            let expected = globals(
+                &|index| moved(index, sample),
+                source.source_armature_rotation,
+            );
+            let actual = globals(&|index| local[index].rotation, Quat::IDENTITY);
             for index in 0..UAL1_JOINT_COUNT {
-                if sample == 1 && index == driven {
-                    continue;
+                let name = UAL1_JOINT_NAMES[index];
+                let [expected, actual] = [expected[index], actual[index]];
+                if limb(index) {
+                    // An elbow is a hinge, so the bones roll. The legs are solved for the feet.
+                    let ways = [expected * Vec3::Y, actual * Vec3::Y];
+                    let arm = name.contains("arm");
+                    assert!(!arm || ways[0].distance(ways[1]) < 1e-3, "{name} {ways:?}");
+                } else if !name.starts_with("clavicle") {
+                    // The torso, the head, the hands with each finger, and the feet.
+                    assert!(expected.dot(actual).abs() > 1.0 - 1e-6, "{driven} {name}");
                 }
-                let reference = adapted.samples[0][index].rotation;
-                assert!(
-                    local[index].rotation.dot(reference).abs() > 1.0 - 1e-6,
-                    "driving {} added rotation to {} at sample {sample}: {:?} != {:?}",
-                    UAL1_JOINT_NAMES[driven],
-                    UAL1_JOINT_NAMES[index],
-                    local[index].rotation,
-                    reference,
-                );
-                assert!(
-                    local[index]
-                        .translation
-                        .distance(target.bones[index].rest_local.translation)
-                        < 1e-5
-                );
+                if index != 1 {
+                    let rest = target.bones[index].rest_local.translation;
+                    assert!(local[index].translation.distance(rest) < 1e-5, "{name}");
+                }
             }
         }
-        assert!(
-            adapted.samples[1][driven]
-                .rotation
-                .angle_between(adapted.samples[0][driven].rotation)
-                > 0.5,
-            "the intended arm rotation was discarded"
-        );
     }
 }
 

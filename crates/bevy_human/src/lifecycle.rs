@@ -672,7 +672,7 @@ fn install_body(
         world.entity_mut(entity).insert(Visibility::Inherited);
     }
     #[cfg(feature = "hair-motion")]
-    crate::hair_motion::install(world, entity, next.recipe().hair.as_ref(), keys);
+    crate::hair_motion::install(world, entity, next.recipe(), keys);
     #[cfg(feature = "cloth-motion")]
     {
         let wanted = next.recipe().physics.cloth.enabled;
@@ -845,6 +845,18 @@ fn install_skeleton(
     keep_pose: bool,
 ) -> crate::HumanRigChange {
     let generated = &plan.variant.products.generated;
+    // The clothes can change without the skeleton.
+    match &plan.variant.outline {
+        Some(outline) => {
+            let room = crate::playback::ArmRoom::new(outline.clone());
+            world.entity_mut(entity).insert(room);
+        }
+        None => {
+            world
+                .entity_mut(entity)
+                .remove::<crate::playback::ArmRoom>();
+        }
+    }
     if reuse && let Some(mut skeleton) = world.get_mut::<crate::HumanSkeleton>(entity) {
         skeleton.generation = generation;
         let joints = skeleton.joints.clone();
@@ -873,6 +885,7 @@ fn install_skeleton(
             crate::HumanFacialPose,
             crate::HumanRootMotion,
             crate::HumanJointRoles,
+            crate::playback::SkinHelpers,
         )>();
         (before, animation)
     };
@@ -934,7 +947,8 @@ fn install_skeleton(
     };
     let rig_change = crate::HumanRigChange::between(before.as_ref(), Some(&skeleton));
     let roles = crate::HumanJointRoles::resolve(rig.roles(), &skeleton);
-    world.entity_mut(entity).insert((skeleton, roles));
+    let helpers = crate::playback::SkinHelpers::new(rig, &joints);
+    world.entity_mut(entity).insert((skeleton, roles, helpers));
     if let Some(clip) = plan.animation.clone() {
         let base_local = generated
             .pose

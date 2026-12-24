@@ -6,13 +6,14 @@ use crate::{
         TrackProperty, UalNode, UalRig,
     },
 };
+use bevy_human_hair::{HairBuild, HairKind};
 use human_core::{
-    Capabilities, ErrorCode, HumanError, HumanResult, Mat4, Quat, Vec3,
+    Capabilities, ContentDigest, ErrorCode, HumanError, HumanResult, Mat4, Quat, Vec3,
     animation::{
         ClipVariant, PoseChannel, PoseExpression, PoseLibrary, PoseUnit, SourceClip, SourceTrack,
         SourceTrackProperty,
     },
-    build::{GenerationProducts, ResolvedHuman, generate_reusing},
+    build::{GeneratedPart, GenerationProducts, ResolvedHuman, generate_reusing},
     deform::{
         BodyAssets, DeformationProgram, DetailBinding, MacroComponentSpec, MacroGroupSpec,
         MacroLink, RenderSurface, VertexRange,
@@ -36,12 +37,16 @@ pub fn capabilities() -> Capabilities {
     }
 }
 
+/// The fitted hair and the fitted beard of a human, as far as it has them.
+pub type HairBuilds = BTreeMap<HairKind, Arc<HairBuild>>;
+
 /// Core products and the guide data of a live build. A baked rest mesh
-/// already contains the batched surface and needs no guide generation.
+/// already contains the batched surfaces and needs no guide generation.
 pub struct Assembled {
     pub core: GenerationProducts,
-    /// The guides behind the hair surface, which is the last part of the human.
-    pub hair: Option<Arc<bevy_human_hair::HairBuild>>,
+    /// The guides behind the surfaces of the hair and the beard, which are the last parts of
+    /// the human.
+    pub hair: HairBuilds,
 }
 
 impl std::ops::Deref for Assembled {
@@ -55,13 +60,16 @@ impl std::ops::Deref for Assembled {
 pub fn assemble(request: &ResolvedHuman, previous: Option<&Assembled>) -> HumanResult<Assembled> {
     assemble_with(request, previous, |spec| {
         #[cfg(feature = "ips")]
-        if bevy_human_hair::STYLES.contains(&spec.style) {
+        {
             let atlas = bevy_human_hair::ips::atlas(spec.seed)?;
             let layout = bevy_human_hair::ips::guides(spec.shape(), atlas.tiles().len() as u32)?;
-            return Ok(Some((layout, atlas)));
+            Ok(Some((layout, atlas)))
         }
-        let _ = spec;
-        Ok(None)
+        #[cfg(not(feature = "ips"))]
+        {
+            let _ = spec;
+            Ok(None)
+        }
     })
 }
 
@@ -71,83 +79,80 @@ pub type HairData = (
     Arc<bevy_human_hair::FiberAtlas>,
 );
 
-/// Hosts without the native runtime can provide checked arrays and images.
-/// Resolve the request with the identity of the provider in its capabilities.
+/// Hosts without the native runtime can provide checked arrays and images, for the hair and
+/// for the beard. Resolve the request with the identity of the provider in its capabilities.
 pub fn assemble_with(
     request: &ResolvedHuman,
     previous: Option<&Assembled>,
-    provide: impl FnOnce(&bevy_human_hair::HairSpec) -> HumanResult<Option<HairData>>,
+    provide: impl Fn(&bevy_human_hair::HairSpec) -> HumanResult<Option<HairData>>,
 ) -> HumanResult<Assembled> {
-    use bevy_human_hair::{ScalpInput, ScalpLandmarks};
     let mut core = generate_reusing(request, previous.map(|p| &p.core))?;
-    let (Some(spec), Some(key)) = (request.recipe.hair(), core.keys.hair) else {
-        return Ok(Assembled { core, hair: None });
-    };
-    let generated = &core.generated;
-    // The surface of a build is a part of its human.
-    let known = previous.and_then(|p| {
-        let build = p.hair.as_ref().filter(|h| h.key == key)?;
-        let parts = &p.core.generated.attachments;
-        let surface = parts
-            .iter()
-            .find(|part| part.asset == bevy_human_hair::asset())?;
-        Some((build.clone(), surface.clone()))
-    });
-    let (hair, surface) = if let Some(known) = known {
-        known
-    } else if let Some((layout, atlas)) = provide(&spec)? {
-        // Use the unmasked logical indices. The proxy supplies clearance only.
-        let original = &generated.base_surface;
-        let indices = request
-            .body
-            .as_ref()
-            .and_then(|b| b.visible_indices.as_deref())
-            .unwrap_or(&original.indices);
-        let triangles = indices
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .map(|tri| tri.map(|i| original.render_to_logical[i as usize]))
-            .collect::<Vec<_>>();
-        let input = ScalpInput {
-            positions: &generated.logical_positions,
-            triangles: &triangles,
-            landmarks: ScalpLandmarks::hm08(&generated.logical_positions)?,
-            weights: generated.rig.as_ref().map(|r| r.weights.as_slice()),
+    let mut hair = HairBuilds::new();
+    for kind in HairKind::ALL {
+        let spec = request.recipe.hair_of(kind);
+        let (Some(spec), Some(&key)) = (spec, core.keys.hair.get(&kind)) else {
+            continue;
         };
-        let (build, surface) = bevy_human_hair::fit(
-            key,
-            &request.model.logical_positions,
-            input,
-            // The clearance needs no fine triangles.
-            &core
-                .unmasked_body(request.recipe.recipe().geometry.proxy.as_ref())
-                .unrefined(),
-            &layout,
-            &atlas,
-        )?;
-        (Arc::new(build), surface)
-    } else {
-        Arc::make_mut(&mut core.generated)
-            .diagnostics
-            .push(HumanError::new(
+        // The surface of a build is a part of its human.
+        let known = previous.and_then(|p| {
+            let build = p.hair.get(&kind).filter(|h| h.key == key)?;
+            let mut parts = p.core.generated.attachments.iter();
+            let surface = parts.find(|part| part.asset == kind.part())?;
+            Some((build.clone(), surface.clone()))
+        });
+        let fitted = match known {
+            Some(known) => Some(known),
+            None => match provide(&spec)? {
+                Some(data) => Some(fit(request, &core, (kind, key), &data)?),
+                None => None,
+            },
+        };
+        let generated = Arc::make_mut(&mut core.generated);
+        let Some((build, surface)) = fitted else {
+            let style = spec.style.name();
+            generated.diagnostics.push(HumanError::new(
                 ErrorCode::HumanUnsupportedFeature,
-                "/hair",
-                format!(
-                    "no guide program or host data for `{}`; the scalp is bare",
-                    spec.style.name()
-                ),
+                kind.pointer(),
+                format!("no guide program or host data for `{style}`; the skin is bare"),
             ));
-        return Ok(Assembled { core, hair: None });
+            continue;
+        };
+        generated.rest_bounds.min = generated.rest_bounds.min.min(build.bounds.min);
+        generated.rest_bounds.max = generated.rest_bounds.max.max(build.bounds.max);
+        generated.attachments.push(surface);
+        hair.insert(kind, build);
+    }
+    Ok(Assembled { core, hair })
+}
+
+/// Grow a hair or a beard on the fitted human.
+fn fit(
+    request: &ResolvedHuman,
+    core: &GenerationProducts,
+    of: (HairKind, ContentDigest),
+    (layout, atlas): &HairData,
+) -> HumanResult<(Arc<HairBuild>, GeneratedPart)> {
+    use bevy_human_hair::{ScalpInput, ScalpLandmarks};
+    let generated = &core.generated;
+    // Use the unmasked logical indices. The proxy supplies clearance only.
+    let original = &generated.base_surface;
+    let body = request.body.as_ref();
+    let indices = body.and_then(|b| b.visible_indices.as_deref());
+    let indices = indices.unwrap_or(&original.indices).as_chunks::<3>().0;
+    let logical = |tri: &[u32; 3]| tri.map(|i| original.render_to_logical[i as usize]);
+    let triangles = indices.iter().map(logical).collect::<Vec<_>>();
+    let input = ScalpInput {
+        positions: &generated.logical_positions,
+        triangles: &triangles,
+        landmarks: ScalpLandmarks::hm08(&generated.logical_positions)?,
+        weights: generated.rig.as_ref().map(|r| r.weights.as_slice()),
     };
-    let generated = Arc::make_mut(&mut core.generated);
-    generated.rest_bounds.min = generated.rest_bounds.min.min(hair.bounds.min);
-    generated.rest_bounds.max = generated.rest_bounds.max.max(hair.bounds.max);
-    generated.attachments.push(surface);
-    Ok(Assembled {
-        core,
-        hair: Some(hair),
-    })
+    let visible = core.unmasked_body(request.recipe.recipe().geometry.proxy.as_ref());
+    // The clearance needs no fine triangles.
+    let visible = visible.unrefined();
+    let reference = &request.model.logical_positions;
+    let (build, surface) = bevy_human_hair::fit(of, reference, input, &visible, layout, atlas)?;
+    Ok((Arc::new(build), surface))
 }
 
 /// Render and inspection data shared by live builds and verified runtime bakes.
@@ -464,14 +469,7 @@ pub fn clip_source(
     let Some(animation) = recipe.recipe().pose.animation.as_ref() else {
         return Ok(None);
     };
-    let package = packages
-        .iter()
-        .find(|package| package.catalog.animations.contains_key(&animation.asset))
-        .ok_or_else(|| {
-            AssetError::data(&animation.asset, "required animation package is absent")
-        })?;
-    let rig = package.load_ual_rig(package.clip_variant(&animation.asset)?)?;
-    let clip: ImportedClip = package.load_clip_with_rig(&animation.asset, &rig)?;
+    let (rig, clip) = crate::package::load_clip_and_rig(packages, &animation.asset)?;
     Ok(Some(source_clip(&rig, clip)?))
 }
 

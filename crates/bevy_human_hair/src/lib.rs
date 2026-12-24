@@ -1,8 +1,8 @@
-//! Scalp hair for `bevy_human`.
+//! Hair and beards for `bevy_human`.
 //!
-//! The builder has no engine dependency. It takes the hair of a validated recipe
+//! The builder has no engine dependency. It takes the hair or the beard of a validated recipe
 //! ([`HairSpec`]), a [`GuideLayout`] and a [`FiberAtlas`] from the embedded Infinite Props
-//! programs or from the host, and the fitted scalp of a body ([`ScalpInput`]). It gives a
+//! programs or from the host, and the fitted skin of a body ([`ScalpInput`]). It gives a
 //! [`HairBuild`] that one shape on one body, rig and proxy shares. A [`HairFrame`] carries
 //! the per-actor input of the motion.
 //!
@@ -13,8 +13,7 @@
 //! Features: `ips` runs the embedded programs. `render` adds the Bevy plugin and the
 //! hair material. `motion` needs `render` and moves the hair on the GPU.
 //!
-//! See [`STYLES`] for the styles with an embedded layout.
-
+mod beard;
 pub mod build;
 mod chart;
 mod contact;
@@ -37,12 +36,12 @@ pub mod strips;
 
 pub use build::{
     GuideBinding, HairBuild, HairBundle, HairGuide, HairLayer, HairRow, HairStrip, HairSurface,
-    asset, fit, image_key, material,
+    fit, image_key,
 };
 pub use frame::HairFrame;
 pub use human_core::{
-    hair::{HairShape, HairSpec},
-    recipe::{Hair, HairStyle},
+    hair::{HairKind, HairShape, HairSpec, Style},
+    recipe::{Beard, BeardStyle, Hair, HairStyle},
 };
 pub use layout::{FiberAtlas, FiberMap, Guide, GuideLayout, Knot};
 pub use look::HairLook;
@@ -58,18 +57,17 @@ pub use strips::{StrandAttributes, strand_attributes};
 use human_core::{ContentDigest, ErrorCode, HumanError};
 use std::sync::OnceLock;
 
-/// The styles that this generator builds. A recipe can select each style of
-/// [`HairStyle::ALL`], and its hair is built when the style is here.
-pub const STYLES: &[HairStyle] = &HairStyle::ALL;
-
-/// The version of the scalp chart. A change to the chart or to its landmarks changes it.
-const CHART_VERSION: u32 = 1;
+/// The version of the charts of the scalp and of the beard. A change to a chart or to its
+/// landmarks changes it.
+const CHART_VERSION: u32 = 3;
 
 /// The compiled programs of the hair, by name. Every build embeds them. Running them
 /// needs the feature `ips`.
 const FIBERS: &[u8] = include_bytes!("../programs/fibers.iprop");
 const PROGRAMS: &[(&str, &[u8])] = &[
+    ("beard", include_bytes!("../programs/beard.iprop")),
     ("fibers", FIBERS),
+    ("hairline", include_bytes!("../programs/hairline.iprop")),
     (
         "loose_waves",
         include_bytes!("../programs/loose_waves.iprop"),
@@ -89,8 +87,8 @@ const PROGRAMS: &[(&str, &[u8])] = &[
     ),
 ];
 
-/// The identity of this generator: its name and version, the version of the scalp chart
-/// and the content of each embedded program. The build key and the hair product key of a
+/// The identity of this generator: its name and version, the version of the charts and the
+/// content of each embedded program. The build key and the hair product key of a
 /// human with hair include it. Features do not change it, so a server without `ips` and a
 /// client with it compute the same keys.
 pub fn generator() -> ContentDigest {
@@ -115,9 +113,19 @@ pub fn programs() -> impl Iterator<Item = (&'static str, ContentDigest)> {
     programs.map(|(name, bytes)| (*name, ContentDigest::of(bytes)))
 }
 
-/// An error of the hair at the pointer `/hair`.
+/// An error at the pointer `/hair`. [`fit`] and the programs give those of a beard `/beard`.
 pub(crate) fn error(code: ErrorCode, message: impl Into<String>) -> HumanError {
-    HumanError::new(code, "/hair", message)
+    HumanError::new(code, HairKind::Scalp.pointer(), message)
+}
+
+/// Let an error point to the hair of this kind.
+pub(crate) fn of_kind(kind: HairKind) -> impl Fn(HumanError) -> HumanError {
+    move |mut error| {
+        if error.pointer == HairKind::Scalp.pointer() {
+            error.pointer = kind.pointer().into();
+        }
+        error
+    }
 }
 
 #[cfg(test)]

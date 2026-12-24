@@ -44,6 +44,7 @@ fn test_app() -> App {
     );
     let registry = HumanPackageRegistry::from_manifests([
         root.join("human.core/hm08-v1/manifest.human.pack.json"),
+        root.join("human.motion/people-v1/manifest.human.pack.json"),
         root.join("ual.core/desktop-ual1-v3/manifest.human.pack.json"),
     ])
     .unwrap();
@@ -170,13 +171,17 @@ fn a_walker_plays_a_sword_attack_with_a_hit_that_an_interrupt_cancels() {
         .spawn((
             request(),
             HumanCharacter::player(),
-            HumanMotionSet::ual(),
+            HumanMotionSet::people(),
             HumanActionSet::new().with(attack),
         ))
         .id();
     let twin = app
         .world_mut()
-        .spawn((request(), HumanCharacter::player(), HumanMotionSet::ual()))
+        .spawn((
+            request(),
+            HumanCharacter::player(),
+            HumanMotionSet::people(),
+        ))
         .id();
     let deadline = Duration::from_secs(120);
     while !(built(&app, acting)
@@ -397,7 +402,7 @@ fn hidden_l3_action_finishes_once_before_a_portrait_cut() {
             HumanRequest::Recipe(recipe),
             HumanCharacter::npc(),
             HumanLod::Fixed(L3),
-            HumanMotionSet::ual(),
+            HumanMotionSet::people(),
             HumanActionSet::new()
                 .with(HumanAction::ual("attack", "Sword_Attack").with_marker("hit", HIT)),
         ))

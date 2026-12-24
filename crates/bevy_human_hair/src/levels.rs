@@ -10,10 +10,10 @@
 //! The strips keep the layout of the full hair: rows of two vertices, from the root to the
 //! tip over one whole tile of the fiber atlas. So the hair material draws every level.
 use crate::{
-    FiberImages, HairBuild, HairLayer, HairStrip, HairSurface,
+    FiberImages, HairBuild, HairKind, HairLayer, HairStrip, HairSurface,
     layout::{FIRST_AXIS, tile},
     ribbons::forward,
-    strips::smooth,
+    strips::{START, smooth},
 };
 use human_core::{
     Vec2, Vec3,
@@ -24,8 +24,13 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Another version gives other levels from the same hair.
 pub const REDUCTION_VERSION: u32 = 1;
 
-/// The most triangles of the whole hair at each detail level.
-pub const BUDGETS: [usize; 4] = [crate::build::MOST_TRIANGLES, 18_000, 5_000, 900];
+/// The most triangles of a whole hair or beard at each detail level.
+pub const fn budgets(kind: HairKind) -> [usize; 4] {
+    match kind {
+        HairKind::Scalp => [55_000, 18_000, 5_000, 900],
+        HairKind::Beard => [20_000, 7_000, 1_800, 300],
+    }
+}
 
 /// The points of a strip that tell how near two strips are.
 const SAMPLES: usize = 8;
@@ -449,7 +454,7 @@ fn draw(
                 let v = if band {
                     0.1 + 0.5 * row.along
                 } else {
-                    0.012 + 0.988 * reach * row.along
+                    START + (1.0 - START) * reach * row.along
                 };
                 let py = y as f32 + 0.5 + v * (h - 1) as f32;
                 g.uvs
@@ -491,7 +496,7 @@ pub struct HairLevel {
     pub locks: BTreeSet<u32>,
 }
 
-/// Draw a hair at a detail level: at most as many triangles as [`BUDGETS`] has for it.
+/// Draw a hair at a detail level: at most as many triangles as [`budgets`] has for it.
 /// `surface` is the full surface of the build, and `atlas` is its atlas, at any size.
 pub fn reduce(
     build: &HairBuild,
@@ -510,7 +515,7 @@ pub fn reduce(
     }
     let strips = strips(build, surface, atlas);
     let mut tree = Tree::new(&strips);
-    let most = BUDGETS[level as usize];
+    let most = budgets(build.kind)[level as usize];
     loop {
         if let Some(surface) = draw(surface, &strips, &tree, atlas, (level, most)) {
             let clusters = tree.clusters.iter().flatten();

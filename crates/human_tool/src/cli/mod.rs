@@ -118,6 +118,22 @@ pub(super) fn run() -> ToolResult<()> {
             "Fitted",
             out,
         )?,
+        Command::BuildMotion {
+            rig_package,
+            revision,
+            output,
+        } => text::write_import(
+            &application::import(
+                &ImportRequest::BuildMotion {
+                    rig_package,
+                    output,
+                    revision,
+                },
+                &packages,
+            )?,
+            "Wrote",
+            out,
+        )?,
         Command::BuildWardrobe {
             package,
             source_wardrobe,

@@ -16,8 +16,8 @@ import bevy_pbr::render::{
     pbr_lighting::getDistanceAttenuation,
 };
 import bevy_human_hair::render::common::{
-    hair, strand_at, sample_color, sample_surface, sample_flow, sample_lock, strand_coverage,
-    strand_share, sharpen, gray_share, rank_variance, NO_STRAND,
+    hair, strand_at, sample_fiber, sample_flow, lock_values, strand_coverage,
+    strand_share, sharpen, gray_share, rank_variance, NO_PLACE, NO_STRAND,
     VIEW_SHADED, VIEW_COLOR, VIEW_OPACITY, VIEW_TANGENT, VIEW_ROUGHNESS, VIEW_SHADOW,
 };
 import bevy_human_hair::render::fiber::{Fiber, scatter, volume, through_hair, LUMA};
@@ -43,21 +43,24 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 @if(VERTEX_UVS_A)
     let uv = in.uv;
 @if(!VERTEX_UVS_A)
-    let uv = vec2(0.5);
+    let uv = NO_PLACE;
 @if(VERTEX_UVS_B)
     let strand = strand_at(uv, in.uv_b);
 @if(!VERTEX_UVS_B)
     let strand = strand_at(uv, NO_STRAND);
-    let color = sample_color(strand);
-    let surface = sample_surface(strand);
+    let fiber = sample_fiber(strand);
     let flow = sample_flow(strand);
-    // Two random values of the fiber, or their mean where a pixel holds several fibers.
-    let fiber = surface.ba;
+    // The gray rank of the fiber and its spread, or their means where a pixel holds several.
+    // All single hairs show the same tile: the group value of its strip gives each one its rank,
+    // and below its tone.
+    let single = strand.layer == hair.strand_tile;
+    let own_rank = fract(strand.group * 39.55);
+    let ranks = select(vec2(fiber.b, flow.z), vec2(own_rank, 4.0 * own_rank * (1.0 - own_rank)), single);
 @if(VERTEX_COLORS)
     let light = in.color.w;
 @if(!VERTEX_COLORS)
     let light = 1.0;
-    let alpha = strand_coverage(color.a, strand, fiber, light);
+    let alpha = strand_coverage(strand, fiber, flow, light);
     // The hair above the strip thins out toward the edge of the hair as well.
     let buried = 1.0 - (1.0 - light) * (1.0 - strand.edge) * (1.0 - strand.edge);
     let sharp = sharpen(alpha);
@@ -75,8 +78,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Without tangents, the frame follows the texture on the screen.
     let dp1 = dpdx(P);
     let dp2 = dpdy(P);
-    let duv1 = dpdx(uv);
-    let duv2 = dpdy(uv);
+    let duv1 = strand.dx;
+    let duv2 = strand.dy;
     let perp2 = cross(dp2, outward);
     let perp1 = cross(outward, dp1);
     across = normalize(perp2 * duv1.x + perp1 * duv2.x + vec3(1e-9));
@@ -101,7 +104,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let share = strand_share(strand, P);
     var cut = alpha < hair.cutoff;
 @if(HAIR_MULTISAMPLED)
-    out.color.a = sharp * covered_samples(strand, share);
+    out.color.a = sharp * covered_samples(strand, share, flow.w);
 @if(!HAIR_MULTISAMPLED) {
     cut = cut || share < fract(strand.group * 61.7);
     out.color.a = 1.0;
@@ -116,39 +119,44 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // The fiber direction of the atlas, through the fitted frame. The frame of the
     // front face also serves the back face: a fiber keeps its direction.
-    let d = flow.xy * 2.0 - 1.0;
-    let T = normalize(d.x * across + d.y * along + vec3(1e-7));
-    let relief = flow.zw * 2.0 - 1.0;
+    let slope = flow.x * 2.0 - 1.0;
+    let T = normalize(slope * across + sqrt(max(1.0 - slope * slope, 0.01)) * along);
     let side = select(-1.0, 1.0, front);
-    let N = normalize(outward * side * 0.8 + (relief.x * across + relief.y * along) * 0.45);
+    // A lock is round: its fibers face away from its middle.
+    let N = normalize(outward * side + (local.x - 0.5) * 1.1 * across);
 
     // Pigment: the tint, a gradient from the root to the tip and the variation of the
-    // fibers. The rank of a fiber decides whether it is gray, along its whole length.
-    let lum = max(dot(color.rgb, LUMA), 1e-4) / max(hair.mean, 1e-4);
+    // fibers and of their locks. The rank of a fiber decides whether it is gray, along its
+    // whole length.
+    let lock = lock_values(strand, flow.w);
+    let tone = select(1.0, mix(0.4, 1.6, fract(group * 48.31 + 0.2)), single);
+    let lum = max(fiber.r * fiber.r, 1e-4) / max(hair.mean, 1e-4) * tone;
     let gradient = mix(0.88, 1.0, smoothstep(0.0, 0.35, local.y))
         * mix(1.0, 1.08, smoothstep(0.6, 1.0, local.y));
-    let gray = gray_share(fiber, hair.gray.w);
+    let gray = gray_share(ranks, hair.gray.w);
     // Some groups lie deeper in the hair or grew darker.
-    let shade = mix(0.93, 1.05, fract(group * 13.71 + 0.37));
-    let dyed = hair.pigment.rgb * pow(lum, hair.pigment.w) * gradient * shade;
+    let shade = mix(0.90, 1.08, fract(group * 13.71 + 0.37)) * mix(0.90, 1.10, lock.y);
+    // Some hair is redder than the rest.
+    let warm = mix(vec3(0.93, 1.0, 1.07), vec3(1.10, 1.0, 0.90), fract(group * 36.47));
+    let dyed = hair.pigment.rgb * pow(lum, hair.pigment.w) * gradient * shade * warm;
     let grayed = hair.gray.rgb * lum * mix(0.92, 1.0, local.y);
     // Light hair stays below the white point.
     let albedo = min(mix(dyed, grayed, gray), vec3(0.8));
 
-    // Roughness and tilt vary between groups of strips, between small locks and between
-    // fibers, so a highlight breaks up into strands that light up one after another.
-    let lock = sample_lock(strand);
+    // Roughness and tilt vary between groups of strips, a little between small locks and most
+    // between bunches of fibers, so a highlight breaks up into thin strands that light up one
+    // after another.
     let group_rough = mix(0.82, 1.22, fract(group * 5.37 + 0.13));
-    let rough = clamp((0.06 + 0.12 * surface.r) * group_rough * mix(0.85, 1.15, fiber.x), 0.07, 0.2);
-    let tilt = 0.035 + 0.045 * fract(group * 3.71 + 0.29) + 0.08 * (fiber.y - 0.667)
-        + 0.1 * (lock.y - 0.5);
+    let rough = clamp(0.115 * group_rough * mix(0.85, 1.15, fiber.b) * mix(0.9, 1.1, lock.y), 0.07, 0.2);
+    let tilt = 0.035 + 0.045 * fract(group * 3.71 + 0.29) + 0.2 * (flow.y - 0.5)
+        + 0.05 * (lock.y - 0.5);
     let is_orthographic = view_bindings::view.clip_from_view[3].w == 1.0;
     let V = pbr_functions::calculate_view(in.world_position, is_orthographic);
     // Where the fibers of one pixel point in several directions or have several tilts, as
     // at a distance or where strips cross, the reflection widens instead of flickering
     // between them.
     let spread = length(fwidth(T));
-    let width = min(sqrt(rough * rough + 0.04 * spread * spread + 0.027 * rank_variance(fiber)), 0.24);
+    let width = min(sqrt(rough * rough + 0.04 * spread * spread + 0.027 * rank_variance(ranks)), 0.24);
     // Single strands and flyaways are thin. A dense strip is thin only where its fibers
     // thin out, at its sides and its tip.
     let lean = 1.0 - min(local.x, 1.0 - local.x) * 2.0;
@@ -159,7 +167,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     f.albedo = albedo;
     f.width = width;
     f.tilt = tilt;
-    f.gloss = mix(0.3, 1.7, lock.x) * agrees;
+    f.gloss = mix(0.7, 1.3, lock.x) * mix(0.35, 1.65, fract(flow.y * 5.0 + lock.y)) * agrees;
     f.T = T;
     f.N = N;
     f.shell = shell;
@@ -167,11 +175,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     f.silhouette = pow(1.0 - abs(dot(shell, V)), 2.0);
     f.buried = buried;
 
-    // Hair is darker near the scalp, where the strands around it take the light, and
-    // the atlas darkens the inside of each lock.
+    // Hair is darker near the scalp, where the strands around it take the light, and between
+    // the upper fibers of each lock.
     let root = mix(0.7, 1.0, smoothstep(0.0, 0.02, arc));
-    // The occlusion of the atlas only darkens each fiber toward its root.
-    let occlusion = mix(1.0, surface.g, 0.35) * root;
+    let sunk = mix(1.0, fiber.g, 1.0 - 0.6 * strand.fine);
+    let occlusion = root * mix(sunk * sunk, 1.0, 0.25);
 
     let receives = (mesh[in.instance_index].flags & MESH_FLAGS_SHADOW_RECEIVER_BIT) != 0u;
     let view_z = dot(vec4<f32>(
@@ -249,19 +257,21 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var open = vec3(occlusion);
     var open_shine = occlusion;
 @if(SCREEN_SPACE_AMBIENT_OCCLUSION) {
-    let ssao = textureLoad(screen_space_ambient_occlusion_texture, vec2<i32>(in.position.xy - view_bindings::view.viewport.xy), 0i).r;
+    // The occlusion of the screen takes the strips for walls. Light finds a way between fibers.
+    let closed = textureLoad(screen_space_ambient_occlusion_texture, vec2<i32>(in.position.xy - view_bindings::view.viewport.xy), 0i).r;
+    let ssao = mix(0.3, 1.0, closed);
     open = min(open, ssao_multibounce(ssao, albedo));
     open_shine = min(open_shine, ssao);
 }
     let around = surroundings(f, V, P, &ranges);
     let n_dot_v = max(dot(N, V), 1e-4);
-    let deep = mix(0.45, 1.0, buried);
+    let deep = mix(0.55, 1.0, buried);
     let ambient = pbr_ambient::ambient_light(
         in.world_position, N, V, n_dot_v, albedo, vec3(0.0), 1.0, open * deep
     ) + view_bindings::lights.ambient_color.rgb * 0.018 * open_shine * deep;
     let indirect = around.diffuse * open + around.specular * open_shine + ambient;
 
-    let lit = (direct * mix(1.0, occlusion, 0.55) + indirect) * view_bindings::view.exposure;
+    let lit = (direct * mix(1.0, occlusion, 0.75) + indirect) * view_bindings::view.exposure;
 
     if view_mode == VIEW_SHADED {
         var pbr_input = pbr_types::pbr_input_new();

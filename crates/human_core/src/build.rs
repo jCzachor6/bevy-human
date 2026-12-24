@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 /// Bump when a fitted body, its rig or its surfaces change for the same inputs.
 /// This versions derived products only. Keep the recipe and export identity stable.
-pub const GEOMETRY_CACHE_VERSION: u32 = 4;
+pub const GEOMETRY_CACHE_VERSION: u32 = 11;
 
 /// Bump when image processing changes independently of the embedded paint programs.
 pub const PAINT_CACHE_VERSION: u32 = 2;
@@ -102,12 +102,12 @@ impl ResolvedHuman {
             .is_ok()
             .then(crate::skin::programs_digest);
         // The capability check above requires a generator for a recipe with hair.
-        let hair_generator = match &recipe.recipe().hair {
-            Some(_) => {
-                crate::hair::check_scalp(&model)?;
-                capabilities.hair_generator
-            }
-            None => None,
+        let hairy = recipe.recipe().hair.is_some() || recipe.recipe().beard.is_some();
+        let hair_generator = if hairy {
+            crate::hair::check_scalp(&model)?;
+            capabilities.hair_generator
+        } else {
+            None
         };
         let build_key = build_key(
             effective.geometry_digest()?,
@@ -561,6 +561,7 @@ pub fn generate_reusing(
             None => rig.render_weights(&generated.body)?,
         };
     }
+    let face = crate::face::resolved(recipe);
     for (&kind, key) in &keys.face {
         let reused = previous
             .filter(|old| old.keys.face.get(&kind) == Some(key))
@@ -575,7 +576,7 @@ pub fn generate_reusing(
             None => crate::face::build_part(
                 &request.model,
                 &generated.logical_positions,
-                &recipe.face,
+                &face,
                 generated.rig.as_ref().map(|rig| rig.weights.as_slice()),
                 kind,
             )?,

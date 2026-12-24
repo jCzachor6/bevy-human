@@ -164,126 +164,98 @@ fn selected_real_assets_fit_the_declared_corpus_layers_and_proxy() {
     let anchors =
         human_core::face::eye_anchors(&imported.base, &dressed.logical_positions).unwrap();
     for (eye, center) in fitted.into_iter().zip(anchors) {
-        assert!(eye.center.distance(center) < 1e-6);
-        assert!((0.2..0.9).contains(&eye.opening.unwrap()));
+        assert!(eye.distance(center) < 1e-6);
     }
-    // Both eyes share the two root strips and atlas tiles. Only the raised
-    // fans and fine hairs have independent lean, length and root jitter.
-    const BEDS: usize = 5 * (12 + 13);
-    let reflect = human_core::Vec3::new(-1.0, 1.0, 1.0);
-    let half = lashes.positions.len() / 2;
-    assert!((half - BEDS).is_multiple_of(10));
-    assert!((47..=78).contains(&((half - BEDS) / 10)));
-    assert_eq!(lashes.uvs[..half], lashes.uvs[half..]);
-    let distance = |i: usize| (lashes.positions[i] * reflect).distance(lashes.positions[half + i]);
-    assert!((0..BEDS).all(|i| distance(i) < 2e-4));
-    assert!((BEDS..half).any(|i| distance(i) > 2e-4));
-    // The brow mesh has the same triangle layout as the mesh for the painter.
-    // The roots follow the same arch. The hairs on each side vary independently.
-    let atlas = human_core::face::eyebrows::BrowShape::from_face(&default.face).region_mesh();
-    let half = brows.positions.len() / 2;
-    assert_eq!(brows.uvs[..half], brows.uvs[half..]);
-    assert_eq!(brows.indices.len(), 2 * atlas.corners.len());
-    for (&index, &uv) in brows.indices.iter().zip(&atlas.corners) {
-        assert_eq!(brows.uvs[index as usize].to_array(), uv);
-    }
-    let mirror_distance =
-        |i: usize| (brows.positions[i] * reflect).distance(brows.positions[i + half]);
-    let roots = &atlas.regions[0];
-    assert_eq!(roots.name, "roots");
-    for &(triangle, _) in &roots.triangles {
-        let start = triangle as usize * 3;
-        for &i in &brows.indices[start..start + 3] {
-            assert!(mirror_distance(i as usize) < 2e-4);
-        }
-    }
-    assert!((0..half).any(|i| mirror_distance(i) > 2e-4));
-    assert!(
-        brows
-            .uvs
-            .iter()
-            .all(|uv| uv.min_element() >= 0.0 && uv.max_element() <= 1.0)
-    );
-    // An image shows its part on the right side of the character, seen from the front:
-    // on that side (negative X) the image runs to its right edge toward the nose.
-    for (part, count) in [(eyes, eyes.positions.len() / 2), (lashes, BEDS)] {
-        let half = part.positions.len() / 2;
-        let by_x = |index: &usize| part.positions[*index].x;
-        let outer = (0..count)
-            .min_by(|a, b| by_x(a).total_cmp(&by_x(b)))
-            .unwrap();
-        let inner = (0..count)
-            .max_by(|a, b| by_x(a).total_cmp(&by_x(b)))
-            .unwrap();
-        assert!(
-            part.positions[inner].x < 0.0,
-            "the right side is at negative X"
-        );
-        assert!(part.uvs[inner].x > part.uvs[outer].x + 0.5);
-        // The left side is the mirror: there the image runs to its right edge toward
-        // the nose too, which is the direction of negative X.
-        let outer = (half..half + count)
-            .max_by(|a, b| by_x(a).total_cmp(&by_x(b)))
-            .unwrap();
-        let inner = (half..half + count)
-            .min_by(|a, b| by_x(a).total_cmp(&by_x(b)))
-            .unwrap();
-        assert!(part.positions[inner].x > 0.0);
-        assert!(part.uvs[inner].x > part.uvs[outer].x + 0.5);
-    }
-    // The contact shade lies between the two beds. Raised strands start
-    // below both beds and must never sample the shade.
-    for eye in lashes.uvs.chunks_exact(lashes.uvs.len() / 2) {
-        let columns = eye.iter().position(|uv| uv.x == 0.).unwrap() + 1;
-        assert!(matches!(columns, 12 | 13));
-        let (upper, lower) = eye[..BEDS].split_at(columns * 5);
-        assert!(upper[..columns].iter().all(|uv| uv.y == 107.5 / 512.));
-        assert!(
-            upper[columns..2 * columns]
-                .iter()
-                .all(|uv| uv.y == 76.5 / 512.)
-        );
-        assert!(upper[columns..].iter().all(|uv| uv.y <= 76.5 / 512.));
-        let columns = lower.len() / 5;
-        assert!(lower[..columns].iter().all(|uv| uv.y == 109.5 / 512.));
-        assert!(
-            lower[columns..2 * columns]
-                .iter()
-                .all(|uv| uv.y == 117.5 / 512.)
-        );
-        assert!(
-            lower[columns..]
-                .iter()
-                .all(|uv| (117.5 / 512. ..=187.5 / 512.).contains(&uv.y))
-        );
-        assert!(
-            eye[BEDS..]
-                .iter()
-                .all(|uv| (192. / 512. ..=1.).contains(&uv.y))
-        );
-    }
-    // At L1 there are still separate fans. At L2 only the root strips
-    // remain. Each triangle must stay in one of these two atlas areas.
+    // Brows and lashes: both sides have the same layout, first the strips on the skin and on the
+    // eye, then the hairs. The strips mirror each other, and the hairs do not.
     use human_core::{
-        face::FaceKind,
+        Vec3,
+        face::{CORNEA_HEIGHT, FaceKind, strands::Strands},
         lod::{DetailLevel, SurfaceKind, reduce},
     };
-    let mut previous = lashes.indices.len();
-    for level in [DetailLevel::L1, DetailLevel::L2] {
-        let part = reduce(lashes, &[], SurfaceKind::Face(FaceKind::Lashes), level)
-            .unwrap()
-            .geometry;
-        assert_surface(&part);
-        assert!(part.indices.len() < previous);
-        previous = part.indices.len();
-        let raised = |i: u32| part.uvs[i as usize].y >= 192. / 512.;
-        assert_eq!(
-            part.indices.iter().copied().any(raised),
-            level == DetailLevel::L1
-        );
-        for &[a, b, c] in part.indices.as_chunks::<3>().0 {
-            assert!(raised(a) == raised(b) && raised(a) == raised(c));
+    let reflect = Vec3::new(-1.0, 1.0, 1.0);
+    let is_hair = |uv: &human_core::Vec2| uv.y > 0.5;
+    for (part, tolerance) in [(lashes, 3e-4), (brows, 1.5e-3)] {
+        let half = part.positions.len() / 2;
+        let (right, left) = part.uvs.split_at(half);
+        let strips = right.iter().position(is_hair).unwrap();
+        assert!(right[strips..].iter().all(is_hair));
+        assert!(left[strips..].iter().all(is_hair));
+        // A strip runs from the nose to the temple on both sides.
+        for index in 0..strips {
+            // Two rows of a shade can have one row of the image, so take the nearest twin.
+            let mirrored = part.positions[index] * reflect;
+            let apart = (0..strips)
+                .filter(|i| left[*i].distance(right[index]) < 1e-5)
+                .map(|i| part.positions[half + i].distance(mirrored))
+                .fold(f32::MAX, f32::min);
+            assert!(apart < tolerance, "{index}: {mirrored} {apart}");
         }
+        let apart = |i: usize| (part.positions[i] * reflect).distance(part.positions[half + i]);
+        assert!((strips..half).any(|i| apart(i) > 2e-3));
+        assert!(
+            part.uvs
+                .iter()
+                .all(|uv| uv.min_element() >= 0.0 && uv.max_element() <= 1.0)
+        );
+    }
+    // The strips of the lids lie over the cornea, so the eye turns below them, and no lash
+    // passes through the eye.
+    let radius = {
+        let apex = eyes.positions[0].distance(anchors[1]);
+        apex / (1.0 + CORNEA_HEIGHT)
+    };
+    let half = lashes.positions.len() / 2;
+    for (index, (point, uv)) in lashes.positions.iter().zip(&lashes.uvs).enumerate() {
+        let center = anchors[usize::from(index < half)];
+        let height = point.distance(center) / radius;
+        assert!(height > 1.0, "{index}: {height}");
+        // Beside the corners a mound of skin fills the opening, and the strips end on the lid.
+        let over_eye = (0.25..0.75).contains(&uv.x);
+        if !is_hair(uv) && (uv.y - 0.12).abs() < 0.06 && over_eye {
+            assert!(height > 1.0 + CORNEA_HEIGHT, "{index}: {height}");
+        }
+    }
+    // A lash is a tapered, curved hair of a few millimeters, and most of them grow at the temple.
+    let strands = Strands::of(lashes);
+    let roots: Vec<usize> = (0..half)
+        .step_by(2)
+        .filter(|i| is_hair(&lashes.uvs[*i]) && lashes.uvs[*i].x == 0.0)
+        .collect();
+    assert!((160..360).contains(&roots.len()), "{} lashes", roots.len());
+    let mut temple = 0;
+    for &root in &roots {
+        let tip = root + 12;
+        assert_eq!(lashes.uvs[tip].x, 1.0);
+        let length = strands.positions[root].distance(strands.positions[tip]);
+        assert!((5e-4..0.013).contains(&length), "{length}");
+        assert!(strands.widths[tip][0].abs() < 0.4 * strands.widths[root][0].abs());
+        temple += usize::from(strands.positions[root].x < anchors[1].x);
+    }
+    assert!(temple * 2 > roots.len());
+    // A lower level has fewer triangles. From L2 on only the strips remain.
+    for (part, kind) in [(lashes, FaceKind::Lashes), (brows, FaceKind::Eyebrows)] {
+        let mut previous = part.indices.len();
+        for level in [DetailLevel::L1, DetailLevel::L2] {
+            let part = reduce(part, &[], SurfaceKind::Face(kind), level)
+                .unwrap()
+                .geometry;
+            assert_surface(&part);
+            assert!(part.indices.len() < previous);
+            previous = part.indices.len();
+            assert_eq!(part.uvs.iter().any(is_hair), level == DetailLevel::L1);
+        }
+    }
+    // The image of an eye shows the right side of the character, seen from the front: on that
+    // side (negative X) it runs to its right edge toward the nose. The left side is its mirror.
+    let count = eyes.positions.len() / 2;
+    for (first, sign) in [(0, 1.0), (count, -1.0)] {
+        let by_x = |i: &usize| sign * eyes.positions[*i].x;
+        let outer = (first..first + count).min_by(|a, b| by_x(a).total_cmp(&by_x(b)));
+        let inner = (first..first + count).max_by(|a, b| by_x(a).total_cmp(&by_x(b)));
+        let [outer, inner] = [outer, inner].map(Option::unwrap);
+        assert!(by_x(&inner) < 0.0, "the right side is at negative X");
+        assert!(eyes.uvs[inner].x > eyes.uvs[outer].x + 0.5);
     }
     // Teeth: seven rows of 17 vertices for each arch: three rows of the wall, two of the
     // biting face, two of the inner face. The upper arch is first and uses the top half

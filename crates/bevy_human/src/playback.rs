@@ -4,7 +4,12 @@ use crate::{
     face_motion::Motion,
 };
 use bevy::prelude::*;
-use human_core::animation::RootMotionDelta;
+use human_core::{
+    animation::RootMotionDelta,
+    outline::{Clearances, Outline},
+    rig::{FittedRig, Helper, LocalTransform, UAL1_JOINT_COUNT},
+};
+use std::sync::Arc;
 
 type NativeAnimation = (
     Entity,
@@ -69,6 +74,109 @@ pub(crate) fn update_animations(
         for index in 0..count {
             if let Ok(mut transform) = transforms.get_mut(animation.joints[index]) {
                 transform.set_if_neq(Transform::from_matrix(sample.local[index].matrix()));
+            }
+        }
+    }
+}
+
+/// The dressed body that the arms of a human keep out of, and how far they are moved now.
+#[derive(Component)]
+pub(crate) struct ArmRoom {
+    outline: Arc<Outline>,
+    /// Nothing before the first pose, which gets its whole clearance at once.
+    shown: Option<Clearances>,
+}
+
+impl ArmRoom {
+    pub fn new(outline: Arc<Outline>) -> Self {
+        Self {
+            outline,
+            shown: None,
+        }
+    }
+
+    /// The pose of the next frame has the clearance of the last one in itself, or needs none.
+    pub fn start_again(&mut self) {
+        self.shown = Some(Clearances::default());
+    }
+}
+
+/// The arms of a clip lie on the clothes of this human, not in them. This runs on the pose of the
+/// clips and of the game layer, before the corrections of the host. A pose that the host makes itself stays.
+pub(crate) fn clear_arms(
+    time: Res<Time>,
+    mut actors: Query<(&mut ArmRoom, &crate::HumanSkeleton, Has<HumanHostPose>)>,
+    mut transforms: Query<&mut Transform>,
+) {
+    let mut locals = Vec::with_capacity(UAL1_JOINT_COUNT);
+    for (mut room, skeleton, hosted) in &mut actors {
+        if hosted {
+            room.start_again();
+            continue;
+        }
+        let mut moved = false;
+        locals.clear();
+        for joint in skeleton.joints.iter().take(UAL1_JOINT_COUNT) {
+            let Ok(joint) = transforms.get_mut(*joint) else {
+                break;
+            };
+            moved |= joint.is_changed();
+            locals.push(LocalTransform {
+                translation: joint.translation,
+                rotation: joint.rotation,
+                scale: joint.scale,
+            });
+        }
+        if !moved || locals.len() < UAL1_JOINT_COUNT {
+            continue;
+        }
+        let before = room.shown.map(|shown| (shown, time.delta_secs()));
+        room.shown = Some(room.outline.clear(&mut locals, before));
+        for index in room.outline.joints() {
+            if let Ok(mut joint) = transforms.get_mut(skeleton.joints[index]) {
+                let turned = joint.with_rotation(locals[index].rotation);
+                joint.set_if_neq(turned);
+            }
+        }
+    }
+}
+
+/// The helpers of a skeleton: the joint of each one and the joint that it follows.
+#[derive(Component)]
+pub(crate) struct SkinHelpers(Vec<(Entity, Entity, Helper)>);
+
+impl SkinHelpers {
+    pub fn new(rig: &FittedRig, joints: &[Entity]) -> Self {
+        let helpers = rig.helpers().into_iter();
+        Self(
+            helpers
+                .map(|helper| (joints[helper.joint], joints[helper.driver], helper))
+                .collect(),
+        )
+    }
+}
+
+/// The joints that only shape the skin take their parts of the turns of the pose.
+pub(crate) fn follow_joints(skeletons: Query<&SkinHelpers>, mut transforms: Query<&mut Transform>) {
+    for helpers in &skeletons {
+        for (joint, driver, helper) in &helpers.0 {
+            let Ok(driver) = transforms.get_mut(*driver) else {
+                continue;
+            };
+            if !driver.is_changed() {
+                continue;
+            }
+            let own = helper.follow(&LocalTransform {
+                translation: driver.translation,
+                rotation: driver.rotation,
+                scale: driver.scale,
+            });
+            if let Ok(mut transform) = transforms.get_mut(*joint) {
+                transform.set_if_neq(Transform {
+                    translation: own.translation,
+                    rotation: own.rotation,
+                    scale: own.scale,
+                });
             }
         }
     }
