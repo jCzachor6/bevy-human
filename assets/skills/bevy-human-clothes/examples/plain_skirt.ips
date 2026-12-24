@@ -1,0 +1,141 @@
+// A plain wool skirt to below the knee with a woven border. One panel goes around each half of the
+// body, from the middle of the front to the middle of the back. All lengths are in millimeters.
+import body from "body.ips"
+
+asset PlainSkirt {
+  size 512x512
+  output list rect panels
+  output list rect traits
+  output list point sheet
+  output list circle place
+  output list circle fit
+  output list point motion
+  output list rect weaves
+  output list rect seams
+  output list rect spans
+  output list rect hems
+  output list rect finishes
+  output list point cut
+  output list point size
+  output list point limits
+  output list point whole
+  output list rect fabric
+  output list rect dyes
+  output list point used
+  output normal relief
+  output ao shade
+  output clearcoat wear
+  output subsurface dirt
+
+  // The sheet is a square of this size, painted with 512 pixels.
+  const f32 wide = 1000.0
+  const f32 scale = 0.512
+  // The height of the waist on the standard body, the length from there to the hem, and half of the
+  // cloth at the waist and at the hem.
+  const f32 waist = 226.0
+  const f32 length = 640.0
+  const f32 top_width = 560.0
+  const f32 hem_width = 960.0
+  // The nodes of the panel. The tailor cuts finer triangles between them.
+  const i32 rows = 10
+  const i32 cols = 37
+
+  draw {
+    weaves = {0.34, 0.9, 22.0, 30.0}
+    cut = {10.0, 5.0}
+    size = {wide, wide}
+    limits = {13000, 120.0}
+    whole = {1.0, 0.0}
+    fabric = {4.5, 0.42, 0.87, 0.25}
+    // Wool, wool again for the ground of the border, and thread for its pattern.
+    dyes = {70.0, 84.0, 62.0, 1.0}
+    dyes = {58.0, 40.0, 30.0, 1.0}
+    dyes = {186.0, 158.0, 106.0, 2.0}
+    used = {0.25, 0.30}
+    // Cut for both sides. It hangs from the waist (0 cling) and follows the skirt of the body (1).
+    panels = {rows, cols, 1, 0}
+    traits = {0.0, 0.0, 1.0, 100.0}
+    for r in 0..rows {
+      for c in 0..cols {
+        t = float(r) / float(rows - 1)
+        s = float(c) / float(cols - 1)
+        sheet = on_sheet(s, t)
+        // At the waist the cloth lies on the body. Below it hangs as a cone with folds. The way around
+        // the cone is as long as the cloth of the hem: a surplus would fall into one deep fold.
+        w = body.Torso(share = s, height = waist, out = 5.0 + folds(s, t))
+        far = 112.0 + length * t * 0.205 + folds(s, t)
+        down = smoothstep(0.0, 0.25, t)
+        place = {lerp(w.x, far * sin(3.1415927 * s), down), waist - length * t * 0.97, lerp(w.z, 34.0 + far * cos(3.1415927 * s), down)}
+        fit = {5.0, 0.0, 0.0}
+        // The first row holds it while it settles, and everything below swings in the game.
+        held = 0.0
+        if (r == 0) { held = 1.0 }
+        motion = {held, smoothstep(0.02, 0.30, t)}
+      }
+    }
+    // The sides of panel 0 are 0 (top), 1 (the back), 2 (bottom) and 3 (the front). Each half meets the
+    // other one in front and behind.
+    seams = {3, 3, 1, 0}
+    spans = {0, rows - 1, 0, rows - 1}
+    seams = {1, 1, 1, 0}
+    spans = {0, rows - 1, 0, rows - 1}
+    // The band of the waist, and the hem with a border of 34 mm (trim 1, the lozenges).
+    hems = {0, 0, cols - 1, 0}
+    finishes = {3.4, 12.0, 0.0, 0}
+    hems = {2, 0, cols - 1, 0}
+    finishes = {3.0, 14.0, 34.0, 1}
+    paint()
+  }
+
+  // How far the cloth stands out: six folds on each half, deeper on their way down. The waist takes
+  // up a third of the cloth in small gathers.
+  folds(s: f32, t: f32) -> f32 {
+    deep = lerp(lerp(3.0, 9.0, smoothstep(0.0, 0.08, t)), 22.0, smoothstep(0.0, 0.8, t))
+    return deep * (1.0 + cos(6.0 * 6.2831853 * s + 0.7 * sin(6.2831853 * s) * (0.4 + t)))
+  }
+  // A sector of a ring on the sheet.
+  on_sheet(s: f32, t: f32) -> vec2 {
+    angle = (hem_width - top_width) / length
+    inner = top_width / angle
+    turn = angle * (s - 0.5)
+    return {wide * 0.5 + (inner + length * t) * sin(turn), 24.0 + (inner + length * t) * cos(turn) - inner * cos(angle * 0.5)}
+  }
+
+  // The sheet in gray: #d6d6d6 shows the dye as it is. The material adds the weave of the wool.
+  paint() {
+    cloud = noise.mask({0, 0}, {512, 512}, noise.mode_fbm, {0.011, 0.011}, 0.0, seed.initial().fork("cloud"), 5, 0.8, noise.above, 0.2)
+    layer lines(alpha = surface.source_over) {
+      for q in 0..2 { line(on_sheet(float(q), 0.0) * scale, on_sheet(float(q), 1.0) * scale, 3, #ffffff) }
+    }
+    seam = mask.from(lines)
+    layer low(alpha = surface.source_over) {
+      for k in 0..24 { line(on_sheet(float(k) / 24.0, 0.97) * scale, on_sheet(float(k + 1) / 24.0, 0.97) * scale, 26, #ffffff) }
+    }
+    hem = mask.from(low).blur(16.0)
+    rect(0, 0, 512, 512, #cecece)
+    surface.paint(cloud, #e4e4e48c, blend = surface.source_over)
+    surface.paint(seam.blur(2.0), #8c8c8c96, blend = surface.source_over)
+    layer height(alpha = surface.source_over) {
+      rect(0, 0, 512, 512, #808080)
+      surface.paint(seam.blur(1.6), #303030)
+    }
+    layer n(encoding = surface.normal) { surface.paint(height.normal(3.0, 1.0)) }
+    relief = n
+    layer dark(alpha = surface.source_over) {
+      rect(0, 0, 512, 512, #ffffff)
+      surface.paint(seam.blur(3.0), #8c8c8c)
+    }
+    shade = dark
+    layer rub(alpha = surface.source_over) {
+      rect(0, 0, 512, 512, #202020)
+      surface.paint(mask.expand(seam, 3).blur(3.0), #787878)
+      surface.paint(hem, #c8c8c8)
+    }
+    wear = rub
+    layer soil(alpha = surface.source_over) {
+      rect(0, 0, 512, 512, #282828)
+      surface.paint(hem, #f0f0f0)
+    }
+    dirt = soil
+  }
+}
