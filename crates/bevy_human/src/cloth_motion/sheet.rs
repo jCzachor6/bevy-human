@@ -8,10 +8,11 @@
 //!
 //! Only one side of thick cloth gets particles. The lining, and small parts that lie on the
 //! cloth, ride on the vertices next to them.
+use bevy::platform::collections::HashMap;
 use human_core::{Vec3, geometry::RenderGeometry};
 use std::{
     cmp::{Ordering, Reverse},
-    collections::{BTreeMap, BinaryHeap, HashMap, VecDeque},
+    collections::{BTreeMap, BinaryHeap, VecDeque},
 };
 
 /// No particle, or no vertex.
@@ -42,7 +43,8 @@ impl Surface {
     /// the cloth from the band that holds it. `free` has a value for each render vertex.
     pub fn new(geometry: &RenderGeometry, indices: &[u32], free: &[f32]) -> Self {
         // Vertices at one place are one vertex, also where the garment has a seam.
-        let mut known = HashMap::<[i32; 3], u32>::with_capacity(geometry.positions.len());
+        let mut known = HashMap::<[i32; 3], u32>::default();
+        known.reserve(geometry.positions.len());
         let mut surface = Self {
             places: Vec::new(),
             normals: Vec::new(),
@@ -101,13 +103,6 @@ impl Surface {
         }
         neighbors
     }
-
-    /// The area of the cloth that moves, in square meters.
-    pub fn moving_area(&self) -> f32 {
-        let moves = |t: &&[u32; 3]| t.iter().any(|i| self.free[*i as usize] > PINNED);
-        let moving = self.triangles.iter().filter(moves);
-        moving.map(|t| self.area(*t).length()).sum()
-    }
 }
 
 /// Points in cells of one size, to find the ones near a place.
@@ -118,7 +113,7 @@ pub(super) struct Cells {
 
 impl Cells {
     pub fn new(size: f32, points: impl Iterator<Item = (u32, Vec3)>) -> Self {
-        let mut cells = HashMap::<_, Vec<u32>>::new();
+        let mut cells = HashMap::<_, Vec<u32>>::default();
         for (i, place) in points {
             cells.entry(Self::key(size, place)).or_default().push(i);
         }

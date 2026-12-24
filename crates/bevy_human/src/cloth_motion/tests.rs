@@ -457,7 +457,10 @@ fn the_parts_of_the_body_hold_the_dressed_limbs_in_a_jog() {
         weights: &part.skin_weights,
         indices: &part.geometry.indices,
     }));
-    let shape = limbs.shape(body, &skins, &[]);
+    let points = skins.iter().map(|skin| limbs.points(*skin, true));
+    let points = points.collect::<Vec<_>>();
+    let under = points.iter().collect::<Vec<_>>();
+    let shape = limbs.shape(&limbs.points(body, false), &under, &[]);
     let maps = shape.maps.chunks(TURNS * ROWS).collect::<Vec<_>>();
     // The skin of the arms and the legs. Fingers and toes curl out of their parts.
     let bones = &generated.rig.as_ref().unwrap().bones;

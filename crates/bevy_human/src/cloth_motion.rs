@@ -19,6 +19,7 @@ use crate::{
     HumanAnimation, HumanClock, HumanGameDriven, HumanInspection, HumanOwned, HumanPart,
     HumanResourceLimits, HumanSkeleton, HumanSkinning, HumanStage,
     lod::pose::Display,
+    registry::each,
     simulation::{EpochSystems, HumanWind, RootBind, Seen, SimulationEpoch, one_scale, pose},
     skin::{GpuPosed, VisibilitySupport},
     surfaces::{Lease, Residency},

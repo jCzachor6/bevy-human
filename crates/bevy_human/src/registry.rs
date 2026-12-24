@@ -234,7 +234,7 @@ impl Reads {
 
 /// Work on each item, on as many threads as the skin uses. The results have the order of the
 /// items.
-fn each<T: Sync, R: Send>(
+pub(crate) fn each<T: Sync, R: Send>(
     items: &[T],
     work: impl Fn(&T) -> HumanResult<R> + Sync,
 ) -> HumanResult<Vec<R>> {
