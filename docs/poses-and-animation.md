@@ -60,9 +60,39 @@ The body layer runs first. The face layer then starts from that base and rewrite
 declared supplementary mask, so removing an expression restores the current body/animation pose
 without touching unrelated joints.
 
-`human.core` also imports three original native expressions:
-`human.core/expressions/smile`, `surprise`, and `angry`.
-An expression is a weighted map of face units and layers on top of explicit `face_units`.
+### Face units
+
+The units of the eyes and the tongue come from MakeHuman. The others are our own: they move the
+[joints of the expressions](rig-and-skinning.md#joints-of-the-expressions) by millimeters on a face of the usual size, and the way grows with
+the fitted face. Each unit has a range from `-1` to `1`. The ways of several units add up.
+
+| Unit | `1` | `-1` |
+| --- | --- | --- |
+| `JawDrop` | The jaw opens by 20 degrees, and the corners of the mouth go along | - |
+| `JawForward`, `JawSide` | The jaw goes forward, or to the left | Back, or to the right |
+| `LeftSmileCorner`, `RightSmileCorner` | The corner of the mouth goes up and out, the cheek rises | The corner goes down |
+| `LeftLipStretch`, `RightLipStretch` | The corner goes to the side | The corner goes to the middle, as for a round mouth |
+| `LeftUpperLipUp`, `RightUpperLipUp` | The upper lip rises from the teeth | It covers them |
+| `LowerLipDown` | The lower lip bares the lower teeth | It follows a raised upper lip, so the mouth stays closed |
+| `LipsForward` | The lips push forward | They lie flat on the teeth |
+| `LipsPress` | Thin, pressed lips | Loose lips that part |
+| `LowerLipOut`, `ChinUp`, `MouthSide` | A pout, a raised chin, the mouth to the left | The lower lip rolls in; the mouth to the right |
+| `LeftCheekUp`, `RightCheekUp`, `CheeksPuff` | A raised cheek, puffed cheeks | A sunken cheek, sucked in cheeks |
+| `NoseWrinkler`, `NostrilFlare` | A wrinkled nose, wide nostrils | Narrow nostrils |
+| `LeftInnerBrowUp`, `LeftOuterBrowUp`, `LeftBrowDown`, and on the right | The end of the brow beside the nose, the other end, or the whole brow in a frown | The opposite, less |
+| `LeftUpperLidClosed`, `LeftLowerLidUp`, and on the right | A closed upper lid, a raised lower lid | Wide eyes |
+| `LeftEyeturn`, `LeftEyeVertical`, and on the right | The eye turns to the left, or down | To the right, or up |
+
+An expression is a weighted map of face units and layers on top of explicit `face_units`. It can have its own values at half of
+its weight: half of the smile is a friendly one with closed lips, and only the wide smile shows the teeth.
+
+| Expression | Face |
+| --- | --- |
+| `human.core/expressions/smile` | A wide smile with the upper teeth, lifted cheeks and lower lids. At `0.5`, a small, closed smile. |
+| `human.core/expressions/surprise` | Raised brows, wide eyes, and a round, open mouth |
+| `human.core/expressions/angry` | Low brows, narrow lids, pressed lips, and wide nostrils |
+
+A test wears every expression and each unit at both ends on eight people and looks for a tooth in a lip.
 
 Examples:
 

@@ -1,27 +1,37 @@
 //! Rest corrections for the polygon rings of the hm08 lip and eyelid islands.
 //! The first row turns inward to the mouth or socket.
 //! No fitting depends on the paint seed, the camera or the actor's current pose.
-use super::{SIDES, eyelids::fit_lids, layout::lips};
+use super::{SIDES, eyelids::fit_lids, layout::lips, mimic::Mimic, mouth::Interior};
 use crate::{
     HumanRecipe, Vec3,
     geometry::{BaseModel, Corner},
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct RestFace {
     mouth: Vec<Vec<usize>>,
     pub(super) lids: [Vec<Vec<usize>>; 2],
+    /// The joints of the expressions.
+    pub(crate) mimic: Mimic,
+    interior: Interior,
 }
 
 impl RestFace {
-    pub(crate) fn new(mouth: Vec<Vec<Corner>>, lids: [Vec<Vec<Corner>>; 2]) -> Self {
+    pub(crate) fn new(
+        model: &BaseModel,
+        mouth: Vec<Vec<Corner>>,
+        lids: [Vec<Vec<Corner>>; 2],
+    ) -> Self {
         let logical = |grid: Vec<Vec<Corner>>| {
             grid.into_iter()
                 .map(|row| row.into_iter().map(|v| v.logical_vertex as usize).collect())
                 .collect()
         };
+        let mouth: Vec<Vec<usize>> = logical(mouth);
         Self {
-            mouth: logical(mouth),
+            mimic: Mimic::new(model, &mouth),
+            interior: Interior::new(model, &mouth),
+            mouth,
             lids: lids.map(logical),
         }
     }
@@ -42,7 +52,7 @@ impl RestFace {
             || control("mouth/mouth-lowerlip-ext-down|up") < 0.;
         if !open {
             close_mouth(points, &self.mouth);
-            fit_mouth_interior(points, model, &self.mouth[1]);
+            self.interior.fit(points, model, &self.mouth[1]);
         }
         for (rings, (name, _)) in self.lids.iter().zip(SIDES) {
             if let Some(helper) = model.groups.get(name).filter(|v| !v.is_empty()) {
@@ -55,45 +65,6 @@ impl RestFace {
 pub(super) fn smooth(t: f32) -> f32 {
     let t = t.clamp(0., 1.);
     t * t * (3. - 2. * t)
-}
-
-/// Place the top incisors just below the seam. The fitted helper sometimes
-/// ends above the upper lip, leaving only the tongue in view on jaw opening.
-/// Both arches move down together, so the bite keeps its height.
-fn fit_mouth_interior(points: &mut [Vec3], model: &BaseModel, seam: &[usize]) {
-    let mid = 0.5 * (points[seam[0]] + points[seam[lips::HALF]]);
-    let width = seam.iter().map(|&i| points[i].x.abs()).fold(0., f32::max);
-    if let (Some(upper), Some(lower)) = (
-        model.groups.get(super::UPPER_TEETH),
-        model.groups.get(super::LOWER_TEETH),
-    ) {
-        let tip = upper
-            .iter()
-            .map(|&i| points[i as usize])
-            .filter(|p| p.x.abs() < width * 0.25)
-            .map(|p| p.y)
-            .reduce(f32::min);
-        if let Some(tip) = tip {
-            let down = (tip - mid.y + 0.105 * width).clamp(0., 0.17 * width);
-            // A smile pulls the lips and the cheeks against the teeth. The arches of hm08 are a
-            // tenth wider than those of a human and touch the skin at rest, and the lower one does
-            // not close behind the upper one.
-            for (arch, back) in [(upper, 0.065), (lower, 0.135)] {
-                for &i in arch {
-                    let p = &mut points[i as usize];
-                    p.x = mid.x + (p.x - mid.x) * 0.9;
-                    *p -= Vec3::new(0., down, back * width);
-                }
-            }
-        }
-    }
-    if let Some(tongue) = model.groups.get(super::TONGUE) {
-        for &i in tongue {
-            let p = &mut points[i as usize];
-            let front = smooth(1. - (mid.z - p.z) / (2.6 * width).max(1e-5));
-            *p -= Vec3::new(0., 0.18, 0.20) * width * front;
-        }
-    }
 }
 
 /// Evaluate one lip at the same horizontal position as a vertex of the

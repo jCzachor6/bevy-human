@@ -41,7 +41,7 @@ Each field is optional. A recipe without a `face` section gets the five parts wi
 `<part>` is `eyes`, `lashes`, `eyebrows`, `teeth`, or `tongue`.
 
 A seed selects the look of a part: the color family and the fibers of the iris, the size of the pupil,
-the hairs of the brows and the lashes, the shade of the teeth.
+the hairs of the brows and the lashes, the size and the place of each tooth and the shade of all.
 The same seed gives the same result on each platform.
 An input sets one property and does not change the others.
 
@@ -101,7 +101,7 @@ see [build outputs and conversion](exports.md#recipe-conversion-between-releases
 | Eyes | The groups `helper-r-eye` and `helper-l-eye` | A sphere on its fitted helper group, with a diameter of about 32 mm for an adult, and a cornea that stands out by 5% of the radius. It has 19 circles of 48 vertices and two poles. The gaze axis is `+Z`. The image center is on that axis. |
 | Lashes | The fitted eyelids of `hm08` | About 220 upper and 85 lower lashes for each eye of a woman, 110 and 20 for a man, and four strips: the shade of each lid on the eye, the line of the roots, and the tears. |
 | Eyebrows | The skin triangles above each eye | About 600 hairs on each side over a strip on the skin that holds the shade between them. |
-| Teeth | The groups `helper-upper-teeth` and `helper-lower-teeth` | Each arch is a grid of 7 rows by 17 columns: the outer wall from the gum to the biting edge, the biting face, and the inner face, each with its own normals. The edge of the lower front teeth is higher than the helper strip by 17% of the height of the wall, and further in by 7% of it, so that the lower teeth show in an open mouth. `u` is 1 at the center and 0 at the last molar; the upper arch uses the top half of the image. |
+| Teeth | The groups `helper-upper-teeth` and `helper-lower-teeth` | 28 closed crowns, each with 8 rings of 12 vertices, and the gums of both arches. See [the teeth](#the-teeth). |
 | Tongue | The group `helper-tongue` | The helper volume: 226 vertices, 224 quads. The image is projected from above on the rest positions; the center line of the tongue is the right edge of the image. |
 
 The generator builds the parts from the fitted positions, after the body controls and the detail modifiers.
@@ -121,7 +121,7 @@ Without modifiers, a head has exactly the shape that the body targets of `hm08` 
 | --- | --- |
 | Lids | The hidden root of each lid enters the ball of the eye. The free edge is at least 0.4 mm thick at the water line and 0.9 mm at the lashes. The line, the opening, and the crease of the lids stay. |
 | Lips | Lips with a gap close it: each one goes half of the way, and the skin follows less and less. |
-| Teeth and tongue | They go down and back, so they stay behind the lips. |
+| Teeth and tongue | The arch goes close behind the skin of the lips, with its edge just below the line of the mouth. The tip of the tongue rests behind the lower teeth. |
 
 A test compares 15 neutral heads with the plain targets. Outside the lids and the lips every point of the skin has the same place.
 
@@ -133,6 +133,17 @@ bends the view at the cornea, so the iris lies behind it: it stays round from th
 the reflections. A light that shines into the cornea brightens the opposite side of the iris. A wet film with its own
 normal carries the sharp reflections. It covers the iris and, thinner, the white.
 The normals of the mesh are those of the sphere. A viewer without the eye material thus shows a round, glossy eye.
+
+### The teeth
+
+The program `teeth.ips` lists the teeth of an adult in millimeters: the width, the height, and the depth of each crown, how it leans, and eight rings for each
+kind of tooth, from the root to the middle of the biting face. `build-ips.sh` keeps the lists of four variants in `human_core`. The seed
+of the part selects one, and the other half of the mouth has the next one.
+
+The generator sets the crowns side by side on the line of the fitted helper arch and lofts them. The size of the teeth follows the length of that arch. The lower teeth stand
+behind the upper ones, and the jaws of a calm face hang a little apart behind the closed lips. A gum with a thick margin lies around the necks and reaches between the crowns.
+
+The upper teeth follow the head and the lower ones the jaw. The image darkens the teeth from the canines to the molars: lips and cheeks keep the light out, and no lamp of a scene shows that.
 
 ### Brows and lashes
 
@@ -176,7 +187,7 @@ The parts are surfaces of the human, after the fitted attachments, in this order
 | `human.face/parts/eyes` | `human.face/materials/eyes` | Opaque, roughness `0.12` | None |
 | `human.face/parts/lashes` | `human.face/materials/lashes` | Alpha blending, two-sided, roughness `0.7` | None |
 | `human.face/parts/eyebrows` | `human.face/materials/eyebrows` | Alpha blending, two-sided, roughness `0.7` | None |
-| `human.face/parts/teeth` | `human.face/materials/teeth` | Alpha cut-out at `0.5`, two-sided | Roughness, ambient occlusion, clear coat, subsurface scattering, thickness |
+| `human.face/parts/teeth` | `human.face/materials/teeth` | Opaque | Roughness, ambient occlusion, clear coat, subsurface scattering, thickness |
 | `human.face/parts/tongue` | `human.face/materials/tongue` | Opaque | Roughness, ambient occlusion, clear coat |
 
 A roughness map replaces the roughness of the material. A painter that gives no roughness map gives roughness
@@ -253,7 +264,7 @@ Clear the target or put it behind the actor to return smoothly to the authored g
 The plugin needs both fitted eyes and the horizontal, vertical and lid controls of the UAL rig.
 For an empty pose it loads the units from the pinned packages on first use. It samples temporary
 values before it applies the face pose. The values in `HumanFacialPose` stay unchanged. A manual
-lid control on one eye suppresses automatic blinking on that eye. A smile and jaw motion can continue.
+lids of an expression blink too: they close from where the expression has them, and open to it again. An eye that winks stays shut.
 
 The UAL binding measures the opening of each eye about its lid joint. It sets the upper lid
 travel for that eye and gives each section of the margin the same joint weights from the
@@ -301,7 +312,7 @@ Use `--view eye` to inspect the right lid margin and the lashes.
 | `assets/ips/pupil.ips` | 1024 by 1024: sclera, iris, pupil | `crates/human_core/programs/pupil.iprop` |
 | `assets/ips/lashes.ips` | 1024 by 512: the strips of the lids and eight colors of hair. It also lists the lashes. | `crates/human_core/programs/lashes.iprop` |
 | `assets/ips/eyebrows.ips` | 1024 by 512: the bed of a brow and eight colors of hair. It also lists the line and the hairs of the brow. | `crates/human_core/programs/eyebrows.iprop` |
-| `assets/ips/teeth.ips` | 256 by 128: the right half of both arches, with the gums | `crates/human_core/programs/teeth.iprop` |
+| `assets/ips/teeth.ips` | 512 by 256: a cell for each tooth of the half of both arches, and the gum. It also lists the crowns with their rings. | `crates/human_core/programs/teeth.iprop` |
 | `assets/ips/tongue.ips` | 128 by 256: the right half of the tongue, seen from above | `crates/human_core/programs/tongue.iprop` |
 
 The crate `human_core` contains the compiled programs, and the crate `human_face` runs them. A build of this workspace does not compile `.ips` files.
@@ -337,7 +348,8 @@ The meshes use these values of the images. Do not change them in a program only:
   (128 to 191), the line of the roots (192 to 223), and the tears (224 to 255).
 - The top half of the brow image is the bed. It shows the brow from `x = -0.05` to `1.07` and from `y = 1.45` to `-1.45`,
   with 88 pixels for half of the height of the brow.
-- Each crown of the teeth ends at the row `y = 60`; the rows 60 to 67 are clear, and the lower crowns start at the row 68.
+- Each tooth has a cell of 64 by 128 pixels, with its neck at the top. The first incisor has the cell at the right edge, the upper arch is in
+  the top half of the image, and the first 64 columns are the gum.
   The mesh puts the biting edge at `v = 59 / 128`.
 - For the eyes, teeth and tongue the right edge of the image is at the center line of the face.
 

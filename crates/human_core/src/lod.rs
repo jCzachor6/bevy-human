@@ -161,7 +161,9 @@ pub fn reduce(
             surface.compact(false);
         }
         SurfaceKind::Face(FaceKind::Teeth) => {
-            g.indices = strips(g, level);
+            if let Some(indices) = crate::face::teeth::reduced(n, &g.indices, level) {
+                g.indices = indices;
+            }
             surface.compact(true);
         }
         _ => {
@@ -202,40 +204,4 @@ fn eyes(level: DetailLevel) -> Vec<u32> {
         }
     }
     indices
-}
-
-// Tooth bands are independent row-major quad strips. Never connect the two jaws, or a wall to
-// its hard-edged biting surface.
-fn strips(g: &RenderGeometry, level: DetailLevel) -> Vec<u32> {
-    let stride = [1, 2, 3, 5][level as usize];
-    let mut out = Vec::new();
-    let mut quads = g.indices.as_chunks::<6>().0.iter().peekable();
-    while let Some(q) = quads.next() {
-        let first = q[0];
-        let last = *q.iter().max().unwrap();
-        let width = (last - first).saturating_sub(1);
-        if width < 2 {
-            return g.indices.clone();
-        }
-        let mut end = first + 1;
-        while quads.peek().is_some_and(|next| next[0] == end) {
-            end += 1;
-            quads.next();
-        }
-        let mut i = first;
-        while i < end {
-            let j = (i + stride).min(end);
-            if j + width >= g.positions.len() as u32 {
-                return g.indices.clone();
-            }
-            let (a, b, c, d) = (i, j, j + width, i + width);
-            if q[1] == first + 1 {
-                out.extend([a, b, c, a, c, d]);
-            } else {
-                out.extend([a, c, b, a, d, c]);
-            }
-            i = j;
-        }
-    }
-    out
 }

@@ -262,9 +262,33 @@ pub struct ImportedClip {
     pub tracks: Vec<AnimationTrack>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ImportedPoseChannel {
     pub bone: String,
+    /// A quaternion as `xyzw`.
+    #[serde(default = "no_turn", skip_serializing_if = "turns_nothing")]
     pub rotation: [f32; 4],
+    /// Only a face unit moves a bone. In meters, on a face of the usual size.
+    #[serde(default, skip_serializing_if = "moves_nothing")]
+    pub translation: [f32; 3],
+    /// Only a face unit changes the size of a bone.
+    #[serde(default = "same_size", skip_serializing_if = "keeps_size")]
+    pub scale: [f32; 3],
+}
+fn no_turn() -> [f32; 4] {
+    [0.0, 0.0, 0.0, 1.0]
+}
+fn turns_nothing(rotation: &[f32; 4]) -> bool {
+    *rotation == no_turn()
+}
+fn moves_nothing(translation: &[f32; 3]) -> bool {
+    *translation == [0.0; 3]
+}
+fn same_size() -> [f32; 3] {
+    [1.0; 3]
+}
+fn keeps_size(scale: &[f32; 3]) -> bool {
+    *scale == same_size()
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ImportedPoseUnit {
@@ -294,11 +318,15 @@ pub struct ImportedPoseSet {
     pub face: Vec<ImportedPoseUnit>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ImportedExpression {
     pub id: AssetId,
     pub name: String,
     pub description: String,
     pub units: BTreeMap<String, f32>,
+    /// The values at half of the weight, when they are not half of `units`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub half: BTreeMap<String, f32>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SourceFile {
