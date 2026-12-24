@@ -246,7 +246,8 @@ The [table of the units](https://github.com/jCzachor6/bevy-human/blob/main/docs/
 ## Two people in one clip
 
 `human.motion` has a dance: `Couple_Dance_Loop` for him and `Couple_Dance_F_Loop` for her. Give both the same `Transform`, let their
-recipes play these clips, and name the partner. The arms of both then reach until their hands meet, on any two bodies.
+recipes play these clips, and name the partner. The arms of both then reach until their hands meet, on any two bodies. One of them is ready first and starts
+alone, so the other one joins at the time of the partner. The roots stay in their place: keep a circle with a radius of 2 m free around it.
 
 ```rust
 use bevy_human::HumanPartner;
@@ -257,10 +258,14 @@ fn dance(mut commands: Commands, assets: Res<AssetServer>) {
     commands.spawn((HumanRequest::from_asset(assets.load("humans/she.human.json")), place, HumanPartner(man)));
 }
 
-fn start_together(humans: Query<(), (With<HumanRequest>, Without<HumanActive>)>, mut clips: Query<&mut HumanAnimation>, mut done: Local<bool>) {
-    if !*done && humans.is_empty() {
-        *done = true;
-        clips.iter_mut().for_each(|mut clip| clip.seek(0.0));
+fn join_in_time(mut ready: MessageReader<HumanReady>, pairs: Query<(Entity, &HumanPartner)>, mut dancers: Query<&mut HumanAnimation>) {
+    for HumanReady { entity: late, .. } in ready.read() {
+        let pair = pairs.iter().find(|(own, partner)| own == late || partner.0 == *late);
+        let Some((own, partner)) = pair else { continue };
+        let other = if own == *late { partner.0 } else { own };
+        if let Ok([mut late, other]) = dancers.get_many_mut([*late, other]) {
+            late.seek(other.playback.time);
+        }
     }
 }
 ```
