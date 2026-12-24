@@ -93,11 +93,13 @@ asset Hairline {
     turned = -1.0
     if (a < 0.0) { turned = 1.0 }
     if (mode == 1) {
-      // Away from the part. Beside it the hair lies down to its side at once.
+      // Up and away from the part. Beside it the hair turns to its side sooner.
       half = chart.Side(at = part, polar = b, sx = s.sx, sz = s.sz)
       turned = -half.sign
       beside = abs(s.sx * s.down - half.line)
-      way = max(way, lerp(1.35, 0.0, smoothstep(0.02, 0.30, beside)))
+      way = max(way, lerp(0.85, 0.0, smoothstep(0.02, 0.30, beside)))
+      // At the forehead it stands up, as the long hair above it does.
+      rise = rise + 0.55 * smoothstep(1.0, 0.3, far)
     }
     x = s.px
     y = s.py
