@@ -15,6 +15,7 @@ use bevy::{
     },
     time::TimeUpdateStrategy,
     window::ExitCondition,
+    winit::WinitPlugin,
 };
 use bevy_human::{
     HumanAnimation, HumanBuildState, HumanHairMotion, HumanHairMotionStatus, HumanHiddenParts,
@@ -57,7 +58,9 @@ fn render_app() -> App {
                 exit_condition: ExitCondition::DontExit,
                 ..default()
             })
-            .disable::<PipelinedRenderingPlugin>(),
+            .disable::<PipelinedRenderingPlugin>()
+            // The window backend runs only on the main thread, and only once.
+            .disable::<WinitPlugin>(),
     )
     .add_plugins(HumanPlugin)
     .insert_resource(packs())
