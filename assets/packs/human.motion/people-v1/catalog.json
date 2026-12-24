@@ -8,6 +8,16 @@
   "pose_sets": {},
   "expressions": {},
   "animations": {
+    "human.motion/animations/in_place/Couple_Dance_F_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
+    "human.motion/animations/in_place/Couple_Dance_Loop": {
+      "rigs": [
+        "ual.core/rigs/ual1"
+      ]
+    },
     "human.motion/animations/in_place/Listen_F_Loop": {
       "rigs": [
         "ual.core/rigs/ual1"

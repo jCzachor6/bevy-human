@@ -163,6 +163,7 @@ fn small_clip(human: &ExportHuman, variant: ClipVariant) -> AdaptedClip {
         // The last turn is more than half a circle from the first one.
         samples: vec![key(0.0, 0.0), key(1.0, 2.0), key(2.0, 4.0)],
         rest_root: LocalTransform::default(),
+        holds: Vec::new(),
     }
 }
 

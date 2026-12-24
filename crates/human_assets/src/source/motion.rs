@@ -89,6 +89,7 @@ pub fn write_motions(
                     values: track.values.clone(),
                 })
                 .collect(),
+            holds: clip.holds.clone(),
         };
         codec::animation::validate_clip(&imported, Some(&rig), limits)?;
         let expected = format!("{}/animations/{variant}/{}", header.id, clip.source_name);

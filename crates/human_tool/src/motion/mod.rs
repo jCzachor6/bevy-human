@@ -2,6 +2,7 @@
 //! breath and planted feet, solved on the skeleton of the library.
 pub mod body;
 pub mod clips;
+pub mod dance;
 
 use body::Skeleton;
 use clips::{MOTIONS, Motion};
@@ -14,9 +15,6 @@ use human_core::{
 
 /// The package of the clips.
 pub const PACKAGE: &str = "human.motion";
-/// Keys in a second. The motions of people at ease have no faster detail.
-const RATE: f32 = 20.0;
-
 /// The identity and the origin of the package.
 pub fn header(revision: &str) -> MotionHeader {
     let file = |path: &str, text: &str| (path.to_owned(), text.as_bytes().to_vec());
@@ -28,6 +26,7 @@ pub fn header(revision: &str) -> MotionHeader {
         sources: vec![
             file("motion/body.rs", include_str!("body.rs")),
             file("motion/clips.rs", include_str!("clips.rs")),
+            file("motion/dance.rs", include_str!("dance.rs")),
         ],
     }
 }
@@ -44,7 +43,7 @@ pub fn clips(profile: &Ual1Profile) -> Vec<SourceClip> {
 pub fn sample(motion: &Motion, profile: &Ual1Profile) -> SourceClip {
     let id = format!("{PACKAGE}/animations/in_place/{}", motion.name);
     let skeleton = Skeleton::new(profile);
-    let count = (motion.seconds * RATE).round() as usize;
+    let count = (motion.seconds * motion.keys).round() as usize;
     let mut poses: Vec<Vec<LocalTransform>> = (0..count)
         .map(|key| skeleton.solve(&(motion.pose)(key as f32 / count as f32)))
         .collect();
@@ -101,5 +100,6 @@ pub fn sample(motion: &Motion, profile: &Ual1Profile) -> SourceClip {
         source_digest: profile.source_digest,
         duration: motion.seconds,
         tracks,
+        holds: (motion.holds)(),
     }
 }

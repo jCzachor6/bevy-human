@@ -11,6 +11,10 @@ use human_core::{
 /// The values of a pose. Between two poses each value moves on its own.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Pose {
+    /// The place on the floor where the human stands, and where the human faces. All other values are
+    /// seen from there.
+    pub place: Vec3,
+    pub face: f32,
     /// The move of the pelvis from its place between the feet: left, up, to the front.
     pub shift: Vec3,
     /// The turn of the pelvis.
@@ -48,7 +52,7 @@ pub struct Shoulder {
     pub front: f32,
 }
 
-/// Where the wrist is. The three places are blended by their shares.
+/// Where the hand is. The places are blended by their shares.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Arm {
     /// The share of the place that hangs from the shoulder, and that place: out, up, front.
@@ -60,6 +64,10 @@ pub struct Arm {
     /// The share of the place at the chest, from the lower end of the neck.
     pub show: f32,
     pub from_chest: Vec3,
+    /// The share of a point that the palm reaches, seen from the place of the human. Unlike the
+    /// others it is not mirrored for the right arm.
+    pub grasp: f32,
+    pub point: Vec3,
     /// The direction of the elbow: 0 points back, 90 points out to the side.
     pub elbow: f32,
 }
@@ -125,13 +133,45 @@ macro_rules! mix {
     )*};
 }
 mix! {
-    Pose { shift, hips, spine, head, left, right }
+    Pose { place, face, shift, hips, spine, head, left, right }
     Turn { yaw, pitch, roll }
     Side { shoulder, arm, hand, foot }
     Shoulder { up, front }
-    Arm { hang, from_shoulder, rest, from_hips, show, from_chest, elbow }
     Hand { pronation, flex, tilt, curl, spread, thumb, across }
     Foot { out, front, yaw, up, heel, knee }
+}
+
+impl Mix for Arm {
+    /// A place counts by its share, so a hand goes straight from a place at the hips to one at the
+    /// chest.
+    fn mix(self, other: Self, share: f32) -> Self {
+        let part = |a: f32, from: Vec3, b: f32, to: Vec3| {
+            let (a, b) = (a * (1.0 - share), b * share);
+            let whole = a + b;
+            let place = (from * a + to * b) / whole.max(1e-6);
+            (whole, place)
+        };
+        let (hang, from_shoulder) = part(
+            self.hang,
+            self.from_shoulder,
+            other.hang,
+            other.from_shoulder,
+        );
+        let (rest, from_hips) = part(self.rest, self.from_hips, other.rest, other.from_hips);
+        let (show, from_chest) = part(self.show, self.from_chest, other.show, other.from_chest);
+        let (grasp, point) = part(self.grasp, self.point, other.grasp, other.point);
+        Self {
+            hang,
+            from_shoulder,
+            rest,
+            from_hips,
+            show,
+            from_chest,
+            grasp,
+            point,
+            elbow: self.elbow.mix(other.elbow, share),
+        }
+    }
 }
 
 impl Turn {
@@ -170,6 +210,9 @@ fn joint(name: &str) -> usize {
         .position(|joint| *joint == name)
         .expect("a joint of the library")
 }
+
+/// From the wrist to the middle of the palm.
+const PALM: f32 = 0.085;
 
 /// A pose while it is solved: the turn of each joint from the rest pose, and its place.
 struct Solved {
@@ -227,6 +270,12 @@ impl Skeleton {
             self.arm(&mut solved, side, name);
             self.leg(&mut solved, side, name);
         }
+        // The whole body stands somewhere and faces somewhere. The root of the rig stays.
+        let face = Quat::from_rotation_y(pose.face.to_radians());
+        for index in pelvis..UAL1_JOINT_COUNT {
+            solved.turn[index] = face * solved.turn[index];
+            solved.place[index] = pose.place + face * solved.place[index];
+        }
         (0..UAL1_JOINT_COUNT)
             .map(|index| {
                 let global = |index: usize| (solved.turn[index] * self.frame[index]).normalize();
@@ -269,13 +318,22 @@ impl Skeleton {
         // A hanging arm turns with the chest and does not lean with it.
         let front = chest * Vec3::Z;
         let facing = Quat::from_rotation_y(front.x.atan2(front.z));
-        let wrist = side.arm.hang * (shoulder + facing * side.arm.from_shoulder)
+        let point = image(side.arm.point);
+        let palm = point - (point - shoulder).normalize_or_zero() * PALM;
+        let wrist = side.arm.grasp * palm
+            + side.arm.hang * (shoulder + facing * side.arm.from_shoulder)
             + side.arm.rest * (image(solved.place[joint("pelvis")]) + hips * side.arm.from_hips)
             + side.arm.show * (image(solved.place[joint("neck_01")]) + chest * side.arm.from_chest);
         let (upper, lower) = (left("upperarm"), left("lowerarm"));
         let bones = [self.length(upper, lower), self.length(lower, left("hand"))];
         let out = side.arm.elbow.to_radians();
-        let pole = facing * Vec3::new(out.sin(), 0.0, -out.cos());
+        // An elbow lies behind a hand that hangs, below one that reaches forward, and before a raised
+        // one: always across the arm and turned out by the same angle.
+        let line = facing.inverse() * (wrist - shoulder).normalize_or(Vec3::NEG_Y);
+        let across = Vec3::X.cross(line) + Vec3::new(0.0, -0.15, -0.10);
+        let free = Vec3::new(out.sin(), 0.0, -out.cos());
+        let pole = Vec3::X * out.sin() + across.normalize_or(Vec3::NEG_Z) * out.cos();
+        let pole = facing * free.lerp(pole, side.arm.grasp);
         let [first, second, hinge] = reach(wrist - shoulder, bones, pole);
         let turn = |bone: Vec3, joint: usize| frame(hinge, bone) * self.frame[joint].inverse();
         self.set(solved, at("upperarm"), turned(turn(first, upper)));
@@ -287,7 +345,16 @@ impl Skeleton {
             * Quat::from_rotation_z(-hand.flex.to_radians())
             * Quat::from_rotation_x(hand.tilt.to_radians());
         let wrist = left("hand");
-        let global = frame(hinge, second) * palm;
+        let mut global = frame(hinge, second) * palm;
+        if side.arm.rest > 0.0 {
+            // A hand that rests on the hips turns with them. The chest turns the forearm about it.
+            let [pelvis, collar] = [joint("pelvis"), upper].map(|index| self.place[index]);
+            let front = hips * Vec3::Z;
+            let facing = Quat::from_rotation_y(front.x.atan2(front.z));
+            let away = hips * (side.arm.from_hips - (collar - pelvis));
+            let [_, second, hinge] = reach(away, bones, facing * free);
+            global = global.slerp(frame(hinge, second) * palm, side.arm.rest);
+        }
         let hand_turn = global * self.frame[wrist].inverse();
         self.set(solved, at("hand"), turned(hand_turn));
         for (finger, (curl, fan)) in ["index", "middle", "ring", "pinky"]

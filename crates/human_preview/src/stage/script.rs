@@ -74,6 +74,10 @@ pub struct Actor {
     /// What the eyes look at.
     #[serde(default)]
     pub gaze: Gaze,
+    /// The actor who dances with this one, by its index in the script. The hands of both meet when
+    /// their clips hold them. Give both the same place, turn and clip time.
+    #[serde(default)]
+    pub partner: Option<usize>,
     /// The seed of the blinks. Without it the human does not blink.
     #[serde(default)]
     pub blink: Option<u32>,
@@ -200,6 +204,7 @@ impl Actor {
             time: 0.0,
             speed: 1.0,
             gaze: Gaze::Ahead,
+            partner: None,
             blink: None,
             lod: None,
             moves: Vec::new(),

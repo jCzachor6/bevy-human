@@ -4,7 +4,7 @@
 //! translations define every fitted bone length. A source translation moves a
 //! fitted joint only by its scaled difference from the source rest pose. A static
 //! source channel equal to the rest pose, and every static scale channel, is discarded.
-//! The legs are solved for the feet: each ankle takes the scaled path of the source ankle.
+//! The legs are solved for the feet: the ball of each foot takes the scaled path of that of the source.
 //! Elbows and knees bend as hinges, and the collar bones follow the arms.
 mod legs;
 mod limbs;
@@ -14,6 +14,7 @@ pub(crate) use legs::bend;
 use crate::{
     AssetId, ContentDigest, ErrorCode, HumanError, HumanResult, Quat, Vec3,
     profile::ual1::PELVIS_INDEX,
+    reach::Hold,
     recipe::RootMotion,
     rig::{
         FittedRig, LocalTransform, UAL1_JOINT_COUNT, UAL1_JOINT_NAMES, UAL1_JOINT_PARENTS,
@@ -24,7 +25,7 @@ use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Bump whenever adapted output changes for the same source clip and fitted rig.
-pub const ANIMATION_ADAPTER_VERSION: u32 = 6;
+pub const ANIMATION_ADAPTER_VERSION: u32 = 7;
 /// Source samples closer than this are treated as one time.
 const TIME_TOLERANCE: f32 = 1e-6;
 /// A translation or scale channel with a smaller value range is static.
@@ -86,6 +87,8 @@ pub struct SourceClip {
     pub source_digest: ContentDigest,
     pub duration: f32,
     pub tracks: Vec<SourceTrack>,
+    /// When the hands hold those of a partner, in a clip for two humans.
+    pub holds: Vec<Hold>,
 }
 
 impl SourceClip {
@@ -115,6 +118,9 @@ impl SourceClip {
             return Err(animation_error(
                 "clip duration differs from its sample range",
             ));
+        }
+        if !self.holds.iter().all(|hold| hold.is_valid(self.duration)) {
+            return Err(animation_error("a hold lies outside of its clip"));
         }
         Ok(())
     }
@@ -166,6 +172,7 @@ pub struct AdaptedClip {
     pub times: Vec<f32>,
     pub samples: Vec<Vec<LocalTransform>>,
     pub rest_root: LocalTransform,
+    pub holds: Vec<Hold>,
 }
 
 impl AdaptedClip {
@@ -636,6 +643,7 @@ pub fn adapt_clip(
         times,
         samples,
         rest_root: rig.bones[0].rest_local,
+        holds: clip.holds.clone(),
     })
 }
 

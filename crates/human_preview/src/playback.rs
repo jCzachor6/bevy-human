@@ -135,6 +135,7 @@ mod tests {
             times: vec![0.0, 1.0],
             samples: vec![vec![rest; UAL1_JOINT_COUNT]; 2],
             rest_root: rest,
+            holds: Vec::new(),
         };
         HumanAnimation::new(
             root,
