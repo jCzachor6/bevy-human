@@ -9,13 +9,14 @@ use std::{
 };
 
 /// One rendered frame: RGBA bytes in the sRGB space, `scale` times larger than the picture.
+#[derive(Clone)]
 pub(super) struct Frame {
     pub width: usize,
     pub rgba: Vec<u8>,
 }
 
-/// Where the frames go. Frames wait in a short queue, so a slow encoder slows the stage down
-/// and memory stays bounded.
+/// Where the frames go. They wait in a queue. When it is full, a slow encoder slows the stage
+/// down, and memory stays bounded.
 pub(super) struct Writer {
     frames: Option<SyncSender<Frame>>,
     thread: Option<JoinHandle<Result<(), String>>>,
@@ -23,13 +24,19 @@ pub(super) struct Writer {
 
 impl Writer {
     /// Write each frame to `path`: a picture for `.png`, else a video with `fps`.
-    pub fn new(path: PathBuf, size: [u32; 2], scale: u32, fps: u32) -> Result<Self, String> {
+    pub fn new(
+        path: PathBuf,
+        size: [u32; 2],
+        scale: u32,
+        fps: u32,
+        queue: usize,
+    ) -> Result<Self, String> {
         if let Some(folder) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
         }
         let still = path.extension().is_some_and(|e| e == "png");
         let mut video = (!still).then(|| ffmpeg(&path, size, fps)).transpose()?;
-        let (frames, queue) = sync_channel::<Frame>(3);
+        let (frames, queue) = sync_channel::<Frame>(queue);
         let thread = std::thread::spawn(move || {
             for frame in queue {
                 let picture = reduce(&frame, size, scale as usize);

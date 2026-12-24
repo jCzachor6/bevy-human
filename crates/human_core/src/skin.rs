@@ -1095,6 +1095,33 @@ pub fn remap(model: &mut BaseModel) -> bool {
     moved.contains(&true)
 }
 
+/// The region of the skin at a place of the texture of the body, for a model with the layout of
+/// the painted skin. The boxes of the larger islands go around those of the smaller ones.
+pub fn region_at(uv: Vec2) -> Option<Region> {
+    let point = uv * SIZE as f32;
+    let inside = ISLANDS.iter().filter(|([left, top, right, bottom], _)| {
+        (*left..=*right).contains(&point.x) && (*top..=*bottom).contains(&point.y)
+    });
+    let area = |[left, top, right, bottom]: [f32; 4]| (right - left) * (bottom - top);
+    inside
+        .min_by(|a, b| area(a.0).total_cmp(&area(b.0)))
+        .map(|(_, region)| *region)
+}
+
+/// Whether a base model can have the painted skin, or the reason that it cannot. This is the check
+/// of [`layout`] without its images, which take a hundred times as long.
+pub fn check(model: &BaseModel) -> Result<(), String> {
+    static CHECKS: Mutex<BTreeMap<ContentDigest, Result<(), String>>> = Mutex::new(BTreeMap::new());
+    let key = layout_key(model);
+    let mut checks = CHECKS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let check = checks.entry(key);
+    check
+        .or_insert_with(|| matched(&islands(model), &ISLANDS).map(drop))
+        .clone()
+}
+
 /// The layout of a base model, or the reason that the model has no painted skin. A
 /// layout is found one time for each different body layout and then kept.
 pub fn layout(model: &BaseModel) -> Arc<Result<Layout, String>> {

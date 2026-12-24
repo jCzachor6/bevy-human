@@ -6,7 +6,7 @@
 //! cannot run, the same hair follows the skin.
 use crate::{
     HumanAnimation, HumanClock, HumanGameDriven, HumanInspection, HumanOwned, HumanPart,
-    HumanResourceLimits, HumanSkeleton, HumanSkinning,
+    HumanResourceLimits, HumanSkeleton, HumanSkinning, HumanStage,
     lod::pose::Display,
     simulation::{EpochSystems, HumanWind, RootBind, Seen, SimulationEpoch, one_scale, pose},
     skin::{GpuPosed, VisibilitySupport},
@@ -334,7 +334,7 @@ type Root<'a> = (
     Option<&'a HumanAnimation>,
     Option<&'a HumanClock>,
     Has<HumanGameDriven>,
-    Option<&'a Display>,
+    (Option<&'a Display>, Option<&'a HumanStage>),
     &'a SimulationEpoch,
     &'a mut HumanHairMotionStatus,
 );
@@ -395,7 +395,7 @@ fn advance(
         animation,
         clock,
         driven,
-        display,
+        (display, stage),
         epoch,
         mut status,
     ) in &mut roots
@@ -419,6 +419,10 @@ fn advance(
                 let hidden = support.0 && visible.is_some_and(|v| !v.get());
                 if hidden || display.is_some_and(Display::suspended) {
                     return HumanHairMotionStatus::Inactive;
+                }
+                // A cap stands for the hair until its strips are there.
+                if stage == Some(&HumanStage::Simple) {
+                    return HumanHairMotionStatus::Pending;
                 }
                 let skinned = |reason: &str| HumanHairMotionStatus::Skinned(reason.into());
                 if !stock.renders.0 {

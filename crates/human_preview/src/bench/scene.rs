@@ -29,8 +29,8 @@ use bevy::{
 use bevy_human::{
     HumanBuildState, HumanBuildTimes, HumanCharacter, HumanClothMotion, HumanClothMotionStatus,
     HumanFaceMotion, HumanGamePlugin, HumanHairMotion, HumanHairMotionStatus, HumanHiddenParts,
-    HumanInspection, HumanLodState, HumanPackageRegistry, HumanPart, HumanPlugin, HumanRecipe,
-    HumanRequest, HumanResourceLimits,
+    HumanInspection, HumanLodState, HumanPackageRegistry, HumanPart, HumanPlugin, HumanProgressive,
+    HumanRecipe, HumanRequest, HumanResourceLimits, HumanStage,
     human_core::{
         program_time,
         recipe::{self, Animation, RootMotion, Skinning},
@@ -198,6 +198,8 @@ pub fn measure(name: Name, options: &Options) -> Result<Scene, super::Failure> {
     let manifests = discover_manifests(&options.package_root)?;
     let registry = HumanPackageRegistry::from_manifests(&manifests)?;
     let mut stage = Stage::new(name, registry)?;
+    let world = stage.app.world_mut();
+    world.insert_resource(HumanProgressive(!options.complete));
 
     // The scene without humans is complete before the clock starts.
     for _ in 0..30 {
@@ -212,6 +214,16 @@ pub fn measure(name: Name, options: &Options) -> Result<Scene, super::Failure> {
         (recipe, name.place(index))
     });
     let start = stage.start(name, cast.collect())?;
+    if options.start {
+        return Ok(Scene {
+            name: name.text().into(),
+            humans: name.humans(),
+            size: SIZE,
+            start,
+            another: stage.another(name, &recipes[0])?,
+            ..Scene::default()
+        });
+    }
     // The solvers of the hair and of the garments cannot come and go in each round. So the scene
     // stops one after the other, and does all of it twice: a clock that rises while the machine
     // warms up then counts on both sides.
@@ -252,11 +264,7 @@ pub fn measure(name: Name, options: &Options) -> Result<Scene, super::Failure> {
     }
 
     stage.show(Variant::Still);
-    let another = (name.humans() == 1).then(|| {
-        let place = Transform::from_xyz(0.9, 0.0, -0.4);
-        stage.start(name, vec![(another(&recipes[0]), place)])
-    });
-    let another = another.transpose()?;
+    let another = stage.another(name, &recipes[0])?;
 
     let all = [&moving, &still_hair, &still].into_iter().chain(&rounds);
     let all = all.flatten().flat_map(|round| &round.0);
@@ -482,6 +490,18 @@ impl Stage {
     }
 
     /// Ask for humans and take the time until the first picture with all of them.
+    /// A second human in a scene of one.
+    fn another(
+        &mut self,
+        name: Name,
+        recipe: &recipe::HumanRecipe,
+    ) -> Result<Option<Start>, String> {
+        let place = Transform::from_xyz(0.9, 0.0, -0.4);
+        (name.humans() == 1)
+            .then(|| self.start(name, vec![(another(recipe), place)]))
+            .transpose()
+    }
+
     fn start(
         &mut self,
         name: Name,
@@ -506,13 +526,34 @@ impl Stage {
         }
         let elapsed = || request.elapsed().as_secs_f64() * 1e3;
         let mut start = Start::default();
+        let mut there = [false; 2];
         loop {
             let begin = Instant::now();
             let sample = self.frame();
-            start.longest_frame = start.longest_frame.max(sample.main + sample.render);
-            if start.ready == 0.0 && self.ready()? {
+            start.longest_app = start.longest_app.max(sample.main);
+            start.longest_renderer = start.longest_renderer.max(sample.render);
+            // The frame that ended just now has the humans that were there before it.
+            let compiled = self.compiled();
+            let seen = [&mut start.first, &mut start.all];
+            for (seen, there) in seen.into_iter().zip(there) {
+                if *seen == 0.0 && there && compiled {
+                    *seen = elapsed();
+                }
+            }
+            let stages = self.stages(known)?;
+            there = [
+                stages.iter().any(Option::is_some),
+                stages.iter().all(Option::is_some),
+            ];
+            if there[1] && start.first_steps.is_empty() {
+                start.first_steps = self.steps(known);
+            }
+            let complete = stages
+                .iter()
+                .all(|stage| *stage == Some(HumanStage::Complete));
+            if start.ready == 0.0 && complete {
                 start.ready = elapsed();
-            } else if start.ready > 0.0 && self.compiled() {
+            } else if start.ready > 0.0 && compiled {
                 // The frame that ended just now has all humans with all of their shaders.
                 start.picture = elapsed();
                 break;
@@ -528,36 +569,33 @@ impl Stage {
         start.programs_total = milliseconds(spent.total - programs.total);
         start.program_runs = spent.runs - programs.runs;
         start.memory = Footprint::of_this_process();
-        let world = self.app.world();
-        let times = self.roots[known..].iter();
-        let times = times.filter_map(|root| world.get::<HumanBuildTimes>(*root));
-        // The first build does the work that later ones find in the caches.
-        let first = times.max_by_key(|times| {
-            times
-                .stages()
-                .map(|(_, time)| time)
-                .iter()
-                .sum::<Duration>()
-        });
-        if let Some(times) = first {
-            let stages = times.stages().into_iter();
-            start.stages = stages
-                .map(|(name, time)| (name.into(), time.as_secs_f64() * 1e3))
-                .collect();
-        }
+        start.stages = self.steps(known);
         Ok(start)
     }
 
-    fn ready(&self) -> Result<bool, String> {
+    /// The steps of the build that took longest: it did the work that others find in the caches.
+    fn steps(&self, known: usize) -> Vec<(String, f64)> {
         let world = self.app.world();
-        for root in &self.roots {
-            match world.get::<HumanBuildState>(*root) {
-                Some(HumanBuildState::Ready) => {}
-                Some(HumanBuildState::Failed(error)) => return Err(error.to_string()),
-                _ => return Ok(false),
-            }
-        }
-        Ok(true)
+        let times = self.roots[known..].iter();
+        let times = times.filter_map(|root| world.get::<HumanBuildTimes>(*root));
+        let steps = times.map(|times| times.stages());
+        let longest =
+            steps.max_by_key(|steps| steps.iter().map(|(_, time)| *time).sum::<Duration>());
+        let steps = longest.into_iter().flatten();
+        steps
+            .map(|(name, time)| (name.into(), time.as_secs_f64() * 1e3))
+            .collect()
+    }
+
+    /// What is there of each human that was asked for after the first ones.
+    fn stages(&self, known: usize) -> Result<Vec<Option<HumanStage>>, String> {
+        let world = self.app.world();
+        let stage = |root: &Entity| match world.get::<HumanBuildState>(*root) {
+            Some(HumanBuildState::Ready) => Ok(world.get::<HumanStage>(*root).copied()),
+            Some(HumanBuildState::Failed(error)) => Err(error.to_string()),
+            _ => Ok(None),
+        };
+        self.roots[known..].iter().map(stage).collect()
     }
 
     /// Whether no shader is on its way.

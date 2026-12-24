@@ -35,6 +35,12 @@ struct Options {
     /// The measured frames of a variant in a round.
     #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u32).range(1..))]
     frames: u32,
+    /// Show no simple form of a human before its details are there.
+    #[arg(long)]
+    complete: bool,
+    /// Measure only how the humans appear, and no frame after that.
+    #[arg(long)]
+    start: bool,
     /// Write all values to this file.
     #[arg(long)]
     json: Option<PathBuf>,
@@ -93,6 +99,9 @@ fn apart(name: scene::Name, options: &Options) -> Result<Scene, Failure> {
         .stdout(Stdio::piped());
     for recipe in &options.recipes {
         command.arg("--recipe").arg(recipe);
+    }
+    for (name, set) in [("--complete", options.complete), ("--start", options.start)] {
+        command.args(set.then_some(name));
     }
     if let Some(folder) = &options.pictures {
         std::fs::create_dir_all(folder)?;

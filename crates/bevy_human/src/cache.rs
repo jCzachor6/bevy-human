@@ -37,6 +37,13 @@ impl<K: Ord + Clone, V> Cache<K, V> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Whether the value is here. Does not wait for a worker that builds it.
+    pub fn contains(&self, key: &K) -> bool {
+        let state = self.lock();
+        let value = state.live.get(key);
+        value.is_some_and(|value| value.strong_count() != 0)
+    }
+
     pub fn best<S: Ord>(&self, score: impl Fn(&V) -> S) -> Option<Arc<V>> {
         self.lock()
             .live

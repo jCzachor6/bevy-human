@@ -106,7 +106,7 @@ impl ResolvedHuman {
             .as_ref()
             .map(|a| digest(&(&a.asset, package(&a.asset))))
             .transpose()?;
-        let fallback = r.surface.material.is_none() && crate::skin::layout(&self.model).is_err();
+        let fallback = r.surface.material.is_none() && crate::skin::check(&self.model).is_err();
         let variant = digest(&(self.build_key, coverage, pose, clip, materials, fallback))?;
         Ok(ProductKeys {
             body,
