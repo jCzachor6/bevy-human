@@ -45,6 +45,9 @@ pub struct Script {
     /// The actors appear in a simple form first, as in a game. Without it they appear complete.
     #[serde(default = "yes")]
     pub progressive: bool,
+    /// Keep the painted images in this folder, relative to the script. The next run reads them.
+    #[serde(default)]
+    pub disk: Option<PathBuf>,
     pub actors: Vec<Actor>,
     /// The camera at given times. Between two shots it moves smoothly.
     pub camera: Vec<Shot>,
@@ -345,6 +348,7 @@ impl Script {
             lamps: Vec::new(),
             appears: false,
             progressive: true,
+            disk: None,
             actors,
             camera: vec![shot],
         }
@@ -416,6 +420,7 @@ impl Script {
         for actor in &mut script.actors {
             actor.recipe = folder.join(&actor.recipe);
         }
+        script.disk = script.disk.map(|disk| folder.join(disk));
         script.check()?;
         Ok(script)
     }
