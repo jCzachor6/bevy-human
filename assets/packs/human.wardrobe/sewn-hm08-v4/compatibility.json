@@ -1,0 +1,41 @@
+[
+  {
+    "id": "human.core/models/hm08",
+    "digest": [
+      101,
+      63,
+      126,
+      240,
+      151,
+      37,
+      239,
+      36,
+      69,
+      253,
+      92,
+      47,
+      177,
+      26,
+      167,
+      183,
+      141,
+      132,
+      100,
+      21,
+      165,
+      254,
+      129,
+      88,
+      12,
+      0,
+      2,
+      19,
+      43,
+      148,
+      161,
+      94
+    ],
+    "logical_vertices": 18958,
+    "decision": "Garments sewn on the hm08 rest pose by human_clothes. The scales of the offsets follow MakeClothes (MIT, Copyright (c) 2019 makehumancommunity)."
+  }
+]
