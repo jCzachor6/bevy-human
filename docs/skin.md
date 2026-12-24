@@ -11,6 +11,7 @@ of the body: lips, eyelids, nose, ears, nails, palms and soles, areolas, the ins
 of the eyelids, and lines on the lips and the knuckles. It also gives the skin its zones: more blood in the
 cheeks, the nose, the ears and the knuckles, thin skin at the temples and under the eyes, and a browner face,
 neck and hand from the sun. The layers add fine facial detail, blush, age marks, freckles, moles, a shaved beard, the roots of the hair, and dirt. Each layer has its own seed, inputs, and switch.
+The [makeup](makeup.md) of a recipe lies over all of them.
 
 ## Recipe
 

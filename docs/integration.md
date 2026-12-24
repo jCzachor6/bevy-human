@@ -192,7 +192,8 @@ unavailable, loading fails.
 A recipe is a JSON file with the extension `.human.json`. It names the packages, the body shape,
 the clothes, the face parts, the skin, the rig, and an optional clip. The `face` section gives each human its own eyes,
 eyelashes, eyebrows, teeth, and tongue from a seed; see [face parts](face.md). The `skin` section gives each human
-its own painted skin: a tone, freckles, moles, blush, and age marks; see [painted skin](skin.md).
+its own painted skin: a tone, freckles, moles, blush, and age marks; see [painted skin](skin.md). The `makeup` section
+paints makeup over it; see [makeup](makeup.md).
 See the [example recipes](../assets/humans),
 the [JSON Schema](../schemas/human.schema.json), and the [semantic contract](../schemas/human.contract.md).
 

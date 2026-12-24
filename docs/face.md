@@ -3,7 +3,7 @@
 The `face` section of a recipe builds the eyes, the eyelashes, the eyebrows, the teeth, and the tongue of a human.
 No package supplies these parts. `human_core` builds their meshes on the fitted body.
 Five [Infinite Props](https://infiniteprops.dev) programs paint their images when the human is built.
-The skin of the body has programs of its own: see [painted skin](skin.md).
+The skin of the body has programs of its own: see [painted skin](skin.md). So does the [makeup](makeup.md).
 
 Without modifiers the face is [the one of the model](#the-head-of-the-model), the MakeHuman II `hm08` body. The generator only seats
 the lips and the eyelids before it builds the face parts. The source model and the recipe stay unchanged.

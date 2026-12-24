@@ -56,6 +56,7 @@ All recipe numbers must be finite. Do not silently clamp invalid values.
 | `skin.layers` | Empty: each layer is on with the seed of the skin | Map from a layer name to `enabled` (default `true`), `seed` (default `null`), and `inputs` (default empty) |
 | `hair` | Absent: a bare scalp | See "Scalp hair" |
 | `beard` | Absent: clean shaven | See "Beards" |
+| `makeup` | Absent: no makeup | See "Makeup" |
 | `attachments` | Empty | Explicit ordered choices |
 | `attachments[].inputs` | Absent: the look of the garment | See "Dyes, wear and dirt" |
 | `geometry.origin` | `feet` | `feet` or `source` |
@@ -72,7 +73,7 @@ All recipe numbers must be finite. Do not silently clamp invalid values.
 | `animation.root_motion` | `in_place` | `in_place`, `preserve`, or `extract` |
 | `metadata` | Empty object | Bounded application data; excluded from geometry identity |
 
-Partial `body`, `phenotype`, `surface`, `face`, face part, `skin`, skin layer, `hair`, `geometry`, and `pose` objects fill omitted fields from these defaults. A `hair` object requires `style`.
+Partial `body`, `phenotype`, `surface`, `face`, face part, `skin`, skin layer, `hair`, `makeup`, part of the makeup, `geometry`, and `pose` objects fill omitted fields from these defaults. A `hair` object requires `style`.
 For example, an explicitly changed phenotype channel must still produce a valid total with the remaining channels.
 There is no implicit symmetry, randomization, LOD, subdivision, or fallback to a similar asset.
 The face parts and painted skin use seeds and the symmetry rules below. The seeds of the brows and the lashes select their hairs, which are mesh geometry.
@@ -249,6 +250,39 @@ The same skin values give the same images on each supported platform, with any n
 `surface.tint_srgba`, `surface.roughness`, and `surface.metallic` apply to the painted skin.
 `surface.roughness` replaces its roughness map.
 
+## Makeup
+
+The optional `makeup` object paints makeup over the painted skin. Without it the face wears none.
+It has the parts `eyeshadow`, `eyeliner` and `lipstick`, painted in this order after all layers of the skin.
+A part that the object does not name is not worn. A part has `enabled` (default `true`), `seed` (default `null`)
+and `inputs` (default empty), as a layer of the skin has. A part without a seed uses `makeup.seed`, and if that
+is `null`, the seed of the skin. An input that the recipe does not set is rolled for a natural look.
+Inputs follow the rules of the face parts. Their errors have the pointer `/makeup/<part>/inputs/<input>`.
+
+| Part | Input | Value |
+| --- | --- | --- |
+| `eyeshadow` | `tint` | Color in the crease and at the outer corner |
+| `eyeshadow` | `lid` | Color on the lid up to its fold |
+| `eyeshadow` | `strength` | `[0,1]`: how dense the powder is |
+| `eyeshadow` | `height` | `[0,1]`: how far up it goes, from 7 mm to 14 mm above the lashes |
+| `eyeshadow` | `outer` | `[0,1]`: how far it goes past the outer corner, from 1.5 mm to 10 mm |
+| `eyeshadow` | `lower` | `[0,1]`: how much of it is below the eye |
+| `eyeshadow` | `shimmer` | `[0,1]`: from dry powder to satin |
+| `eyeliner` | `tint` | Color of the line |
+| `eyeliner` | `strength` | `[0,1]`: how dense the line is |
+| `eyeliner` | `width` | `[0,1]`: from a line of 0.8 mm to one of 4 mm |
+| `eyeliner` | `wing` | `[0,1]`: how long the wing at the outer corner is |
+| `eyeliner` | `lower` | `[0,1]`: how strong the line below the eye is, and how far it goes toward the nose |
+| `eyeliner` | `smudge` | `[0,1]`: from a sharp line to a smoky one |
+| `lipstick` | `tint` | Color of the lips |
+| `lipstick` | `strength` | `[0,1]`: how dense the color is |
+| `lipstick` | `gloss` | `[0,1]`: from matt to wet |
+| `lipstick` | `fullness` | `[0,1]`: how far the color goes, as `lip_fullness` of the skin, which it follows when the recipe sets only that |
+
+The makeup covers the skin: its color, roughness, occlusion and clear coat replace those of the skin as far as it
+covers it. Both sides of the face have the same makeup. Eyeshadow and eyeliner lie on the fitted lids of the body,
+so the images of a skin that wears them belong to that body.
+
 ## Scalp hair
 
 Version `0.7.0` adds the optional `hair` object. Without it the scalp is bare. The generator of this project
@@ -359,17 +393,17 @@ Inline input uses the same range and bounds checks as file input.
 Expanded defaults must also fit the selected read limits.
 
 Canonical output expands native defaults, sorts UTF-8 object keys, and keeps array order.
-It omits an absent `hair` object, so a recipe without hair keeps its encoding.
+It omits an absent `hair`, `beard` or `makeup` object, so a recipe without one keeps its encoding.
 Use compact `serde_json` finite-number encoding from the locked dependency set and normalize negative zero to `0`.
 This is the project's own canonical encoding, not an RFC 8785 claim.
 Geometry digests exclude `id`, `metadata`, surface factors, attachment materials, initial playback,
-paint settings, and the `skin` and `physics` sections. Each face part contributes its `enabled` flag.
+paint settings, and the `skin`, `makeup` and `physics` sections. Each face part contributes its `enabled` flag.
 Enabled eyebrows and lashes also contribute their effective seed and their resolved inputs except `tint` and `gray`.
 The digest excludes the other face seeds and inputs. The hair contributes its style, effective seed,
 length, density, and effective curl, and excludes `tint`, `gray`, and `motion`.
 Resolved build keys also fill catalog detail defaults, discard disabled attachments,
 sort the selected package lock, and include package/model content digests, the content digests
-of the programs of the enabled face parts, one content digest of all skin programs when the model has the skin layout,
+of the programs of the enabled face parts, one content digest of all programs of the skin and the makeup when the model has the skin layout,
 the identity of the hair generator when the recipe has hair, and generator version.
 Active attachment order is significant. Material and playback identities use separate caches.
 Do not promise identical floating-point geometry across architectures.
