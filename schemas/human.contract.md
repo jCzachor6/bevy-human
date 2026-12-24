@@ -139,17 +139,18 @@ The right side of the face shows the image. The left side shows its mirror image
 Each side is built on the anchors of that side, so a face that is not symmetric keeps its shape.
 
 The eyebrows and the lashes are hairs of mesh geometry. The effective seed of the part selects one of four variants, and the
-other side has the next variant. Both sides have the same shape. The inputs of these parts change the mesh, except `tint` and `gray`,
-which change only the image. One image serves both sides and every seed.
+other side has the next variant. Both sides have the same shape. The inputs of these parts change the mesh. `tint` and `gray` change
+only the image, and `bushy` changes both. One image serves both sides and every seed.
 
 An input of the eyebrows or the lashes that the recipe omits follows from the other fields:
 
 - `eyebrows.tint` is `hair.tint`, darker by up to 36% beside light hair. `lashes.tint` is darker again. Without a hair tint, both follow
   the color that the generator gives to the hair.
 - `eyebrows.gray` is `0.7 * hair.gray^1.5`.
-- The shapes run between the values of a woman and of a man with `body.gender`. The seed varies those of the brows.
+- `eyebrows.bushy` rises smoothly from 0 to 1 between the values 0.15 and 0.85 of `body.gender`. The usual shape of the brows follows it.
+- The other shapes run between the values of a woman and of a man with `body.gender`. The seed varies those of the brows.
 
-The shape inputs of the eyebrows in a recipe count from these usual brows: `thickness`, `arch`, and `fullness` scale them, and `height` adds to theirs. The result stays in the range of the input.
+The shape inputs of the eyebrows in a recipe count from these usual brows: `thickness`, `arch`, `fullness`, and `length` scale them, and `height` adds to theirs. The result stays in the range of the input.
 
 A seed selects each property of an image. An input replaces one property and does not change the others.
 A color is the string `#rrggbb` with hexadecimal digits in upper or lower case.
@@ -169,10 +170,12 @@ Reject a value of the incorrect kind and a number outside its range with `HUMAN_
 | `lashes` | `lower` | `[0,1.5]`, scale of the lower lashes |
 | `eyebrows` | `tint` | Color of the brow hairs |
 | `eyebrows` | `gray` | `[0,1]`, fraction of gray hairs |
+| `eyebrows` | `bushy` | `[0,1]`: a groomed brow, or a bushy one |
 | `eyebrows` | `thickness` | `[0.25,1.5]`, scale of the height of the brow |
 | `eyebrows` | `arch` | `[0,2]`, scale of the height of the arch |
 | `eyebrows` | `height` | `[-1,1]`, place of the brow above the eye, in steps of 3 mm |
 | `eyebrows` | `fullness` | `[0.2,1.5]`, scale of the number of hairs |
+| `eyebrows` | `length` | `[0.5,1.6]`, scale of the length of the hairs |
 | `teeth` | `tint` | Color of the teeth |
 | `tongue` | `tint` | Color of the tongue |
 
