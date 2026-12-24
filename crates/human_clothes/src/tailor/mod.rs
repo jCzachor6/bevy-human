@@ -390,7 +390,11 @@ pub fn settle(pattern: &Pattern, form: &Form, under: &[Under<'_>]) -> HumanResul
                 })
                 .collect(),
             ties: Vec::new(),
-            layers: pattern.layers,
+            layers: if level == 0 {
+                0.
+            } else {
+                pattern.layers.min(spacing * 0.001 * 0.9)
+            },
             friction: 0.35,
         };
         cloth.settle(

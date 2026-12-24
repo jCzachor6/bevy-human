@@ -12,9 +12,6 @@ use std::collections::HashMap;
 const CELL: f32 = 0.04;
 /// The size of a cell of the distance field.
 const FIELD_CELL: f32 = 0.006;
-/// The room of the field around the body. A wide skirt stands far behind the back, and nothing
-/// keeps cloth off it beyond the field. To the sides the arms make the field wide.
-const ROOM: Vec3 = Vec3::new(0.09, 0.09, 0.3);
 
 type Key = [i32; 3];
 
@@ -160,7 +157,7 @@ impl Form {
                 },
             ],
             FIELD_CELL,
-            ROOM,
+            0.09,
         );
         let reference = model.logical_positions.clone();
         let part = |surface: &Surface, keep: &dyn Fn(Vec3) -> bool| -> Vec<[u32; 3]> {
@@ -261,7 +258,7 @@ impl Form {
                 triangles: &self.torso,
             }],
             FIELD_CELL,
-            Vec3::splat(0.35),
+            0.35,
         );
         for side in [1., -1.] {
             let balls: Vec<(Vec3, f32)> = arms

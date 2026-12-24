@@ -401,7 +401,7 @@ impl Cloth {
                 }
             }
             if self.layers > 0. {
-                layers.keep_apart(step, p, &w, &self.triangles);
+                layers.keep_apart(step, p, &w);
             }
             for i in 0..n {
                 if w[i] == 0. {
@@ -457,60 +457,30 @@ impl Cloth {
     }
 }
 
-/// A vertex near a triangle of another layer.
-#[derive(Clone, Copy)]
-struct Contact {
-    vertex: u32,
-    triangle: u32,
-    /// The side of the triangle where the vertex belongs: 1 along its normal, -1 against it.
-    side: f32,
-}
-
-/// Keeps the layers of one cloth apart: a vertex stays on its side of the triangles near it, so
-/// one fold cannot pass through another, however coarse the mesh is.
+/// Keeps the layers of one cloth apart. Vertices act as small balls.
 struct Layers {
     distance: f32,
-    /// The size of a cell for the search.
-    cell: f32,
-    /// The contacts of the next steps, by vertex and triangle.
-    contacts: Vec<Contact>,
-    /// The vertices within two edges of each vertex, as sorted lists. They are one place of the
-    /// cloth.
+    /// The pairs that may touch in the next steps.
+    pairs: Vec<[u32; 2]>,
+    /// The edges of the mesh around each vertex, as sorted lists.
     joined: Vec<Vec<u32>>,
 }
 
 /// The steps between two samples of the distance to the body. Between them a plane stands for it.
 const SAMPLE: usize = 5;
 
-/// The steps between two searches for near layers, and how far two layers come closer in them.
-const SEARCH: usize = 5;
-const APPROACH: f32 = 0.009;
-
-/// The weights of a point beside a triangle, and its height over it along the normal.
-fn over(p: Vec3, [a, b, c]: [Vec3; 3]) -> Option<([f32; 3], Vec3, f32)> {
-    let (e, f) = (b - a, c - a);
-    let n = e.cross(f);
-    let size = n.length_squared();
-    if size < 1e-16 {
-        return None;
-    }
-    let d = p - a;
-    let v = d.cross(f).dot(n) / size;
-    let w = e.cross(d).dot(n) / size;
-    let n = n / size.sqrt();
-    Some(([1. - v - w, v, w], n, d.dot(n)))
-}
+/// The steps between two searches for near vertices.
+const SEARCH: usize = 6;
 
 impl Layers {
     fn new(cloth: &Cloth) -> Self {
+        // Vertices within two edges belong to one place of the cloth.
         let n = cloth.positions.len();
         let mut near = vec![Vec::new(); n];
-        let mut length = 0.;
-        for (ids, flat) in cloth.triangles.iter().zip(&cloth.flat) {
+        for ids in &cloth.triangles {
             for k in 0..3 {
                 near[ids[k] as usize].push(ids[(k + 1) % 3]);
                 near[ids[k] as usize].push(ids[(k + 2) % 3]);
-                length += flat[k].distance(flat[(k + 1) % 3]);
             }
         }
         let joined = (0..n)
@@ -524,18 +494,16 @@ impl Layers {
                 all
             })
             .collect();
-        let edge = length / (3 * cloth.triangles.len()).max(1) as f32;
         Self {
             distance: cloth.layers,
-            cell: edge.max(cloth.layers + APPROACH),
-            contacts: Vec::new(),
+            pairs: Vec::new(),
             joined,
         }
     }
 
-    fn search(&mut self, p: &[Vec3], w: &[f32], triangles: &[[u32; 3]]) {
-        let reach = self.distance + APPROACH;
-        let cell = |v: f32| (v / self.cell).floor() as i32;
+    fn search(&mut self, p: &[Vec3], w: &[f32]) {
+        let reach = self.distance * 1.5;
+        let cell = |v: f32| (v / reach).floor() as i32;
         // Sort the vertices by cell. The key keeps 21 bits of each axis.
         let key = |x: i32, y: i32, z: i32| {
             let part = |v: i32| (i64::from(v) + (1 << 20)) as u64 & 0x1f_ffff;
@@ -547,94 +515,56 @@ impl Layers {
             .map(|(i, p)| (key(cell(p.x), cell(p.y), cell(p.z)), i as u32))
             .collect();
         order.sort_unstable();
-        let mut found = Vec::new();
-        for (t, ids) in triangles.iter().enumerate() {
-            let corners = ids.map(|i| p[i as usize]);
-            let [a, b, c] = corners;
-            let low = a.min(b).min(c) - Vec3::splat(reach);
-            let high = a.max(b).max(c) + Vec3::splat(reach);
-            for y in cell(low.y)..=cell(high.y) {
-                for z in cell(low.z)..=cell(high.z) {
-                    // The cells of a row follow each other.
-                    let (first, last) = (key(cell(low.x), y, z), key(cell(high.x), y, z));
-                    let start = order.partition_point(|(k, _)| *k < first);
-                    for &(k, i) in &order[start..] {
-                        if k > last {
-                            break;
-                        }
-                        let q = p[i as usize];
-                        if q.cmplt(low).any() || q.cmpgt(high).any() {
-                            continue;
-                        }
-                        if w[i as usize] == 0. && ids.iter().all(|j| w[*j as usize] == 0.) {
-                            continue;
-                        }
-                        let one_place = ids
-                            .iter()
-                            .any(|j| *j == i || self.joined[i as usize].binary_search(j).is_ok());
-                        if one_place {
-                            continue;
-                        }
-                        let Some((weights, _, height)) = over(q, corners) else {
-                            continue;
-                        };
-                        if height.abs() < reach && weights.iter().all(|w| *w > -0.25) {
-                            found.push(Contact {
-                                vertex: i,
-                                triangle: t as u32,
-                                side: 1f32.copysign(height),
-                            });
-                        }
+        self.pairs.clear();
+        // Rows of three cells are contiguous: scan the five rows after each vertex.
+        let mut heads = [0usize; 4];
+        for at in 0..order.len() {
+            let i = order[at].1 as usize;
+            let (x, y, z) = (cell(p[i].x), cell(p[i].y), cell(p[i].z));
+            let mut test = |j: usize| {
+                if (w[i] > 0. || w[j] > 0.)
+                    && p[i].distance_squared(p[j]) < reach * reach
+                    && self.joined[i].binary_search(&(j as u32)).is_err()
+                {
+                    self.pairs.push([i as u32, j as u32]);
+                }
+            };
+            let end = key(x + 1, y, z);
+            for &(k, j) in &order[at + 1..] {
+                if k > end {
+                    break;
+                }
+                test(j as usize);
+            }
+            for (head, (dy, dz)) in heads.iter_mut().zip([(0, 1), (1, -1), (1, 0), (1, 1)]) {
+                let (begin, end) = (key(x - 1, y + dy, z + dz), key(x + 1, y + dy, z + dz));
+                while *head < order.len() && order[*head].0 < begin {
+                    *head += 1;
+                }
+                for &(k, j) in &order[*head..] {
+                    if k > end {
+                        break;
                     }
+                    test(j as usize);
                 }
             }
         }
-        found.sort_unstable_by_key(|c| (c.vertex, c.triangle));
-        // A vertex that touched this triangle or one beside it keeps its side.
-        for contact in &mut found {
-            let from = self
-                .contacts
-                .partition_point(|old| old.vertex < contact.vertex);
-            let ids = triangles[contact.triangle as usize];
-            let old = self.contacts[from..]
-                .iter()
-                .take_while(|old| old.vertex == contact.vertex)
-                .find(|old| {
-                    let other = triangles[old.triangle as usize];
-                    ids.iter().any(|i| other.contains(i))
-                });
-            if let Some(old) = old {
-                contact.side = old.side;
-            }
-        }
-        self.contacts = found;
     }
 
-    fn keep_apart(&mut self, step: usize, p: &mut [Vec3], w: &[f32], triangles: &[[u32; 3]]) {
+    fn keep_apart(&mut self, step: usize, p: &mut [Vec3], w: &[f32]) {
         if step.is_multiple_of(SEARCH) {
-            self.search(p, w, triangles);
+            self.search(p, w);
         }
-        for contact in &self.contacts {
-            let i = contact.vertex as usize;
-            let ids = triangles[contact.triangle as usize].map(|i| i as usize);
-            let Some((weights, n, height)) = over(p[i], ids.map(|i| p[i])) else {
-                continue;
-            };
-            let gap = height * contact.side;
-            if gap >= self.distance || weights.iter().any(|w| *w < -0.05) {
-                continue;
-            }
-            let sum = w[i]
-                + (0..3)
-                    .map(|k| weights[k] * weights[k] * w[ids[k]])
-                    .sum::<f32>();
-            if sum == 0. {
-                continue;
-            }
-            let push = n * (contact.side * 0.5 * (self.distance - gap) / sum);
-            p[i] += push * w[i];
-            for k in 0..3 {
-                p[ids[k]] -= push * (weights[k] * w[ids[k]]);
+        for &[i, j] in &self.pairs {
+            let (i, j) = (i as usize, j as usize);
+            let d = p[j] - p[i];
+            let length = d.length_squared();
+            if length < self.distance * self.distance && length > 1e-12 {
+                let length = length.sqrt();
+                let sum = w[i] + w[j];
+                let move_ = d * (0.5 * (self.distance - length) / (length * sum));
+                p[i] -= move_ * w[i];
+                p[j] += move_ * w[j];
             }
         }
     }
@@ -732,7 +662,7 @@ mod tests {
                 triangles: &triangles,
             }],
             0.02,
-            Vec3::splat(0.05),
+            0.05,
         );
         let mut cloth = sheet(12, 0.3, true);
         let schedule = Schedule {
@@ -752,49 +682,13 @@ mod tests {
     }
 
     #[test]
-    fn a_layer_does_not_fall_through_another_one_with_wide_meshes() {
-        let (positions, triangles) = block();
-        let far: Vec<Vec3> = positions.iter().map(|p| *p + Vec3::X * 5.).collect();
-        let solid = Solid {
-            positions: &far,
-            triangles: &triangles,
-        };
-        let field = Field::new(&[solid], 0.02, Vec3::splat(0.05));
-        // A held sheet, and a small one above it. The vertices are 30 mm apart.
-        let mut cloth = sheet(10, 0.3, true);
-        cloth.free = vec![0.; cloth.free.len()];
-        let mut small = sheet(3, 0.09, false);
-        for p in &mut small.positions {
-            *p += Vec3::new(0.107, 0.03, 0.093);
-        }
-        let first = cloth.positions.len() as u32;
-        cloth.positions.extend(&small.positions);
-        cloth.clearance.extend(&small.clearance);
-        cloth.free.extend(&small.free);
-        let moved = small.triangles.iter().map(|t| t.map(|i| i + first));
-        cloth.triangles.extend(moved);
-        cloth.flat.extend(&small.flat);
-        cloth.weaves.extend(&small.weaves);
-        cloth.layers = 0.006;
-        let schedule = Schedule {
-            steps: 1200,
-            step: 0.0011,
-            drag: 2.5,
-        };
-        cloth.settle(&field, schedule);
-        for p in &cloth.positions[first as usize..] {
-            assert!((0.004..0.02).contains(&p.y), "{p}");
-        }
-    }
-
-    #[test]
     fn a_free_sheet_lies_on_a_block_and_folds_at_its_corners() {
         let (positions, triangles) = block();
         let solid = Solid {
             positions: &positions,
             triangles: &triangles,
         };
-        let field = Field::new(&[solid], 0.01, Vec3::splat(0.1));
+        let field = Field::new(&[solid], 0.01, 0.1);
         let mut cloth = sheet(24, 0.3, false);
         cloth.layers = 0.006;
         cloth.settle(

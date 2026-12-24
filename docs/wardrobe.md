@@ -189,8 +189,11 @@ An absent value is the one of the garment. See the [semantic contract](../schema
 - A bracer hides the end of a loose sleeve that hangs over its upper edge, so the edge of that sleeve looks torn.
   A lowered arm also bends the upper edge of the bracer, and the mail sleeve of the hunter stands off at the elbow.
 - Some tufts of the fur mantle stand up as stiff points at the shoulders.
-- The front strips of the scapular crumple at the girdle when the cloth moves, and the hanging ends of belts and
-  ropes can flip.
+- The front strips of the scapular crumple at the girdle when the cloth moves, and behind the short tunic shows
+  through it near the hem. The hanging ends of belts and ropes can flip.
+- Deep folds of one garment can press through each other: in the circle skirt, where the petticoat also shows
+  through in small spots, and at the sides of the hood of the traveller.
+- The sash of the dancer lies under the waistcoat, and its lower edge is ragged in places.
 - The lower part of the torn vest stands off at the hip.
 - Garments that share a program have the same stains and patches in the same places, such as the aprons of the
   villager and the herbalist. Their dyes, wear and dirt differ by the inputs of the recipe.
