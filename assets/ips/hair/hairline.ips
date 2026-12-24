@@ -115,7 +115,7 @@ asset Hairline {
       half = chart.Side(at = part, polar = b, sx = s.sx, sz = s.sz)
       turned = -half.sign
       beside = abs(s.sx * s.down - half.line)
-      way = max(way, lerp(lerp(1.35, 0.85, stands), 0.0, smoothstep(0.02, 0.30, beside)))
+      way = max(way, lerp(lerp(1.35, 0.50, stands), 0.0, smoothstep(0.02, 0.30, beside)))
       rise = rise + 0.45 * stands
     }
     x = s.px

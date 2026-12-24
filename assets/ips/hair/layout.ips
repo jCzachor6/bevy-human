@@ -119,7 +119,8 @@ material Sweep {
 
 // The way of tied hair over the head: from a root at azimuth `a` and polar angle `b` to a place at
 // `ga` and `gb`. From the forehead it goes around the side of the head and hangs lower than the
-// straight way by `sag`, most over the ear. From the crown and the back it takes the shortest way.
+// straight way by `sag`: most above the ear with `late` = 0.7, most behind it with 1.4. From the
+// crown and the back it takes the shortest way.
 material Route {
   base = #ffffff
   a = 0.0
@@ -127,6 +128,7 @@ material Route {
   ga = 3.1415927
   gb = 1.0
   sag = 0.0
+  late = 1.0
   t = 0.0
   ax = sin(a) * sin(b)
   ay = cos(b)
@@ -140,7 +142,7 @@ material Route {
   u = sin((1.0 - t) * angle) / sn
   v = sin(t * angle) / sn
   turn = a + (ga - a) * t
-  low = b + (gb - b) * t + sag * sin(pow(t, 0.95) * 3.14159265)
+  low = b + (gb - b) * t + sag * sin(pow(t, late) * 3.14159265)
   beside = smoothstep(-0.05, 0.45, az)
   mx = lerp(ax * u + bx * v, sin(turn) * sin(low), beside)
   my = lerp(ay * u + by * v, cos(low), beside)
