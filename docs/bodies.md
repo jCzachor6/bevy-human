@@ -89,3 +89,33 @@ let strong = guard.with_fragment(include_str!("../assets/humans/bodies/strong-ma
 ```
 
 The clothes, the hair, the face and the motions of the recipe stay. The clothes fit themselves to the new body.
+
+## The cast
+
+[`assets/humans/cast`](../assets/humans/cast) has twelve ready people, six women and six men. Each file is a complete recipe with a body, a face,
+skin, hair, clothes and a rig. Their heads use only the modifiers of MakeHuman, in small values, on the head as `hm08` draws it:
+
+| Recipe | About | Hair | Body and outfit |
+| --- | --- | --- | --- |
+| `ilse` | A woman of 28, pale and freckled, with green eyes | Red waves | 1.69 m, slender. A herbalist with vials and shears at the belt |
+| `amara` | A woman of 29 of African origin | Dark coils | 1.66 m, full hips. A dancer in a red skirt and a blue bodice |
+| `mei` | A woman of 30 of East Asian origin | A high black tail | 1.61 m, slender. A noblewoman in dark blue, with a cloak and a circlet |
+| `leila` | A woman of 35 with olive skin, of mixed origin | Black waves | 1.67 m. A noblewoman in wine red, with a cloak and a circlet |
+| `runa` | A woman of 25, fair and athletic | A golden braid | 1.73 m, strong. A traveller in a long coat and a hood |
+| `sybil` | A woman of 54 with calm blue eyes | A braid that turns gray | 1.63 m, full hips. A villager with an apron |
+| `rafael` | A man of 30 with brown eyes | Long dark waves and a short beard | 1.81 m, strong. A hunter in leather and mail |
+| `kofi` | A man of 33 of African origin | Short coils and a goatee | 1.85 m, strong. A hunter in a blue coat |
+| `jiro` | A man of 34 of East Asian origin | A black crop and stubble | 1.77 m, lean. A dancer in a blue waistcoat and a red sash |
+| `emrys` | A man of 26, fair and lightly freckled | Fair waves and stubble | 1.81 m, lean. A farmer in a torn vest |
+| `torben` | A broad man of 44 | A bald head and a full red beard | 1.83 m, strong. A robber in stitched leather |
+| `osric` | A man of 61 with a lined face | A white tail and a full beard | 1.76 m, broad. A veteran in a leather jerkin |
+
+The bodies take the measures of the [ready bodies](#ready-bodies), and each human wears one of [the outfits](wardrobe.md#the-outfits)
+of the sewn wardrobe. Amara and Jiro are a couple: their clothes share one dark blue and one red, and he is 11 cm taller.
+
+```sh
+target/release/human_stage portrait assets/humans/cast/leila.human.json --look tavern --yaw 22 -o leila.png
+```
+
+Each recipe plays the relaxed stand of `human.motion`, which holds the head level. The idle clip of `ual.core` tips it down by 10 to 14 degrees, so
+a face looks up from under its lids there.

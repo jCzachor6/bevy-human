@@ -1,0 +1,189 @@
+{
+  "format": "bevy-human",
+  "id": "ilse",
+  "packages": [
+    {
+      "id": "human.core",
+      "revision": "hm08-v1"
+    },
+    {
+      "id": "human.motion",
+      "revision": "people-v1"
+    },
+    {
+      "id": "human.wardrobe",
+      "revision": "sewn-hm08-v4"
+    },
+    {
+      "id": "ual.core",
+      "revision": "desktop-ual1-v3"
+    }
+  ],
+  "model": "human.core/models/hm08",
+  "body": {
+    "gender": 0.03,
+    "age": 0.52,
+    "weight": 0.42,
+    "muscle": 0.5,
+    "height": 0.5,
+    "breast_size": 0.42,
+    "breast_firmness": 0.62,
+    "phenotype": {
+      "african": 0.02,
+      "asian": 0.05,
+      "caucasian": 0.93
+    }
+  },
+  "modifiers": {
+    "armslegs/l-lowerarm-fat-decr|incr": -0.06,
+    "armslegs/l-lowerarm-muscle-decr|incr": -0.05,
+    "armslegs/l-lowerleg-muscle-decr|incr": 0.08,
+    "armslegs/l-upperarm-fat-decr|incr": -0.06,
+    "armslegs/l-upperleg-fat-decr|incr": 0.25,
+    "armslegs/l-upperleg-muscle-decr|incr": 0.1,
+    "armslegs/r-lowerarm-fat-decr|incr": -0.06,
+    "armslegs/r-lowerarm-muscle-decr|incr": -0.05,
+    "armslegs/r-lowerleg-muscle-decr|incr": 0.08,
+    "armslegs/r-upperarm-fat-decr|incr": -0.06,
+    "armslegs/r-upperleg-fat-decr|incr": 0.25,
+    "armslegs/r-upperleg-muscle-decr|incr": 0.1,
+    "cheek/l-cheek-bones-decr|incr": 0.2,
+    "cheek/r-cheek-bones-decr|incr": 0.2,
+    "chin/chin-width-decr|incr": -0.125,
+    "head/head-oval": 0.25,
+    "measure/measure-ankle-circ-decr|incr": -0.05,
+    "measure/measure-bust-circ-decr|incr": 0.05,
+    "measure/measure-hips-circ-decr|incr": -0.42,
+    "measure/measure-knee-circ-decr|incr": -0.12,
+    "measure/measure-lowerleg-height-decr|incr": 0.3,
+    "measure/measure-neck-circ-decr|incr": 0.06,
+    "measure/measure-shoulder-dist-decr|incr": -0.51,
+    "measure/measure-upperleg-height-decr|incr": 0.29,
+    "mouth/mouth-scale-horiz-decr|incr": 0.1,
+    "nose/nose-point-down|up": 0.075,
+    "nose/nose-scale-horiz-decr|incr": -0.1,
+    "sculpt/trapezius": -0.4
+  },
+  "face": {
+    "seed": 101,
+    "eyes": {
+      "inputs": {
+        "iris": "#5f7f5a",
+        "pupil": 0.42
+      }
+    },
+    "eyebrows": {
+      "inputs": {
+        "tint": "#5a2f1d",
+        "arch": 1.0,
+        "thickness": 1.2
+      }
+    },
+    "lashes": {
+      "inputs": {
+        "tint": "#1c1214",
+        "fullness": 1.25,
+        "length": 1.15
+      }
+    }
+  },
+  "skin": {
+    "inputs": {
+      "tone": "#dbb095",
+      "lips": "#b5665c",
+      "lip_fullness": 0.55,
+      "lip_gloss": 0.3,
+      "under_eye": 0.2
+    },
+    "layers": {
+      "blush": {
+        "inputs": {
+          "strength": 0.25
+        }
+      },
+      "freckles": {
+        "inputs": {
+          "amount": 0.55
+        }
+      },
+      "moles": {
+        "inputs": {
+          "amount": 0.12
+        }
+      }
+    }
+  },
+  "makeup": {
+    "eyeliner": {},
+    "eyeshadow": {}
+  },
+  "hair": {
+    "style": "loose_waves",
+    "tint": "#7a3518",
+    "seed": 4
+  },
+  "attachments": [
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/leg-wraps"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/ankle-boots"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/rolled-blouse"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/gathered-skirt"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/leather-bodice"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/patched-apron"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/bodice-strap"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/rope-belt"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/vial-belt"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/herb-bundle"
+    },
+    {
+      "slot": "clothes",
+      "asset": "human.wardrobe/clothes/shears"
+    }
+  ],
+  "rig": {
+    "asset": "ual.core/rigs/ual1",
+    "skinning": "cpu_full"
+  },
+  "physics": {
+    "cloth": {
+      "enabled": true
+    }
+  },
+  "pose": {
+    "expression": {
+      "asset": "human.core/expressions/smile",
+      "weight": 0.5
+    },
+    "animation": {
+      "asset": "human.motion/animations/in_place/Stand_Relaxed_F_Loop"
+    }
+  }
+}

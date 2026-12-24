@@ -1307,3 +1307,30 @@ fn a_fragment_changes_its_values_and_keeps_the_rest_of_the_recipe() {
     }
     assert_eq!(count, 8);
 }
+
+#[test]
+fn the_cast_is_adult_dressed_and_keeps_the_head_of_the_model() {
+    let cast = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/humans/cast");
+    let mut names = BTreeSet::new();
+    for file in std::fs::read_dir(cast).unwrap() {
+        let path = file.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let recipe = HumanRecipe::from_json(&text)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+            .into_recipe();
+        let name = path.file_name().unwrap().to_str().unwrap();
+        assert_eq!(name, format!("{}.human.json", recipe.id));
+        assert!(recipe.body.age >= 0.5, "{name}");
+        assert!(recipe.attachments.iter().any(|part| part.enabled), "{name}");
+        assert!(recipe.rig.is_some(), "{name}");
+        assert!(recipe.physics.cloth.enabled, "{name}");
+        // The face has only the modifiers of MakeHuman. Those of the figure may shape the body.
+        let figure = ["sculpt/belly", "sculpt/stoop", "sculpt/trapezius"];
+        for modifier in recipe.modifiers.keys() {
+            let own = modifier.starts_with("sculpt/") && !figure.contains(&modifier.as_str());
+            assert!(!own, "{name}: {modifier}");
+        }
+        names.insert(recipe.id);
+    }
+    assert_eq!(names.len(), 12);
+}
