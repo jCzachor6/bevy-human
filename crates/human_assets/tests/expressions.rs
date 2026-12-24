@@ -133,7 +133,7 @@ impl Worn<'_> {
     /// The crowns of the teeth in millimeters: the right and the left half of the upper arch, then of the
     /// lower one, each from the middle to the back.
     fn crowns(&self) -> Vec<Vec<Vec3>> {
-        const CROWN: usize = 8 * 12 + 1;
+        const CROWN: usize = 10 * 16 + 1;
         let parts = &self.person.human.attachments;
         let teeth = parts
             .iter()
@@ -198,13 +198,18 @@ fn a_wide_smile_shows_the_teeth_and_half_of_it_keeps_the_lips_closed() {
         // The lower lids rise with the cheeks, and the eyes stay open.
         assert!(half.eye() < rest.eye() - 0.3 && full.eye() < half.eye());
         assert!(full.eye() > 0.45 * rest.eye(), "{name}: {}", full.eye());
-        // The upper front teeth show most of their crowns, and nothing hides their edges.
+        // The upper front teeth show most of their crowns. Their edges rise to the canines, and the lower
+        // lip follows them.
         let crowns = full.crowns();
         let edge = |crown: &[Vec3]| crown.iter().map(|p| p.y).fold(f32::MAX, f32::min);
         let shown = full.joint("lip_upper").y - edge(&crowns[0]);
-        assert!(shown > 5., "{name}: {shown} mm of the front teeth");
+        assert!(shown > 6., "{name}: {shown} mm of the front teeth");
+        assert!(edge(&crowns[2]) > edge(&crowns[0]) + 0.5, "{name}");
         let below = edge(&crowns[0]) - full.joint("lip_lower").y;
-        assert!((-1.5..4.).contains(&below), "{name}: {below} mm");
+        assert!((-1.5..2.5).contains(&below), "{name}: {below} mm");
+        // The mouth is a crescent: its corners are higher than the middle of the upper lip.
+        let bow = full.joint("lip_corner_l").y - full.joint("lip_upper").y;
+        assert!(bow > 1.5, "{name}: {bow} mm");
     });
 }
 
@@ -226,8 +231,12 @@ fn a_surprise_opens_the_eyes_and_a_round_mouth_and_anger_narrows_both() {
         assert!(surprise.mouth() > 9., "{name}: {}", surprise.mouth());
         assert!(width(&surprise) < width(&rest) - 3., "{name}");
 
+        // The lower lids get tense, but the upper ones stay up: a face that lowers them looks tired.
         let angry = person.show("angry", 1.0);
-        assert!(angry.eye() < 0.85 * rest.eye(), "{name}");
+        let eye = angry.eye() / rest.eye();
+        assert!((0.65..0.97).contains(&eye), "{name}: {eye}");
+        let between = |worn: &Worn| worn.joint("brow_inner_l").x - worn.joint("brow_inner_r").x;
+        assert!(between(&angry) < between(&rest) - 4., "{name}");
         for brow in ["brow_inner_l", "brow_inner_r"] {
             assert!(rise(&angry, brow) < -3., "{name}: {brow}");
         }
