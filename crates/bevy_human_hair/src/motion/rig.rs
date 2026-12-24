@@ -48,6 +48,10 @@ const THICKEST: f32 = 0.02;
 const COVER: f32 = 0.03;
 /// The part of the height of hair above the head that nothing presses flat.
 const FIRM: f32 = 0.6;
+/// The distance to the places beside a node that tell its least height above the head, in meters.
+/// The map of the head has edges, for example at the neck. Hair that rests at the foot of one with
+/// no room would count as deep inside the head as soon as it trembles.
+const BESIDE: f32 = 0.001;
 /// How near two locks lie that keep their distance, in meters.
 const NEAR: f32 = 0.032;
 
@@ -653,7 +657,7 @@ impl Builder<'_> {
             let arc = start + step * (k.max(1) - 1) as f32;
             let away = (k.max(1) - 1) as f32 * long / segments as f32;
             let near = (-away / groom.fade).exp();
-            let height = self.contact.height(p).unwrap_or(0.0) - radius(arc);
+            let height = self.contact.least(p, BESIDE) - radius(arc);
             self.nodes.push(Node {
                 place: p - origin,
                 length: points.get(k + 1).map_or(0.0, |q| p.distance(*q)),
